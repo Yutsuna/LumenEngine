@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "Concepts/TriviallyCopyable.hpp"
+#include <Concepts/TriviallyCopyable.hpp>
 #include <Core/CoreTypes.hpp>
 
 #include <HAL/PlatformTime.hpp>
