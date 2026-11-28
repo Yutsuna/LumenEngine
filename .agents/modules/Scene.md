@@ -34,8 +34,9 @@
   `FRenderSnapshotStream`, `FRenderSnapshotStorage`, `FRenderSnapshotView`
   and `FRenderSnapshotCapacities`/`FRenderSnapshotHeader`/
   `FRenderSnapshotError` (`RenderSnapshot*.hpp`), plus `RenderRecords.hpp`,
-  `RenderIds.hpp` and `Inline/RenderIds.inl`. These headers are the only Scene
-  surface the renderer consumes.
+  `RenderIds.hpp` and `Inline/RenderIds.inl`. These are the only Scene headers
+  production renderer code consumes (tests and benchmarks include other Scene
+  headers directly).
 - `Hierarchy/` — `FSceneHierarchy`, `FSceneHierarchyTransformRecord`,
   `FSceneHierarchyUpdateResult` and `ESceneHierarchyError`
   (`SceneHierarchy.hpp`, `Inline/SceneHierarchy.inl`). Level iteration is exposed
@@ -56,13 +57,14 @@
 - `Actor/Inline/`, `World/Inline/`, `WorldPartition/Inline/`,
   `Replication/Inline/` — `.inl` implementations.
 
-Tests in `Source/Scene/Tests/Functional/{Actor,World,Rendering,Hierarchy,Replication,WorldPartition}`
+Tests in `Source/Scene/Tests/Functional/{Actor,World,Rendering,Hierarchy,Replication,WorldPartition,Camera}`
 (mailbox/fence/push, bounded mailbox capacity/saturation/fence/1M-allocation-free
 push-pop, actor message/ref/registry dead-letter, world phases, spatial registry,
 lifecycle hooks, bounded capacities, ingress journal capacity/sequence/
 concurrent producers/frame-targeted application, snapshot canonical order,
-latest-only publication, held-view stability and capacity errors) and
-`Tests/Integration/{World,Rendering,Replication,WorldPartition}` (canonical
+latest-only publication, held-view stability and capacity errors, camera
+registry add/remove/lookup) and
+`Tests/Integration/{World,Rendering,Replication,WorldPartition,Camera}` (canonical
 message/command replay at 1/2/4 workers and ingress-journal replay of 100 ticks
 × 32 runs over 3 literal seeds with per-consumer FNV digests; World-owned
 extraction across skipped frames, deletions, isolated worlds, capacity+1 and
@@ -325,10 +327,14 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
 - `Public/Camera/{CameraTypes,CameraRegistry,CameraActor}.hpp` plus
   `Private/Camera/` implement a data-oriented camera component column: bounded,
   pre-reserved, indexed by `ActorID`, mutex-protected and allocation-free on
-  mutation. `ACameraActor` is a thin message adapter (`SetPose`, `SetLookAt`,
-  `SetParams`, `SetActive`) with no orbit policy.
+  mutation. `ACameraActor` is a thin message adapter for the `SetPose`/
+  `SetLookAt`/`SetParams`/`SetActive` message kinds with no orbit policy.
 - `World` owns the registry (`TryAdd/TryRemoveCameraComponent`,
   `GetCameraRegistry`); `PublishRenderSnapshot()` reads only that registry and
   `FWorldRenderContent::Cameras` no longer exists. Camera records are the single
   source of truth for renderers and clients; do not reintroduce camera records
   authored by clients in `FWorldRenderContent`.
+- `Public/Camera/OrbitController.hpp` owns generic orbital state, camera spawn,
+  projection/look-at message publication and resize policy. It accepts world and
+  journal references, never OS input or Launch services. Applications map their
+  input events to `Drag`/`Zoom`/`Reset`/`Resize`.

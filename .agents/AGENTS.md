@@ -38,8 +38,10 @@ not a rule file; `agents/README.md` is an internal index.
 | `Scene` | built (shared library) | `modules/Scene.md` |
 | `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
-| `Launch` | built (shared library; the executable is built in `Examples/`) | `modules/Launch.md` |
-| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:22`); do not depend on it | `modules/RHIVulkan.md` |
+| `Launch` | built (shared library; generic kernel and plugin host) | `modules/Launch.md` |
+| `Runtime` | built (shared library; domain services and native providers) | `modules/Runtime.md` |
+| `TestPlugin` | built (shared-library plugin fixture; not statically linked by its host) | `modules/Runtime.md` |
+| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:24`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
 has a `meson.build` in its `Source/` directory.

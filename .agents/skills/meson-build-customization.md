@@ -46,7 +46,7 @@ meson.build                 project(), default_options, -freflection
 
 `subdir` order is load-bearing: the helper globals must exist before a module
 file is read, and target passes must run after every `ModuleDefinition` has
-been collected (`Source/meson.build:6,34-37`).
+been collected (`Source/meson.build:6,36-39`).
 
 Stage files use a `#{ … #}` header with `Reads :` / `Writes :` lines, e.g.
 `Source/Meson/Private/meson.build:1-9`. Keep it accurate when editing. Two
@@ -60,17 +60,17 @@ current headers are slightly off — trust the code, not the header:
 ## 2. The `ModuleDefinition` contract
 
 Every `Source/<Module>/meson.build` must end by defining a dictionary named
-exactly `ModuleDefinition`; `Source/meson.build:30` copies it and injects
+exactly `ModuleDefinition`; `Source/meson.build:32` copies it and injects
 `SourceDirRel`. A module that defines no such variable breaks the loop.
 
 | Key | Read by | Effect | Default | Real example |
 | --- | --- | --- | --- | --- |
-| `Name` | `Public:10`, `Private:13`, `Tests:15`, `Benchmarks:15` | Key in `PublicIncludes` / `GlobalModules` / `GlobalTestModules`; target name `<Name>`, `<Name>Tests`, `<Name>Benchmarks`; suite name; export macro prefix | **mandatory** (no default; read via `.get('Name')`) | `Core:18` `'Core'` |
-| `Type` | `Private:14` | Chooses one of three topologies (§3); unknown value → `error()` at `Private:269` | machinery: `'StaticLibrary'`; **scaffold: `'SharedLibrary'`** (`Scripts/NewModule.py:24`) | `Launch:8` `'SharedLibrary'` |
-| `SourceDir` | **never read** | Inert — every module still declares it, but no `.get('SourceDir')` exists | n/a | `Core:20` |
-| `SourceDirRel` | injected at `Source/meson.build:30`; read `Public:11`, `Private:15`, `Tests:16`, `Benchmarks:16` | Relative module dir for `'../../@0@/@1@'.format(...)` includes and `SourceRoot / <dir>` paths | injected automatically | `Source/meson.build:30` |
-| `Private` | `Private:19,24`; `Tests:19,50`; `Benchmarks:20,51` | Implementation dir: globbed sources + private include dir | `'Private'` | `Core:21` |
-| `Public` | `Public:12` only | Public include dir exposed through `PublicIncludes` | `'Public'` | `Core:22` |
+| `Name` | `Public:10`, `Private:13`, `Tests:15`, `Benchmarks:15` | Key in `PublicIncludes` / `GlobalModules` / `GlobalTestModules`; target name `<Name>`, `<Name>Tests`, `<Name>Benchmarks`; suite name; export macro prefix | **mandatory** (no default; read via `.get('Name')`) | `Core:22` `'Core'` |
+| `Type` | `Private:14` | Chooses one of three topologies (§3); unknown value → `error()` at `Private:269` | machinery: `'StaticLibrary'`; **scaffold: `'SharedLibrary'`** (`Scripts/NewModule.py:24`) | `Launch:16` `'SharedLibrary'` |
+| `SourceDir` | **never read** | Inert — every module still declares it, but no `.get('SourceDir')` exists | n/a | `Core:24` |
+| `SourceDirRel` | injected at `Source/meson.build:32`; read `Public:11`, `Private:15`, `Tests:16`, `Benchmarks:16` | Relative module dir for `'../../@0@/@1@'.format(...)` includes and `SourceRoot / <dir>` paths | injected automatically | `Source/meson.build:32` |
+| `Private` | `Private:19,24`; `Tests:19,50`; `Benchmarks:20,51` | Implementation dir: globbed sources + private include dir | `'Private'` | `Core:25` |
+| `Public` | `Public:12` only | Public include dir exposed through `PublicIncludes` | `'Public'` | `Core:26` |
 | `Tests` | `Tests:20,51` | Test source dir + custom-main detection | `'Tests'` | `RHI:53` |
 | `Benchmarks` | `Benchmarks:21,52` | Benchmark source dir + custom-main detection | `'Benchmarks'` | `Scene:13` |
 | `PrivateDepends` | `Private:103-107`; `Benchmarks:17` | Compiled/linked into the module and its tests/benchmarks, but excluded from `declare_dependency()` — clients cannot see the dep | `[]` | `Renderer:15` `['RHI','RHIOpenGL']` |
@@ -79,22 +79,22 @@ exactly `ModuleDefinition`; `Source/meson.build:30` copies it and injects
 | `ExtraTestSources` | `Tests:40` | Adds `files()` objects to discovered test sources | `[]` | `RHIOpenGL:34-50`; `Renderer:16` |
 | `ExtraTestIncludeDirectories` | `Tests:62` | Adds `include_directories()` objects to the test target | `[]` | `RHIOpenGL:52`; `Renderer:17` |
 | `ExtraTestDependencies` | `Tests:65` | Appends deps after the module's test dep | `[]` | none in-tree — extension point |
-| `TestEnvironment` | `Tests:66` → `env:` at `:85` | `KEY=VALUE` strings for `test()` | `[]` | `RHIVulkan:22-24`, `RHIOpenGL:53-55` (`LSAN_OPTIONS=suppressions=` + `meson.current_source_dir() / 'lsan.supp'`) |
+| `TestEnvironment` | `Tests:66` → `env:` at `:85` | `KEY=VALUE` strings for `test()` | `[]` | `Launch:23` (`LUMEN_TEST_PLUGIN_PATH=`), `RHIVulkan:22-24`, `RHIOpenGL:53-55` (`LSAN_OPTIONS=suppressions=` + `meson.current_source_dir() / 'lsan.supp'`) |
 | `ExtraBenchmarkSources` | `Benchmarks:41` | Adds sources to discovered benchmark sources | `[]` | `Renderer:18` |
 | `ExtraBenchmarkIncludeDirectories` | `Benchmarks:63` | Adds include dirs to the benchmark target | `[]` | `Renderer:20` |
 | `ExtraBenchmarkDependencies` | `Benchmarks:70` | Appends deps after the chosen module/test dep | `[]` | none in-tree — extension point |
-| `TestsExcludeFiles` | `Private:8,49-85` | Removes named sources from discovered test targets; bad entries fail at configure time | `[]` | `Launch:14` `['Main.cpp']` |
+| `TestsExcludeFiles` | `Private:8,49-85` | Removes named sources from discovered test targets; bad entries fail at configure time | `[]` | `Launch:22` `['Main.cpp']` |
 | `BenchmarkTestDependency` | `Benchmarks:65` | `true` → link `GlobalTestModules` (implementation objects) instead of `GlobalModules` (shared lib) | `false` | `Renderer:21` `true` |
 
 Globals the machinery supplies, not definition keys:
 
 | Symbol | Defined at | Used by |
 | --- | --- | --- |
-| `FileSystem = import('fs')` | `Meson:37` | `Source:28`, `Public:18`, `Private:27,33,64`, `Tests:24,43-44,59`, `Benchmarks:25,44-45,60` |
+| `FileSystem = import('fs')` | `Meson:37` | `Source:30`, `Public:18`, `Private:27,33,64`, `Tests:24,43-44,59`, `Benchmarks:25,44-45,60` |
 | `OSName = host_machine.system()` | `Meson:38` | `AppCore:8` |
 | `SourceRoot = meson.project_source_root() / 'Source'` | `Meson:50` | `Private:18`, `Tests:18`, `Benchmarks:19` |
 | `ALL_WARNINGS` | `Meson:6-32`, `33-34` | all module targets via `CompileArguments`; `Tests:68,75-76`; `Benchmarks:77,84-85` |
-| `ModuleDefinitions` | `Meson:52`, filled `Source:30` | all four stage files |
+| `ModuleDefinitions` | `Meson:52`, filled `Source:32` | all four stage files |
 | `PublicIncludes` | `Meson:45`, filled `Public:22` | `Private:21`, `Tests:56`, `Benchmarks:57` |
 | `GlobalModules` | `Meson:43`, filled `Private:276` | `Private:92,104`; `Benchmarks:68,72,74` |
 | `GlobalTestModules` | `Meson:44`, filled `Private:277` | `Tests:64`; `Benchmarks:66` |
@@ -110,25 +110,27 @@ the module system receives none of it (`rules/build.md:111-113`).
 
 1. `ModuleNames` is an ordered list: `Source/meson.build:8-15` (`Core`,
    `Maths`, `RHI`, then `RHIOpenGL` — backends precede `Renderer` on every
-   host), followed by `:17-23` (`Scene`, `Renderer`, `AppCore`, `Launch`).
-   `RHIVulkan` is commented out at `:22` and is not compiled.
+   host), followed by `:17-25` (`Scene`, `Renderer`, `AppCore`, `Launch`,
+   `Runtime`, `TestPlugin`). `RHIVulkan` is commented out at `:24` and is
+   not compiled.
 2. A module is compiled **only if** its name is in `ModuleNames` **and**
    `Source/<Name>/meson.build` exists — the `FileSystem.is_file` gate at
-   `Source/meson.build:28`.
+   `Source/meson.build:30`.
 3. Dependency order *is* `ModuleNames` order: `GlobalModules` is filled only
    after a module's targets exist (`Private:276`), and `Depends` resolution
    fails with `error()` if a dependency has not been built yet
    (`Private:91-95`). Do not move a module earlier to "make it build".
 4. `ModuleDefinitions += [ModuleDefinition + { 'SourceDirRel' : ModuleName }]`
-   (`Source:30`) merges a copy — never mutate the original dictionary.
+   (`Source:32`) merges a copy — never mutate the original dictionary.
 5. Source discovery runs at **configure time** through
    `Meson/MesonRGlobSourceFiles.py` (`Private:34`, `Tests:25`,
    `Benchmarks:26`): after adding, deleting or renaming any `.cpp`/`.c`,
    reconfigure (prefer `Scripts/BuildMeson.ps1`/`.bash`; see
    `rules/build.md:73-75` for a fresh tree).
-6. Compile ≠ boot: being in `ModuleNames` does not register the runtime module
-   stack (`modules/Launch.md:20-22`; `commands/new-module.md:29-31`).
-7. New module names must not collide with PR scope tags (`commands/new-module.md:32-34`).
+6. Compile ≠ boot: being in `ModuleNames` does not register a runtime engine
+   module — that is done with `LUMEN_REGISTER_MODULE` and `FModuleManager`
+   (`modules/Launch.md:9-12`; `commands/new-module.md:30-34`).
+7. New module names must not collide with PR scope tags (`commands/new-module.md:36-39`).
 
 ## 4. The three legal `Type` values
 
@@ -173,7 +175,7 @@ All target construction is in `Source/Meson/Private/meson.build`.
   `RuntimeLibraries` (`:221-223`); `Examples:79-82` consumes that list in a
   `custom_target` running `Meson/MesonStageRuntimeDlls.py` to copy DLLs next to
   each example executable. On other hosts both behaviours are disabled.
-- Example: `Core:8`, `Launch:8`.
+- Example: `Core:23`, `Launch:16`.
 
 ### `StaticLibrary` (`Private:253-271`)
 
@@ -195,9 +197,9 @@ Any other string triggers `error('Unknown module type: …')` (`Private:269`).
 | `add_project_arguments('-freflection', language : 'cpp')` | `meson.build:21` | project-wide; tooling strips it (`.clangd`) |
 | `option()` | `meson.options:6-8` | `enable_testing`, `enable_benchmarking`, `enable_lto` |
 | `get_option()` | `Meson:33` (`optimization`), `Tests:9`, `Benchmarks:8`, `Private:199` (`bindir`), `Examples:54` (`prefix`), `Examples/Lumina:6` (`datadir`) | six options are consumed |
-| `subdir()` / `subdir_done()` | `meson.build:22-23`; `Source:6,34-37`; `Tests:10`, `Benchmarks:9` | `subdir_done()` is the option-off early exit |
-| `foreach` / `endforeach` | `Source:27-32`; `Public:9-23`; `Private:12-278` (+ inner `:34,91,103`); `Tests:14-88`; `Benchmarks:14-92`; `RHIOpenGL:10-15` | — |
-| `if` / `elif` / `else` / `endif` | `Source:28,33-34`; `Meson:33-34`; `Private:24-41,49,55,65,81,92,104,120,138,143,182,221,236,253,268,272`; `Tests:9-11,23-34,55-57`; `Benchmarks:8-10,23-34,55-57,65-70`; `AppCore:8-10`; `RHIVulkan:9-11` | `elif` only in the type dispatch |
+| `subdir()` / `subdir_done()` | `meson.build:22-23`; `Source:6,36-39`; `Tests:10`, `Benchmarks:9` | `subdir_done()` is the option-off early exit |
+| `foreach` / `endforeach` | `Source:29-34`; `Public:9-23`; `Private:12-278` (+ inner `:34,91,103`); `Tests:14-88`; `Benchmarks:14-92`; `RHIOpenGL:10-15` | — |
+| `if` / `elif` / `else` / `endif` | `Source:30,33`; `Meson:33-34`; `Private:24-41,49,55,65,81,92,104,120,138,143,182,221,236,253,268,272`; `Tests:9-11,23-34,55-57`; `Benchmarks:8-10,23-34,55-57,65-70`; `AppCore:8-10`; `RHIVulkan:9-11` | `elif` only in the type dispatch |
 | `error()` | `Private:93` (bad `Depends`), `Private:269` (bad `Type`) | fail at configure time, not later |
 | `host_machine.system()` | cached as `OSName` at `Meson:38` | platform-specific deps/staging; not used to gate `ModuleNames` |
 
@@ -205,14 +207,14 @@ Any other string triggers `error('Unknown module type: …')` (`Private:269`).
 
 | Construct | Evidence | Notes |
 | --- | --- | --- |
-| dict literals | every module file, e.g. `Core:17-26` | the `ModuleDefinition` variable |
-| dict `+` | `Source:30` | `ModuleDefinition + { 'SourceDirRel' : ModuleName }` |
+| dict literals | every module file, e.g. `Core:21-30` | the `ModuleDefinition` variable |
+| dict `+` | `Source:32` | `ModuleDefinition + { 'SourceDirRel' : ModuleName }` |
 | `.get(key, default)` | `Public:10-12`; `Private:13-19,49`; `Tests:15-20,50-51,62,65-66`; `Benchmarks:15-21,51-52,63,65-70` | always supply a default for optional keys |
 | `.has_key()` | `Private:92,104`, `Benchmarks:71` | dependency validation / Core auto-link guard |
 | `.contains()` | `Private:75`, `Benchmarks:73` | `not ModuleDependencies.contains('Core')` |
 | `.length()` | `Private:138,143`; `Examples:79` | gates target creation |
-| list/scalar `+=` | `Source:17,30`; `Meson:34`; `Private:28,44,70,76,98,110,115-116,128,132,193-194,222,276-277`; `Tests:35,40,47,57,60,62,65`; `Benchmarks:36,41,48,58,61,63,70,74`; `RHIOpenGL:13`; `RHIVulkan:10`; `AppCore:9` | scalar appends one element |
-| `/` string path join | `Source:28`; `Meson:50`; `Private:18,19,63,121,187`; `Tests:18-20,43-44,47`; `Benchmarks:19-21,44-45,48`; `RHIVulkan:23`; `RHIOpenGL:54` | works on relative and absolute strings |
+| list/scalar `+=` | `Source:17,32`; `Meson:34`; `Private:28,44,70,76,98,110,115-116,128,132,193-194,222,276-277`; `Tests:35,40,47,57,60,62,65`; `Benchmarks:36,41,48,58,61,63,70,74`; `RHIOpenGL:13`; `RHIVulkan:10`; `AppCore:9` | scalar appends one element |
+| `/` string path join | `Source:30`; `Meson:50`; `Private:18,19,63,121,187`; `Tests:18-20,43-44,47`; `Benchmarks:19-21,44-45,48`; `RHIVulkan:23`; `RHIOpenGL:54` | works on relative and absolute strings |
 | `.format()` | `Public:14`; `Private:25,38,57,67,83,95,107,188,269`; `Tests:29,53,54,71,81`; `Benchmarks:30,54,55,80,90` | `@0@` placeholders |
 | `.to_upper()` | `Private:184,195` | export macro prefix |
 | `.strip()` | `Private:41`; `Tests:32`; `Benchmarks:33` | cleans `run_command().stdout()` |
@@ -224,7 +226,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:269`).
 
 | Construct | Evidence | Notes |
 | --- | --- | --- |
-| `import('fs')`, `is_file()`, `is_dir()` | `Meson:37`; `Source:28`; `Public:18`; `Private:27,33,64`; `Tests:24,43-44,59`; `Benchmarks:25,44-45,60` | guards for optional dirs/files |
+| `import('fs')`, `is_file()`, `is_dir()` | `Meson:37`; `Source:30`; `Public:18`; `Private:27,33,64`; `Tests:24,43-44,59`; `Benchmarks:25,44-45,60` | guards for optional dirs/files |
 | `run_command(PythonInterpreter, SourceGlobber, path, check : false)` | `Private:34`; `Tests:25`; `Benchmarks:26` (`Meson/MesonRGlobSourceFiles.py`) | configure-time discovery; `check : false` is deliberate |
 | `files()` | `Private:44`; `Tests:35`; `Benchmarks:36`; `RHI:6-22,26-45` | wraps discovered paths and extra sources |
 | `include_directories()` | `Public:19`; `Private:28,192-194`; `Tests:57,60`; `Benchmarks:58,61`; `RHI:23-24` | relative `'../../…'` and absolute paths |
@@ -272,7 +274,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:269`).
   objects rather than the exported shared library.
 - Failure exit code is **84**, never 1 — tests (`Meson/TestRunner.cpp:32`,
   `rules/testing.md:32-33`) and benchmarks (`Meson/BenchRunner.cpp:39`,
-  `AGENTS.md:75`).
+  `AGENTS.md:77`).
 
 ## 8. Extension recipes
 
