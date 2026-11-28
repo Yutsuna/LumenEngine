@@ -4,8 +4,8 @@
  */
 #pragma once
 
+#include <Camera.hpp>
 #include <Generic/GenericApplicationMessageHandler.hpp>
-#include <OrbitCamera.hpp>
 #include <World/WorldIngressJournal.hpp>
 
 namespace Lumen
@@ -15,8 +15,10 @@ class FWorld;
 
 namespace Launch
 {
+
     class FLaunchApplicationModule;
     class FScopedMessageHandler;
+
 } // namespace Launch
 
 /** @class FLuminaMessageHandler @brief Decorates the engine handler with Lumina's orbit camera policy. */
@@ -28,6 +30,8 @@ public:
                             FWorld &InWorld,
                             FWorldIngressJournal &InJournal,
                             ActorID InCamera ) noexcept;
+
+public:
 
     void OnRequestExit () noexcept override;
     void OnQuit () noexcept override;
@@ -59,7 +63,7 @@ private:
     Int32 LastX                   = 0;
     Int32 LastY                   = 0;
     Bool bDragging                = false;
-    FOrbitCameraState State;
+    FLuminaCameraState State;
 };
 
 [[nodiscard]] Launch::FScopedMessageHandler InstallLuminaMessageHandler ( Launch::FLaunchApplicationModule &InApplicationModule,

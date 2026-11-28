@@ -32,8 +32,8 @@ public:
 
 public:
 
-    FLuminaApplication () noexcept;
-    ~FLuminaApplication () noexcept override;
+    FLuminaApplication () noexcept           = default;
+    ~FLuminaApplication () noexcept override = default;
 
     [[nodiscard]] static Launch::TLaunchResult<TUniquePtr<FLuminaApplication>>
     Create ( const Launch::TModuleContext<FLuminaApplication> &InContext ) noexcept;

@@ -3,7 +3,7 @@
  * @brief Implements Lumina input journaling and native resize forwarding.
  */
 
-#include "Logging/Logger.hpp"
+#include <Logging/Logger.hpp>
 #include <MessageHandler.hpp>
 
 #include <Engine/Modules/LaunchApplicationModule.hpp>
@@ -12,7 +12,9 @@
 #include <Messages/EngineMessageTypes.hpp>
 #include <World/World.hpp>
 
-#include <utility>
+/**
+ * Factory
+ */
 
 Lumen::Launch::FScopedMessageHandler Lumen::InstallLuminaMessageHandler ( Launch::FLaunchApplicationModule &InApplicationModule,
                                                                           FWorld &InWorld,
@@ -21,6 +23,10 @@ Lumen::Launch::FScopedMessageHandler Lumen::InstallLuminaMessageHandler ( Launch
 {
     return InApplicationModule.PushMessageHandler<FLuminaMessageHandler>( InWorld, InJournal, InCamera );
 }
+
+/**
+ * Public
+ */
 
 Lumen::FLuminaMessageHandler::FLuminaMessageHandler ( TSharedPtr<FGenericApplicationMessageHandler> InNextHandler,
                                                       FWorld &InWorld,
@@ -46,7 +52,7 @@ void Lumen::FLuminaMessageHandler::SendCameraMessage ( const FMessage &InMessage
 
 void Lumen::FLuminaMessageHandler::PublishCameraPose () noexcept
 {
-    const FOrbitCameraBasis Basis = ComputeOrbitCamera( State );
+    const FLuminaCameraBasis Basis = ComputeLuminaCamera( State );
     const FCameraLookAtPayload LookAt{ .Eye = Basis.Position, .Target = State.Target, .Up = Basis.Up };
     SendCameraMessage( FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetLookAt ), InvalidActorID, LookAt ) );
 }
@@ -62,7 +68,7 @@ void Lumen::FLuminaMessageHandler::PublishCameraParams ( const Float32 InAspectR
 
 void Lumen::FLuminaMessageHandler::ResetCamera () noexcept
 {
-    State = FOrbitCameraState{};
+    State = FLuminaCameraState{};
     PublishCameraPose();
 }
 

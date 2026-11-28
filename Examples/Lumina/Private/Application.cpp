@@ -3,15 +3,14 @@
  * @brief Implements Lumina startup, camera world and the per-frame render handoff.
  */
 
-#include "Templates/Expected.hpp"
 #include <Application.hpp>
 
+#include <Camera.hpp>
 #include <Camera/CameraActor.hpp>
 #include <Generic/GenericWindow.hpp>
 #include <LogLumina.hpp>
 #include <MessageHandler.hpp>
 #include <Messages/EngineMessageTypes.hpp>
-#include <OrbitCamera.hpp>
 #include <PathTracerExtension.hpp>
 
 #include <Engine/Modules/LaunchApplicationModule.hpp>
@@ -39,9 +38,6 @@ namespace
 
 LUMEN_REGISTER_MODULE( FLuminaApplication )
 const FLogCategory LogLumina{ "Lumina" };
-
-FLuminaApplication::FLuminaApplication () noexcept  = default;
-FLuminaApplication::~FLuminaApplication () noexcept = default;
 
 Launch::TLaunchResult<TUniquePtr<FLuminaApplication>>
 FLuminaApplication::Create ( const Launch::TModuleContext<FLuminaApplication> &InContext ) noexcept
@@ -90,8 +86,8 @@ FLuminaApplication::Initialize ( const Launch::TModuleContext<FLuminaApplication
     }
     const Float32 InitialAspect = static_cast<Float32>( InitialSize.X ) / static_cast<Float32>( InitialSize.Y );
 
-    const FOrbitCameraState InitialState{};
-    const FOrbitCameraBasis InitialBasis = ComputeOrbitCamera( InitialState );
+    const FLuminaCameraState InitialState{};
+    const FLuminaCameraBasis InitialBasis = ComputeLuminaCamera( InitialState );
     const FCameraComponentDesc CameraDesc{
         .View       = Maths::FMat4x4f::LookAt( InitialBasis.Position, InitialState.Target, InitialBasis.Up ),
         .Projection = Maths::FMat4x4f::Perspective( LuminaCameraFieldOfViewDegrees * Maths::DegToRad<Float32>, InitialAspect,
@@ -126,7 +122,8 @@ FLuminaApplication::Initialize ( const Launch::TModuleContext<FLuminaApplication
         return LuminaFailure( "Lumina could not publish its initial camera snapshot" );
     }
 
-    const FRenderExtent3D Extent{ .Width=static_cast<UInt32>( InitialSize.X ), .Height=static_cast<UInt32>( InitialSize.Y ), .Depth=1U };
+    const FRenderExtent3D Extent{
+        .Width = static_cast<UInt32>( InitialSize.X ), .Height = static_cast<UInt32>( InitialSize.Y ), .Depth = 1U };
     const Launch::FRenderSessionDesc SessionDesc{
         .SnapshotStream = &World->GetRenderSnapshotStream(),
         .Extent         = Extent,
