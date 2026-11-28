@@ -39,12 +39,13 @@ namespace Maths
     [[nodiscard]] LUMEN_FORCE_INLINE Bool IsEqual ( Float64 Fa, Float64 Fb, const Float64 Tolerance = Epsilon<Float64> ) noexcept;
 
     template <typename Type> constexpr Type Max ( Type A, Type B ) noexcept;
-
     template <typename Type> constexpr Type Min ( Type A, Type B ) noexcept;
-
     template <typename Type> constexpr Type Clamp ( Type V, Type Lo, Type Hi ) noexcept;
 
-    template <typename Type> constexpr Type Abs ( Type V ) noexcept;
+    template <Concepts::CFloatingPoint Type> constexpr Type Abs ( Type V ) noexcept;
+    template <Concepts::CFloatingPoint Type> constexpr Type Sin ( Type V ) noexcept;
+    template <Concepts::CFloatingPoint Type> constexpr Type Cos ( Type V ) noexcept;
+    template <Concepts::CFloatingPoint Type> constexpr Type Tan ( Type V ) noexcept;
 
 } // namespace Maths
 
