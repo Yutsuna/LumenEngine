@@ -21,9 +21,9 @@
 namespace Lumen
 {
 
-    /**
-     * Private
-     */
+/**
+ * Private
+ */
 
 namespace
 {
@@ -54,7 +54,7 @@ namespace
 Launch::TLaunchResult<Launch::FPreInitState> Launch::FLaunchEngineLoop::PreInit ( const FCommandLine &InCommandLine ) noexcept
 {
     /** INFO: Initialize the clock epoch now so that no later measurement pays for its lazy initialization. */
-    static_cast<void>(HAL::FPlatformTime::Seconds());
+    static_cast<void>( HAL::FPlatformTime::Seconds() );
 
     LUMEN_LOG_VERBOSE( LogEngineLoop, "Starting '{}' ({} arguments)", InCommandLine.GetProgramName(),
                        InCommandLine.GetArguments().size() );
