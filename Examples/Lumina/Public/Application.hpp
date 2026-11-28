@@ -20,7 +20,10 @@ class ACameraActor;
 class FGenericWindow;
 class FWorld;
 
-/** @class FLuminaApplication @brief Owns the camera world and its scoped renderer session. */
+/**
+ * @class FLuminaApplication
+ * @brief Owns the camera world and its scoped renderer session.
+ */
 class FLuminaApplication final : public Launch::IEngineModule
 {
 public:
