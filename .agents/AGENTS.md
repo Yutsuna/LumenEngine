@@ -18,12 +18,14 @@ to `.agents/`; an explicit `.agents/` prefix is equally valid.
 | `rules/core-first.md` | any new function/class/utility — check Core before writing |
 | `rules/build.md` | configuring, compiling, running tests/benchmarks |
 | `rules/testing.md` | adding or running tests or benchmarks |
-| `rules/replication.md` | working on M9 Scene replication — fixed arbitrages, wire contract, World integration, canonical replay |
 | `workflows/git-workflow.md` | creating commits or PRs |
 | `modules/<Module>.md` | working in `Source/<Module>/` (status, links, inventory) |
 | `agents/` | agent definitions — `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, `documentation` auditor of the `.agents/` corpus, and `test-writer` for unit-test authoring (definitions in `agents/*.md`) |
 | `commands/` | ready-made recipes: `build-debug`, `build-release`, `test`, `review`, `new-module` |
 | `skills/` | procedural guides: `core-abstractions`, `debug-sanitizer`, `write-benchmarks`, `nix-workflow`, `windows-workflow`, `meson-build-customization` (declarative Meson mechanics: `ModuleDefinition` keys, target types) |
+
+`opencode.json` is harness-internal agent configuration (subagent depth),
+not a rule file; `agents/README.md` is an internal index.
 
 ## Modules
 
@@ -36,8 +38,8 @@ to `.agents/`; an explicit `.agents/` prefix is equally valid.
 | `Scene` | built (shared library) | `modules/Scene.md` |
 | `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
-| `Launch` | built (executable entry point) | `modules/Launch.md` |
-| `RHIVulkan` | built (shared library, listed in `ModuleNames`; do not depend on it from production renderer code yet) | `modules/RHIVulkan.md` |
+| `Launch` | built (shared library; the executable is built in `Examples/`) | `modules/Launch.md` |
+| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:22`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
 has a `meson.build` in its `Source/` directory.
@@ -50,23 +52,24 @@ backend.
 
 ## Fast facts (always apply)
 
-- Three build trees exist and **all three must compile at the end of every
-  task** — a task is not done until each one builds cleanly:
-  1. `Build` — Debug, ASan+UBSan (`b_sanitize=address,undefined`)
-  2. `Build-Release` — Release, `-O3`
-  3. `Build-TSAN` — Debug, TSan (`b_sanitize=thread`)
+- Up to three build trees: `Build` (Debug, ASan+UBSan), `Build-Release`
+  (Release, `-O3`, benchmarks enabled) and `Build-TSAN` (Debug, TSan).
+  `Scripts/BuildMeson.ps1` probes sanitizer runtimes and skips trees whose
+  runtime is missing (MSYS2 UCRT64 GCC ships none); `Scripts/BuildMeson.bash`
+  is the Linux/Nix devshell script where all runtimes exist. Every tree that
+  is configured must compile cleanly at the end of a task.
 - `.agents/` is the canonical agent-documentation directory. `.kimi-code` and
   `.opencode` are symbolic links to it: never edit files through those paths;
   all agent-documentation changes must be made directly under `.agents/`.
 - All commands run inside the active local toolchain (direnv loads it via
   `.envrc`: Nix devshell on Linux/macOS, MSYS2 UCRT64 on Windows; CI uses
   `nix develop` explicitly), e.g. `meson compile -C Build`. Never rely on
-  globally installed compilers or build tools. The root `.gitignore` covers `Build/` and
-  `Build-Release/` only: `Build-TSAN/` is not listed there, but its own
-  `Build-TSAN/.gitignore` (`*`) ignores it, so it does not appear in `git status`.
+  globally installed compilers or build tools. The root `.gitignore` covers
+  `Build/` and `Build-Release/` only; a locally created `Build-TSAN/` must be
+  ignored separately or removed before committing.
 - Prefer the Lumen Core library over `std` (threads, locks, stop tokens,
   condition variables, containers, algorithms…). Use `std` only when Core has
   no equivalent yet — see `rules/core-first.md`.
-- `VERSION.md` is a single line read by `meson.build` — it *is* the project
-  version. Keep it to one line.
+- `VERSION.md` is a single line; `Nix/package.nix:8` reads its first line as
+  the project version. Keep it to one line.
 - Test/benchmark binaries exit with **84** on failure, not 1.

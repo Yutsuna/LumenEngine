@@ -30,7 +30,7 @@ description: Scaffold a new Source module, wire it into the build, and prepare i
    `Launch`'s module stack / `Source/Launch/Public/Engine/Modules/` —
    compiling it is not booting it.
 7. Reconfigure: `meson setup Build --reconfigure` on an existing tree (a
-   fresh tree is configured without it — `rules/build.md:53-55`). New module
+   fresh tree is configured without it — `rules/build.md:73-75`). New module
    names must not
    collide with tags: the PR scope will pick up `Source/<Name>` automatically
    (`workflows/git-workflow.md`).

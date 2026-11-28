@@ -50,7 +50,8 @@
   and structured replication errors (`ReplicationSystem.hpp`,
   `ReplicationTypes.hpp`), `FReplicationFrame`/`FReplicationRecord`
   (`ReplicationFrame.hpp`) and `IReplicationTransport` (`ReplicationTransport.hpp`).
-  See `rules/replication.md` for the fixed M9 arbitrages and wire contract.
+  The fixed M9 arbitrages are summarized in the replication section below
+  and covered by `Tests/Functional/Replication/`.
 - `Messages/` — `EngineMessageTypes.hpp` (`EEngineMessage`, payload structs).
 - `Actor/Inline/`, `World/Inline/`, `WorldPartition/Inline/`,
   `Replication/Inline/` — `.inl` implementations.
@@ -184,7 +185,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   benchmarks at reserved capacities 100/1k/10k: idle (empty publication)
   ~30 ns, all-dirty ~7 us/~81 us/~1.6 ms at 100/1k/10k proxies, structural
   churn ~3.6 us/~42 us/~540 us, with bytes copied reported per iteration.
-  Debug, TSAN, clang-format and all three builds are clean.
+  Debug, TSan where available, clang-format and every configured build are clean.
 
 ## M8 — Spatial hierarchy (contract and evidence)
 
@@ -238,7 +239,8 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   `IReplicationTransport`, `IReplicationActorHandler`, `FReplicationSourceView`
   and `FReplicationSystem`. No `AActor*`, no RHI and no backend type crosses
   this boundary. The four arbitrages (determinism, authority, persistent ID,
-  hierarchy destruction) are recorded in `rules/replication.md`.
+  hierarchy destruction) are enforced by `FReplicationSystem` and its tests
+  in `Tests/Functional/Replication/`.
 - `FWorldDesc::ReplicationConfig`/`ReplicationRole` are opt-in. The world never
   creates a transport or a handler: `InitializeReplication` injects both; a zero
   `MaxActors` leaves `GetReplicationSystem()` null. The system ticks in the

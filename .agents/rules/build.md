@@ -23,13 +23,17 @@ setup script so no global tool can be picked up:
 .\Windows\Setup.ps1 -Command "meson test -C Build"
 ```
 
-**Three build trees — compile ALL of them at the end of every task:**
+**Up to three build trees — compile every configured tree at the end of a task:**
 
 | Tree | Config |
 | --- | --- |
-| `Build` | Debug, ASan+UBSan (`b_sanitize=address,undefined`) |
-| `Build-Release` | Release, `-O3` |
-| `Build-TSAN` | Debug, TSan (`b_sanitize=thread`) |
+| `Build` | Debug, ASan+UBSan when available (`b_sanitize=address,undefined`) |
+| `Build-Release` | Release, `-O3`, benchmarks enabled |
+| `Build-TSAN` | Debug, TSan when available (`b_sanitize=thread`) |
+
+`Scripts/BuildMeson.ps1` probes sanitizer runtimes and skips trees whose
+runtime is missing (MSYS2 UCRT64 GCC ships none). `Scripts/BuildMeson.bash`
+runs in the Linux/Nix devshell, where all runtimes exist, and builds all three.
 
 Release-only failures happen (e.g. GCC `-Warray-bounds` false positives that
 only fire at `-O3` through speculative devirtualization): never declare a task
@@ -44,15 +48,18 @@ meson test -C Build SceneTests              # one named test target
 ```
 
 **Gotcha — reconfigure after source changes:** `Private/`, `Tests/`, and
-`Benchmarks/` sources are discovered by `find` at configure time
+`Benchmarks/` sources are discovered at configure time by
+`Meson/MesonRGlobSourceFiles.py`
 (`Source/Meson/{Private,Tests,Benchmarks}/meson.build`). After adding,
 deleting, or renaming any `.cpp`, reconfigure. How those declarations are
 written (module keys, target types, discovery) is documented in
 `skills/meson-build-customization.md`.
 
-**Prefer reconfiguring via `Scripts/BuildMeson.bash`.** It reconfigures all
-three build trees in one shot with the correct settings (`--native-file`,
-buildtype, and sanitizer flags), so no tree is left stale:
+**Prefer reconfiguring via `Scripts/BuildMeson.bash`** (or `.ps1` on Windows).
+It configures the build trees in one shot with the correct settings
+(`--native-file`, buildtype, and sanitizer flags); on Windows it probes and
+skips trees whose sanitizer runtime is missing, so no configured tree is
+stale:
 
 ```sh
 Scripts/BuildMeson.bash
@@ -62,11 +69,11 @@ Scripts/BuildMeson.bash
 `meson` from `PATH`, so run them only from an activated local environment
 (direnv or a `Windows/Setup.ps1` dev shell), never from a plain shell.
 
-The script runs `meson setup ... --reconfigure` for `Build`, `Build-Release`,
-and `Build-TSAN` in parallel. Only fall back to a manual reconfigure (e.g.
+The script runs `meson setup ... --reconfigure` for the available trees in
+parallel (`Build`, `Build-Release`, and `Build-TSAN` where supported). Only fall back to a manual reconfigure (e.g.
 `meson setup Build --reconfigure`) when you intentionally want to touch a
 single tree or need different flags. On a **fresh, unconfigured** tree, drop
-`--reconfigure` (it errors there — `commands/build-debug.md:20-21`); configure
+`--reconfigure` (it errors there — `commands/build-debug.md:24-25`); configure
 once, then use the script for later reconfigures.
 
 ## Toolchain (do not assume defaults)

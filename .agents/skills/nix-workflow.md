@@ -75,4 +75,4 @@ meson test -C Build   # CI-style, non-interactive
 3. `direnv reload` (or re-enter `nix develop`) so LD_LIBRARY_PATH/hooks pick
    the change; `nix build` only if you need the package/result.
 4. If it's a runtime lib consumed by an executable, verify with the
-   `Launch` binary in the devshell before the `nix build` route.
+   `LuminaExample` binary in the devshell before the `nix build` route.

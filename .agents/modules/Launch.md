@@ -2,7 +2,8 @@
 
 - **Type:** shared library (`Source/Launch/meson.build`, with `TestsExcludeFiles`
   for `Main.cpp`), depends on `Core`, `AppCore`, `Scene`, `Renderer` — **no RHI
-  and no backend**. Produces the `Launch` binary.
+  and no backend**. Builds `libLaunch.so`/`Launch.dll`; the executable is
+  `LuminaExample` in `Examples/`.
 - **Status:** built. Entry point of the engine.
 
 ## Public surface (`Source/Launch/Public/`)

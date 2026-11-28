@@ -88,6 +88,7 @@ beyond the UCRT64 bin. Test and benchmark binaries still live beside their
 targets in `Build*/Source/Meson/` and resolve the DLLs through the
 `Build*/Source/Meson/Private` directory added by `.envrc`.
 
-`Scripts/BuildMeson.ps1` reconfigures all three build trees in parallel but
-calls a bare `meson`: it is only safe **from an activated shell**. Never run it
-from a plain PowerShell where global tools could win.
+`Scripts/BuildMeson.ps1` reconfigures the available build trees in parallel
+(it skips `Build-TSAN` when GCC has no TSan runtime) but calls a bare
+`meson`: it is only safe **from an activated shell**. Never run it from a
+plain PowerShell where global tools could win.

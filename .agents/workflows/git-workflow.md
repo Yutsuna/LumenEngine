@@ -19,15 +19,16 @@ Example: Feat(AppCore): #142 Add SDL3 window support
 - The `#<number>` must reference a **real Issue** of this repo — PR numbers
   are rejected (`Not an issue` if it points at a PR).
 - `Description` must start with an uppercase letter.
-- CI ("Build & Test") runs **only after** the PR Title Check workflow
-  succeeds (triggered by `workflow_run`). A bad PR title blocks the whole CI,
-  not just the title job. `push` to `main` is declared in `Ci.yml`, but the
-  `workflow_run.conclusion` guard skips the job on push events.
+- CI ("Build & Test") runs on every `push` to `main` and, for PRs, only
+  after the PR Title Check workflow succeeds. The guard is
+  `github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'`
+  (`Ci.yml:20,48`): a bad PR title blocks PR-triggered CI but not a push build.
 
 ## Commit style
 
-Recent history uses `Type(Scope): Description` (same vocabulary as PR titles,
-**without** the issue number):
+Recent history mostly uses `Type(Scope): Description` without the issue
+number, using the PR vocabulary above plus `Docs`/`Build` (which PR titles do
+not accept). Examples:
 
 ```
 Refactor(Scene): Keep internal payloads unexported
