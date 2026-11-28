@@ -18,7 +18,9 @@ ModuleNames += [
     'Scene',
     'Renderer',
     'AppCore',
-    'Launch'
+    'Launch',
+    'Runtime',
+    'TestPlugin'
     #'RHIVulkan',
 ]
 
