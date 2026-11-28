@@ -5,8 +5,8 @@
 
 #include <Plugins/PluginHost.hpp>
 
-#include <Logging/Logger.hpp>
 #include <Algo/ForEach.hpp>
+#include <Logging/Logger.hpp>
 #include <Templates/Expected.hpp>
 
 #include <utility>
@@ -77,10 +77,12 @@ Lumen::Launch::FPluginHost::CopyDependencies ( const TSpan<const FModuleDep> InS
     TVector<FModuleDep> Result;
     Result.reserve( InSource.size() );
 
-    Algo::ForEach( InSource, [&]( const FModuleDep &Dependency )
+    Algo::ForEach( InSource, [&] ( const FModuleDep &Dependency )
     {
-        Result.push_back( { .Id=Dependency.Id, .Name=Strings.Intern( Dependency.Name ), .QualifiedName=Strings.Intern( Dependency.QualifiedName ) } );
-    });
+        Result.push_back( { .Id            = Dependency.Id,
+                            .Name          = Strings.Intern( Dependency.Name ),
+                            .QualifiedName = Strings.Intern( Dependency.QualifiedName ) } );
+    } );
     return Result;
 }
 
@@ -102,8 +104,11 @@ Lumen::Launch::FPluginHost::CopyDescriptor ( const FModuleDescriptor &InSource )
             return Failure( ELaunchErrorCode::InvalidConfiguration, "Plugin provider has no upcast entry point" );
         }
 
-        Storage->Provides.push_back( { .Id=Provider.Id, .Name=Strings.Intern( Provider.Name ), .QualifiedName=Strings.Intern( Provider.QualifiedName ),
-                                       .Upcast=Provider.Upcast, .InterfaceVersion=Provider.InterfaceVersion } );
+        Storage->Provides.push_back( { .Id               = Provider.Id,
+                                       .Name             = Strings.Intern( Provider.Name ),
+                                       .QualifiedName    = Strings.Intern( Provider.QualifiedName ),
+                                       .Upcast           = Provider.Upcast,
+                                       .InterfaceVersion = Provider.InterfaceVersion } );
         for ( const FModuleDescriptor *Current = GetRegisteredModuleHead(); Current != nullptr; Current = Current->Next )
         {
 
@@ -114,7 +119,6 @@ Lumen::Launch::FPluginHost::CopyDescriptor ( const FModuleDescriptor &InSource )
                     return Failure( ELaunchErrorCode::InvalidConfiguration, "Plugin service interface version mismatch" );
                 }
             }
-
         }
     }
 
@@ -124,10 +128,10 @@ Lumen::Launch::FPluginHost::CopyDescriptor ( const FModuleDescriptor &InSource )
     Storage->Before           = CopyDependencies( InSource.Before );
     Storage->CliOptions.reserve( InSource.CliOptions.size() );
 
-    Algo::ForEach( InSource.CliOptions, [&]( const FStringView Option )
+    Algo::ForEach( InSource.CliOptions, [&] ( const FStringView Option )
     {
         Storage->CliOptions.push_back( Strings.Intern( Option ) );
-    });
+    } );
 
     Storage->Descriptor.Provides         = Storage->Provides;
     Storage->Descriptor.Requires         = Storage->Requires;
@@ -184,10 +188,8 @@ Lumen::Launch::TLaunchResult<void> Lumen::Launch::FPluginHost::Load ( const FStr
     Plugin->Name                     = Name;
     Plugin->Descriptors.reserve( Manifest->DescriptorCount );
 
-
     for ( UInt32 Index = 0U; Index < Manifest->DescriptorCount; ++Index )
     {
-
 
         const FPluginDescriptor &Entry = Manifest->Descriptors[Index];
         if ( Entry.StructSize < sizeof( FPluginDescriptor ) or Entry.ModuleDescriptor == nullptr )
@@ -195,11 +197,10 @@ Lumen::Launch::TLaunchResult<void> Lumen::Launch::FPluginHost::Load ( const FStr
             return Failure( ELaunchErrorCode::InvalidConfiguration, "Invalid plugin module descriptor" );
         }
 
-
         const auto *const Source = static_cast<const FModuleDescriptor *>( Entry.ModuleDescriptor );
         LUMEN_EXPECT( Copied, CopyDescriptor( *Source ) );
 
-        if ( Modules.GetStatus( Copied ->Descriptor.Id ))
+        if ( Modules.GetStatus( Copied->Descriptor.Id ) )
         {
             return Failure( ELaunchErrorCode::ConflictingModule, "Plugin module identifier is already registered" );
         }
@@ -210,11 +211,11 @@ Lumen::Launch::TLaunchResult<void> Lumen::Launch::FPluginHost::Load ( const FStr
     FPluginRecord *const Record = Plugin.Get();
     Plugins.push_back( std::move( Plugin ) );
 
-    Algo::ForEach( Record->Descriptors, [&]( const TUniquePtr<FDescriptorStorage> &Storage )
+    Algo::ForEach( Record->Descriptors, [&] ( const TUniquePtr<FDescriptorStorage> &Storage )
     {
         RegisterModuleDescriptor( Storage->Descriptor );
         Modules.RequestLoad( Storage->Descriptor );
-    });
+    } );
 
     LUMEN_TRY_EXPECT_ERROR( Modules.Reconcile() );
 
@@ -225,10 +226,10 @@ Lumen::Launch::TLaunchResult<void> Lumen::Launch::FPluginHost::Load ( const FStr
         {
 
             const FStringView Diagnostic = Status ? Strings.Intern( Status->Diagnostic ) : "Plugin module did not start";
-            Algo::ForEach( Record->Descriptors, [&]( const TUniquePtr<FDescriptorStorage> &Entry )
+            Algo::ForEach( Record->Descriptors, [&] ( const TUniquePtr<FDescriptorStorage> &Entry )
             {
                 Modules.RequestUnload( Entry->Descriptor.Id );
-            });
+            } );
 
             static_cast<void>( Modules.Reconcile() );
             static_cast<void>( Unload( Name ) );
@@ -267,12 +268,12 @@ Lumen::Launch::TLaunchResult<void> Lumen::Launch::FPluginHost::Unload ( const FS
         }
     }
 
-    Algo::ForEach( Record->Descriptors, [&]( const TUniquePtr<FDescriptorStorage> &Storage )
+    Algo::ForEach( Record->Descriptors, [&] ( const TUniquePtr<FDescriptorStorage> &Storage )
     {
         Modules.RequestUnload( Storage->Descriptor.Id );
-    });
+    } );
 
-    LUMEN_TRY_EXPECT_ERROR(Modules.Reconcile());
+    LUMEN_TRY_EXPECT_ERROR( Modules.Reconcile() );
 
     for ( const TUniquePtr<FDescriptorStorage> &Storage : Record->Descriptors )
     {
@@ -291,10 +292,10 @@ void Lumen::Launch::FPluginHost::Shutdown () noexcept
 {
     for ( const TUniquePtr<FPluginRecord> &Plugin : Plugins )
     {
-        Algo::ForEach( Plugin->Descriptors, [&]( const TUniquePtr<FDescriptorStorage> &Storage )
+        Algo::ForEach( Plugin->Descriptors, [&] ( const TUniquePtr<FDescriptorStorage> &Storage )
         {
             Modules.RequestUnload( Storage->Descriptor.Id );
-        });
+        } );
     }
 
     if ( not Modules.Reconcile() )
@@ -317,10 +318,10 @@ void Lumen::Launch::FPluginHost::Shutdown () noexcept
 
 Lumen::Bool Lumen::Launch::FPluginHost::IsLoaded ( const FStringView InName ) const noexcept
 {
-    return Algo::AnyOf( Plugins, [&]( const TUniquePtr<FPluginRecord> &Plugin )
+    return Algo::AnyOf( Plugins, [&] ( const TUniquePtr<FPluginRecord> &Plugin )
     {
         return Plugin->Name == InName;
-    });
+    } );
 }
 
 Lumen::USize Lumen::Launch::FPluginHost::Num () const noexcept
