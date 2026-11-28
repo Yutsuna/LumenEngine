@@ -19,5 +19,5 @@ ModuleDefinition = {
     'SourceDir' : meson.current_source_dir(),
     'Private' : 'Private',
     'Public' : 'Public',
-    'Depends' : ['Core','Maths','Scene','AppCore','Renderer','Launch'],
+    'Depends' : ['Core','Maths','Scene','AppCore','Renderer','Launch','Runtime'],
 }
