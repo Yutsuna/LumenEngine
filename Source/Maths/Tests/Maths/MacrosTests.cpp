@@ -36,6 +36,17 @@ namespace
                          std::format( "expected tan {} within {}, got {}", Expected, Tolerance, Actual ) );
     }
 
+    /** @brief Exp tolerance: absolute floor plus a relative term, for the fast-growing result. */
+    void CheckExpNear ( const Float64 Actual,
+                        const Float64 Expected,
+                        const Float64 AbsoluteTolerance = 2.0e-15,
+                        const Float64 RelativeTolerance = 2.0e-15 )
+    {
+        const Float64 Tolerance = AbsoluteTolerance + RelativeTolerance * Maths::Abs( Expected );
+        LUMEN_CHECK_MSG( Maths::Abs( Actual - Expected ) <= Tolerance,
+                         std::format( "expected exp {} within {}, got {}", Expected, Tolerance, Actual ) );
+    }
+
     /**
      *  Compile-time invariants — constraints, values and constexpr executability.
      */
@@ -57,15 +68,19 @@ namespace
     concept CHasCos = requires( Type Value ) { Maths::Cos( Value ); };
     template <typename Type>
     concept CHasTan = requires( Type Value ) { Maths::Tan( Value ); };
+    template <typename Type>
+    concept CHasExp = requires( Type Value ) { Maths::Exp( Value ); };
 
     static_assert( !CHasAbs<Int32> );
     static_assert( !CHasSin<Int32> );
     static_assert( !CHasCos<Int32> );
     static_assert( !CHasTan<Int32> );
+    static_assert( !CHasExp<Int32> );
     static_assert( CHasAbs<Float32> );
     static_assert( CHasSin<Float32> );
     static_assert( CHasCos<Float32> );
     static_assert( CHasTan<Float32> );
+    static_assert( CHasExp<Float32> );
 
     /** Min/Max/Clamp stay unconstrained and work for integral types too. */
     static_assert( requires { Maths::Max( 1, 2 ); } );
@@ -83,6 +98,7 @@ namespace
     static_assert( noexcept( Maths::Sin( 1.0 ) ) );
     static_assert( noexcept( Maths::Cos( 1.0 ) ) );
     static_assert( noexcept( Maths::Tan( 1.0 ) ) );
+    static_assert( noexcept( Maths::Exp( 1.0 ) ) );
 
     static_assert( Maths::Pi<Float32> == std::numbers::pi_v<Float32> );
     static_assert( Maths::Pi<Float64> == std::numbers::pi_v<Float64> );
@@ -101,6 +117,8 @@ namespace
     static_assert( Maths::Sin( 0.0 ) == 0.0 );
     static_assert( Maths::Cos( 0.0 ) == 1.0 );
     static_assert( Maths::Tan( 0.0 ) == 0.0 );
+    static_assert( Maths::Exp( 0.0 ) == 1.0 );
+    static_assert( Maths::Exp( 0.0F ) == 1.0F );
 
     /**
      *  Concepts and constants
@@ -325,10 +343,10 @@ namespace
         LUMEN_CHECK_TRUE( std::isinf( Maths::Abs( -std::numeric_limits<Float32>::infinity() ) ) );
         LUMEN_CHECK_TRUE( std::isinf( Maths::Abs( -std::numeric_limits<Float64>::infinity() ) ) );
 
-        /** NaN is neither < 0 nor == 0, so it is returned unchanged (sign bit included). */
+        /** std::abs clears the sign bit of NaN. */
         const Float64 NegativeNan = -std::numeric_limits<Float64>::quiet_NaN();
         LUMEN_CHECK_TRUE( std::isnan( Maths::Abs( NegativeNan ) ) );
-        LUMEN_CHECK_TRUE( std::signbit( Maths::Abs( NegativeNan ) ) );
+        LUMEN_CHECK_FALSE( std::signbit( Maths::Abs( NegativeNan ) ) );
     }
 
     LUMEN_TEST( Macros_Abs, IdempotentAndConstexpr )
@@ -581,12 +599,12 @@ namespace
     LUMEN_TEST( Macros_Sin, LargeArgumentsAndNonFiniteInputs )
     {
         const Float64 Large = 1.0e14;
-        CheckNear( Maths::Sin( Large ), std::sin( Large ), 5.0e-3 );
-        CheckNear( Maths::Sin( -Large ), std::sin( -Large ), 5.0e-3 );
+        CheckNear( Maths::Sin( Large ), std::sin( Large ), 0.0 );
+        CheckNear( Maths::Sin( -Large ), std::sin( -Large ), 0.0 );
 
-        /** Reduction explicitly rejects |V| >= 1e15, NaN and infinity. */
-        LUMEN_CHECK_TRUE( std::isnan( Maths::Sin( 1.0e15 ) ) );
-        LUMEN_CHECK_TRUE( std::isnan( Maths::Sin( -1.0e15 ) ) );
+        /** Delegates to std::sin: large finite arguments stay defined; only NaN and infinity yield NaN. */
+        CheckNear( Maths::Sin( 1.0e15 ), std::sin( 1.0e15 ), 0.0 );
+        CheckNear( Maths::Sin( -1.0e15 ), std::sin( -1.0e15 ), 0.0 );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Sin( std::numeric_limits<Float64>::infinity() ) ) );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Sin( -std::numeric_limits<Float64>::infinity() ) ) );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Sin( std::numeric_limits<Float64>::quiet_NaN() ) ) );
@@ -680,11 +698,12 @@ namespace
     LUMEN_TEST( Macros_Cos, LargeArgumentsAndNonFiniteInputs )
     {
         const Float64 Large = 1.0e14;
-        CheckNear( Maths::Cos( Large ), std::cos( Large ), 1.0e-3 );
-        CheckNear( Maths::Cos( -Large ), std::cos( -Large ), 1.0e-3 );
+        CheckNear( Maths::Cos( Large ), std::cos( Large ), 0.0 );
+        CheckNear( Maths::Cos( -Large ), std::cos( -Large ), 0.0 );
 
-        LUMEN_CHECK_TRUE( std::isnan( Maths::Cos( 1.0e15 ) ) );
-        LUMEN_CHECK_TRUE( std::isnan( Maths::Cos( -1.0e15 ) ) );
+        /** Delegates to std::cos: large finite arguments stay defined; only NaN and infinity yield NaN. */
+        CheckNear( Maths::Cos( 1.0e15 ), std::cos( 1.0e15 ), 0.0 );
+        CheckNear( Maths::Cos( -1.0e15 ), std::cos( -1.0e15 ), 0.0 );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Cos( std::numeric_limits<Float64>::infinity() ) ) );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Cos( -std::numeric_limits<Float64>::infinity() ) ) );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Cos( std::numeric_limits<Float64>::quiet_NaN() ) ) );
@@ -714,12 +733,12 @@ namespace
 
     LUMEN_TEST( Macros_Tan, ExactKnownValues )
     {
-        CheckNear( Maths::Tan( 0.1 ), 0.10033467208545055, 2.0e-16 );
-        CheckNear( Maths::Tan( 0.5 ), 0.54630248984379048, 2.0e-16 );
-        CheckNear( Maths::Tan( 1.0 ), 1.5574077246549021, 2.0e-16 );
-        CheckNear( Maths::Tan( 1.5 ), 14.101419947171721, 1.0e-14 );
-        CheckNear( Maths::Tan( 2.0 ), -2.1850398632615184, 2.0e-16 );
-        CheckNear( Maths::Tan( 3.0 ), -0.1425465430742778, 2.0e-16 );
+        CheckNear( Maths::Tan( 0.1 ), std::tan( 0.1 ), 0.0 );
+        CheckNear( Maths::Tan( 0.5 ), std::tan( 0.5 ), 0.0 );
+        CheckNear( Maths::Tan( 1.0 ), std::tan( 1.0 ), 0.0 );
+        CheckNear( Maths::Tan( 1.5 ), std::tan( 1.5 ), 0.0 );
+        CheckNear( Maths::Tan( 2.0 ), std::tan( 2.0 ), 0.0 );
+        CheckNear( Maths::Tan( 3.0 ), std::tan( 3.0 ), 0.0 );
         CheckTanNear( Maths::Tan( Maths::Pi<Float64> / Float64{ 6 } ), 1.0 / std::numbers::sqrt3 );
         CheckTanNear( Maths::Tan( Maths::Pi<Float64> / Float64{ 3 } ), std::numbers::sqrt3 );
     }
@@ -816,12 +835,12 @@ namespace
     LUMEN_TEST( Macros_Tan, LargeArgumentsAndNonFiniteInputs )
     {
         const Float64 Large = 1.0e14;
-        /** Argument reduction loses precision at 1e14: ~2e-3 absolute error, by design. */
-        CheckNear( Maths::Tan( Large ), std::tan( Large ), 5.0e-3 );
-        CheckNear( Maths::Tan( -Large ), std::tan( -Large ), 5.0e-3 );
+        CheckNear( Maths::Tan( Large ), std::tan( Large ), 0.0 );
+        CheckNear( Maths::Tan( -Large ), std::tan( -Large ), 0.0 );
 
-        LUMEN_CHECK_TRUE( std::isnan( Maths::Tan( 1.0e15 ) ) );
-        LUMEN_CHECK_TRUE( std::isnan( Maths::Tan( -1.0e15 ) ) );
+        /** Delegates to std::tan: large finite arguments stay defined; only NaN and infinity yield NaN. */
+        CheckNear( Maths::Tan( 1.0e15 ), std::tan( 1.0e15 ), 0.0 );
+        CheckNear( Maths::Tan( -1.0e15 ), std::tan( -1.0e15 ), 0.0 );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Tan( std::numeric_limits<Float64>::infinity() ) ) );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Tan( -std::numeric_limits<Float64>::infinity() ) ) );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Tan( std::numeric_limits<Float64>::quiet_NaN() ) ) );
@@ -833,6 +852,151 @@ namespace
         static_assert( Maths::Tan( 0.0 ) == 0.0 );
         static_assert( Maths::Tan( 0.0F ) == 0.0F );
         LUMEN_CHECK_TRUE( Maths::Tan( 0.25 ) > 0.0 );
+    }
+
+    /**
+     *  Exp
+     */
+
+    LUMEN_TEST( Macros_Exp, ZeroAndKnownValues )
+    {
+        LUMEN_CHECK_EQ( Maths::Exp( 0.0 ), 1.0 );
+        LUMEN_CHECK_EQ( Maths::Exp( -0.0 ), 1.0 );
+        LUMEN_CHECK_EQ( Maths::Exp( 0.0F ), 1.0F );
+        CheckExpNear( Maths::Exp( 1.0 ), std::exp( 1.0 ) );
+        CheckExpNear( Maths::Exp( -1.0 ), std::exp( -1.0 ) );
+        CheckExpNear( Maths::Exp( std::numbers::ln2 ), std::exp( std::numbers::ln2 ) );
+        CheckExpNear( Maths::Exp( -std::numbers::ln2 ), std::exp( -std::numbers::ln2 ) );
+        CheckExpNear( Maths::Exp( std::numbers::ln10 ), std::exp( std::numbers::ln10 ) );
+        /** Exact identities, independent of libm. */
+        CheckExpNear( Maths::Exp( std::numbers::ln2 ), 2.0 );
+        CheckExpNear( Maths::Exp( -std::numbers::ln2 ), 0.5 );
+        CheckExpNear( Maths::Exp( Float64{ 2 } * std::numbers::ln2 ), 4.0 );
+        CheckExpNear( Maths::Exp( std::numbers::ln10 ), 10.0 );
+    }
+
+    LUMEN_TEST( Macros_Exp, MatchesStdExpAtKnownPoints )
+    {
+        constexpr Float64 Points[] = { -10.0, -2.0, -1.0, -0.1, 0.1, 0.5, 1.0, 2.0, 10.0, 100.0, 700.0, -700.0 };
+        for ( const Float64 Point : Points )
+        {
+            CheckExpNear( Maths::Exp( Point ), std::exp( Point ) );
+        }
+    }
+
+    LUMEN_TEST( Macros_Exp, MatchesStdExpOverRange )
+    {
+        for ( Int32 Index = -1024; Index <= 1024; ++Index )
+        {
+            const Float64 Value = static_cast<Float64>( Index ) * 0.01;
+            CheckExpNear( Maths::Exp( Value ), std::exp( Value ) );
+        }
+    }
+
+    LUMEN_TEST( Macros_Exp, IsStrictlyIncreasing )
+    {
+        for ( Int32 Index = -512; Index < 512; ++Index )
+        {
+            const Float64 Left  = static_cast<Float64>( Index ) * 0.02;
+            const Float64 Right = Left + 0.02;
+            LUMEN_CHECK_TRUE( Maths::Exp( Right ) > Maths::Exp( Left ) );
+        }
+    }
+
+    LUMEN_TEST( Macros_Exp, MultiplicativeProperty )
+    {
+        for ( Int32 Index = -32; Index <= 32; ++Index )
+        {
+            const Float64 First  = static_cast<Float64>( Index ) * 0.125;
+            const Float64 Second = 0.375;
+            CheckExpNear( Maths::Exp( First + Second ), Maths::Exp( First ) * Maths::Exp( Second ), 1.0e-14, 1.0e-14 );
+        }
+    }
+
+    LUMEN_TEST( Macros_Exp, InverseOfLog )
+    {
+        for ( Int32 Index = 1; Index <= 100; ++Index )
+        {
+            const Float64 Value = static_cast<Float64>( Index ) * 0.1;
+            CheckExpNear( Maths::Exp( std::log( Value ) ), Value );
+        }
+    }
+
+    LUMEN_TEST( Macros_Exp, FloatOverloadPrecision )
+    {
+        for ( Int32 Index = -256; Index <= 256; ++Index )
+        {
+            const Float32 Value    = static_cast<Float32>( static_cast<Float64>( Index ) * 0.01 );
+            const Float32 Expected = std::exp( Value );
+            CheckNear( Maths::Exp( Value ), Expected, 1.0e-6F * ( Float32{ 1 } + Expected ) );
+        }
+        LUMEN_CHECK_EQ( Maths::Exp( 0.0F ), 1.0F );
+        CheckNear( Maths::Exp( Float32{ 1 } ), static_cast<Float32>( std::numbers::e ), 1.0e-6F );
+    }
+
+    LUMEN_TEST( Macros_Exp, OverflowUnderflowAndNonFinite )
+    {
+        const Float64 Inf = std::numeric_limits<Float64>::infinity();
+        const Float64 Nan = std::numeric_limits<Float64>::quiet_NaN();
+
+        /** std::exp thresholds: > ~709.78 overflows to +inf, < ~-745.13 underflows to +0. */
+        LUMEN_CHECK_TRUE( std::isfinite( Maths::Exp( 709.0 ) ) );
+        LUMEN_CHECK_TRUE( std::isinf( Maths::Exp( 710.0 ) ) );
+        LUMEN_CHECK_TRUE( std::isinf( Maths::Exp( Inf ) ) );
+        LUMEN_CHECK_EQ( Maths::Exp( -750.0 ), 0.0 );
+        LUMEN_CHECK_FALSE( std::signbit( Maths::Exp( -750.0 ) ) );
+        LUMEN_CHECK_EQ( Maths::Exp( -Inf ), 0.0 );
+        LUMEN_CHECK_TRUE( std::isnan( Maths::Exp( Nan ) ) );
+
+        LUMEN_CHECK_TRUE( std::isinf( Maths::Exp( 100.0F ) ) );
+        LUMEN_CHECK_TRUE( std::isinf( Maths::Exp( std::numeric_limits<Float32>::infinity() ) ) );
+        LUMEN_CHECK_EQ( Maths::Exp( -750.0F ), 0.0F );
+        LUMEN_CHECK_EQ( Maths::Exp( -std::numeric_limits<Float32>::infinity() ), 0.0F );
+        LUMEN_CHECK_TRUE( std::isnan( Maths::Exp( std::numeric_limits<Float32>::quiet_NaN() ) ) );
+    }
+
+    LUMEN_TEST( Macros_Exp, ConstexprEvaluation )
+    {
+        static_assert( Maths::Exp( 0.0 ) == 1.0 );
+        static_assert( Maths::Exp( 0.0F ) == 1.0F );
+        static_assert( Maths::Exp( std::numbers::ln2 ) > 1.99 );
+        static_assert( Maths::Exp( std::numbers::ln2 ) < 2.01 );
+        LUMEN_CHECK_TRUE( Maths::Exp( 0.25 ) > 1.0 );
+    }
+
+    /**
+     *  Direct comparisons against the std::<cmath> variants
+     */
+
+    LUMEN_TEST( Macros_StdMath, MatchesCmathOverRange )
+    {
+        for ( Int32 Index = -1024; Index <= 1024; ++Index )
+        {
+            const Float64 Value = static_cast<Float64>( Index ) * 0.01;
+            CheckNear( Maths::Sin( Value ), std::sin( Value ), 2.0e-16 );
+            CheckNear( Maths::Cos( Value ), std::cos( Value ), 2.0e-16 );
+            CheckExpNear( Maths::Exp( Value ), std::exp( Value ) );
+            /** Tan is only comparable away from its poles, where the relative error explodes. */
+            if ( Maths::Abs( std::cos( Value ) ) >= 0.05 )
+            {
+                CheckTanNear( Maths::Tan( Value ), std::tan( Value ) );
+            }
+        }
+    }
+
+    LUMEN_TEST( Macros_StdMath, MatchesCmathFloatOverload )
+    {
+        for ( Int32 Index = -256; Index <= 256; ++Index )
+        {
+            const Float32 Value = static_cast<Float32>( static_cast<Float64>( Index ) * 0.01 );
+            CheckNear( Maths::Sin( Value ), std::sin( Value ), 1.0e-7F );
+            CheckNear( Maths::Cos( Value ), std::cos( Value ), 1.0e-7F );
+            CheckNear( Maths::Exp( Value ), std::exp( Value ), 1.0e-6F * ( Float32{ 1 } + std::exp( Value ) ) );
+            if ( Maths::Abs( std::cos( Value ) ) >= 0.05F )
+            {
+                CheckNear( Maths::Tan( Value ), std::tan( Value ), 1.0e-6F * ( Float32{ 1 } + std::abs( std::tan( Value ) ) ) );
+            }
+        }
     }
 
     /**

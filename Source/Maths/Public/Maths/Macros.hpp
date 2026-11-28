@@ -46,6 +46,7 @@ namespace Maths
     template <Concepts::CFloatingPoint Type> constexpr Type Sin ( Type V ) noexcept;
     template <Concepts::CFloatingPoint Type> constexpr Type Cos ( Type V ) noexcept;
     template <Concepts::CFloatingPoint Type> constexpr Type Tan ( Type V ) noexcept;
+    template <Concepts::CFloatingPoint Type> constexpr Type Exp ( Type V ) noexcept;
 
 } // namespace Maths
 
