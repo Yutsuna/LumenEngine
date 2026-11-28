@@ -16,6 +16,7 @@
 
 #include <Memory/Span.hpp>
 #include <Memory/UniquePtr.hpp>
+#include <Services/ServiceDependency.hpp>
 #include <Templates/Vector.hpp>
 
 #include <String/StringView.hpp>
@@ -28,6 +29,15 @@ namespace Launch
 
     class IEngineModule;
     class FLaunchModuleStack;
+
+    /** @struct FModuleEnvironment
+     * @brief Configuration available during initialization without granting service access.
+     */
+    struct FModuleEnvironment
+    {
+        const FLaunchEngineConfig &Config;
+        const FCommandLine &CommandLine;
+    };
 
     /**
      * @brief Stable compile-time module or service identifier (safe across shared library boundaries).
@@ -92,6 +102,7 @@ namespace Launch
         FStringView Name;
         FStringView QualifiedName;
         void *( *Upcast )( IEngineModule * ) noexcept = nullptr;
+        UInt32 InterfaceVersion                       = 1U;
     };
 
     /**
@@ -119,6 +130,7 @@ namespace Launch
     public:
 
         [[nodiscard]] void *FindRaw ( FModuleId InId ) const noexcept;
+        [[nodiscard]] TVector<void *> FindAllRaw ( FModuleId InId ) const noexcept;
         [[nodiscard]] const FLaunchEngineConfig &GetConfig () const noexcept;
         [[nodiscard]] const FCommandLine &GetCommandLine () const noexcept;
 
@@ -193,6 +205,30 @@ namespace Launch
         FStringView ModuleName = "Unknown";
     };
 
+    /**
+     * @class TModule
+     * @brief CRTP module base using its completed derived type's FDependencies aggregate.
+     */
+    template <typename TDerived> class TModule : public IEngineModule
+    {
+    public:
+
+        TModule () noexcept           = default;
+        ~TModule () noexcept override = default;
+
+    protected:
+
+        [[nodiscard]] const FLaunchEngineConfig &GetConfig () const noexcept;
+        [[nodiscard]] const FCommandLine &GetCommandLine () const noexcept;
+
+    private:
+
+        const FLaunchEngineConfig *Config = nullptr;
+        const FCommandLine *CommandLine   = nullptr;
+
+        friend struct Internal::FDependencyAccess;
+    };
+
     using FModuleResult = TLaunchResult<TUniquePtr<IEngineModule>>;
 
     /**
@@ -208,14 +244,23 @@ namespace Launch
         TSpan<const FServiceProvider> Provides;
         TSpan<const FModuleDep> Requires;
         TSpan<const FModuleDep> OptionalRequires;
+        TSpan<const FModuleDep> MultipleRequires;
         TSpan<const FModuleDep> Before;
         TSpan<const FStringView> CliOptions;
 
         ETickPhase TickPhase = ETickPhase::Update;
         Int32 LoadPriority   = 0;
 
-        Bool ( *IsEnabled )( const FLaunchEngineConfig &, const FCommandLine & ) noexcept = nullptr;
-        FModuleResult ( *Create )( const FModuleContext & ) noexcept                      = nullptr;
+        Bool ( *IsEnabled )( const FLaunchEngineConfig &, const FCommandLine & ) noexcept                       = nullptr;
+        FModuleResult ( *Create )( const FModuleContext & ) noexcept                                            = nullptr;
+        void ( *Unbind )( IEngineModule * ) noexcept                                                            = nullptr;
+        void ( *FixedTickThunk )( IEngineModule *, Float64 ) noexcept                                           = nullptr;
+        void ( *TickThunk )( IEngineModule *, Float64, Float64 ) noexcept                                       = nullptr;
+        void ( *UnbindServices )( IEngineModule *, TSpan<const FModuleId> ) noexcept                            = nullptr;
+        void ( *BindServices )( IEngineModule *, const FModuleContext &, TSpan<const FModuleId> ) noexcept      = nullptr;
+        Int32 SelectionPriority                                                                                 = 0;
+        void ( *SetEnvironment )( IEngineModule *, const FLaunchEngineConfig &, const FCommandLine & ) noexcept = nullptr;
+        void ( *Destroy )( IEngineModule * ) noexcept                                                           = nullptr;
 
         FModuleDescriptor *Next = nullptr;
         Bool bRegistered        = false;
@@ -226,6 +271,8 @@ namespace Launch
      * @details Intended for `LUMEN_REGISTER_MODULE` or dynamic plugin entry points.
      */
     LAUNCH_EXPORT void RegisterModuleDescriptor ( FModuleDescriptor &InDescriptor ) noexcept;
+    /** @brief Unlinks a descriptor after all its instances and external references are quiescent. */
+    LAUNCH_EXPORT void UnregisterModuleDescriptor ( FModuleDescriptor &InDescriptor ) noexcept;
 
     /** @brief Head of the intrusive registered module descriptor list. */
     [[nodiscard]] LAUNCH_EXPORT const FModuleDescriptor *GetRegisteredModuleHead () noexcept;

@@ -203,6 +203,7 @@ namespace
             .Provides         = {},
             .Requires         = {},
             .OptionalRequires = {},
+            .MultipleRequires = {},
             .Before           = {},
             .CliOptions       = {},
             .TickPhase        = Launch::ETickPhase::Update,
