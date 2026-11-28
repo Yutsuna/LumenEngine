@@ -265,7 +265,7 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererState::Start ( con
     LUMEN_EXPECT( _, CreateResources() );
 
     const TExpected<void, ERenderExecutorError> Started =
-        Executor.Start( FRenderExecutorDesc{ .CommandCapacity = InDesc.CommandCapacity }, Owner );
+        Executor.Start( FRenderExecutorDesc{ .CommandCapacity = InDesc.CommandCapacity, .InitialExtent = InDesc.Extent }, Owner );
     if ( not Started ) [[unlikely]]
     {
         return MakeUnexpected( ToRendererError( Started.Error() ) );
@@ -1128,7 +1128,8 @@ void Lumen::FRendererState::ApplyResize ( const RHI::FRHIExtent3D &InExtent, FRe
         return;
     }
 
-    Extent = InExtent;
+    Extent             = InExtent;
+    InOutStatus.Extent = { Extent.Width, Extent.Height, Extent.Depth };
     TargetTexture.Emplace( *TextureResult );
     TargetView.Emplace( *ViewResult );
     RenderingDesc.Area                     = RHI::FRHIRect2D{ 0, 0, Extent.Width, Extent.Height };

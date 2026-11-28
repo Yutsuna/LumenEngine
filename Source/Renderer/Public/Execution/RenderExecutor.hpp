@@ -32,6 +32,7 @@ namespace Thread
 struct FRenderExecutorDesc
 {
     USize CommandCapacity = 64ULL;
+    FRenderExtent3D InitialExtent{ 1U, 1U, 1U };
 };
 
 /**
