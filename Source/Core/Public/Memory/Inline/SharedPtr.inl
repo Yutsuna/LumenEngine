@@ -80,6 +80,19 @@ template <typename Type> TSharedPtr<Type> &TSharedPtr<Type>::operator=( const TS
     return *this;
 }
 
+template <typename Type> TSharedPtr<Type> &TSharedPtr<Type>::operator=( TSharedPtr &&Other ) noexcept
+{
+    if ( this != &Other )
+    {
+        Reset();
+        Object           = Other.Object;
+        Controller       = Other.Controller;
+        Other.Object     = nullptr;
+        Other.Controller = nullptr;
+    }
+    return *this;
+}
+
 template <typename Type> TSharedPtr<Type> &TSharedPtr<Type>::operator=( const TSharedRef<Type> &Other ) noexcept
 {
     Release();
