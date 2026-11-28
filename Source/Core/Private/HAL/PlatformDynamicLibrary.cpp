@@ -22,7 +22,6 @@ extern "C"
 #endif
 }
 
-
 #include <string>
 
 /**
