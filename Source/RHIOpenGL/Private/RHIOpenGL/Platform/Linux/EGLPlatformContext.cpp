@@ -14,6 +14,7 @@
     #include <HAL/LockGuard.hpp>
     #include <HAL/PlatformMutex.hpp>
 
+    #include <Logging/Logger.hpp>
     #include <RHI/Types/RHIError.hpp>
 
     #include <String/String.hpp>
@@ -26,6 +27,8 @@
 
 namespace
 {
+
+LUMEN_LOG_DEFINE_CATEGORY( LogEGLPlatform, "EGLPlatform" );
 
 inline Lumen::UPtr LoadEglSymbol ( void *InLibrary, const Lumen::AnsiChar *InName ) noexcept
 {
@@ -148,12 +151,17 @@ Lumen::RHIOpenGL::FEGLPlatformContext::Initialize ( const Bool bEnableDebug,
         }
     }
     /* Ownership starts here: an eglInitialize failure still leaves a display that must be terminated. */
-    bDisplayInitialized = bInitializeDisplay;
-    if ( Display == 0U or ( bInitializeDisplay and InitializeDisplay( Display, nullptr, nullptr ) == EglFalse ) or
-         BindAPI( EglOpenGLApi ) == EglFalse )
+    bDisplayInitialized      = bInitializeDisplay;
+    const Bool bDisplayReady = Display != 0U;
+    const Bool bInitialized  = not bInitializeDisplay or InitializeDisplay( Display, nullptr, nullptr ) != EglFalse;
+    const Bool bApiBound     = bDisplayReady and BindAPI( EglOpenGLApi ) != EglFalse;
+    if ( not bDisplayReady or not bInitialized or not bApiBound )
     {
         const EGLenum Error = ( GetErrorProc != nullptr ) ? GetErrorProc() : 0U;
-        ( void )Error;
+        LUMEN_LOG_ERROR(
+            LogEGLPlatform,
+            "Display init failed: display={:#x}, platformDisplay={}, eglInitialize={}, eglBindAPI={}, eglError={:#x}.", Display,
+            GetPlatformDisplay != nullptr, bInitialized, bApiBound, Error );
         AbortInitialize();
         return EglFailure( "Unable to initialize the EGL display for the OpenGL API." );
     }
