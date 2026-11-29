@@ -46,7 +46,7 @@ Bool Launch::FCommandLine::HasSwitch ( const FStringView InName ) const noexcept
     } );
 }
 
-Launch::TLaunchResult<std::string_view> Launch::FCommandLine::GetValue ( const FStringView InKey ) const noexcept
+Launch::TLaunchResult<FStringView> Launch::FCommandLine::GetValue ( const FStringView InKey ) const noexcept
 {
     for ( const AnsiChar *const Raw : Arguments )
     {

@@ -16,7 +16,8 @@ namespace Lumen
 namespace Launch
 {
 
-    /** @class FLaunchWorldModule
+    /**
+     * @class FLaunchWorldModule
      * @brief Stable-order world scheduler using FWorld::TryTick exactly once per world and frame.
      */
     class RUNTIME_EXPORT FLaunchWorldModule final : public TModule<FLaunchWorldModule>, public IWorldService

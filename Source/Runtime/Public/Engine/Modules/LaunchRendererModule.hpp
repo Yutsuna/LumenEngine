@@ -18,7 +18,8 @@ namespace Lumen
 namespace Launch
 {
 
-    /** @class FLaunchRendererModule
+    /**
+     * @class FLaunchRendererModule
      * @brief Backend-neutral renderer provider; shutdown blocks until the render worker is joined.
      */
     class RUNTIME_EXPORT FLaunchRendererModule final : public TModule<FLaunchRendererModule>, public IRenderService

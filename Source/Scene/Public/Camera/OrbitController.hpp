@@ -14,7 +14,8 @@
 namespace Lumen
 {
 
-/** @struct FOrbitCameraState
+/**
+ * @struct FOrbitCameraState
  * @brief Yaw, pitch, distance and fixed orbit target.
  */
 struct SCENE_EXPORT FOrbitCameraState
@@ -25,7 +26,8 @@ struct SCENE_EXPORT FOrbitCameraState
     Maths::FVec3f Target = Maths::FVec3f( 0.0F, 1.05F, 0.0F );
 };
 
-/** @struct FOrbitCameraBasis
+/**
+ * @struct FOrbitCameraBasis
  * @brief Orthonormal camera basis and world position.
  */
 struct SCENE_EXPORT FOrbitCameraBasis
@@ -42,7 +44,8 @@ struct SCENE_EXPORT FOrbitCameraBasis
 [[nodiscard]] SCENE_EXPORT FOrbitCameraState ApplyOrbitZoom ( const FOrbitCameraState &InState, Float32 InWheelDelta ) noexcept;
 [[nodiscard]] SCENE_EXPORT FOrbitCameraBasis ComputeOrbitCamera ( const FOrbitCameraState &InState ) noexcept;
 
-/** @struct FOrbitControllerDesc
+/**
+ * @struct FOrbitControllerDesc
  * @brief Projection and initial-state policy independent of operating-system input.
  */
 struct SCENE_EXPORT FOrbitControllerDesc
@@ -53,7 +56,8 @@ struct SCENE_EXPORT FOrbitControllerDesc
     Float32 FarPlane           = 1000.0F;
 };
 
-/** @enum EOrbitControllerError
+/**
+ * @enum EOrbitControllerError
  * @brief Initialization failures translated by an application into its own error domain.
  */
 enum class EOrbitControllerError : UInt8
@@ -65,7 +69,8 @@ enum class EOrbitControllerError : UInt8
     SnapshotFailed,
 };
 
-/** @class FOrbitController
+/**
+ * @class FOrbitController
  * @brief Owns orbital policy while the caller retains ownership of the world and journal.
  */
 class SCENE_EXPORT FOrbitController final

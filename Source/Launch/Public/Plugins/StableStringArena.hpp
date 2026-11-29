@@ -16,7 +16,8 @@ namespace Lumen
 namespace Launch
 {
 
-    /** @class FStableStringArena
+    /**
+     * @class FStableStringArena
      * @brief Interns strings without individual frees or pointer invalidation until kernel shutdown.
      */
     class LAUNCH_EXPORT FStableStringArena final : public FNonCopyable

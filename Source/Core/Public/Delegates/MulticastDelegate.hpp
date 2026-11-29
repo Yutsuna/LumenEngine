@@ -18,7 +18,8 @@ namespace Lumen
 namespace Internal
 {
 
-    /** @struct FDelegateControl
+    /**
+     * @struct FDelegateControl
      * @brief Shared connection endpoint; it never owns the emitting delegate.
      */
     struct FDelegateControl
@@ -60,7 +61,8 @@ private:
     template <typename... TArgs> friend class TMulticastDelegate;
 };
 
-/** @struct TDelegateCallback
+/**
+ * @struct TDelegateCallback
  * @brief Allocation-free erased callback pair.
  */
 template <typename... TArgs> struct TDelegateCallback

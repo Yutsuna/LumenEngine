@@ -17,7 +17,8 @@ namespace Lumen
 namespace
 {
 
-    /** @class FReplayHashActor
+    /**
+     * @class FReplayHashActor
      * @brief Folds each received ingress payload into one canonical FNV-1a digest.
      */
     class FReplayHashActor final : public AActor

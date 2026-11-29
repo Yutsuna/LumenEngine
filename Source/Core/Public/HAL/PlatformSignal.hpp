@@ -113,7 +113,8 @@ namespace HAL
         /** @brief Map of registered signal handlers for each system signal (guarded by ListenersMutex) */
         static FSignalHandlerMap SignalListeners;
 
-        /** @brief Protects SignalListeners. Never taken from the OS signal handler (it could interrupt the holder and
+        /**
+         * @brief Protects SignalListeners. Never taken from the OS signal handler (it could interrupt the holder and
          * self-deadlock). */
         static FPlatformRecursiveSharedMutex ListenersMutex;
 

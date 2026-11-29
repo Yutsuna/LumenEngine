@@ -28,7 +28,8 @@ namespace
     constexpr USize RetiredActorCount = 100ULL;
     constexpr USize MaxLifecycleChurn = 1024ULL;
 
-    /** @class FBenchLifecycleActor
+    /**
+     * @class FBenchLifecycleActor
      * @brief Minimal actor with lifecycle hooks, used for churn measurements.
      */
     class FBenchLifecycleActor final : public AActor

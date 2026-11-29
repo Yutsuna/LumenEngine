@@ -6,9 +6,9 @@
 #include <Launch/LaunchModuleStack.hpp>
 
 #include <Algo/ForEach.hpp>
+#include <Algo/Sort.hpp>
 #include <Logging/Logger.hpp>
 
-#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -388,7 +388,7 @@ Lumen::Launch::FLaunchModuleStack::StartAll ( const TSpan<const FModuleDescripto
     }
 
     /** 5. Build cache-friendly Tick dispatch list sorted by `(TickPhase, TopologicalOrder)`. */
-    std::sort( TickEntries.begin(), TickEntries.end(), [] ( const FTickEntry &InLeft, const FTickEntry &InRight ) noexcept -> Bool
+    Algo::Sort( TickEntries, [] ( const FTickEntry &InLeft, const FTickEntry &InRight ) noexcept -> Bool
     {
         if ( InLeft.Phase != InRight.Phase )
         {

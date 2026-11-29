@@ -33,7 +33,8 @@ LUMEN_NO_INLINE FPayload MakeHeavyPayload ( const Lumen::Int32 InSeed ) noexcept
     return FPayload( InSeed );
 }
 
-/** @brief Eagerly computed fallback used by the ValueOr pair.
+/**
+ * @brief Eagerly computed fallback used by the ValueOr pair.
  *  @details Reads a volatile seed so the compiler cannot hoist the work out of a timed loop.
  */
 LUMEN_NO_INLINE Lumen::Int32 MakeFallback ( const Lumen::Int32 InSeed ) noexcept

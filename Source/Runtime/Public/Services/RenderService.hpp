@@ -26,7 +26,8 @@ namespace Launch
         struct FRenderSessionState;
     }
 
-    /** @enum ERenderReadbackPolicy
+    /**
+     * @enum ERenderReadbackPolicy
      * @brief Selects readback by surface role instead of client-side device capability probes.
      */
     enum class ERenderReadbackPolicy : UInt8
@@ -35,7 +36,8 @@ namespace Launch
         WhenHeadless,
     };
 
-    /** @struct FRenderSessionDesc
+    /**
+     * @struct FRenderSessionDesc
      * @brief Inputs for one renderer session sharing its source world's lifetime.
      */
     struct RUNTIME_EXPORT FRenderSessionDesc
@@ -45,7 +47,8 @@ namespace Launch
         ERenderReadbackPolicy Readback = ERenderReadbackPolicy::None;
     };
 
-    /** @class FRenderSession
+    /**
+     * @class FRenderSession
      * @brief Move-only session handle; reset joins the render thread before releasing its world lease.
      */
     class RUNTIME_EXPORT FRenderSession final : public FNonCopyable
@@ -73,7 +76,8 @@ namespace Launch
         friend class FLaunchRendererModule;
     };
 
-    /** @class IRenderService
+    /**
+     * @class IRenderService
      * @brief Owns render sessions and publishes only game-thread callbacks.
      */
     class RUNTIME_EXPORT IRenderService

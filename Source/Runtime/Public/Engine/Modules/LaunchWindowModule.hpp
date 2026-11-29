@@ -17,7 +17,8 @@ namespace Lumen
 namespace Launch
 {
 
-    /** @class FLaunchWindowModule
+    /**
+     * @class FLaunchWindowModule
      * @brief Owns the native window and unregisters its internal sink before releasing it.
      */
     class RUNTIME_EXPORT FLaunchWindowModule final : public TModule<FLaunchWindowModule>,

@@ -17,7 +17,8 @@ namespace Lumen
 namespace Launch
 {
 
-    /** @class FPluginHost
+    /**
+     * @class FPluginHost
      * @brief Loads same-toolchain plugin manifests and unloads only after module quiescence.
      */
     class LAUNCH_EXPORT FPluginHost final : public FNonCopyable

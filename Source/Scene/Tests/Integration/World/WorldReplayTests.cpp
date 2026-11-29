@@ -20,7 +20,8 @@ namespace Lumen
 namespace
 {
 
-    /** @class FEmittingActor
+    /**
+     * @class FEmittingActor
      * @brief Emits a deterministic burst tagged with its own ID.
      */
     class FEmittingActor final : public AActor
@@ -74,7 +75,8 @@ namespace
         TAtomic<UInt32> LastError    = { 0U };
     };
 
-    /** @class FCollectingActor
+    /**
+     * @class FCollectingActor
      * @brief Appends received payloads to a single-consumer trace.
      */
     class FCollectingActor final : public AActor
@@ -97,7 +99,8 @@ namespace
         TVector<UInt32> *Trace = nullptr;
     };
 
-    /** @class FJournalSenderActor
+    /**
+     * @class FJournalSenderActor
      * @brief Emits one seeded payload per tick derived only from local state.
      */
     class FJournalSenderActor final : public AActor
@@ -143,7 +146,8 @@ namespace
         TAtomic<UInt32> LastError = { 0U };
     };
 
-    /** @class FJournalCommandActor
+    /**
+     * @class FJournalCommandActor
      * @brief Requests a deferred broadcast on a fixed seeded cadence.
      */
     class FJournalCommandActor final : public AActor

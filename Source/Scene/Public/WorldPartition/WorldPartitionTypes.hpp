@@ -42,14 +42,20 @@ inline constexpr SCENE_EXPORT FWorldCellId InvalidWorldCellId{};
 
 static_assert( Concepts::CTriviallyCopyable<FWorldCellId> );
 
-/** @enum EWorldCellState @brief Logical streaming state of one cell. */
+/**
+ * @enum EWorldCellState
+ * @brief Logical streaming state of one cell.
+ */
 enum class EWorldCellState : UInt8
 {
     Unloaded,
     Loaded,
 };
 
-/** @enum EPartitionCommandKind @brief Journaled partition mutations in canonical order. */
+/**
+ * @enum EPartitionCommandKind
+ * @brief Journaled partition mutations in canonical order.
+ */
 enum class EPartitionCommandKind : UInt8
 {
     AssignActor   = 0U,
@@ -58,7 +64,10 @@ enum class EPartitionCommandKind : UInt8
     UnloadCell    = 3U,
 };
 
-/** @enum EWorldPartitionError @brief Structured, non-throwing partition failures. */
+/**
+ * @enum EWorldPartitionError
+ * @brief Structured, non-throwing partition failures.
+ */
 enum class EWorldPartitionError : UInt8
 {
     None                 = 0U,
@@ -113,7 +122,10 @@ struct SCENE_EXPORT FPartitionJournalRecord final
 
 static_assert( Concepts::CTriviallyCopyable<FPartitionJournalRecord> );
 
-/** @struct FWorldPartitionStats @brief Latest-only counters of one partition. */
+/**
+ * @struct FWorldPartitionStats
+ * @brief Latest-only counters of one partition.
+ */
 struct SCENE_EXPORT FWorldPartitionStats final
 {
     USize AssignedActorCount = 0ULL;

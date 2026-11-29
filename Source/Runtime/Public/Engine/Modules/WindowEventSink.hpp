@@ -13,7 +13,8 @@ class FGenericWindow;
 
 namespace Launch
 {
-    /** @class IWindowEventSink
+    /**
+     * @class IWindowEventSink
      * @brief Receives native window events without adding them to the input contract.
      */
     class IWindowEventSink

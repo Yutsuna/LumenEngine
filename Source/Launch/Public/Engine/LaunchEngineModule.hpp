@@ -30,7 +30,8 @@ namespace Launch
     class IEngineModule;
     class FLaunchModuleStack;
 
-    /** @struct FModuleEnvironment
+    /**
+     * @struct FModuleEnvironment
      * @brief Configuration available during initialization without granting service access.
      */
     struct FModuleEnvironment

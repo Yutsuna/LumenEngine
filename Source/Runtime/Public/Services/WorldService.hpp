@@ -25,7 +25,8 @@ namespace Launch
         struct FWorldLease;
     }
 
-    /** @enum EWorldPostError
+    /**
+     * @enum EWorldPostError
      * @brief Failures accepted while journaling an external world message.
      */
     enum class EWorldPostError : UInt8
@@ -35,7 +36,8 @@ namespace Launch
         FrameOrderViolation,
     };
 
-    /** @class FWorldHandle
+    /**
+     * @class FWorldHandle
      * @brief Removes a world from ticking on reset while renderer leases may retain its snapshots.
      */
     class RUNTIME_EXPORT FWorldHandle final : public FNonCopyable
@@ -69,7 +71,8 @@ namespace Launch
         friend class FLaunchRendererModule;
     };
 
-    /** @class IWorldService
+    /**
+     * @class IWorldService
      * @brief Creates worlds; the provider ticks all live handles in stable creation order.
      */
     class RUNTIME_EXPORT IWorldService

@@ -33,7 +33,8 @@ namespace
         return Desc;
     }
 
-    /** @class FHierarchyCommandActor
+    /**
+     * @class FHierarchyCommandActor
      * @brief Issues one hierarchy operation per tick from inside the actor phase.
      */
     class FHierarchyCommandActor final : public AActor

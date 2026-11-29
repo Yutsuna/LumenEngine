@@ -79,14 +79,20 @@ enum class ERenderLightType : UInt8
     Spot,
 };
 
-/** @struct FRenderBounds @brief World-space axis-aligned bounds. */
+/**
+ * @struct FRenderBounds
+ * @brief World-space axis-aligned bounds.
+ */
 struct SCENE_EXPORT FRenderBounds final
 {
     Maths::FVec3f Min;
     Maths::FVec3f Max;
 };
 
-/** @struct FRenderViewport @brief Camera viewport and depth range in normalized depth units. */
+/**
+ * @struct FRenderViewport
+ * @brief Camera viewport and depth range in normalized depth units.
+ */
 struct SCENE_EXPORT FRenderViewport final
 {
     Float32 X        = 0.0F;
@@ -97,7 +103,10 @@ struct SCENE_EXPORT FRenderViewport final
     Float32 MaxDepth = 1.0F;
 };
 
-/** @struct FRenderTransformRecord @brief World transform, bounds and visibility for one render proxy. */
+/**
+ * @struct FRenderTransformRecord
+ * @brief World transform, bounds and visibility for one render proxy.
+ */
 struct SCENE_EXPORT FRenderTransformRecord final
 {
     FRenderProxyId ProxyId;
@@ -106,7 +115,10 @@ struct SCENE_EXPORT FRenderTransformRecord final
     ERenderTransformFlags Flags = ERenderTransformFlags::Visible;
 };
 
-/** @struct FRenderMeshRecord @brief Content references and canonical transform index for one mesh proxy. */
+/**
+ * @struct FRenderMeshRecord
+ * @brief Content references and canonical transform index for one mesh proxy.
+ */
 struct SCENE_EXPORT FRenderMeshRecord final
 {
     FRenderProxyId ProxyId;
@@ -116,7 +128,10 @@ struct SCENE_EXPORT FRenderMeshRecord final
     ERenderMeshFlags Flags = ERenderMeshFlags::Visible;
 };
 
-/** @struct FRenderCameraRecord @brief Camera matrices, clipping planes and viewport for one camera proxy. */
+/**
+ * @struct FRenderCameraRecord
+ * @brief Camera matrices, clipping planes and viewport for one camera proxy.
+ */
 struct SCENE_EXPORT FRenderCameraRecord final
 {
     FRenderProxyId ProxyId;
@@ -128,7 +143,10 @@ struct SCENE_EXPORT FRenderCameraRecord final
     ERenderCameraFlags Flags = ERenderCameraFlags::None;
 };
 
-/** @struct FRenderLightRecord @brief Minimal POD light description; it does not promise a complete lighting model. */
+/**
+ * @struct FRenderLightRecord
+ * @brief Minimal POD light description; it does not promise a complete lighting model.
+ */
 struct SCENE_EXPORT FRenderLightRecord final
 {
     FRenderProxyId ProxyId;

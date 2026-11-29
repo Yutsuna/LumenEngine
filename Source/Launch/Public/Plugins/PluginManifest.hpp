@@ -16,7 +16,8 @@ namespace Launch
     inline constexpr UInt32 PluginContractVersion         = 1U;
     inline constexpr const AnsiChar *PluginManifestSymbol = "LumenGetPluginManifest";
 
-    /** @struct FPluginDescriptor
+    /**
+     * @struct FPluginDescriptor
      * @brief C-layout reference to a same-ABI C++ module descriptor.
      */
     struct FPluginDescriptor
@@ -25,7 +26,8 @@ namespace Launch
         const void *ModuleDescriptor = nullptr;
     };
 
-    /** @struct FPluginManifest
+    /**
+     * @struct FPluginManifest
      * @brief Immutable plugin metadata valid only while its library is loaded.
      */
     struct FPluginManifest

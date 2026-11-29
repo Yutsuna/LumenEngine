@@ -12,7 +12,8 @@ namespace Lumen
 
 class FCompiledRenderGraph;
 
-/** @class FRenderGraphBuilder
+/**
+ * @class FRenderGraphBuilder
  * @brief Declares resources, accesses, explicit dependencies, exports, and pass ordinals.
  * @details No container grows beyond FRenderGraphCapacities. Handles are graph-scoped
  *          and compilation consumes the builder.

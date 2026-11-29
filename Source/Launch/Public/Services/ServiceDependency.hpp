@@ -64,7 +64,8 @@ namespace Launch
         static constexpr EServiceDependencyKind Kind = EServiceDependencyKind::Multiple;
     };
 
-    /** @class TRequiredService
+    /**
+     * @class TRequiredService
      * @brief Non-null service reference whose provider outlives the dependent module.
      */
     template <typename T> class TRequiredService final
@@ -82,7 +83,8 @@ namespace Launch
         friend struct Internal::FDependencyAccess;
     };
 
-    /** @class TOptionalService
+    /**
+     * @class TOptionalService
      * @brief Passively observed nullable service reference, patched at safe points.
      */
     template <typename T> class TOptionalService final
@@ -98,7 +100,8 @@ namespace Launch
         friend struct Internal::FDependencyAccess;
     };
 
-    /** @class TObservedService
+    /**
+     * @class TObservedService
      * @brief Service received only through OnBound/OnUnbound callbacks.
      */
     template <typename T> class TObservedService final
@@ -111,7 +114,8 @@ namespace Launch
         friend struct Internal::FDependencyAccess;
     };
 
-    /** @class TServiceSet
+    /**
+     * @class TServiceSet
      * @brief Deterministically ordered cache of all providers for one service.
      */
     template <typename T> class TServiceSet final
@@ -137,7 +141,8 @@ namespace Launch
         };
     } // namespace Internal
 
-    /** @class TServiceRef
+    /**
+     * @class TServiceRef
      * @brief Out-of-graph reference invalidated when its provider is removed.
      */
     template <typename T> class TServiceRef final

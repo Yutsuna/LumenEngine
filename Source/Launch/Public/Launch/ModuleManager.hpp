@@ -16,7 +16,8 @@ namespace Lumen
 namespace Launch
 {
 
-    /** @enum EModuleState
+    /**
+     * @enum EModuleState
      * @brief Observable lifecycle state of one catalog node.
      */
     enum class EModuleState : UInt8
@@ -28,7 +29,8 @@ namespace Launch
         Failed,
     };
 
-    /** @struct FModuleStatus
+    /**
+     * @struct FModuleStatus
      * @brief Stable diagnostic snapshot for tooling.
      */
     struct LAUNCH_EXPORT FModuleStatus
@@ -40,7 +42,8 @@ namespace Launch
         UInt64 NextRetryFrame = 0ULL;
     };
 
-    /** @class FModuleManager
+    /**
+     * @class FModuleManager
      * @brief Owns a static catalog and applies load/unload/provider changes at a safe point.
      */
     class LAUNCH_EXPORT FModuleManager final : public FNonCopyable

@@ -18,7 +18,8 @@ namespace Lumen
 namespace HAL
 {
 
-    /** @struct FDynamicLibraryError
+    /**
+     * @struct FDynamicLibraryError
      * @brief Owned diagnostic independent of the loaded library's lifetime.
      */
     struct CORE_EXPORT FDynamicLibraryError
@@ -26,7 +27,8 @@ namespace HAL
         FString Message;
     };
 
-    /** @class FPlatformDynamicLibrary
+    /**
+     * @class FPlatformDynamicLibrary
      * @brief Move-only native module handle. Callers must prove quiescence before Unload.
      */
     class CORE_EXPORT FPlatformDynamicLibrary final : public FNonCopyable

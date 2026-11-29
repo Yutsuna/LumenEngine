@@ -25,7 +25,8 @@ namespace Launch
     class FLaunchApplicationModule;
     class FLaunchWindowModule;
 
-    /** @class FLaunchMessageHandler
+    /**
+     * @class FLaunchMessageHandler
      * @brief Single AppCore handler; forwards values to subscriptions instead of linked decorators.
      */
     class FLaunchMessageHandler final : public FGenericApplicationMessageHandler
@@ -53,7 +54,8 @@ namespace Launch
         FLaunchApplicationModule *Owner = nullptr;
     };
 
-    /** @class FLaunchApplicationModule
+    /**
+     * @class FLaunchApplicationModule
      * @brief Owns the platform application and game-thread input delegates.
      */
     class RUNTIME_EXPORT FLaunchApplicationModule final : public TModule<FLaunchApplicationModule>, public IInputService
