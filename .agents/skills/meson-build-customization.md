@@ -92,14 +92,14 @@ Globals the machinery supplies, not definition keys:
 | --- | --- | --- |
 | `FileSystem = import('fs')` | `Meson:37` | `Source:30`, `Public:18`, `Private:27,33,64`, `Tests:24,43-44,59`, `Benchmarks:25,44-45,60` |
 | `OSName = host_machine.system()` | `Meson:38` | `AppCore:8` |
-| `SourceRoot = meson.project_source_root() / 'Source'` | `Meson:50` | `Private:18`, `Tests:18`, `Benchmarks:19` |
+| `SourceRoot = meson.project_source_root() / 'Source'` | `Meson:52` | `Private:18`, `Tests:18`, `Benchmarks:19` |
 | `ALL_WARNINGS` | `Meson:6-29,33-34` | all module targets via `CompileArguments`; `Tests:80,87-88`; `Benchmarks:77,84-85` |
 | `ModuleDefinitions` | `Meson:54`, filled `Source:32` | all four stage files |
-| `PublicIncludes` | `Meson:45`, filled `Public:22` | `Private:21`, `Tests:56`, `Benchmarks:57` |
+| `PublicIncludes` | `Meson:47`, filled `Public:22` | `Private:21`, `Tests:56`, `Benchmarks:57` |
 | `GlobalModules` | `Meson:43`, filled `Private:276` | `Private:92,104`; `Benchmarks:68,72,74` |
 | `GlobalTestModules` | `Meson:44`, filled `Private:277` | `Tests:64`; `Benchmarks:66` |
 | `GlobalModuleTargets` | `Meson:46`, filled `Private:278` | `Tests:71-77` (resolves `TestBuildDepends` for `test(depends:)`) |
-| `RuntimeLibraries` | `Meson:48`, filled `Private:222` | no in-tree consumer (the former example DLL-staging step is gone) |
+| `RuntimeLibraries` | `Meson:50`, filled `Private:222` | no in-tree consumer (the former example DLL-staging step is gone) |
 
 `ALL_WARNINGS` is the single source of warning flags (`-Werror`,
 `-Wconversion`, `-Wsign-conversion`, `-Wold-style-cast`, `-Wshadow`,
@@ -214,7 +214,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:269`).
 | `.contains()` | `Private:75`, `Benchmarks:73` | `not ModuleDependencies.contains('Core')` |
 | `.length()` | `Private:138,143` | gates target creation |
 | list/scalar `+=` | `Source:17,32`; `Meson:34`; `Private:28,44,70,76,98,110,115-116,128,132,193-194,222,276-278`; `Tests:35,40,47,57,60,62,65,77`; `Benchmarks:36,41,48,58,61,63,70,74`; `RHIOpenGL:13`; `RHIVulkan:10`; `AppCore:9` | scalar appends one element |
-| `/` string path join | `Source:30`; `Meson:50`; `Private:18,19,63,121,187`; `Tests:18-20,43-44,47`; `Benchmarks:19-21,44-45,48`; `RHIVulkan:23`; `RHIOpenGL:54` | works on relative and absolute strings |
+| `/` string path join | `Source:30`; `Meson:52`; `Private:18,19,63,121,187`; `Tests:18-20,43-44,47`; `Benchmarks:19-21,44-45,48`; `RHIVulkan:23`; `RHIOpenGL:54` | works on relative and absolute strings |
 | `.format()` | `Public:14`; `Private:25,38,57,67,83,95,107,188,269`; `Tests:29,53,54,74,93`; `Benchmarks:30,54,55,80,90` | `@0@` placeholders |
 | `.to_upper()` | `Private:184,195` | export macro prefix |
 | `.strip()` | `Private:41`; `Tests:32`; `Benchmarks:33` | cleans `run_command().stdout()` |
@@ -240,7 +240,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:269`).
 | `test()` | `Tests:92-99` | `workdir : meson.project_source_root()`, `suite : ModuleName`, `env : TestEnvironment`, `depends : TestBuildDepends`; default 30 s timeout |
 | `benchmark()` | `Benchmarks:89-95` | same kwargs plus `timeout : 0` (`:89`) — long benchmarks otherwise kill whole suites |
 | `meson.current_source_dir()` | module files at line 9; `RHIVulkan:23`; `RHIOpenGL:54` | module paths and LSAN suppression paths |
-| `meson.project_source_root()` | `Meson:50`; `Private:187`; `Tests:47,95`; `Benchmarks:48,92` | shared tools/headers and test workdir |
+| `meson.project_source_root()` | `Meson:52`; `Private:187`; `Tests:47,95`; `Benchmarks:48,92` | shared tools/headers and test workdir |
 
 ## 6. Options and conditionals
 
@@ -269,6 +269,11 @@ Any other string triggers `error('Unknown module type: …')` (`Private:269`).
   modules) or `GlobalModules`, plus `Extra*Dependencies`. Core is auto-linked
   into benchmarks only when `ModuleName != 'Core'`, `Core` exists and is not
   already in `Depends` (`Benchmarks:72-75`); tests must list `Core` themselves.
+- `TestBuildDepends` names are resolved through `GlobalModuleTargets` and passed
+  to `test(depends:)`: Meson builds those targets before the test runs without
+  linking them. Essential for fixtures loaded by path (e.g. `TestPlugin` in
+  `LaunchTests`) because `meson test --suite` rebuilds only the selected test
+  binary and its declared `depends`.
 - `BenchmarkTestDependency : true` makes a benchmark link the test dependency
   (`Renderer:21`) — needed when it exercises private/static implementation
   objects rather than the exported shared library.
@@ -290,7 +295,9 @@ Any other string triggers `error('Unknown module type: …')` (`Private:269`).
    in the consumer (`RHIOpenGL:34-52`, `Renderer:16-17`). Because module files
    are read in `ModuleNames` order, only reference modules listed earlier.
 3. **Add an environment variable to tests**: append `'KEY=VALUE'` to
-   `TestEnvironment` (`RHIVulkan:22-24`).
+   `TestEnvironment` (`RHIVulkan:22-24`). If the value points at a built file
+   (a fixture, config, shader…), also name its target in `TestBuildDepends` so
+   `meson test --suite` builds it before the test (`Launch:23-24`).
 4. **Add a benchmark-only dependency**: use `ExtraBenchmarkDependencies` or
    `ExtraBenchmarkIncludeDirectories` (`Benchmarks:63,70`); do not pollute
    `Depends`, which also feeds the production target.
