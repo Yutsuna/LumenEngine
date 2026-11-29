@@ -93,14 +93,14 @@ hack, and prefer reusing Core (`rules/core-first.md`).
 
 ## Formatting
 
-- Format with `Scripts/CheckClangFormat.py`: `python3 Scripts/CheckClangFormat.py`
-  checks `Source/` and fails on drift; `python3 Scripts/CheckClangFormat.py --fix`
+- Format with `Scripts/CI/CheckClangFormat.py`: `python3 Scripts/CI/CheckClangFormat.py`
+  checks `Source/` and fails on drift; `python3 Scripts/CI/CheckClangFormat.py --fix`
   reformats files in place — commit the result. It runs in parallel, skips
   files already known valid, and reads `.clang-format`.
 - Enforced by `.clang-format` (LLVM-based): Allman braces, 4-space indent,
   column limit 130, aligned consecutive assignments, **spaces inside
   parentheses** and before parameter lists: `Run ( const Int32 Argc )`.
-  Don't "fix" this; see `Meson/TestRunner.cpp` for canonical examples.
+  Don't "fix" this; see `Scripts/Meson/TestRunner.cpp` for canonical examples.
 - Everything builds with `-Werror` plus aggressive warnings
   (`-Wconversion`, `-Wsign-conversion`, `-Wold-style-cast`, `-Wshadow`…);
   code must be warning-clean.

@@ -86,8 +86,8 @@ on failure.
   claimed. Conformance covers headless draw/dispatch and Null-surface rings;
   it does not verify pixel values from the texture-to-buffer readback path.
 - **Build/verification:** reconfigure the trees with
-  `Scripts/BuildMeson.ps1` / `.bash` when adding a `.cpp`; every configured
+  `Scripts/Tools/BuildMeson.ps1` / `.bash` when adding a `.cpp`; every configured
   tree (`Build`, `Build-Release`, and `Build-TSAN` where TSan exists) must
   compile, `RHIOpenGLTests` must pass (TSan clean where TSan is built), and
-  `python3 Scripts/CheckClangFormat.py` must be clean. Mesa's per-draw
+  `python3 Scripts/CI/CheckClangFormat.py` must be clean. Mesa's per-draw
   driver allocations are covered by `lsan.supp`.

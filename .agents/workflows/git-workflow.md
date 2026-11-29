@@ -3,8 +3,8 @@
 ## PR title is a hard gate
 
 Every PR title must match (validated by
-`.github/workflows/CheckPullRequest.yml` → `Scripts/CheckPullRequest.py`,
-regex in `Scripts/GitHub/Configuration.py`):
+`.github/workflows/CheckPullRequest.yml` → `Scripts/CI/CheckPullRequest.py`,
+regex in `Scripts/CI/GitHub/Configuration.py`):
 
 ```
 <PRType>(<PRScope>): #<IssueNumber> <Description>

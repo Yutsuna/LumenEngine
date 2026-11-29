@@ -1,6 +1,6 @@
 ---
 name: Nix Workflow
-description: How to change or use the Nix layer — flake.nix architecture, declarative deps in Nix/deps.nix, nix build/devshell usage
+description: How to change or use the Nix layer — flake.nix architecture, declarative deps in Scripts/Linux/Nix/deps.nix, nix build/devshell usage
 ---
 
 ## Architecture (verified layout)
@@ -8,15 +8,15 @@ description: How to change or use the Nix layer — flake.nix architecture, decl
 ```
 flake.nix            — entry point; systems: x86_64-linux, aarch64-linux,
                        x86_64-darwin, aarch64-darwin (forAllSystems)
-  ├─ packages.default  = pkgs.callPackage ./Nix/package.nix   (the Lumen package)
-  └─ devShells.default = pkgs.callPackage ./Nix/shell.nix     (the devshell)
+  ├─ packages.default  = pkgs.callPackage ./Scripts/Linux/Nix/package.nix   (the Lumen package)
+  └─ devShells.default = pkgs.callPackage ./Scripts/Linux/Nix/shell.nix     (the devshell)
 
-Nix/deps.nix         — SINGLE declarative source of truth for inputs
-Nix/package.nix      — gcc16Stdenv.mkDerivation; builds the engine
-Nix/shell.nix        — mkShell wrapping deps with dev env hooks
+Scripts/Linux/Nix/deps.nix         — SINGLE declarative source of truth for inputs
+Scripts/Linux/Nix/package.nix      — gcc16Stdenv.mkDerivation; builds the engine
+Scripts/Linux/Nix/shell.nix        — mkShell wrapping deps with dev env hooks
 ```
 
-- `Nix/deps.nix` is **the only place** to declare toolchain and libraries.
+- `Scripts/Linux/Nix/deps.nix` is **the only place** to declare toolchain and libraries.
   `package.nix` and `shell.nix` both `import` it. Never add a dependency
   directly to the flake or to shell/package files.
 - Choose the right list in `deps.nix`:
@@ -45,9 +45,9 @@ Nix/shell.nix        — mkShell wrapping deps with dev env hooks
 
 ## package.nix details agents must respect
 
-- Version is read as the **first line of `../VERSION.md`** — keep that file
+- Version is read as the **first line of `../../../VERSION.md`** — keep that file
   single-line or the package version breaks.
-- `src = pkgs.lib.cleanSource ../.` — gitignored junk is cleaned, but keep
+- `src = pkgs.lib.cleanSource ../../..` — gitignored junk is cleaned, but keep
   new stray directories out of the source tree anyway.
 - The meson/ninja inputs bring the standard Meson/Nix build hooks; the
   package-level knobs are the `meson.options` fields (`enable_testing`,
@@ -65,7 +65,7 @@ meson test -C Build   # CI-style, non-interactive
 
 ## Workflow when adding a dependency
 
-1. Add it to the correct list in `Nix/deps.nix` (choose native/build/dev).
+1. Add it to the correct list in `Scripts/Linux/Nix/deps.nix` (choose native/build/dev).
 2. If a module consumes it via pkg-config, wire the meson side too:
    `dependency('...')` in that module's `ModuleDefinition` under
    `'ExternalDeps'` (see `Source/AppCore/meson.build` SDL3 example) —
@@ -74,5 +74,5 @@ meson test -C Build   # CI-style, non-interactive
    `skills/meson-build-customization.md`.
 3. `direnv reload` (or re-enter `nix develop`) so LD_LIBRARY_PATH/hooks pick
    the change; `nix build` only if you need the package/result.
-4. If it's a runtime lib consumed by an executable, verify with the
-   `LuminaExample` binary in the devshell before the `nix build` route.
+4. If it's a runtime lib consumed by a test or benchmark target, verify with
+   that binary in the devshell before the `nix build` route.

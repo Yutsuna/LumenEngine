@@ -1,13 +1,13 @@
 ---
 name: Windows Workflow
-description: How Lumen's Windows dev environment works — repo-local MSYS2 UCRT64 via Windows/Setup.ps1, direnv/.envrc activation, and running Meson builds locally
+description: How Lumen's Windows dev environment works — repo-local MSYS2 UCRT64 via Scripts/Windows/Setup.ps1, direnv/.envrc activation, and running Meson builds locally
 ---
 
 ## Architecture (verified layout)
 
 ```
-Windows/Setup.ps1             — entry point: bootstrap, packages, dev shell
-Windows/LumenDeps/
+Scripts/Windows/Setup.ps1             — entry point: bootstrap, packages, dev shell
+Scripts/Windows/LumenDeps/
   LumenDeps.psm1              — LumenToolchain class (install / env / EnterShell)
   Private/Deps.ps1            — MSYS2 pacman package list = Windows deps source of truth
 .win-env/msys64/              — portable MSYS2, repo-local, gitignored (never global)
@@ -16,22 +16,22 @@ Windows/LumenDeps/
 ```
 
 - Dependencies are **never installed globally**. The Windows source of truth is
-  `Windows/LumenDeps/Private/Deps.ps1`; every tool lives under `.win-env/`.
+  `Scripts/Windows/LumenDeps/Private/Deps.ps1`; every tool lives under `.win-env/`.
 - `LumenToolchain.GetEnvironmentVariables()` exports `CC`, `CXX`, `PKG_CONFIG`,
   `PKG_CONFIG_PATH`, `VK_LAYER_PATH`, `CCACHE_DIR` and `LUMEN_SHELL`. These are
   mirrored by the Windows branch of `.envrc`; keep both in sync when changing
   the toolchain contract.
-- `Nix/deps.nix` is the equivalent source of truth for Linux/macOS. Do not mix
+- `Scripts/Linux/Nix/deps.nix` is the equivalent source of truth for Linux/macOS. Do not mix
   the two dependency lists.
 
 ## Setup (once per clone)
 
 ```powershell
-.\Windows\Setup.ps1 -NoShell          # install MSYS2 UCRT64 + missing packages
-.\Windows\Setup.ps1 -Status           # audit installed package versions
-.\Windows\Setup.ps1 -Update -NoShell  # refresh the pacman databases
-.\Windows\Setup.ps1                   # interactive dev shell (type exit to leave)
-.\Windows\Setup.ps1 -Command "meson --version"   # one command inside the env
+.\Scripts\Windows\Setup.ps1 -NoShell          # install MSYS2 UCRT64 + missing packages
+.\Scripts\Windows\Setup.ps1 -Status           # audit installed package versions
+.\Scripts\Windows\Setup.ps1 -Update -NoShell  # refresh the pacman databases
+.\Scripts\Windows\Setup.ps1                   # interactive dev shell (type exit to leave)
+.\Scripts\Windows\Setup.ps1 -Command "meson --version"   # one command inside the env
 ```
 
 `-Isolated` limits PATH to the UCRT64 bin plus Windows system directories: use
@@ -79,16 +79,13 @@ meson test -C Build
 ```
 
 Without direnv, prefix each one:
-`.\Windows\Setup.ps1 -Command "meson compile -C Build"`.
+`.\Scripts\Windows\Setup.ps1 -Command "meson compile -C Build"`.
 
-Example executables are self-contained: a post-build `custom_target`
-(`Meson/MesonStageRuntimeDlls.py`) copies the engine DLLs next to
-`Build*/Examples/LuminaExample.exe`, so running an example needs no PATH entry
-beyond the UCRT64 bin. Test and benchmark binaries still live beside their
-targets in `Build*/Source/Meson/` and resolve the DLLs through the
+Test and benchmark binaries live beside their targets in
+`Build*/Source/Meson/` and resolve the engine DLLs through the
 `Build*/Source/Meson/Private` directory added by `.envrc`.
 
-`Scripts/BuildMeson.ps1` reconfigures the available build trees in parallel
+`Scripts/Tools/BuildMeson.ps1` reconfigures the available build trees in parallel
 (it skips `Build-TSAN` when GCC has no TSan runtime) but calls a bare
 `meson`: it is only safe **from an activated shell**. Never run it from a
 plain PowerShell where global tools could win.

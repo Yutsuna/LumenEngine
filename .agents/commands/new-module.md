@@ -7,10 +7,10 @@ description: Scaffold a new Source module, wire it into the build, and prepare i
 1. Scaffold the skeleton:
 
    ```sh
-   python3 Scripts/NewModule.py <Name>       # creates Source/<Name>/{Public,Private}/ + meson.build
+   python3 Scripts/Tools/NewModule.py <Name>       # creates Source/<Name>/{Public,Private}/ + meson.build
    ```
 
-2. **Register it in the build** — `Scripts/NewModule.py` does not do this:
+2. **Register it in the build** — `Scripts/Tools/NewModule.py` does not do this:
    add the name to `ModuleNames` in `Source/meson.build`, **in dependency
    order** (a module can only depend on modules earlier in the list — see
    `skills/meson-build-customization.md` §3). Being listed here compiles the
@@ -26,7 +26,7 @@ description: Scaffold a new Source module, wire it into the build, and prepare i
    (`rules/testing.md`).
 5. If the module is a shared library: mark public classes with
    `<NAME>_EXPORT` (upper-cased module name) and include the generated
-   `<Name>Export.hpp` in public headers (`Meson/ExportTemplate.hpp.inl`).
+   `<Name>Export.hpp` in public headers (`Scripts/Meson/ExportTemplate.hpp.inl`).
 6. If the module must boot at runtime (engine module), derive from `TModule<T>`
    and use `LUMEN_REGISTER_MODULE` in its private source (the macro lives in
    `Source/Launch/Public/Engine/LaunchEngineModule.hpp`). `FModuleManager`

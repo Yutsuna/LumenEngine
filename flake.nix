@@ -21,10 +21,10 @@
     in
     {
       packages = forAllSystems (pkgs: {
-        default = pkgs.callPackage ./Nix/package.nix { inherit inputs; };
+        default = pkgs.callPackage ./Scripts/Linux/Nix/package.nix { inherit inputs; };
       });
       devShells = forAllSystems (pkgs: {
-        default = pkgs.callPackage ./Nix/shell.nix { inherit inputs; };
+        default = pkgs.callPackage ./Scripts/Linux/Nix/shell.nix { inherit inputs; };
       });
     };
 }

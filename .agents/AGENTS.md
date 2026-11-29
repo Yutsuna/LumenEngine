@@ -56,8 +56,8 @@ backend.
 
 - Up to three build trees: `Build` (Debug, ASan+UBSan), `Build-Release`
   (Release, `-O3`, benchmarks enabled) and `Build-TSAN` (Debug, TSan).
-  `Scripts/BuildMeson.ps1` probes sanitizer runtimes and skips trees whose
-  runtime is missing (MSYS2 UCRT64 GCC ships none); `Scripts/BuildMeson.bash`
+  `Scripts/Tools/BuildMeson.ps1` probes sanitizer runtimes and skips trees whose
+  runtime is missing (MSYS2 UCRT64 GCC ships none); `Scripts/Tools/BuildMeson.bash`
   is the Linux/Nix devshell script where all runtimes exist. Every tree that
   is configured must compile cleanly at the end of a task.
 - `.agents/` is the canonical agent-documentation directory. `.kimi-code` and
@@ -72,6 +72,6 @@ backend.
 - Prefer the Lumen Core library over `std` (threads, locks, stop tokens,
   condition variables, containers, algorithms…). Use `std` only when Core has
   no equivalent yet — see `rules/core-first.md`.
-- `VERSION.md` is a single line; `Nix/package.nix:8` reads its first line as
+- `VERSION.md` is a single line; `Scripts/Linux/Nix/package.nix:8` reads its first line as
   the project version. Keep it to one line.
 - Test/benchmark binaries exit with **84** on failure, not 1.
