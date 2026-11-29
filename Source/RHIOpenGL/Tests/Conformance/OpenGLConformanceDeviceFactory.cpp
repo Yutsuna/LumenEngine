@@ -30,6 +30,7 @@
 #include <RHIOpenGL/Module/OpenGLModule.hpp>
 #include <RHIOpenGL/Presentation/OpenGLSwapchain.hpp>
 
+#include <Logging/Logger.hpp>
 #include <Templates/Optional.hpp>
 
 /**
@@ -38,6 +39,8 @@
 
 namespace
 {
+
+LUMEN_LOG_DEFINE_CATEGORY( LogOpenGLConformanceTests, "OpenGLConformanceTests" );
 
 /** @return A minimal, valid GLSL 460 source module for the requested stage. */
 [[nodiscard]] Lumen::TVector<Lumen::Byte> MakeShaderSource ( const Lumen::RHI::ERHIShaderStage InStage ) noexcept
@@ -91,6 +94,7 @@ Lumen::RHIOpenGL::Tests::FOpenGLConformanceDeviceFactory::CreateDevice ( const B
     TExpected<TSharedRef<RHI::IRHIDevice>, RHI::FRHIError> Device = GetModule()->CreateDevice( Desc );
     if ( not Device )
     {
+        LUMEN_LOG_ERROR( LogOpenGLConformanceTests, "Unable to create an OpenGL device: {}", Device.Error().Message );
         return Device;
     }
     if ( not bEnableValidation )
