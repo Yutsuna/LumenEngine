@@ -140,10 +140,18 @@ Lumen::RHIOpenGL::FEGLPlatformContext::Initialize ( const Bool bEnableDebug,
         if ( GetPlatformDisplay != nullptr )
         {
             Display = GetPlatformDisplay( EglPlatformSurfacelessMesa, nullptr, nullptr );
+            if ( Display == 0U and GetErrorProc != nullptr )
+            {
+                LUMEN_LOG_ERROR( LogEGLPlatform, "eglGetPlatformDisplayEXT(surfaceless) failed: {:#x}.", GetErrorProc() );
+            }
         }
         if ( Display == 0U )
         {
             Display = GetDisplay( 0U );
+            if ( Display == 0U and GetErrorProc != nullptr )
+            {
+                LUMEN_LOG_ERROR( LogEGLPlatform, "eglGetDisplay(EGL_DEFAULT_DISPLAY) failed: {:#x}.", GetErrorProc() );
+            }
         }
         if ( GCachedEglDisplay != 0U )
         {
@@ -153,8 +161,9 @@ Lumen::RHIOpenGL::FEGLPlatformContext::Initialize ( const Bool bEnableDebug,
     /* Ownership starts here: an eglInitialize failure still leaves a display that must be terminated. */
     bDisplayInitialized      = bInitializeDisplay;
     const Bool bDisplayReady = Display != 0U;
-    const Bool bInitialized  = not bInitializeDisplay or InitializeDisplay( Display, nullptr, nullptr ) != EglFalse;
-    const Bool bApiBound     = bDisplayReady and BindAPI( EglOpenGLApi ) != EglFalse;
+    const Bool bInitialized =
+        not bInitializeDisplay or ( Display != 0U and InitializeDisplay( Display, nullptr, nullptr ) != EglFalse );
+    const Bool bApiBound = bDisplayReady and BindAPI( EglOpenGLApi ) != EglFalse;
     if ( not bDisplayReady or not bInitialized or not bApiBound )
     {
         const EGLenum Error = ( GetErrorProc != nullptr ) ? GetErrorProc() : 0U;

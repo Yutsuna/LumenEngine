@@ -49,6 +49,7 @@ jobs:
           MesaLib="$(printf "%s" "$LD_LIBRARY_PATH" | tr ":" "\n" | grep -E "mesa-[^/]*/lib$" | sed -n '1p')"
           export EGL_VENDOR_LIBRARY_FILENAMES="${MesaLib%/lib}/share/glvnd/egl_vendor.d/50_mesa.json"
           echo "Using EGL vendor: $EGL_VENDOR_LIBRARY_FILENAMES"
+          echo "EGL_PLATFORM=${EGL_PLATFORM:-<unset>} XDG_DATA_DIRS=${XDG_DATA_DIRS:-<unset>}"
           meson test -C Build --print-errorlogs
           EOS
         env:
