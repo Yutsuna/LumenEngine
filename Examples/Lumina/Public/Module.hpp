@@ -15,7 +15,8 @@
 namespace Lumen
 {
 
-/** @class FLuminaModule
+/**
+ * @class FLuminaModule
  * @brief Creates the orbital world and path-tracing session, without owning a frame hook.
  */
 class FLuminaModule final : public Launch::TModule<FLuminaModule>

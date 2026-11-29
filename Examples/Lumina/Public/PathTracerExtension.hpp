@@ -14,7 +14,10 @@
 namespace Lumen
 {
 
-/** @class FLuminaPathTracerExtension @brief Owns accumulation, bloom and display pipelines. */
+/**
+ * @class FLuminaPathTracerExtension
+ * @brief Owns accumulation, bloom and display pipelines.
+ */
 class FLuminaPathTracerExtension final : public IRenderFeature
 {
 public:
@@ -23,7 +26,9 @@ public:
 
     [[nodiscard]] FRenderExtensionExpected Initialize ( IRenderFeatureHost &InHost,
                                                         const FRenderExtent3D &InExtent ) noexcept override;
+
     [[nodiscard]] FRenderExtensionExpected Resize ( const FRenderExtent3D &InExtent ) noexcept override;
+
     [[nodiscard]] FRenderExtensionExpected Record ( const FRenderFrameExtensionContext &InContext ) noexcept override;
     void Commit ( UInt64 InTimelineValue, FRenderFrameStatus &InOutStatus ) noexcept override;
 
@@ -67,8 +72,8 @@ private:
     FRenderBindingSetRef BlurVerticalBinding;
 
     TUniquePtr<IRenderFrameBuilder> FrameBuilder;
-    FRenderExtent3D AccumulationExtent{ 1U, 1U, 1U };
-    FRenderExtent3D BloomExtent{ 1U, 1U, 1U };
+    FRenderExtent3D AccumulationExtent{ .Width=1U, .Height=1U, .Depth=1U };
+    FRenderExtent3D BloomExtent{ .Width=1U, .Height=1U, .Depth=1U };
     Maths::FVec3f LastCameraPosition;
     Maths::FVec3f LastCameraForward;
     Float32 LastTanHalfFov = 0.0F;
