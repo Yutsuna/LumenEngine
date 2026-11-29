@@ -1,12 +1,12 @@
 /**
  * @file Module.hpp
- * @brief Single Lumina application module composed only from service contracts.
+ * @brief Lumina application module acting as a thin service composition root.
  */
 
 #pragma once
 
-#include <Camera/OrbitController.hpp>
 #include <Engine/LaunchEngineModule.hpp>
+#include <Memory/UniquePtr.hpp>
 #include <Services/InputService.hpp>
 #include <Services/RenderService.hpp>
 #include <Services/WindowService.hpp>
@@ -15,9 +15,15 @@
 namespace Lumen
 {
 
+class AOrbitCameraActor;
+class FLuminaOrbitInputSubscriber;
+class FLuminaRenderEventsSubscriber;
+class FLuminaRenderSession;
+class FLuminaWindowTitle;
+
 /**
  * @class FLuminaModule
- * @brief Creates the orbital world and path-tracing session, without owning a frame hook.
+ * @brief Wires the orbital camera actor, subscribers and render session together.
  */
 class FLuminaModule final : public Launch::TModule<FLuminaModule>
 {
@@ -33,6 +39,8 @@ public:
 
     FDependencies Deps;
 
+    ~FLuminaModule () noexcept override;
+
     [[nodiscard]] Launch::TLaunchResult<void> Initialize () noexcept;
 
     void OnBound ( Launch::IInputService &InInput ) noexcept;
@@ -40,28 +48,21 @@ public:
 
 private:
 
-    void OnMouseDown ( EMouseButton::Type InButton ) noexcept;
-    void OnMouseUp ( EMouseButton::Type InButton ) noexcept;
-    void OnMouseDoubleClick ( EMouseButton::Type InButton ) noexcept;
-    void OnMouseMove ( Int32 InX, Int32 InY ) noexcept;
-    void OnMouseWheel ( Int32 InDelta ) noexcept;
-    void OnKeyDown ( EKeys::Type InKey, Bool bIsRepeated ) noexcept;
-    void OnRenderStatus ( const FRenderFrameStatus &InStatus ) noexcept;
-    void OnRenderResized ( Maths::FVec2i InExtent ) noexcept;
-    void UpdateWindowTitle ( UInt64 InSampleCount ) noexcept;
+    [[nodiscard]] Launch::TLaunchResult<void> CreateWorld () noexcept;
+    [[nodiscard]] Launch::TLaunchResult<Float32> GetInitialAspectRatio () const noexcept;
+    [[nodiscard]] Launch::TLaunchResult<void> CreateActors () noexcept;
+    [[nodiscard]] Launch::TLaunchResult<void> CreatePresentation () noexcept;
+    [[nodiscard]] Launch::TLaunchResult<void> OpenRenderSession () noexcept;
+    [[nodiscard]] Launch::TLaunchResult<void> CreateSubscribers () noexcept;
 
 private:
 
-    FOrbitController Orbit;
     Launch::FWorldHandle World;
-    Launch::FRenderSession Session;
-    FSubscription StatusSubscription;
-    FSubscription ResizeSubscription;
-    TArray<FSubscription, 6ULL> InputSubscriptions;
-    TOptional<UInt64> LastTitleSampleCount;
-    Int32 LastMouseX = 0;
-    Int32 LastMouseY = 0;
-    Bool bDragging   = false;
+    AOrbitCameraActor *Camera = nullptr;
+    TUniquePtr<FLuminaWindowTitle> Title;
+    TUniquePtr<FLuminaRenderSession> RenderSession;
+    TUniquePtr<FLuminaRenderEventsSubscriber> RenderSubscriber;
+    TUniquePtr<FLuminaOrbitInputSubscriber> InputSubscriber;
 };
 
 } // namespace Lumen
