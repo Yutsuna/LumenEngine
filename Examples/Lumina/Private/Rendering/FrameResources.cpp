@@ -3,7 +3,7 @@
  * @brief Implements Lumina ping-pong frame resource creation.
  */
 
-#include  <LuminaError.hpp>
+#include <LuminaError.hpp>
 
 #include <Execution/RenderFeature.hpp>
 #include <Rendering/FrameResources.hpp>

@@ -80,6 +80,12 @@ private:
                                                                                         FRenderBindingLayoutRef InBindingLayout,
                                                                                         ERenderFormat InTargetFormat ) noexcept;
 
+    [[nodiscard]] FRenderExtensionExpected LoadSources () noexcept;
+    [[nodiscard]] FRenderExtensionExpected CreateVertexShader ( IRenderFeatureHost &InHost ) noexcept;
+    [[nodiscard]] FRenderExtensionExpected CreateSamplers ( IRenderFeatureHost &InHost ) noexcept;
+    [[nodiscard]] FRenderExtensionExpected CreateBindingLayouts ( IRenderFeatureHost &InHost ) noexcept;
+    [[nodiscard]] FRenderExtensionExpected CreatePipelines ( IRenderFeatureHost &InHost ) noexcept;
+
 private:
 
     FString VertexSource;

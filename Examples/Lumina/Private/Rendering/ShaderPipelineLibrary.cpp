@@ -3,12 +3,11 @@
  * @brief Implements Lumina shader loading and pipeline compilation.
  */
 
-#include <LuminaError.hpp>
-
 #include <Rendering/CameraAccumulationState.hpp>
 #include <Rendering/ShaderPipelineLibrary.hpp>
 
 #include <Filesystem/File.hpp>
+#include <LuminaError.hpp>
 
 namespace
 {
@@ -44,6 +43,42 @@ Lumen::TExpected<Lumen::FString, Lumen::FRenderExtensionError> LoadShader ( cons
     return Lumen::MakeUnexpected( Lumen::MakeRenderError( "Lumina shader directory was not found." ) );
 }
 
+/**
+ * @brief Creates a clamp-to-edge sampler with the same filter on all axes.
+ * @param InHost Neutral resource factory.
+ * @param InFilter Filter applied to minification, magnification and mipmapping.
+ */
+inline Lumen::TRenderExtensionExpected<Lumen::FRenderSamplerRef> CreateSampler ( Lumen::IRenderFeatureHost &InHost,
+                                                                                 const Lumen::ERenderFilter InFilter ) noexcept
+{
+    Lumen::FRenderSamplerDesc Desc;
+    Desc.MinFilter = InFilter;
+    Desc.MagFilter = InFilter;
+    Desc.MipFilter = InFilter;
+    Desc.AddressU  = Lumen::ERenderAddressMode::ClampToEdge;
+    Desc.AddressV  = Lumen::ERenderAddressMode::ClampToEdge;
+    Desc.AddressW  = Lumen::ERenderAddressMode::ClampToEdge;
+    return InHost.CreateSampler( Desc );
+}
+
+/**
+ * @brief Creates a binding layout with one combined texture sampler per slot.
+ * @param InHost Neutral resource factory.
+ * @param InSlotCount Number of slots, numbered from zero.
+ */
+inline Lumen::TRenderExtensionExpected<Lumen::FRenderBindingLayoutRef>
+CreateTextureLayout ( Lumen::IRenderFeatureHost &InHost, const Lumen::UInt32 InSlotCount ) noexcept
+{
+    Lumen::FRenderBindingLayoutDesc Desc;
+    for ( Lumen::UInt32 Slot = 0U; Slot < InSlotCount; ++Slot )
+    {
+        Desc.Entries.push_back( { .Slot   = Slot,
+                                  .Type   = Lumen::ERenderBindingType::CombinedTextureSampler,
+                                  .Stages = Lumen::ERenderShaderStage::Pixel } );
+    }
+    return InHost.CreateBindingLayout( Desc );
+}
+
 } // namespace
 
 /**
@@ -66,7 +101,7 @@ Lumen::FShaderPipelineLibrary::CreatePipeline ( IRenderFeatureHost &InHost,
     LUMEN_EXPECT( PixelShader, InHost.CreateShader( PixelDesc ) );
 
     FRenderPipelineLayoutDesc LayoutDesc;
-    LayoutDesc.BindingLayouts.push_back( InBindingLayout );
+    LayoutDesc.BindingLayouts.push_back( std::move( InBindingLayout ) );
     LayoutDesc.InlineConstants.push_back(
         { .Offset = 0U, .Size = static_cast<UInt32>( InInlineConstantBytes ), .Stages = ERenderShaderStage::AllGraphics } );
     LUMEN_EXPECT( Layout, InHost.CreatePipelineLayout( LayoutDesc ) );
@@ -80,19 +115,36 @@ Lumen::FShaderPipelineLibrary::CreatePipeline ( IRenderFeatureHost &InHost,
     return InHost.CreateGraphicsPipeline( PipelineDesc );
 }
 
-Lumen::FRenderExtensionExpected Lumen::FShaderPipelineLibrary::Initialize ( IRenderFeatureHost &InHost ) noexcept
-{
-    LUMEN_EXPECT( LoadedVertex, LoadShader( "Fullscreen.vert" ) );
-    LUMEN_EXPECT( LoadedPathTrace, LoadShader( "PathTrace.frag" ) );
-    LUMEN_EXPECT( LoadedBloomExtract, LoadShader( "BloomExtract.frag" ) );
-    LUMEN_EXPECT( LoadedBloomBlur, LoadShader( "BloomBlur.frag" ) );
-    LUMEN_EXPECT( LoadedDisplay, LoadShader( "Display.frag" ) );
-    VertexSource       = std::move( LoadedVertex );
-    PathTraceSource    = std::move( LoadedPathTrace );
-    BloomExtractSource = std::move( LoadedBloomExtract );
-    BloomBlurSource    = std::move( LoadedBloomBlur );
-    DisplaySource      = std::move( LoadedDisplay );
+/**
+ * Private — phases
+ */
 
+Lumen::FRenderExtensionExpected Lumen::FShaderPipelineLibrary::LoadSources () noexcept
+{
+    struct FSourceSlot
+    {
+        const AnsiChar *Filename;
+        FString FShaderPipelineLibrary::*Target;
+    };
+
+    constexpr FSourceSlot Slots[] = {
+        { .Filename = "Fullscreen.vert", .Target = &FShaderPipelineLibrary::VertexSource },
+        { .Filename = "PathTrace.frag", .Target = &FShaderPipelineLibrary::PathTraceSource },
+        { .Filename = "BloomExtract.frag", .Target = &FShaderPipelineLibrary::BloomExtractSource },
+        { .Filename = "BloomBlur.frag", .Target = &FShaderPipelineLibrary::BloomBlurSource },
+        { .Filename = "Display.frag", .Target = &FShaderPipelineLibrary::DisplaySource },
+    };
+
+    for ( const FSourceSlot &Slot : Slots )
+    {
+        LUMEN_EXPECT( Source, LoadShader( Slot.Filename ) );
+        ( this->*Slot.Target ) = std::move( Source );
+    }
+    return {};
+}
+
+Lumen::FRenderExtensionExpected Lumen::FShaderPipelineLibrary::CreateVertexShader ( IRenderFeatureHost &InHost ) noexcept
+{
     FRenderShaderDesc VertexDesc;
     VertexDesc.Stage      = ERenderShaderStage::Vertex;
     VertexDesc.Format     = ERenderShaderFormat::Source;
@@ -100,44 +152,50 @@ Lumen::FRenderExtensionExpected Lumen::FShaderPipelineLibrary::Initialize ( IRen
     VertexDesc.Bytecode   = TSpan<const Byte>( reinterpret_cast<const Byte *>( VertexSource.data() ), VertexSource.size() );
     LUMEN_EXPECT( CreatedVertexShader, InHost.CreateShader( VertexDesc ) );
     VertexShader = CreatedVertexShader;
+    return {};
+}
 
-    FRenderSamplerDesc SamplerDesc;
-    SamplerDesc.MinFilter = ERenderFilter::Nearest;
-    SamplerDesc.MagFilter = ERenderFilter::Nearest;
-    SamplerDesc.MipFilter = ERenderFilter::Nearest;
-    SamplerDesc.AddressU  = ERenderAddressMode::ClampToEdge;
-    SamplerDesc.AddressV  = ERenderAddressMode::ClampToEdge;
-    SamplerDesc.AddressW  = ERenderAddressMode::ClampToEdge;
-    LUMEN_EXPECT( CreatedNearestSampler, InHost.CreateSampler( SamplerDesc ) );
-    NearestSampler        = CreatedNearestSampler;
-    SamplerDesc.MinFilter = ERenderFilter::Linear;
-    SamplerDesc.MagFilter = ERenderFilter::Linear;
-    SamplerDesc.MipFilter = ERenderFilter::Linear;
-    LUMEN_EXPECT( CreatedLinearSampler, InHost.CreateSampler( SamplerDesc ) );
-    LinearSampler = CreatedLinearSampler;
+Lumen::FRenderExtensionExpected Lumen::FShaderPipelineLibrary::CreateSamplers ( IRenderFeatureHost &InHost ) noexcept
+{
+    LUMEN_EXPECT( Nearest, CreateSampler( InHost, ERenderFilter::Nearest ) );
+    LUMEN_EXPECT( Linear, CreateSampler( InHost, ERenderFilter::Linear ) );
+    NearestSampler = Nearest;
+    LinearSampler  = Linear;
+    return {};
+}
 
-    FRenderBindingLayoutDesc OneTextureDesc;
-    OneTextureDesc.Entries.push_back(
-        { .Slot = 0U, .Type = ERenderBindingType::CombinedTextureSampler, .Stages = ERenderShaderStage::Pixel } );
-    LUMEN_EXPECT( CreatedOneTextureLayout, InHost.CreateBindingLayout( OneTextureDesc ) );
-    OneTextureLayout                        = CreatedOneTextureLayout;
-    FRenderBindingLayoutDesc TwoTextureDesc = OneTextureDesc;
-    TwoTextureDesc.Entries.push_back(
-        { .Slot = 1U, .Type = ERenderBindingType::CombinedTextureSampler, .Stages = ERenderShaderStage::Pixel } );
-    LUMEN_EXPECT( CreatedTwoTextureLayout, InHost.CreateBindingLayout( TwoTextureDesc ) );
-    TwoTextureLayout = CreatedTwoTextureLayout;
+Lumen::FRenderExtensionExpected Lumen::FShaderPipelineLibrary::CreateBindingLayouts ( IRenderFeatureHost &InHost ) noexcept
+{
+    LUMEN_EXPECT( One, CreateTextureLayout( InHost, 1U ) );
+    LUMEN_EXPECT( Two, CreateTextureLayout( InHost, 2U ) );
+    OneTextureLayout = One;
+    TwoTextureLayout = Two;
+    return {};
+}
 
-    LUMEN_EXPECT( CreatedPathTrace, CreatePipeline( InHost, PathTraceSource, sizeof( FPathTraceConstants ), OneTextureLayout,
-                                                    ERenderFormat::RGBA32Float ) );
-    LUMEN_EXPECT( CreatedBloomExtract, CreatePipeline( InHost, BloomExtractSource, sizeof( FPostProcessConstants ),
-                                                       OneTextureLayout, ERenderFormat::RGBA16Float ) );
-    LUMEN_EXPECT( CreatedBloomBlur, CreatePipeline( InHost, BloomBlurSource, sizeof( FPostProcessConstants ), OneTextureLayout,
-                                                    ERenderFormat::RGBA16Float ) );
-    LUMEN_EXPECT( CreatedDisplay, CreatePipeline( InHost, DisplaySource, sizeof( FPostProcessConstants ), TwoTextureLayout,
-                                                  ERenderFormat::RGBA8Unorm ) );
-    PathTracePipeline    = CreatedPathTrace;
-    BloomExtractPipeline = CreatedBloomExtract;
-    BloomBlurPipeline    = CreatedBloomBlur;
-    DisplayPipeline      = CreatedDisplay;
+Lumen::FRenderExtensionExpected Lumen::FShaderPipelineLibrary::CreatePipelines ( IRenderFeatureHost &InHost ) noexcept
+{
+    LUMEN_EXPECT( PathTrace, CreatePipeline( InHost, PathTraceSource, sizeof( FPathTraceConstants ), OneTextureLayout,
+                                             ERenderFormat::RGBA32Float ) );
+    LUMEN_EXPECT( BloomExtract, CreatePipeline( InHost, BloomExtractSource, sizeof( FPostProcessConstants ), OneTextureLayout,
+                                                ERenderFormat::RGBA16Float ) );
+    LUMEN_EXPECT( BloomBlur, CreatePipeline( InHost, BloomBlurSource, sizeof( FPostProcessConstants ), OneTextureLayout,
+                                             ERenderFormat::RGBA16Float ) );
+    LUMEN_EXPECT( Display, CreatePipeline( InHost, DisplaySource, sizeof( FPostProcessConstants ), TwoTextureLayout,
+                                           ERenderFormat::RGBA8Unorm ) );
+    PathTracePipeline    = PathTrace;
+    BloomExtractPipeline = BloomExtract;
+    BloomBlurPipeline    = BloomBlur;
+    DisplayPipeline      = Display;
+    return {};
+}
+
+Lumen::FRenderExtensionExpected Lumen::FShaderPipelineLibrary::Initialize ( IRenderFeatureHost &InHost ) noexcept
+{
+    LUMEN_TRY_EXPECT_ERROR( LoadSources() );
+    LUMEN_TRY_EXPECT_ERROR( CreateVertexShader( InHost ) );
+    LUMEN_TRY_EXPECT_ERROR( CreateSamplers( InHost ) );
+    LUMEN_TRY_EXPECT_ERROR( CreateBindingLayouts( InHost ) );
+    LUMEN_TRY_EXPECT_ERROR( CreatePipelines( InHost ) );
     return {};
 }
