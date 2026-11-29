@@ -1,14 +1,16 @@
 # Module: RHIOpenGL
 
 - **Type:** Shared library (`Source/RHIOpenGL/meson.build`), depends on `Core`,
-  `Maths`, `RHI`. Listed in `ModuleNames` on Linux, immediately after `RHI`.
-  The `gl`/`egl` pkg-config dependencies are opportunistic: GL entry points are
-  resolved at runtime with `dlopen`/`eglGetProcAddress`, so a stale pkg-config
-  environment does not break configuration.
+  `Maths`, `RHI`. Listed in the first `ModuleNames` list on every host OS
+  (`Source/meson.build:14`), after `RHI` and before `Scene`/`Renderer`.
+  The `gl`/`egl` pkg-config dependencies are opportunistic:
+  GL entry points are resolved at runtime with `dlopen`/`eglGetProcAddress`,
+  so a stale pkg-config environment does not break configuration. On Windows,
+  `gdi32` and `user32` are added for WGL.
 - **Status:** built.
-- **Role:** Linux-only OpenGL 4.6 core RHI backend. Creates a headless EGL
-  surfaceless context (Mesa `llvmpipe` in CI) on one dedicated GL Executor
-  thread and implements the `IRHIDevice` factories on top of it.
+- **Role:** OpenGL 4.6 core RHI backend. EGL surfaceless context on Linux/macOS
+  (Mesa `llvmpipe` in CI), WGL context on Windows — both on one dedicated GL
+  Executor thread; implements the `IRHIDevice` factories on top of it.
 
 ## Public surface (`Source/RHIOpenGL/Public/`)
 
@@ -16,9 +18,9 @@
   (`RHIOPENGL_EXPORT`).
 - `RHIOpenGL/RHIOpenGLSurfaceBridge.hpp` — `CreateRHIOpenGLSurfaceBridge()`
   (`RHIOPENGL_EXPORT`) plus `FOpenGLNativeWindowDesc` and
-  `EOpenGLNativeWindowSystem`. The factory returns `Unsupported` while
-  native-display device initialization is unavailable. These are the module's
-  two exported factory functions. Concrete backend classes live in `Private/`
+  `EOpenGLNativeWindowSystem`. The factory accepts X11, Wayland and Win32
+  native handles (Win32 needs no `NativeDisplay`). These are the module's two
+  exported factory functions. Concrete backend classes live in `Private/`
   and are never exported; tests link them in through `GlobalTestModules`
   instead.
 
@@ -27,7 +29,7 @@
 | Area | Responsibility |
 | --- | --- |
 | `Loader/` | Typed GL dispatch table, GL 4.6 constants, runtime symbol resolution |
-| `Platform/Linux/` | EGL surfaceless context; library/display handles cached for the process |
+| `Platform/Linux/`, `Platform/Windows/` | EGL surfaceless context (library/display handles cached for the process); WGL context and pixel-format setup |
 | `Device/` | GL Executor and submission scheduler, capability/limit probe, device context, `IRHIDevice` factories |
 | `Module/` | `IRHIModule`, adapter enumeration, device creation |
 | `Types/` | Format, error and object-identity mapping helpers |
@@ -70,8 +72,9 @@ on failure.
   shader format is GLSL 460 source. Do not infer a capability from an extension
   string alone.
 - **Dependencies:** no `AppCore`/SDL dependency; windowed surfaces come from
-  `IRHISurfaceBridge`. Do not depend on this module from production renderer
-  code until downstream integration is approved.
+  `IRHISurfaceBridge`. Production `Renderer` links it privately via
+  `PrivateDepends` (`Source/Renderer/meson.build:15`); clients must not
+  declare or include it.
 - **EGL process lifetime:** the EGL library handle and default display are
   cached for the process — repeated per-device `eglInitialize`/`eglTerminate`
   cycles exhaust Mesa's display slots in long conformance runs.
@@ -82,8 +85,9 @@ on failure.
   therefore needs native-display device initialization before it can be
   claimed. Conformance covers headless draw/dispatch and Null-surface rings;
   it does not verify pixel values from the texture-to-buffer readback path.
-- **Build/verification:** reconfigure all three trees when adding a `.cpp`
-  (`Scripts/BuildMeson.bash`); `Build`, `Build-Release` and `Build-TSAN` must all
-  compile, and `RHIOpenGLTests` must pass with TSan clean and
-  `python3 Scripts/CheckClangFormat.py` clean. Mesa's per-draw driver
-  allocations are covered by `lsan.supp`.
+- **Build/verification:** reconfigure the trees with
+  `Scripts/BuildMeson.ps1` / `.bash` when adding a `.cpp`; every configured
+  tree (`Build`, `Build-Release`, and `Build-TSAN` where TSan exists) must
+  compile, `RHIOpenGLTests` must pass (TSan clean where TSan is built), and
+  `python3 Scripts/CheckClangFormat.py` must be clean. Mesa's per-draw
+  driver allocations are covered by `lsan.supp`.

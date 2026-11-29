@@ -58,7 +58,8 @@ struct SCENE_EXPORT FWorldIngressRecord
     FMessage Message;
 };
 
-/** @class FWorldIngressJournal
+/**
+ * @class FWorldIngressJournal
  * @brief Fixed-capacity log of concurrent external inputs, consumed by FWorld during a tick.
  * @details Reserve once during a control operation. After reservation, appends never
  *          allocate: a full journal drops the record and reports `CapacityExceeded`

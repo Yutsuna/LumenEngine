@@ -8,6 +8,10 @@
 #include <HAL/LockGuard.hpp>
 #include <Thread/MPSCQueue.hpp>
 
+/**
+ * Private
+ */
+
 namespace
 {
 
@@ -26,6 +30,10 @@ namespace
 }
 
 } // namespace
+
+/**
+ * Public
+ */
 
 Lumen::FRenderExecutor::FRenderExecutor () noexcept = default;
 
@@ -71,7 +79,8 @@ Lumen::TExpected<void, Lumen::ERenderExecutorError> Lumen::FRenderExecutor::Star
     }
     {
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ StatusMutex };
-        WorkingStatus = FRenderFrameStatus{};
+        WorkingStatus        = FRenderFrameStatus{};
+        WorkingStatus.Extent = InDesc.InitialExtent;
     }
     PublishStatus();
 

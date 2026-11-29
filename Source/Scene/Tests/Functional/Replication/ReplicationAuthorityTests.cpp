@@ -39,7 +39,8 @@ namespace
         return Config;
     }
 
-    /** @class FTestReplicationTransport
+    /**
+     * @class FTestReplicationTransport
      * @brief Bounded in-memory frame queue injected into the system under test.
      */
     class FTestReplicationTransport final : public IReplicationTransport
@@ -100,7 +101,8 @@ namespace
         TVector<USize> Lengths;
     };
 
-    /** @class FTestReplicationActorHandler
+    /**
+     * @class FTestReplicationActorHandler
      * @brief Records every actor mutation requested through the replica-side injection boundary.
      */
     class FTestReplicationActorHandler final : public IReplicationActorHandler

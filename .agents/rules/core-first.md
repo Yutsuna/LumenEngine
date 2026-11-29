@@ -62,6 +62,7 @@ condition variables, locks, the HAL and the algorithms).
 | Error value | `std::expected` | `TExpected<T, E>` + `TUnexpected<E>`, `Unexpect`, `MakeUnexpected` (`Templates/Expected.hpp`, `Templates/Unexpected.hpp`) |
 | Monadic pipeline | ad-hoc `if` chains | `FMonadic`: `Transform` / `AndThen` / `OrElse` / `Inspect` / `ValueOr` / `ValueOrElse` (`Templates/Monadic.hpp`; inherited by `TOptional`, `TExpected` and non-array `TUniquePtr`) |
 | Callable | `std::function` | `TFunction<Signature>` (`Templates/Function.hpp`) |
+| Events / multicast callbacks | hand-rolled listener arrays | `TMulticastDelegate<TArgs...>`, `FSubscription`, `TDelegateCallback<TArgs...>` (`Delegates/MulticastDelegate.hpp`; call `Reserve` before `Subscribe`) |
 | String / view | `std::string` / `std::string_view` | `FString` / `FStringView` |
 | Span | `std::span` | `TSpan<T>` (`Memory/Span.hpp`) |
 | Unique ownership | `std::unique_ptr` / `std::make_unique` | `TUniquePtr<T>` / `MakeUnique<T>` |
@@ -82,6 +83,7 @@ condition variables, locks, the HAL and the algorithms).
 | Native thread backend | `pthread_*` / Win32 threads | `HAL::FPlatformThread` (`HAL/PlatformThread.hpp`) — prefer `FThread` |
 | Timing / sleeping | `std::chrono`, `std::this_thread::sleep_for` | `HAL::FPlatformTime` (`HAL/PlatformTime.hpp`) |
 | OS signal handling | `std::signal` | `HAL::FPlatformSignal` / `HAL::FSignal` (`HAL/PlatformSignal.hpp`) |
+| Dynamic library loading | raw `dlopen` / `LoadLibrary` / `GetProcAddress` | `HAL::FPlatformDynamicLibrary`, `HAL::FDynamicLibraryError` (`HAL/PlatformDynamicLibrary.hpp`) |
 | Lock-free bounded SPMC queue | hand-rolled ring buffer | `Thread::TSPMCQueue<T>` (`Thread/SPMCQueue.hpp`) |
 | Lock-free latest snapshot | mutex + copy | `Thread::TTripleBuffer<T>` (`Thread/TripleBuffer.hpp`) |
 | Index / descriptor allocation | hand-rolled free list or bitmap | `FIndiceAllocator` / `FIndiceHeapAllocator` (`Memory/IndiceAllocator.hpp`) |

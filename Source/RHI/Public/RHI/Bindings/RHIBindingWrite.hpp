@@ -59,7 +59,10 @@ namespace RHI
         TSharedPtr<IRHISampler> Sampler;
     };
 
-    /** @using FRHIBindingResource @brief Exactly one typed bound resource. */
+    /**
+     * @using FRHIBindingResource
+     * @brief Exactly one typed bound resource.
+     */
     using FRHIBindingResource =
         TVariant<FRHIBufferBinding, FRHITextureBinding, FRHISamplerBinding, FRHICombinedTextureSamplerBinding>;
 

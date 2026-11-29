@@ -13,6 +13,7 @@
 
 namespace Lumen
 {
+
 template <typename Type> class TSharedRef;
 template <typename Type> class TSharedPtr;
 
@@ -50,7 +51,7 @@ namespace Internal
         alignas( Type ) Byte Storage[sizeof( Type )]{};
 
         /** @brief Constructs the managed object in place with forwarded arguments. */
-        template <typename... Arguments> explicit TIntrusiveReferenceController( Arguments &&...InArgs ) noexcept;
+        template <typename... Arguments> explicit TIntrusiveReferenceController ( Arguments &&...InArgs ) noexcept;
 
         /** @brief  Destroys the managed object. */
         void DestroyObject () noexcept override;
@@ -235,12 +236,13 @@ public:
 
     /** @brief Assignment Operators */
     TSharedPtr &operator=( const TSharedPtr &Other ) noexcept;
+    TSharedPtr &operator=( TSharedPtr &&Other ) noexcept;
     TSharedPtr &operator=( const TSharedRef<Type> &Other ) noexcept;
 
     /** @brief Accessors */
     Type &operator*() const noexcept;
     Type *operator->() const noexcept;
-    Type *Get () const noexcept;
+    [[nodiscard]] Type *Get () const noexcept;
     [[nodiscard]] Bool IsValid () const noexcept;
     explicit operator Bool () const noexcept;
 

@@ -19,7 +19,8 @@ namespace Lumen
 namespace
 {
 
-    /** @class FNoopActor
+    /**
+     * @class FNoopActor
      * @brief Minimal actor used as a message target.
      */
     class FNoopActor final : public AActor
@@ -37,7 +38,8 @@ namespace
         }
     };
 
-    /** @class FOutboxActor
+    /**
+     * @class FOutboxActor
      * @brief Emits twice in one task to exercise the bounded outbox.
      */
     class FOutboxActor final : public AActor

@@ -85,7 +85,7 @@ file is missing. If a tool or command is denied, report it explicitly.
 - Core-first violations: third-party/std utils duplicating Core inventory
   (threads, stop tokens, condition variables, mutexes/locks, containers,
   algorithms — see `rules/core-first.md § std → Core map`).
-- **Monoexcept / paradigm violations**: `throw` in non-test engine code,
+- **noexcept / paradigm violations**: `throw` in non-test engine code,
   or `try`/`catch` outside the documented containment sites
   (`rules/coding-style.md § Error handling`: RHI validation bindings and
   the logger; the test framework's assert macros are also allowed);

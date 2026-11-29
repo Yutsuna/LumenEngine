@@ -12,6 +12,7 @@
 #include <Filesystem/Path.hpp>
 
 #include <Memory/UniquePtr.hpp>
+#include <Templates/Function.hpp>
 #include <Templates/Vector.hpp>
 
 #if not defined( LUMEN_PLATFORM_UNIX )
@@ -504,7 +505,7 @@ namespace Filesystem
         PlatformEnumerateEntries ( /** NOLINT(misc-no-recursion) */
                                    const FPath &InPath,
                                    const Bool bRecursive,
-                                   const std::function<Bool( const FPath &, Bool )> &InCallback )
+                                   const TFunction<Bool( const FPath &, Bool )> &InCallback )
         {
             DIR *Dir = ::opendir( InPath.ToCString() );
             if ( Dir == nullptr )

@@ -28,7 +28,8 @@ namespace
     constexpr USize FanOutActorCount      = 1000ULL;
     constexpr UInt32 MessagesPerActorTick = FWorld::MaxMessagesPerTick / 16U;
 
-    /** @class FBenchPhaseActor
+    /**
+     * @class FBenchPhaseActor
      * @brief Counts one dispatched task in a selected phase.
      */
     class FBenchPhaseActor final : public AActor
@@ -67,7 +68,8 @@ namespace
         TAtomic<UInt64> *Counter = nullptr;
     };
 
-    /** @class FBenchSinkActor
+    /**
+     * @class FBenchSinkActor
      * @brief Counts received messages without producing emissions.
      */
     class FBenchSinkActor final : public AActor
@@ -95,7 +97,8 @@ namespace
         UInt32 ProcessedTypes = 0U;
     };
 
-    /** @class FBenchEmitterActor
+    /**
+     * @class FBenchEmitterActor
      * @brief Fills its bounded outbox every task without growing storage.
      */
     class FBenchEmitterActor final : public AActor

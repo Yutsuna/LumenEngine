@@ -19,7 +19,10 @@ extern TAtomic<Bool> bTrackingAllocations;
 /** @brief Test-only allocator front end used by the single set of global operator overrides. */
 [[nodiscard]] void *TrackedAllocate ( std::size_t InSize, std::size_t InAlignment ) noexcept;
 
-/** @class FAllocationTrackingScope @brief Captures an allocation baseline for the scope's lifetime. */
+/**
+ * @class FAllocationTrackingScope
+ * @brief Captures an allocation baseline for the scope's lifetime.
+ */
 class FAllocationTrackingScope final
 {
 public:

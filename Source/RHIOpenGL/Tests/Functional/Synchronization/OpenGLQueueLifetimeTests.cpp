@@ -96,7 +96,8 @@ namespace
         LUMEN_CHECK_EQ( Rejected.Error().Code, ERHIErrorCode::DeviceLost );
     }
 
-    /** @brief First submissions on distinct queues create their replay executors concurrently,
+    /**
+     * @brief First submissions on distinct queues create their replay executors concurrently,
      *         outside the rank-1 SubmitMutex (module plan D5 / §1.4). */
     LUMEN_TEST( OpenGLQueueLifetime, ConcurrentFirstSubmissionsOnDistinctQueues )
     {

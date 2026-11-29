@@ -3,9 +3,12 @@
  * @brief Deterministic Null coverage of proxies, the first opaque image and presentation ordering.
  */
 
+#include <Backend/StartWithTestDevice.hpp>
 #include <Execution/Renderer.hpp>
 
 #include <Frame/RenderFrameContracts.hpp>
+
+#include <HAL/PlatformTime.hpp>
 
 #include <Device/NullFaultPlan.hpp>
 #include <Device/RHIConformanceDeviceFactory.hpp>
@@ -38,7 +41,7 @@ namespace
                                  .PixelBytecode    = { Byte{ 1U } },
                                  .VertexEntryPoint = "Main",
                                  .PixelEntryPoint  = "Main",
-                                 .Format           = RHI::ERHIShaderFormat::Null };
+                                 .Format           = ERenderShaderFormat::Null };
     }
 
     [[nodiscard]] std::array<Maths::FVec3f, 4U> MakeQuadVertices () noexcept
@@ -82,20 +85,23 @@ namespace
 
     void RequestFrame ( FRenderer &InRenderer, const UInt64 InFrameIndex )
     {
-        for ( UInt32 Attempt = 0U; Attempt < 100000U; ++Attempt )
+        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 2.0;
+        while ( HAL::FPlatformTime::Seconds() < Deadline )
         {
             if ( InRenderer.RequestRender( InFrameIndex ).HasValue() )
             {
                 return;
             }
             InRenderer.SwapStatusBuffers();
+            HAL::FPlatformTime::Sleep( 0.001 );
         }
         LUMEN_CHECK_MSG( false, "Render request was never accepted" );
     }
 
     void WaitForFrame ( FRenderer &InRenderer, const UInt64 InFrameIndex )
     {
-        for ( UInt32 Attempt = 0U; Attempt < 100000U; ++Attempt )
+        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 2.0;
+        while ( HAL::FPlatformTime::Seconds() < Deadline )
         {
             InRenderer.SwapStatusBuffers();
             const FRenderFrameStatus &Status = InRenderer.GetStatus();
@@ -105,6 +111,7 @@ namespace
             {
                 return;
             }
+            HAL::FPlatformTime::Sleep( 0.001 );
         }
         LUMEN_CHECK_MSG( false, "Frame was never submitted" );
     }
@@ -117,17 +124,19 @@ namespace
         const auto Vertices = MakeQuadVertices();
         const auto Indices  = MakeQuadIndices();
         LUMEN_CHECK_HAS_VALUE( InRenderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Indices = Indices } ) );
-        const FRendererDesc Desc{ .Device          = InDevice,
-                                  .SnapshotStream  = &InStream,
-                                  .Extent          = { 64U, 64U, 1U },
-                                  .CommandCapacity = 64ULL,
-                                  .Swapchain       = InSwapchain,
-                                  .Shaders         = MakeNullShaders(),
-                                  .ProxyCapacity   = 32ULL,
-                                  .AssetCapacity   = 8ULL,
-                                  .Readback        = InSwapchain ? FRenderFrameReadbackDesc{}
-                                                                 : FRenderFrameReadbackDesc{ 64ULL * 64ULL * 4ULL } };
-        LUMEN_CHECK_HAS_VALUE( InRenderer.Start( Desc ) );
+        const FRendererDesc Desc{
+            .SnapshotStream  = &InStream,
+            .Extent          = { 64U, 64U, 1U },
+            .Surface         = {},
+            .Backend         = "null",
+            .CommandCapacity = 64ULL,
+            .Shaders         = MakeNullShaders(),
+            .ProxyCapacity   = 32ULL,
+            .AssetCapacity   = 8ULL,
+            .Readback        = InSwapchain ? FRenderFrameReadbackDesc{} : FRenderFrameReadbackDesc{ 64ULL * 64ULL * 4ULL },
+            .Feature         = {},
+        };
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( InRenderer, InDevice, Desc, InSwapchain ) );
         return InRenderer.IsRunning();
     }
 

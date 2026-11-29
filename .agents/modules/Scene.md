@@ -34,8 +34,9 @@
   `FRenderSnapshotStream`, `FRenderSnapshotStorage`, `FRenderSnapshotView`
   and `FRenderSnapshotCapacities`/`FRenderSnapshotHeader`/
   `FRenderSnapshotError` (`RenderSnapshot*.hpp`), plus `RenderRecords.hpp`,
-  `RenderIds.hpp` and `Inline/RenderIds.inl`. These headers are the only Scene
-  surface the renderer consumes.
+  `RenderIds.hpp` and `Inline/RenderIds.inl`. These are the only Scene headers
+  production renderer code consumes (tests and benchmarks include other Scene
+  headers directly).
 - `Hierarchy/` — `FSceneHierarchy`, `FSceneHierarchyTransformRecord`,
   `FSceneHierarchyUpdateResult` and `ESceneHierarchyError`
   (`SceneHierarchy.hpp`, `Inline/SceneHierarchy.inl`). Level iteration is exposed
@@ -50,18 +51,20 @@
   and structured replication errors (`ReplicationSystem.hpp`,
   `ReplicationTypes.hpp`), `FReplicationFrame`/`FReplicationRecord`
   (`ReplicationFrame.hpp`) and `IReplicationTransport` (`ReplicationTransport.hpp`).
-  See `rules/replication.md` for the fixed M9 arbitrages and wire contract.
+  The fixed M9 arbitrages are summarized in the replication section below
+  and covered by `Tests/Functional/Replication/`.
 - `Messages/` — `EngineMessageTypes.hpp` (`EEngineMessage`, payload structs).
 - `Actor/Inline/`, `World/Inline/`, `WorldPartition/Inline/`,
   `Replication/Inline/` — `.inl` implementations.
 
-Tests in `Source/Scene/Tests/Functional/{Actor,World,Rendering,Hierarchy,Replication,WorldPartition}`
+Tests in `Source/Scene/Tests/Functional/{Actor,World,Rendering,Hierarchy,Replication,WorldPartition,Camera}`
 (mailbox/fence/push, bounded mailbox capacity/saturation/fence/1M-allocation-free
 push-pop, actor message/ref/registry dead-letter, world phases, spatial registry,
 lifecycle hooks, bounded capacities, ingress journal capacity/sequence/
 concurrent producers/frame-targeted application, snapshot canonical order,
-latest-only publication, held-view stability and capacity errors) and
-`Tests/Integration/{World,Rendering,Replication,WorldPartition}` (canonical
+latest-only publication, held-view stability and capacity errors, camera
+registry add/remove/lookup) and
+`Tests/Integration/{World,Rendering,Replication,WorldPartition,Camera}` (canonical
 message/command replay at 1/2/4 workers and ingress-journal replay of 100 ticks
 × 32 runs over 3 literal seeds with per-consumer FNV digests; World-owned
 extraction across skipped frames, deletions, isolated worlds, capacity+1 and
@@ -184,7 +187,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   benchmarks at reserved capacities 100/1k/10k: idle (empty publication)
   ~30 ns, all-dirty ~7 us/~81 us/~1.6 ms at 100/1k/10k proxies, structural
   churn ~3.6 us/~42 us/~540 us, with bytes copied reported per iteration.
-  Debug, TSAN, clang-format and all three builds are clean.
+  Debug, TSan where available, clang-format and every configured build are clean.
 
 ## M8 — Spatial hierarchy (contract and evidence)
 
@@ -238,7 +241,8 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   `IReplicationTransport`, `IReplicationActorHandler`, `FReplicationSourceView`
   and `FReplicationSystem`. No `AActor*`, no RHI and no backend type crosses
   this boundary. The four arbitrages (determinism, authority, persistent ID,
-  hierarchy destruction) are recorded in `rules/replication.md`.
+  hierarchy destruction) are enforced by `FReplicationSystem` and its tests
+  in `Tests/Functional/Replication/`.
 - `FWorldDesc::ReplicationConfig`/`ReplicationRole` are opt-in. The world never
   creates a transport or a handler: `InitializeReplication` injects both; a zero
   `MaxActors` leaves `GetReplicationSystem()` null. The system ticks in the
@@ -317,3 +321,20 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   tombstone for a bound dormant actor, destruction of unassigned actors, refusal
   on a full partition journal, conflict counters, 3 seeds × 32 runs × 1/2/4
   workers, skipped publications, two isolated worlds and cross-cell detach.
+
+## Camera source of truth
+
+- `Public/Camera/{CameraTypes,CameraRegistry,CameraActor}.hpp` plus
+  `Private/Camera/` implement a data-oriented camera component column: bounded,
+  pre-reserved, indexed by `ActorID`, mutex-protected and allocation-free on
+  mutation. `ACameraActor` is a thin message adapter for the `SetPose`/
+  `SetLookAt`/`SetParams`/`SetActive` message kinds with no orbit policy.
+- `World` owns the registry (`TryAdd/TryRemoveCameraComponent`,
+  `GetCameraRegistry`); `PublishRenderSnapshot()` reads only that registry and
+  `FWorldRenderContent::Cameras` no longer exists. Camera records are the single
+  source of truth for renderers and clients; do not reintroduce camera records
+  authored by clients in `FWorldRenderContent`.
+- `Public/Camera/OrbitController.hpp` owns generic orbital state, camera spawn,
+  projection/look-at message publication and resize policy. It accepts world and
+  journal references, never OS input or Launch services. Applications map their
+  input events to `Drag`/`Zoom`/`Reset`/`Resize`.

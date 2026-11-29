@@ -9,20 +9,19 @@ ModuleNames = [
     'Core',
     'Maths',
     'RHI',
+    # Backends are built before Renderer: Renderer links them as private dependencies
+    # and selects one at startup. No backend is propagated to Renderer's consumers.
+    'RHIOpenGL',
 ]
-
-if host_machine.system() == 'linux'
-    ModuleNames += [ 'RHIOpenGL' ]
-endif
 
 ModuleNames += [
     'Scene',
     'Renderer',
     'AppCore',
     'Launch',
-    # TODO: add validators before including Vulkan:
-    # if the OS has Vulkan support, include it
-    'RHIVulkan',
+    'Runtime',
+    'TestPlugin'
+    #'RHIVulkan',
 ]
 
 ModuleDefinitions = []

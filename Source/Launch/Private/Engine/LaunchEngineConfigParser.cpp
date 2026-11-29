@@ -13,6 +13,7 @@
 #include <Meta/Reflection.hpp>
 
 #include <Logging/Logger.hpp>
+#include <String/StringView.hpp>
 #include <Templates/Array.hpp>
 
 #include <Maths/Macros.hpp>
@@ -41,14 +42,14 @@ namespace
         TArray<AnsiChar, 32> Buffer{};
         USize Length = 0;
 
-        FStringView View () const noexcept
+        [[nodiscard]] FStringView View () const noexcept
         {
             return FStringView{ Buffer.data(), Length };
         }
     };
 
     /** @brief "MaxFrameTime" -> "maxframetime", "bHeadless" -> "headless". */
-    FOptionKey ToOptionKey ( const std::string_view InName, const Bool bIsBool ) noexcept
+    FOptionKey ToOptionKey ( const FStringView InName, const Bool bIsBool ) noexcept
     {
         FOptionKey Key;
 
@@ -70,7 +71,7 @@ namespace
     template <Meta::CReflected TObject, typename TFunc>
     void ForEachConfigOption ( TObject &InObject, TFunc &&InCallback ) noexcept
     {
-        Meta::ForEachMember( InObject, [&InCallback] ( const std::string_view InName, auto &InField ) noexcept
+        Meta::ForEachMember( InObject, [&InCallback] ( const FStringView InName, auto &InField ) noexcept
         {
             using FValue = std::remove_cvref_t<decltype( InField )>;
             InCallback( ToOptionKey( InName, Concepts::CSameAs<FValue, Bool> ), InField );

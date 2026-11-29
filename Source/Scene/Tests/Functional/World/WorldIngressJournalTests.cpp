@@ -20,7 +20,8 @@ namespace Lumen
 namespace
 {
 
-    /** @class FIngressCollector
+    /**
+     * @class FIngressCollector
      * @brief Records every delivered message in one single-consumer trace.
      */
     class FIngressCollector final : public AActor

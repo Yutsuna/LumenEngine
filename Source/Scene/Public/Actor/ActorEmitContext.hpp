@@ -27,7 +27,8 @@ struct SCENE_EXPORT FActorEmission
     FMessage Message;
 };
 
-/** @class FActorEmitContext
+/**
+ * @class FActorEmitContext
  * @brief Actor-confined outbox merged only after a world phase fence. */
 class SCENE_EXPORT FActorEmitContext final
 {

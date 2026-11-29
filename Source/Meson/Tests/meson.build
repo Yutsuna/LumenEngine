@@ -2,7 +2,8 @@
 # Source/Meson/Tests/meson.build
 # Discovers and registers each module's test suite.
 #
-# Reads  : ModuleDefinitions, GlobalModules, GlobalTestModules, PublicIncludes, ALL_WARNINGS
+# Reads  : ModuleDefinitions, GlobalModules, GlobalTestModules, PublicIncludes, ALL_WARNINGS,
+#          PythonInterpreter, SourceGlobber
 # Writes : (nothing; only registers `test()` targets)
 #}
 
@@ -21,12 +22,15 @@ foreach ModuleDefinition : ModuleDefinitions
     TestSources = []
 
     if FileSystem.is_dir(TestsPath)
-        FindTestResult = run_command(
-            'find', TestsPath,
-            '-type', 'f', '(', '-name', '*.cpp', '-o', '-name', '*.c', ')',
-            check : false,
-        )
+        FindTestResult = run_command(PythonInterpreter, SourceGlobber, TestsPath, check : false)
+        if FindTestResult.returncode() != 0
+            error(
+                'Could not list tests for module @0@: @1@'
+                .format(ModuleName, FindTestResult.stderr().strip())
+            )
+        endif
         foreach FilePath : FindTestResult.stdout().strip().split('\n')
+            FilePath = FilePath.strip()
             if FilePath != ''
                 TestSources += files(FilePath)
             endif

@@ -3,10 +3,12 @@
 # Source/Launch meson entry-point
 #}
 
-PlatformDepends = []
-
-if OSName == 'linux'
-    PlatformDepends += ['RHIOpenGL']
+if OSName == 'windows'
+    LaunchTestPluginFile = 'libTestPlugin.dll'
+elif OSName == 'darwin'
+    LaunchTestPluginFile = 'libTestPlugin.dylib'
+else
+    LaunchTestPluginFile = 'libTestPlugin.so'
 endif
 
 ModuleDefinition = {
@@ -16,5 +18,7 @@ ModuleDefinition = {
     'Private' : 'Private',
     'Public' : 'Public',
     'Tests' : 'Tests',
-    'Depends' : ['Core', 'AppCore', 'Scene', 'RHI', 'Renderer'] + PlatformDepends,
+    'Depends' : ['Core', 'Maths'],
+    'TestsExcludeFiles' : ['Main.cpp'],
+    'TestEnvironment' : ['LUMEN_TEST_PLUGIN_PATH=' + meson.project_build_root() / 'Source' / 'Meson' / 'Private' / LaunchTestPluginFile],
 }
