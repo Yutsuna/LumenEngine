@@ -184,7 +184,7 @@ foreach ModuleDefinition : ModuleDefinitions
         ExportConfiguration.set('MODULE', ModuleName.to_upper())
 
         configure_file(
-            input : meson.project_source_root() / 'Meson' / 'ExportTemplate.hpp.inl',
+            input : meson.project_source_root() / 'Scripts' / 'Meson' / 'ExportTemplate.hpp.inl',
             output : '@0@Export.hpp'.format(ModuleName),
             configuration : ExportConfiguration,
         )

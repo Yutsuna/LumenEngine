@@ -45,7 +45,7 @@ foreach ModuleDefinition : ModuleDefinitions
 or FileSystem.is_file(BenchmarksPath / 'BenchmarkMain.cpp')
 
         if not HasCustomBenchmarkMain
-            BenchmarkSources += files(meson.project_source_root() / 'Meson' / 'BenchRunner.cpp')
+            BenchmarkSources += files(meson.project_source_root() / 'Scripts' / 'Meson' / 'BenchRunner.cpp')
         endif
 
         PrivateDirectory = ModuleDefinition.get('Private', 'Private')

@@ -44,7 +44,7 @@ foreach ModuleDefinition : ModuleDefinitions
 or FileSystem.is_file(TestsPath / 'TestMain.cpp')
 
         if not HasCustomTestMain
-            TestSources += files(meson.project_source_root() / 'Meson' / 'TestRunner.cpp')
+            TestSources += files(meson.project_source_root() / 'Scripts' / 'Meson' / 'TestRunner.cpp')
         endif
 
         PrivateDirectory = ModuleDefinition.get('Private', 'Private')
