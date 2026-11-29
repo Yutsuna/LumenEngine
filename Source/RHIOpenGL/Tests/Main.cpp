@@ -33,11 +33,19 @@ Lumen::Int32 main ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] )
 
     /* Headless CI runners may not expose any OpenGL 4.6 device. Report it
      * explicitly instead of failing every device-dependent test. */
-    const auto DeviceProbe = Lumen::RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-    if ( not DeviceProbe )
+    const auto bDeviceAvailable = [] () noexcept
     {
-        LUMEN_LOG_WARNING( LogRHIOpenGLTests, "Skipping OpenGL tests: no OpenGL 4.6 device is available ({})",
-                           DeviceProbe.Error().Message );
+        const auto Probe = Lumen::RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
+        if ( not Probe )
+        {
+            LUMEN_LOG_WARNING( LogRHIOpenGLTests, "Skipping OpenGL tests: no OpenGL 4.6 device is available ({})",
+                               Probe.Error().Message );
+            return false;
+        }
+        return true;
+    }();
+    if ( not bDeviceAvailable )
+    {
         return LUMEN_EXIT_SUCCESS;
     }
 
