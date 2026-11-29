@@ -22,17 +22,17 @@ inline Lumen::Bool Lumen::Maths::IsEqual ( const Float64 Fa, const Float64 Fb, c
 
 template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Abs ( const Type V ) noexcept
 {
-    return static_cast<Type>(std::abs( V ));
+    return static_cast<Type>( std::abs( V ) );
 }
 
 template <typename Type> constexpr Type Lumen::Maths::Max ( const Type A, const Type B ) noexcept
 {
-    return static_cast<Type>(std::max( A, B ));
+    return static_cast<Type>( std::max( A, B ) );
 }
 
 template <typename Type> constexpr Type Lumen::Maths::Min ( const Type A, const Type B ) noexcept
 {
-    return static_cast<Type>(std::min( A, B ));
+    return static_cast<Type>( std::min( A, B ) );
 }
 
 template <typename Type> constexpr Type Lumen::Maths::Clamp ( const Type V, const Type Lo, const Type Hi ) noexcept
@@ -75,20 +75,20 @@ constexpr Float64 ReduceHalfPi ( const Float64 V, Int32 &Quadrant ) noexcept /**
 
 template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Sin ( const Type V ) noexcept
 {
-    return static_cast<Type>(std::sin( static_cast<Float64>( V ) ));
+    return static_cast<Type>( std::sin( static_cast<Float64>( V ) ) );
 }
 
 template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Cos ( const Type V ) noexcept
 {
-    return static_cast<Type>(std::cos( static_cast<Float64>( V ) ));
+    return static_cast<Type>( std::cos( static_cast<Float64>( V ) ) );
 }
 
 template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Tan ( const Type V ) noexcept
 {
-    return static_cast<Type>(std::tan( static_cast<Float64>( V ) ));
+    return static_cast<Type>( std::tan( static_cast<Float64>( V ) ) );
 }
 
 template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Exp ( const Type V ) noexcept
 {
-    return static_cast<Type>(std::exp( static_cast<Float64>( V ) ));
+    return static_cast<Type>( std::exp( static_cast<Float64>( V ) ) );
 }
