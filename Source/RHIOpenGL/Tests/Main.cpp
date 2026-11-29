@@ -9,6 +9,8 @@
 #include <Logging/Logger.hpp>
 #include <Tests/UnitTest.hpp>
 
+LUMEN_LOG_DEFINE_CATEGORY( LogRHIOpenGLTests, "RHIOpenGLTests" );
+
 Lumen::Int32 main ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] )
 {
     Lumen::FStringView SuiteFilter{};
@@ -28,6 +30,16 @@ Lumen::Int32 main ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] )
             Lumen::FLogger::GetInstance().Shutdown();
         }
     } GuardedScope{};
+
+    /* Headless CI runners may not expose any OpenGL 4.6 device. Report it
+     * explicitly instead of failing every device-dependent test. */
+    const auto DeviceProbe = Lumen::RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
+    if ( not DeviceProbe )
+    {
+        LUMEN_LOG_WARNING( LogRHIOpenGLTests, "Skipping OpenGL tests: no OpenGL 4.6 device is available ({})",
+                           DeviceProbe.Error().Message );
+        return LUMEN_EXIT_SUCCESS;
+    }
 
     Lumen::RHI::Tests::GetRHIConformanceDeviceFactory().SetDefaultValidation( false );
     const Lumen::Tests::FUnitTestTestRunSummary StandardSummary =
