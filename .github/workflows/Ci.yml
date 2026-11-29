@@ -41,7 +41,16 @@ jobs:
         run: nix develop --command meson compile -C Build
 
       - name: Meson tests
-        run: nix develop --command meson test -C Build --print-errorlogs
+        run: |
+          nix develop --command bash <<'EOS'
+          set -euo pipefail
+          # glvnd otherwise picks the runner's system Mesa ICD, which cannot
+          # provide a surfaceless EGL 4.6 context. Force the Nix devshell ICD.
+          MesaLib="$(printf "%s" "$LD_LIBRARY_PATH" | tr ":" "\n" | grep -E "mesa-[^/]*/lib$" | sed -n '1p')"
+          export EGL_VENDOR_LIBRARY_FILENAMES="${MesaLib%/lib}/share/glvnd/egl_vendor.d/50_mesa.json"
+          echo "Using EGL vendor: $EGL_VENDOR_LIBRARY_FILENAMES"
+          meson test -C Build --print-errorlogs
+          EOS
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
