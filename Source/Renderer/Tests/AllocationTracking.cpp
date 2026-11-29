@@ -3,24 +3,29 @@
  * @brief Single set of test-only global allocation overrides for RendererTests.
  */
 
+#include <Core/CoreDefinitions.hpp>
+#include <Core/CoreTypes.hpp>
+
 #include <AllocationTracking.hpp>
 
 #include <cstddef>
 #include <cstdlib>
 #include <new>
 
-#if defined( _WIN32 )
+#if defined( LUMEN_PLATFORM_WINDOWS )
     #include <malloc.h>
 #endif
 
 namespace
 {
 /** @brief Releases a block with the heap API matching Lumen::TrackedAllocate. */
-void FreeTrackedAllocation ( void *const InPointer, const std::size_t InAlignment = alignof( std::max_align_t ) ) noexcept
+void FreeTrackedAllocation ( void *const InPointer, LUMEN_MAYBE_UNUSED const Lumen::USize InAlignment = alignof( std::max_align_t ) ) noexcept
 {
-#if defined( _WIN32 )
-    // UCRT provides _aligned_malloc instead of std::aligned_alloc. Over-aligned blocks
-    // must be released with _aligned_free; default-aligned blocks come from malloc.
+#if defined( LUMEN_PLATFORM_WINDOWS )
+    /**
+     * INFO: UCRT provides _aligned_malloc instead of std::aligned_alloc. Over-aligned blocks
+     *       must be released with _aligned_free; default-aligned blocks come from malloc.
+     */
     if ( InAlignment > alignof( std::max_align_t ) )
     {
         _aligned_free( InPointer );
@@ -34,7 +39,7 @@ void FreeTrackedAllocation ( void *const InPointer, const std::size_t InAlignmen
 Lumen::TAtomic<Lumen::UInt64> Lumen::GTrackedAllocations{ 0ULL };
 Lumen::TAtomic<Lumen::Bool> Lumen::bTrackingAllocations{ false };
 
-[[nodiscard]] void *Lumen::TrackedAllocate ( const std::size_t InSize, const std::size_t InAlignment ) noexcept
+[[nodiscard]] void *Lumen::TrackedAllocate ( const Lumen::USize InSize, const Lumen::USize InAlignment ) noexcept
 {
     if ( bTrackingAllocations.load( std::memory_order_relaxed ) )
     {
@@ -46,16 +51,16 @@ Lumen::TAtomic<Lumen::Bool> Lumen::bTrackingAllocations{ false };
         return std::malloc( InSize );
     }
 
-#if defined( _WIN32 )
+#if defined( LUMEN_PLATFORM_WINDOWS )
     return _aligned_malloc( InSize, InAlignment );
 #else
-    const std::size_t AlignedSize = ( ( InSize + InAlignment - 1U ) / InAlignment ) * InAlignment;
+    const Lumen::USize AlignedSize = ( ( InSize + InAlignment - 1U ) / InAlignment ) * InAlignment;
     return std::aligned_alloc( InAlignment, AlignedSize );
 #endif
 }
 
 /** INFO: Test-only global allocation hooks; engine code never replaces the global allocator. */
-void *operator new( const std::size_t InSize )
+void *operator new( const Lumen::USize InSize )
 {
     void *const Result = Lumen::TrackedAllocate( InSize, alignof( std::max_align_t ) );
     if ( Result == nullptr ) [[unlikely]]
@@ -65,14 +70,14 @@ void *operator new( const std::size_t InSize )
     return Result;
 }
 
-void *operator new[]( const std::size_t InSize )
+void *operator new[]( const Lumen::USize InSize )
 {
     return ::operator new( InSize );
 }
 
-void *operator new( const std::size_t InSize, const std::align_val_t InAlignment )
+void *operator new( const Lumen::USize InSize, const std::align_val_t InAlignment )
 {
-    void *const Result = Lumen::TrackedAllocate( InSize, static_cast<std::size_t>( InAlignment ) );
+    void *const Result = Lumen::TrackedAllocate( InSize, static_cast<Lumen::USize>( InAlignment ) );
     if ( Result == nullptr ) [[unlikely]]
     {
         std::abort();
@@ -80,29 +85,29 @@ void *operator new( const std::size_t InSize, const std::align_val_t InAlignment
     return Result;
 }
 
-void *operator new[]( const std::size_t InSize, const std::align_val_t InAlignment )
+void *operator new[]( const Lumen::USize InSize, const std::align_val_t InAlignment )
 {
     return ::operator new( InSize, InAlignment );
 }
 
-void *operator new( const std::size_t InSize, const std::nothrow_t & ) noexcept
+void *operator new( const Lumen::USize InSize, const std::nothrow_t & ) noexcept
 {
     return Lumen::TrackedAllocate( InSize, alignof( std::max_align_t ) );
 }
 
-void *operator new[]( const std::size_t InSize, const std::nothrow_t & ) noexcept
+void *operator new[]( const Lumen::USize InSize, const std::nothrow_t & ) noexcept
 {
     return Lumen::TrackedAllocate( InSize, alignof( std::max_align_t ) );
 }
 
-void *operator new( const std::size_t InSize, const std::align_val_t InAlignment, const std::nothrow_t & ) noexcept
+void *operator new( const Lumen::USize InSize, const std::align_val_t InAlignment, const std::nothrow_t & ) noexcept
 {
-    return Lumen::TrackedAllocate( InSize, static_cast<std::size_t>( InAlignment ) );
+    return Lumen::TrackedAllocate( InSize, static_cast<Lumen::USize>( InAlignment ) );
 }
 
-void *operator new[]( const std::size_t InSize, const std::align_val_t InAlignment, const std::nothrow_t & ) noexcept
+void *operator new[]( const Lumen::USize InSize, const std::align_val_t InAlignment, const std::nothrow_t & ) noexcept
 {
-    return Lumen::TrackedAllocate( InSize, static_cast<std::size_t>( InAlignment ) );
+    return Lumen::TrackedAllocate( InSize, static_cast<Lumen::USize>( InAlignment ) );
 }
 
 void operator delete( void *const InPointer ) noexcept
@@ -115,34 +120,34 @@ void operator delete[]( void *const InPointer ) noexcept
     FreeTrackedAllocation( InPointer );
 }
 
-void operator delete( void *const InPointer, const std::size_t ) noexcept
+void operator delete( void *const InPointer, const Lumen::USize ) noexcept
 {
     FreeTrackedAllocation( InPointer );
 }
 
-void operator delete[]( void *const InPointer, const std::size_t ) noexcept
+void operator delete[]( void *const InPointer, const Lumen::USize ) noexcept
 {
     FreeTrackedAllocation( InPointer );
 }
 
 void operator delete( void *const InPointer, const std::align_val_t InAlignment ) noexcept
 {
-    FreeTrackedAllocation( InPointer, static_cast<std::size_t>( InAlignment ) );
+    FreeTrackedAllocation( InPointer, static_cast<Lumen::USize>( InAlignment ) );
 }
 
 void operator delete[]( void *const InPointer, const std::align_val_t InAlignment ) noexcept
 {
-    FreeTrackedAllocation( InPointer, static_cast<std::size_t>( InAlignment ) );
+    FreeTrackedAllocation( InPointer, static_cast<Lumen::USize>( InAlignment ) );
 }
 
-void operator delete( void *const InPointer, const std::size_t, const std::align_val_t InAlignment ) noexcept
+void operator delete( void *const InPointer, const Lumen::USize, const std::align_val_t InAlignment ) noexcept
 {
-    FreeTrackedAllocation( InPointer, static_cast<std::size_t>( InAlignment ) );
+    FreeTrackedAllocation( InPointer, static_cast<Lumen::USize>( InAlignment ) );
 }
 
-void operator delete[]( void *const InPointer, const std::size_t, const std::align_val_t InAlignment ) noexcept
+void operator delete[]( void *const InPointer, const Lumen::USize, const std::align_val_t InAlignment ) noexcept
 {
-    FreeTrackedAllocation( InPointer, static_cast<std::size_t>( InAlignment ) );
+    FreeTrackedAllocation( InPointer, static_cast<Lumen::USize>( InAlignment ) );
 }
 
 void operator delete( void *const InPointer, const std::nothrow_t & ) noexcept
@@ -157,10 +162,10 @@ void operator delete[]( void *const InPointer, const std::nothrow_t & ) noexcept
 
 void operator delete( void *const InPointer, const std::align_val_t InAlignment, const std::nothrow_t & ) noexcept
 {
-    FreeTrackedAllocation( InPointer, static_cast<std::size_t>( InAlignment ) );
+    FreeTrackedAllocation( InPointer, static_cast<Lumen::USize>( InAlignment ) );
 }
 
 void operator delete[]( void *const InPointer, const std::align_val_t InAlignment, const std::nothrow_t & ) noexcept
 {
-    FreeTrackedAllocation( InPointer, static_cast<std::size_t>( InAlignment ) );
+    FreeTrackedAllocation( InPointer, static_cast<Lumen::USize>( InAlignment ) );
 }

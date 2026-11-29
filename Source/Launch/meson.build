@@ -21,4 +21,5 @@ ModuleDefinition = {
     'Depends' : ['Core', 'Maths'],
     'TestsExcludeFiles' : ['Main.cpp'],
     'TestEnvironment' : ['LUMEN_TEST_PLUGIN_PATH=' + meson.project_build_root() / 'Source' / 'Meson' / 'Private' / LaunchTestPluginFile],
+    'TestBuildDepends' : ['TestPlugin'],
 }

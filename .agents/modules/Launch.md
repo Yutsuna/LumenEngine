@@ -40,7 +40,9 @@
   and `ModuleManagerTests.cpp`.
 - `Tests/Functional/CLI/CommandLineTests.cpp`.
 - `Tests/Integration/Plugins/PluginHostTests.cpp` — loads `TestPlugin` by path
-  with no static link to its implementation.
+  with no static link to its implementation. `Launch` declares
+  `TestBuildDepends : ['TestPlugin']` (`Source/Launch/meson.build:24`), so
+  `meson test -C Build --suite Launch` builds the fixture before running.
 
 ## Lifecycle rules
 
