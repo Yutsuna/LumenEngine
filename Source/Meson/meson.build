@@ -42,6 +42,8 @@ SourceGlobber = files(meson.project_source_root() / 'Scripts' / 'Meson' / 'Meson
 
 GlobalModules = {}
 GlobalTestModules = {}
+# Built targets by module name; used for test-only build dependencies.
+GlobalModuleTargets = {}
 PublicIncludes = {}
 
 # Shared-library targets to stage next to Windows executables (no PATH needed).

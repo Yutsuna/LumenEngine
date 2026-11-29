@@ -2,8 +2,8 @@
 # Source/Meson/Tests/meson.build
 # Discovers and registers each module's test suite.
 #
-# Reads  : ModuleDefinitions, GlobalModules, GlobalTestModules, PublicIncludes, ALL_WARNINGS,
-#          PythonInterpreter, SourceGlobber
+# Reads  : ModuleDefinitions, GlobalTestModules, GlobalModuleTargets, PublicIncludes, ALL_WARNINGS,
+#          PythonInterpreter, SourceGlobber, ModuleDefinition.get('TestBuildDepends')
 # Writes : (nothing; only registers `test()` targets)
 #}
 
@@ -65,6 +65,18 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
         TestDependencies += ModuleDefinition.get('ExtraTestDependencies', [])
         TestEnvironment = ModuleDefinition.get('TestEnvironment', [])
 
+        # Build-only targets: available at test runtime but never linked into the binary.
+        TestBuildDepends = []
+        foreach DependencyName : ModuleDefinition.get('TestBuildDepends', [])
+            if not GlobalModuleTargets.has_key(DependencyName)
+                error(
+                    'Module @0@ tests build-depend on @1@ which is not built yet or not found.'
+                    .format(ModuleName, DependencyName)
+                )
+            endif
+            TestBuildDepends += GlobalModuleTargets.get(DependencyName)
+        endforeach
+
         CompileArguments = ALL_WARNINGS
 
         TestTarget = executable(
@@ -83,6 +95,7 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
             workdir : meson.project_source_root(),
             suite : ModuleName,
             env : TestEnvironment,
+            depends : TestBuildDepends,
         )
     endif
 endforeach

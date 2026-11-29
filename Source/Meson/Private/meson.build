@@ -6,7 +6,7 @@
 #          PythonInterpreter, SourceGlobber,
 #          ModuleDefinition.get('Depends'), ModuleDefinition.get('PrivateDepends'),
 #          ModuleDefinition.get('TestsExcludeFiles')
-# Writes : GlobalModules, GlobalTestModules, RuntimeLibraries
+# Writes : GlobalModules, GlobalTestModules, GlobalModuleTargets, RuntimeLibraries
 #}
 
 foreach ModuleDefinition : ModuleDefinitions
@@ -275,4 +275,5 @@ foreach ModuleDefinition : ModuleDefinitions
 
     GlobalModules += { ModuleName : ModuleDependency }
     GlobalTestModules += { ModuleName : ModuleTestDependency }
+    GlobalModuleTargets += { ModuleName : ModuleTarget }
 endforeach
