@@ -1,7 +1,9 @@
 #{
 # Source/Meson/Benchmarks/meson.build
 # Discovers and registers each module's benchmark suite.
-# Reads  : ModuleDefinitions, GlobalModules, PublicIncludes, ALL_WARNINGS
+# Reads  : ModuleDefinitions, GlobalModules, PublicIncludes, ALL_WARNINGS,
+#          PythonInterpreter, SourceGlobber,
+#          ModuleDefinition.get('Depends'), ModuleDefinition.get('PrivateDepends')
 # Writes : (nothing; only registers `benchmark()` targets)
 #}
 
@@ -12,7 +14,7 @@ endif
 foreach ModuleDefinition : ModuleDefinitions
     ModuleName = ModuleDefinition.get('Name')
     ModuleSourceDirRel = ModuleDefinition.get('SourceDirRel')
-    ModuleDependencies = ModuleDefinition.get('Depends', [])
+    ModuleDependencies = ModuleDefinition.get('Depends', []) + ModuleDefinition.get('PrivateDepends', [])
 
     ModulePath = SourceRoot / ModuleSourceDirRel
     PrivatePath = ModulePath / ModuleDefinition.get('Private', 'Private')
@@ -21,17 +23,22 @@ foreach ModuleDefinition : ModuleDefinitions
     BenchmarkSources = []
 
     if FileSystem.is_dir(BenchmarksPath)
-        FindBenchmarkResult = run_command(
-            'find', BenchmarksPath,
-            '-type', 'f', '(', '-name', '*.cpp', '-o', '-name', '*.c', ')',
-            check : false,
-        )
+        FindBenchmarkResult = run_command(PythonInterpreter, SourceGlobber, BenchmarksPath, check : false)
+        if FindBenchmarkResult.returncode() != 0
+            error(
+                'Could not list benchmarks for module @0@: @1@'
+                .format(ModuleName, FindBenchmarkResult.stderr().strip())
+            )
+        endif
         foreach FilePath : FindBenchmarkResult.stdout().strip().split('\n')
+            FilePath = FilePath.strip()
             if FilePath != ''
                 BenchmarkSources += files(FilePath)
             endif
         endforeach
     endif
+
+    BenchmarkSources += ModuleDefinition.get('ExtraBenchmarkSources', [])
 
     if BenchmarkSources.length() > 0
         HasCustomBenchmarkMain = FileSystem.is_file(BenchmarksPath / 'Main.cpp')\
@@ -53,8 +60,14 @@ or FileSystem.is_file(BenchmarksPath / 'BenchmarkMain.cpp')
         if FileSystem.is_dir(RelPrivatePath)
             BenchmarkIncludeDirectories += include_directories(RelPrivatePath)
         endif
+        BenchmarkIncludeDirectories += ModuleDefinition.get('ExtraBenchmarkIncludeDirectories', [])
 
-        BenchmarkDependencies = [GlobalModules.get(ModuleName)]
+        if ModuleDefinition.get('BenchmarkTestDependency', false)
+            BenchmarkDependencies = [GlobalTestModules.get(ModuleName)]
+        else
+            BenchmarkDependencies = [GlobalModules.get(ModuleName)]
+        endif
+        BenchmarkDependencies += ModuleDefinition.get('ExtraBenchmarkDependencies', [])
 
         if ModuleName != 'Core' and GlobalModules.has_key('Core')\
 and not ModuleDependencies.contains('Core')

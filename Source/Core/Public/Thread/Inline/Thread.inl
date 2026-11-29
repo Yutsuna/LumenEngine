@@ -7,6 +7,7 @@
 
 #include <Thread/Thread.hpp>
 
+#include <Core/CoreDefinitions.hpp>
 #include <Memory/UniquePtr.hpp>
 #include <Templates/Invoke.hpp>
 
@@ -23,12 +24,12 @@ namespace Internal
      * @class TThreadData
      * @brief Holds the data for a thread, including the callable and arguments.
      */
-    template <typename TFunction, typename... TArgs> class TThreadData final
+    template <typename TFunction, typename... TArgs> class TThreadData final /** NOLINT */
     {
     public:
 
         template <typename TForwardedFunction, typename... TForwardedArgs>
-        explicit TThreadData( FStopToken InStopToken, TForwardedFunction &&InFunction, TForwardedArgs &&...InArgs ) noexcept
+        explicit TThreadData ( FStopToken InStopToken, TForwardedFunction &&InFunction, TForwardedArgs &&...InArgs ) noexcept
             : StopToken( std::move( InStopToken ) ), Function( std::forward<TForwardedFunction>( InFunction ) ),
               Arguments( std::forward<TForwardedArgs>( InArgs )... )
         {
@@ -57,7 +58,7 @@ namespace Internal
             RunSequence( std::index_sequence_for<TArgs...>{} );
         }
 
-        template <USize... Indices> void RunSequence ( std::index_sequence<Indices...> ) noexcept
+        template <USize... Indices> void RunSequence ( std::index_sequence<Indices...> LUMEN_UNUSED InSequence ) noexcept
         {
             if constexpr ( Concepts::CIsInvocable<TFunction, FStopToken, TArgs...> )
             {

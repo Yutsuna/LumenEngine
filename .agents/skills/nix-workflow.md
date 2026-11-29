@@ -20,11 +20,12 @@ Nix/shell.nix        — mkShell wrapping deps with dev env hooks
   `package.nix` and `shell.nix` both `import` it. Never add a dependency
   directly to the flake or to shell/package files.
 - Choose the right list in `deps.nix`:
-  - `nativeBuildInputs` — build-time tools (gcc16, meson, ninja, pkg-config;
-    `mold`, `mesa` behind `lib.optionals … isLinux`).
+  - `nativeBuildInputs` — build-time tools (gcc16, ccache, meson, ninja, pkg-config,
+    shaderc, spirv-cross, spirv-tools; `mold`, `mesa`, `libglvnd` behind
+    `lib.optionals … isLinux`).
   - `buildInputs` — runtime libs (sdl3, vulkan-loader, vulkan-headers).
   - `devInputs` — dev-only tools, present in the devshell but NOT in the
-    package (valgrind, gdb, clang-tools, jq, nil, nixd, vulkan-tools,
+    package (valgrind, gdb, clang-tools, jq, muon, nil, nixd, vulkan-tools,
     vulkan-validation-layers).
 - Platform conditionals must follow the existing pattern
   (`lib.optionals pkgs.stdenv.hostPlatform.isLinux [...]`) — darwin is a
@@ -36,10 +37,11 @@ Nix/shell.nix        — mkShell wrapping deps with dev env hooks
   so runtime libs resolve without `nix build`.
 - `VK_LAYER_PATH` points at the validation layers.
 - Linux-only: `NIX_CFLAGS_LINK="-fuse-ld=mold"`.
-- `.envrc` does `use flake .#default --accept-flake-config` + `PATH_add
-  result/bin` — **after** a successful `nix build`, the freshly built
-  binaries are available on PATH immediately.
-
+- On Linux/macOS, `.envrc` does `use flake .#default --accept-flake-config` +
+  `PATH_add result/bin` — **after** a successful `nix build`, the freshly built
+  binaries are available on PATH immediately. `.envrc` is OS-aware: its Windows
+  branch activates the repo-local MSYS2 UCRT64 instead
+  (`skills/windows-workflow.md`). The Nix commands here are Linux/macOS-only.
 
 ## package.nix details agents must respect
 
@@ -48,12 +50,14 @@ Nix/shell.nix        — mkShell wrapping deps with dev env hooks
 - `src = pkgs.lib.cleanSource ../.` — gitignored junk is cleaned, but keep
   new stray directories out of the source tree anyway.
 - The meson/ninja inputs bring the standard Meson/Nix build hooks; the
-  package-level knobs are the `meson.options` fields (e.g. `-Denable_lto`).
+  package-level knobs are the `meson.options` fields (`enable_testing`,
+  `enable_benchmarking`, `enable_lto`). `enable_lto` is declared but not
+  consumed by any meson file yet — see `skills/meson-build-customization.md`.
 
 ## Commands
 
 ```sh
-nix develop                      # enter the devshell (direnv does it automatically)
+nix develop                      # enter the devshell (direnv does it automatically on Linux/macOS)
 nix build                        # build packages.default → ./result symlink
 nix flake show                   # inspect outputs
 meson test -C Build   # CI-style, non-interactive
@@ -65,8 +69,10 @@ meson test -C Build   # CI-style, non-interactive
 2. If a module consumes it via pkg-config, wire the meson side too:
    `dependency('...')` in that module's `ModuleDefinition` under
    `'ExternalDeps'` (see `Source/AppCore/meson.build` SDL3 example) —
-   nix buildInputs and meson `dependency()` must match names.
+   nix buildInputs and meson `dependency()` must match names. The optional
+   / required dependency patterns and the full key table are in
+   `skills/meson-build-customization.md`.
 3. `direnv reload` (or re-enter `nix develop`) so LD_LIBRARY_PATH/hooks pick
    the change; `nix build` only if you need the package/result.
 4. If it's a runtime lib consumed by an executable, verify with the
-   `Launch` binary in the devshell before the `nix build` route.
+   `LuminaExample` binary in the devshell before the `nix build` route.

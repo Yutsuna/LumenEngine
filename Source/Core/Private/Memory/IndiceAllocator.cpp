@@ -8,9 +8,6 @@
 #include <HAL/LockGuard.hpp>
 #include <HAL/PlatformMutex.hpp>
 
-#include <bit>
-#include <cassert>
-
 /**
  * Bitmap helpers.
  */
@@ -53,14 +50,15 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceAllocator::Allocate ( c
         return {};
     }
 
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
     /** INFO: First-fit search through the sorted free ranges. */
-    USize RangeIndex = 0U;
+    FIndiceAllocatorRange *const RangeData = Ranges.data();
+    USize RangeIndex                       = 0U;
 
     for ( ; RangeIndex < Ranges.size(); ++RangeIndex )
     {
-        const FIndiceAllocatorRange &Range = Ranges[RangeIndex];
+        const FIndiceAllocatorRange &Range = RangeData[RangeIndex];
 
         const UInt32 AvailableCount = Range.Last - Range.First + 1U;
 
@@ -75,8 +73,8 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceAllocator::Allocate ( c
         return {};
     }
 
-    FIndiceAllocatorRange &Range = Ranges[RangeIndex];
-    FIndiceAllocation Allocation = { Range.First, InNumDescriptors };
+    FIndiceAllocatorRange &Range       = RangeData[RangeIndex];
+    const FIndiceAllocation Allocation = { Range.First, InNumDescriptors };
 
     Range.First += InNumDescriptors;
 
@@ -105,15 +103,16 @@ void Lumen::FIndiceAllocator::Free ( FIndiceAllocation InAllocation ) noexcept
     const UInt32 FreeFirst = InAllocation.Start;
     const UInt32 FreeLast  = InAllocation.Start + InAllocation.Count - 1U;
 
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
     /**
      * INFO: Locate the first free range that is not strictly before the released range.
      *       Existing ranges are sorted and non-overlapping.
      */
-    USize MergeStart = 0U;
+    FIndiceAllocatorRange *RangeData = Ranges.data();
+    USize MergeStart                 = 0U;
 
-    while ( MergeStart < Ranges.size() and Ranges[MergeStart].Last + 1U < FreeFirst )
+    while ( MergeStart < Ranges.size() and RangeData[MergeStart].Last + 1U < FreeFirst )
     {
         ++MergeStart;
     }
@@ -127,9 +126,9 @@ void Lumen::FIndiceAllocator::Free ( FIndiceAllocation InAllocation ) noexcept
      */
     USize MergeEnd = MergeStart;
 
-    while ( MergeEnd < Ranges.size() and Ranges[MergeEnd].First <= MergedLast + 1U )
+    while ( MergeEnd < Ranges.size() and RangeData[MergeEnd].First <= MergedLast + 1U )
     {
-        const FIndiceAllocatorRange &Range = Ranges[MergeEnd];
+        const FIndiceAllocatorRange &Range = RangeData[MergeEnd];
 
         MergedFirst = Range.First < MergedFirst ? Range.First : MergedFirst;
         MergedLast  = Range.Last > MergedLast ? Range.Last : MergedLast;
@@ -146,8 +145,9 @@ void Lumen::FIndiceAllocator::Free ( FIndiceAllocation InAllocation ) noexcept
     }
 
     /** INFO: Replace the merged ranges with their union. */
-    Ranges[MergeStart].First = MergedFirst;
-    Ranges[MergeStart].Last  = MergedLast;
+    RangeData                   = Ranges.data();
+    RangeData[MergeStart].First = MergedFirst;
+    RangeData[MergeStart].Last  = MergedLast;
 
     /** INFO: Remove the additional ranges absorbed by the merge. */
     if ( MergeEnd > MergeStart + 1U )
@@ -158,7 +158,7 @@ void Lumen::FIndiceAllocator::Free ( FIndiceAllocation InAllocation ) noexcept
 
 Lumen::TOptional<Lumen::FIndiceAllocatorRange> Lumen::FIndiceAllocator::TryGetAllocatedRange () const noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
     if ( Capacity == 0U )
     {
@@ -166,7 +166,7 @@ Lumen::TOptional<Lumen::FIndiceAllocatorRange> Lumen::FIndiceAllocator::TryGetAl
     }
 
     /** INFO: No allocated indices: the entire capacity is free. */
-    if ( Ranges.size() == 1U and Ranges[0].First == 0U and Ranges[0].Last == Capacity - 1U )
+    if ( Ranges.size() == 1U and Ranges.front().First == 0U and Ranges.front().Last == Capacity - 1U )
     {
         return {};
     }
@@ -200,7 +200,7 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceHeapAllocator::Allocate
         return {};
     }
 
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
     /** INFO: Avoid bitmap traversal when there is insufficient free capacity. */
     if ( InNumIndices > Capacity - Allocated )
@@ -208,7 +208,8 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceHeapAllocator::Allocate
         return {};
     }
 
-    const UInt32 NumWords = static_cast<UInt32>( Bitmap.size() );
+    const UInt32 NumWords    = static_cast<UInt32>( Bitmap.size() );
+    UInt64 *const BitmapData = Bitmap.data();
 
     /** INFO: The heap is completely allocated. */
     if ( FirstHint >= NumWords )
@@ -225,7 +226,7 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceHeapAllocator::Allocate
     {
         for ( UInt32 WordIndex = FirstHint; WordIndex < NumWords; ++WordIndex )
         {
-            const UInt64 FreeBits = ~Bitmap[WordIndex];
+            const UInt64 FreeBits = ~BitmapData[WordIndex];
 
             if ( FreeBits == 0ULL )
             {
@@ -241,12 +242,12 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceHeapAllocator::Allocate
                 continue;
             }
 
-            Bitmap[WordIndex] |= ( 1ULL << BitIndex );
+            BitmapData[WordIndex] |= ( 1ULL << BitIndex );
 
             ++Allocated;
 
             /** INFO: Advance to the first word that still contains free bits. */
-            while ( FirstHint < NumWords and Bitmap[FirstHint] == ~0ULL )
+            while ( FirstHint < NumWords and BitmapData[FirstHint] == ~0ULL )
             {
                 ++FirstHint;
             }
@@ -275,7 +276,7 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceHeapAllocator::Allocate
 
     for ( UInt32 WordIndex = FirstHint; WordIndex < NumWords; ++WordIndex )
     {
-        UInt64 FreeBits = ~Bitmap[WordIndex];
+        UInt64 FreeBits = ~BitmapData[WordIndex];
 
         /** INFO: An entirely allocated word terminates any pending free sequence. */
         if ( FreeBits == 0ULL )
@@ -367,7 +368,7 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceHeapAllocator::Allocate
 
         const UInt64 Mask = NOnes( Take ) << BitIndex;
 
-        Bitmap[WordIndex] |= Mask;
+        BitmapData[WordIndex] |= Mask;
 
         Position += Take;
         Remaining -= Take;
@@ -376,7 +377,7 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceHeapAllocator::Allocate
     Allocated += InNumIndices;
 
     /** INFO: Advance FirstHint past all completely allocated words. */
-    while ( FirstHint < NumWords and Bitmap[FirstHint] == ~0ULL )
+    while ( FirstHint < NumWords and BitmapData[FirstHint] == ~0ULL )
     {
         ++FirstHint;
     }
@@ -397,15 +398,16 @@ void Lumen::FIndiceHeapAllocator::Free ( FIndiceAllocation InAllocation ) noexce
         return;
     }
 
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
     /**
      * INFO: Free requires a valid, currently allocated range.
      *       This assertion catches incorrect allocation ownership in debug builds.
      */
-    assert( Allocated >= InAllocation.Count );
+    LUMEN_ASSERT( Allocated >= InAllocation.Count );
 
-    const UInt32 FreedWord = InAllocation.Start / BitsPerWord;
+    UInt64 *const BitmapData = Bitmap.data();
+    const UInt32 FreedWord   = InAllocation.Start / BitsPerWord;
 
     /**
      * Fast path: single-index release.
@@ -415,16 +417,13 @@ void Lumen::FIndiceHeapAllocator::Free ( FIndiceAllocation InAllocation ) noexce
         const UInt32 BitIndex = InAllocation.Start % BitsPerWord;
         const UInt64 Mask     = 1ULL << BitIndex;
 
-        assert( ( Bitmap[FreedWord] & Mask ) != 0ULL );
+        LUMEN_ASSERT( ( BitmapData[FreedWord] & Mask ) != 0ULL );
 
-        Bitmap[FreedWord] &= ~Mask;
+        BitmapData[FreedWord] &= ~Mask;
 
         --Allocated;
 
-        if ( FreedWord < FirstHint )
-        {
-            FirstHint = FreedWord;
-        }
+        FirstHint = std::min( FreedWord, FirstHint );
 
         return;
     }
@@ -444,9 +443,9 @@ void Lumen::FIndiceHeapAllocator::Free ( FIndiceAllocation InAllocation ) noexce
 
         const UInt64 Mask = NOnes( Take ) << BitIndex;
 
-        assert( ( Bitmap[WordIndex] & Mask ) == Mask );
+        LUMEN_ASSERT( ( BitmapData[WordIndex] & Mask ) == Mask );
 
-        Bitmap[WordIndex] &= ~Mask;
+        BitmapData[WordIndex] &= ~Mask;
 
         Position += Take;
         Remaining -= Take;
@@ -455,15 +454,12 @@ void Lumen::FIndiceHeapAllocator::Free ( FIndiceAllocation InAllocation ) noexce
     Allocated -= InAllocation.Count;
 
     /** INFO: The released range may introduce free bits before the current hint. */
-    if ( FreedWord < FirstHint )
-    {
-        FirstHint = FreedWord;
-    }
+    FirstHint = std::min( FreedWord, FirstHint );
 }
 
 Lumen::UInt32 Lumen::FIndiceHeapAllocator::GetAllocatedCount () const noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
     return Allocated;
 }

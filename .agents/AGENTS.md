@@ -1,13 +1,16 @@
 # Lumen — Agent Instruction Index
 
 Lumen is a C++26 rendering engine (Epic Games / Unreal-style coding standard)
-built with **Meson** inside a **Nix flake** devshell. Code is organised as one
+built with **Meson** inside a **repository-local toolchain**: a Nix flake
+devshell on Linux/macOS, a portable MSYS2 UCRT64 under `.win-env/` on Windows.
+`.envrc` activates the right one for the host OS. Code is organised as one
 module per directory under `Source/`.
 
 ## Read on demand
 
 Load the rule file for the area you are touching **before** editing, and
-treat it as mandatory. Do not preload everything.
+treat it as mandatory. Do not preload everything. Document paths are relative
+to `.agents/`; an explicit `.agents/` prefix is equally valid.
 
 | File | Read when… |
 | --- | --- |
@@ -17,9 +20,12 @@ treat it as mandatory. Do not preload everything.
 | `rules/testing.md` | adding or running tests or benchmarks |
 | `workflows/git-workflow.md` | creating commits or PRs |
 | `modules/<Module>.md` | working in `Source/<Module>/` (status, links, inventory) |
-| `agents/` | agent definitions — `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, and `documentation` auditor of the `.agents/` corpus (definitions in `agents/*.md`) |
+| `agents/` | agent definitions — `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, `documentation` auditor of the `.agents/` corpus, and `test-writer` for unit-test authoring (definitions in `agents/*.md`) |
 | `commands/` | ready-made recipes: `build-debug`, `build-release`, `test`, `review`, `new-module` |
-| `skills/` | procedural guides: `debug-sanitizer`, `write-benchmarks`, `nix-workflow` |
+| `skills/` | procedural guides: `core-abstractions`, `debug-sanitizer`, `write-benchmarks`, `nix-workflow`, `windows-workflow`, `meson-build-customization` (declarative Meson mechanics: `ModuleDefinition` keys, target types) |
+
+`opencode.json` is harness-internal agent configuration (subagent depth),
+not a rule file; `agents/README.md` is an internal index.
 
 ## Modules
 
@@ -28,21 +34,44 @@ treat it as mandatory. Do not preload everything.
 | `Core` | built (shared library) | `modules/Core.md` |
 | `Maths` | built (shared library) | `modules/Maths.md` |
 | `RHI` | built (shared library; Null + validation backends) | `modules/RHI.md` |
+| `RHIOpenGL` | built (OpenGL 4.6; EGL on Linux/macOS, WGL on Windows; full conformance matrix on Linux) | `modules/RHIOpenGL.md` |
 | `Scene` | built (shared library) | `modules/Scene.md` |
+| `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
-| `Launch` | built (executable entry point) | `modules/Launch.md` |
-| `Renderer`, `RHIOpenGL`, `RHIVulkan` | **not built yet** (empty stubs, absent from `ModuleNames`) | `modules/Renderer.md`, `modules/RHIOpenGL.md`, `modules/RHIVulkan.md` |
+| `Launch` | built (shared library; generic kernel and plugin host) | `modules/Launch.md` |
+| `Runtime` | built (shared library; domain services and native providers) | `modules/Runtime.md` |
+| `TestPlugin` | built (shared-library plugin fixture; not statically linked by its host) | `modules/Runtime.md` |
+| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:24`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
 has a `meson.build` in its `Source/` directory.
 
+**Private dependencies:** `ModuleDefinition` accepts a `PrivateDepends` key.
+It is compiled/linked into the module's target and its tests/benchmarks, but is
+absent from the `declare_dependency()` consumed by clients. `Renderer` uses it
+for `RHI`/`RHIOpenGL`; `Launch` and clients must never declare or include a
+backend.
+
 ## Fast facts (always apply)
 
-- All commands run inside the Nix devshell (`.envrc`/`direnv`), e.g.
-  `meson compile -C Build`. `Build/` is gitignored.
+- Up to three build trees: `Build` (Debug, ASan+UBSan), `Build-Release`
+  (Release, `-O3`, benchmarks enabled) and `Build-TSAN` (Debug, TSan).
+  `Scripts/BuildMeson.ps1` probes sanitizer runtimes and skips trees whose
+  runtime is missing (MSYS2 UCRT64 GCC ships none); `Scripts/BuildMeson.bash`
+  is the Linux/Nix devshell script where all runtimes exist. Every tree that
+  is configured must compile cleanly at the end of a task.
+- `.agents/` is the canonical agent-documentation directory. `.kimi-code` and
+  `.opencode` are symbolic links to it: never edit files through those paths;
+  all agent-documentation changes must be made directly under `.agents/`.
+- All commands run inside the active local toolchain (direnv loads it via
+  `.envrc`: Nix devshell on Linux/macOS, MSYS2 UCRT64 on Windows; CI uses
+  `nix develop` explicitly), e.g. `meson compile -C Build`. Never rely on
+  globally installed compilers or build tools. The root `.gitignore` covers
+  `Build/` and `Build-Release/` only; a locally created `Build-TSAN/` must be
+  ignored separately or removed before committing.
 - Prefer the Lumen Core library over `std` (threads, locks, stop tokens,
   condition variables, containers, algorithms…). Use `std` only when Core has
   no equivalent yet — see `rules/core-first.md`.
-- `VERSION.md` is a single line read by `meson.build` — it *is* the project
-  version. Keep it to one line.
+- `VERSION.md` is a single line; `Nix/package.nix:8` reads its first line as
+  the project version. Keep it to one line.
 - Test/benchmark binaries exit with **84** on failure, not 1.

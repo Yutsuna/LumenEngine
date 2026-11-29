@@ -8,6 +8,9 @@ description: Author and run Lumen benchmarks with LUMEN_BENCHMARK macros correct
 1. Location: `Source/<Module>/Benchmarks/<Topic>/**.cpp` — compiled into the
    single `<Module>Benchmarks` binary (like tests, one `main` added from
    `Meson/BenchRunner.cpp`; only add `Main.cpp` if you truly need a custom one).
+   The Meson keys that discover these sources and register `benchmark()`
+   (`Benchmarks`, `ExtraBenchmark*`, `BenchmarkTestDependency`, `timeout : 0`)
+   are in `skills/meson-build-customization.md`.
 2. Register via the in-house macros (`Source/Core/Public/Benchmarks/Benchmark.hpp`):
    - `LUMEN_BENCHMARK( Suite, Name )`,
    - `LUMEN_BENCHMARK_ARGS( Suite, Name, Args... )`,
@@ -18,7 +21,7 @@ description: Author and run Lumen benchmarks with LUMEN_BENCHMARK macros correct
    variable names, `namespace Lumen`, note the benchmark loop "do not
    optimize away" pitfalls).
 4. Do-case: benchmark containers on hot paths must NOT allocate per
-   iteration — prefer Core primitives (pre-sized `TVector`, `Core/Thread`
+   iteration — prefer Core primitives (pre-sized `TVector`, `Thread`
    structures) and benchmark both the contenders from Core you intend to
    replace (Core-first rule).
 

@@ -25,8 +25,8 @@ template <typename TRangeType, typename TPredicate>
     requires Lumen::Concepts::CSortableRange<TRangeType, TPredicate>
 void Lumen::Algo::QuickSort ( TRangeType &&InRange, TPredicate InPredicate ) noexcept
 {
-    const auto First = std::ranges::begin( InRange );
-    const auto Last  = std::ranges::end( InRange );
+    const auto First = Begin( InRange );
+    const auto Last  = End( InRange );
 
     if ( Last - First < 2 )
     {
@@ -42,6 +42,7 @@ void Lumen::Algo::QuickSort ( TRangeType &&InRange, TPredicate InPredicate ) noe
  */
 
 template <typename TIterator, typename TPredicate>
+/** NOLINTNEXTLINE(misc-no-recursion) */
 void Lumen::Algo::Internal::QuickSortLoop ( TIterator InFirst, TIterator InLast, TPredicate &InPredicate ) noexcept
 {
     using FDifference               = std::iter_difference_t<TIterator>;
@@ -80,9 +81,9 @@ void Lumen::Algo::Internal::MoveMedianToFirst ( TIterator InFirst, TIterator InL
     {
         /** INFO: Tukey's ninther, median of three medians. */
         const FDifference Step = Count / 8;
-        Pivot                  = MedianOfThree( MedianOfThree( Low, Low + Step, Low + ( Step * 2 ), InPredicate ),
-                                                MedianOfThree( Mid - Step, Mid, Mid + Step, InPredicate ),
-                                                MedianOfThree( High - ( Step * 2 ), High - Step, High, InPredicate ), InPredicate );
+        Pivot = MedianOfThree( MedianOfThree( Low, Low + Step, Low + ( Step * 2 ), InPredicate ),
+                               MedianOfThree( Mid - Step, Mid, Mid + Step, InPredicate ),
+                               MedianOfThree( High - ( Step * 2 ), High - Step, High, InPredicate ), InPredicate );
     }
     else
     {

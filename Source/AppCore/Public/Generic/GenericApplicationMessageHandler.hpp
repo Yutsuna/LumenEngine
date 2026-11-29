@@ -15,6 +15,10 @@ namespace Lumen
 
 class FGenericWindow;
 
+/**
+ * @class FGenericApplicationMessageHandler
+ * @brief Receives application and window messages dispatched by the platform layer.
+ */
 class APPCORE_EXPORT FGenericApplicationMessageHandler
 {
 
@@ -57,6 +61,9 @@ public:
 
     /** @brief Called when a mouse button is released */
     virtual void OnMouseUp ( EMouseButton::Type InMouseButton ) noexcept;
+
+    /** @brief Called when a mouse button is double-clicked */
+    virtual void OnMouseDoubleClick ( EMouseButton::Type InMouseButton ) noexcept;
 
     /** @brief Called when a mouse is moved */
     virtual void OnMouseMove ( Int32 InX, Int32 InY ) noexcept;

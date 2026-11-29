@@ -8,7 +8,9 @@
 #include <Core/CoreDefinitions.hpp>
 
 #if not defined( LUMEN_PLATFORM_WINDOWS )
-    #error "WindowsThread.hpp is only available on Windows platforms."
+    #if not defined( LUMEN_CLANG_TIDY )
+        #error "WindowsThread.hpp is only supported on Windows"
+    #endif
 #else
 
     #include <Core/CoreTypes.hpp>
@@ -26,6 +28,14 @@ extern "C"
     #include <windows.h>
 }
 
+/* winbase.h defines Yield() as an empty legacy macro, which collides with FWindowsThread::Yield(). */
+    #undef Yield
+
+/* winbase.h defines CreateSemaphore as CreateSemaphoreA/W, which collides with
+ * IRHIDevice::CreateSemaphore and its overrides. No Core HAL code calls the Win32
+ * function, so drop the legacy macro before any engine declaration. */
+    #undef CreateSemaphore
+
 namespace Lumen
 {
 namespace HAL
@@ -34,7 +44,8 @@ namespace HAL
     {
     public:
 
-        struct FId
+        /** MinGW does not propagate the enclosing class dllexport to nested types. */
+        struct CORE_EXPORT FId
         {
             FId () noexcept = default;
             explicit FId ( DWORD InId ) noexcept;

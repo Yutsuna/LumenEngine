@@ -13,10 +13,17 @@
 
 #include <Logging/Logger.hpp>
 
+#include <HAL/PlatformSignal.hpp>
 #include <HAL/PlatformTime.hpp>
+
+#include <utility>
 
 namespace Lumen
 {
+
+/**
+ * Private
+ */
 
 namespace
 {
@@ -26,9 +33,16 @@ namespace
 
     LUMEN_LOG_DEFINE_CATEGORY( LogEngineLoop, "EngineLoop" );
 
-    void
-    RunEngineState ( Launch::FInitState &State, const Launch::FLaunchEngineConfig &Config, Launch::FFrameClock &Clock ) noexcept
+    Launch::TLaunchResult<void> RunEngineState ( Launch::FInitState &State,
+                                                 const Launch::FLaunchEngineConfig &Config,
+                                                 Launch::FFrameClock &Clock,
+                                                 const Bool bDumpGraph ) noexcept
     {
+        LUMEN_TRY_EXPECT_ERROR( State.Modules.Reconcile() );
+        if ( bDumpGraph )
+        {
+            LUMEN_LOG_DISPLAY( LogEngineLoop, "{}", State.Modules.DumpDOT() );
+        }
         const auto [DeltaSeconds, FixedSteps, Alpha] = Clock.BeginFrame();
 
         for ( UInt32 Index = 0; Index < FixedSteps; ++Index )
@@ -36,14 +50,19 @@ namespace
             State.Modules.FixedTick( Config.FixedStep );
         }
         State.Modules.Tick( DeltaSeconds, Alpha );
+        return {};
     }
 
 } // namespace
 
+/**
+ * Public
+ */
+
 Launch::TLaunchResult<Launch::FPreInitState> Launch::FLaunchEngineLoop::PreInit ( const FCommandLine &InCommandLine ) noexcept
 {
     /** INFO: Initialize the clock epoch now so that no later measurement pays for its lazy initialization. */
-    ( void )HAL::FPlatformTime::Seconds();
+    static_cast<void>( HAL::FPlatformTime::Seconds() );
 
     LUMEN_LOG_VERBOSE( LogEngineLoop, "Starting '{}' ({} arguments)", InCommandLine.GetProgramName(),
                        InCommandLine.GetArguments().size() );
@@ -51,9 +70,11 @@ Launch::TLaunchResult<Launch::FPreInitState> Launch::FLaunchEngineLoop::PreInit 
     return ParseEngineConfig( InCommandLine )
         .Transform( [&InCommandLine] ( FLaunchEngineConfig &&InConfig ) noexcept -> FPreInitState
     {
+        /** NOLINTNEXTLINE(hicpp-move-const-arg,performance-move-const-arg) */
         const FPreInitState PreInitState = { .CommandLine = InCommandLine, .Config = std::move( InConfig ) };
 
-        LUMEN_LOG_DISPLAY( LogEngineLoop, "Launching engine with config:" LUMEN_NEWLINE "{}", Meta::SerializeToJSON( InConfig ) );
+        LUMEN_LOG_DISPLAY( LogEngineLoop, "Launching engine with config:" LUMEN_NEWLINE "{}",
+                           Meta::SerializeToJSON( PreInitState.Config ) );
 
         return PreInitState;
     } );
@@ -61,16 +82,14 @@ Launch::TLaunchResult<Launch::FPreInitState> Launch::FLaunchEngineLoop::PreInit 
 
 Launch::TLaunchResult<Launch::FInitState> Launch::FLaunchEngineLoop::Init ( FPreInitState &&InPreInitState ) noexcept
 {
+    /** NOLINTNEXTLINE(hicpp-move-const-arg,performance-move-const-arg) */
+    const FPreInitState PreInitState = std::move( InPreInitState );
+
     FInitState State;
-    State.Config = InPreInitState.Config;
+    State.Config = PreInitState.Config;
 
     LUMEN_LOG_INFO( LogEngineLoop, "Initializing engine modules..." );
-
-    if ( TLaunchResult<void> Started = State.Modules.StartAll( GetEngineModules(), State.Config ); not Started ) [[unlikely]]
-    {
-        return MakeUnexpected( Started.Error() );
-    }
-
+    LUMEN_EXPECT( Started, State.Modules.StartAll( State.Config, PreInitState.CommandLine ) );
     LUMEN_LOG_INFO( LogEngineLoop, "{} module(s) started", State.Modules.Num() );
 
     return State;
@@ -88,9 +107,20 @@ Launch::TLaunchResult<Launch::FRunSummary> Launch::FLaunchEngineLoop::Run ( FIni
     FFrameLimiter Limiter( Config.MaxFPS );
     UInt64 FrameCount = 0;
 
-    while ( not IsExitRequested() ) [[likely]]
+    while ( true ) [[likely]]
     {
-        RunEngineState( State, Config, Clock );
+        /**
+         * INFO: OS signal handlers only record a pending bit. Deliver the callbacks on the game
+         *       thread once per frame so RequestExit() from SIGINT/SIGTERM is observed by the loop.
+         */
+        HAL::FPlatformSignal::Dispatch();
+
+        if ( IsExitRequested() ) [[unlikely]]
+        {
+            break;
+        }
+
+        LUMEN_TRY_EXPECT_ERROR( RunEngineState( State, Config, Clock, Config.bModuleDump and FrameCount == 0ULL ) );
 
         ++FrameCount;
         if ( Config.MaxFrames != 0 and FrameCount >= Config.MaxFrames ) [[unlikely]]
@@ -101,7 +131,7 @@ Launch::TLaunchResult<Launch::FRunSummary> Launch::FLaunchEngineLoop::Run ( FIni
         Limiter.Wait();
     }
 
-    const FRunSummary RunSummary{
+    const FRunSummary RunSummary = {
         .FrameCount     = FrameCount,
         .ElapsedSeconds = Clock.ElapsedSeconds(),
         .bInterrupted   = IsExitRequested(),

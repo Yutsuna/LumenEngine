@@ -4,7 +4,9 @@ description: Configure and compile the release build used for benchmarks
 
 # build-release
 
-Run inside the Nix devshell (direnv / `nix develop`).
+Run inside the active local toolchain: direnv loads it via `.envrc` (Nix
+devshell on Linux/macOS, MSYS2 UCRT64 on Windows). On Windows without direnv,
+prefix commands with `.\Windows\Setup.ps1 -Command "…"`.
 
 If `Build-Release/` does not exist yet:
 
@@ -20,11 +22,9 @@ meson setup Build-Release --buildtype=release --reconfigure
 ninja -C Build-Release
 ```
 
-Optional: link-time optimisation (`meson.options` gate, release-only):
-
-```sh
-meson setup Build-Release --buildtype=release -Denable_lto=true
-```
+`-Denable_lto=true` is currently a no-op: `meson.options:8` declares the
+option, but no meson file calls `get_option('enable_lto')` or sets `b_lto`.
+Do not present it as working LTO (`skills/meson-build-customization.md`).
 
 Notes:
 

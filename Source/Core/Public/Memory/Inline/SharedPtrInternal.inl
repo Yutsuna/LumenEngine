@@ -9,19 +9,21 @@
 
 namespace Lumen
 {
-namespace SharedPtrInternal
+
+namespace Internal
 {
     template <typename ObjectType, typename... Arguments>
-    SharedPtrInternal::TIntrusiveReferenceController<ObjectType> *
-    NewIntrusiveReferenceController ( Arguments &&...InArgs ) noexcept
+    Internal::TIntrusiveReferenceController<ObjectType> *NewIntrusiveReferenceController ( Arguments &&...InArgs ) noexcept
     {
-        return new SharedPtrInternal::TIntrusiveReferenceController<ObjectType>( std::forward<Arguments>( InArgs )... );
+        /** NOLINTNEXTLINE(bugprone-unhandled-exception-at-new) */
+        return new Internal::TIntrusiveReferenceController<ObjectType>( std::forward<Arguments>( InArgs )... );
     }
 
     template <typename ObjectType>
-    SharedPtrInternal::TDefaultReferenceController<ObjectType> *NewDefaultReferenceController ( ObjectType *InObject ) noexcept
+    Internal::TDefaultReferenceController<ObjectType> *NewDefaultReferenceController ( ObjectType *InObject ) noexcept
     {
-        return new SharedPtrInternal::TDefaultReferenceController<ObjectType>( InObject );
+        /** NOLINTNEXTLINE(bugprone-unhandled-exception-at-new) */
+        return new Internal::TDefaultReferenceController<ObjectType>( InObject );
     }
 
     /**
@@ -30,7 +32,7 @@ namespace SharedPtrInternal
 
     template <typename Type>
     template <typename... Arguments>
-    TIntrusiveReferenceController<Type>::TIntrusiveReferenceController( Arguments &&...InArgs ) noexcept
+    TIntrusiveReferenceController<Type>::TIntrusiveReferenceController ( Arguments &&...InArgs ) noexcept
     {
         new ( Storage ) Type( std::forward<Arguments>( InArgs )... );
     }
@@ -55,7 +57,7 @@ namespace SharedPtrInternal
      */
 
     template <typename Type>
-    TDefaultReferenceController<Type>::TDefaultReferenceController( Type *InObject ) noexcept : Object( InObject )
+    TDefaultReferenceController<Type>::TDefaultReferenceController ( Type *InObject ) noexcept : Object( InObject )
     {
         /** Empty */
     }
@@ -73,9 +75,11 @@ namespace SharedPtrInternal
     /**
      * TRawPtrProxy
      */
-    template <typename Type> TRawPtrProxy<Type>::TRawPtrProxy( Type *InObject ) noexcept : Object( InObject )
+    template <typename Type> TRawPtrProxy<Type>::TRawPtrProxy ( Type *InObject ) noexcept : Object( InObject )
     {
         /** Empty */
     }
-} // namespace SharedPtrInternal
+
+} // namespace Internal
+
 } // namespace Lumen

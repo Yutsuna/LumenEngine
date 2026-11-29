@@ -7,12 +7,17 @@
 #include <RHI/Device/RHIDeviceBase.hpp>
 #include <Templates/Hash.hpp>
 
-Lumen::RHI::FRHIDeviceBase::FRHIDeviceBase ( const FRHICapabilities InCapabilities,
+/**
+ * Public
+ */
+
+Lumen::RHI::FRHIDeviceBase::FRHIDeviceBase ( FRHICapabilities InCapabilities,
                                              const FRHILimits InLimits,
                                              const UInt64 InBackendTypeTag ) noexcept
-    : Identity( FRHIObjectId{ 1ULL }, InBackendTypeTag ), Capabilities( InCapabilities ), Limits( InLimits ),
+    : Identity( FRHIObjectId{ 1ULL }, InBackendTypeTag ), Capabilities( std::move( InCapabilities ) ), Limits( InLimits ),
       Status( ERHIDeviceStatus::Ready ), Registry( MakeShared<FObjectRegistry>() )
 {
+    /* */
 }
 
 Lumen::RHI::FRHIDeviceBase::~FRHIDeviceBase () noexcept
@@ -57,7 +62,7 @@ Lumen::RHI::ERHIDeviceStatus Lumen::RHI::FRHIDeviceBase::GetStatus () const noex
 
 Lumen::USize Lumen::RHI::FRHIDeviceBase::GetTrackedObjectCount () const noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
     return Registry->Objects.size();
 }
 
@@ -67,6 +72,7 @@ void Lumen::RHI::FRHIDeviceBase::SetStatus ( const ERHIDeviceStatus InStatus ) n
     while ( static_cast<UInt8>( InStatus ) > static_cast<UInt8>( Current ) and
             not Status.compare_exchange_weak( Current, InStatus, std::memory_order_acq_rel ) )
     {
+        /* */
     }
 }
 
@@ -75,30 +81,9 @@ Lumen::RHI::FRHIObjectId Lumen::RHI::FRHIDeviceBase::NextObjectId () noexcept
     return Identifiers.Next<FRHIObjectIdTag>();
 }
 
-void Lumen::RHI::FRHIDeviceBase::TrackObject ( IRHIObject &InObject, FRHIObjectBase &InBase ) noexcept
-{
-    {
-        HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
-        Registry->Objects.emplace_back( &InObject );
-    }
-    InBase.SetDestructionCallback( [Registry = Registry, &InObject]
-    {
-        HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
-        for ( USize Index = 0U; Index < Registry->Objects.size(); ++Index )
-        {
-            if ( Registry->Objects[Index] == &InObject )
-            {
-                Registry->Objects[Index] = Registry->Objects.back();
-                Registry->Objects.pop_back();
-                return;
-            }
-        }
-    } );
-}
-
 void Lumen::RHI::FRHIDeviceBase::UntrackObject ( IRHIObject &InObject ) noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
     for ( USize Index = 0U; Index < Registry->Objects.size(); ++Index )
     {
         if ( Registry->Objects[Index] == &InObject )
@@ -120,4 +105,29 @@ Lumen::RHI::FRHIDeviceBase::GetUnavailableError ( const FStringView InOperation 
     }
     const ERHIErrorCode Code = Current == ERHIDeviceStatus::Lost ? ERHIErrorCode::DeviceLost : ERHIErrorCode::DeviceClosed;
     return TOptional<FRHIError>( FRHIError( Code, ERHIErrorCondition::Device, InOperation ) );
+}
+
+/**
+ * Private
+ */
+
+void Lumen::RHI::FRHIDeviceBase::TrackObject ( IRHIObject &InObject, FRHIObjectBase &InBase ) noexcept
+{
+    {
+        const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
+        Registry->Objects.emplace_back( &InObject );
+    }
+    InBase.SetDestructionCallback( [Registry = Registry, &InObject]
+    {
+        const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
+        for ( USize Index = 0U; Index < Registry->Objects.size(); ++Index )
+        {
+            if ( Registry->Objects[Index] == &InObject )
+            {
+                Registry->Objects[Index] = Registry->Objects.back();
+                Registry->Objects.pop_back();
+                return;
+            }
+        }
+    } );
 }

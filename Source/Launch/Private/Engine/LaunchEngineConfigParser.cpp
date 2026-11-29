@@ -5,6 +5,7 @@
 
 #include <Engine/LaunchEngineConfig.hpp>
 #include <Engine/LaunchEngineConfigParser.hpp>
+#include <Engine/LaunchEngineModule.hpp>
 
 #include <Launch/LaunchError.hpp>
 
@@ -12,13 +13,17 @@
 #include <Meta/Reflection.hpp>
 
 #include <Logging/Logger.hpp>
+#include <String/StringView.hpp>
 #include <Templates/Array.hpp>
 
+#include <Maths/Macros.hpp>
+
 #include <cmath>
-#include <string_view>
 #include <type_traits>
 
+#if not defined( LUMEN_CLANG_TIDY )
 static_assert( LUMEN_HAS_REFLECTION == 1, "LaunchEngineConfigParser requires C++26 static reflection." );
+#endif
 
 namespace Lumen
 {
@@ -44,12 +49,12 @@ namespace
     };
 
     /** @brief "MaxFrameTime" -> "maxframetime", "bHeadless" -> "headless". */
-    [[nodiscard]] FOptionKey ToOptionKey ( const std::string_view InName, const Bool bIsBool ) noexcept
+    FOptionKey ToOptionKey ( const FStringView InName, const Bool bIsBool ) noexcept
     {
         FOptionKey Key;
 
         const USize Begin   = ( bIsBool and not InName.empty() and InName.front() == 'b' ) ? 1 : 0;
-        const USize Count   = std::min( InName.size() - Begin, Key.Buffer.size() );
+        const USize Count   = Maths::Min( InName.size() - Begin, Key.Buffer.size() );
         const AnsiChar *Src = InName.data() + Begin;
         AnsiChar *Dest      = Key.Buffer.data();
 
@@ -66,14 +71,14 @@ namespace
     template <Meta::CReflected TObject, typename TFunc>
     void ForEachConfigOption ( TObject &InObject, TFunc &&InCallback ) noexcept
     {
-        Meta::ForEachMember( InObject, [&InCallback] ( const std::string_view InName, auto &InField ) noexcept
+        Meta::ForEachMember( InObject, [&InCallback] ( const FStringView InName, auto &InField ) noexcept
         {
             using FValue = std::remove_cvref_t<decltype( InField )>;
             InCallback( ToOptionKey( InName, Concepts::CSameAs<FValue, Bool> ), InField );
         } );
     }
 
-    [[nodiscard]] Bool IsKnownOption ( const FStringView InName ) noexcept
+    Bool IsKnownOption ( const FStringView InName ) noexcept
     {
         if ( EqualsIgnoreCase( InName, "help" ) )
         {
@@ -86,10 +91,27 @@ namespace
         {
             bKnown = bKnown or EqualsIgnoreCase( InName, InKey.View() );
         } );
-        return bKnown;
+
+        if ( bKnown )
+        {
+            return true;
+        }
+
+        for ( const Launch::FModuleDescriptor *Desc = Launch::GetRegisteredModuleHead(); Desc != nullptr; Desc = Desc->Next )
+        {
+            for ( const FStringView ModuleOption : Desc->CliOptions )
+            {
+                if ( EqualsIgnoreCase( InName, ModuleOption ) )
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
-    [[nodiscard]] Launch::TLaunchResult<void> ValidateOptions ( const Launch::FCommandLine &InCommandLine ) noexcept
+    Launch::TLaunchResult<void> ValidateOptions ( const Launch::FCommandLine &InCommandLine ) noexcept
     {
         Launch::TLaunchResult<void> Result{};
         InCommandLine.ForEachOption( [&Result] ( const AnsiChar *const Raw, const FStringView Option ) noexcept
@@ -113,14 +135,14 @@ namespace
         return Result;
     }
 
-    [[nodiscard]] constexpr TUnexpected<Launch::FLaunchError> InvalidConfig ( const FStringView InMessage ) noexcept
+    constexpr TUnexpected<Launch::FLaunchError> InvalidConfig ( const FStringView InMessage ) noexcept
     {
         return Launch::LaunchFailure( Launch::ELaunchStage::PreInit, Launch::ELaunchErrorCode::InvalidConfiguration, InMessage );
     }
 
     /** @brief Bind each member Bool -> -switch, arithmetic -> -key=value. */
-    [[nodiscard]] Launch::TLaunchResult<Launch::FLaunchEngineConfig>
-    BindOptions ( const Launch::FCommandLine &InCommandLine, const Launch::FLaunchEngineConfig &InDefaults ) noexcept
+    Launch::TLaunchResult<Launch::FLaunchEngineConfig> BindOptions ( const Launch::FCommandLine &InCommandLine,
+                                                                     const Launch::FLaunchEngineConfig &InDefaults ) noexcept
     {
         Launch::FLaunchEngineConfig Config = InDefaults;
         Launch::TLaunchResult<void> Result{};
@@ -152,10 +174,7 @@ namespace
             Bind( InField );
         } );
 
-        if ( not Result ) [[unlikely]]
-        {
-            return MakeUnexpected( Result.Error() );
-        }
+        LUMEN_EXPECT( _, Result );
         return Config;
     }
 
@@ -177,6 +196,14 @@ namespace
                 LUMEN_LOG_DISPLAY( LogEngineConfigParser, "  -{}=<{}>", InKey.View(), Meta::TypeName<FValue>() );
             }
         } );
+
+        for ( const Launch::FModuleDescriptor *Desc = Launch::GetRegisteredModuleHead(); Desc != nullptr; Desc = Desc->Next )
+        {
+            for ( const FStringView ModuleOption : Desc->CliOptions )
+            {
+                LUMEN_LOG_DISPLAY( LogEngineConfigParser, "  -{} [{}]", ModuleOption, Desc->Name );
+            }
+        }
     }
 
 } // namespace
@@ -208,10 +235,7 @@ Launch::TLaunchResult<Launch::FLaunchEngineConfig> Launch::ValidateEngineConfig 
 
 Launch::TLaunchResult<Launch::FLaunchEngineConfig> Launch::ParseEngineConfig ( const FCommandLine &InCommandLine ) noexcept
 {
-    if ( TLaunchResult<void> Validated = ValidateOptions( InCommandLine ); not Validated )
-    {
-        return MakeUnexpected( Validated.Error() );
-    }
+    LUMEN_EXPECT( Validated, ValidateOptions( InCommandLine ) );
 
     if ( InCommandLine.HasSwitch( "help" ) )
     {

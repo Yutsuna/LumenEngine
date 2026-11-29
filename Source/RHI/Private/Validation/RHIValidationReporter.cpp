@@ -8,6 +8,16 @@
 #include <RHI/Debug/IRHIDebugSink.hpp>
 #include <RHI/Types/IRHIObject.hpp>
 
+/**
+ * Public
+ */
+
+Lumen::TSharedRef<Lumen::RHI::FRHIValidationReporter>
+Lumen::RHI::FRHIValidationReporter::Create ( const FRHIValidationDesc &InDesc ) noexcept
+{
+    return MakeShared<FRHIValidationReporter>( InDesc );
+}
+
 Lumen::RHI::FRHIValidationReporter::FRHIValidationReporter ( const FRHIValidationDesc &InDesc ) noexcept : Desc( InDesc )
 {
     /* */
@@ -28,7 +38,7 @@ void Lumen::RHI::FRHIValidationReporter::Report ( const ERHIValidationMessageCod
     const UInt64 Key         = ( static_cast<UInt64>( InCode ) << 32U ) ^ ObjectValue;
     if ( Desc.bDeduplicateMessages )
     {
-        HAL::TLockGuard<HAL::FPlatformMutex> Lock( Mutex );
+        const HAL::TLockGuard<HAL::FPlatformMutex> Lock( Mutex );
         if ( SeenMessages.contains( Key ) )
         {
             return;
@@ -43,11 +53,10 @@ void Lumen::RHI::FRHIValidationReporter::Report ( const ERHIValidationMessageCod
     Desc.Sink->Emit( Message );
 }
 
-Lumen::TExpected<void, Lumen::RHI::FRHIError>
-Lumen::RHI::FRHIValidationReporter::Reject ( const ERHIValidationMessageCode InCode,
-                                             const ERHIErrorCondition InCondition,
-                                             const FStringView InMessage,
-                                             const IRHIObject *InObject ) const noexcept
+Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationReporter::Reject ( const ERHIValidationMessageCode InCode,
+                                                                      const ERHIErrorCondition InCondition,
+                                                                      const FStringView InMessage,
+                                                                      const IRHIObject *InObject ) const noexcept
 {
     Report( InCode, InMessage, InObject );
     return TUnexpected<FRHIError>( MakeRHIValidationFailed( InCondition, InMessage ) );

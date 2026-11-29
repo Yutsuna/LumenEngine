@@ -148,8 +148,8 @@ namespace Maths
     constexpr TMatrix<Type, 4, 4> TMatrix<Type, Rows, Columns>::RotateX ( Type InAngleRadians ) noexcept
         requires( Rows == 4 and Columns == 4 )
     {
-        const Type CosAngle = std::cos( InAngleRadians );
-        const Type SinAngle = std::sin( InAngleRadians );
+        const Type CosAngle = Cos( InAngleRadians );
+        const Type SinAngle = Sin( InAngleRadians );
 
         TMatrix<Type, 4, 4> Result = TMatrix<Type, 4, 4>::Identity();
 
@@ -166,8 +166,8 @@ namespace Maths
     constexpr TMatrix<Type, 4, 4> TMatrix<Type, Rows, Columns>::RotateY ( Type InAngleRadians ) noexcept
         requires( Rows == 4 and Columns == 4 )
     {
-        const Type CosAngle = std::cos( InAngleRadians );
-        const Type SinAngle = std::sin( InAngleRadians );
+        const Type CosAngle = Cos( InAngleRadians );
+        const Type SinAngle = Sin( InAngleRadians );
 
         TMatrix<Type, 4, 4> Result = TMatrix<Type, 4, 4>::Identity();
 
@@ -184,8 +184,8 @@ namespace Maths
     constexpr TMatrix<Type, 4, 4> TMatrix<Type, Rows, Columns>::RotateZ ( Type InAngleRadians ) noexcept
         requires( Rows == 4 and Columns == 4 )
     {
-        const Type CosAngle = std::cos( InAngleRadians );
-        const Type SinAngle = std::sin( InAngleRadians );
+        const Type CosAngle = Cos( InAngleRadians );
+        const Type SinAngle = Sin( InAngleRadians );
 
         TMatrix<Type, 4, 4> Result = TMatrix<Type, 4, 4>::Identity();
 
@@ -205,7 +205,7 @@ namespace Maths
                                                                               Type InFarPlane ) noexcept
         requires( Rows == 4 and Columns == 4 )
     {
-        const Type TanHalfFov = std::tan( InFieldOfViewRadians / static_cast<Type>( 2 ) );
+        const Type TanHalfFov = Tan( InFieldOfViewRadians / static_cast<Type>( 2 ) );
 
         TMatrix<Type, 4, 4> Result( static_cast<Type>( 0 ) );
 

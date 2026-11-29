@@ -24,7 +24,7 @@ namespace RHI
      * @enum ERHIErrorCode
      * @brief Stable high-level failure codes.
      */
-    enum class ERHIErrorCode : UInt16
+    enum class ERHIErrorCode : UInt16 /** NOLINT */
     {
         InvalidArgument,
         InvalidState,
@@ -46,7 +46,7 @@ namespace RHI
      * @enum ERHIErrorCondition
      * @brief Subsystem or condition that caused a failure.
      */
-    enum class ERHIErrorCondition : UInt16
+    enum class ERHIErrorCondition : UInt16 /** NOLINT */
     {
         None,
         Capability,
@@ -170,6 +170,11 @@ namespace RHI
     /** @brief Creates a backend failure error */
     [[nodiscard]] LUMEN_FORCE_INLINE RHI_EXPORT FRHIError MakeRHIBackendFailure ( const Lumen::RHI::ERHIErrorCondition Condition,
                                                                                   const Lumen::FStringView InMessage ) noexcept;
+
+    /**
+     * @alias Lumen::RHI::FRHIExpected
+     */
+    using FRHIExpected = TExpected<void, FRHIError>;
 
 } // namespace RHI
 

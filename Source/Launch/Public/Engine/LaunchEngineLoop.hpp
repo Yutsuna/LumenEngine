@@ -12,7 +12,7 @@
 #include <Engine/LaunchEngineConfig.hpp>
 
 #include <Launch/LaunchError.hpp>
-#include <Launch/ModuleStack.hpp>
+#include <Launch/ModuleManager.hpp>
 
 namespace Lumen
 {
@@ -36,7 +36,7 @@ namespace Launch
     struct FInitState
     {
         FLaunchEngineConfig Config;
-        FModuleStack Modules;
+        FModuleManager Modules;
     };
 
     /**
@@ -54,7 +54,7 @@ namespace Launch
      * @class FLaunchEngineLoop
      * @brief Static facade of the launch pipeline.
      */
-    class FLaunchEngineLoop final
+    class LAUNCH_EXPORT FLaunchEngineLoop final
     {
     public:
 

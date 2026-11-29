@@ -4,7 +4,11 @@ description: Configure and compile the debug build with ASan/UBSan sanitizers
 
 # build-debug
 
-Run inside the Nix devshell (direnv / `nix develop`).
+Run inside the active local toolchain: direnv loads it via `.envrc` (Nix
+devshell on Linux/macOS, MSYS2 UCRT64 on Windows). On Windows without direnv,
+prefix commands with `.\Windows\Setup.ps1 -Command "…"`.
+On Windows/MSYS2 UCRT64 GCC has no sanitizer runtime: prefer
+`Scripts/BuildMeson.ps1`, which probes support, or drop `-Db_sanitize`.
 
 If `Build/` exists and is already configured:
 

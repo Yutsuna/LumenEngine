@@ -1,23 +1,24 @@
 /**
  * @file UniquePtrInternal.inl
- * @brief Inline implementation of UniquePtrInternal namespace
+ * @brief Inline implementation of Internal namespace
  */
 
 #pragma once
 
 #include <Memory/UniquePtr.hpp>
 
-#include <cassert>
 #include <utility>
 
 namespace Lumen
 {
-namespace UniquePtrInternal
+
+namespace Internal
 {
+
     template <typename Type>
     template <typename OtherType>
         requires Concepts::CConvertibleTo<OtherType *, Type *>
-    TDefaultDelete<Type>::TDefaultDelete( const TDefaultDelete<OtherType> & ) noexcept
+    TDefaultDelete<Type>::TDefaultDelete( const TDefaultDelete<OtherType> LUMEN_UNUSED &InOther ) noexcept
     {
         /** Empty */
     }
@@ -33,34 +34,36 @@ namespace UniquePtrInternal
         static_assert( sizeof( Type ), "Cannot delete an incomplete type." );
         delete[] Ptr;
     }
-} // namespace UniquePtrInternal
 
-template <typename Type, typename Deleter> TUniquePtr<Type, Deleter>::TUniquePtr() noexcept : Object( nullptr ), DeleterInstance()
+} // namespace Internal
+
+template <typename Type, typename Deleter>
+TUniquePtr<Type, Deleter>::TUniquePtr () noexcept : Object( nullptr ), DeleterInstance()
 {
     /** Empty */
 }
 
 template <typename Type, typename Deleter>
-TUniquePtr<Type, Deleter>::TUniquePtr( NullPtrType ) noexcept : Object( nullptr ), DeleterInstance()
+TUniquePtr<Type, Deleter>::TUniquePtr ( NullPtrType ) noexcept : Object( nullptr ), DeleterInstance()
 {
     /** Empty */
 }
 
 template <typename Type, typename Deleter>
-TUniquePtr<Type, Deleter>::TUniquePtr( Type *InObject ) noexcept : Object( InObject ), DeleterInstance()
+TUniquePtr<Type, Deleter>::TUniquePtr ( Type *InObject ) noexcept : Object( InObject ), DeleterInstance()
 {
     /** Empty */
 }
 
 template <typename Type, typename Deleter>
-TUniquePtr<Type, Deleter>::TUniquePtr( Type *InObject, Deleter InDeleter ) noexcept
+TUniquePtr<Type, Deleter>::TUniquePtr ( Type *InObject, Deleter InDeleter ) noexcept
     : Object( InObject ), DeleterInstance( std::move( InDeleter ) )
 {
     /** Empty */
 }
 
 template <typename Type, typename Deleter>
-TUniquePtr<Type, Deleter>::TUniquePtr( TUniquePtr &&Other ) noexcept
+TUniquePtr<Type, Deleter>::TUniquePtr ( TUniquePtr &&Other ) noexcept
     : Object( Other.Release() ), DeleterInstance( std::move( Other ).GetDeleter() )
 {
     /** Empty */
@@ -70,12 +73,12 @@ template <typename Type, typename Deleter>
 template <typename OtherType, typename OtherDeleter>
     requires Concepts::CConvertibleTo<OtherType *, Type *>
 TUniquePtr<Type, Deleter>::TUniquePtr( TUniquePtr<OtherType, OtherDeleter> &&Other ) noexcept
-    : Object( Other.Release() ), DeleterInstance( std::move( Other.DeleterInstance ) )
+    : Object( Other.Release() ), DeleterInstance( std::move( std::move( Other ).GetDeleter() ) )
 {
     /** Empty */
 }
 
-template <typename Type, typename Deleter> TUniquePtr<Type, Deleter>::~TUniquePtr() noexcept
+template <typename Type, typename Deleter> TUniquePtr<Type, Deleter>::~TUniquePtr () noexcept
 {
     Reset();
 }
@@ -109,13 +112,13 @@ template <typename Type, typename Deleter> TUniquePtr<Type, Deleter> &TUniquePtr
 
 template <typename Type, typename Deleter> Type &TUniquePtr<Type, Deleter>::operator*() const noexcept
 {
-    assert( IsValid() );
+    LUMEN_ASSERT( IsValid() );
     return *Object;
 }
 
 template <typename Type, typename Deleter> Type *TUniquePtr<Type, Deleter>::operator->() const noexcept
 {
-    assert( IsValid() );
+    LUMEN_ASSERT( IsValid() );
     return Object;
 }
 
@@ -151,8 +154,8 @@ template <typename Type, typename Deleter> Type *TUniquePtr<Type, Deleter>::Rele
 
 template <typename Type, typename Deleter> void TUniquePtr<Type, Deleter>::Reset ( Type *InObject ) noexcept
 {
-    Type *OldObject = Object;
-    Object          = InObject;
+    const Type *OldObject = Object;
+    Object                = InObject;
 
     if ( OldObject )
     {
@@ -165,31 +168,31 @@ template <typename Type, typename Deleter> void TUniquePtr<Type, Deleter>::Reset
  */
 
 template <typename Type, typename Deleter>
-TUniquePtr<Type[], Deleter>::TUniquePtr() noexcept : Object( nullptr ), DeleterInstance()
+TUniquePtr<Type[], Deleter>::TUniquePtr () noexcept : Object( nullptr ), DeleterInstance()
 {
     /** Empty */
 }
 
 template <typename Type, typename Deleter>
-TUniquePtr<Type[], Deleter>::TUniquePtr( NullPtrType ) noexcept : Object( nullptr ), DeleterInstance()
+TUniquePtr<Type[], Deleter>::TUniquePtr ( NullPtrType ) noexcept : Object( nullptr ), DeleterInstance()
 {
     /** Empty */
 }
 
 template <typename Type, typename Deleter>
-TUniquePtr<Type[], Deleter>::TUniquePtr( Type *InObject ) noexcept : Object( InObject ), DeleterInstance()
+TUniquePtr<Type[], Deleter>::TUniquePtr ( Type *InObject ) noexcept : Object( InObject ), DeleterInstance()
 {
     /** Empty */
 }
 
 template <typename Type, typename Deleter>
-TUniquePtr<Type[], Deleter>::TUniquePtr( TUniquePtr &&Other ) noexcept
+TUniquePtr<Type[], Deleter>::TUniquePtr ( TUniquePtr &&Other ) noexcept
     : Object( Other.Release() ), DeleterInstance( std::move( Other ).GetDeleter() )
 {
     /** Empty */
 }
 
-template <typename Type, typename Deleter> TUniquePtr<Type[], Deleter>::~TUniquePtr() noexcept
+template <typename Type, typename Deleter> TUniquePtr<Type[], Deleter>::~TUniquePtr () noexcept
 {
     Reset();
 }
@@ -214,7 +217,7 @@ TUniquePtr<Type[], Deleter> &TUniquePtr<Type[], Deleter>::operator=( NullPtrType
 
 template <typename Type, typename Deleter> Type &TUniquePtr<Type[], Deleter>::operator[]( const USize Index ) const noexcept
 {
-    assert( IsValid() );
+    LUMEN_ASSERT( IsValid() );
     return Object[Index];
 }
 
@@ -250,8 +253,8 @@ template <typename Type, typename Deleter> Type *TUniquePtr<Type[], Deleter>::Re
 
 template <typename Type, typename Deleter> void TUniquePtr<Type[], Deleter>::Reset ( Type *InObject ) noexcept
 {
-    Type *OldObject = Object;
-    Object          = InObject;
+    const Type *OldObject = Object;
+    Object                = InObject;
 
     if ( OldObject )
     {
@@ -267,6 +270,7 @@ template <typename ObjectType, typename... Arguments>
     requires( not std::is_array_v<ObjectType> )
 TUniquePtr<ObjectType> MakeUnique ( Arguments &&...InArgs ) noexcept
 {
+    // NOLINTNEXTLINE(bugprone-unhandled-exception-at-new)
     return TUniquePtr<ObjectType>( new ObjectType( std::forward<Arguments>( InArgs )... ) );
 }
 
@@ -275,6 +279,8 @@ template <typename ObjectType>
 TUniquePtr<ObjectType> MakeUnique ( const USize Size ) noexcept
 {
     using ElementType = std::remove_extent_t<ObjectType>;
+    // NOLINTNEXTLINE(bugprone-unhandled-exception-at-new)
     return TUniquePtr<ObjectType>( new ElementType[Size]() );
 }
+
 } // namespace Lumen

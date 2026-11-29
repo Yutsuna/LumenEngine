@@ -5,7 +5,12 @@
 
 #include "RHIValidationCommandAllocator.hpp"
 #include "RHIValidationCommandList.hpp"
+
 #include <HAL/LockGuard.hpp>
+
+/**
+ * Public
+ */
 
 Lumen::RHI::FRHIValidationCommandAllocator::FRHIValidationCommandAllocator ( TSharedRef<IRHICommandAllocator> InUnderlying,
                                                                              TSharedPtr<FRHIValidationState> InState ) noexcept
@@ -26,10 +31,9 @@ Lumen::RHI::ERHIQueueType Lumen::RHI::FRHIValidationCommandAllocator::GetQueueTy
     return Underlying->GetQueueType();
 }
 
-Lumen::TExpected<void, Lumen::RHI::FRHIError>
-Lumen::RHI::FRHIValidationCommandAllocator::Reset ( const FRHITimelineValue InCompleted ) noexcept
+Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandAllocator::Reset ( const FRHITimelineValue InCompleted ) noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     for ( const FRHIValidationCommandList *List : Lists )
     {
         if ( List->GetState() == ERHICommandListState::Pending and
@@ -51,13 +55,13 @@ Lumen::RHI::FRHIValidationCommandAllocator::Reset ( const FRHITimelineValue InCo
 
 void Lumen::RHI::FRHIValidationCommandAllocator::RegisterList ( FRHIValidationCommandList &InList ) noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     Lists.push_back( &InList );
 }
 
 void Lumen::RHI::FRHIValidationCommandAllocator::UnregisterList ( FRHIValidationCommandList &InList ) noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     for ( USize Index = 0U; Index < Lists.size(); ++Index )
     {
         if ( Lists[Index] == &InList )
@@ -70,6 +74,6 @@ void Lumen::RHI::FRHIValidationCommandAllocator::UnregisterList ( FRHIValidation
 
 Lumen::USize Lumen::RHI::FRHIValidationCommandAllocator::GetTrackedListCount () const noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     return Lists.size();
 }

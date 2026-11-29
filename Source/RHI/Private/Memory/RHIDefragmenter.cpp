@@ -4,12 +4,17 @@
  */
 
 #include "RHIDefragmenter.hpp"
-#include <Algo/Sort.hpp>
 #include <RHI/Memory/IRHIAllocationObserver.hpp>
 #include <RHI/Types/RHITimeline.hpp>
 #include <RHI/Utilities/RHIAlignment.hpp>
 #include <RHI/Utilities/RHICheckedMath.hpp>
+
+#include <Algo/Sort.hpp>
 #include <Templates/Hash.hpp>
+
+/**
+ * Public
+ */
 
 Lumen::RHI::FRHIDefragmenter::FRHIDefragmenter ( const FRHIObjectId InId ) noexcept
     : Identity( InId, FHash::TypeHash<FRHIDefragmenter>() )
@@ -17,7 +22,7 @@ Lumen::RHI::FRHIDefragmenter::FRHIDefragmenter ( const FRHIObjectId InId ) noexc
     /* */
 }
 
-LUMEN_RHI_OBJECT_FORWARDERS( FRHIDefragmenter )
+LUMEN_RHI_OBJECT_FORWARDERS( RHI, FRHIDefragmenter )
 Lumen::TExpected<Lumen::RHI::FRHIDefragPlan, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAllocations ) noexcept
 {
@@ -75,7 +80,8 @@ Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAl
         Destination.Offset         = *AlignedOffset;
         if ( Destination.Offset != Allocation.Offset )
         {
-            Plan.Moves.push_back( FRHIDefragMove{ Allocation, Destination, FRHITimelineValue{ 1ULL } } );
+            Plan.Moves.push_back(
+                FRHIDefragMove{ .Source = Allocation, .Destination = Destination, .Completion = FRHITimelineValue{ 1ULL } } );
         }
         Cursor = *End;
     }
@@ -87,12 +93,9 @@ Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAl
     return Plan;
 }
 
-Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHI::FRHIDefragmenter::Execute ( const FRHIDefragPlan &InPlan ) noexcept
+Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDefragmenter::Execute ( const FRHIDefragPlan &InPlan ) noexcept
 {
-    if ( const TExpected<void, FRHIError> Validation = InPlan.Validate(); not Validation )
-    {
-        return TUnexpected<FRHIError>( Validation.Error() );
-    }
+    LUMEN_EXPECT( _, InPlan.Validate() );
     for ( const FRHIDefragMove &Move : InPlan.Moves )
     {
         if ( not IsRHICompletionReached( InPlan.ObservedCompletion, Move.Completion ) )

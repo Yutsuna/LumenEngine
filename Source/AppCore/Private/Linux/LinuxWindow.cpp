@@ -4,11 +4,15 @@
  */
 
 #include <Linux/LinuxWindow.hpp>
-#include <SDL3/SDL_video.h>
 
 #if defined( LUMEN_PLATFORM_LINUX )
 
     #include <Logging/Logger.hpp>
+    #include <String/StringView.hpp>
+
+    #include <Templates/Unexpected.hpp>
+
+    #include <SDL3/SDL_video.h>
 
 namespace
 {
@@ -39,7 +43,7 @@ inline SDL_WindowFlags GetSDLWindowFlags ( const Lumen::TSharedRef<Lumen::FGener
         break;
     }
 
-    case Lumen::EWindowMode::Fullscreen: /// NOLINT(bugprone-branch-clone)
+    case Lumen::EWindowMode::Fullscreen: /** NOLINT(bugprone-branch-clone) */
     {
         WindowFlags = static_cast<SDL_WindowFlags>( WindowFlags | SDL_WINDOW_FULLSCREEN );
         break;
@@ -47,7 +51,8 @@ inline SDL_WindowFlags GetSDLWindowFlags ( const Lumen::TSharedRef<Lumen::FGener
 
     case Lumen::EWindowMode::WindowedFullscreen:
     {
-        WindowFlags = static_cast<SDL_WindowFlags>( WindowFlags | SDL_WINDOW_FULLSCREEN );
+        /** INFO: SDL3 dropped SDL_WINDOW_FULLSCREEN_DESKTOP; a borderless window is the equivalent mode. */
+        WindowFlags = static_cast<SDL_WindowFlags>( WindowFlags | SDL_WINDOW_BORDERLESS );
         break;
     }
 
@@ -60,51 +65,59 @@ inline SDL_WindowFlags GetSDLWindowFlags ( const Lumen::TSharedRef<Lumen::FGener
 
 } // namespace
 
-/**
- * Public
- */
+/** INFO: FLinuxWindow lifetime implementation. */
 
 Lumen::FLinuxWindow::~FLinuxWindow () noexcept
 {
     this->FLinuxWindow::Destroy();
 }
 
-/**
- * Static
- */
+/** INFO: Factory for Linux-backed windows. */
 
-Lumen::TSharedRef<Lumen::FLinuxWindow> Lumen::FLinuxWindow::Make ()
+Lumen::TSharedRef<Lumen::FLinuxWindow> Lumen::FLinuxWindow::Make () noexcept
 {
+    /** NOLINTNEXTLINE(bugprone-unhandled-exception-at-new) */
     return MakeShareable<FLinuxWindow>( new FLinuxWindow() );
 }
 
-void Lumen::FLinuxWindow::Initialize ( FLinuxApplication *InApplication,
-                                       const TSharedRef<FGenericWindowDescription> &InDescription,
-                                       const TSharedPtr<FGenericWindow> &InParentWindow,
-                                       const Bool bShowImmediately ) noexcept
+Lumen::TExpected<void, Lumen::EAppCoreError::Type>
+Lumen::FLinuxWindow::Initialize ( FLinuxApplication *InApplication,
+                                  const TSharedRef<FGenericWindowDescription> &InDescription,
+                                  const TSharedPtr<FGenericWindow> &InParentWindow,
+                                  const Bool bShowImmediately ) noexcept
 {
-    LinuxApplication = InApplication;
-    Description      = InDescription;
-    ParentWindow     = InParentWindow;
-
-    /** TODO: make this parametrable */
-    const SDL_WindowFlags WindowBackendAPI = SDL_WINDOW_VULKAN;
-    const SDL_WindowFlags WindowFlags      = GetSDLWindowFlags( InDescription, bShowImmediately, WindowBackendAPI );
+    SDL_WindowFlags WindowBackendApi = static_cast<SDL_WindowFlags>( 0 );
+    switch ( InDescription->GraphicsApi )
+    {
+    case EWindowGraphicsApi::OpenGL:
+        WindowBackendApi = SDL_WINDOW_OPENGL;
+        break;
+    case EWindowGraphicsApi::Vulkan:
+        WindowBackendApi = SDL_WINDOW_VULKAN;
+        break;
+    case EWindowGraphicsApi::None:
+    default:
+        break;
+    }
+    const SDL_WindowFlags WindowFlags = GetSDLWindowFlags( InDescription, bShowImmediately, WindowBackendApi );
 
     WindowHandle = SDL_CreateWindow( InDescription->Title.c_str(), InDescription->Size.X, InDescription->Size.Y, WindowFlags );
 
     if ( WindowHandle == nullptr )
     {
         LUMEN_LOG_ERROR( LogLinuxWindow, "Failed to create SDL window: {}", SDL_GetError() );
-        return;
+        return MakeUnexpected( EAppCoreError::Type::WindowCreationFailed );
     }
 
+    LinuxApplication = InApplication;
+    Description      = InDescription;
+    ParentWindow     = InParentWindow;
+
     SDL_SetWindowPosition( WindowHandle, InDescription->Position.X, InDescription->Position.Y );
+    return {};
 }
 
-/**
- * Public
- */
+/** INFO: FGenericWindow overrides. */
 
 void Lumen::FLinuxWindow::Destroy () noexcept
 {
@@ -153,51 +166,51 @@ void Lumen::FLinuxWindow::Hide () noexcept
 
 void Lumen::FLinuxWindow::SetWindowMode ( EWindowMode::Type LUMEN_UNUSED InWindowMode ) noexcept
 {
-    /** TODO */
+    /** TODO: Apply the requested window mode through SDL. */
 }
 
 Lumen::EWindowMode::Type Lumen::FLinuxWindow::GetWindowMode () const noexcept
 {
-    /** TODO */
+    /** TODO: Query the current mode from the SDL window. */
     return EWindowMode::Windowed;
 }
 
 Lumen::Bool Lumen::FLinuxWindow::IsMaximized () const noexcept
 {
-    /** TODO */
+    /** TODO: Query the maximized state from the SDL window. */
     return false;
 }
 
 Lumen::Bool Lumen::FLinuxWindow::IsMinimized () const noexcept
 {
-    /** TODO */
+    /** TODO: Query the minimized state from the SDL window. */
     return false;
 }
 
 void Lumen::FLinuxWindow::SetWindowFocus () noexcept
 {
-    /** TODO */
+    /** TODO: Request OS focus for the SDL window. */
 }
 
 void Lumen::FLinuxWindow::SetOpacity ( Float32 LUMEN_UNUSED InOpacity ) noexcept
 {
-    /** TODO */
+    /** TODO: Apply opacity through SDL. */
 }
 
 void Lumen::FLinuxWindow::EnableInput ( Bool LUMEN_UNUSED bEnable ) noexcept
 {
-    /** TODO */
+    /** TODO: Toggle SDL window input acceptance. */
 }
 
 Lumen::Int32 Lumen::FLinuxWindow::GetOSWindowBorderSize () const noexcept
 {
-    /** TODO */
+    /** TODO: Query the native border size. */
     return 0;
 }
 
 Lumen::Int32 Lumen::FLinuxWindow::GetOSWindowTitleBarSize () const noexcept
 {
-    /** TODO */
+    /** TODO: Query the native title bar size. */
     return 0;
 }
 
@@ -217,15 +230,102 @@ SDL_Window *Lumen::FLinuxWindow::GetOSWindowHandle () const noexcept
     return WindowHandle;
 }
 
+Lumen::TOptional<Lumen::FNativeWindowHandles> Lumen::FLinuxWindow::GetNativeHandles () const noexcept
+{
+    if ( WindowHandle == nullptr )
+    {
+        return {};
+    }
+
+    const AnsiChar *const DriverName  = SDL_GetCurrentVideoDriver();
+    const SDL_PropertiesID Properties = SDL_GetWindowProperties( WindowHandle );
+    if ( DriverName == nullptr or Properties == 0 )
+    {
+        return {};
+    }
+
+    Int32 PixelWidth  = 0;
+    Int32 PixelHeight = 0;
+    if ( not SDL_GetWindowSizeInPixels( WindowHandle, &PixelWidth, &PixelHeight ) or PixelWidth <= 0 or PixelHeight <= 0 )
+    {
+        return {};
+    }
+
+    FNativeWindowHandles Handles;
+    Handles.Width  = static_cast<UInt32>( PixelWidth );
+    Handles.Height = static_cast<UInt32>( PixelHeight );
+
+    const FStringView Driver( DriverName );
+    if ( Driver == "x11" )
+    {
+        const Int64 NativeWindow =
+            static_cast<Int64>( SDL_GetNumberProperty( Properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0 ) );
+        Handles.NativeDisplay =
+            reinterpret_cast<UPtr>( SDL_GetPointerProperty( Properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr ) );
+        if ( NativeWindow <= 0 or Handles.NativeDisplay == 0U )
+        {
+            return {};
+        }
+        Handles.WindowSystem = ENativeWindowSystem::X11;
+        Handles.NativeWindow = static_cast<UPtr>( NativeWindow );
+        return TOptional<FNativeWindowHandles>( Handles );
+    }
+
+    if ( Driver == "wayland" )
+    {
+        Handles.NativeDisplay =
+            reinterpret_cast<UPtr>( SDL_GetPointerProperty( Properties, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr ) );
+        Handles.NativeWindow =
+            reinterpret_cast<UPtr>( SDL_GetPointerProperty( Properties, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr ) );
+        Handles.NativeWindowAttachment =
+            reinterpret_cast<UPtr>( SDL_GetPointerProperty( Properties, SDL_PROP_WINDOW_WAYLAND_EGL_WINDOW_POINTER, nullptr ) );
+        if ( Handles.NativeWindow == 0U or Handles.NativeDisplay == 0U )
+        {
+            return {};
+        }
+        Handles.WindowSystem = ENativeWindowSystem::Wayland;
+        return TOptional<FNativeWindowHandles>( Handles );
+    }
+
+    return {};
+}
+
 Lumen::Bool Lumen::FLinuxWindow::IsForegroundWindow () const noexcept
 {
-    /** TODO */
+    /** TODO: Query the foreground state from the SDL window. */
     return false;
 }
 
-void Lumen::FLinuxWindow::SetWindowTitle ( LUMEN_UNUSED const AnsiChar *const InText ) noexcept
+void Lumen::FLinuxWindow::SetWindowTitle ( const AnsiChar *const InText ) noexcept
 {
-    /** TODO */
+    if ( WindowHandle != nullptr and InText != nullptr )
+    {
+        SDL_SetWindowTitle( WindowHandle, InText );
+        if ( Description.IsValid() )
+        {
+            Description->Title = InText;
+        }
+    }
+}
+
+Lumen::Maths::FVec2i Lumen::FLinuxWindow::GetWindowSize () const noexcept
+{
+    Maths::FVec2i Size( 0, 0 );
+    if ( WindowHandle != nullptr )
+    {
+        SDL_GetWindowSizeInPixels( WindowHandle, &Size.X, &Size.Y );
+    }
+    return Size;
+}
+
+Lumen::Maths::FVec2i Lumen::FLinuxWindow::GetWindowPosition () const noexcept
+{
+    Maths::FVec2i Position( 0, 0 );
+    if ( WindowHandle != nullptr )
+    {
+        SDL_GetWindowPosition( WindowHandle, &Position.X, &Position.Y );
+    }
+    return Position;
 }
 
 #endif

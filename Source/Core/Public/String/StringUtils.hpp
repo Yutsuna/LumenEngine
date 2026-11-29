@@ -8,10 +8,12 @@
 #include <Core/CoreTypes.hpp>
 #include <CoreExport.hpp>
 
+#include <Algo/Any.hpp>
+#include <Algo/Equal.hpp>
+#include <Algo/ForEach.hpp>
+
 #include <String/String.hpp>
 #include <String/StringView.hpp>
-
-#include <algorithm>
 
 namespace Lumen
 {
@@ -42,9 +44,9 @@ namespace Lumen
 /** @brief Checks if the given string view contains only space characters. */
 [[nodiscard]] constexpr CORE_EXPORT Bool IsSpace ( FStringView InStringView ) noexcept
 {
-    return std::ranges::all_of( InStringView, [] ( const AnsiChar c ) noexcept
+    return not Algo::AnyOf( InStringView, [] ( AnsiChar Char ) noexcept
     {
-        return IsSpace( c );
+        return not IsSpace( Char );
     } );
 }
 
@@ -52,7 +54,7 @@ namespace Lumen
 [[nodiscard]] constexpr CORE_EXPORT AnsiChar ToLower ( const AnsiChar InChar ) noexcept
 {
     const auto U = static_cast<UInt8>( InChar );
-    return ( static_cast<UInt8>( U - 'A' ) < 26u ) ? static_cast<AnsiChar>( U | 0x20 ) : InChar;
+    return ( static_cast<UInt8>( U - 'A' ) < 26U ) ? static_cast<AnsiChar>( U | 0x20 ) : InChar; /** NOLINT */
 }
 
 /**
@@ -64,9 +66,11 @@ namespace Lumen
     FString Result;
     Result.resize( InString.length() );
 
-    std::ranges::transform( InString, Result.begin(), [] ( const AnsiChar c ) noexcept
+    FString::iterator WriteIt = Result.begin();
+    Algo::ForEach( InString, [&WriteIt] ( const AnsiChar Char ) noexcept
     {
-        return ToLower( c );
+        *WriteIt = ToLower( Char );
+        ++WriteIt;
     } );
 
     return Result;
@@ -75,10 +79,10 @@ namespace Lumen
 /** @brief In-place conversion to lower-case (Zero allocations). */
 constexpr CORE_EXPORT void ToLowerInline ( FString &InOutString ) noexcept
 {
-    for ( AnsiChar &Char : InOutString )
+    Algo::ForEach( InOutString, [] ( AnsiChar &Char ) noexcept
     {
         Char = ToLower( Char );
-    }
+    } );
 }
 
 /** @brief Case-insensitive comparison (Zero allocations, early exit). */
@@ -89,7 +93,7 @@ constexpr CORE_EXPORT void ToLowerInline ( FString &InOutString ) noexcept
         return false;
     }
 
-    return std::ranges::equal( InStringA, InStringB, [] ( const AnsiChar A, const AnsiChar B ) noexcept
+    return Algo::Equal( InStringA, InStringB, [] ( const AnsiChar A, const AnsiChar B ) noexcept -> Bool
     {
         return ToLower( A ) == ToLower( B );
     } );
@@ -131,6 +135,66 @@ constexpr CORE_EXPORT void ToLowerInline ( FString &InOutString ) noexcept
         return {};
     }
     return StripDashes( FStringView( InRawCString ) );
+}
+
+/**
+ * @brief Appends a C-string to the output buffer.
+ *
+ * @param InOutBuffer The output buffer to append to.
+ * @param InOutOffset The current offset in the output buffer.
+ * @param InCapacity The capacity of the output buffer.
+ * @param InCString The C-string to append.
+ * @return True if the C-string was successfully appended, false otherwise.
+ */
+[[nodiscard]] constexpr CORE_EXPORT Bool AppendCString ( AnsiChar *const InOutBuffer,
+                                                         USize &InOutOffset,
+                                                         const USize InCapacity,
+                                                         const AnsiChar *const InCString ) noexcept
+{
+    if ( InOutBuffer == nullptr or InCString == nullptr or InCapacity == 0 )
+    {
+        return false;
+    }
+
+    for ( const AnsiChar *Ptr = InCString; *Ptr != '\0'; ++Ptr )
+    {
+        if ( InOutOffset + 1 >= InCapacity )
+        {
+            return false;
+        }
+        InOutBuffer[InOutOffset++] = *Ptr;
+    }
+
+    InOutBuffer[InOutOffset] = '\0';
+    return true;
+}
+
+/**
+ * @brief Appends a 64-bit unsigned integer to the output buffer.
+ *
+ * @param InOutBuffer The output buffer to append to.
+ * @param InOutOffset The current offset in the output buffer.
+ * @param InCapacity The capacity of the output buffer.
+ * @param InValue The 64-bit unsigned integer to append.
+ * @return True if the integer was successfully appended, false otherwise.
+ */
+[[nodiscard]] CORE_EXPORT inline Bool
+AppendUInt64 ( AnsiChar *const InOutBuffer, USize &InOutOffset, const USize InCapacity, const UInt64 InValue ) noexcept
+{
+    if ( InOutBuffer == nullptr or InCapacity == 0 or InOutOffset >= InCapacity - 1 )
+    {
+        return false;
+    }
+
+    const auto Converted = std::to_chars( InOutBuffer + InOutOffset, InOutBuffer + InCapacity - 1, InValue );
+    if ( Converted.ec != std::errc{} )
+    {
+        return false;
+    }
+
+    InOutOffset              = static_cast<USize>( Converted.ptr - InOutBuffer );
+    InOutBuffer[InOutOffset] = '\0';
+    return true;
 }
 
 } // namespace Lumen

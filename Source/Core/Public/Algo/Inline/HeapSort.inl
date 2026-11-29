@@ -59,7 +59,7 @@ template <typename TRangeType, typename TPredicate>
     requires Lumen::Concepts::CSortableRange<TRangeType, TPredicate>
 void Lumen::Algo::HeapSort ( TRangeType &&InRange, TPredicate InPredicate ) noexcept
 {
-    HeapSort( std::ranges::begin( InRange ), std::ranges::end( InRange ), InPredicate );
+    HeapSort( Begin( InRange ), End( InRange ), InPredicate );
 }
 
 /**
@@ -70,7 +70,7 @@ template <typename TIterator, typename TPredicate>
 void Lumen::Algo::Internal::SiftDown ( TIterator InFirst,
                                        std::iter_difference_t<TIterator> InHole,
                                        std::iter_difference_t<TIterator> InCount,
-                                       std::iter_value_t<TIterator> InValue,
+                                       std::iter_value_t<TIterator> &&InValue,
                                        TPredicate &InPredicate ) noexcept
 {
     using FDifference = std::iter_difference_t<TIterator>;
@@ -92,7 +92,7 @@ void Lumen::Algo::Internal::SiftDown ( TIterator InFirst,
     }
 
     /** INFO: Even count: the last internal node has a single child. */
-    if ( ( InCount & 1 ) == 0 and Child == ( InCount - 2 ) / 2 )
+    if ( ( InCount & 1 ) == 0 and Child == ( InCount - 2 ) / 2 ) /** NOLINT */
     {
         Child                 = ( 2 * Child ) + 1;
         *( InFirst + InHole ) = std::move( *( InFirst + Child ) );

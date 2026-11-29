@@ -5,7 +5,11 @@
 
 #pragma once
 
+#include <AppCoreExport.hpp>
+
 #include <Core/CoreTypes.hpp>
+
+#include <Meta/Reflection.hpp>
 
 #include <String/String.hpp>
 
@@ -13,6 +17,17 @@
 
 namespace Lumen
 {
+
+/**
+ * @enum EWindowGraphicsApi
+ * @brief Selects the graphics API for which the native window must be created.
+ */
+enum class EWindowGraphicsApi : UInt8
+{
+    None,
+    OpenGL,
+    Vulkan,
+};
 
 namespace EWindowMode
 {
@@ -29,14 +44,20 @@ namespace EWindowMode
         /** Standard windowed mode */
         Windowed,
         /** Number of window modes */
-        NumWindowModes
+        NumWindowModes,
     };
 
     /**
      * @brief Convert a window mode enum value to its string representation.
+     * @return The reflected enumerator name ("<unknown>" for out-of-range values), or the explicit
+     *         mapping when reflection is unavailable.
      */
-    static constexpr const AnsiChar *ToString ( const Type InWindowMode )
+    [[nodiscard]] static constexpr FStringView ToString ( const Type InWindowMode ) noexcept
     {
+#if LUMEN_HAS_REFLECTION
+        return Meta::EnumName( InWindowMode );
+#else
+        /** INFO: Reflection is unavailable; fall back to the explicit mapping. */
         switch ( InWindowMode )
         {
         case Fullscreen:
@@ -48,11 +69,12 @@ namespace EWindowMode
         default:
             return "Unknown";
         }
+#endif
     }
 
 } // namespace EWindowMode
 
-namespace /// NOLINT(cert-dcl59-cpp)
+namespace Internal
 {
 
     constexpr const AnsiChar *const DefaultWindowTitle = "Lumen Engine";
@@ -63,21 +85,24 @@ namespace /// NOLINT(cert-dcl59-cpp)
     constexpr Int32 DefaultWindowPosX = 100;
     constexpr Int32 DefaultWindowPosY = 100;
 
-} // namespace
+} // namespace Internal
 
 /**
+ * @struct FGenericWindowDescription
  * @brief Structure describing the properties of a generic window.
  */
-struct FGenericWindowDescription
+struct APPCORE_EXPORT FGenericWindowDescription
 {
     /** Title of the window */
-    FString Title = FString{ DefaultWindowTitle };
+    FString Title = FString{ Internal::DefaultWindowTitle };
     /** Initial position of the window on screen */
-    Maths::FVec2i Position = Maths::FVec2i( DefaultWindowPosX, DefaultWindowPosY );
+    Maths::FVec2i Position = Maths::FVec2i( Internal::DefaultWindowPosX, Internal::DefaultWindowPosY );
     /** Initial size of the window */
-    Maths::FVec2i Size = Maths::FVec2i( DefaultWindowWidth, DefaultWindowHeight );
+    Maths::FVec2i Size = Maths::FVec2i( Internal::DefaultWindowWidth, Internal::DefaultWindowHeight );
     /** Initial window mode */
     EWindowMode::Type WindowMode = EWindowMode::Windowed;
+    /** Graphics API required from the native window */
+    EWindowGraphicsApi GraphicsApi = EWindowGraphicsApi::None;
     /** Is the window resizable by the user */
     Bool bIsResizable = true;
     /** Is the window initially visible on screen */

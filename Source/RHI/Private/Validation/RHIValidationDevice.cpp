@@ -2,15 +2,25 @@
  * @file RHIValidationDevice.cpp
  * @brief Implements root device forwarding and child decoration.
  */
+
 #include "RHIValidationDevice.hpp"
-#include <HAL/LockGuard.hpp>
+#include "RHIValidationMemory.hpp"
+
+#include <RHI/Memory/RHIAllocation.hpp>
 #include <RHI/Pipelines/RHIPipelineLayoutDesc.hpp>
 #include <RHI/Validation/RHIValidation.hpp>
+
+#include <HAL/LockGuard.hpp>
+
+/**
+ * Public
+ */
 
 Lumen::RHI::FRHIValidationDevice::FRHIValidationDevice ( TSharedRef<IRHIDevice> InUnderlying,
                                                          TSharedPtr<FRHIValidationState> InState ) noexcept
     : Underlying( std::move( InUnderlying ) ), State( std::move( InState ) )
 {
+    /* */
 }
 
 Lumen::RHI::FRHIValidationDevice::~FRHIValidationDevice () noexcept
@@ -36,7 +46,7 @@ Lumen::RHI::ERHIDeviceStatus Lumen::RHI::FRHIValidationDevice::GetStatus () cons
     return Underlying->GetStatus();
 }
 
-Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHI::FRHIValidationDevice::WaitIdle () noexcept
+Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationDevice::WaitIdle () noexcept
 {
     return Underlying->WaitIdle();
 }
@@ -45,20 +55,22 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIQueue>, Lumen::RHI::FRHIError
 Lumen::RHI::FRHIValidationDevice::GetQueue ( const ERHIQueueType InType, const UInt32 InIndex ) noexcept
 {
     return Underlying->GetQueue( InType, InIndex )
-        .AndThen( [this] ( TSharedRef<IRHIQueue> &&InQueue ) noexcept -> TExpected<TSharedRef<IRHIQueue>, FRHIError>
+        .AndThen( [this] ( TSharedRef<IRHIQueue> &&InQueue ) noexcept -> TExpected<TSharedRef<IRHIQueue>, FRHIError> /** NOLINT */
     {
-        HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( QueueMutex );
-        IRHIObject *BackendQueue = UnwrapRHIObject( InQueue.Get() );
+        const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( QueueMutex );
+        const IRHIObject *BackendQueue = UnwrapRHIObject( InQueue.Get() );
+
         for ( const TSharedRef<IRHIQueue> &Queue : Queues )
         {
             if ( UnwrapRHIObject( Queue.Get() ) == BackendQueue )
             {
-                return TExpected<TSharedRef<IRHIQueue>, FRHIError>( Queue );
+                return { Queue };
             }
         }
-        const TSharedRef<IRHIQueue> Wrapped = MakeShared<FRHIValidationQueue>( InQueue, State );
+
+        TSharedRef<IRHIQueue> Wrapped = MakeShared<FRHIValidationQueue>( InQueue, State ); /** NOLINT */
         Queues.push_back( Wrapped );
-        return TExpected<TSharedRef<IRHIQueue>, FRHIError>( Wrapped );
+        return { Wrapped };
     } );
 }
 
@@ -72,6 +84,33 @@ Lumen::RHI::FRHIValidationDevice::CreateBuffer ( const FRHIBufferDesc &InDesc ) 
     } );
 }
 
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
+Lumen::RHI::FRHIValidationDevice::CreatePlacedBuffer ( const FRHIBufferDesc &InDesc,
+                                                       TSharedRef<IRHIHeap> InHeap,
+                                                       const FRHIAllocation &InAllocation ) noexcept
+{
+    if ( InAllocation.Heap == nullptr or UnwrapRHIObject( InAllocation.Heap ) != UnwrapRHIObject( InHeap.Get() ) )
+    {
+        return TUnexpected<FRHIError>( State->GetReporter()
+                                           ->Reject( ERHIValidationMessageCode::InvalidDescriptor, ERHIErrorCondition::Memory,
+                                                     "Placed buffer allocation does not identify the supplied heap", this )
+                                           .Error() );
+    }
+    return State->ValidateObject( *InHeap, ERHIValidationObjectKind::Heap )
+        .AndThen( [this, &InDesc, &InHeap, &InAllocation] () noexcept -> TExpected<TSharedRef<IRHIBuffer>, FRHIError>
+    {
+        const TSharedRef<IRHIHeap> UnwrappedHeap = UnwrapRHIShared( InHeap );
+        FRHIAllocation UnwrappedAllocation       = InAllocation;
+        UnwrappedAllocation.Heap                 = UnwrappedHeap.Get();
+
+        return Underlying->CreatePlacedBuffer( InDesc, UnwrappedHeap, UnwrappedAllocation )
+            .Transform( [this] ( TSharedRef<IRHIBuffer> &&InBuffer ) noexcept -> TSharedRef<IRHIBuffer>
+        {
+            return MakeShared<FRHIValidationBuffer>( std::move( InBuffer ), State );
+        } );
+    } );
+}
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIValidationDevice::CreateTexture ( const FRHITextureDesc &InDesc ) noexcept
 {
@@ -79,6 +118,34 @@ Lumen::RHI::FRHIValidationDevice::CreateTexture ( const FRHITextureDesc &InDesc 
         [this] ( TSharedRef<IRHITexture> &&InTexture ) noexcept -> TSharedRef<IRHITexture>
     {
         return MakeShared<FRHIValidationTexture>( std::move( InTexture ), State );
+    } );
+}
+
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::RHI::FRHIError>
+Lumen::RHI::FRHIValidationDevice::CreatePlacedTexture ( const FRHITextureDesc &InDesc,
+                                                        TSharedRef<IRHIHeap> InHeap,
+                                                        const FRHIAllocation &InAllocation ) noexcept
+{
+    if ( InAllocation.Heap == nullptr or UnwrapRHIObject( InAllocation.Heap ) != UnwrapRHIObject( InHeap.Get() ) )
+    {
+        return TUnexpected<FRHIError>( State->GetReporter()
+                                           ->Reject( ERHIValidationMessageCode::InvalidDescriptor, ERHIErrorCondition::Memory,
+                                                     "Placed texture allocation does not identify the supplied heap", this )
+                                           .Error() );
+    }
+
+    return State->ValidateObject( *InHeap, ERHIValidationObjectKind::Heap )
+        .AndThen( [this, &InDesc, &InHeap, &InAllocation] () noexcept -> TExpected<TSharedRef<IRHITexture>, FRHIError>
+    {
+        const TSharedRef<IRHIHeap> UnwrappedHeap = UnwrapRHIShared( InHeap );
+        FRHIAllocation UnwrappedAllocation       = InAllocation;
+        UnwrappedAllocation.Heap                 = UnwrappedHeap.Get();
+
+        return Underlying->CreatePlacedTexture( InDesc, UnwrappedHeap, UnwrappedAllocation )
+            .Transform( [this] ( TSharedRef<IRHITexture> &&InTexture ) noexcept -> TSharedRef<IRHITexture>
+        {
+            return MakeShared<FRHIValidationTexture>( std::move( InTexture ), State );
+        } );
     } );
 }
 
@@ -118,7 +185,10 @@ Lumen::RHI::FRHIValidationDevice::CreateSampler ( const FRHISamplerDesc &InDesc 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIHeap>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIValidationDevice::CreateHeap ( const FRHIHeapDesc &InDesc ) noexcept
 {
-    return Underlying->CreateHeap( InDesc );
+    return Underlying->CreateHeap( InDesc ).Transform( [this] ( TSharedRef<IRHIHeap> &&InHeap ) noexcept -> TSharedRef<IRHIHeap>
+    {
+        return MakeShared<FRHIValidationHeap>( std::move( InHeap ), State );
+    } );
 }
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBufferPool>, Lumen::RHI::FRHIError>
@@ -130,13 +200,21 @@ Lumen::RHI::FRHIValidationDevice::CreateBufferPool () noexcept
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIUploadAllocator>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIValidationDevice::CreateUploadAllocator ( const UInt64 InCapacity ) noexcept
 {
-    return Underlying->CreateUploadAllocator( InCapacity );
+    return Underlying->CreateUploadAllocator( InCapacity )
+        .Transform( [this] ( TSharedRef<IRHIUploadAllocator> &&InAllocator ) noexcept -> TSharedRef<IRHIUploadAllocator>
+    {
+        return MakeShared<FRHIValidationUploadAllocator>( std::move( InAllocator ), State );
+    } );
 }
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIReadbackAllocator>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIValidationDevice::CreateReadbackAllocator ( const UInt64 InCapacity ) noexcept
 {
-    return Underlying->CreateReadbackAllocator( InCapacity );
+    return Underlying->CreateReadbackAllocator( InCapacity )
+        .Transform( [this] ( TSharedRef<IRHIReadbackAllocator> &&InAllocator ) noexcept -> TSharedRef<IRHIReadbackAllocator>
+    {
+        return MakeShared<FRHIValidationReadbackAllocator>( std::move( InAllocator ), State );
+    } );
 }
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITransientResourceAllocator>, Lumen::RHI::FRHIError>
@@ -201,15 +279,13 @@ Lumen::RHI::FRHIValidationDevice::CreatePipelineLayout ( const FRHIPipelineLayou
     FRHIPipelineLayoutDesc Unwrapped;
     Unwrapped.InlineConstants = InDesc.InlineConstants;
     Unwrapped.BindingLayouts.reserve( InDesc.BindingLayouts.size() );
+
     for ( const TSharedRef<IRHIBindingLayout> &Layout : InDesc.BindingLayouts )
     {
-        const TExpected<void, FRHIError> Owned = State->ValidateObject( *Layout, ERHIValidationObjectKind::BindingLayout );
-        if ( not Owned )
-        {
-            return TUnexpected<FRHIError>( Owned.Error() );
-        }
+        LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Layout, ERHIValidationObjectKind::BindingLayout ) );
         Unwrapped.BindingLayouts.push_back( UnwrapRHIShared( Layout ) );
     }
+
     return Underlying->CreatePipelineLayout( Unwrapped );
 }
 

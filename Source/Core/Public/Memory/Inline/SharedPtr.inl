@@ -7,16 +7,15 @@
 
 #include <Memory/SharedPtr.hpp>
 
-#include <cassert>
-
 namespace Lumen
 {
-template <typename Type> TSharedPtr<Type>::TSharedPtr() noexcept : Object( nullptr ), Controller( nullptr )
+
+template <typename Type> TSharedPtr<Type>::TSharedPtr () noexcept : Object( nullptr ), Controller( nullptr )
 {
     /** Empty */
 }
 
-template <typename Type> TSharedPtr<Type>::TSharedPtr( NullPtrType ) noexcept : Object( nullptr ), Controller( nullptr )
+template <typename Type> TSharedPtr<Type>::TSharedPtr ( NullPtrType ) noexcept : Object( nullptr ), Controller( nullptr )
 {
     /** Empty */
 }
@@ -24,11 +23,11 @@ template <typename Type> TSharedPtr<Type>::TSharedPtr( NullPtrType ) noexcept : 
 template <typename Type>
 template <typename OtherType>
     requires Concepts::CConvertibleTo<OtherType *, Type *>
-TSharedPtr<Type>::TSharedPtr( const SharedPtrInternal::TRawPtrProxy<OtherType> &Proxy ) noexcept : Object( Proxy.Object )
+TSharedPtr<Type>::TSharedPtr( const Internal::TRawPtrProxy<OtherType> &Proxy ) noexcept : Object( Proxy.Object )
 {
     if ( Proxy.Object )
     {
-        Controller = SharedPtrInternal::NewDefaultReferenceController<OtherType>( Proxy.Object );
+        Controller = Internal::NewDefaultReferenceController<OtherType>( Proxy.Object );
     }
     else
     {
@@ -46,7 +45,7 @@ TSharedPtr<Type>::TSharedPtr( const TSharedRef<OtherType> &Other ) noexcept
 }
 
 template <typename Type>
-TSharedPtr<Type>::TSharedPtr( const TSharedPtr &Other ) noexcept : Object( Other.Object ), Controller( Other.Controller )
+TSharedPtr<Type>::TSharedPtr ( const TSharedPtr &Other ) noexcept : Object( Other.Object ), Controller( Other.Controller )
 {
     if ( Controller != nullptr )
     {
@@ -55,13 +54,13 @@ TSharedPtr<Type>::TSharedPtr( const TSharedPtr &Other ) noexcept : Object( Other
 }
 
 template <typename Type>
-TSharedPtr<Type>::TSharedPtr( TSharedPtr &&Other ) noexcept : Object( Other.Object ), Controller( Other.Controller )
+TSharedPtr<Type>::TSharedPtr ( TSharedPtr &&Other ) noexcept : Object( Other.Object ), Controller( Other.Controller )
 {
     Other.Object     = nullptr;
     Other.Controller = nullptr;
 }
 
-template <typename Type> TSharedPtr<Type>::~TSharedPtr() noexcept
+template <typename Type> TSharedPtr<Type>::~TSharedPtr () noexcept
 {
     Release();
 }
@@ -81,6 +80,19 @@ template <typename Type> TSharedPtr<Type> &TSharedPtr<Type>::operator=( const TS
     return *this;
 }
 
+template <typename Type> TSharedPtr<Type> &TSharedPtr<Type>::operator=( TSharedPtr &&Other ) noexcept
+{
+    if ( this != &Other )
+    {
+        Reset();
+        Object           = Other.Object;
+        Controller       = Other.Controller;
+        Other.Object     = nullptr;
+        Other.Controller = nullptr;
+    }
+    return *this;
+}
+
 template <typename Type> TSharedPtr<Type> &TSharedPtr<Type>::operator=( const TSharedRef<Type> &Other ) noexcept
 {
     Release();
@@ -92,13 +104,13 @@ template <typename Type> TSharedPtr<Type> &TSharedPtr<Type>::operator=( const TS
 
 template <typename Type> Type &TSharedPtr<Type>::operator*() const noexcept
 {
-    assert( IsValid() );
+    LUMEN_ASSERT( IsValid() );
     return *Object;
 }
 
 template <typename Type> Type *TSharedPtr<Type>::operator->() const noexcept
 {
-    assert( IsValid() );
+    LUMEN_ASSERT( IsValid() );
     return Object;
 }
 
@@ -140,23 +152,22 @@ template <typename Type> void TSharedPtr<Type>::Release () noexcept
 // NOLINTNEXTLINE(misc-use-anonymous-namespace)
 template <typename ObjectType, typename... Arguments> TSharedRef<ObjectType> MakeShared ( Arguments &&...InArgs ) noexcept
 {
-    SharedPtrInternal::TIntrusiveReferenceController<ObjectType> *Controller =
-        SharedPtrInternal::NewIntrusiveReferenceController<ObjectType>( std::forward<Arguments>( InArgs )... );
-    return MakeSharedRef<ObjectType>( Controller->GetObjectPtr(),
-                                      static_cast<SharedPtrInternal::FReferenceController *>( Controller ) );
+    Internal::TIntrusiveReferenceController<ObjectType> *Controller =
+        Internal::NewIntrusiveReferenceController<ObjectType>( std::forward<Arguments>( InArgs )... );
+    return MakeSharedRef<ObjectType>( Controller->GetObjectPtr(), static_cast<Internal::FReferenceController *>( Controller ) );
 }
 
-template <typename ObjectType> SharedPtrInternal::TRawPtrProxy<ObjectType> MakeShareable ( ObjectType *InObject ) noexcept
+template <typename ObjectType> Internal::TRawPtrProxy<ObjectType> MakeShareable ( ObjectType *InObject ) noexcept
 {
-    return SharedPtrInternal::TRawPtrProxy<ObjectType>( InObject );
+    return Internal::TRawPtrProxy<ObjectType>( InObject );
 }
 
 /**
  * Static Casts
  */
 
-// NOLINTNEXTLINE(misc-use-anonymous-namespace)
 template <typename CastToType, typename CastFromType>
+/** NOLINTNEXTLINE(misc-use-anonymous-namespace,misc-use-internal-linkage) */
 TSharedPtr<CastToType> StaticCastSharedPtr ( const TSharedPtr<CastFromType> &InSharedPtr ) noexcept
 {
     if ( InSharedPtr.IsValid() )
@@ -167,4 +178,5 @@ TSharedPtr<CastToType> StaticCastSharedPtr ( const TSharedPtr<CastFromType> &InS
 
     return TSharedPtr<CastToType>();
 }
+
 } // namespace Lumen
