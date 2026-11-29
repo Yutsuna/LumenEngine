@@ -12,7 +12,6 @@ namespace Lumen
 {
 
 inline constexpr Lumen::FStringView InvalidExtentMessage{ "Lumina received an invalid renderer extent" };
-inline constexpr Lumen::FStringView SpawnFailureMessage{ "Lumina could not spawn its orbital camera actor" };
 inline constexpr Lumen::FStringView CameraFailureMessage{ "Lumina could not initialize its orbital camera" };
 
 /**

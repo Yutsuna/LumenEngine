@@ -1,13 +1,12 @@
 /**
  * @file Module.cpp
- * @brief Lumina composition root: world, camera actor, input adapter and render session.
+ * @brief Lumina composition root: world, orbital camera subscribers and render session.
  */
 
 #include <LogLumina.hpp>
 #include <LuminaError.hpp>
 #include <Module.hpp>
 
-#include <Actor/OrbitCameraActor.hpp>
 #include <Presentation/WindowTitle.hpp>
 #include <Rendering/RenderSession.hpp>
 #include <Subscribers/OrbitInputSubscriber.hpp>
@@ -23,7 +22,6 @@ const Lumen::FLogCategory Lumen::LogLumina{ "Lumina" };
 Lumen::Launch::TLaunchResult<void> Lumen::FLuminaModule::Initialize () noexcept
 {
     LUMEN_TRY_EXPECT_ERROR( CreateWorld() );
-    LUMEN_TRY_EXPECT_ERROR( CreateActors() );
     LUMEN_TRY_EXPECT_ERROR( CreatePresentation() );
     LUMEN_TRY_EXPECT_ERROR( OpenRenderSession() );
     LUMEN_TRY_EXPECT_ERROR( CreateSubscribers() );
@@ -35,9 +33,9 @@ Lumen::Launch::TLaunchResult<void> Lumen::FLuminaModule::Initialize () noexcept
 
 void Lumen::FLuminaModule::OnBound ( Launch::IInputService &InInput ) noexcept
 {
-    if ( InputSubscriber.IsValid() and Camera != nullptr )
+    if ( InputSubscriber.IsValid() )
     {
-        InputSubscriber->Bind( InInput, *Camera );
+        InputSubscriber->Bind( InInput );
     }
 }
 
@@ -66,7 +64,7 @@ Lumen::Launch::TLaunchResult<void> Lumen::FLuminaModule::CreateWorld () noexcept
     LUMEN_EXPECT( CreatedWorld, Deps.Worlds->CreateWorld( FWorldDesc{
                                     .WorkerCount             = 1U,
                                     .MaxFixedStepsPerTick    = 8U,
-                                    .MaxActors               = 2ULL,
+                                    .MaxActors               = 1ULL,
                                     .DeferredCommandCapacity = 16ULL,
                                     .ActorOutboxCapacity     = 4ULL,
                                     .EmissionCapacity        = 16ULL,
@@ -87,20 +85,6 @@ Lumen::Launch::TLaunchResult<Lumen::Float32> Lumen::FLuminaModule::GetInitialAsp
     return static_cast<Float32>( InitialSize.X ) / static_cast<Float32>( InitialSize.Y );
 }
 
-Lumen::Launch::TLaunchResult<void> Lumen::FLuminaModule::CreateActors () noexcept
-{
-    LUMEN_EXPECT( AspectRatio, GetInitialAspectRatio() );
-
-    return ToLaunchResult( World.Get()->TrySpawnActor<AOrbitCameraActor>(), SpawnFailureMessage )
-        .AndThen( [this, AspectRatio] ( const TSharedRef<AOrbitCameraActor> &InActor ) noexcept -> Launch::TLaunchResult<void>
-    {
-        LUMEN_TRY_EXPECT_ERROR(
-            ToLaunchResult( InActor->InitializeCamera( *World.Get(), *World.GetJournal(), AspectRatio ), CameraFailureMessage ) );
-        Camera = InActor.Get();
-        return {};
-    } );
-}
-
 Lumen::Launch::TLaunchResult<void> Lumen::FLuminaModule::CreatePresentation () noexcept
 {
     Title         = MakeUnique<FLuminaWindowTitle>( Deps.Window.Get() );
@@ -116,8 +100,13 @@ Lumen::Launch::TLaunchResult<void> Lumen::FLuminaModule::OpenRenderSession () no
 
 Lumen::Launch::TLaunchResult<void> Lumen::FLuminaModule::CreateSubscribers () noexcept
 {
-    RenderSubscriber = MakeUnique<FLuminaRenderEventsSubscriber>( *Camera, *Title );
-    RenderSubscriber->Subscribe( *Deps.Renderer );
+    LUMEN_EXPECT( AspectRatio, GetInitialAspectRatio() );
+
     InputSubscriber = MakeUnique<FLuminaOrbitInputSubscriber>();
+    LUMEN_TRY_EXPECT_ERROR( ToLaunchResult( InputSubscriber->InitializeOrbit( *World.Get(), *World.GetJournal(), AspectRatio ),
+                                            CameraFailureMessage ) );
+
+    RenderSubscriber = MakeUnique<FLuminaRenderEventsSubscriber>( InputSubscriber->GetOrbit(), *Title );
+    RenderSubscriber->Subscribe( *Deps.Renderer );
     return {};
 }

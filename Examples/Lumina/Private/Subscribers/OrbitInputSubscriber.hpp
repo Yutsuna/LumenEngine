@@ -1,22 +1,23 @@
 /**
  * @file OrbitInputSubscriber.hpp
- * @brief Input subscription adapter for the Lumina orbital camera.
+ * @brief Input subscription adapter driving the Lumina orbital camera controller.
  */
 
 #pragma once
 
-#include <Actor/OrbitCameraActor.hpp>
+#include <Camera/OrbitController.hpp>
 #include <Delegates/MulticastDelegate.hpp>
 #include <Services/InputService.hpp>
 
 #include <Templates/Array.hpp>
+#include <Templates/Expected.hpp>
 
 namespace Lumen
 {
 
 /**
  * @class FLuminaOrbitInputSubscriber
- * @brief Subscribes to input events and forwards commands to the orbital camera actor.
+ * @brief Owns the orbital controller on the game thread and forwards input events to it.
  * @details Kept private to the example: only the composition root wires it.
  */
 class FLuminaOrbitInputSubscriber final
@@ -26,16 +27,29 @@ public:
     FLuminaOrbitInputSubscriber () noexcept = default;
 
     /**
+     * @brief Binds the orbital controller to a world and its ingress journal.
+     * @param InWorld World owning the camera actor to be spawned.
+     * @param InJournal Ingress journal used for frame-safe camera publications.
+     * @param InAspectRatio Initial viewport aspect ratio.
+     */
+    [[nodiscard]] TExpected<void, EOrbitControllerError>
+    InitializeOrbit ( FWorld &InWorld, FWorldIngressJournal &InJournal, Float32 InAspectRatio ) noexcept;
+
+    /**
      * @brief Subscribes to every input event used by the orbital camera.
      * @param InInput Input service publishing game-thread events.
-     * @param InCamera Orbital camera actor receiving the commands.
      */
-    void Bind ( Launch::IInputService &InInput, AOrbitCameraActor &InCamera ) noexcept;
+    void Bind ( Launch::IInputService &InInput ) noexcept;
 
     /**
      * @brief Releases all subscriptions and resets the drag state.
      */
     void Unbind () noexcept;
+
+    /**
+     * @return Orbital controller driven by the input callbacks.
+     */
+    [[nodiscard]] FOrbitController &GetOrbit () noexcept;
 
 private:
 
@@ -48,7 +62,7 @@ private:
 
 private:
 
-    AOrbitCameraActor *Camera = nullptr;
+    FOrbitController Orbit;
     TArray<FSubscription, 6ULL> Subscriptions;
     Int32 LastMouseX = 0;
     Int32 LastMouseY = 0;

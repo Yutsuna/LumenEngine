@@ -5,9 +5,8 @@
 
 #pragma once
 
-#include <Actor/OrbitCameraActor.hpp>
+#include <Camera/OrbitController.hpp>
 #include <Delegates/MulticastDelegate.hpp>
-#include <Launch/LaunchError.hpp>
 #include <Presentation/WindowTitle.hpp>
 #include <Services/RenderService.hpp>
 
@@ -16,13 +15,13 @@ namespace Lumen
 
 /**
  * @class FLuminaRenderEventsSubscriber
- * @brief Forwards render status and resize events to the title and camera actors.
+ * @brief Forwards render status and resize events to the title and orbital controller.
  */
 class FLuminaRenderEventsSubscriber final
 {
 public:
 
-    FLuminaRenderEventsSubscriber ( AOrbitCameraActor &InCamera, FLuminaWindowTitle &InTitle ) noexcept;
+    FLuminaRenderEventsSubscriber ( FOrbitController &InOrbit, FLuminaWindowTitle &InTitle ) noexcept;
 
     /**
      * @brief Subscribes to render status and resize events.
@@ -41,7 +40,7 @@ private:
 
 private:
 
-    AOrbitCameraActor *Camera = nullptr;
+    FOrbitController *Orbit   = nullptr;
     FLuminaWindowTitle *Title = nullptr;
     FSubscription StatusSubscription;
     FSubscription ResizeSubscription;

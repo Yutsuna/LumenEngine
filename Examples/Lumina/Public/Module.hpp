@@ -15,7 +15,6 @@
 namespace Lumen
 {
 
-class AOrbitCameraActor;
 class FLuminaOrbitInputSubscriber;
 class FLuminaRenderEventsSubscriber;
 class FLuminaRenderSession;
@@ -23,7 +22,7 @@ class FLuminaWindowTitle;
 
 /**
  * @class FLuminaModule
- * @brief Wires the orbital camera actor, subscribers and render session together.
+ * @brief Wires the orbital camera controller, subscribers and render session together.
  */
 class FLuminaModule final : public Launch::TModule<FLuminaModule>
 {
@@ -50,7 +49,6 @@ private:
 
     [[nodiscard]] Launch::TLaunchResult<void> CreateWorld () noexcept;
     [[nodiscard]] Launch::TLaunchResult<Float32> GetInitialAspectRatio () const noexcept;
-    [[nodiscard]] Launch::TLaunchResult<void> CreateActors () noexcept;
     [[nodiscard]] Launch::TLaunchResult<void> CreatePresentation () noexcept;
     [[nodiscard]] Launch::TLaunchResult<void> OpenRenderSession () noexcept;
     [[nodiscard]] Launch::TLaunchResult<void> CreateSubscribers () noexcept;
@@ -58,11 +56,10 @@ private:
 private:
 
     Launch::FWorldHandle World;
-    AOrbitCameraActor *Camera = nullptr;
     TUniquePtr<FLuminaWindowTitle> Title;
     TUniquePtr<FLuminaRenderSession> RenderSession;
-    TUniquePtr<FLuminaRenderEventsSubscriber> RenderSubscriber;
     TUniquePtr<FLuminaOrbitInputSubscriber> InputSubscriber;
+    TUniquePtr<FLuminaRenderEventsSubscriber> RenderSubscriber;
 };
 
 } // namespace Lumen

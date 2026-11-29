@@ -3,15 +3,18 @@
  * @brief Implements render event forwarding for Lumina.
  */
 
+#include <Launch/LaunchError.hpp>
+
+#include <Subscribers/IngressResult.hpp>
 #include <Subscribers/RenderEventsSubscriber.hpp>
 
 /**
  * Public
  */
 
-Lumen::FLuminaRenderEventsSubscriber::FLuminaRenderEventsSubscriber ( AOrbitCameraActor &InCamera,
+Lumen::FLuminaRenderEventsSubscriber::FLuminaRenderEventsSubscriber ( FOrbitController &InOrbit,
                                                                       FLuminaWindowTitle &InTitle ) noexcept
-    : Camera( &InCamera ), Title( &InTitle )
+    : Orbit( &InOrbit ), Title( &InTitle )
 {
     /* */
 }
@@ -38,9 +41,9 @@ void Lumen::FLuminaRenderEventsSubscriber::OnStatus ( const FRenderFrameStatus &
 
 void Lumen::FLuminaRenderEventsSubscriber::OnResized ( const Maths::FVec2i InExtent ) noexcept
 {
-    if ( Camera == nullptr or InExtent.X <= 0 or InExtent.Y <= 0 )
+    if ( InExtent.X <= 0 or InExtent.Y <= 0 )
     {
         return;
     }
-    static_cast<void>( Camera->ApplyResize( static_cast<Float32>( InExtent.X ) / static_cast<Float32>( InExtent.Y ) ) );
+    Internal::LogIngressResult( Orbit->Resize( static_cast<Float32>( InExtent.X ) / static_cast<Float32>( InExtent.Y ) ) );
 }

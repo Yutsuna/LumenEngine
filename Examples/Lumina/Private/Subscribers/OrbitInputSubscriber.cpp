@@ -3,18 +3,21 @@
  * @brief Implements input-to-camera translation for the orbital camera.
  */
 
+#include <Subscribers/IngressResult.hpp>
 #include <Subscribers/OrbitInputSubscriber.hpp>
-
-#include <Templates/Unexpected.hpp>
 
 /**
  * Public
  */
 
-void Lumen::FLuminaOrbitInputSubscriber::Bind ( Launch::IInputService &InInput, AOrbitCameraActor &InCamera ) noexcept
+Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FLuminaOrbitInputSubscriber::InitializeOrbit (
+    FWorld &InWorld, FWorldIngressJournal &InJournal, const Float32 InAspectRatio ) noexcept
 {
-    Camera = &InCamera;
+    return Orbit.Initialize( InWorld, InJournal, InAspectRatio );
+}
 
+void Lumen::FLuminaOrbitInputSubscriber::Bind ( Launch::IInputService &InInput ) noexcept
+{
     Subscriptions[0] = InInput.OnMouseDown().Subscribe<&FLuminaOrbitInputSubscriber::OnMouseDown>( this );
     Subscriptions[1] = InInput.OnMouseUp().Subscribe<&FLuminaOrbitInputSubscriber::OnMouseUp>( this );
     Subscriptions[2] = InInput.OnMouseDoubleClick().Subscribe<&FLuminaOrbitInputSubscriber::OnMouseDoubleClick>( this );
@@ -29,10 +32,14 @@ void Lumen::FLuminaOrbitInputSubscriber::Unbind () noexcept
     {
         Subscription.Reset();
     }
-    Camera     = nullptr;
     bDragging  = false;
     LastMouseX = 0;
     LastMouseY = 0;
+}
+
+Lumen::FOrbitController &Lumen::FLuminaOrbitInputSubscriber::GetOrbit () noexcept
+{
+    return Orbit;
 }
 
 void Lumen::FLuminaOrbitInputSubscriber::OnMouseDown ( const EMouseButton::Type InButton ) noexcept
@@ -53,18 +60,18 @@ void Lumen::FLuminaOrbitInputSubscriber::OnMouseUp ( const EMouseButton::Type In
 
 void Lumen::FLuminaOrbitInputSubscriber::OnMouseDoubleClick ( const EMouseButton::Type InButton ) noexcept
 {
-    if ( InButton == EMouseButton::Left and Camera != nullptr )
+    if ( InButton == EMouseButton::Left )
     {
-        static_cast<void>( Camera->ResetCamera() );
+        Internal::LogIngressResult( Orbit.Reset() );
     }
 }
 
 void Lumen::FLuminaOrbitInputSubscriber::OnMouseMove ( const Int32 InX, const Int32 InY ) noexcept
 {
-    if ( bDragging and Camera != nullptr )
+    if ( bDragging )
     {
-        static_cast<void>(
-            Camera->ApplyDrag( static_cast<Float32>( InX - LastMouseX ), static_cast<Float32>( InY - LastMouseY ) ) );
+        Internal::LogIngressResult(
+            Orbit.Drag( static_cast<Float32>( InX - LastMouseX ), static_cast<Float32>( InY - LastMouseY ) ) );
     }
     LastMouseX = InX;
     LastMouseY = InY;
@@ -72,16 +79,13 @@ void Lumen::FLuminaOrbitInputSubscriber::OnMouseMove ( const Int32 InX, const In
 
 void Lumen::FLuminaOrbitInputSubscriber::OnMouseWheel ( const Int32 InDelta ) noexcept
 {
-    if ( Camera != nullptr )
-    {
-        static_cast<void>( Camera->ApplyZoom( static_cast<Float32>( InDelta ) ) );
-    }
+    Internal::LogIngressResult( Orbit.Zoom( static_cast<Float32>( InDelta ) ) );
 }
 
 void Lumen::FLuminaOrbitInputSubscriber::OnKeyDown ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
 {
-    if ( InKey == EKeys::R and not bIsRepeated and Camera != nullptr )
+    if ( InKey == EKeys::R and not bIsRepeated )
     {
-        static_cast<void>( Camera->ResetCamera() );
+        Internal::LogIngressResult( Orbit.Reset() );
     }
 }
