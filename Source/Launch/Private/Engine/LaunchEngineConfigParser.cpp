@@ -13,8 +13,8 @@
 #include <Meta/Reflection.hpp>
 
 #include <Logging/Logger.hpp>
-#include <Templates/Array.hpp>
 #include <String/StringView.hpp>
+#include <Templates/Array.hpp>
 
 #include <Maths/Macros.hpp>
 
@@ -42,7 +42,7 @@ namespace
         TArray<AnsiChar, 32> Buffer{};
         USize Length = 0;
 
-        FStringView View () const noexcept
+        [[nodiscard]] FStringView View () const noexcept
         {
             return FStringView{ Buffer.data(), Length };
         }
