@@ -22,7 +22,7 @@
   pipelines and queries remain absent. Native defragmenter `Execute` remains an
   explicit `Unsupported` boundary until copy commands are implemented.
 - **Shaders:** shader build tools are in the Linux devshell (`shaderc`,
-  `spirv-cross`, `spirv-tools` in `Nix/deps.nix`); they are not in the Windows
+  `spirv-cross`, `spirv-tools` in `Scripts/Linux/Nix/deps.nix`); they are not in the Windows
   MSYS2 package set. There is no shader-generation target or generated shader
   artifact in the module. No
   Python script or runtime Python dependency is used.

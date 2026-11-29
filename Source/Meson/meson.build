@@ -38,7 +38,7 @@ FileSystem = import('fs')
 OSName = host_machine.system()
 
 PythonInterpreter = find_program('python3')
-SourceGlobber = files(meson.project_source_root() / 'Meson' / 'MesonRGlobSourceFiles.py')
+SourceGlobber = files(meson.project_source_root() / 'Scripts' / 'Meson' / 'MesonRGlobSourceFiles.py')
 
 GlobalModules = {}
 GlobalTestModules = {}

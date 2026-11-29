@@ -35,9 +35,6 @@
   The `FRenderer` object is destroyed before releasing the world lease. A join
   longer than 100 ms emits a warning; there is deliberately no timeout.
 
-Lumina consumes these interfaces only. It does not include concrete Runtime
-providers and has no frame hook of its own.
-
 ## TestPlugin fixture
 
 - `Source/TestPlugin/` is a separate shared library (`Depends: Core, Launch`)

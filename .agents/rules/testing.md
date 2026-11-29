@@ -27,8 +27,10 @@ will be wrong.
   explicitly with `Lumen::RHI::`, as required by `rules/coding-style.md`),
   `F/E/T/b` names, precise variable names).
 - Every `*.cpp` under `Tests/` compiles into the **single** `<Module>Tests`
-  binary; a default `main` (`Meson/TestRunner.cpp`) is appended unless
-  `Tests/Main.cpp` or `TestMain.cpp` exists. Never put a `main()` in test files.
+  binary; a default `main` (`Scripts/Meson/TestRunner.cpp`) is appended unless
+  `Tests/Main.cpp` or `TestMain.cpp` exists. Do **not** put a `main()` in an
+  ordinary test file — only those two exact filenames may replace the runner
+  (`modules/RHI.md` and `modules/RHIOpenGL.md` document the two in-tree cases).
 - A failed run exits **84**, not 1 (Epitech-style). `meson test` still
   reports it as failure.
 - Test targets also get the module's `Private/` headers on the include path —
@@ -61,7 +63,7 @@ configured without it — `rules/build.md:73-75`).
   (`Source/Core/Public/Benchmarks/Benchmark.hpp`):
   `LUMEN_BENCHMARK`, `LUMEN_BENCHMARK_ARGS`, `LUMEN_BENCHMARK_RANGE`,
   `LUMEN_MACRO_BENCHMARK`.
-- Default `main` from `Meson/BenchRunner.cpp` (override with a local
+- Default `main` from `Scripts/Meson/BenchRunner.cpp` (override with a local
   `Main.cpp`); second argv = optional JSON report path.
 
 ```sh

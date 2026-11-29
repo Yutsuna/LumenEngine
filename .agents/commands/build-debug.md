@@ -6,9 +6,9 @@ description: Configure and compile the debug build with ASan/UBSan sanitizers
 
 Run inside the active local toolchain: direnv loads it via `.envrc` (Nix
 devshell on Linux/macOS, MSYS2 UCRT64 on Windows). On Windows without direnv,
-prefix commands with `.\Windows\Setup.ps1 -Command "…"`.
+prefix commands with `.\Scripts\Windows\Setup.ps1 -Command "…"`.
 On Windows/MSYS2 UCRT64 GCC has no sanitizer runtime: prefer
-`Scripts/BuildMeson.ps1`, which probes support, or drop `-Db_sanitize`.
+`Scripts/Tools/BuildMeson.ps1`, which probes support, or drop `-Db_sanitize`.
 
 If `Build/` exists and is already configured:
 

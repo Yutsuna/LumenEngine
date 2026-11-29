@@ -58,10 +58,10 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Meson setup
-        run: .\Windows\Setup.ps1 -Command "meson setup Build"
+        run: .\Scripts\Windows\Setup.ps1 -Command "meson setup Build"
 
       - name: Meson Build
-        run: .\Windows\Setup.ps1 -Command "meson compile -C Build"
+        run: .\Scripts\Windows\Setup.ps1 -Command "meson compile -C Build"
 
       - name: Meson tests
-        run: .\Windows\Setup.ps1 -Command "meson test -C Build"
+        run: .\Scripts\Windows\Setup.ps1 -Command "meson test -C Build"

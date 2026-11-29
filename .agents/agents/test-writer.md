@@ -96,7 +96,7 @@ Use only the in-house framework (`Source/Core/Public/Tests/`):
   `LUMEN_CHECK_HAS_ERROR`.
 - Prefer `LUMEN_CHECK_EQ` / `LUMEN_CHECK_NOT_EQ` over manual `LUMEN_CHECK`
   comparisons — they print the offending values.
-- Do **not** write a `main()`; `Meson/TestRunner.cpp` is appended automatically
+- Do **not** write a `main()`; `Scripts/Meson/TestRunner.cpp` is appended automatically
   unless `Tests/Main.cpp` or `Tests/TestMain.cpp` exists.
 
 ## Coding standard inside tests
@@ -138,7 +138,8 @@ explaining why they need private access.
 ## Hard constraints
 
 - No external test frameworks (GoogleTest, Catch, doctest, …).
-- No `main()` in test files.
+- No `main()` in ordinary test files; only `Tests/Main.cpp` / `Tests/TestMain.cpp`
+  may replace the default runner (`Scripts/Meson/TestRunner.cpp`).
 - No `throw`/`catch`/`try` outside the assertion macros themselves.
 - No raw `std` containers or `std::thread`/`std::mutex` in test code when Core
   provides an equivalent.

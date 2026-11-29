@@ -93,8 +93,8 @@ through it.
      top-level agent per chain, subagents are `mode: subagent`.
 5. **Command/skill/workflow cross-references** — every `.agents/commands/*.md`,
    `.agents/skills/*.md` and `.agents/workflows/*.md` must reference only
-   paths/scripts that exist (`Scripts/NewModule.py`, `Scripts/CheckClangFormat.py`,
-   `Scripts/CheckPullRequest.py`, `.github/workflows/…`, meson targets, binaries
+   paths/scripts that exist (`Scripts/Tools/NewModule.py`, `Scripts/CI/CheckClangFormat.py`,
+   `Scripts/CI/CheckPullRequest.py`, `.github/workflows/…`, meson targets, binaries
    under `Build/Source/Meson/…`, …), and must not restate a rule in a way that
    diverges from its source file.
 6. **Rule internal consistency** — for `.agents/rules/*.md`:
@@ -107,11 +107,11 @@ through it.
      `core-first.md` owns the std → Core map and concepts, `modules/Core.md`
      is the inventory, `skills/*.md` are how/when cookbooks with no
      adoption-status meta-commentary;
-   - factual toolchain claims match `Meson/Native.ini`, `meson.build`,
-     `meson.options`, `Nix/deps.nix`, `Nix/shell.nix`, `Nix/package.nix`.
+   - factual toolchain claims match `Scripts/Meson/Native.ini`, `meson.build`,
+     `meson.options`, `Scripts/Linux/Nix/deps.nix`, `Scripts/Linux/Nix/shell.nix`, `Scripts/Linux/Nix/package.nix`.
 7. **Fast facts** — verify every hard-coded fact in `AGENTS.md` against
-   source: exit code **84** in `Meson/TestRunner.cpp` and
-   `Meson/BenchRunner.cpp`, `VERSION.md` single-line vs its content,
+   source: exit code **84** in `Scripts/Meson/TestRunner.cpp` and
+   `Scripts/Meson/BenchRunner.cpp`, `VERSION.md` single-line vs its content,
    `Build/` in `.gitignore`, devshell invocation in CI.
 8. **Staleness** — where a doc makes a claim about "recent commits" or
    "currently", check `git log` for newer commits that invalidate it; mark

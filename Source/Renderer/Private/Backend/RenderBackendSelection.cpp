@@ -1,6 +1,6 @@
 /**
  * @file RenderBackendSelection.cpp
- * @brief Moves the former Lumina composition-root backend setup behind the renderer boundary.
+ * @brief Keeps composition-root backend setup behind the renderer boundary.
  */
 
 #include <Backend/RenderBackendSelection.hpp>

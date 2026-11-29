@@ -35,7 +35,7 @@
   `Private/Backend/RenderFeatureHost.cpp`; features declare intent only and
   never carry transition arrays.
 - `IRenderFeatureHost::GetCapabilities().bSoftwareAdapter` is a neutral `Bool`
-  used by Lumina to halve its resolution on software adapters.
+  letting clients detect software adapters (e.g. to lower render resolution).
 
 ## Tests and benchmarks
 

@@ -18,7 +18,7 @@ meson test -C Build SceneTests                         # one test target
 Notes:
 
 - Tests are in-house (`LUMEN_TEST`, `LUMEN_INTEGRATION_TEST` — no gtest);
-  a failure exits **84**, not 1 (`Meson/TestRunner.cpp`).
+  a failure exits **84**, not 1 (`Scripts/Meson/TestRunner.cpp`).
 - New/deleted/renamed test `.cpp` files need `meson setup Build --reconfigure`
   before they are visible to the build (`rules/build.md`).
 - Test binaries also see their module's `Private/` headers. Test dependencies
