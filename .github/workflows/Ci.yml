@@ -78,15 +78,5 @@ jobs:
       - name: Meson Build
         run: .\Scripts\Windows\Setup.ps1 -Command "meson compile -C Build"
 
-      - name: Stage software OpenGL for tests
-        shell: pwsh
-        run: |
-          $MesaBin = Join-Path (Get-Location).Path '.win-env\msys64\ucrt64\bin'
-          $TestBin = Join-Path (Get-Location).Path 'Build\Source\Meson\Tests'
-          foreach ( $Name in @( 'opengl32.dll', 'libgallium_wgl.dll' ) )
-          {
-              Copy-Item -LiteralPath ( Join-Path $MesaBin $Name ) -Destination $TestBin -Force
-          }
-
       - name: Meson tests
         run: .\Scripts\Windows\Setup.ps1 -Command "meson test -C Build --print-errorlogs"
