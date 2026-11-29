@@ -64,10 +64,19 @@
 
 /* */
 
-#if defined( LUMEN_COMPILER_CLANG ) or defined( LUMEN_COMPILER_GCC )
-    #define LUMEN_UNUSED __attribute__( ( unused ) )
+#if defined( LUMEN_COMPILER_CLANG ) || defined( LUMEN_COMPILER_GCC )
+    #define LUMEN_UNUSED        __attribute__( ( unused ) )
+    #if __cplusplus >= 201703L
+        #define LUMEN_MAYBE_UNUSED  [[maybe_unused]]
+    #else
+        #define LUMEN_MAYBE_UNUSED  __attribute__( ( unused ) )
+    #endif
+#elif defined( LUMEN_COMPILER_MSVC ) && _MSVC_LANG >= 201703L
+    #define LUMEN_UNUSED
+    #define LUMEN_MAYBE_UNUSED  [[maybe_unused]]
 #else
     #define LUMEN_UNUSED
+    #define LUMEN_MAYBE_UNUSED
 #endif
 
 /* */
