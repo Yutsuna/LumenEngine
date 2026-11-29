@@ -1,6 +1,5 @@
-$NATIVE_FILE = "Meson/Native.ini"
-
-$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$NATIVE_FILE = Join-Path $RepoRoot 'Scripts/Meson/Native.ini'
 
 function Test-SanitizerSupport
 {
@@ -54,14 +53,16 @@ function InvokeMeson
 
     $EnableBenchmarking = if ($BuildType -eq "release") { "true" } else { "false" }
 
+    $BuildPath = Join-Path $RepoRoot $BuildDir
+
     $MesonArgs = @(
-        "setup", $BuildDir,
+        "setup", $BuildPath,
         "--buildtype=$BuildType",
         "-Denable_testing=true",
         "-Denable_benchmarking=$EnableBenchmarking"
     )
 
-    if (Test-Path -LiteralPath (Join-Path $BuildDir 'build.ninja'))
+    if (Test-Path -LiteralPath (Join-Path $BuildPath 'build.ninja'))
     {
         $MesonArgs += "--reconfigure"
     }

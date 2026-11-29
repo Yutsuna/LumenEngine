@@ -12,7 +12,7 @@ def fatal(msg: str) -> NoReturn:
 
 
 CURRENT_SCRIPT_DIR: Path = Path(__file__).resolve().parent
-SOURCE_DIR_PATH: Path = (CURRENT_SCRIPT_DIR / ".." / "Source").resolve()
+SOURCE_DIR_PATH: Path = (CURRENT_SCRIPT_DIR / "../.." / "Source").resolve()
 
 MESON_TEMPLATE: str = """#{
 # Source/$MODULE$/meson.build

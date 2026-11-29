@@ -10,7 +10,7 @@ class CheckClangFormat( SourceCheck ):
     DESCRIPTION = "Run clang-format on Source/ in parallel, skipping files already known valid."
     TOOL = "clang-format"
     STYLE_FILE = ".clang-format"
-    HINT = "Run `python Scripts/CheckClangFormat.py --fix` locally and commit the result."
+    HINT = "Run `python Scripts/CI/CheckClangFormat.py --fix` locally and commit the result."
 
     _style: Path
 

@@ -24,7 +24,11 @@ class Workspace:
             value = os.environ.get(variable)
             if value:
                 return cls(Path(value).resolve())
-        return cls(Path(__file__).resolve().parents[2])
+        path = Path(__file__).resolve()
+        for parent in path.parents:
+            if (parent / "meson.build").is_file() and (parent / "Source").is_dir():
+                return cls(parent)
+        return cls(path.parents[3])
 
     def absolute( self, path: str | Path, base: Path | None = None ) -> Path:
         return Path(os.path.abspath((base or self.root) / path))

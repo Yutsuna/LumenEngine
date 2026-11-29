@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly NATIVE_FILE="Meson/Native.ini"
+readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly NATIVE_FILE="$REPO_ROOT/Scripts/Meson/Native.ini"
 
 function InvokeMeson()
 {
-    local BuildDir="$1"
+    local BuildDir="$REPO_ROOT/$1"
     local BuildType="$2"
     local Sanitize="$3"
     local EnableBenchmarking=$([ "$BuildType" = "release" ] && echo true || echo false)
@@ -15,9 +16,12 @@ function InvokeMeson()
         "--buildtype=$BuildType"
         "-Denable_testing=true"
 	"-Denable_benchmarking=$EnableBenchmarking"
-        --reconfigure
         "--native-file=$NATIVE_FILE"
     )
+
+    if [[ -f "$BuildDir/build.ninja" ]]; then
+        MesonArgs+=(--reconfigure)
+    fi
 
     if [[ -n "$Sanitize" ]]; then
         MesonArgs+=("-Db_sanitize=$Sanitize")
