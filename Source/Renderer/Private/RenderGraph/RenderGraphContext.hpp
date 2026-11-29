@@ -10,7 +10,8 @@
 namespace Lumen
 {
 
-/** @class FRenderGraphContext
+/**
+ * @class FRenderGraphContext
  * @brief Owns one compiled graph and binds allocator-produced transients outside draw and dispatch records.
  * @details The context does not create RHI resources, record command lists, or own
  *          IRHITransientResourceAllocator. It moves the compiled plan in, so bindings and

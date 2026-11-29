@@ -39,7 +39,8 @@ namespace
         return Config;
     }
 
-    /** @class FTestReplicationTransport
+    /**
+     * @class FTestReplicationTransport
      * @brief Bounded in-memory frame queue; dropping frames is a successful send, as on a lossy network.
      */
     class FTestReplicationTransport final : public IReplicationTransport
@@ -115,7 +116,8 @@ namespace
         TVector<USize> Lengths;
     };
 
-    /** @class FRecordingActorHandler
+    /**
+     * @class FRecordingActorHandler
      * @brief Records spawn/destroy/transform/parent calls made while applying state frames.
      */
     class FRecordingActorHandler final : public IReplicationActorHandler

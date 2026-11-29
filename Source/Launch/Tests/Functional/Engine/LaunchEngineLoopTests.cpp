@@ -117,8 +117,8 @@ namespace
 
         LUMEN_CHECK_HAS_VALUE( Result );
 
-        /** INFO: Registered platform modules gate themselves off via IsEnabled when headless. */
-        LUMEN_CHECK_EQ( Result->Modules.Num(), 1ULL );
+        /** INFO: This kernel-only host deliberately has no static link to Runtime providers. */
+        LUMEN_CHECK_EQ( Result->Modules.Num(), 0ULL );
     }
 
     LUMEN_TEST( FLaunchEngineLoop_Run, RespectsMaxFrames )
@@ -160,6 +160,7 @@ namespace
             .Provides         = {},
             .Requires         = {},
             .OptionalRequires = {},
+            .MultipleRequires = {},
             .Before           = {},
             .CliOptions       = {},
             .TickPhase        = Launch::ETickPhase::Update,

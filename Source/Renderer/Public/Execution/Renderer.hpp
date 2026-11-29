@@ -38,29 +38,13 @@ struct FRendererState;
 struct FRendererInternalAccess;
 
 /**
- * @enum ERendererError
- * @brief Failures reported by the public renderer facade.
- */
-enum class ERendererError : UInt8
-{
-    InvalidDesc,
-    AlreadyRunning,
-    NotRunning,
-    CapabilityUnsupported,
-    RHICreationFailed,
-    ExecutorFailed,
-    QueueFull,
-    GeometryFailed,
-};
-
-/**
  * @struct FRendererDesc
  * @brief Composition-root inputs; no backend factory, device or swapchain is accepted.
  */
 struct RENDERER_EXPORT FRendererDesc final
 {
     FRenderSnapshotStream *SnapshotStream = nullptr;
-    FRenderExtent3D Extent{ 64U, 64U, 1U };
+    FRenderExtent3D Extent{ .Width = 64U, .Height = 64U, .Depth = 1U };
     FRenderSurfaceDesc Surface;
     /** INFO: Opaque backend preference ("auto", "opengl", "null"); interpreted only in Private. */
     FString Backend       = "auto";

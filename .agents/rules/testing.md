@@ -39,7 +39,7 @@ will be wrong.
   `ModuleDefinition` keys behind this wiring are in
   `skills/meson-build-customization.md`.
 - Core is auto-linked into benchmarks under the guards in
-  `Source/Meson/Benchmarks/meson.build:67-70` (non-Core module, Core present,
+  `Source/Meson/Benchmarks/meson.build:72-75` (non-Core module, Core present,
   not already in `Depends`);
   test targets list `Core` in their `Depends` explicitly.
 
@@ -53,7 +53,7 @@ meson test -C Build --suite Scene            # one module
 
 Binaries land under `Build/Source/Meson/Tests/`. New test files need
 `meson setup Build --reconfigure` on an existing tree (fresh trees are
-configured without it — `rules/build.md:35-55`).
+configured without it — `rules/build.md:73-75`).
 
 ## Benchmarks
 

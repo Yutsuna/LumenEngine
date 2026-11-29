@@ -13,13 +13,17 @@
 ## Boundary contract
 
 - `Public/` exposes neutral values (`FRenderExtent3D`, `ERenderFormat`,
-  `ERenderShaderFormat`, `ERenderResourceState`, …), opaque resource refs
-  (`FRenderTextureRef`, `FRenderPipelineRef`, …), `IRenderFeatureHost`,
+  `ERenderShaderFormat`, `ERenderResourceState`, `ERendererError`, …), opaque
+  resource refs (`FRenderTextureRef`, `FRenderPipelineRef`, …), `IRenderFeatureHost`,
   `IRenderFeature`, `IRenderFrameBuilder`, `IRenderCompiledFrame`,
   `IRenderPassEncoder`, `FRenderSurfaceDesc` and the `FRenderer` facade.
+  `FRenderExecutorDesc` (`Execution/RenderExecutor.hpp`) carries the bounded
+  command capacity and the initial extent applied on the render thread.
 - `FRendererDesc` has **no** device, adapter or swapchain; it accepts a neutral
   surface description and an opaque backend preference string interpreted only
   in `Private/Backend/RenderBackendSelection.cpp`.
+- `FRenderFrameStatus` includes the extent applied on the render thread. Runtime
+  promotes it on the game thread before emitting status/resize callbacks.
 - `FRenderer` is a PIMPL: `TUniquePtr<FRendererState>` holds every RHI object.
   `HandleRenderCommand` forwards to the private state on the render thread.
 - `Frame/RenderAssetTypes.hpp` (public) keeps only `ERenderAssetError` and

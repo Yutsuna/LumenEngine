@@ -6,9 +6,9 @@
 #include <Launch/LaunchModuleStack.hpp>
 
 #include <Algo/ForEach.hpp>
+#include <Algo/Sort.hpp>
 #include <Logging/Logger.hpp>
 
-#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -32,13 +32,6 @@ struct FIndexedProvider
     Lumen::FStringView OwnerName;
 };
 
-struct FTickEntry
-{
-    Lumen::Launch::IEngineModule *Module = nullptr;
-    Lumen::Launch::ETickPhase Phase      = Lumen::Launch::ETickPhase::Update;
-    Lumen::USize TopoIndex               = 0;
-};
-
 [[nodiscard]] const FIndexedProvider *FindProvider ( const Lumen::TVector<FIndexedProvider> &InProviders,
                                                      const Lumen::Launch::FModuleId InId ) noexcept
 {
@@ -50,6 +43,23 @@ struct FTickEntry
         }
     }
     return nullptr;
+}
+
+[[nodiscard]] Lumen::Bool
+AllowsMultipleProviders ( const Lumen::TSpan<const Lumen::Launch::FModuleDescriptor *const> InDescriptors,
+                          const Lumen::Launch::FModuleId InId ) noexcept
+{
+    for ( const Lumen::Launch::FModuleDescriptor *const Descriptor : InDescriptors )
+    {
+        for ( const Lumen::Launch::FModuleDep &Dependency : Descriptor->MultipleRequires )
+        {
+            if ( Dependency.Id == InId )
+            {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 [[nodiscard]] Lumen::Bool AddUniqueEdge ( Lumen::TVector<Lumen::TVector<Lumen::USize>> &InOutEdges,
@@ -84,12 +94,14 @@ struct FTickEntry
 
 Lumen::Launch::FLaunchModuleStack::FLaunchModuleStack ( FLaunchModuleStack &&Other ) noexcept
     : Modules( std::move( Other.Modules ) ), Services( std::move( Other.Services ) ),
-      FixedTickList( std::move( Other.FixedTickList ) ), TickList( std::move( Other.TickList ) )
+      FixedTickList( std::move( Other.FixedTickList ) ), TickList( std::move( Other.TickList ) ),
+      UnbindList( std::move( Other.UnbindList ) )
 {
     Other.Modules.clear();
     Other.Services.clear();
     Other.FixedTickList.clear();
     Other.TickList.clear();
+    Other.UnbindList.clear();
 }
 
 Lumen::Launch::FLaunchModuleStack::~FLaunchModuleStack () noexcept
@@ -165,10 +177,13 @@ Lumen::Launch::FLaunchModuleStack::StartAll ( const TSpan<const FModuleDescripto
                                           "Module type ID collision detected" );
                 }
 
-                LUMEN_LOG_ERROR( LogLaunchModuleStack, "Conflicting providers for '{}': '{}' and '{}'", Service.Name,
-                                 Existing->OwnerName, Desc->Name );
-                return LaunchFailure( ELaunchStage::Init, ELaunchErrorCode::InvalidConfiguration,
-                                      "Multiple enabled modules provide the same module or service" );
+                if ( not AllowsMultipleProviders( InDescriptors, Service.Id ) )
+                {
+                    LUMEN_LOG_ERROR( LogLaunchModuleStack, "Conflicting providers for '{}': '{}' and '{}'", Service.Name,
+                                     Existing->OwnerName, Desc->Name );
+                    return LaunchFailure( ELaunchStage::Init, ELaunchErrorCode::InvalidConfiguration,
+                                          "Multiple enabled modules provide the same exclusive module or service" );
+                }
             }
 
             ActiveProviders.push_back( FIndexedProvider{
@@ -313,6 +328,7 @@ Lumen::Launch::FLaunchModuleStack::StartAll ( const TSpan<const FModuleDescripto
     Services.reserve( ActiveProviders.size() );
     FixedTickList.reserve( ModuleCount );
     TickList.reserve( ModuleCount );
+    UnbindList.reserve( ModuleCount );
 
     TVector<FTickEntry> TickEntries;
     TickEntries.reserve( ModuleCount );
@@ -353,24 +369,26 @@ Lumen::Launch::FLaunchModuleStack::StartAll ( const TSpan<const FModuleDescripto
         }
 
         const EModuleTraits Traits = Module->GetTraits();
-        if ( HasAnyFlags( Traits, EModuleTraits::FixedTick ) )
+        if ( Desc->FixedTickThunk != nullptr or HasAnyFlags( Traits, EModuleTraits::FixedTick ) )
         {
-            FixedTickList.push_back( Module.Get() );
+            FixedTickList.push_back( FTickEntry{ .Module = Module.Get(), .FixedTick = Desc->FixedTickThunk } );
         }
-        if ( HasAnyFlags( Traits, EModuleTraits::Tick ) )
+        if ( Desc->TickThunk != nullptr or HasAnyFlags( Traits, EModuleTraits::Tick ) )
         {
             TickEntries.push_back( FTickEntry{
                 .Module    = Module.Get(),
+                .Tick      = Desc->TickThunk,
                 .Phase     = Desc->TickPhase,
                 .TopoIndex = TopoIndex,
             } );
         }
 
+        UnbindList.push_back( Desc->Unbind );
         Modules.push_back( std::move( Module ) );
     }
 
     /** 5. Build cache-friendly Tick dispatch list sorted by `(TickPhase, TopologicalOrder)`. */
-    std::sort( TickEntries.begin(), TickEntries.end(), [] ( const FTickEntry &InLeft, const FTickEntry &InRight ) noexcept -> Bool
+    Algo::Sort( TickEntries, [] ( const FTickEntry &InLeft, const FTickEntry &InRight ) noexcept -> Bool
     {
         if ( InLeft.Phase != InRight.Phase )
         {
@@ -381,7 +399,7 @@ Lumen::Launch::FLaunchModuleStack::StartAll ( const TSpan<const FModuleDescripto
 
     for ( const FTickEntry &Entry : TickEntries )
     {
-        TickList.push_back( Entry.Module );
+        TickList.push_back( Entry );
     }
 
     return {};
@@ -393,26 +411,45 @@ void Lumen::Launch::FLaunchModuleStack::ShutdownAll () noexcept
     TickList.clear();
     Services.clear();
 
-    while ( not Modules.empty() )
+    for ( USize Index = Modules.size(); Index > 0ULL; --Index )
     {
+        if ( UnbindList[Index - 1ULL] != nullptr )
+        {
+            UnbindList[Index - 1ULL]( Modules[Index - 1ULL].Get() );
+        }
         Modules.pop_back();
     }
+    UnbindList.clear();
 }
 
 void Lumen::Launch::FLaunchModuleStack::FixedTick ( const Float64 InFixedDeltaSeconds ) noexcept
 {
-    Algo::ForEach( FixedTickList, [InFixedDeltaSeconds] ( IEngineModule *const Module )
+    for ( const FTickEntry &Entry : FixedTickList )
     {
-        Module->FixedTick( InFixedDeltaSeconds );
-    } );
+        if ( Entry.FixedTick != nullptr )
+        {
+            Entry.FixedTick( Entry.Module, InFixedDeltaSeconds );
+        }
+        else
+        {
+            Entry.Module->FixedTick( InFixedDeltaSeconds );
+        }
+    }
 }
 
 void Lumen::Launch::FLaunchModuleStack::Tick ( const Float64 InDeltaSeconds, const Float64 InAlpha ) noexcept
 {
-    Algo::ForEach( TickList, [InDeltaSeconds, InAlpha] ( IEngineModule *const Module )
+    for ( const FTickEntry &Entry : TickList )
     {
-        Module->Tick( InDeltaSeconds, InAlpha );
-    } );
+        if ( Entry.Tick != nullptr )
+        {
+            Entry.Tick( Entry.Module, InDeltaSeconds, InAlpha );
+        }
+        else
+        {
+            Entry.Module->Tick( InDeltaSeconds, InAlpha );
+        }
+    }
 }
 
 Lumen::USize Lumen::Launch::FLaunchModuleStack::Num () const noexcept

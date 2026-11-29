@@ -36,7 +36,10 @@ namespace RHI
         friend constexpr auto operator<=>( const FRHIDepthStencilClearValue &, const FRHIDepthStencilClearValue & ) = default;
     };
 
-    /** @using FRHIClearValue @brief Exactly one color or depth-stencil clear payload. */
+    /**
+     * @using FRHIClearValue
+     * @brief Exactly one color or depth-stencil clear payload.
+     */
     using FRHIClearValue = TVariant<FRHIColorClearValue, FRHIDepthStencilClearValue>;
 
 } // namespace RHI

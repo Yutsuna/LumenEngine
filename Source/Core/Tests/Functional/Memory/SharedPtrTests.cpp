@@ -119,6 +119,7 @@ namespace
     static_assert( std::is_default_constructible_v<TSharedPtr<FSharedLifetimeObject>> );
     static_assert( std::is_copy_constructible_v<TSharedPtr<FSharedLifetimeObject>> );
     static_assert( std::is_move_constructible_v<TSharedPtr<FSharedLifetimeObject>> );
+    static_assert( std::is_move_assignable_v<TSharedPtr<FSharedLifetimeObject>> );
     static_assert( not std::is_constructible_v<TSharedPtr<FSharedDerived>, const TSharedRef<FSharedBase> &> );
 
     /**
@@ -495,6 +496,28 @@ namespace
         LUMEN_CHECK_TRUE( Target.IsValid() );
     }
 
+    LUMEN_TEST( SharedPtr_Lifetime, MoveAssignmentTransfersOwnershipAndReplacesTarget )
+    {
+        FSharedState FirstState;
+        FSharedState SecondState;
+        TSharedPtr<FSharedLifetimeObject> First  = MakeShareable( new FSharedLifetimeObject( FirstState, 1 ) );
+        TSharedPtr<FSharedLifetimeObject> Second = MakeShareable( new FSharedLifetimeObject( SecondState, 2 ) );
+        FSharedLifetimeObject *const Expected    = Second.Get();
+
+        First = std::move( Second );
+
+        LUMEN_CHECK_TRUE( First.Get() == Expected );
+        LUMEN_CHECK_EQ( First->GetValue(), 2 );
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        LUMEN_CHECK_FALSE( Second.IsValid() );
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        LUMEN_CHECK_TRUE( Second.Get() == nullptr );
+        LUMEN_CHECK_EQ( FirstState.Alive, 0 );
+        LUMEN_CHECK_EQ( FirstState.Destroyed, 1 );
+        LUMEN_CHECK_EQ( SecondState.Alive, 1 );
+        LUMEN_CHECK_EQ( SecondState.Destroyed, 0 );
+    }
+
     LUMEN_TEST( SharedPtr_Lifetime, CopyAssignmentReplacesManagedObject )
     {
         FSharedState FirstState;
@@ -529,10 +552,12 @@ namespace
 
         Ptr = Ptr;
 
-        const TSharedPtr<FSharedLifetimeObject> &SelfSource = Ptr;
-        Ptr                                                 = SelfSource; // no move assignment; self-copy is the only path
+        TSharedPtr<FSharedLifetimeObject> &SelfSource = Ptr;
+        Ptr                                           = std::move( SelfSource );
 
         LUMEN_CHECK_TRUE( Ptr.IsValid() );
+        LUMEN_CHECK_EQ( State.Alive, 1 );
+        LUMEN_CHECK_EQ( State.Destroyed, 0 );
 
         TSharedPtr<FSharedLifetimeObject> Empty;
 

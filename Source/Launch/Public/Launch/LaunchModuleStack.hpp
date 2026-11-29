@@ -79,6 +79,16 @@ namespace Launch
 
     private:
 
+        struct FTickEntry
+        {
+            IEngineModule *Module                                        = nullptr;
+            void ( *FixedTick )( IEngineModule *, Float64 ) noexcept     = nullptr;
+            void ( *Tick )( IEngineModule *, Float64, Float64 ) noexcept = nullptr;
+            ETickPhase Phase                                             = ETickPhase::Update;
+            USize TopoIndex                                              = 0ULL;
+        };
+        using FUnbindFunction = void ( * )( IEngineModule * ) noexcept;
+
         /** @brief Owning storage, in startup order. */
         TVector<TUniquePtr<IEngineModule>> Modules;
 
@@ -86,8 +96,9 @@ namespace Launch
         TVector<FModuleContext::FServiceEntry> Services;
 
         /** @brief Non-owning dense dispatch lists. */
-        TVector<IEngineModule *> FixedTickList;
-        TVector<IEngineModule *> TickList;
+        TVector<FTickEntry> FixedTickList;
+        TVector<FTickEntry> TickList;
+        TVector<FUnbindFunction> UnbindList;
     };
 
 } // namespace Launch

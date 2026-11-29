@@ -21,7 +21,8 @@ namespace Lumen
 namespace
 {
 
-    /** @class FExtractionActor
+    /**
+     * @class FExtractionActor
      * @brief Minimal actor used as a committed spatial entity by the integration fixtures.
      */
     class FExtractionActor final : public AActor

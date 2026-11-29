@@ -32,7 +32,8 @@ namespace
         TAtomic<UInt32> PostOrder   = { 0U };
     };
 
-    /** @class FPhaseActor
+    /**
+     * @class FPhaseActor
      * @brief Records its dispatch ticket for one explicit phase.
      */
     class FPhaseActor final : public AActor
@@ -91,7 +92,8 @@ namespace
         FPhaseTrace *Trace = nullptr;
     };
 
-    /** @class FTickCountActor
+    /**
+     * @class FTickCountActor
      * @brief Counts its own dispatched tasks and received messages.
      */
     class FTickCountActor final : public AActor
@@ -135,7 +137,8 @@ namespace
         TAtomic<UInt32> TickCount    = { 0U };
     };
 
-    /** @class FEmittingActor
+    /**
+     * @class FEmittingActor
      * @brief Emits a bounded burst to a target from inside its task.
      */
     class FEmittingActor final : public AActor
@@ -191,7 +194,8 @@ namespace
         TAtomic<UInt32> LastError    = { 0U };
     };
 
-    /** @class FCollectingActor
+    /**
+     * @class FCollectingActor
      * @brief Appends received payloads to a single-consumer trace.
      */
     class FCollectingActor final : public AActor

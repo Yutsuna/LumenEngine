@@ -34,7 +34,8 @@ namespace
         TAtomic<Bool> bWasInParallel  = { false };
     };
 
-    /** @class FLifecycleActor
+    /**
+     * @class FLifecycleActor
      * @brief Counts hooks and optionally performs control operations from a task.
      */
     class FLifecycleActor final : public AActor

@@ -15,7 +15,8 @@ class FRenderGraphBuilder;
 class FRenderGraphCompiler;
 class FCompiledRenderGraph;
 
-/** @class FRenderGraph
+/**
+ * @class FRenderGraph
  * @brief Move-only arenas shared by the builder and the consuming compilation.
  * @details Instances are created and mutated through FRenderGraphBuilder.
  */

@@ -5,7 +5,10 @@
 
 #pragma once
 
+#include <Concepts/SameAs.hpp>
 #include <Maths/Macros.hpp>
+
+#include <cmath>
 
 inline Lumen::Bool Lumen::Maths::IsEqual ( const Float32 Fa, const Float32 Fb, const Float32 Tolerance ) noexcept
 {
@@ -17,41 +20,75 @@ inline Lumen::Bool Lumen::Maths::IsEqual ( const Float64 Fa, const Float64 Fb, c
     return Abs( Fa - Fb ) <= Tolerance;
 }
 
-template <typename Type> constexpr Type Lumen::Maths::Abs ( Type V ) noexcept
+template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Abs ( const Type V ) noexcept
 {
-    if constexpr ( std::is_same_v<Type, Float32> )
-    {
-        union
-        {
-            Float32 F;
-            UInt32 U;
-        } U{ V };
-        U.U &= 0x7FFFFFFFU;
-        return U.F;
-    }
-    else
-    {
-        union
-        {
-            Float64 F;
-            UInt64 U;
-        } U{ V };
-        U.U &= 0x7FFFFFFFFFFFFFFFULL;
-        return U.F;
-    }
+    return static_cast<Type>( std::abs( V ) );
 }
 
 template <typename Type> constexpr Type Lumen::Maths::Max ( const Type A, const Type B ) noexcept
 {
-    return A < B ? B : A;
+    return static_cast<Type>( std::max( A, B ) );
 }
 
 template <typename Type> constexpr Type Lumen::Maths::Min ( const Type A, const Type B ) noexcept
 {
-    return B < A ? B : A;
+    return static_cast<Type>( std::min( A, B ) );
 }
 
 template <typename Type> constexpr Type Lumen::Maths::Clamp ( const Type V, const Type Lo, const Type Hi ) noexcept
 {
     return Min( Max( V, Lo ), Hi );
+}
+
+namespace Lumen::Maths::Internal
+{
+
+/**
+ * @brief Reduces V to R in [-pi/4, pi/4] where V = Quadrant * pi/2 + R
+ * @return R => NaN for NaN / Inf / (|V| >= 1e15).
+ */
+constexpr Float64 ReduceHalfPi ( const Float64 V, Int32 &Quadrant ) noexcept /** NOLINT(misc-use-internal-linkage) */
+{
+    constexpr Float64 TwoOverPi = 6.36619772367581382433E-01;
+    constexpr Float64 PiO2Hi    = 1.57079632673412561417E+00;
+    constexpr Float64 PiO2Lo    = 6.07710050650619224932E-11;
+
+    Quadrant = 0;
+
+    /** NOTE: also catches NaN and Inf */
+    if ( ( V >= 1E15 ) or ( V <= -1E15 ) )
+    {
+        return std::numeric_limits<Float64>::quiet_NaN();
+    }
+
+    const Float64 K = V * TwoOverPi;
+    const auto N    = static_cast<Int64>( K >= 0.0 ? K + 0.5 : K - 0.5 ); // round to nearest
+
+    /** NOTE: => correct modulo 4 for negatives */
+    Quadrant = static_cast<Int32>( N & 3 );
+
+    const auto Nf = static_cast<Float64>( N );
+    return ( V - ( Nf * PiO2Hi ) ) - ( Nf * PiO2Lo );
+}
+
+} // namespace Lumen::Maths::Internal
+
+template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Sin ( const Type V ) noexcept
+{
+    return static_cast<Type>( std::sin( static_cast<Float64>( V ) ) );
+}
+
+template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Cos ( const Type V ) noexcept
+{
+    return static_cast<Type>( std::cos( static_cast<Float64>( V ) ) );
+}
+
+template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Tan ( const Type V ) noexcept
+{
+    return static_cast<Type>( std::tan( static_cast<Float64>( V ) ) );
+}
+
+template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Exp ( const Type V ) noexcept
+{
+    return static_cast<Type>( std::exp( static_cast<Float64>( V ) ) );
 }

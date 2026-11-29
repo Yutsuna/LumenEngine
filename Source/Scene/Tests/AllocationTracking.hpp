@@ -17,7 +17,8 @@ extern TAtomic<Bool> bTrackingAllocations;
 /** @brief Test-only allocator front end used by the single set of global operator overrides. */
 [[nodiscard]] void *TrackedAllocate ( USize InSize, USize InAlignment ) noexcept;
 
-/** @class FAllocationTrackingScope
+/**
+ * @class FAllocationTrackingScope
  * @brief Captures an allocation baseline and exposes the delta observed until destruction.
  */
 class FAllocationTrackingScope final

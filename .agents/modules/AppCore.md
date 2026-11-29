@@ -4,8 +4,9 @@
   `Maths`; external dependency `sdl3` (pkg-config, Linux only).
 - **Status:** built.
 - **Role:** application/platform layer — windows, application lifecycle,
-  input, window events (SDL3-backed on Linux, Win32-backed on Windows). The
-  Vulkan/GL backends and Renderer plug in on top of this later.
+  input, window events (SDL3-backed on Linux, Win32-backed on Windows).
+  Renderer and its RHI backends are built separately and composed by
+  `Runtime` above this layer; AppCore owns no rendering code.
 
 ## Public surface (`Source/AppCore/Public/`)
 
@@ -23,7 +24,7 @@
 ## Notes for agents
 
 - Window/application types are `F`-prefixed framework objects, the scene
-  graph stays out of this module (that's `Scene`, wrapped by `Launch`).
+  graph stays out of this module (that's `Scene`, composed by `Runtime`).
 - Platform differences stay behind the `Generic/` interfaces; call sites
   must not include platform-specific headers directly.
 - SDL3 is linked only in this module (`ExternalDeps` in its meson.build);

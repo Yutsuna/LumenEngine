@@ -45,6 +45,19 @@ void *Lumen::Launch::FModuleContext::FindRaw ( const FModuleId InId ) const noex
     return nullptr;
 }
 
+Lumen::TVector<void *> Lumen::Launch::FModuleContext::FindAllRaw ( const FModuleId InId ) const noexcept
+{
+    TVector<void *> Result;
+    for ( const FServiceEntry &Entry : Services )
+    {
+        if ( Entry.Id == InId )
+        {
+            Result.push_back( Entry.Instance );
+        }
+    }
+    return Result;
+}
+
 const Lumen::Launch::FLaunchEngineConfig &Lumen::Launch::FModuleContext::GetConfig () const noexcept
 {
     return Config;
@@ -94,6 +107,22 @@ void Lumen::Launch::RegisterModuleDescriptor ( FModuleDescriptor &InDescriptor )
     InDescriptor.Next        = Head;
     InDescriptor.bRegistered = true;
     Head                     = &InDescriptor;
+}
+
+void Lumen::Launch::UnregisterModuleDescriptor ( FModuleDescriptor &InDescriptor ) noexcept
+{
+    FModuleDescriptor **Current = &GetMutableModuleHead();
+    while ( *Current != nullptr )
+    {
+        if ( *Current == &InDescriptor )
+        {
+            *Current                 = InDescriptor.Next;
+            InDescriptor.Next        = nullptr;
+            InDescriptor.bRegistered = false;
+            return;
+        }
+        Current = &( *Current )->Next;
+    }
 }
 
 const Lumen::Launch::FModuleDescriptor *Lumen::Launch::GetRegisteredModuleHead () noexcept

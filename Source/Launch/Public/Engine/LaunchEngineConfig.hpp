@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "Concepts/TriviallyCopyable.hpp"
+#include <Concepts/TriviallyCopyable.hpp>
 #include <Core/CoreTypes.hpp>
 
 #include <HAL/PlatformTime.hpp>
@@ -36,6 +36,9 @@ namespace Launch
 
         /** @brief No window / no presentation (`-headless`). */
         Bool bHeadless = false;
+
+        /** @brief Print the reconciled module graph as DOT on the first frame (`-moduledump`). */
+        Bool bModuleDump = false;
     };
 
     static_assert( ::Lumen::Concepts::CTriviallyCopyable<FLaunchEngineConfig>,

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <Core/CoreTypes.hpp>
+#include <LaunchExport.hpp>
 
 #include <Launch/LaunchError.hpp>
 #include <Memory/Span.hpp>
@@ -36,7 +37,7 @@ namespace Launch
      * @class FCommandLine
      * @brief Parses `-Switch`, `-Key=Value` and `--Key=Value` (keys are ASCII case-insensitive).
      */
-    class FCommandLine
+    class LAUNCH_EXPORT FCommandLine
     {
     public:
 

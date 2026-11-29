@@ -8,7 +8,7 @@
 #include <HAL/PlatformTime.hpp>
 #include <Thread/Thread.hpp>
 
-#include <algorithm>
+#include <Maths/Macros.hpp>
 
 namespace Lumen
 {
@@ -63,7 +63,7 @@ Launch::FFrameStep Launch::FFrameClock::BeginFrame () noexcept
 
 Launch::FFrameStep Launch::FFrameClock::BeginFrame ( const Float64 InNowSeconds ) noexcept
 {
-    const Float64 Delta = std::clamp( InNowSeconds - PreviousTime, 0.0, MaxFrameTime );
+    const Float64 Delta = Maths::Clamp( InNowSeconds - PreviousTime, 0.0, MaxFrameTime );
 
     PreviousTime = InNowSeconds;
     Accumulator += Delta;

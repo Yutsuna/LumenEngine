@@ -11,7 +11,8 @@
 namespace Lumen
 {
 
-/** @class FCompiledRenderGraph
+/**
+ * @class FCompiledRenderGraph
  * @brief Owns culled passes, transient requests, barriers, and queue submission metadata.
  * @details Execution positions index ExecutionOrder; segment pass ranges are half-open
  *          positions in that same array. No native or backend object is created here.

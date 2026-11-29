@@ -13,7 +13,10 @@
 namespace Lumen
 {
 
-/** @struct FRenderSnapshotCapacities @brief Fixed record capacities reserved in every stream slot at initialization. */
+/**
+ * @struct FRenderSnapshotCapacities
+ * @brief Fixed record capacities reserved in every stream slot at initialization.
+ */
 struct SCENE_EXPORT FRenderSnapshotCapacities final
 {
     USize TransformCapacity = 0ULL;
@@ -24,7 +27,10 @@ struct SCENE_EXPORT FRenderSnapshotCapacities final
     constexpr Bool operator==( const FRenderSnapshotCapacities & ) const noexcept = default;
 };
 
-/** @struct FRenderSnapshotHeader @brief Monotonic frame metadata and exact record counts for one complete snapshot. */
+/**
+ * @struct FRenderSnapshotHeader
+ * @brief Monotonic frame metadata and exact record counts for one complete snapshot.
+ */
 struct SCENE_EXPORT FRenderSnapshotHeader final
 {
     UInt64 WorldId          = 0ULL;

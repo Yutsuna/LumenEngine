@@ -1,6 +1,7 @@
 # Module: Core
 
-- **Type:** Shared library (`Source/Core/meson.build`), no dependencies.
+- **Type:** Shared library (`Source/Core/meson.build`), no module dependencies
+  (platform libraries only: `synchronization`/`stdc++exp` on Windows, `dl` on Linux).
 - **Status:** built; everything else depends on it (auto-linked into every
   benchmark target; test targets list `Core` in `Depends` explicitly).
 - **Role:** engine foundation — containers, strings, memory, algorithms,
@@ -30,6 +31,7 @@ variables, atomic bitsets, locks, the HAL and the algorithms.
 | `Templates/Optional.hpp` | `TOptional<T>` | maybe-value (hand-written) |
 | `Templates/Expected.hpp` (+ `Unexpected.hpp`, `Monadic.hpp`, `MonadicDetails.hpp`) | `TExpected<T, E>`, `TUnexpected<E>`, `MakeUnexpected`, `Unexpect`, `FMonadic`, `Transform`/`AndThen`/`OrElse`/`Inspect`/`ValueOr`/`ValueOrElse`; concepts `CMonadic`, `CTransformable`, `CBindable`, `CRecoverable` (`TOptional` and non-array `TUniquePtr` also inherit `FMonadic`) | error propagation without exceptions |
 | `Templates/Function.hpp` | `TFunction<Signature>` | type-erased callable (`std::function` equivalent) |
+| `Delegates/MulticastDelegate.hpp` | `TMulticastDelegate`, `FSubscription`, `TDelegateCallback` | single-thread ordered events; capacity must be reserved with `Reserve` before `Subscribe`, move-only subscriptions, tombstones during dispatch, no allocation in `Broadcast` |
 | `String/String.hpp`, `String/StringView.hpp`, `String/StringUtils.hpp` | `FString`, `FStringView`; `IsSpace`, `ToLower`/`ToLowerInline`, `EqualsIgnoreCase`, `StripParam`/`StripDashes`/`AsOption` | all text handling (currently aliases; TODO real types) |
 | `Memory/UniquePtr.hpp`, `Memory/SharedPtr.hpp`, `Memory/Span.hpp` | `TUniquePtr`/`MakeUnique`, `TSharedPtr`/`TSharedRef`, `MakeShared` (returns `TSharedRef`)/`MakeSharedRef`/`MakeShareable`, `StaticCastSharedPtr`/`StaticCastSharedRef`, `TSpan` | memory ownership (no raw `new`) |
 | `Memory/IndiceAllocator.hpp` | `FIndiceAllocator` (free-list, first-fit), `FIndiceHeapAllocator` (bitmap), `FIndiceAllocation`, `FIndiceAllocatorRange` | thread-safe index/descriptor allocation, variable-size or fixed-size |
@@ -73,6 +75,7 @@ variables, atomic bitsets, locks, the HAL and the algorithms.
 
 | Area / header | Provides | Use when |
 | --- | --- | --- |
+| `HAL/PlatformDynamicLibrary.hpp` | `HAL::FPlatformDynamicLibrary`, `HAL::FDynamicLibraryError` | RAII dynamic library/symbol loading; owned errors; quiescence is the caller's responsibility before unload |
 | `HAL/PlatformSignal.hpp` | `HAL::FPlatformSignal` (alias `HAL::FSignal`), `ESystemSignal`, `Bind`/`Raise`/`Dispatch`/`Unbind`/`Reset` | OS signal trapping (never `std::signal` handling directly) |
 | `Filesystem/Path.hpp`, `File.hpp`, `Directory.hpp`, `IFileSystem.hpp`, `IFileHandle.hpp` | `FPath`, file/dir abstractions behind interfaces | any file/dir work |
 | `Logging/Logger.hpp`, `LoggingCategory.hpp`, `LoggingVerbosity.hpp` | `FLogger`, `FLogCategory`, verbosity levels | all diagnostics (tests init/shutdown it) |

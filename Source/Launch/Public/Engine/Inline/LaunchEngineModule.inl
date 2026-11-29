@@ -9,6 +9,8 @@
 #include <Core/CoreTypes.hpp>
 #include <Engine/LaunchEngineModule.hpp>
 
+#include <Algo/Any.hpp>
+#include <Algo/ForEach.hpp>
 #include <Concepts/ConstructibleFrom.hpp>
 #include <Concepts/SameAs.hpp>
 #include <Meta/Reflection.hpp>
@@ -69,6 +71,10 @@ namespace Launch
         inline constexpr Bool TListContainsV<TTarget, TModuleList<Ts...>> =
             ( ::Lumen::Concepts::CSameAs<std::remove_cvref_t<TTarget>, std::remove_cvref_t<Ts>> or ... );
 
+        /** @brief Compile-time check for the typed FDependencies aggregate of a module. */
+        template <typename TModule>
+        concept CHasDependencies = requires { typename TModule::FDependencies; };
+
         template <typename TModule> struct TGetRequires
         {
             using Type = TModuleList<>;
@@ -113,38 +119,61 @@ namespace Launch
             using Type = TModule::FProvides;
         };
 
+        template <typename TModule, typename = void> struct THasDeclaredTick : std::false_type
+        {
+        };
+
+        template <typename TModule>
+        struct THasDeclaredTick<TModule, TVoidT<decltype( &TModule::Tick )>>
+            : std::bool_constant<not std::is_same_v<decltype( &TModule::Tick ), decltype( &IEngineModule::Tick )>>
+        {
+        };
+
+        template <typename TModule, typename = void> struct THasDeclaredFixedTick : std::false_type
+        {
+        };
+
+        template <typename TModule>
+        struct THasDeclaredFixedTick<TModule, TVoidT<decltype( &TModule::FixedTick )>>
+            : std::bool_constant<not std::is_same_v<decltype( &TModule::FixedTick ), decltype( &IEngineModule::FixedTick )>>
+        {
+        };
+
         template <typename TModule, typename TService> [[nodiscard]] void *UpcastService ( IEngineModule *const InBase ) noexcept
         {
             static_assert( std::is_base_of_v<TService, TModule>, "Module must derive from every service listed in FProvides." );
             return static_cast<TService *>( static_cast<TModule *>( InBase ) );
         }
 
+        template <typename T> [[nodiscard]] consteval FModuleDep MakeModuleDep () noexcept
+        {
+            return {
+                .Id            = ModuleIdOf<T>(),
+                .Name          = ModuleNameOf<T>(),
+                .QualifiedName = QualifiedModuleNameOf<T>(),
+            };
+        }
+
+        template <typename TModule, typename TService> [[nodiscard]] consteval FServiceProvider MakeServiceProvider () noexcept
+        {
+            return {
+                .Id            = ModuleIdOf<TService>(),
+                .Name          = ModuleNameOf<TService>(),
+                .QualifiedName = QualifiedModuleNameOf<TService>(),
+                .Upcast        = &UpcastService<TModule, TService>,
+            };
+        }
+
         template <typename... Ts> struct TDepStorage
         {
-            static constexpr TArray<FModuleDep, sizeof...( Ts )> Items = {
-                FModuleDep{
-                    .Id            = ModuleIdOf<Ts>(),
-                    .Name          = ModuleNameOf<Ts>(),
-                    .QualifiedName = QualifiedModuleNameOf<Ts>(),
-                }...,
-            };
+            static constexpr TArray<FModuleDep, sizeof...( Ts )> Items = { MakeModuleDep<Ts>()... };
         };
 
         template <typename TModule, typename... TServices> struct TProvideStorage
         {
             static constexpr TArray<FServiceProvider, 1 + sizeof...( TServices )> Items = {
-                FServiceProvider{
-                    .Id            = ModuleIdOf<TModule>(),
-                    .Name          = ModuleNameOf<TModule>(),
-                    .QualifiedName = QualifiedModuleNameOf<TModule>(),
-                    .Upcast        = &UpcastService<TModule, TModule>,
-                },
-                FServiceProvider{
-                    .Id            = ModuleIdOf<TServices>(),
-                    .Name          = ModuleNameOf<TServices>(),
-                    .QualifiedName = QualifiedModuleNameOf<TServices>(),
-                    .Upcast        = &UpcastService<TModule, TServices>,
-                }...,
+                MakeServiceProvider<TModule, TModule>(),
+                MakeServiceProvider<TModule, TServices>()...,
             };
         };
 
@@ -230,15 +259,447 @@ namespace Launch
             }
         }
 
+        [[nodiscard]] constexpr Bool ContainsId ( const TSpan<const FModuleId> InIds, const FModuleId InId ) noexcept
+        {
+            return Algo::AnyOf( InIds, [InId] ( const FModuleId InCurrent ) noexcept
+            {
+                return InCurrent == InId;
+            } );
+        }
+
+        /** @brief Iterates typed dependency slots; modules without FDependencies are a no-op. */
+        template <typename TModule, typename TFunction>
+        void ForEachDependency ( TModule &InModule, TFunction &&InFunction ) noexcept
+        {
+            if constexpr ( CHasDependencies<TModule> )
+            {
+                Meta::ForEachMember( InModule.Deps, [&InFunction] ( FStringView, auto &InField ) noexcept
+                {
+                    InFunction( InField );
+                } );
+            }
+            else
+            {
+                static_cast<void>( InModule );
+                static_cast<void>( InFunction );
+            }
+        }
+
+        struct FDependencyAccess
+        {
+            template <typename TDerived>
+            static void SetEnvironment ( TModule<TDerived> &InBase,
+                                         const FLaunchEngineConfig &InConfig,
+                                         const FCommandLine &InCommandLine ) noexcept
+            {
+                InBase.Config      = &InConfig;
+                InBase.CommandLine = &InCommandLine;
+            }
+
+            template <typename TModule>
+            [[nodiscard]] static TLaunchResult<void> Bind ( TModule &InModule, const FModuleContext &InContext ) noexcept
+            {
+                Bool bMissing = false;
+                ForEachDependency( InModule, [&] ( auto &InField ) noexcept
+                {
+                    using FField                          = std::remove_cvref_t<decltype( InField )>;
+                    constexpr EServiceDependencyKind Kind = TServiceDependencyTraits<FField>::Kind;
+                    if constexpr ( Kind != EServiceDependencyKind::None )
+                    {
+                        using FService = TServiceDependencyTraits<FField>::FService;
+                        if constexpr ( Kind == EServiceDependencyKind::Multiple )
+                        {
+                            InField.Instances.clear();
+                            const TVector<void *> Providers = InContext.FindAllRaw( ModuleIdOf<FService>() );
+                            InField.Instances.reserve( Providers.size() );
+                            Algo::ForEach( Providers, [&InField] ( void *const Provider )
+                            {
+                                InField.Instances.push_back( static_cast<FService *>( Provider ) );
+                            } );
+                        }
+                        else
+                        {
+                            FService *const Provider = static_cast<FService *>( InContext.FindRaw( ModuleIdOf<FService>() ) );
+                            if constexpr ( Kind == EServiceDependencyKind::Required )
+                            {
+                                bMissing |= Provider == nullptr;
+                            }
+                            InField.Instance = Provider;
+                        }
+                    }
+                } );
+                if ( bMissing )
+                {
+                    return LaunchFailure( ELaunchStage::Init, ELaunchErrorCode::ModuleCreationFailed,
+                                          "A required service dependency is missing" );
+                }
+                return {};
+            }
+
+            template <typename TModule> static void NotifyBound ( TModule &InModule ) noexcept
+            {
+                ForEachDependency( InModule, [&InModule] ( auto &InField ) noexcept
+                {
+                    using FField                          = std::remove_cvref_t<decltype( InField )>;
+                    constexpr EServiceDependencyKind Kind = TServiceDependencyTraits<FField>::Kind;
+                    if constexpr ( Kind == EServiceDependencyKind::Observed )
+                    {
+                        using FService = TServiceDependencyTraits<FField>::FService;
+                        static_assert( requires( TModule &Module, FService &Service ) { Module.OnBound( Service ); },
+                                       "TObservedService requires OnBound(Service&)." );
+                        if ( InField.Instance != nullptr )
+                        {
+                            InModule.OnBound( *InField.Instance );
+                            InField.bBound = true;
+                        }
+                    }
+                    else if constexpr ( Kind == EServiceDependencyKind::Optional )
+                    {
+                        using FService = TServiceDependencyTraits<FField>::FService;
+                        static_assert( not requires( TModule &Module, FService &Service ) { Module.OnBound( Service ); },
+                                       "Use TObservedService for a service with binding callbacks." );
+                    }
+                } );
+            }
+
+            template <typename TModule> static void Unbind ( TModule &InModule ) noexcept
+            {
+                ForEachDependency( InModule, [&InModule] ( auto &InField ) noexcept
+                {
+                    using FField                          = std::remove_cvref_t<decltype( InField )>;
+                    constexpr EServiceDependencyKind Kind = TServiceDependencyTraits<FField>::Kind;
+                    if constexpr ( Kind == EServiceDependencyKind::Multiple )
+                    {
+                        InField.Instances.clear();
+                    }
+                    else if constexpr ( Kind == EServiceDependencyKind::Observed )
+                    {
+                        static_assert( requires( TModule &Module, TServiceDependencyTraits<FField>::FService &Service ) {
+                            Module.OnUnbound( Service );
+                        }, "TObservedService requires OnUnbound(Service&)." );
+                        if ( InField.Instance != nullptr and InField.bBound )
+                        {
+                            InModule.OnUnbound( *InField.Instance );
+                        }
+                        InField.Instance = nullptr;
+                        InField.bBound   = false;
+                    }
+                    else if constexpr ( Kind != EServiceDependencyKind::None )
+                    {
+                        InField.Instance = nullptr;
+                    }
+                } );
+            }
+            template <typename TModule>
+            static void UnbindSelected ( TModule &InModule, const TSpan<const FModuleId> InRemoved ) noexcept
+            {
+                ForEachDependency( InModule, [&] ( auto &InField ) noexcept
+                {
+                    using FField                          = std::remove_cvref_t<decltype( InField )>;
+                    constexpr EServiceDependencyKind Kind = TServiceDependencyTraits<FField>::Kind;
+                    if constexpr ( Kind == EServiceDependencyKind::Optional or Kind == EServiceDependencyKind::Observed or
+                                   Kind == EServiceDependencyKind::Multiple )
+                    {
+                        using FService     = TServiceDependencyTraits<FField>::FService;
+                        const FModuleId Id = ModuleIdOf<FService>();
+                        if ( not ContainsId( InRemoved, Id ) )
+                        {
+                            return;
+                        }
+                        if constexpr ( Kind == EServiceDependencyKind::Multiple )
+                        {
+                            InField.Instances.clear();
+                        }
+                        else if constexpr ( Kind == EServiceDependencyKind::Observed )
+                        {
+                            if ( InField.Instance != nullptr and InField.bBound )
+                            {
+                                InModule.OnUnbound( *InField.Instance );
+                            }
+                            InField.Instance = nullptr;
+                            InField.bBound   = false;
+                        }
+                        else
+                        {
+                            InField.Instance = nullptr;
+                        }
+                    }
+                } );
+            }
+
+            template <typename TModule>
+            static void
+            BindSelected ( TModule &InModule, const FModuleContext &InContext, const TSpan<const FModuleId> InAdded ) noexcept
+            {
+                ForEachDependency( InModule, [&] ( auto &InField ) noexcept
+                {
+                    using FField                          = std::remove_cvref_t<decltype( InField )>;
+                    constexpr EServiceDependencyKind Kind = TServiceDependencyTraits<FField>::Kind;
+                    if constexpr ( Kind == EServiceDependencyKind::Optional or Kind == EServiceDependencyKind::Observed or
+                                   Kind == EServiceDependencyKind::Multiple )
+                    {
+                        using FService     = TServiceDependencyTraits<FField>::FService;
+                        const FModuleId Id = ModuleIdOf<FService>();
+                        if ( not ContainsId( InAdded, Id ) )
+                        {
+                            return;
+                        }
+                        if constexpr ( Kind == EServiceDependencyKind::Multiple )
+                        {
+                            InField.Instances.clear();
+                            const TVector<void *> Providers = InContext.FindAllRaw( Id );
+                            Algo::ForEach( Providers, [&InField] ( void *const Provider )
+                            {
+                                InField.Instances.push_back( static_cast<FService *>( Provider ) );
+                            } );
+                        }
+                        else if ( InField.Instance == nullptr )
+                        {
+                            InField.Instance = static_cast<FService *>( InContext.FindRaw( Id ) );
+                            if constexpr ( Kind == EServiceDependencyKind::Observed )
+                            {
+                                if ( InField.Instance != nullptr )
+                                {
+                                    InModule.OnBound( *InField.Instance );
+                                    InField.bBound = true;
+                                }
+                            }
+                        }
+                    }
+                } );
+            }
+        };
+
+        template <typename TModule, EServiceDependencyKind Kind> [[nodiscard]] consteval USize DependencyCount () noexcept
+        {
+            if constexpr ( CHasDependencies<TModule> )
+            {
+                USize Count = 0ULL;
+                typename TModule::FDependencies Dependencies{};
+                Meta::ForEachMember( Dependencies, [&Count] ( FStringView, auto &InField ) noexcept
+                {
+                    using FField = std::remove_cvref_t<decltype( InField )>;
+                    Count += TServiceDependencyTraits<FField>::Kind == Kind ? 1ULL : 0ULL;
+                } );
+                return Count;
+            }
+            else
+            {
+                return 0ULL;
+            }
+        }
+
+        template <typename TModule, EServiceDependencyKind Kind> [[nodiscard]] consteval auto MakeDependencies () noexcept
+        {
+            TArray<FModuleDep, DependencyCount<TModule, Kind>()> Dependencies{};
+            if constexpr ( Dependencies.size() != 0ULL )
+            {
+                USize Index = 0ULL;
+                typename TModule::FDependencies Fields{};
+                Meta::ForEachMember( Fields, [&Dependencies, &Index] ( FStringView, auto &InField ) noexcept
+                {
+                    using FField = std::remove_cvref_t<decltype( InField )>;
+                    if constexpr ( TServiceDependencyTraits<FField>::Kind == Kind )
+                    {
+                        using FService        = TServiceDependencyTraits<FField>::FService;
+                        Dependencies[Index++] = MakeModuleDep<FService>();
+                    }
+                } );
+            }
+            return Dependencies;
+        }
+
+        template <typename TModule, EServiceDependencyKind Kind>
+        [[nodiscard]] consteval TSpan<const FModuleDep> MakeDependencySpan () noexcept
+        {
+            static constexpr auto Dependencies = MakeDependencies<TModule, Kind>();
+            return TSpan<const FModuleDep>( Dependencies.data(), Dependencies.size() );
+        }
+
+        template <typename TModule> [[nodiscard]] consteval TSpan<const FModuleDep> ResolveRequiredDependencies () noexcept
+        {
+            if constexpr ( CHasDependencies<TModule> )
+            {
+                static_assert( not requires { typename TModule::FRequires; },
+                               "Use FDependencies instead of mixing old and new dependency declarations." );
+                return MakeDependencySpan<TModule, EServiceDependencyKind::Required>();
+            }
+            else
+            {
+                return MakeDepSpan( typename TGetRequires<TModule>::Type{} );
+            }
+        }
+
+        template <typename TModule> [[nodiscard]] consteval TSpan<const FModuleDep> ResolveOptionalDependencies () noexcept
+        {
+            if constexpr ( CHasDependencies<TModule> )
+            {
+                static_assert( not requires { typename TModule::FOptionalRequires; },
+                               "Use FDependencies instead of mixing old and new dependency declarations." );
+                static constexpr auto Optional = MakeDependencies<TModule, EServiceDependencyKind::Optional>();
+                static constexpr auto Observed = MakeDependencies<TModule, EServiceDependencyKind::Observed>();
+                static constexpr auto Combined = [] () consteval
+                {
+                    TArray<FModuleDep, Optional.size() + Observed.size()> Result{};
+                    USize Index = 0ULL;
+                    Algo::ForEach( Optional, [&Result, &Index] ( const FModuleDep &Dependency )
+                    {
+                        Result[Index++] = Dependency;
+                    } );
+                    Algo::ForEach( Observed, [&Result, &Index] ( const FModuleDep &Dependency )
+                    {
+                        Result[Index++] = Dependency;
+                    } );
+                    return Result;
+                }();
+                return TSpan<const FModuleDep>( Combined.data(), Combined.size() );
+            }
+            else
+            {
+                return MakeDepSpan( typename TGetOptionalRequires<TModule>::Type{} );
+            }
+        }
+
+        template <typename TModule> [[nodiscard]] consteval TSpan<const FModuleDep> ResolveMultipleDependencies () noexcept
+        {
+            if constexpr ( CHasDependencies<TModule> )
+            {
+                return MakeDependencySpan<TModule, EServiceDependencyKind::Multiple>();
+            }
+            else
+            {
+                return {};
+            }
+        }
+
+        template <typename TModule>
+        void DefaultTick ( IEngineModule *const InModule, const Float64 InDeltaSeconds, const Float64 InAlpha ) noexcept
+        {
+            if constexpr ( THasDeclaredTick<TModule>::value )
+            {
+                static_cast<TModule *>( InModule )->Tick( InDeltaSeconds, InAlpha );
+            }
+            else
+            {
+                static_cast<void>( InModule );
+                static_cast<void>( InDeltaSeconds );
+                static_cast<void>( InAlpha );
+            }
+        }
+
+        template <typename TModule> void DefaultFixedTick ( IEngineModule *const InModule, const Float64 InDeltaSeconds ) noexcept
+        {
+            if constexpr ( THasDeclaredFixedTick<TModule>::value )
+            {
+                static_cast<TModule *>( InModule )->FixedTick( InDeltaSeconds );
+            }
+            else
+            {
+                static_cast<void>( InModule );
+                static_cast<void>( InDeltaSeconds );
+            }
+        }
+
+        /** @brief Invokes a callback on the concrete module only when it derives from Launch::TModule<Self>. */
+        template <typename TModule, typename TFunction, typename... TArgs>
+        void WithTypedModule ( IEngineModule *const InModule, TFunction &&InFunction, TArgs &&...InArgs ) noexcept
+        {
+            if constexpr ( std::is_base_of_v<Launch::TModule<TModule>, TModule> )
+            {
+                InFunction( *static_cast<TModule *>( InModule ), std::forward<TArgs>( InArgs )... );
+            }
+            else
+            {
+                static_cast<void>( InModule );
+                ( static_cast<void>( InArgs ), ... );
+            }
+        }
+
+        template <typename TModule> void DefaultUnbind ( IEngineModule *const InModule ) noexcept
+        {
+            WithTypedModule<TModule>( InModule, [] ( auto &InTypedModule ) noexcept
+            {
+                FDependencyAccess::Unbind( InTypedModule );
+            } );
+        }
+
+        template <typename TModule>
+        void DefaultUnbindServices ( IEngineModule *const InModule, const TSpan<const FModuleId> InRemoved ) noexcept
+        {
+            WithTypedModule<TModule>( InModule, [] ( auto &InTypedModule, const TSpan<const FModuleId> InIds ) noexcept
+            {
+                FDependencyAccess::UnbindSelected( InTypedModule, InIds );
+            }, InRemoved );
+        }
+
+        template <typename TModule>
+        void DefaultBindServices ( IEngineModule *const InModule,
+                                   const FModuleContext &InContext,
+                                   const TSpan<const FModuleId> InAdded ) noexcept
+        {
+            WithTypedModule<TModule>(
+                InModule, [] ( auto &InTypedModule, const FModuleContext &Context, const TSpan<const FModuleId> InIds ) noexcept
+            {
+                FDependencyAccess::BindSelected( InTypedModule, Context, InIds );
+            }, InContext, InAdded );
+        }
+
+        /** @brief Binds and initializes a module, rolling back bindings on failure; NotifyBound stays with the caller. */
+        template <typename TModule>
+        [[nodiscard]] TLaunchResult<void> BindAndInitialize ( TModule &InModule, const FModuleContext &InContext ) noexcept
+        {
+            TLaunchResult<void> Bound = FDependencyAccess::Bind( InModule, InContext );
+            if ( not Bound )
+            {
+                FDependencyAccess::Unbind( InModule );
+                return MakeUnexpected( Bound.Error() );
+            }
+            if constexpr ( requires( TModule &InModule ) { InModule.Initialize(); } )
+            {
+                TLaunchResult<void> Initialized = InModule.Initialize();
+                if ( not Initialized )
+                {
+                    FDependencyAccess::Unbind( InModule );
+                    return MakeUnexpected( Initialized.Error() );
+                }
+            }
+            else if constexpr ( requires( TModule &InModule, const FModuleEnvironment &InEnvironment ) {
+                                    InModule.Initialize( InEnvironment );
+                                } )
+            {
+                const FModuleEnvironment Environment{ .Config      = InContext.GetConfig(),
+                                                      .CommandLine = InContext.GetCommandLine() };
+                TLaunchResult<void> Initialized = InModule.Initialize( Environment );
+                if ( not Initialized )
+                {
+                    FDependencyAccess::Unbind( InModule );
+                    return MakeUnexpected( Initialized.Error() );
+                }
+            }
+            return {};
+        }
+
         template <typename TModule> [[nodiscard]] FModuleResult DefaultCreate ( const FModuleContext &InContext ) noexcept
         {
-            if constexpr ( requires( const TModuleContext<TModule> &Typed ) { TModule::Create( Typed ); } )
+            if constexpr ( std::is_base_of_v<Launch::TModule<TModule>, TModule> )
+            {
+                TUniquePtr<TModule> Module = MakeUnique<TModule>();
+                FDependencyAccess::SetEnvironment( *Module, InContext.GetConfig(), InContext.GetCommandLine() );
+                TLaunchResult<void> Prepared = BindAndInitialize( *Module, InContext );
+                if ( not Prepared )
+                {
+                    return MakeUnexpected( Prepared.Error() );
+                }
+                FDependencyAccess::NotifyBound( *Module );
+                return TUniquePtr<IEngineModule>( std::move( Module ) );
+            }
+            else if constexpr ( requires( const TModuleContext<TModule> &Typed ) { TModule::Create( Typed ); } )
             {
                 const TModuleContext<TModule> TypedContext( InContext );
                 return TModule::Create( TypedContext )
                     .Transform( [] ( auto &&InPtr ) noexcept -> TUniquePtr<IEngineModule>
                 {
-                    return TUniquePtr<IEngineModule>( std::move( InPtr ) );
+                    return TUniquePtr<IEngineModule>( std::forward<decltype( InPtr )>( InPtr ) );
                 } );
             }
             /** INFO: An empty argument list means default construction. */
@@ -261,6 +722,27 @@ namespace Launch
             }
         }
 
+        template <typename TModule>
+        void DefaultSetEnvironment ( IEngineModule *const InModule,
+                                     const FLaunchEngineConfig &InConfig,
+                                     const FCommandLine &InCommandLine ) noexcept
+        {
+            WithTypedModule<TModule>(
+                InModule, [] ( auto &InTypedModule, const FLaunchEngineConfig &Config, const FCommandLine &CommandLine ) noexcept
+            {
+                FDependencyAccess::SetEnvironment( InTypedModule, Config, CommandLine );
+            }, InConfig, InCommandLine );
+        }
+
+        template <typename TModule> [[nodiscard]] consteval Int32 ResolveSelectionPriority () noexcept
+        {
+            if constexpr ( requires { TModule::SelectionPriority; } )
+            {
+                return TModule::SelectionPriority;
+            }
+            return 0;
+        }
+
         template <typename TModule> struct TModuleStorage
         {
             static_assert( std::is_base_of_v<IEngineModule, TModule>,
@@ -269,22 +751,42 @@ namespace Launch
                            "A module cannot declare itself in FRequires." );
 
             static inline constinit FModuleDescriptor Descriptor = {
-                .Id               = ModuleIdOf<TModule>(),
-                .Name             = ModuleNameOf<TModule>(),
-                .QualifiedName    = QualifiedModuleNameOf<TModule>(),
-                .Provides         = MakeProvideSpan<TModule>( typename TGetProvides<TModule>::Type{} ),
-                .Requires         = MakeDepSpan( typename TGetRequires<TModule>::Type{} ),
-                .OptionalRequires = MakeDepSpan( typename TGetOptionalRequires<TModule>::Type{} ),
-                .Before           = MakeDepSpan( typename TGetBefore<TModule>::Type{} ),
-                .CliOptions       = ResolveCliOptions<TModule>(),
-                .TickPhase        = ResolveTickPhase<TModule>(),
-                .LoadPriority     = ResolveLoadPriority<TModule>(),
-                .IsEnabled        = &DefaultIsEnabled<TModule>,
-                .Create           = &DefaultCreate<TModule>,
+                .Id                = ModuleIdOf<TModule>(),
+                .Name              = ModuleNameOf<TModule>(),
+                .QualifiedName     = QualifiedModuleNameOf<TModule>(),
+                .Provides          = MakeProvideSpan<TModule>( typename TGetProvides<TModule>::Type{} ),
+                .Requires          = ResolveRequiredDependencies<TModule>(),
+                .OptionalRequires  = ResolveOptionalDependencies<TModule>(),
+                .MultipleRequires  = ResolveMultipleDependencies<TModule>(),
+                .Before            = MakeDepSpan( typename TGetBefore<TModule>::Type{} ),
+                .CliOptions        = ResolveCliOptions<TModule>(),
+                .TickPhase         = ResolveTickPhase<TModule>(),
+                .LoadPriority      = ResolveLoadPriority<TModule>(),
+                .IsEnabled         = &DefaultIsEnabled<TModule>,
+                .Create            = &DefaultCreate<TModule>,
+                .Unbind            = &DefaultUnbind<TModule>,
+                .FixedTickThunk    = THasDeclaredFixedTick<TModule>::value ? &DefaultFixedTick<TModule> : nullptr,
+                .TickThunk         = THasDeclaredTick<TModule>::value ? &DefaultTick<TModule> : nullptr,
+                .UnbindServices    = &DefaultUnbindServices<TModule>,
+                .BindServices      = &DefaultBindServices<TModule>,
+                .SelectionPriority = ResolveSelectionPriority<TModule>(),
+                .SetEnvironment    = &DefaultSetEnvironment<TModule>,
             };
         };
 
     } // namespace Internal
+
+    template <typename TDerived> const FLaunchEngineConfig &TModule<TDerived>::GetConfig () const noexcept
+    {
+        LUMEN_ASSERT( Config != nullptr );
+        return *Config;
+    }
+
+    template <typename TDerived> const FCommandLine &TModule<TDerived>::GetCommandLine () const noexcept
+    {
+        LUMEN_ASSERT( CommandLine != nullptr );
+        return *CommandLine;
+    }
 
     template <typename TModule>
     TModuleContext<TModule>::TModuleContext ( const FModuleContext &InInner ) noexcept : Inner( InInner )

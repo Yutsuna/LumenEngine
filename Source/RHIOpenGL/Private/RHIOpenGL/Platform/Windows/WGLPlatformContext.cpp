@@ -50,7 +50,8 @@ constexpr Lumen::Int32 WglFalse                 = 0;
 
 constexpr const wchar_t *GWglWindowClassName = L"LumenRHIOpenGLContextWindow";
 
-/** @brief opengl32.dll and the helper window class are process-wide: loading or registering them per
+/**
+ * @brief opengl32.dll and the helper window class are process-wide: loading or registering them per
  *         device is wasteful, and the class may only be unregistered once its last user is gone. */
 Lumen::HAL::FPlatformMutex GWglCacheMutex;
 Lumen::UPtr GCachedOpenGLLibrary = 0U;
@@ -106,7 +107,8 @@ inline Lumen::TExpected<void, Lumen::RHI::FRHIError> WglFailure ( Lumen::FString
     return Lumen::TUnexpected( Lumen::RHI::MakeRHIBackendFailure( Lumen::RHI::ERHIErrorCondition::Device, InMessage ) );
 }
 
-/** @brief Opens opengl32.dll once. The default search order is kept on purpose: a software
+/**
+ * @brief Opens opengl32.dll once. The default search order is kept on purpose: a software
  *         opengl32.dll (Mesa) placed next to the executable is how headless CI machines get GL 4.6. */
 inline Lumen::UPtr OpenOpenGLLibrary () noexcept
 {
@@ -153,7 +155,8 @@ inline void ReleaseHelperWindowClass () noexcept
     }
 }
 
-/** @brief Picks an RGBA8 / depth24 / stencil8 double-buffered format; rendering goes through FBOs, so the
+/**
+ * @brief Picks an RGBA8 / depth24 / stencil8 double-buffered format; rendering goes through FBOs, so the
  *         default framebuffer only has to be presentable. */
 inline Lumen::Int32 ChooseLegacyPixelFormat ( const HDC InDeviceContext ) noexcept
 {

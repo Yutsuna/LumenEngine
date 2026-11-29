@@ -21,9 +21,9 @@
 namespace Lumen
 {
 
-    /**
-     * Private
-     */
+/**
+ * Private
+ */
 
 namespace
 {
@@ -33,9 +33,16 @@ namespace
 
     LUMEN_LOG_DEFINE_CATEGORY( LogEngineLoop, "EngineLoop" );
 
-    void
-    RunEngineState ( Launch::FInitState &State, const Launch::FLaunchEngineConfig &Config, Launch::FFrameClock &Clock ) noexcept
+    Launch::TLaunchResult<void> RunEngineState ( Launch::FInitState &State,
+                                                 const Launch::FLaunchEngineConfig &Config,
+                                                 Launch::FFrameClock &Clock,
+                                                 const Bool bDumpGraph ) noexcept
     {
+        LUMEN_TRY_EXPECT_ERROR( State.Modules.Reconcile() );
+        if ( bDumpGraph )
+        {
+            LUMEN_LOG_DISPLAY( LogEngineLoop, "{}", State.Modules.DumpDOT() );
+        }
         const auto [DeltaSeconds, FixedSteps, Alpha] = Clock.BeginFrame();
 
         for ( UInt32 Index = 0; Index < FixedSteps; ++Index )
@@ -43,6 +50,7 @@ namespace
             State.Modules.FixedTick( Config.FixedStep );
         }
         State.Modules.Tick( DeltaSeconds, Alpha );
+        return {};
     }
 
 } // namespace
@@ -54,7 +62,7 @@ namespace
 Launch::TLaunchResult<Launch::FPreInitState> Launch::FLaunchEngineLoop::PreInit ( const FCommandLine &InCommandLine ) noexcept
 {
     /** INFO: Initialize the clock epoch now so that no later measurement pays for its lazy initialization. */
-    static_cast<void>(HAL::FPlatformTime::Seconds());
+    static_cast<void>( HAL::FPlatformTime::Seconds() );
 
     LUMEN_LOG_VERBOSE( LogEngineLoop, "Starting '{}' ({} arguments)", InCommandLine.GetProgramName(),
                        InCommandLine.GetArguments().size() );
@@ -112,7 +120,7 @@ Launch::TLaunchResult<Launch::FRunSummary> Launch::FLaunchEngineLoop::Run ( FIni
             break;
         }
 
-        RunEngineState( State, Config, Clock );
+        LUMEN_TRY_EXPECT_ERROR( RunEngineState( State, Config, Clock, Config.bModuleDump and FrameCount == 0ULL ) );
 
         ++FrameCount;
         if ( Config.MaxFrames != 0 and FrameCount >= Config.MaxFrames ) [[unlikely]]

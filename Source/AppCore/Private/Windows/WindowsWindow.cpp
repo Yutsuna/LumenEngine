@@ -35,7 +35,7 @@ inline std::wstring Utf8ToWide ( const Lumen::AnsiChar *const InUtf8 ) noexcept
         return {};
     }
 
-    std::wstring Result( static_cast<std::size_t>( RequiredChars - 1 ), L'\0' );
+    std::wstring Result( static_cast<Lumen::USize>( RequiredChars - 1 ), L'\0' );
     if ( MultiByteToWideChar( CP_UTF8, 0U, InUtf8, -1, Result.data(), RequiredChars ) <= 0 )
     {
         return {};

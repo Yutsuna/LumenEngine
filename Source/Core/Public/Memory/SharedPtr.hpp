@@ -236,12 +236,13 @@ public:
 
     /** @brief Assignment Operators */
     TSharedPtr &operator=( const TSharedPtr &Other ) noexcept;
+    TSharedPtr &operator=( TSharedPtr &&Other ) noexcept;
     TSharedPtr &operator=( const TSharedRef<Type> &Other ) noexcept;
 
     /** @brief Accessors */
     Type &operator*() const noexcept;
     Type *operator->() const noexcept;
-    Type *Get () const noexcept;
+    [[nodiscard]] Type *Get () const noexcept;
     [[nodiscard]] Bool IsValid () const noexcept;
     explicit operator Bool () const noexcept;
 

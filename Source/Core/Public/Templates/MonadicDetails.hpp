@@ -96,7 +96,8 @@ namespace MonadicInternal
         };
     } // namespace Internal
 
-    /** @brief Reference passed to Inspect callbacks; degrades to nullptr_t for void value types so constraints stay well-formed.
+    /**
+     * @brief Reference passed to Inspect callbacks; degrades to nullptr_t for void value types so constraints stay well-formed.
      */
     template <class Self> using TInspectRef = Internal::TInspectRefImpl<Self>::Type;
 

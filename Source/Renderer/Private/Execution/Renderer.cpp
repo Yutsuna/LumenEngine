@@ -17,6 +17,7 @@
 
 #include <Algo/ForEach.hpp>
 #include <Core/EnumFlags.hpp>
+#include <Templates/Array.hpp>
 
 #include <RHI/Bindings/RHIBindingLayoutDesc.hpp>
 #include <RHI/Commands/IRHICommandAllocator.hpp>
@@ -53,7 +54,6 @@
 
 #include <RenderGraph/RenderGraphContext.hpp>
 
-#include <array>
 #include <cstring>
 #include <utility>
 
@@ -265,7 +265,7 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererState::Start ( con
     LUMEN_EXPECT( _, CreateResources() );
 
     const TExpected<void, ERenderExecutorError> Started =
-        Executor.Start( FRenderExecutorDesc{ .CommandCapacity = InDesc.CommandCapacity }, Owner );
+        Executor.Start( FRenderExecutorDesc{ .CommandCapacity = InDesc.CommandCapacity, .InitialExtent = InDesc.Extent }, Owner );
     if ( not Started ) [[unlikely]]
     {
         return MakeUnexpected( ToRendererError( Started.Error() ) );
@@ -772,7 +772,7 @@ Lumen::Bool Lumen::FRendererState::RecordForwardPass ( const FRenderSnapshotView
         return false;
     }
 
-    std::array<ERenderTransitionRecordPoint, 4U> RecordPoints{};
+    TArray<ERenderTransitionRecordPoint, 4U> RecordPoints{};
     USize TransitionCount = 0U;
     for ( const FRenderTransition &Transition : CompiledResult->GetTransitions() )
     {
@@ -804,7 +804,7 @@ Lumen::Bool Lumen::FRendererState::RecordForwardPass ( const FRenderSnapshotView
         return false;
     }
 
-    std::array<Byte, 128U> Constants{};
+    TArray<Byte, 128U> Constants{};
     static_assert( sizeof( Maths::FMat4x4f ) == 64U, "The forward pass inline-constant layout requires 64-byte matrices." );
     const FRenderCameraRecord *Camera = nullptr;
     for ( const FRenderCameraRecord &Candidate : InView.Cameras )
@@ -1128,7 +1128,8 @@ void Lumen::FRendererState::ApplyResize ( const RHI::FRHIExtent3D &InExtent, FRe
         return;
     }
 
-    Extent = InExtent;
+    Extent             = InExtent;
+    InOutStatus.Extent = { Extent.Width, Extent.Height, Extent.Depth };
     TargetTexture.Emplace( *TextureResult );
     TargetView.Emplace( *ViewResult );
     RenderingDesc.Area                     = RHI::FRHIRect2D{ 0, 0, Extent.Width, Extent.Height };

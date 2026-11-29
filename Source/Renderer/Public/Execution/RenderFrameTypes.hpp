@@ -86,6 +86,22 @@ struct FRenderCommand
 };
 
 /**
+ * @enum ERendererError
+ * @brief Failures reported by the public renderer facade and service sessions.
+ */
+enum class ERendererError : UInt8
+{
+    InvalidDesc,
+    AlreadyRunning,
+    NotRunning,
+    CapabilityUnsupported,
+    RHICreationFailed,
+    ExecutorFailed,
+    QueueFull,
+    GeometryFailed,
+};
+
+/**
  * @enum ERenderFrameResult
  * @brief Observable outcome of one consumed frame command.
  */
@@ -128,6 +144,9 @@ struct FRenderFrameStatus
     UInt64 ProxyCount            = 0ULL;
     UInt64 ReadbackByteCount     = 0ULL;
     UInt64 ExtensionFrameCount   = 0ULL;
+    FRenderExtent3D Extent{};
+
+    friend constexpr auto operator<=>( const FRenderFrameStatus &, const FRenderFrameStatus & ) = default;
 };
 
 static_assert( Concepts::CTriviallyCopyable<FRenderExtent3D> );

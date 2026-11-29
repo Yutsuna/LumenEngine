@@ -42,7 +42,8 @@ inline Lumen::TExpected<void, Lumen::RHI::FRHIError> EglFailure ( Lumen::FString
     return Lumen::TUnexpected( Lumen::RHI::MakeRHIBackendFailure( Lumen::RHI::ERHIErrorCondition::Device, InMessage ) );
 }
 
-/** @brief EGL's library and default display are process-wide; re-creating them per
+/**
+ * @brief EGL's library and default display are process-wide; re-creating them per
  *         device exhausts Mesa's display slots after a few dozen devices. */
 Lumen::HAL::FPlatformMutex GEglCacheMutex;
 void *GCachedEglLibrary                        = nullptr;

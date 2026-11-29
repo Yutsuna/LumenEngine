@@ -14,6 +14,10 @@ if host_machine.system() == 'windows'
     CoreExternalDependencies += CoreCompiler.find_library('stdc++exp', required : true)
 endif
 
+if host_machine.system() == 'linux'
+    CoreExternalDependencies += meson.get_compiler('cpp').find_library('dl', required : true)
+endif
+
 ModuleDefinition = {
     'Name' : 'Core',
     'Type' : 'SharedLibrary',
