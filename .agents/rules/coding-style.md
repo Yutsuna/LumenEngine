@@ -85,6 +85,34 @@ hack, and prefer reusing Core (`rules/core-first.md`).
   valid; use whichever fits the declaration. Headers start with a `@file`
   + `@brief` block, and public declarations carry the matching `@class`,
   `@enum` or `@struct` tag plus a `@brief`.
+- **Canonical tag-block layout (mandatory).** For a block carrying a type tag
+  (`@class`, `@struct`, `@enum`), `/**` MUST be alone on its opening line,
+  each tag MUST occupy its own ` * @tag ...` line (exactly one space after
+  `*`), and ` */` MUST be alone on its closing line. The `@brief` line follows
+  the type tag immediately: no text on the opening line, no tag combination,
+  no empty ` *` line between them.
+
+  ```cpp
+  /**
+   * @class FActor
+   * @brief One-line description of the class.
+   */
+  ```
+
+- **Forbidden variants** (never write these for a tagged declaration):
+
+  ```cpp
+  /** @class FActor @brief One-line description. */  // both tags on one line
+  /** @class FActor
+   *  @brief One-line description. */                // tag on opening line
+  /**
+   * @class FActor
+   *
+   */                                                // empty ` *` line, no @brief
+  ```
+
+  A one-line `/** @brief ... */` remains allowed for functions and variables
+  that have no type tag, as in `Core/Public/String/StringUtils.hpp`.
 - One-liner notes use the same `/** */` doxygen style with the tags:
   `NOTE:`, `INFO:`, `TODO:`, `WARN:` (uppercase, followed by colon, at the
   start of the comment, e.g. `/** NOTE: To be implemented by children */`).

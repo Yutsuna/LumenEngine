@@ -1,0 +1,111 @@
+# Module: ShaderCompiler
+
+- **Type:** shared library (`Source/ShaderCompiler/meson.build`), depends on
+  `Core` and `Renderer`. No RHI or backend dependency; no `PrivateDepends`.
+- **Status:** built. Listed after `Renderer` in `ModuleNames` (`Source/meson.build`).
+
+## Role
+
+One module with an internal layering by dependency direction, not by size:
+
+- `Preprocessor/` — virtual-file `#include` expansion and a deterministic
+  `#define` prelude.
+- `Reflection/` — GLSL binding and std140 uniform-block reflection.
+- `Cache/` — bounded, content-addressed in-memory cache.
+- `Backends/` — GLSL-source backend (the real compile stays in the driver).
+- `Program/` — declarative named programs mapped to neutral Renderer pipelines.
+- `Jobs/` is deliberately absent: with one consumer and a source backend,
+  asynchronous compilation would only move text concatenation to workers.
+
+The module is testable without a GPU for everything except `Program/`, whose
+assembler consumes `IRenderFeatureHost`.
+
+## Boundary contract
+
+- `Public/ShaderCompiler/` exposes neutral values: `EShaderLanguage`,
+  `EShaderIssueCode`, `FShaderDiagnostic`, `FShaderCompileInput`,
+  `FShaderCompileOutput`, `FShaderProgramDesc`, `FShaderProgramLibrary`, the
+  `TExpected` aliases and the injectable interfaces `IShaderCompilerBackend`,
+  `IShaderCompileCache`; filesystem injection uses Core's
+  `Filesystem::IFileSystem`. Renderer types are used
+  directly (`ERenderShaderStage`, `ERenderShaderFormat`,
+  `ERenderBindingType`) — there is no duplicate enum or glue translation.
+- `FShaderCompiler` is synchronous and PIMPL-based. `FShaderProgramLibrary` is
+  also PIMPL-based and owns the `FShaderCompiler` instance.
+- The preprocessor expands `#include` only; `#if`, functional macros and token
+  pasting stay in the GLSL driver. Defines are injected as a sorted `#define`
+  prelude after `#version`. A commented-out `#include` is ignored.
+- `#line` uses core GLSL syntax `#line <n> <source-string-id>`;
+  `FShaderPreprocessOutput::SourceStringTable` decodes ids back to virtual
+  paths when an info-log is parsed.
+- Reflection recognises `layout(binding = N) uniform [precision] sampler2D Name;`
+  and the block named `UniformBlock0` (named constant in `Reflection.cpp`). Its
+  std140 size (aligned to 16) becomes `FShaderResourceTable::InlineConstantBytes`.
+  Unsupported types/structs and malformed arrays fail with `ReflectionFailed`;
+  supported scalars, vectors, `mat2/3/4` and 1-D arrays get their real std140
+  size. A sampler with no binding is an error in `StrictMode`, otherwise a
+  located warning and **no** registration (two such samplers must never merge
+  at slot 0). `#if`/`#ifdef` are still evaluated by the driver, not by the
+  reflector; it emits a warning when conditional directives are present.
+- No module-local filesystem: `FShaderCompilerConfig::FileSystem` is a
+  `TSharedPtr<Filesystem::IFileSystem>` and defaults to
+  `Filesystem::GetDefaultFileSystem()`. Search-root resolution is Core's
+  `Filesystem::ResolveExistingPath` and reads go through the injectable
+  `FFile::ReadAllText(IFileSystem&, FPath)` overload. Core supplies
+  `Filesystem::FMemoryFileSystem` for virtual files and tests; the module owns
+  neither a filesystem implementation nor a path resolver.
+- The loaded file carries a resolved path: it — not the written include name —
+  keys the include stack, `IncludeMap`, `SourceStringTable`, `Dependencies` and
+  nested include resolution. Root and included paths are both reported in
+  `Dependencies` for hot reload. `ResolveExistingPath` tries the parent
+  directory, then `FShaderCompileInput::IncludeDirectories`, then the literal
+  path last so a file in the working directory cannot shadow a rooted shader.
+  There is no name-based deduplication: the driver evaluates include guards,
+  and cycle detection uses only the resolved-path stack.
+- `#line` directives are complete: the prelude is source string 0, the root
+  emits `#line 1 <RootId>`, a removed `#version` emits a blank line, and the
+  parent's line is restored after each include. Diagnostics carry the original
+  file/line decoded through `SourceStringTable`.
+- Cache keys use only `Lumen::FHash::{StringHash, HashCombine}` from Core and
+  cover the preprocessed source plus backend/stage/entry/flags — the define
+  prelude and includes are already inside that source. The cache is an
+  extension point: with the source backend it saves only reflection and one
+  copy, so its benefit appears with a heavier backend. `CacheHits`/`CacheMisses`
+  are cumulative counters in `GetAggregateStats()`, not a sticky output flag.
+- Outputs are immutable `TSharedPtr<const FShaderCompileOutput>`, so cache hits
+  and consumers never copy bytecode, maps or strings. `ContentHash` remains the
+  backend's hash of the compiled source; `KeepPreprocessed` attaches the
+  preprocessed output to the result instead of mutating compiler state.
+- Program assembly merges vertex/pixel bindings by slot (both stages ⇒
+  `ERenderShaderStage::AllGraphics`), sorts slots and requires them to be
+  contiguous in one O(N) pass. It reconciles vertex/pixel constant blocks
+  (equal when both non-zero), deduplicates binding layouts by their content
+  signature, and exposes `FindBindingLayout(ProgramName)` so clients cannot
+  obtain a layout divergent from the assembled pipeline. `FindSampler` is
+  intentionally absent.
+
+## Tests and benchmarks
+
+- `Tests/Functional/ShaderCompiler/ShaderCompilerTests.cpp` uses an in-memory
+  filesystem (14 tests): include expansion and define prelude, cycle detection,
+  std140 offsets (6×vec4 = 96 bytes), cache invalidation and hit/miss counters,
+  missing/overflowing/precision-qualified binding slots, single root `#version`,
+  nested includes relative to a resolved parent, same-named includes in two
+  directories, repeated includes in inactive/active branches, real std140
+  sizes for `mat2` and arrays, rejection of unknown types and a warning for
+  reflected conditional directives.
+- `Benchmarks/` targets run on `Build-Release` (`LUMEN_BENCHMARK_OPTIMIZED_BUILD`).
+
+## Notes for agents
+
+- `-Werror` with `-Wconversion`/`-Wsign-conversion`: explicit enum switches,
+  no cross-family `static_cast`.
+- Do not add a module-local hash or a hand-written C preprocessor: extend Core
+  or delegate to the driver (`rules/core-first.md`). Use Core's
+  `IsSpace`/`IsDecimalDigit`/`StripParam`/`ToString` and `Algo::*` instead of
+  local character, formatting or iteration helpers; only GLSL-specific
+  parsing stays private to the module.
+- Sources are globbed at configure time: reconfigure after adding files.
+- If an offline cooker or hot-reload consumer appears, extract the CPU-only
+  layer into its own Core-only module; until then, keep the single-module
+  boundary.

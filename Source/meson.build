@@ -17,6 +17,7 @@ ModuleNames = [
 ModuleNames += [
     'Scene',
     'Renderer',
+    'ShaderCompiler',
     'AppCore',
     'Launch',
     'Runtime',

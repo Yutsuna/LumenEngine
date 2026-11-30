@@ -23,7 +23,7 @@ foreach ModuleDefinition : ModuleDefinitions
     BenchmarkSources = []
 
     if FileSystem.is_dir(BenchmarksPath)
-        FindBenchmarkResult = run_command(PythonInterpreter, SourceGlobber, BenchmarksPath, check : false)
+        FindBenchmarkResult = run_command(PythonInterpreter, SourceGlobber, BenchmarksPath, meson.current_source_dir(), check : false)
         if FindBenchmarkResult.returncode() != 0
             error(
                 'Could not list benchmarks for module @0@: @1@'

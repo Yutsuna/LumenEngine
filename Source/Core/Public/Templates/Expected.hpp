@@ -515,45 +515,40 @@ private:
     Bool bHasValue;
 };
 
-namespace Internal
-{
+} // namespace Lumen
 
-    struct FExpectVoid final
-    {
-    };
+#include <Templates/Inline/ResultMacros.inl>
 
-    template <class TExpected> constexpr decltype( auto ) UnpackExpected ( TExpected &&Expected )
-    {
-        if constexpr ( Lumen::Concepts::CIsVoid<decltype( *Expected )> )
-        {
-            return FExpectVoid{};
-        }
-        else
-        {
-            return *std::forward<TExpected>( Expected );
-        }
-    }
-
-} // namespace Internal
-
-#define LUMEN_EXPECT( Var, Expr )                                                                                                \
-    auto &&Var##_lumenExpected_ = ( Expr );                                                                                      \
-    if ( not Var##_lumenExpected_ ) [[unlikely]]                                                                                 \
+#define LUMEN_DETAIL_UNWRAP_IMPL( Tmp, Var, Expr, FailureExpr )                                                                  \
+    auto &&Tmp = ( Expr );                                                                                                       \
+    if ( not static_cast<::Lumen::Bool>( Tmp ) ) [[unlikely]]                                                                    \
     {                                                                                                                            \
-        return Lumen::MakeUnexpected( std::forward<decltype( Var##_lumenExpected_ )>( Var##_lumenExpected_ ).Error() );          \
+        return FailureExpr;                                                                                                      \
     }                                                                                                                            \
-    [[maybe_unused]] auto &&Var =                                                                                                \
-        Lumen::Internal::UnpackExpected( std::forward<decltype( Var##_lumenExpected_ )>( Var##_lumenExpected_ ) )
+    [[maybe_unused]] auto &&Var = Lumen::Internal::UnpackResult( std::forward<decltype( Tmp )>( Tmp ) )
 
-#define LUMEN_TRY_EXPECT_ERROR( Expr )                                                                                           \
-                                                                                                                                 \
+#define LUMEN_DETAIL_TRY_IMPL( Tmp, Expr, FailureExpr )                                                                          \
     do                                                                                                                           \
     {                                                                                                                            \
-        auto &&_lumenExpected_ = ( Expr );                                                                                       \
-        if ( not _lumenExpected_ ) [[unlikely]]                                                                                  \
+        auto &&Tmp = ( Expr );                                                                                                   \
+        if ( not static_cast<::Lumen::Bool>( Tmp ) ) [[unlikely]]                                                                \
         {                                                                                                                        \
-            return Lumen::MakeUnexpected( std::forward<decltype( _lumenExpected_ )>( _lumenExpected_ ).Error() );                \
+            return FailureExpr;                                                                                                  \
         }                                                                                                                        \
     } while ( false )
 
-} // namespace Lumen
+/** @brief Unwraps a result value, or propagates its error to the enclosing TExpected-returning function. */
+#define LUMEN_EXPECT( Var, Expr )                                                                                                \
+    LUMEN_DETAIL_UNWRAP_IMPL(                                                                                                    \
+        Var##LumenExpectedPriv, Var, Expr,                                                                                       \
+        Lumen::Internal::PropagateResultError( std::forward<decltype( Var##LumenExpectedPriv )>( Var##LumenExpectedPriv ) ) )
+
+/** @brief Evaluates a result expression and propagates its error on failure, discarding the value. */
+#define LUMEN_TRY_EXPECT_ERROR( Expr )                                                                                           \
+    LUMEN_DETAIL_TRY_IMPL(                                                                                                       \
+        LumenExpectedPriv, Expr,                                                                                                 \
+        Lumen::Internal::PropagateResultError( std::forward<decltype( LumenExpectedPriv )>( LumenExpectedPriv ) ) )
+
+/** @brief Unwraps a result value, or returns Error instead of the result's own error. */
+#define LUMEN_EXPECT_AS( Var, Expr, Error )                                                                                      \
+    LUMEN_DETAIL_UNWRAP_IMPL( Var##LumenExpectedAsPriv, Var, Expr, Lumen::Internal::PropagateError( Error ) )

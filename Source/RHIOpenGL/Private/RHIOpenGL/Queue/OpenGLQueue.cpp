@@ -83,17 +83,14 @@ Lumen::RHI::FRHITimelineValue Lumen::RHIOpenGL::FOpenGLQueue::GetCompletedValue 
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLQueue::EnsureExecutor () noexcept
 {
-    /* Unranked leaf: creation calls ExecuteOnGLThread and must never run under a
-     * ranked lock (module plan §1.4). The lock is released before callers acquire
-     * SubmitMutex, so the two locks are never nested. */
-    HAL::TLockGuard<HAL::FPlatformMutex> Lock( ExecutorMutex );
+    const HAL::TLockGuard<HAL::FPlatformMutex> Lock( ExecutorMutex );
     if ( Executor.IsValid() )
     {
         return {};
     }
-    const TExpected<TSharedRef<FOpenGLCommandExecutor>, RHI::FRHIError> Created = FOpenGLCommandExecutor::Create( Context );
-    LUMEN_TRY_EXPECT_ERROR( Created );
-    Executor = *Created;
+
+    LUMEN_EXPECT( Created, FOpenGLCommandExecutor::Create( Context ) );
+    Executor = Created;
     return {};
 }
 
@@ -103,7 +100,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLQueue::Submit ( const RHI::FRH
     LUMEN_EXPECT( Validated, InDesc.Validate() );
     LUMEN_TRY_EXPECT_ERROR( EnsureExecutor() );
 
-    HAL::TLockGuard<HAL::FPlatformMutex> Lock( SubmitMutex );
+    const HAL::TLockGuard<HAL::FPlatformMutex> Lock( SubmitMutex );
     if ( InDesc.Completion.Value <= SubmittedValue.load() )
     {
         return TUnexpected(

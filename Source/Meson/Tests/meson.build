@@ -22,7 +22,7 @@ foreach ModuleDefinition : ModuleDefinitions
     TestSources = []
 
     if FileSystem.is_dir(TestsPath)
-        FindTestResult = run_command(PythonInterpreter, SourceGlobber, TestsPath, check : false)
+        FindTestResult = run_command(PythonInterpreter, SourceGlobber, TestsPath, meson.current_source_dir(), check : false)
         if FindTestResult.returncode() != 0
             error(
                 'Could not list tests for module @0@: @1@'

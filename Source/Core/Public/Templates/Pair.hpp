@@ -12,6 +12,7 @@ namespace Lumen
 
 /**
  * @class TPair
+ * @brief Standard pair of two values, exposed under the Lumen namespace.
  * @tparam TFirstType The type of the first element.
  * @tparam TSecType The type of the second element.
  */

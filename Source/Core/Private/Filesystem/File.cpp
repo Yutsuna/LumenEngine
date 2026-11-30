@@ -22,10 +22,9 @@ namespace Filesystem
         return GetDefaultFileSystem().FileExists( InPath );
     }
 
-    TExpected<TVector<Byte>, EFileError> FFile::ReadAllBytes ( const FPath &InPath )
+    TExpected<TVector<Byte>, EFileError> FFile::ReadAllBytes ( IFileSystem &InFileSystem, const FPath &InPath )
     {
-        return GetDefaultFileSystem()
-            .OpenFile( InPath, EFileAccess::Read, EFileMode::OpenExisting )
+        return InFileSystem.OpenFile( InPath, EFileAccess::Read, EFileMode::OpenExisting )
             .AndThen( [] ( TUniquePtr<IFileHandle> Handle ) -> TExpected<TVector<Byte>, EFileError>
         {
             /** FAST PATH: Zero-copy memory map if available */
@@ -67,7 +66,18 @@ namespace Filesystem
 
     TExpected<FString, EFileError> FFile::ReadAllText ( const FPath &InPath )
     {
-        return ReadAllBytes( InPath ).Transform( [] ( const TVector<Byte> &Bytes ) -> FString
+        return ReadAllText( GetDefaultFileSystem(), InPath );
+    }
+
+    TExpected<TVector<Byte>, EFileError> FFile::ReadAllBytes ( const FPath &InPath )
+    {
+        return ReadAllBytes( GetDefaultFileSystem(), InPath );
+    }
+
+    TExpected<FString, EFileError> FFile::ReadAllText ( IFileSystem &InFileSystem, const FPath &InPath )
+    {
+        return ReadAllBytes( InFileSystem, InPath )
+            .Transform( [] ( const TVector<Byte> &Bytes ) -> FString
         {
             return FString{ reinterpret_cast<const AnsiChar *>( Bytes.data() ), Bytes.size() };
         } );
@@ -99,6 +109,27 @@ namespace Filesystem
     TExpected<void, EFileError> FFile::WriteAllText ( const FPath &InPath, const FStringView InContent ) noexcept
     {
         return WriteAllBytes( InPath, TSpan<const Byte>( reinterpret_cast<const Byte *>( InContent.data() ), InContent.size() ) );
+    }
+
+    TExpected<void, EFileError>
+    FFile::WriteAllText ( IFileSystem &InFileSystem, const FPath &InPath, const FStringView InContent ) noexcept
+    {
+        return InFileSystem.OpenFile( InPath, EFileAccess::Write, EFileMode::CreateAlways )
+            .AndThen( [InContent] ( TUniquePtr<IFileHandle> Handle ) -> TExpected<void, EFileError>
+        {
+            const auto Bytes   = TSpan<const Byte>( reinterpret_cast<const Byte *>( InContent.data() ), InContent.size() );
+            USize TotalWritten = 0U;
+            while ( TotalWritten < Bytes.size() )
+            {
+                LUMEN_EXPECT( Written, Handle->Write( Bytes.subspan( TotalWritten ) ) );
+                if ( Written == 0U ) [[unlikely]]
+                {
+                    return MakeUnexpected( EFileError::DiskFull );
+                }
+                TotalWritten += Written;
+            }
+            return Handle->Flush();
+        } );
     }
 
     TExpected<void, EFileError> FFile::Delete ( const FPath &InPath ) noexcept

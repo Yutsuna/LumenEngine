@@ -265,22 +265,32 @@ private:
 template <typename Type> inline constexpr Bool IsOptionalV                  = false;
 template <typename Type> inline constexpr Bool IsOptionalV<TOptional<Type>> = true;
 
-#define LUMEN_OPTIONAL( Var, Expr )                                                                                              \
-    auto &&Var##_lumenOptional_ = ( Expr );                                                                                      \
-    if ( not Var##_lumenOptional_.HasValue() ) [[unlikely]]                                                                      \
-    {                                                                                                                            \
-        return {};                                                                                                               \
-    }                                                                                                                            \
-    [[maybe_unused]] auto &&Var = *std::forward<decltype( Var##_lumenOptional_ )>( Var##_lumenOptional_ )
+} // namespace Lumen
 
+#include <Templates/Inline/ResultMacros.inl>
+
+/** @brief Unwraps an optional value, or returns an empty optional from the enclosing function. */
+#define LUMEN_OPTIONAL( Var, Expr ) LUMEN_DETAIL_UNWRAP_IMPL( Var##LumenOptionalPriv, Var, Expr, {} )
+
+/**
+ * @brief Unwraps an optional value, or maps its absence to an error in a TExpected-returning function.
+ *
+ * LUMEN_OPTIONAL_AS( Display, Library.FindPipeline( "Display" ),
+ *                    MakeRenderError( "Lumina shader program 'Display' is unavailable." ) );
+ */
+#define LUMEN_OPTIONAL_AS( Var, Expr, Error )                                                                                    \
+    LUMEN_DETAIL_UNWRAP_IMPL( Var##LumenOptionalAsPriv, Var, Expr, Lumen::Internal::PropagateError( Error ) )
+
+/** @brief Evaluates an optional expression and returns an empty optional on absence. */
+#define LUMEN_TRY_OPTIONAL( Expr ) LUMEN_DETAIL_TRY_IMPL( LumenOptionalPriv, Expr, {} )
+
+/** @brief Treats TOptional<Error> as an error channel: has value => error, empty => success. */
 #define LUMEN_TRY_OPTIONAL_ERROR( Expr )                                                                                         \
     do                                                                                                                           \
     {                                                                                                                            \
-        auto &&_lumenOptError_ = ( Expr );                                                                                       \
-        if ( _lumenOptError_.HasValue() ) [[unlikely]]                                                                           \
+        auto &&LumenOptionalError_ = ( Expr );                                                                                   \
+        if ( static_cast<::Lumen::Bool>( LumenOptionalError_ ) ) [[unlikely]]                                                    \
         {                                                                                                                        \
-            return Lumen::MakeUnexpected( *std::forward<decltype( _lumenOptError_ )>( _lumenOptError_ ) );                       \
+            return Lumen::Internal::PropagateError( *std::forward<decltype( LumenOptionalError_ )>( LumenOptionalError_ ) );     \
         }                                                                                                                        \
-    } while ( 0 )
-
-} // namespace Lumen
+    } while ( false )

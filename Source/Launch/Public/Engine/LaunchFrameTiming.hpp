@@ -16,6 +16,7 @@ namespace Launch
 {
     /**
      * @struct FFrameStep
+     * @brief One frame's fixed-step timing result.
      */
     struct FFrameStep
     {
@@ -28,6 +29,7 @@ namespace Launch
 
     /**
      * @class FFrameClock
+     * @brief Fixed-step clock that turns wall time into discrete frame steps.
      */
     class FFrameClock final
     {
@@ -53,6 +55,7 @@ namespace Launch
 
     /**
      * @class FFrameLimiter
+     * @brief Caps the frame rate by sleeping until the next frame slot.
      */
     class FFrameLimiter final
     {

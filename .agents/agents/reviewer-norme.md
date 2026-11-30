@@ -81,7 +81,11 @@ file is missing. If a tool or command is denied, report it explicitly.
 - Namespace violations: `namespace Lumen { }` opened in a `.cpp`/`.inl`, or
   the forbidden shortened `namespace Lumen::RHI { }` form in RHI headers.
 - Comment violations: missing doxygen blocks on new public API, wrong tag
-  style, plain `//` where `/** */` + tag is expected.
+  style, plain `//` where `/** */` + tag is expected. For `@class`/`@struct`/
+  `@enum` blocks, enforce the canonical layout of `rules/coding-style.md § Comments`
+  literally: `/**` alone, ` * @class ...` (or `@struct`/`@enum`), ` * @brief ...`
+  on the very next line, ` */` alone. Flag tags on the opening line, tags
+  combined on one line, and empty ` *` lines in place of `@brief`.
 - Core-first violations: third-party/std utils duplicating Core inventory
   (threads, stop tokens, condition variables, mutexes/locks, containers,
   algorithms — see `rules/core-first.md § std → Core map`).
