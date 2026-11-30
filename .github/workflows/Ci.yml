@@ -86,6 +86,17 @@ jobs:
       - name: Meson setup
         run: .\Scripts\Windows\Setup.ps1 -Command "meson setup Build"
 
+      - name: Stage Mesa software OpenGL driver
+        shell: pwsh
+        run: |
+          $Driver = Join-Path $env:GITHUB_WORKSPACE ".win-env\msys64\ucrt64\bin\opengl32.dll"
+          if (-not (Test-Path -LiteralPath $Driver)) {
+            throw "MSYS2 Mesa opengl32.dll was not installed at $Driver"
+          }
+          $TestDirectory = Join-Path $env:GITHUB_WORKSPACE "Build\Source\Meson\Tests"
+          New-Item -ItemType Directory -Path $TestDirectory -Force | Out-Null
+          Copy-Item -LiteralPath $Driver -Destination (Join-Path $TestDirectory "opengl32.dll") -Force
+
 # DEBUG
 #       - name: Meson Build
 #        run: .\Scripts\Windows\Setup.ps1 -Command "meson compile -C Build"
