@@ -56,7 +56,7 @@ EXAMPLES
 
 Import-Module (Join-Path -Path $PSScriptRoot -ChildPath 'LumenDeps/LumenDeps.psd1') -Force
 
-$repoRoot = (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '../..')).Path
+$repoRoot = if ($env:LUMEN_REPO_ROOT) { (Resolve-Path -LiteralPath $env:LUMEN_REPO_ROOT).Path } else { (Resolve-Path -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath '../..')).Path }
 
 $invokeArgs = @{ RepoRoot = $repoRoot }
 foreach ($k in $PSBoundParameters.Keys)
