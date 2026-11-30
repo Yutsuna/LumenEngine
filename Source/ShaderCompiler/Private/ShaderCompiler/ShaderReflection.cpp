@@ -79,11 +79,17 @@ Lumen::UInt32 LineAt ( const Lumen::FStringView InSource, const Lumen::USize InO
     return Line;
 }
 
+/** @brief GLSL identifiers may contain digits after their first character. */
+Lumen::Bool IsIdentifierContinuationChar ( const Lumen::AnsiChar InCharacter ) noexcept
+{
+    return Lumen::IsAsciiIdentifierChar( InCharacter ) or Lumen::IsDecimalDigit( InCharacter );
+}
+
 Lumen::FStringView ReadIdentifier ( const Lumen::FStringView InSource, Lumen::USize &InOutOffset ) noexcept
 {
     InOutOffset              = Lumen::SkipWhitespace( InSource, InOutOffset );
     const Lumen::USize Begin = InOutOffset;
-    while ( InOutOffset < InSource.size() and Lumen::IsAsciiIdentifierChar( InSource[InOutOffset] ) )
+    while ( InOutOffset < InSource.size() and IsIdentifierContinuationChar( InSource[InOutOffset] ) )
     {
         ++InOutOffset;
     }
@@ -92,7 +98,7 @@ Lumen::FStringView ReadIdentifier ( const Lumen::FStringView InSource, Lumen::US
 
 Lumen::Bool IsSamplerType ( const Lumen::FStringView InType ) noexcept
 {
-    return InType.find( "sampler" ) != Lumen::FStringView::npos;
+    return InType.contains( "sampler" );
 }
 
 Lumen::Bool IsPrecisionQualifier ( const Lumen::FStringView InType ) noexcept
@@ -258,7 +264,7 @@ Lumen::TVector<FSourceLocation> BuildLineMap ( const Lumen::FShaderPreprocessOut
         }
         else
         {
-            Map.push_back( { CurrentFile, NextLine, OutputLine } );
+            Map.push_back( { .File = CurrentFile, .Line = NextLine, .OutputLine = OutputLine } );
             ++NextLine;
         }
     }
