@@ -1,0 +1,167 @@
+/**
+ * @file StringUtils.inl
+ * @brief Inline implementations of StringUtils functions.
+ */
+
+#pragma once
+
+#include <String/StringUtils.hpp>
+
+/**
+ * Public
+ */
+
+constexpr Lumen::Bool Lumen::IsSpace ( const AnsiChar InChar ) noexcept
+{
+    return InChar == ' ' or static_cast<UInt32>( InChar - '\t' ) < 5U;
+}
+
+constexpr Lumen::Bool Lumen::IsSpace ( const AnsiChar *const InCString ) noexcept
+{
+    if ( InCString == nullptr ) [[unlikely]]
+    {
+        return false;
+    }
+
+    for ( const AnsiChar *Ptr = InCString; *Ptr != '\0'; ++Ptr )
+    {
+        if ( not IsSpace( *Ptr ) )
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+constexpr Lumen::Bool Lumen::IsDecimalDigit ( const AnsiChar InChar ) noexcept
+{
+    return InChar >= '0' and InChar <= '9';
+}
+
+constexpr Lumen::Bool Lumen::IsSpace ( FStringView InStringView ) noexcept
+{
+    return not Algo::AnyOf( InStringView, [] ( AnsiChar Char ) noexcept
+    {
+        return not IsSpace( Char );
+    } );
+}
+
+constexpr Lumen::AnsiChar Lumen::ToLower ( const AnsiChar InChar ) noexcept
+{
+    const auto U = static_cast<UInt8>( InChar );
+    return ( static_cast<UInt8>( U - 'A' ) < 26U ) ? static_cast<AnsiChar>( U | 0x20 ) : InChar; /** NOLINT */
+}
+
+constexpr Lumen::Bool Lumen::IsAsciiIdentifierChar ( const AnsiChar InCharacter ) noexcept
+{
+    return ( InCharacter >= 'a' and InCharacter <= 'z' ) or ( InCharacter >= 'A' and InCharacter <= 'Z' ) or
+           ( InCharacter == '_' );
+}
+
+constexpr Lumen::USize Lumen::SkipWhitespace ( const FStringView InSource, USize InOffset ) noexcept
+{
+    while ( InOffset < InSource.size() and IsSpace( InSource[InOffset] ) ) /** NOLINT */
+    {
+        ++InOffset;
+    }
+    return InOffset;
+}
+
+constexpr Lumen::USize Lumen::SkipWhitespace ( FStringView InString ) noexcept
+{
+    return SkipWhitespace( InString, 0 );
+}
+
+constexpr Lumen::FString Lumen::ToLower ( FStringView InString )
+{
+    FString Result;
+    Result.resize( InString.length() );
+
+    FString::iterator WriteIt = Result.begin();
+    Algo::ForEach( InString, [&WriteIt] ( const AnsiChar Char ) noexcept
+    {
+        *WriteIt = ToLower( Char );
+        ++WriteIt;
+    } );
+
+    return Result;
+}
+
+constexpr void Lumen::ToLowerInline ( FString &InOutString ) noexcept
+{
+    Algo::ForEach( InOutString, [] ( AnsiChar &Char ) noexcept
+    {
+        Char = ToLower( Char );
+    } );
+}
+
+constexpr Lumen::Bool Lumen::EqualsIgnoreCase ( FStringView InStringA, FStringView InStringB ) noexcept
+{
+    if ( InStringA.length() != InStringB.length() )
+    {
+        return false;
+    }
+
+    return Algo::Equal( InStringA, InStringB, [] ( const AnsiChar A, const AnsiChar B ) noexcept -> Bool
+    {
+        return ToLower( A ) == ToLower( B );
+    } );
+}
+
+constexpr Lumen::FStringView Lumen::StripParam ( FStringView InArgument ) noexcept
+{
+    while ( not InArgument.empty() and InArgument.front() == ' ' )
+    {
+        InArgument.remove_prefix( 1 );
+    }
+    return InArgument;
+}
+
+constexpr Lumen::FStringView Lumen::StripDashes ( FStringView InArgument ) noexcept
+{
+    if ( InArgument.starts_with( "--" ) )
+    {
+        InArgument.remove_prefix( 2 );
+        return InArgument;
+    }
+
+    if ( InArgument.starts_with( '-' ) )
+    {
+        InArgument.remove_prefix( 1 );
+        return InArgument;
+    }
+
+    return {};
+}
+
+constexpr Lumen::FStringView Lumen::AsOption ( const AnsiChar *const InRawCString ) noexcept
+{
+    if ( InRawCString == nullptr or InRawCString[0] != '-' )
+    {
+        return {};
+    }
+    return StripDashes( FStringView( InRawCString ) );
+}
+
+constexpr Lumen::Bool Lumen::AppendCString ( AnsiChar *const InOutBuffer,
+                                             USize &InOutOffset,
+                                             const USize InCapacity,
+                                             const AnsiChar *const InCString ) noexcept
+{
+    if ( InOutBuffer == nullptr or InCString == nullptr or InCapacity == 0 )
+    {
+        return false;
+    }
+
+    for ( const AnsiChar *Ptr = InCString; *Ptr != '\0'; ++Ptr )
+    {
+        if ( InOutOffset + 1 >= InCapacity )
+        {
+            return false;
+        }
+        InOutBuffer[InOutOffset++] = *Ptr;
+    }
+
+    InOutBuffer[InOutOffset] = '\0';
+    return true;
+}
