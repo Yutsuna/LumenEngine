@@ -41,6 +41,12 @@ namespace Lumen
     return true;
 }
 
+/** @brief Checks if the given character is an ASCII decimal digit. */
+[[nodiscard]] constexpr CORE_EXPORT Bool IsDecimalDigit ( const AnsiChar InChar ) noexcept
+{
+    return InChar >= '0' and InChar <= '9';
+}
+
 /** @brief Checks if the given string view contains only space characters. */
 [[nodiscard]] constexpr CORE_EXPORT Bool IsSpace ( FStringView InStringView ) noexcept
 {
@@ -55,6 +61,29 @@ namespace Lumen
 {
     const auto U = static_cast<UInt8>( InChar );
     return ( static_cast<UInt8>( U - 'A' ) < 26U ) ? static_cast<AnsiChar>( U | 0x20 ) : InChar; /** NOLINT */
+}
+
+/** @brief Checks if the given character is an ASCII identifier character. */
+[[nodiscard]] constexpr Bool IsAsciiIdentifierChar ( const AnsiChar InCharacter ) noexcept
+{
+    return ( InCharacter >= 'a' and InCharacter <= 'z' ) or ( InCharacter >= 'A' and InCharacter <= 'Z' ) or
+           ( InCharacter == '_' );
+}
+
+/** @brief Skips whitespace characters at the beginning of a string. */
+[[nodiscard]] constexpr USize SkipWhitespace ( const FStringView InSource, USize InOffset ) noexcept
+{
+    while ( InOffset < InSource.size() and IsSpace( InSource[InOffset] ) )
+    {
+        ++InOffset;
+    }
+    return InOffset;
+}
+
+/** @brief Skips whitespace characters at the beginning of a string. */
+[[nodiscard]] constexpr USize SkipWhitespace ( FStringView InString ) noexcept
+{
+    return SkipWhitespace( InString, 0 );
 }
 
 /**
@@ -98,6 +127,12 @@ constexpr CORE_EXPORT void ToLowerInline ( FString &InOutString ) noexcept
         return ToLower( A ) == ToLower( B );
     } );
 }
+
+/** @brief Converts an unsigned integer to its decimal FString, reusing AppendUInt64. */
+[[nodiscard]] CORE_EXPORT FString ToString ( UInt64 InValue ) noexcept;
+
+/** @brief Converts a signed integer to its decimal FString. */
+[[nodiscard]] CORE_EXPORT FString ToString ( Int64 InValue ) noexcept;
 
 /** @brief Strips leading spaces */
 [[nodiscard]] constexpr CORE_EXPORT FStringView StripParam ( FStringView InArgument ) noexcept
