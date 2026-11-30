@@ -5,10 +5,30 @@
 
 #include <String/StringUtils.hpp>
 
-namespace Lumen
-{
+/**
+ * Public
+ */
 
-FString ToString ( const UInt64 InValue ) noexcept
+Lumen::Bool
+Lumen::AppendUInt64 ( AnsiChar *const InOutBuffer, USize &InOutOffset, const USize InCapacity, const UInt64 InValue ) noexcept
+{
+    if ( InOutBuffer == nullptr or InCapacity == 0 or InOutOffset >= InCapacity - 1 )
+    {
+        return false;
+    }
+
+    const auto Converted = std::to_chars( InOutBuffer + InOutOffset, InOutBuffer + InCapacity - 1, InValue );
+    if ( Converted.ec != std::errc{} )
+    {
+        return false;
+    }
+
+    InOutOffset              = static_cast<USize>( Converted.ptr - InOutBuffer );
+    InOutBuffer[InOutOffset] = '\0';
+    return true;
+}
+
+Lumen::FString Lumen::ToString ( const UInt64 InValue ) noexcept
 {
     FString Result( 32U, '\0' );
     USize Offset = 0U;
@@ -17,7 +37,7 @@ FString ToString ( const UInt64 InValue ) noexcept
     return Result;
 }
 
-FString ToString ( const Int64 InValue ) noexcept
+Lumen::FString Lumen::ToString ( const Int64 InValue ) noexcept
 {
     if ( InValue >= 0 )
     {
@@ -28,5 +48,3 @@ FString ToString ( const Int64 InValue ) noexcept
     Result.insert( Result.begin(), '-' );
     return Result;
 }
-
-} // namespace Lumen
