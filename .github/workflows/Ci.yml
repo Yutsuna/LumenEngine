@@ -42,13 +42,6 @@ jobs:
       - name: Meson setup
         run: nix develop --command meson setup Build
 
-      - name: Upload Meson logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: meson-logs-${{ runner.os }}
-          path: Build/meson-logs/
-
 # DEBUG
 #      - name: Meson Build
 #        run: nix develop --command meson compile -C Build
@@ -59,6 +52,17 @@ jobs:
 # DEBUG
 #        run: nix develop --command meson test -C Build
 # ENDDEBUG
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: "1"
+
+      - name: Upload Meson logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meson-logs-${{ runner.os }}
+          path: Build/meson-logs/
+
 
   build-windows:
     name: Build Windows
@@ -89,6 +93,9 @@ jobs:
 
       - name: Meson tests
         run: .\Scripts\Windows\Setup.ps1 -Command "meson test -C Build --suite RHIOpenGL --verbose --print-errorlogs"
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: "1"
 
       - name: Upload Meson logs
         if: always()
