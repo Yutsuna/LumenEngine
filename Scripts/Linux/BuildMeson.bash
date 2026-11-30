@@ -30,15 +30,17 @@ function InvokeMeson()
     meson "${MesonArgs[@]}" &>/dev/null &
 }
 
+WhereToBuild="${1:-$REPO_ROOT}"
+
 Pids=()
 
-InvokeMeson "Build"         "debug"   "address,undefined"
+InvokeMeson "$WhereToBuild/Build"         "debug"   "address,undefined"
 Pids+=("$!")
 
-InvokeMeson "Build-TSAN"    "debug"   "thread"
+InvokeMeson "$WhereToBuild/Build-TSAN"    "debug"   "thread"
 Pids+=("$!")
 
-InvokeMeson "Build-Release" "release" ""
+InvokeMeson "$WhereToBuild/Build-Release" "release" ""
 Pids+=("$!")
 
 Status=0

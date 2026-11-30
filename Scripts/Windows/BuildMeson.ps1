@@ -1,5 +1,6 @@
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $NATIVE_FILE = Join-Path $RepoRoot 'Scripts/Meson/Native.ini'
+$WhereToBuild = if ($args.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($args[0])) { $args[0] } else { $RepoRoot }
 
 function Test-SanitizerSupport
 {
@@ -97,12 +98,12 @@ if (-not $TsanSupported)
 
 $Processes = @()
 
-$Processes += InvokeMeson "Build"         "debug"   $(if ($AsanSupported) { "address,undefined" } else { "" })
+$Processes += InvokeMeson "$WhereToBuild/Build"         "debug"   $(if ($AsanSupported) { "address,undefined" } else { "" })
 if ($TsanSupported)
 {
-    $Processes += InvokeMeson "Build-TSAN"    "debug"   "thread"
+    $Processes += InvokeMeson "$WhereToBuild/Build-TSAN"    "debug"   "thread"
 }
-$Processes += InvokeMeson "Build-Release" "release" ""
+$Processes += InvokeMeson "$WhereToBuild/Build-Release" "release" ""
 
 $Status = 0
 foreach ($Process in $Processes)
