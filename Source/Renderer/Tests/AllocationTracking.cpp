@@ -19,7 +19,8 @@
 namespace
 {
 /** @brief Releases a block with the heap API matching Lumen::TrackedAllocate. */
-void FreeTrackedAllocation ( void *const InPointer, LUMEN_MAYBE_UNUSED const Lumen::USize InAlignment = alignof( std::max_align_t ) ) noexcept
+void FreeTrackedAllocation ( void *const InPointer,
+                             LUMEN_MAYBE_UNUSED const Lumen::USize InAlignment = alignof( std::max_align_t ) ) noexcept
 {
 #if defined( LUMEN_PLATFORM_WINDOWS )
     /**
