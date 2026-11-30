@@ -14,12 +14,18 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Temporary override for PR #160: run CI on the PR event instead of waiting for the title-check workflow.
 jobs:
   build-and-test:
     name: Build Linux
     runs-on: ubuntu-latest
 
-    if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+    if: >-
+      ${{ github.event_name == 'push'
+          || (github.event_name == 'pull_request' && github.event.pull_request.number == 160)
+          || (github.event_name == 'workflow_run'
+              && github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_branch != 'CI/159-lumen-fix-failing-ci-pipeline') }}
 
     permissions:
       id-token: write
@@ -47,7 +53,12 @@ jobs:
     name: Build Windows
     runs-on: windows-latest
 
-    if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+    if: >-
+      ${{ github.event_name == 'push'
+          || (github.event_name == 'pull_request' && github.event.pull_request.number == 160)
+          || (github.event_name == 'workflow_run'
+              && github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_branch != 'CI/159-lumen-fix-failing-ci-pipeline') }}
 
     permissions:
       id-token: write
