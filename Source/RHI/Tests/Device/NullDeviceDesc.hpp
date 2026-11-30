@@ -22,7 +22,7 @@ namespace RHI
         [[nodiscard]] FRHILimits MakeDefaultNullLimits () noexcept;
 
         /**
-         *     @struct FNullDeviceDesc
+         * @struct FNullDeviceDesc
          * @brief Adapter description and shared fault schedule.
          */
         struct FNullDeviceDesc

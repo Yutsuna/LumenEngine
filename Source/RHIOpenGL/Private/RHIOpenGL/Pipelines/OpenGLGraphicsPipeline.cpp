@@ -127,11 +127,12 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
 
     const FGLDispatchTable &Dispatch = InContext->GetDispatch();
     GLint MaxGLSamples               = 0;
-    const RHI::FRHIExpected Queried  = InContext->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &MaxGLSamples] () noexcept
+
+    LUMEN_TRY_EXPECT_ERROR( InContext->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &MaxGLSamples] () noexcept
     {
         Dispatch.GetIntegerv( GlMaxSamples, &MaxGLSamples );
-    } );
-    LUMEN_TRY_EXPECT_ERROR( Queried );
+    } ) );
+
     const UInt32 RequestedSamples = RHI::ToSampleCount( InDesc.Multisample.Count );
     if ( RequestedSamples == 0U or MaxGLSamples <= 0 or RequestedSamples > static_cast<UInt32>( MaxGLSamples ) )
     {

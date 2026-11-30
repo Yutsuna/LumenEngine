@@ -63,13 +63,12 @@ Lumen::RHIOpenGL::FOpenGLQueryPool::Create ( TSharedRef<FOpenGLDeviceContext> In
     TVector<GLuint> NativeQueries( static_cast<USize>( InDesc.Count ), 0U );
     GLenum NativeError               = GlNoError;
     const FGLDispatchTable &Dispatch = Pool->Context->GetDispatch();
-    const RHI::FRHIExpected Created =
+    LUMEN_TRY_EXPECT_ERROR(
         Pool->Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &NativeQueries, &NativeError, &InDesc] () noexcept
     {
         Dispatch.CreateQueries( MapQueryTarget( InDesc.Type ), static_cast<GLsizei>( InDesc.Count ), NativeQueries.data() );
         NativeError = Dispatch.GetError();
-    } );
-    LUMEN_TRY_EXPECT_ERROR( Created );
+    } ) );
     if ( NativeError != GlNoError )
     {
         ( void )Pool->Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, NativeQueries] () noexcept

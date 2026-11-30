@@ -3,6 +3,7 @@
  * @brief Implements OpenGL buffer recycling, transient placement and defrag planning.
  */
 
+#include "Algo/ForEach.hpp"
 #include <RHIOpenGL/Memory/OpenGLMemoryObjects.hpp>
 
 #include <Algo/Any.hpp>
@@ -110,7 +111,7 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIErro
 Lumen::RHIOpenGL::FOpenGLBufferPool::Acquire ( const RHI::FRHIBufferDesc &InDesc ) noexcept
 {
     LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
-    HAL::TLockGuard Lock( Mutex );
+    const HAL::TLockGuard Lock( Mutex );
     const auto Found = Algo::FindIf( Available.begin(), Available.end(),
                                      [&InDesc] ( const TSharedRef<RHI::IRHIBuffer> &InBuffer ) noexcept -> Bool
     {
@@ -122,16 +123,16 @@ Lumen::RHIOpenGL::FOpenGLBufferPool::Acquire ( const RHI::FRHIBufferDesc &InDesc
         Available.erase( Found );
         return Reused;
     }
-    TExpected<TSharedRef<RHI::IRHIBuffer>, RHI::FRHIError> Created = Creator( InDesc );
-    LUMEN_TRY_EXPECT_ERROR( Created );
-    Owned.push_back( *Created );
-    return *Created;
+
+    LUMEN_EXPECT( Created, Creator( InDesc ) );
+    Owned.push_back( Created );
+    return Created;
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLBufferPool::Release ( TSharedRef<RHI::IRHIBuffer> InBuffer,
                                                                         const RHI::FRHITimelineValue InCompletion ) noexcept
 {
-    HAL::TLockGuard Lock( Mutex );
+    const HAL::TLockGuard Lock( Mutex );
 
     if ( not Algo::AnyOf( Owned, [&] ( const TSharedRef<RHI::IRHIBuffer> &OwnedBuffer )
     {
@@ -163,7 +164,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLBufferPool::Release ( TSharedR
 
 void Lumen::RHIOpenGL::FOpenGLBufferPool::AdvanceCompleted ( const RHI::FRHITimelineValue InCompleted ) noexcept
 {
-    HAL::TLockGuard Lock( Mutex );
+    const HAL::TLockGuard Lock( Mutex );
     for ( USize Index = Pending.size(); Index > 0U; --Index )
     {
         const FPendingBuffer &Entry = Pending[Index - 1U];
@@ -177,7 +178,7 @@ void Lumen::RHIOpenGL::FOpenGLBufferPool::AdvanceCompleted ( const RHI::FRHITime
 
 Lumen::USize Lumen::RHIOpenGL::FOpenGLBufferPool::GetPendingCount () const noexcept
 {
-    HAL::TLockGuard Lock( Mutex );
+    const HAL::TLockGuard Lock( Mutex );
     return Pending.size();
 }
 
@@ -198,7 +199,7 @@ LUMEN_RHI_OBJECT_FORWARDERS( RHIOpenGL, FOpenGLTransientResourceAllocator );
 
 void Lumen::RHIOpenGL::FOpenGLTransientResourceAllocator::BeginBatch () noexcept
 {
-    HAL::TLockGuard Lock( Mutex );
+    const HAL::TLockGuard Lock( Mutex );
     bInBatch = true;
 }
 
@@ -206,7 +207,7 @@ Lumen::TExpected<Lumen::TVector<Lumen::RHI::FRHITransientAllocation>, Lumen::RHI
 Lumen::RHIOpenGL::FOpenGLTransientResourceAllocator::Allocate ( const RHI::FRHITransientBatch &InBatch ) noexcept
 {
     LUMEN_TRY_EXPECT_ERROR( InBatch.Validate() );
-    HAL::TLockGuard Lock( Mutex );
+    const HAL::TLockGuard Lock( Mutex );
     if ( not bInBatch )
     {
         return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Memory, "Transient batch is not open." ) );
@@ -283,7 +284,7 @@ Lumen::RHIOpenGL::FOpenGLTransientResourceAllocator::Allocate ( const RHI::FRHIT
 
 void Lumen::RHIOpenGL::FOpenGLTransientResourceAllocator::EndBatch () noexcept
 {
-    HAL::TLockGuard Lock( Mutex );
+    const HAL::TLockGuard Lock( Mutex );
     bInBatch = false;
 }
 
@@ -427,10 +428,10 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLDefragmenter::Execute ( const 
             RHI::ERHIErrorCondition::Memory, "OpenGL dispatch table is missing a required defragmentation entry point." ) );
     }
 
-    GLuint Scratch                 = 0U;
-    GLenum NativeError             = GlNoError;
-    Bool bScratchReady             = true;
-    const RHI::FRHIExpected Posted = Context->GetExecutor()->ExecuteOnGLThread( [&] () noexcept
+    GLuint Scratch        = 0U;
+    GLenum NativeError    = GlNoError;
+    Bool bScratchReady    = true;
+    const auto PostedFunc = [&] () noexcept
     {
         if ( bNeedsScratch )
         {
@@ -467,8 +468,9 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLDefragmenter::Execute ( const 
         {
             Dispatch.DeleteBuffers( 1, &Scratch );
         }
-    } );
-    LUMEN_TRY_EXPECT_ERROR( Posted );
+    };
+
+    LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( PostedFunc ) );
     if ( not bScratchReady )
     {
         return TUnexpected( RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Memory,
@@ -480,9 +482,9 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLDefragmenter::Execute ( const 
             RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Memory, "OpenGL reported an error during defragmentation." ) );
     }
 
-    for ( const RHI::FRHIDefragMove &Move : InPlan.Moves )
+    Algo::ForEach( InPlan.Moves, [] ( const RHI::FRHIDefragMove &Move )
     {
         RHI::GetRHIAllocationObserverRegistry().NotifyMoved( Move.Source, Move.Destination );
-    }
+    } );
     return {};
 }
