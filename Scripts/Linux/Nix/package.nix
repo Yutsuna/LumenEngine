@@ -10,7 +10,7 @@ in
 gccStdenv.mkDerivation {
   pname = "Lumen";
   inherit version;
-  src = pkgs.lib.cleanSource ../../.;
+  src = pkgs.lib.cleanSource ../../../.;
 
   inherit (deps) nativeBuildInputs buildInputs;
 
