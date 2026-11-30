@@ -47,7 +47,26 @@ jobs:
         run: nix develop --command meson compile -C Build
 
       - name: Meson tests
-        run: nix develop --command meson test -C Build
+        run: |
+          nix develop --command bash <<'EOS'
+          set -euo pipefail
+          MesaLib="$(printf "%s" "$LD_LIBRARY_PATH" | tr ":" "\n" | grep -E "mesa-[^/]*/lib$" | sed -n '1p' || true)"
+          if [[ -z "$MesaLib" ]]; then
+            echo "Could not locate the Nix Mesa EGL vendor library." >&2
+            exit 1
+          fi
+          export EGL_VENDOR_LIBRARY_FILENAMES="${MesaLib%/lib}/share/glvnd/egl_vendor.d/50_mesa.json"
+          if [[ ! -f "$EGL_VENDOR_LIBRARY_FILENAMES" ]]; then
+            echo "Nix Mesa EGL vendor file not found: $EGL_VENDOR_LIBRARY_FILENAMES" >&2
+            exit 1
+          fi
+          echo "Using EGL vendor: $EGL_VENDOR_LIBRARY_FILENAMES"
+          meson test -C Build --print-errorlogs
+          EOS
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
+          EGL_PLATFORM: surfaceless
 
   build-windows:
     name: Build Windows
