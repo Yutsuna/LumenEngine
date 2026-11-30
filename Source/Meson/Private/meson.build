@@ -22,7 +22,7 @@ foreach ModuleDefinition : ModuleDefinitions
     IncludeDirectories = PublicIncludeDirectories
 
     PrivateDirectory = ModuleDefinition.get('Private', 'Private')
-    RelPrivatePath = '../../@0@/@1@'.format(ModuleSourceDirRel, PrivateDirectory)
+    RelPrivatePath = FileSystem.relative_to(PrivatePath, meson.current_source_dir())
 
     if FileSystem.is_dir(RelPrivatePath)
         IncludeDirectories += include_directories(RelPrivatePath)
@@ -115,25 +115,30 @@ foreach ModuleDefinition : ModuleDefinitions
     ResolvedDependencies += ModuleDefinition.get('ExternalDeps', [])
     TargetDependencies += ModuleDefinition.get('ExternalDeps', [])
 
-    CompileArguments = ALL_WARNINGS
+    CompileArguments = ALL_WARNINGS + ModuleDefinition.get('ExtraCppArgs', [])
 
     if ModuleType == 'Executable'
         MainFilePath = RelPrivatePath / 'Main.cpp'
         MainSources = []
         LibrarySources = PrivateSources
 
-        MainFile = files(MainFilePath)[0]
-        foreach SourcePath : PrivateSources
-            if SourcePath == MainFile
-                MainSources += SourcePath
-                LibrarySources = []
-                foreach OtherPath : PrivateSources
-                    if OtherPath != SourcePath
-                        LibrarySources += OtherPath
-                    endif
-                endforeach
-            endif
-        endforeach
+        # An executable is not required to provide its own main: libLaunch
+        # exports one. files() fails on a missing path, so only look for
+        # Main.cpp when it actually exists.
+        if FileSystem.is_file(MainFilePath)
+            MainFile = files(MainFilePath)[0]
+            foreach SourcePath : PrivateSources
+                if SourcePath == MainFile
+                    MainSources += SourcePath
+                    LibrarySources = []
+                    foreach OtherPath : PrivateSources
+                        if OtherPath != SourcePath
+                            LibrarySources += OtherPath
+                        endif
+                    endforeach
+                endif
+            endforeach
+        endif
 
         if MainSources.length() == 0
             MainSources = PrivateSources

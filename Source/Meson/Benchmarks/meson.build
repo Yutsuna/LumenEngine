@@ -51,8 +51,8 @@ or FileSystem.is_file(BenchmarksPath / 'BenchmarkMain.cpp')
         PrivateDirectory = ModuleDefinition.get('Private', 'Private')
         BenchmarksDirectory = ModuleDefinition.get('Benchmarks', 'Benchmarks')
 
-        RelPrivatePath = '../../@0@/@1@'.format(ModuleSourceDirRel, PrivateDirectory)
-        RelBenchmarksPath = '../../@0@/@1@'.format(ModuleSourceDirRel, BenchmarksDirectory)
+        RelPrivatePath = FileSystem.relative_to(PrivatePath, meson.current_source_dir())
+        RelBenchmarksPath = FileSystem.relative_to(BenchmarksPath, meson.current_source_dir())
 
         BenchmarkIncludeDirectories = PublicIncludes.get(ModuleName, [])
         BenchmarkIncludeDirectories += include_directories(RelBenchmarksPath)
