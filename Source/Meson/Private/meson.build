@@ -31,7 +31,7 @@ foreach ModuleDefinition : ModuleDefinitions
     PrivateSources = []
 
     if FileSystem.is_dir(PrivatePath)
-        FindResult = run_command(PythonInterpreter, SourceGlobber, PrivatePath, check : false)
+        FindResult = run_command(PythonInterpreter, SourceGlobber, PrivatePath, meson.current_source_dir(), check : false)
         if FindResult.returncode() != 0
             error(
                 'Could not list sources for module @0@: @1@'
@@ -60,7 +60,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
     if HasTestExclusions
         foreach ExcludedFileName : TestsExcludeFiles
-            ExcludedFilePath = PrivatePath / ExcludedFileName
+            ExcludedFilePath = RelPrivatePath / ExcludedFileName
             if not FileSystem.is_file(ExcludedFilePath)
                 error(
                     'Module @0@ tests exclude @1@, which does not exist.'
@@ -118,7 +118,7 @@ foreach ModuleDefinition : ModuleDefinitions
     CompileArguments = ALL_WARNINGS
 
     if ModuleType == 'Executable'
-        MainFilePath = PrivatePath / 'Main.cpp'
+        MainFilePath = RelPrivatePath / 'Main.cpp'
         MainSources = []
         LibrarySources = PrivateSources
 
