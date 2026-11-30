@@ -14,6 +14,7 @@ $LumenConfig = @{
             'mingw-w64-ucrt-x86_64-sdl3'
             'mingw-w64-ucrt-x86_64-vulkan-headers'
             'mingw-w64-ucrt-x86_64-vulkan-loader'
+            "mingw-w64-ucrt-x86_64-mesa"
         )
         DevInputs = @(
             'mingw-w64-ucrt-x86_64-vulkan-validation-layers'
