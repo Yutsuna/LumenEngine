@@ -519,7 +519,6 @@ private:
 
 #include <Templates/Inline/ResultMacros.inl>
 
-
 #define LUMEN_DETAIL_UNWRAP_IMPL( Tmp, Var, Expr, FailureExpr )                                                                  \
     auto &&Tmp = ( Expr );                                                                                                       \
     if ( not static_cast<bool>( Tmp ) ) [[unlikely]]                                                                             \

@@ -269,7 +269,6 @@ template <typename Type> inline constexpr Bool IsOptionalV<TOptional<Type>> = tr
 
 #include <Templates/Inline/ResultMacros.inl>
 
-
 /** @brief Unwraps an optional value, or returns an empty optional from the enclosing function. */
 #define LUMEN_OPTIONAL( Var, Expr ) LUMEN_DETAIL_UNWRAP_IMPL( Var##LumenOptionalPriv, Var, Expr, {} )
 
