@@ -64,7 +64,7 @@ namespace Internal
     /** @brief Anything testable for success: TOptional, TExpected, ... */
     template <class Result>
     concept CResultLike = requires( Result &&InResult ) {
-        { static_cast<bool>( InResult ) } -> Concepts::CConvertibleTo<bool>;
+        { static_cast<Bool>( InResult ) } -> Concepts::CConvertibleTo<Bool>;
     };
 
     /** @brief A result exposing a payload through operator* */
@@ -140,22 +140,23 @@ namespace Internal
     };
 
     template <class ErrorType>
-    [[nodiscard]] constexpr TErrorPropagation<std::decay_t<ErrorType>> PropagateError ( ErrorType &&InError ) noexcept(
-        std::is_nothrow_constructible_v<std::decay_t<ErrorType>, ErrorType> ) /** NOLINT(misc-use-internal-linkage) */
+    [[nodiscard]] constexpr TErrorPropagation<std::decay_t<ErrorType>> PropagateError /** NOLINT(misc-use-internal-linkage) */ (
+        ErrorType &&InError ) noexcept( std::is_nothrow_constructible_v<std::decay_t<ErrorType>, ErrorType> )
     {
         return TErrorPropagation<std::decay_t<ErrorType>>( std::forward<ErrorType>( InError ) );
     }
 
     /** @brief Failure path of an error-carrying result */
     template <CErrorResultLike Result>
-    [[nodiscard]] constexpr auto PropagateResultError ( Result &&InResult ) /** NOLINT(misc-use-internal-linkage) */
+    [[nodiscard]] constexpr auto PropagateResultError /** NOLINT(misc-use-internal-linkage) */ ( Result &&InResult )
     {
         return PropagateError( std::forward<Result>( InResult ).Error() );
     }
 
     /** @brief Failure path of an optional: reuse its error if present, otherwise use the factory */
     template <CResultLike Optional, class ErrorFactory>
-    [[nodiscard]] constexpr auto MakeOptionalFailure ( Optional &&InOptional, ErrorFactory &&InFactory )
+    [[nodiscard]] constexpr auto MakeOptionalFailure /** NOLINT(misc-use-internal-linkage) */ ( Optional &&InOptional,
+                                                                                                ErrorFactory &&InFactory )
     {
         if constexpr ( CErrorResultLike<Optional> )
         {
