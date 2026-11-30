@@ -14,7 +14,7 @@ class Workspace:
 
     root: Path
 
-    ENVIRONMENT: ClassVar[tuple[str, ...]] = ("GITHUB_REPOSITORY_SOURCE", "GITHUB_WORKSPACE")
+    ENVIRONMENT: ClassVar[tuple[str, ...]] = ("LUMEN_REPO_ROOT", "GITHUB_REPOSITORY_SOURCE", "GITHUB_WORKSPACE")
 
     @classmethod
     def locate( cls, explicit: Path | None = None ) -> Workspace:

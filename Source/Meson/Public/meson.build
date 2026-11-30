@@ -11,11 +11,12 @@ foreach ModuleDefinition : ModuleDefinitions
     ModuleSourceDirRel = ModuleDefinition.get('SourceDirRel')
     PublicDirectory = ModuleDefinition.get('Public', 'Public')
 
-    RelPublicPath = '../../@0@/@1@'.format(ModuleSourceDirRel, PublicDirectory)
+    PublicPath = SourceRoot / ModuleSourceDirRel / PublicDirectory
+    RelPublicPath = FileSystem.relative_to(PublicPath, meson.current_source_dir())
 
     IncludeDirectories = []
 
-    if FileSystem.is_dir(RelPublicPath)
+    if FileSystem.is_dir(PublicPath)
         IncludeDirectories += include_directories(RelPublicPath)
     endif
 

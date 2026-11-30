@@ -1,12 +1,8 @@
 name: CI
 
 on:
-  # DEBUG
-  pull_request:
-    types: [ opened, synchronize, reopened ]
-  # ENDDEBUG
-  # push:
-  #   branches: [ main ]
+  push:
+    branches: [ main ]
   workflow_run:
     workflows: [ "PR Title Check" ]
     types:
@@ -21,10 +17,7 @@ jobs:
     name: Build Linux
     runs-on: ubuntu-latest
 
-    # DEBUG
-    #if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
-    # ENDDEBUG
-    if: ${{ github.event_name == 'pull_request' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
 
     permissions:
       id-token: write
@@ -42,16 +35,11 @@ jobs:
       - name: Meson setup
         run: nix develop --command meson setup Build
 
-# DEBUG
-#      - name: Meson Build
-#        run: nix develop --command meson compile -C Build
-# ENDDEBUG
+      - name: Meson Build
+        run: nix develop --command meson compile -C Build
 
       - name: Meson tests
-        run: nix develop --command meson test -C Build --suite RHIOpenGL --verbose --print-errorlogs
-# DEBUG
-#        run: nix develop --command meson test -C Build
-# ENDDEBUG
+        run: nix develop --command meson test -C Build --verbose --print-errorlogs
         env:
           GALLIUM_DRIVER: llvmpipe
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -68,10 +56,7 @@ jobs:
     name: Build Windows
     runs-on: windows-latest
 
-    # DEBUG
-    #if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
-    # ENDDEBUG
-    if: ${{ github.event_name == 'pull_request' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
 
     permissions:
       id-token: write
@@ -97,13 +82,11 @@ jobs:
           New-Item -ItemType Directory -Path $TestDirectory -Force | Out-Null
           Copy-Item -LiteralPath $Driver -Destination (Join-Path $TestDirectory "opengl32.dll") -Force
 
-# DEBUG
-#       - name: Meson Build
-#        run: .\Scripts\Windows\Setup.ps1 -Command "meson compile -C Build"
-# ENDDEBUG
+      - name: Meson Build
+        run: .\Scripts\Windows\Setup.ps1 -Command "meson compile -C Build"
 
       - name: Meson tests
-        run: .\Scripts\Windows\Setup.ps1 -Command "meson test -C Build --suite RHIOpenGL --verbose --print-errorlogs"
+        run: .\Scripts\Windows\Setup.ps1 -Command "meson test -C Build --verbose --print-errorlogs"
         env:
           GALLIUM_DRIVER: llvmpipe
           LIBGL_ALWAYS_SOFTWARE: "1"

@@ -80,7 +80,7 @@ class SourceCheck(EntryPoint):
     def configure( self, parser: ArgumentParser ) -> None:
         super().configure(parser)
         parser.add_argument("paths", nargs="*", type=Path, help=f"Only these files (default: all under {self.SOURCE_DIR}/).")
-        parser.add_argument("--root", type=Path, default=None, help="Repository root (default: $GITHUB_REPOSITORY_SOURCE, $GITHUB_WORKSPACE, then the parent of Scripts/).")
+        parser.add_argument("--root", type=Path, default=None, help="Repository root (default: $LUMEN_REPO_ROOT, $GITHUB_REPOSITORY_SOURCE, $GITHUB_WORKSPACE, then the parent of Scripts/).")
         parser.add_argument("--source-dir", default=self.SOURCE_DIR, help="Directory to scan, relative to the root.")
         parser.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="fnmatch glob on the root-relative path, repeatable.")
         parser.add_argument("-j", "--jobs", type=int, default=GLOBAL_DEFAULT_WORKERS, help="Parallel workers.")

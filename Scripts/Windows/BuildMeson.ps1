@@ -1,5 +1,12 @@
-$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
-$NATIVE_FILE = Join-Path $RepoRoot 'Scripts/Meson/Native.ini'
+$EngineRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$RepoRoot   = if ($env:LUMEN_REPO_ROOT) { (Resolve-Path -LiteralPath $env:LUMEN_REPO_ROOT).Path } else { $EngineRoot }
+$NATIVE_FILE = Join-Path $EngineRoot 'Scripts/Meson/Native.ini'
+
+$WhereToBuild = if ($args.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($args[0])) { $args[0] } else { '.' }
+if (-not [System.IO.Path]::IsPathRooted($WhereToBuild))
+{
+    $WhereToBuild = Join-Path $RepoRoot $WhereToBuild
+}
 
 function Test-SanitizerSupport
 {
@@ -53,14 +60,18 @@ function InvokeMeson
 
     $EnableBenchmarking = if ($BuildType -eq "release") { "true" } else { "false" }
 
-    $BuildPath = Join-Path $RepoRoot $BuildDir
+    $BuildPath = Join-Path $WhereToBuild $BuildDir
 
     $MesonArgs = @(
-        "setup", $BuildPath,
-        "--buildtype=$BuildType",
-        "-Denable_testing=true",
-        "-Denable_benchmarking=$EnableBenchmarking"
+        "setup", $BuildPath, $RepoRoot,
+        "--buildtype=$BuildType"
     )
+
+    if ($RepoRoot -eq $EngineRoot)
+    {
+        $MesonArgs += "-Denable_testing=true"
+        $MesonArgs += "-Denable_benchmarking=$EnableBenchmarking"
+    }
 
     if (Test-Path -LiteralPath (Join-Path $BuildPath 'build.ninja'))
     {

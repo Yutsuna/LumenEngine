@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-readonly NATIVE_FILE="$REPO_ROOT/Scripts/Meson/Native.ini"
+readonly ENGINE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly REPO_ROOT="${LUMEN_REPO_ROOT:-$ENGINE_ROOT}"
+readonly NATIVE_FILE="$ENGINE_ROOT/Scripts/Meson/Native.ini"
 
 function InvokeMeson()
 {
-    local BuildDir="$REPO_ROOT/$1"
+    local BuildPath="$WhereToBuild/$1"
     local BuildType="$2"
     local Sanitize="$3"
     local EnableBenchmarking=$([ "$BuildType" = "release" ] && echo true || echo false)
 
     local MesonArgs=(
-        setup "$BuildDir"
+        setup "$BuildPath" "$REPO_ROOT"
         "--buildtype=$BuildType"
-        "-Denable_testing=true"
-	"-Denable_benchmarking=$EnableBenchmarking"
         "--native-file=$NATIVE_FILE"
     )
 
-    if [[ -f "$BuildDir/build.ninja" ]]; then
+    if [[ "$REPO_ROOT" == "$ENGINE_ROOT" ]]; then
+        MesonArgs+=("-Denable_testing=true" "-Denable_benchmarking=$EnableBenchmarking")
+    fi
+
+    if [[ -f "$BuildPath/build.ninja" ]]; then
         MesonArgs+=(--reconfigure)
     fi
 
@@ -29,6 +32,11 @@ function InvokeMeson()
 
     meson "${MesonArgs[@]}" &>/dev/null &
 }
+
+WhereToBuild="${1:-.}"
+if [[ "$WhereToBuild" != /* ]]; then
+    WhereToBuild="$REPO_ROOT/$WhereToBuild"
+fi
 
 Pids=()
 
