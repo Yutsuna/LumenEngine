@@ -17,6 +17,31 @@ Lumen::FShaderCompileError Lumen::MakeShaderError ( const EShaderIssueCode InCod
     return Error;
 }
 
+Lumen::FShaderCompileError
+Lumen::MakeShaderError ( const EShaderIssueCode InCode, const FStringView InPrefix, const FStringView InSubject ) noexcept
+{
+    FShaderCompileError Error;
+    Error.Code    = InCode;
+    Error.Message = FString( InPrefix );
+    Error.Message.append( InSubject.data(), InSubject.size() );
+    return Error;
+}
+
+Lumen::FShaderDiagnostic Lumen::MakeShaderDiagnostic ( const EShaderDiagnosticSeverity InSeverity,
+                                                       const EShaderIssueCode InCode,
+                                                       const FStringView InMessage,
+                                                       const FStringView InFile,
+                                                       const UInt32 InLine ) noexcept
+{
+    FShaderDiagnostic Diagnostic;
+    Diagnostic.Severity   = InSeverity;
+    Diagnostic.Code       = InCode;
+    Diagnostic.Message    = FString( InMessage );
+    Diagnostic.SourceFile = FString( InFile );
+    Diagnostic.Line       = InLine;
+    return Diagnostic;
+}
+
 Lumen::FRenderExtensionError Lumen::ConvertError ( Internal::TErrorTag<FRenderExtensionError>,
                                                    FShaderCompileError &&InError ) noexcept
 {

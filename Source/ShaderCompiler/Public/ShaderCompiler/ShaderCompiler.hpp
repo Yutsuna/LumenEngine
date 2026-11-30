@@ -9,6 +9,8 @@
 #include <ShaderCompiler/ShaderCompilerTypes.hpp>
 #include <ShaderCompilerExport.hpp>
 
+#include <Core/NonCopyable.hpp>
+
 #include <Filesystem/IFileSystem.hpp>
 
 #include <Memory/SharedPtr.hpp>
@@ -43,15 +45,12 @@ struct SHADERCOMPILER_EXPORT FShaderCompilerConfig final
  * @class FShaderCompiler
  * @brief Synchronous, cached, backend-neutral shader compilation facade.
  */
-class SHADERCOMPILER_EXPORT FShaderCompiler final
+class SHADERCOMPILER_EXPORT FShaderCompiler final : public FNonCopyable
 {
 public:
 
     explicit FShaderCompiler ( FShaderCompilerConfig InConfig = {} ) noexcept;
     ~FShaderCompiler () noexcept;
-
-    FShaderCompiler ( const FShaderCompiler & )           = delete;
-    FShaderCompiler &operator=( const FShaderCompiler & ) = delete;
 
     /** @brief Preprocesses, reflects and compiles one shader. */
     [[nodiscard]] FShaderCompileResult Compile ( const FShaderCompileInput &InInput ) noexcept;

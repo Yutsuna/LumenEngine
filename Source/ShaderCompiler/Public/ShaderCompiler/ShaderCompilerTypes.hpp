@@ -262,6 +262,18 @@ using FShaderPreprocessResult   = TExpected<FShaderPreprocessOutput, FShaderComp
 [[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileError MakeShaderError ( EShaderIssueCode InCode,
                                                                           FStringView InMessage ) noexcept;
 
+/** @brief Builds a structured compile error from a prefix and a subject. */
+[[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileError MakeShaderError ( EShaderIssueCode InCode,
+                                                                          FStringView InPrefix,
+                                                                          FStringView InSubject ) noexcept;
+
+/** @brief Builds a located diagnostic from explicit fields. */
+[[nodiscard]] SHADERCOMPILER_EXPORT FShaderDiagnostic MakeShaderDiagnostic ( EShaderDiagnosticSeverity InSeverity,
+                                                                             EShaderIssueCode InCode,
+                                                                             FStringView InMessage,
+                                                                             FStringView InFile,
+                                                                             UInt32 InLine ) noexcept;
+
 } // namespace Lumen
 
 #include "Inline/ShaderCompilerTypes.inl"

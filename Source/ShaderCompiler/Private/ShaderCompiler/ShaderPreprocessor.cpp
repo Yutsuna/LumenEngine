@@ -11,6 +11,8 @@
 #include <Filesystem/File.hpp>
 #include <Filesystem/FilesystemUtils.hpp>
 #include <String/StringUtils.hpp>
+#include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
 #include <Templates/Pair.hpp>
 
 #include <ShaderCompiler/ShaderPreprocessor.hpp>
@@ -229,13 +231,7 @@ Lumen::FShaderDiagnostic MakeDiagnostic ( const Lumen::EShaderDiagnosticSeverity
                                           const Lumen::FStringView InFile,
                                           const Lumen::UInt32 InLine ) noexcept
 {
-    Lumen::FShaderDiagnostic Diagnostic;
-    Diagnostic.Severity   = InSeverity;
-    Diagnostic.Code       = InCode;
-    Diagnostic.Message    = Lumen::FString( InMessage );
-    Diagnostic.SourceFile = Lumen::FString( InFile );
-    Diagnostic.Line       = InLine;
-    return Diagnostic;
+    return Lumen::MakeShaderDiagnostic( InSeverity, InCode, InMessage, InFile, InLine );
 }
 
 /** @brief Prepends the failing file/line and one "included from" entry per parent frame. */
@@ -269,19 +265,9 @@ Lumen::FShaderCompileError MakeLocatedError ( const Lumen::TVector<FIncludeFrame
                                               const Lumen::FStringView InMessage,
                                               const Lumen::FStringView InSubject ) noexcept
 {
-    Lumen::FString Message( InMessage );
-    Message.append( InSubject.data(), InSubject.size() );
-    Lumen::FShaderCompileError Error = Lumen::MakeShaderError( InCode, Message );
+    Lumen::FShaderCompileError Error = Lumen::MakeShaderError( InCode, InMessage, InSubject );
     AttachLocation( InStack, Error );
     return Error;
-}
-
-/** @brief Builds a SourceNotFound shader error from a Core filesystem miss. */
-Lumen::FShaderCompileError MakeFileNotFound ( const Lumen::FStringView InPrefix, const Lumen::FStringView InName ) noexcept
-{
-    Lumen::FString Message( InPrefix );
-    Message.append( InName.data(), InName.size() );
-    return Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound, Message );
 }
 
 /** @brief Loads one file through Core's filesystem and reports the resolved path with its text. */
@@ -290,18 +276,13 @@ Lumen::FShaderFileResult LoadShaderFile ( Lumen::Filesystem::IFileSystem &InFile
                                           const Lumen::FStringView InParent,
                                           const Lumen::TSpan<const Lumen::FString> InRoots ) noexcept
 {
-    const Lumen::TOptional<Lumen::Filesystem::FPath> Resolved =
-        Lumen::Filesystem::ResolveExistingPath( InFileSystem, InName, InParent, InRoots );
-    if ( not Resolved ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( MakeFileNotFound( "Shader source was not found: ", InName ) );
-    }
-    auto Text = Lumen::Filesystem::FFile::ReadAllText( InFileSystem, *Resolved );
-    if ( not Text ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( MakeFileNotFound( "Unable to read shader source: ", Resolved->ToString() ) );
-    }
-    return Lumen::FShaderSourceFile{ Resolved->ToString(), std::move( *Text ) };
+    LUMEN_OPTIONAL_AS(
+        Resolved, Lumen::Filesystem::ResolveExistingPath( InFileSystem, InName, InParent, InRoots ),
+        Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound, "Shader source was not found: ", InName ) );
+    LUMEN_EXPECT_AS( Text, Lumen::Filesystem::FFile::ReadAllText( InFileSystem, Resolved ),
+                     Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound,
+                                             "Unable to read shader source: ", Resolved.ToString() ) );
+    return Lumen::FShaderSourceFile{ Resolved.ToString(), std::move( Text ) };
 }
 
 } // namespace
@@ -471,9 +452,7 @@ Lumen::FShaderCompileStatus Lumen::FShaderPreprocessor::ExpandInclude ( FExpansi
         FShaderCompileError Error = std::move( Included ).Error();
         if ( Error.Code == EShaderIssueCode::SourceNotFound )
         {
-            Error.Code    = EShaderIssueCode::IncludeNotFound;
-            Error.Message = FString( "Shader #include was not found: " );
-            Error.Message.append( InIncludeName.data(), InIncludeName.size() );
+            Error = MakeShaderError( EShaderIssueCode::IncludeNotFound, "Shader #include was not found: ", InIncludeName );
         }
         AttachLocation( InOutExpansion.Stack, Error );
         return MakeUnexpected( std::move( Error ) );

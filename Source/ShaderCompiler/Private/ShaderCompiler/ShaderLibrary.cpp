@@ -5,6 +5,7 @@
 
 #include <Algo/Any.hpp>
 #include <Algo/ForEach.hpp>
+#include <Templates/Optional.hpp>
 
 #include <ShaderCompiler/ShaderProgramAssembler.hpp>
 #include <ShaderCompiler/ShaderProgramState.hpp>
@@ -47,30 +48,20 @@ Lumen::FShaderProgramLibrary::FShaderProgramLibrary () noexcept : State( MakeUni
 
 Lumen::FShaderProgramLibrary::~FShaderProgramLibrary () noexcept = default;
 
-const Lumen::FProgramEntry *Lumen::FShaderProgramLibrary::FindProgram ( const FStringView InProgramName ) const noexcept
+Lumen::TOptional<const Lumen::FProgramEntry *>
+Lumen::FShaderProgramLibrary::FindProgram ( const FStringView InProgramName ) const noexcept
 {
     const auto Iterator = State->Programs.find( FString( InProgramName ) );
-    return Iterator == State->Programs.end() ? nullptr : &Iterator->second;
+    if ( Iterator == State->Programs.end() )
+    {
+        return {};
+    }
+    return TOptional<const FProgramEntry *>( &Iterator->second );
 }
 
 Lumen::FRenderExtensionExpected
 Lumen::FShaderProgramLibrary::Initialize ( IRenderFeatureHost &InHost, const TVector<FShaderProgramDesc> &InPrograms ) noexcept
 {
-    TVector<FString> Roots;
-    Algo::ForEach( InPrograms, [&Roots] ( const FShaderProgramDesc &InProgram ) noexcept
-    {
-        Algo::ForEach( InProgram.IncludeDirectories, [&Roots] ( const FString &InDirectory ) noexcept
-        {
-            if ( not Algo::AnyOf( Roots, [&InDirectory] ( const FString &InRoot ) noexcept -> Bool
-            {
-                return InRoot == InDirectory;
-            } ) )
-            {
-                Roots.push_back( InDirectory );
-            }
-        } );
-    } );
-
     /** INFO: Build into a state so a failure cannot leave a half-initialized library behind. */
     FShaderProgramLibraryState Pending;
     FShaderCompilerConfig CompilerConfig;
@@ -118,11 +109,7 @@ Lumen::FShaderProgramLibrary::Initialize ( IRenderFeatureHost &InHost, const TVe
 Lumen::TOptional<Lumen::FRenderPipelineRef>
 Lumen::FShaderProgramLibrary::FindPipeline ( const FStringView InProgramName ) const noexcept
 {
-    const FProgramEntry *Entry = FindProgram( InProgramName );
-    if ( Entry == nullptr )
-    {
-        return {};
-    }
+    LUMEN_OPTIONAL( Entry, FindProgram( InProgramName ) );
     return TOptional<FRenderPipelineRef>( Entry->Pipeline );
 }
 
@@ -133,11 +120,7 @@ Lumen::FShaderProgramLibrary::FindShader ( const FStringView InProgramName, cons
     {
         return {};
     }
-    const FProgramEntry *Entry = FindProgram( InProgramName );
-    if ( Entry == nullptr )
-    {
-        return {};
-    }
+    LUMEN_OPTIONAL( Entry, FindProgram( InProgramName ) );
     return TOptional<FRenderShaderRef>( InStage == ERenderShaderStage::Vertex ? Entry->VertexShader : Entry->PixelShader );
 }
 
@@ -149,11 +132,7 @@ Lumen::FShaderProgramLibrary::FindCompiledShader ( const FStringView InProgramNa
     {
         return {};
     }
-    const FProgramEntry *Entry = FindProgram( InProgramName );
-    if ( Entry == nullptr )
-    {
-        return {};
-    }
+    LUMEN_OPTIONAL( Entry, FindProgram( InProgramName ) );
     return TOptional<FShaderCompileOutputRef>( InStage == ERenderShaderStage::Vertex ? Entry->CompiledVertex
                                                                                      : Entry->CompiledPixel );
 }
@@ -161,10 +140,6 @@ Lumen::FShaderProgramLibrary::FindCompiledShader ( const FStringView InProgramNa
 Lumen::TOptional<Lumen::FRenderBindingLayoutRef>
 Lumen::FShaderProgramLibrary::FindBindingLayout ( const FStringView InProgramName ) const noexcept
 {
-    const FProgramEntry *Entry = FindProgram( InProgramName );
-    if ( Entry == nullptr )
-    {
-        return {};
-    }
+    LUMEN_OPTIONAL( Entry, FindProgram( InProgramName ) );
     return TOptional<FRenderBindingLayoutRef>( Entry->BindingLayout );
 }

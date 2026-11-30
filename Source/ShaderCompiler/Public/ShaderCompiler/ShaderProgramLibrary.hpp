@@ -10,6 +10,8 @@
 #include <ShaderCompiler/ShaderCompiler.hpp>
 #include <ShaderCompilerExport.hpp>
 
+#include <Core/NonCopyable.hpp>
+
 namespace Lumen
 {
 
@@ -35,15 +37,12 @@ struct SHADERCOMPILER_EXPORT FShaderProgramDesc final
  * @class FShaderProgramLibrary
  * @brief Named, engine-compiled shader programs and their renderer resources.
  */
-class SHADERCOMPILER_EXPORT FShaderProgramLibrary final
+class SHADERCOMPILER_EXPORT FShaderProgramLibrary final : public FNonCopyable
 {
 public:
 
     FShaderProgramLibrary () noexcept;
     ~FShaderProgramLibrary () noexcept;
-
-    FShaderProgramLibrary ( const FShaderProgramLibrary & )           = delete;
-    FShaderProgramLibrary &operator=( const FShaderProgramLibrary & ) = delete;
 
     /** @brief Compiles every declared program and creates its neutral GPU resources. */
     [[nodiscard]] FRenderExtensionExpected Initialize ( IRenderFeatureHost &InHost,
@@ -58,8 +57,8 @@ public:
 
 private:
 
-    /** @brief Returns one named entry, or null when the program is unknown. */
-    [[nodiscard]] const FProgramEntry *FindProgram ( FStringView InProgramName ) const noexcept;
+    /** @brief Returns one named entry, or an empty value when the program is unknown. */
+    [[nodiscard]] TOptional<const FProgramEntry *> FindProgram ( FStringView InProgramName ) const noexcept;
 
     TUniquePtr<FShaderProgramLibraryState> State;
 };

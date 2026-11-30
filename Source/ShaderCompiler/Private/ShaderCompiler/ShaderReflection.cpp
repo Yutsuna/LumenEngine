@@ -4,6 +4,9 @@
  */
 
 #include <Algo/Any.hpp>
+#include <Algo/ForEach.hpp>
+#include <Core/CoreDefinitions.hpp>
+#include <String/Parse.hpp>
 #include <String/StringUtils.hpp>
 
 #include <ShaderCompiler/ShaderReflection.hpp>
@@ -66,13 +69,13 @@ Lumen::UInt32 LineAt ( const Lumen::FStringView InSource, const Lumen::USize InO
 {
     const Lumen::USize Limit = InOffset < InSource.size() ? InOffset : InSource.size();
     Lumen::UInt32 Line       = 1U;
-    for ( Lumen::USize Index = 0U; Index < Limit; ++Index )
+    Lumen::Algo::ForEach( Lumen::FStringView( InSource.data(), Limit ), [&Line] ( const Lumen::AnsiChar InChar ) noexcept
     {
-        if ( InSource[Index] == '\n' )
+        if ( InChar == '\n' )
         {
             ++Line;
         }
-    }
+    } );
     return Line;
 }
 
@@ -153,8 +156,6 @@ Lumen::UInt32 AlignTo ( const Lumen::UInt32 InValue, const Lumen::UInt32 InAlign
     return ( InValue + InAlignment - 1U ) / InAlignment * InAlignment;
 }
 
-Lumen::Bool ReadDecimal ( const Lumen::FStringView InText, Lumen::USize &InOutOffset, Lumen::UInt32 &OutValue ) noexcept;
-
 /** @brief Reads a trailing "[N]" array declarator; a missing declarator yields an empty value. */
 Lumen::TOptional<Lumen::UInt32> ParseArrayLength ( const Lumen::FStringView InStatement, Lumen::USize &InOutOffset ) noexcept
 {
@@ -165,7 +166,7 @@ Lumen::TOptional<Lumen::UInt32> ParseArrayLength ( const Lumen::FStringView InSt
     }
     ++InOutOffset;
     Lumen::UInt32 Value = 0U;
-    if ( not ReadDecimal( InStatement, InOutOffset, Value ) )
+    if ( not Lumen::ReadNumber( InStatement, InOutOffset, Value ) )
     {
         return {};
     }
@@ -176,38 +177,6 @@ Lumen::TOptional<Lumen::UInt32> ParseArrayLength ( const Lumen::FStringView InSt
     }
     ++InOutOffset;
     return Lumen::TOptional<Lumen::UInt32>( Value );
-}
-
-/** @brief Reads one decimal UInt32 at InOutOffset, advancing it past the digits. */
-Lumen::Bool ReadDecimal ( const Lumen::FStringView InText, Lumen::USize &InOutOffset, Lumen::UInt32 &OutValue ) noexcept
-{
-    const Lumen::USize Begin = Lumen::SkipWhitespace( InText, InOutOffset );
-    if ( Begin >= InText.size() or not Lumen::IsDecimalDigit( InText[Begin] ) )
-    {
-        return false;
-    }
-    Lumen::UInt32 Value = 0U;
-    Lumen::USize Offset = Begin;
-    for ( ; Offset < InText.size() and Lumen::IsDecimalDigit( InText[Offset] ); ++Offset )
-    {
-        const Lumen::UInt32 Digit = static_cast<Lumen::UInt32>( InText[Offset] - '0' );
-        if ( Value > ( static_cast<Lumen::UInt32>( -1 ) - Digit ) / 10U )
-        {
-            return false;
-        }
-        Value = Value * 10U + Digit;
-    }
-    InOutOffset = Offset;
-    OutValue    = Value;
-    return true;
-}
-
-/** @brief Parses one decimal UInt32, rejecting missing or overflowing digits. */
-Lumen::TOptional<Lumen::UInt32> ParseDecimal ( const Lumen::FStringView InText ) noexcept
-{
-    Lumen::USize Offset = 0U;
-    Lumen::UInt32 Value = 0U;
-    return ReadDecimal( InText, Offset, Value ) ? Lumen::TOptional<Lumen::UInt32>( Value ) : Lumen::TOptional<Lumen::UInt32>();
 }
 
 Lumen::TOptional<Lumen::UInt32> ParseBindingSlot ( const Lumen::FStringView InQualifier ) noexcept
@@ -222,7 +191,13 @@ Lumen::TOptional<Lumen::UInt32> ParseBindingSlot ( const Lumen::FStringView InQu
     {
         return {};
     }
-    return ParseDecimal( InQualifier.substr( Equal + 1U ) );
+    Lumen::USize Offset = 0U;
+    Lumen::UInt32 Value = 0U;
+    if ( not Lumen::ReadNumber( InQualifier.substr( Equal + 1U ), Offset, Value ) )
+    {
+        return {};
+    }
+    return Lumen::TOptional<Lumen::UInt32>( Value );
 }
 
 /** @brief Maps one original source location back through the emitted #line directives. */
@@ -266,7 +241,7 @@ Lumen::TVector<FSourceLocation> BuildLineMap ( const Lumen::FShaderPreprocessOut
                 Lumen::USize Cursor     = 0U;
                 Lumen::UInt32 LineValue = 0U;
                 Lumen::UInt32 IdValue   = 0U;
-                if ( ReadDecimal( Directive, Cursor, LineValue ) and ReadDecimal( Directive, Cursor, IdValue ) )
+                if ( Lumen::ReadNumber( Directive, Cursor, LineValue ) and Lumen::ReadNumber( Directive, Cursor, IdValue ) )
                 {
                     DirectiveLine  = LineValue;
                     SourceId       = IdValue;
@@ -329,14 +304,12 @@ Lumen::Bool HasConditionalDirectives ( const Lumen::FStringView InSource ) noexc
 
 Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStringView InSource,
                                                                     const FShaderPreprocessOutput &InPreprocessed,
-                                                                    const ERenderShaderStage InStage,
+                                                                    const ERenderShaderStage InStage LUMEN_MAYBE_UNUSED,
                                                                     const EShaderCompileFlags InFlags,
                                                                     FShaderParameterMap &OutParameters,
                                                                     FShaderResourceTable &OutResources,
                                                                     TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept
 {
-    static_cast<void>( InStage );
-
     const FString Sanitized = StripComments( InSource );
     const FStringView Source( Sanitized );
     const TVector<FSourceLocation> LineMap = BuildLineMap( InPreprocessed );
@@ -345,12 +318,10 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
 
     if ( HasConditionalDirectives( Source ) )
     {
-        FShaderDiagnostic Diagnostic;
-        Diagnostic.Code     = EShaderIssueCode::ReflectionFailed;
-        Diagnostic.Severity = EShaderDiagnosticSeverity::Warning;
-        Diagnostic.Message =
-            "Conditional directives are not evaluated by reflection; declarations in inactive branches may be reported.";
-        OutDiagnostics.push_back( std::move( Diagnostic ) );
+        OutDiagnostics.push_back( MakeShaderDiagnostic(
+            EShaderDiagnosticSeverity::Warning, EShaderIssueCode::ReflectionFailed,
+            "Conditional directives are not evaluated by reflection; declarations in inactive branches may be reported.",
+            FStringView(), 0U ) );
     }
 
     while ( Cursor < Source.size() )
@@ -433,9 +404,8 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
                     const TOptional<UInt32> ArrayLength = ParseArrayLength( Statement, StatementOffset );
                     if ( not bSupported or ( ArrayLength and *ArrayLength > static_cast<UInt32>( -1 ) / 16U ) )
                     {
-                        FString Message{ "Unsupported std140 uniform member type: " };
-                        Message.append( Type.data(), Type.size() );
-                        return MakeUnexpected( MakeShaderError( EShaderIssueCode::ReflectionFailed, Message ) );
+                        return MakeUnexpected( MakeShaderError( EShaderIssueCode::ReflectionFailed,
+                                                                "Unsupported std140 uniform member type: ", Type ) );
                     }
                     if ( ArrayLength )
                     {
@@ -452,9 +422,8 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
                     Allocation.TypeName    = FString( Type );
                     if ( not OutParameters.Add( MemberName, Allocation ) )
                     {
-                        FString Message{ "Duplicate reflected uniform member: " };
-                        Message.append( MemberName.data(), MemberName.size() );
-                        return MakeUnexpected( MakeShaderError( EShaderIssueCode::ReflectionFailed, Message ) );
+                        return MakeUnexpected( MakeShaderError( EShaderIssueCode::ReflectionFailed,
+                                                                "Duplicate reflected uniform member: ", MemberName ) );
                     }
                     CurrentOffset += Size;
                 }
@@ -486,13 +455,9 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
                 {
                     return MakeUnexpected( MakeShaderError( EShaderIssueCode::MissingBindingSlot, Message ) );
                 }
-                FShaderDiagnostic Diagnostic;
-                Diagnostic.Code       = EShaderIssueCode::MissingBindingSlot;
-                Diagnostic.Severity   = EShaderDiagnosticSeverity::Warning;
-                Diagnostic.Message    = std::move( Message );
-                Diagnostic.SourceFile = Location.File;
-                Diagnostic.Line       = Location.Line;
-                OutDiagnostics.push_back( std::move( Diagnostic ) );
+                OutDiagnostics.push_back( MakeShaderDiagnostic( EShaderDiagnosticSeverity::Warning,
+                                                                EShaderIssueCode::MissingBindingSlot, Message, Location.File,
+                                                                Location.Line ) );
             }
             else
             {

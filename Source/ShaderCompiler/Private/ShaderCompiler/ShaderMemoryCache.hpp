@@ -1,12 +1,11 @@
 /**
  * @file ShaderMemoryCache.hpp
- * @brief Bounded content-addressed in-memory shader cache.
+ * @brief Adapter exposing Core's bounded cache through the shader cache interface.
  */
 
 #pragma once
 
-#include <HAL/LockGuard.hpp>
-#include <HAL/PlatformMutex.hpp>
+#include <Memory/Cache.hpp>
 
 #include <ShaderCompiler/ShaderCompilerInterface.hpp>
 
@@ -29,10 +28,7 @@ public:
 
 private:
 
-    mutable HAL::FPlatformSharedMutex Mutex;
-    TMap<UInt64, FShaderCompileOutputRef> Entries;
-    TVector<UInt64> EvictionOrder;
-    USize MaxEntries;
+    mutable TCache<UInt64, FShaderCompileOutput> Cache;
 };
 
 } // namespace Lumen
