@@ -37,6 +37,7 @@ not a rule file; `agents/README.md` is an internal index.
 | `RHIOpenGL` | built (OpenGL 4.6; EGL on Linux/macOS, WGL on Windows; full conformance matrix on Linux) | `modules/RHIOpenGL.md` |
 | `Scene` | built (shared library) | `modules/Scene.md` |
 | `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
+| `ShaderCompiler` | built (shared library; CPU frontend + declarative program library) | `modules/ShaderCompiler.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Launch` | built (shared library; generic kernel and plugin host) | `modules/Launch.md` |
 | `Runtime` | built (shared library; domain services and native providers) | `modules/Runtime.md` |
