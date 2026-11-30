@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "Core/CoreDefinitions.hpp"
 #include <Core/CoreTypes.hpp>
 #include <CoreExport.hpp>
 #include <Memory/Span.hpp>
@@ -31,14 +32,14 @@ namespace FHash
      * @param InBytes Bytes to hash.
      * @return Stable 64-bit hash.
      */
-    [[nodiscard]] CORE_EXPORT UInt64 BytesHash ( TSpan<const Byte> InBytes ) noexcept;
+    [[nodiscard]] constexpr CORE_EXPORT UInt64 BytesHash ( TSpan<const Byte> InBytes ) noexcept;
 
     /**
      * @brief Hashes a string and mixes its length into the result.
      * @param InString String to hash.
      * @return Stable 64-bit hash.
      */
-    [[nodiscard]] CORE_EXPORT UInt64 StringHash ( FStringView InString ) noexcept;
+    [[nodiscard]] constexpr CORE_EXPORT UInt64 StringHash ( FStringView InString ) noexcept;
 
     /**
      * @brief Mixes a value into an existing hash; the operation is order-sensitive.
@@ -46,7 +47,15 @@ namespace FHash
      * @param InValue Value to mix in.
      * @return Combined hash.
      */
-    [[nodiscard]] CORE_EXPORT UInt64 HashCombine ( UInt64 InSeed, UInt64 InValue ) noexcept;
+    [[nodiscard]] constexpr CORE_EXPORT UInt64 HashCombine ( UInt64 InSeed, UInt64 InValue ) noexcept;
+
+    /**
+     * @brief Mixes a 64-bit value into a hash.
+     * @details Its role is to disperse the bits of an already calculated hash.
+     * @param InValue Value to mix in.
+     * @return Mixed hash value.
+     */
+    [[nodiscard]] CORE_EXPORT constexpr UInt64 Mix64 ( UInt64 InValue ) noexcept;
 
 } // namespace FHash
 
