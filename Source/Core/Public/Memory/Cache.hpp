@@ -11,10 +11,11 @@
 #include <HAL/LockGuard.hpp>
 #include <HAL/PlatformMutex.hpp>
 
-#include <Memory/UniquePtr.hpp>
 #include <Memory/SharedPtr.hpp>
-#include <Templates/Vector.hpp>
+#include <Memory/UniquePtr.hpp>
 #include <Templates/Map.hpp>
+#include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
 
 #include <future>
 
@@ -43,21 +44,22 @@ public:
 
     explicit TCache ( USize InMaxEntries ) noexcept;
 
-    /** @return The cached value, or a null pointer on miss. */
-    [[nodiscard]] TSharedPtr<const TValue> Find ( const TKey &InKey ) noexcept;
+    /** @return The cached value, or an empty optional on miss. */
+    [[nodiscard]] TOptional<TSharedPtr<const TValue>> Find ( const TKey &InKey ) noexcept;
 
     /**
      * @brief Inserts a value (no-op if the key is already present: content-addressed => same content).
-     * @return The canonical cached value (the pre-existing one if any), null if InValue is null.
+     * @return An optional holding the canonical cached value (the pre-existing one if any), empty if InValue is null.
      */
-    TSharedPtr<const TValue> Store ( const TKey &InKey, TSharedPtr<const TValue> InValue ) noexcept;
+    TOptional<TSharedPtr<const TValue>> Store ( const TKey &InKey, TSharedPtr<const TValue> InValue ) noexcept;
 
     /**
      * @brief Returns the cached value, or builds it with InFactory.
      * Concurrent callers on the same key wait for the first one instead of running the factory again.
-     * If the factory returns null, nothing is cached and waiters receive null.
+     * If the factory returns null, nothing is cached and waiters receive an empty optional.
      */
-    template <typename TFactory> [[nodiscard]] TSharedPtr<const TValue> FindOrCreate ( const TKey &InKey, TFactory &&InFactory );
+    template <typename TFactory>
+    [[nodiscard]] TOptional<TSharedPtr<const TValue>> FindOrCreate ( const TKey &InKey, TFactory &&InFactory );
 
     /** @return The cumulative stats for this cache. */
     [[nodiscard]] FCacheStats GetStats () const noexcept;
@@ -77,9 +79,12 @@ private:
 
 private:
 
-    using FSharedLock = HAL::TSharedLock<HAL::FPlatformSharedMutex>;
-    using FUniqueLock = HAL::TUniqueLock<HAL::FPlatformSharedMutex>;
-    using FFuture     = std::shared_future<TSharedPtr<const TValue>>;
+    using FSharedLock    = HAL::TSharedLock<HAL::FPlatformSharedMutex>;
+    using FUniqueLock    = HAL::TUniqueLock<HAL::FPlatformSharedMutex>;
+    using FValuePtr      = TSharedPtr<const TValue>;
+    using FValueOptional = TOptional<FValuePtr>;
+    using FPromise       = std::promise<FValueOptional>;
+    using FFuture        = std::shared_future<FValueOptional>;
 
     struct FSlot final
     {
@@ -96,10 +101,10 @@ private:
         alignas( CacheLineSize ) TMap<TKey, UInt32> SlotIndices;
         TMap<TKey, FFuture> Pending;
         TVector<FSlot> Slots;
-        UInt32 Hand = 0U;
-        USize Capacity     = 0U;
-        USize Insertions   = 0U;
-        USize Evictions    = 0U;
+        UInt32 Hand      = 0U;
+        USize Capacity   = 0U;
+        USize Insertions = 0U;
+        USize Evictions  = 0U;
 
         alignas( CacheLineSize ) TAtomic<USize> Hits{ 0U };
         TAtomic<USize> Misses{ 0U };
@@ -110,15 +115,15 @@ private:
     [[nodiscard]] FShard &SelectShard ( const TKey &InKey ) const noexcept;
 
     /** Lookup + visited flag. Valid under the shared OR the exclusive lock. No stats. */
-    [[nodiscard]] static TSharedPtr<const TValue> Lookup ( FShard &InShard, const TKey &InKey ) noexcept;
+    [[nodiscard]] static FValueOptional Lookup ( FShard &InShard, const TKey &InKey ) noexcept;
 
-    [[nodiscard]] static TSharedPtr<const TValue> FindInShard ( FShard &InShard, const TKey &InKey ) noexcept;
+    [[nodiscard]] static FValueOptional FindInShard ( FShard &InShard, const TKey &InKey ) noexcept;
 
     /** Exclusive lock required. The evicted value (if any) is handed back so the caller destroys it after unlock. */
-    [[nodiscard]] static TSharedPtr<const TValue> InsertLocked ( FShard &InShard,
-                                                                 const TKey &InKey,
-                                                                 TSharedPtr<const TValue> InValue,
-                                                                 TSharedPtr<const TValue> &OutEvicted ) noexcept;
+    [[nodiscard]] static FValueOptional InsertLocked ( FShard &InShard,
+                                                       const TKey &InKey,
+                                                       TSharedPtr<const TValue> InValue,
+                                                       TSharedPtr<const TValue> &OutEvicted ) noexcept;
 
     /** Exclusive lock required. Slot array must be full. */
     [[nodiscard]] static UInt32 SelectVictim ( FShard &InShard ) noexcept;

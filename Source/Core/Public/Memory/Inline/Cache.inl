@@ -28,8 +28,7 @@ constexpr Lumen::USize Lumen::TCache<TKey, TValue, bTrackStats>::ComputeShardCou
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
 Lumen::TCache<TKey, TValue, bTrackStats>::TCache ( const USize InMaxEntries ) noexcept
     : MaxEntries( std::clamp<USize>( InMaxEntries, 1U, std::numeric_limits<UInt32>::max() ) ),
-      ShardCount( ComputeShardCount( MaxEntries ) ), ShardMask( ShardCount - 1U ),
-      Shards( MakeUnique<FShard[]>( ShardCount ) )
+      ShardCount( ComputeShardCount( MaxEntries ) ), ShardMask( ShardCount - 1U ), Shards( MakeUnique<FShard[]>( ShardCount ) )
 {
     /** INFO: The global bound is exact: the remainder is spread over the first shards. */
     const USize BaseCapacity = MaxEntries / ShardCount;
@@ -48,14 +47,14 @@ Lumen::TCache<TKey, TValue, bTrackStats>::TCache ( const USize InMaxEntries ) no
 }
 
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
-Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::Find ( const TKey &InKey ) noexcept
+Lumen::TOptional<Lumen::TSharedPtr<const TValue>> Lumen::TCache<TKey, TValue, bTrackStats>::Find ( const TKey &InKey ) noexcept
 {
     return FindInShard( SelectShard( InKey ), InKey );
 }
 
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
-Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::Store ( const TKey &InKey,
-                                                                                  TSharedPtr<const TValue> InValue ) noexcept
+Lumen::TOptional<Lumen::TSharedPtr<const TValue>>
+Lumen::TCache<TKey, TValue, bTrackStats>::Store ( const TKey &InKey, TSharedPtr<const TValue> InValue ) noexcept
 {
     if ( not InValue ) [[unlikely]]
     {
@@ -66,7 +65,7 @@ Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::Store 
 
     /** NOTE: Declare Evicted BEFORE the lock scope: destroyed AFTER unlock */
     TSharedPtr<const TValue> Evicted;
-    TSharedPtr<const TValue> Result;
+    FValueOptional Result;
     {
         const FUniqueLock Lock( Shard.Mutex );
         Result = InsertLocked( Shard, InKey, std::move( InValue ), Evicted );
@@ -77,7 +76,8 @@ Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::Store 
 
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
 template <typename TFactory>
-Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::FindOrCreate ( const TKey &InKey, TFactory &&InFactory )
+Lumen::TOptional<Lumen::TSharedPtr<const TValue>> Lumen::TCache<TKey, TValue, bTrackStats>::FindOrCreate ( const TKey &InKey,
+                                                                                                           TFactory &&InFactory )
 {
     static_assert(
         std::is_invocable_r_v<TSharedPtr<const TValue>, TFactory>,
@@ -86,25 +86,19 @@ Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::FindOr
     FShard &Shard = SelectShard( InKey );
 
     /** INFO: Fast path: shared lock only. */
-    if ( TSharedPtr<const TValue> Hit = FindInShard( Shard, InKey ) )
+    if ( FValueOptional Hit = FindInShard( Shard, InKey ) )
     {
         return Hit;
     }
 
     /** INFO: Slow path: become the creator, or wait for the creator already running. */
-    std::promise<TSharedPtr<const TValue>> Promise;
+    FPromise Promise;
     FFuture Waiting;
     {
         const FUniqueLock Lock( Shard.Mutex );
 
         /** INFO: Another thread may have finished between our shared miss and this lock. */
-        if ( TSharedPtr<const TValue> Hit = Lookup( Shard, InKey ) )
-        {
-            return Hit;
-        }
-
-        /** INFO: Another thread may have finished between our shared miss and this lock. */
-        if ( TSharedPtr<const TValue> Hit = Lookup( Shard, InKey ) )
+        if ( FValueOptional Hit = Lookup( Shard, InKey ) )
         {
             return Hit;
         }
@@ -134,24 +128,21 @@ Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::FindOr
         TCache &Owner;
         FShard &Shard;
         const TKey &Key;
-        std::promise<TSharedPtr<const TValue>> &Promise;
+        FPromise &Promise;
         Bool bDone = false;
 
-        FCacheFlight ( TCache &InOwner,
-                  FShard &InShard,
-                  const TKey &InKey,
-                  std::promise<TSharedPtr<const TValue>> &InPromise ) noexcept
+        FCacheFlight ( TCache &InOwner, FShard &InShard, const TKey &InKey, FPromise &InPromise ) noexcept
             : Owner( InOwner ), Shard( InShard ), Key( InKey ), Promise( InPromise )
         {
             /* */
         }
 
-        TSharedPtr<const TValue> Finish ( TSharedPtr<const TValue> InValue ) noexcept
+        FValueOptional Finish ( TSharedPtr<const TValue> InValue ) noexcept
         {
             bDone = true;
 
             TSharedPtr<const TValue> Evicted; /**< Destroyed last, after unlock and after waiters are released */
-            TSharedPtr<const TValue> Canonical;
+            FValueOptional Canonical;
             {
                 const FUniqueLock Lock( Shard.Mutex );
                 if ( InValue )
@@ -206,7 +197,8 @@ Lumen::USize Lumen::TCache<TKey, TValue, bTrackStats>::GetEntryCount () const no
     return Count;
 }
 
-template <typename TKey, typename TValue, Lumen::Bool bTrackStats> void Lumen::TCache<TKey, TValue, bTrackStats>::Clear () noexcept
+template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
+void Lumen::TCache<TKey, TValue, bTrackStats>::Clear () noexcept
 {
     for ( USize Index = 0U; Index < ShardCount; ++Index )
     {
@@ -247,7 +239,8 @@ auto Lumen::TCache<TKey, TValue, bTrackStats>::SelectShard ( const TKey &InKey )
 }
 
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
-Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::Lookup ( FShard &InShard, const TKey &InKey ) noexcept
+Lumen::TOptional<Lumen::TSharedPtr<const TValue>> Lumen::TCache<TKey, TValue, bTrackStats>::Lookup ( FShard &InShard,
+                                                                                                     const TKey &InKey ) noexcept
 {
     const auto Iterator = InShard.SlotIndices.find( InKey );
     if ( Iterator == InShard.SlotIndices.end() )
@@ -266,14 +259,14 @@ Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::Lookup
     {
         Visited.store( 1U, std::memory_order_relaxed );
     }
-    return Slot.Value; /**< Copied under the lock: the slot may be recycled right after unlock */
+    return FValueOptional( Slot.Value ); /**< Copied under the lock: the slot may be recycled right after unlock */
 }
 
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
-Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::FindInShard ( FShard &InShard,
-                                                                                        const TKey &InKey ) noexcept
+Lumen::TOptional<Lumen::TSharedPtr<const TValue>>
+Lumen::TCache<TKey, TValue, bTrackStats>::FindInShard ( FShard &InShard, const TKey &InKey ) noexcept
 {
-    TSharedPtr<const TValue> Result;
+    FValueOptional Result;
     {
         const FSharedLock Lock( InShard.Mutex );
         Result = Lookup( InShard, InKey );
@@ -289,15 +282,15 @@ Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::FindIn
 }
 
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
-Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::InsertLocked (
+Lumen::TOptional<Lumen::TSharedPtr<const TValue>> Lumen::TCache<TKey, TValue, bTrackStats>::InsertLocked (
     FShard &InShard, const TKey &InKey, TSharedPtr<const TValue> InValue, TSharedPtr<const TValue> &OutEvicted ) noexcept
 {
     /** INFO: Content-addressed: same key => same content. Keep the existing value (deduplicates pointers). */
     if ( const auto Iterator = InShard.SlotIndices.find( InKey ); Iterator != InShard.SlotIndices.end() )
     {
-        FSlot &Existing  = InShard.Slots[Iterator->second];
-        Existing.Visited = 1U; /**< Exclusive lock: no concurrent atomic_ref access */
-        return Existing.Value;
+        FSlot &Existing = InShard.Slots[Iterator->second];
+        /** INFO: Replacing the content is not an access: the CLOCK age stays untouched. */
+        return FValueOptional( Existing.Value );
     }
 
     UInt32 SlotIndex = 0U;
@@ -322,7 +315,7 @@ Lumen::TSharedPtr<const TValue> Lumen::TCache<TKey, TValue, bTrackStats>::Insert
 
     InShard.SlotIndices.emplace( InKey, SlotIndex );
     ++InShard.Insertions;
-    return InValue;
+    return FValueOptional( InValue );
 }
 
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
@@ -334,14 +327,13 @@ Lumen::UInt32 Lumen::TCache<TKey, TValue, bTrackStats>::SelectVictim ( FShard &I
     for ( ;; )
     {
         const UInt32 Current = InShard.Hand;
-        InShard.Hand                = ( Current + 1U == Size ) ? 0U : Current + 1U;
+        InShard.Hand         = ( Current + 1U == Size ) ? 0U : Current + 1U;
 
-        const FSlot &Slot = InShard.Slots[Current];
+        FSlot &Slot = InShard.Slots[Current];
         if ( Slot.Visited == 0U )
         {
             return Current;
         }
         Slot.Visited = 0U; /**< Second chance */
     }
-
 }
