@@ -289,7 +289,7 @@ template <typename Type> inline constexpr Bool IsOptionalV<TOptional<Type>> = tr
     do                                                                                                                           \
     {                                                                                                                            \
         auto &&LumenOptionalError_ = ( Expr );                                                                                   \
-        if ( static_cast<::Lumen::Bool>( LumenOptionalError_ ) ) [[unlikely]]                                                             \
+        if ( static_cast<::Lumen::Bool>( LumenOptionalError_ ) ) [[unlikely]]                                                    \
         {                                                                                                                        \
             return Lumen::Internal::PropagateError( *std::forward<decltype( LumenOptionalError_ )>( LumenOptionalError_ ) );     \
         }                                                                                                                        \

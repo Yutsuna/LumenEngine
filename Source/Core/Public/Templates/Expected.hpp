@@ -521,7 +521,7 @@ private:
 
 #define LUMEN_DETAIL_UNWRAP_IMPL( Tmp, Var, Expr, FailureExpr )                                                                  \
     auto &&Tmp = ( Expr );                                                                                                       \
-    if ( not static_cast<::Lumen::Bool>( Tmp ) ) [[unlikely]]                                                                             \
+    if ( not static_cast<::Lumen::Bool>( Tmp ) ) [[unlikely]]                                                                    \
     {                                                                                                                            \
         return FailureExpr;                                                                                                      \
     }                                                                                                                            \
@@ -531,7 +531,7 @@ private:
     do                                                                                                                           \
     {                                                                                                                            \
         auto &&Tmp = ( Expr );                                                                                                   \
-        if ( not static_cast<::Lumen::Bool>( Tmp ) ) [[unlikely]]                                                                         \
+        if ( not static_cast<::Lumen::Bool>( Tmp ) ) [[unlikely]]                                                                \
         {                                                                                                                        \
             return FailureExpr;                                                                                                  \
         }                                                                                                                        \
