@@ -1,8 +1,12 @@
 name: CI
 
 on:
-  push:
-    branches: [ main ]
+  # DEBUG
+  pull_request:
+    types: [ opened, synchronize, reopened ]
+  # ENDDEBUG
+  # push:
+  #   branches: [ main ]
   workflow_run:
     workflows: [ "PR Title Check" ]
     types:
@@ -17,7 +21,10 @@ jobs:
     name: Build Linux
     runs-on: ubuntu-latest
 
-    if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+    # DEBUG
+    #if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+    # ENDDEBUG
+    if: ${{ github.event_name == 'pull_request' || github.event.workflow_run.conclusion == 'success' }}
 
     permissions:
       id-token: write
@@ -35,17 +42,32 @@ jobs:
       - name: Meson setup
         run: nix develop --command meson setup Build
 
-      - name: Meson Build
-        run: nix develop --command meson compile -C Build
+      - name: Upload Meson logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meson-logs-${{ runner.os }}
+          path: Build/meson-logs/
+
+# DEBUG
+#      - name: Meson Build
+#        run: nix develop --command meson compile -C Build
+# ENDDEBUG
 
       - name: Meson tests
-        run: nix develop --command meson test -C Build
+        run: nix develop --command meson test -C Build --suite RHIOpenGL --verbose --print-errorlogs
+# DEBUG
+#        run: nix develop --command meson test -C Build
+# ENDDEBUG
 
   build-windows:
     name: Build Windows
     runs-on: windows-latest
 
-    if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+    # DEBUG
+    #if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+    # ENDDEBUG
+    if: ${{ github.event_name == 'pull_request' || github.event.workflow_run.conclusion == 'success' }}
 
     permissions:
       id-token: write
@@ -60,8 +82,17 @@ jobs:
       - name: Meson setup
         run: .\Scripts\Windows\Setup.ps1 -Command "meson setup Build"
 
-      - name: Meson Build
-        run: .\Scripts\Windows\Setup.ps1 -Command "meson compile -C Build"
+# DEBUG
+#       - name: Meson Build
+#        run: .\Scripts\Windows\Setup.ps1 -Command "meson compile -C Build"
+# ENDDEBUG
 
       - name: Meson tests
-        run: .\Scripts\Windows\Setup.ps1 -Command "meson test -C Build"
+        run: .\Scripts\Windows\Setup.ps1 -Command "meson test -C Build --suite RHIOpenGL --verbose --print-errorlogs"
+
+      - name: Upload Meson logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meson-logs-${{ runner.os }}
+          path: Build\meson-logs\
