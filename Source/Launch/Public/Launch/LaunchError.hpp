@@ -27,7 +27,7 @@ namespace Launch
         MissingArgument,
         InvalidArgument,
         InvalidConfiguration,
-        ModuleCreationFailed,
+        ConfigParseFailed,
         OutOfMemory,
         Unknown,
     };

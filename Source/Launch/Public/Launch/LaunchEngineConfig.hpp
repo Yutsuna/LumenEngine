@@ -5,10 +5,10 @@
 
 #pragma once
 
+#include <Launch/LaunchError.hpp>
 #include <LaunchExport.hpp>
 
-#include <Core/CoreTypes.hpp>
-#include <String/String.hpp>
+#include <Filesystem/Path.hpp>
 
 namespace Lumen
 {
@@ -107,14 +107,19 @@ namespace Launch
          *
          * NOTE: Supported extensions: [ TODO ]
          */
-        static FLaunchEngineConfig FromFile ( const FString &Path ) noexcept;
+        static TLaunchResult<FLaunchEngineConfig> FromFile ( const Filesystem::FPath &FilePath ) noexcept;
 
         /**
          * @brief Parse the configuration from the command line.
          *
          * NOTE: For schema of parameters: see --help
          */
-        static FLaunchEngineConfig FromCommandLine ( Int32 Argc, const AnsiChar *Argv[] ) noexcept;
+        static TLaunchResult<FLaunchEngineConfig> FromCommandLine ( Int32 Argc, const AnsiChar *Argv[] ) noexcept;
+
+    private:
+
+        FLaunchEngineConfig () noexcept  = default;
+        ~FLaunchEngineConfig () noexcept = default;
     };
 
 } // namespace Launch
