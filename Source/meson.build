@@ -5,6 +5,10 @@
 
 subdir('Meson/')
 
+# subdir('Examples') in the root leaves its ModuleDefinition in this scope.
+# Capture it before the loop below reuses the same variable name.
+ExternalModuleDefinition = ModuleDefinition
+
 ModuleNames = [
     'Core',
     'Maths',
@@ -17,6 +21,7 @@ ModuleNames = [
 ModuleNames += [
     'Scene',
     'Renderer',
+    'ShaderCompiler',
     'AppCore',
     'Launch',
     'Runtime',
@@ -29,9 +34,17 @@ ModuleDefinitions = []
 foreach ModuleName : ModuleNames
     if FileSystem.is_file(ModuleName / 'meson.build')
         subdir(ModuleName)
-        ModuleDefinitions += [ModuleDefinition + { 'SourceDirRel' : ModuleName }]
+        ModuleDefinitions += [ModuleDefinition + {
+            'SourceDirRel' : FileSystem.relative_to(ModuleDefinition.get('SourceDir'), SourceRoot)
+        }]
     endif
 endforeach
+
+# External modules are declared exactly like Source modules: one
+# ModuleDefinition dict. Derive their path the same way, from SourceDir.
+ModuleDefinitions += [ExternalModuleDefinition + {
+    'SourceDirRel' : FileSystem.relative_to(ExternalModuleDefinition.get('SourceDir'), SourceRoot)
+}]
 
 subdir('Meson/Public')
 subdir('Meson/Private')

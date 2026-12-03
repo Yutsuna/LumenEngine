@@ -1,11 +1,12 @@
 /**
  * @file ExpectedTests.cpp
- * @brief Unit tests for TExpected class
+ * @brief Unit tests for TExpected and the result propagation macros
  */
 
 #include <Concepts/SameAs.hpp>
 #include <String/String.hpp>
 #include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <concepts>
@@ -80,14 +81,127 @@ namespace
     static_assert( not std::is_trivially_copyable_v<TExpected<FString, FString>> );
     static_assert( sizeof( TExpected<Int32, Int32> ) == 2U * sizeof( Int32 ) );
     static_assert( sizeof( TExpected<void, Int32> ) == 2U * sizeof( Int32 ) );
-    static_assert( std::same_as<decltype( Internal::UnpackExpected( std::declval<TExpected<Int32, Int32> &>() ) ), Int32 &> );
-    static_assert( std::same_as<decltype( Internal::UnpackExpected( std::declval<TExpected<Int32, Int32> &&>() ) ), Int32 &&> );
+    static_assert( std::same_as<decltype( Internal::UnpackResult( std::declval<TExpected<Int32, Int32> &>() ) ), Int32 &> );
+    static_assert( std::same_as<decltype( Internal::UnpackResult( std::declval<TExpected<Int32, Int32> &&>() ) ), Int32 &&> );
+    static_assert(
+        std::same_as<decltype( Internal::UnpackResult( std::declval<TExpected<void, Int32> &>() ) ), Internal::FExpectVoid> );
+
+    /** @brief Error implicitly convertible to the target error: exercises the generic ConvertError fallback. */
+    struct FConvertibleError
+    {
+        constexpr operator Int32 () const noexcept
+        {
+            return 77;
+        }
+    };
+
+    /** @brief Source error for a cross-layer ADL ConvertError overload. */
+    struct FSourceError
+    {
+        Int32 Code;
+    };
+
+    /** @brief Target error produced by the ADL ConvertError overload. */
+    struct FTargetError
+    {
+        Int32 Code;
+    };
+
+    /** @brief Non-template ADL overload: found from the error type's namespace, not by ordinary lookup. */
+    constexpr FTargetError ConvertError ( Internal::TErrorTag<FTargetError>, const FSourceError &InError ) noexcept
+    {
+        return FTargetError{ InError.Code + 1 };
+    }
+
+    static_assert( CErrorConvertibleTo<FConvertibleError, Int32> );
+    static_assert( CErrorConvertibleTo<FSourceError, FTargetError> );
 
     TExpected<void, EExpectedTestError> MutateThroughExpect ( TExpected<FString, EExpectedTestError> &Expected )
     {
         LUMEN_EXPECT( Value, Expected );
         Value.append( "-updated" );
         return {};
+    }
+
+    TExpected<Int32, EExpectedTestError> ExpectValue ( const TExpected<Int32, EExpectedTestError> &InExpected )
+    {
+        LUMEN_EXPECT( Value, InExpected );
+        return Value + 1;
+    }
+
+    TExpected<FString, EExpectedTestError> MoveThroughExpect ( TExpected<FString, EExpectedTestError> &&InExpected )
+    {
+        LUMEN_EXPECT( Value, std::move( InExpected ) );
+        return std::move( Value );
+    }
+
+    TExpected<void, EExpectedTestError> ExpectVoid ( const TExpected<void, EExpectedTestError> &InExpected )
+    {
+        LUMEN_EXPECT( _, InExpected );
+        return {};
+    }
+
+    TExpected<Int32, Int32> PropagateConvertibleError ( const TExpected<Int32, FConvertibleError> &InExpected )
+    {
+        LUMEN_EXPECT( Value, InExpected );
+        return Value;
+    }
+
+    TExpected<Int32, FTargetError> PropagateAdlError ( const TExpected<Int32, FSourceError> &InExpected )
+    {
+        LUMEN_EXPECT( Value, InExpected );
+        return Value;
+    }
+
+    TExpected<Int32, EExpectedTestError> TryExpectError ( const TExpected<Int32, EExpectedTestError> &InExpected,
+                                                          Int32 &InOutCalls )
+    {
+        ++InOutCalls;
+        LUMEN_TRY_EXPECT_ERROR( InExpected );
+        ++InOutCalls;
+        return 21;
+    }
+
+    TExpected<void, EExpectedTestError> TryExpectVoid ( const TExpected<void, EExpectedTestError> &InExpected, Int32 &InOutCalls )
+    {
+        ++InOutCalls;
+        LUMEN_TRY_EXPECT_ERROR( InExpected );
+        ++InOutCalls;
+        return {};
+    }
+
+    TExpected<Int32, EExpectedTestError> ExpectAsError ( const TExpected<Int32, EExpectedTestError> &InExpected )
+    {
+        LUMEN_EXPECT_AS( Value, InExpected, EExpectedTestError::ErrorB );
+        return Value;
+    }
+
+    TOptional<Int32> OptionalValue ( const TOptional<Int32> &InOptional )
+    {
+        LUMEN_OPTIONAL( Value, InOptional );
+        return TOptional<Int32>( Value * 2 );
+    }
+
+    TExpected<Int32, EExpectedTestError> OptionalAsError ( const TOptional<Int32> &InOptional )
+    {
+        LUMEN_OPTIONAL_AS( Value, InOptional, EExpectedTestError::ErrorA );
+        return Value;
+    }
+
+    TOptional<Int32> TryOptional ( const TOptional<Int32> &InOptional, Int32 &InOutCalls )
+    {
+        ++InOutCalls;
+        LUMEN_TRY_OPTIONAL( InOptional );
+        ++InOutCalls;
+        return InOptional;
+    }
+
+    TExpected<Int32, EExpectedTestError> TryOptionalError ( const TOptional<EExpectedTestError> &InError, Int32 &InOutCalls )
+    {
+        ++InOutCalls;
+        LUMEN_TRY_OPTIONAL_ERROR( InError );
+        ++InOutCalls;
+        return 42;
     }
 
     LUMEN_TEST( Expected_Constructor, ValueLValue )
@@ -740,6 +854,228 @@ namespace
     {
         static_assert(
             Concepts::CSameAs<TExpected<void, EExpectedTestError>::Rebind<Int32>, TExpected<Int32, EExpectedTestError>> );
+    }
+
+    /**
+     * Result propagation macros
+     */
+
+    LUMEN_TEST( Expected_ExpectMacro, UnwrapsValue )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( 21 );
+        const auto Result = ExpectValue( Source );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( *Result, 22 );
+    }
+
+    LUMEN_TEST( Expected_ExpectMacro, PropagatesResultError )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( FUnexpect{}, EExpectedTestError::ErrorB );
+        const auto Result = ExpectValue( Source );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorB );
+    }
+
+    LUMEN_TEST( Expected_ExpectMacro, UnwrapsRValueValue )
+    {
+        TExpected<FString, EExpectedTestError> Source( FString( "MovedValue" ) );
+        const auto Result = MoveThroughExpect( std::move( Source ) );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( *Result, "MovedValue" );
+    }
+
+    LUMEN_TEST( Expected_ExpectMacro, VoidResult )
+    {
+        const TExpected<void, EExpectedTestError> Success;
+        const auto SuccessResult = ExpectVoid( Success );
+        LUMEN_CHECK_HAS_VALUE( SuccessResult );
+
+        const TExpected<void, EExpectedTestError> Failure( FUnexpect{}, EExpectedTestError::ErrorA );
+        const auto FailureResult = ExpectVoid( Failure );
+        LUMEN_CHECK_HAS_ERROR( FailureResult );
+        LUMEN_CHECK_EQ( FailureResult.Error(), EExpectedTestError::ErrorA );
+    }
+
+    LUMEN_TEST( Expected_ExpectMacro, ConvertsErrorThroughFallback )
+    {
+        const TExpected<Int32, FConvertibleError> Source( FUnexpect{}, FConvertibleError{} );
+        const auto Result = PropagateConvertibleError( Source );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), 77 );
+    }
+
+    LUMEN_TEST( Expected_ExpectMacro, ConvertsErrorThroughAdl )
+    {
+        const TExpected<Int32, FSourceError> Source( FUnexpect{}, FSourceError{ 41 } );
+        const auto Result = PropagateAdlError( Source );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error().Code, 42 );
+    }
+
+    LUMEN_TEST( Expected_TryExpectErrorMacro, SuccessContinues )
+    {
+        Int32 Calls = 0;
+        const TExpected<Int32, EExpectedTestError> Source( 21 );
+        const auto Result = TryExpectError( Source, Calls );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( *Result, 21 );
+        LUMEN_CHECK_EQ( Calls, 2 );
+    }
+
+    LUMEN_TEST( Expected_TryExpectErrorMacro, ErrorShortCircuits )
+    {
+        Int32 Calls = 0;
+        const TExpected<Int32, EExpectedTestError> Source( FUnexpect{}, EExpectedTestError::ErrorA );
+        const auto Result = TryExpectError( Source, Calls );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorA );
+        LUMEN_CHECK_EQ( Calls, 1 );
+    }
+
+    LUMEN_TEST( Expected_TryExpectErrorMacro, VoidErrorShortCircuits )
+    {
+        Int32 Calls = 0;
+        const TExpected<void, EExpectedTestError> Success;
+        const auto SuccessResult = TryExpectVoid( Success, Calls );
+
+        LUMEN_CHECK_HAS_VALUE( SuccessResult );
+        LUMEN_CHECK_EQ( Calls, 2 );
+
+        Calls = 0;
+        const TExpected<void, EExpectedTestError> Failure( FUnexpect{}, EExpectedTestError::ErrorB );
+        const auto FailureResult = TryExpectVoid( Failure, Calls );
+
+        LUMEN_CHECK_HAS_ERROR( FailureResult );
+        LUMEN_CHECK_EQ( FailureResult.Error(), EExpectedTestError::ErrorB );
+        LUMEN_CHECK_EQ( Calls, 1 );
+    }
+
+    LUMEN_TEST( Expected_ExpectAsMacro, SuccessUnwrapsValue )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( 21 );
+        const auto Result = ExpectAsError( Source );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( *Result, 21 );
+    }
+
+    LUMEN_TEST( Expected_ExpectAsMacro, FailureUsesProvidedError )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( FUnexpect{}, EExpectedTestError::ErrorA );
+        const auto Result = ExpectAsError( Source );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorB );
+    }
+
+    LUMEN_TEST( ResultMacros_OptionalMacro, ExpectUnwrapsValue )
+    {
+        const TOptional<Int32> Source( 21 );
+        const auto Result = OptionalValue( Source );
+
+        LUMEN_CHECK_TRUE( Result.HasValue() );
+        LUMEN_CHECK_EQ( *Result, 42 );
+    }
+
+    LUMEN_TEST( ResultMacros_OptionalMacro, ExpectAbsenceReturnsEmpty )
+    {
+        const TOptional<Int32> Source;
+        const auto Result = OptionalValue( Source );
+
+        LUMEN_CHECK_FALSE( Result.HasValue() );
+    }
+
+    LUMEN_TEST( ResultMacros_OptionalMacro, OptionalAsSuccessUnwrapsValue )
+    {
+        const TOptional<Int32> Source( 21 );
+        const auto Result = OptionalAsError( Source );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( *Result, 21 );
+    }
+
+    LUMEN_TEST( ResultMacros_OptionalMacro, OptionalAsAbsenceBecomesError )
+    {
+        const TOptional<Int32> Source;
+        const auto Result = OptionalAsError( Source );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorA );
+    }
+
+    LUMEN_TEST( ResultMacros_OptionalMacro, TryOptionalSuccessContinues )
+    {
+        Int32 Calls = 0;
+        const TOptional<Int32> Source( 21 );
+        const auto Result = TryOptional( Source, Calls );
+
+        LUMEN_CHECK_TRUE( Result.HasValue() );
+        LUMEN_CHECK_EQ( *Result, 21 );
+        LUMEN_CHECK_EQ( Calls, 2 );
+    }
+
+    LUMEN_TEST( ResultMacros_OptionalMacro, TryOptionalAbsenceShortCircuits )
+    {
+        Int32 Calls = 0;
+        const TOptional<Int32> Source;
+        const auto Result = TryOptional( Source, Calls );
+
+        LUMEN_CHECK_FALSE( Result.HasValue() );
+        LUMEN_CHECK_EQ( Calls, 1 );
+    }
+
+    LUMEN_TEST( ResultMacros_OptionalMacro, TryOptionalErrorEmptyContinues )
+    {
+        Int32 Calls = 0;
+        const TOptional<EExpectedTestError> Source;
+        const auto Result = TryOptionalError( Source, Calls );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( *Result, 42 );
+        LUMEN_CHECK_EQ( Calls, 2 );
+    }
+
+    LUMEN_TEST( ResultMacros_OptionalMacro, TryOptionalErrorHasValuePropagates )
+    {
+        Int32 Calls = 0;
+        const TOptional<EExpectedTestError> Source( EExpectedTestError::ErrorB );
+        const auto Result = TryOptionalError( Source, Calls );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorB );
+        LUMEN_CHECK_EQ( Calls, 1 );
+    }
+
+    LUMEN_TEST( ResultMacros_Internal, MakeOptionalFailureUsesFactoryForOptional )
+    {
+        auto Failure                                      = Internal::MakeOptionalFailure( TOptional<Int32>(), [] ()
+        {
+            return EExpectedTestError::ErrorA;
+        } );
+        const TExpected<Int32, EExpectedTestError> Result = std::move( Failure );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorA );
+    }
+
+    LUMEN_TEST( ResultMacros_Internal, MakeOptionalFailureReusesResultError )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( FUnexpect{}, EExpectedTestError::ErrorB );
+        auto Failure                                      = Internal::MakeOptionalFailure( Source, [] ()
+        {
+            return EExpectedTestError::ErrorA;
+        } );
+        const TExpected<Int32, EExpectedTestError> Result = std::move( Failure );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorB );
     }
 
 } // namespace

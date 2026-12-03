@@ -22,7 +22,7 @@ foreach ModuleDefinition : ModuleDefinitions
     IncludeDirectories = PublicIncludeDirectories
 
     PrivateDirectory = ModuleDefinition.get('Private', 'Private')
-    RelPrivatePath = '../../@0@/@1@'.format(ModuleSourceDirRel, PrivateDirectory)
+    RelPrivatePath = FileSystem.relative_to(PrivatePath, meson.current_source_dir())
 
     if FileSystem.is_dir(RelPrivatePath)
         IncludeDirectories += include_directories(RelPrivatePath)
@@ -31,7 +31,7 @@ foreach ModuleDefinition : ModuleDefinitions
     PrivateSources = []
 
     if FileSystem.is_dir(PrivatePath)
-        FindResult = run_command(PythonInterpreter, SourceGlobber, PrivatePath, check : false)
+        FindResult = run_command(PythonInterpreter, SourceGlobber, PrivatePath, meson.current_source_dir(), check : false)
         if FindResult.returncode() != 0
             error(
                 'Could not list sources for module @0@: @1@'
@@ -60,7 +60,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
     if HasTestExclusions
         foreach ExcludedFileName : TestsExcludeFiles
-            ExcludedFilePath = PrivatePath / ExcludedFileName
+            ExcludedFilePath = RelPrivatePath / ExcludedFileName
             if not FileSystem.is_file(ExcludedFilePath)
                 error(
                     'Module @0@ tests exclude @1@, which does not exist.'
@@ -115,25 +115,30 @@ foreach ModuleDefinition : ModuleDefinitions
     ResolvedDependencies += ModuleDefinition.get('ExternalDeps', [])
     TargetDependencies += ModuleDefinition.get('ExternalDeps', [])
 
-    CompileArguments = ALL_WARNINGS
+    CompileArguments = ALL_WARNINGS + ModuleDefinition.get('ExtraCppArgs', [])
 
     if ModuleType == 'Executable'
-        MainFilePath = PrivatePath / 'Main.cpp'
+        MainFilePath = RelPrivatePath / 'Main.cpp'
         MainSources = []
         LibrarySources = PrivateSources
 
-        MainFile = files(MainFilePath)[0]
-        foreach SourcePath : PrivateSources
-            if SourcePath == MainFile
-                MainSources += SourcePath
-                LibrarySources = []
-                foreach OtherPath : PrivateSources
-                    if OtherPath != SourcePath
-                        LibrarySources += OtherPath
-                    endif
-                endforeach
-            endif
-        endforeach
+        # An executable is not required to provide its own main: libLaunch
+        # exports one. files() fails on a missing path, so only look for
+        # Main.cpp when it actually exists.
+        if FileSystem.is_file(MainFilePath)
+            MainFile = files(MainFilePath)[0]
+            foreach SourcePath : PrivateSources
+                if SourcePath == MainFile
+                    MainSources += SourcePath
+                    LibrarySources = []
+                    foreach OtherPath : PrivateSources
+                        if OtherPath != SourcePath
+                            LibrarySources += OtherPath
+                        endif
+                    endforeach
+                endif
+            endforeach
+        endif
 
         if MainSources.length() == 0
             MainSources = PrivateSources
@@ -198,8 +203,8 @@ foreach ModuleDefinition : ModuleDefinitions
         # the DLLs next to the executables removes any PATH requirement.
         SharedLibraryInstallDir = OSName == 'windows' ? get_option('bindir') : []
 
-        ModuleImplementation = static_library(
-            ModuleName + 'Implementation', PrivateSources,
+        ModuleImpl = static_library(
+            ModuleName + 'Impl', PrivateSources,
             include_directories : IncludeDirectories,
             dependencies : TargetDependencies,
             cpp_args : CompileArguments + BuildDefines,
@@ -209,7 +214,7 @@ foreach ModuleDefinition : ModuleDefinitions
         )
         ModuleTarget = shared_library(
             ModuleName,
-            link_whole : ModuleImplementation,
+            link_whole : ModuleImpl,
             include_directories : IncludeDirectories,
             dependencies : TargetDependencies,
             cpp_args : CompileArguments + BuildDefines,
@@ -229,13 +234,13 @@ foreach ModuleDefinition : ModuleDefinitions
         )
         ModuleTestDependency = declare_dependency(
             include_directories : PublicIncludeDirectories,
-            link_whole : ModuleImplementation,
+            link_whole : ModuleImpl,
             dependencies : TargetDependencies,
         )
 
         if HasTestExclusions
-            ModuleTestImplementation = static_library(
-                ModuleName + 'TestImplementation', TestPrivateSources,
+            ModuleTestImpl = static_library(
+                ModuleName + 'TestImpl', TestPrivateSources,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 cpp_args : CompileArguments + BuildDefines,
@@ -245,7 +250,7 @@ foreach ModuleDefinition : ModuleDefinitions
             )
             ModuleTestDependency = declare_dependency(
                 include_directories : PublicIncludeDirectories,
-                link_whole : ModuleTestImplementation,
+                link_whole : ModuleTestImpl,
                 dependencies : TargetDependencies,
             )
         endif

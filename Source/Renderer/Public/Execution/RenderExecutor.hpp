@@ -49,7 +49,10 @@ enum class ERenderExecutorError : UInt8
     ThreadCreationFailed,
 };
 
-/** @class IRenderCommandHandler */
+/**
+ * @class IRenderCommandHandler
+ * @brief Handles one render command on the render thread.
+ */
 class RENDERER_EXPORT IRenderCommandHandler
 {
 public:
@@ -60,7 +63,10 @@ public:
     virtual void HandleRenderCommand ( const FRenderCommand &InCommand, FRenderFrameStatus &InOutStatus ) noexcept = 0;
 };
 
-/** @class FRenderExecutor */
+/**
+ * @class FRenderExecutor
+ * @brief Owns the render thread and dispatches commands to a handler.
+ */
 class RENDERER_EXPORT FRenderExecutor final : public FNonCopyable, public FNonMovable
 {
 public:

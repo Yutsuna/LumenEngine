@@ -22,7 +22,7 @@ foreach ModuleDefinition : ModuleDefinitions
     TestSources = []
 
     if FileSystem.is_dir(TestsPath)
-        FindTestResult = run_command(PythonInterpreter, SourceGlobber, TestsPath, check : false)
+        FindTestResult = run_command(PythonInterpreter, SourceGlobber, TestsPath, meson.current_source_dir(), check : false)
         if FindTestResult.returncode() != 0
             error(
                 'Could not list tests for module @0@: @1@'
@@ -50,8 +50,8 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
         PrivateDirectory = ModuleDefinition.get('Private', 'Private')
         TestsDirectory = ModuleDefinition.get('Tests', 'Tests')
 
-        RelPrivatePath = '../../@0@/@1@'.format(ModuleSourceDirRel, PrivateDirectory)
-        RelTestsPath = '../../@0@/@1@'.format(ModuleSourceDirRel, TestsDirectory)
+        RelPrivatePath = FileSystem.relative_to(PrivatePath, meson.current_source_dir())
+        RelTestsPath = FileSystem.relative_to(TestsPath, meson.current_source_dir())
 
         TestIncludeDirectories = PublicIncludes.get(ModuleName, [])
         TestIncludeDirectories += include_directories(RelTestsPath)

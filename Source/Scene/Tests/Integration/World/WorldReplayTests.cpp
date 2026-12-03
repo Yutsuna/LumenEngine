@@ -193,7 +193,8 @@ namespace
         TAtomic<UInt32> LastError = { 0U };
     };
 
-    /** @class FJournalHashingActor
+    /**
+     * @class FJournalHashingActor
      * @brief Folds every received payload into one canonical FNV-1a digest.
      */
     class FJournalHashingActor final : public AActor

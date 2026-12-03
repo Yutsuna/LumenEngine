@@ -3,8 +3,8 @@
  * @brief Functional tests for single-thread multicast delegates.
  */
 
-#include <Delegates/MulticastDelegate.hpp>
 #include <Memory/UniquePtr.hpp>
+#include <Services/MulticastDelegate.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen

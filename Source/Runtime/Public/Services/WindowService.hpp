@@ -1,43 +1,53 @@
 /**
  * @file WindowService.hpp
- * @brief Public window control contract without exposing an owning native window.
+ * @brief Window contract as topics: one retained model, one typed command. No owning handle exposed.
  */
 
 #pragma once
 
-#include <Delegates/MulticastDelegate.hpp>
-#include <Generic/GenericNativeWindowHandles.hpp>
+#include <Engine/EngineBus.hpp>
+
 #include <Maths/Vec.hpp>
-#include <RuntimeExport.hpp>
 #include <String/StringView.hpp>
 #include <Templates/Optional.hpp>
+
+#include <Generic/GenericNativeWindowHandles.hpp>
+
+#include <RuntimeExport.hpp>
 
 namespace Lumen
 {
 
-namespace Launch
+/**
+ * @struct FWindowState
+ * @brief Retained model of the window. Withdrawn by the provider when the window is destroyed;
+ *        never advertised in headless runs, hence EBusTopicNeed::Optional on the subscriber side.
+ */
+struct RUNTIME_EXPORT FWindowState
+{
+    Maths::FVec2i Extent{};
+    TOptional<FNativeWindowHandles> NativeHandles;
+};
+
+namespace Topics
 {
 
     /**
-     * @class IWindowService
-     * @brief Controls one native window and publishes its game-thread resize events.
+     * @namespace Window
+     * @brief Window contract as topics.
      */
-    class RUNTIME_EXPORT IWindowService
+    namespace Window
     {
-    public:
 
-        using FResizeEvent = TMulticastDelegate<Maths::FVec2i>;
+        /** @brief Window state topic. */
+        inline constexpr Runtime::TBusTopic<FWindowState> State{ .Name      = "Window.State",
+                                                                 .Retention = Runtime::EBusTopicRetention::Latest };
 
-        virtual ~IWindowService () noexcept = default;
+        /** @brief Set title request topic. The only possible failure is transport (NoResponder in headless). */
+        inline constexpr Runtime::TBusRequestTopic<FStringView, void> SetTitle{ .Name = "Window.SetTitle" };
 
-    public:
+    } // namespace Window
 
-        [[nodiscard]] virtual Maths::FVec2i GetExtent () const noexcept                          = 0;
-        [[nodiscard]] virtual TOptional<FNativeWindowHandles> GetNativeHandles () const noexcept = 0;
-        virtual void SetTitle ( FStringView InTitle ) noexcept                                   = 0;
-        [[nodiscard]] virtual FResizeEvent &OnResized () noexcept                                = 0;
-    };
-
-} // namespace Launch
+} // namespace Topics
 
 } // namespace Lumen
