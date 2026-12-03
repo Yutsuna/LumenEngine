@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Algo/Any.hpp>
 #include <String/StringUtils.hpp>
 
 /**
@@ -23,14 +24,24 @@ constexpr Lumen::Bool Lumen::IsSpace ( const AnsiChar *const InCString ) noexcep
         return false;
     }
 
-    for ( const AnsiChar *Ptr = InCString; *Ptr != '\0'; ++Ptr )
+    return not Algo::AnyOf( FStringView( InCString ), [] ( AnsiChar Char ) noexcept
     {
-        if ( not IsSpace( *Ptr ) )
-        {
-            return false;
-        }
+        return not IsSpace( Char );
+    } );
+}
+
+constexpr Lumen::FStringView Lumen::StripBOM ( Lumen::FStringView InString ) noexcept
+{
+    if ( InString.starts_with( "\xEF\xBB\xBF" ) )
+    {
+        InString.remove_prefix( 3 );
     }
-    return true;
+    return InString;
+}
+
+constexpr Lumen::Bool Lumen::IsBlank ( const AnsiChar InChar ) noexcept
+{
+    return InChar == ' ' or InChar == '\t';
 }
 
 constexpr Lumen::Bool Lumen::IsDecimalDigit ( const AnsiChar InChar ) noexcept
@@ -148,7 +159,7 @@ constexpr Lumen::Bool Lumen::AppendCString ( AnsiChar *const InOutBuffer,
                                              const USize InCapacity,
                                              const AnsiChar *const InCString ) noexcept
 {
-    if ( InOutBuffer == nullptr or InCString == nullptr or InCapacity == 0 )
+    if ( InOutBuffer == nullptr or InCString == nullptr or InCapacity == 0 ) [[unlikely]]
     {
         return false;
     }

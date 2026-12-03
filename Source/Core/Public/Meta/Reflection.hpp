@@ -154,6 +154,23 @@ namespace Meta
 #endif
     }
 
+    /**
+     * @brief Invoke Callback( Name, Value ) for each enumerator of TEnum, in declaration order.
+     */
+    template <typename TEnum, typename TFunc>
+        requires std::is_enum_v<TEnum>
+    constexpr void ForEachEnumerator ( TFunc &&Callback ) noexcept
+    {
+#if LUMEN_HAS_REFLECTION
+        template for ( constexpr auto Enumerator : std::define_static_array( std::meta::enumerators_of( ^^TEnum ) ) )
+        {
+            Callback( FStringView( std::meta::identifier_of( Enumerator ) ), [:Enumerator:] );
+        }
+#else
+        static_cast<void>( Callback );
+#endif
+    }
+
 } // namespace Meta
 
 } // namespace Lumen

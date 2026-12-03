@@ -99,6 +99,9 @@ namespace Launch
         FLaunchInputConfig InputConfig;
         FLaunchRuntimeConfig RuntimeConfig;
 
+        FLaunchEngineConfig () noexcept  = default;
+        ~FLaunchEngineConfig () noexcept = default;
+
         /** @brief Return the default configuration */
         static FLaunchEngineConfig Default () noexcept;
 
@@ -115,11 +118,6 @@ namespace Launch
          * NOTE: For schema of parameters: see --help
          */
         static TLaunchResult<FLaunchEngineConfig> FromCommandLine ( Int32 Argc, const AnsiChar *Argv[] ) noexcept;
-
-    private:
-
-        FLaunchEngineConfig () noexcept  = default;
-        ~FLaunchEngineConfig () noexcept = default;
     };
 
 } // namespace Launch
