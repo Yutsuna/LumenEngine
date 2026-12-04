@@ -3,9 +3,10 @@
  * @brief TOML writer implementation.
  */
 
+#include <Parser/TOML/TOMLWriter.hpp>
+
 #include <Parser/ParserScanner.hpp>
 #include <Parser/TOML/TOMLReader.hpp>
-#include <Parser/TOML/TOMLWriter.hpp>
 
 #include <Algo/AnyOf.hpp>
 
@@ -16,13 +17,14 @@
 namespace
 {
 
-Lumen::Bool IsBareKey ( const Lumen::FStringView InKey )
+/** @brief True when InKey cannot be written bare and must be quoted. */
+Lumen::Bool NeedsQuote ( const Lumen::FStringView InKey )
 {
     if ( InKey.empty() )
     {
-        return false;
+        return true;
     }
-    return Lumen::Algo::AnyOf( InKey, [] ( Lumen::AnsiChar Character )
+    return Lumen::Algo::AnyOf( InKey, [] ( const Lumen::AnsiChar Character )
     {
         return not Lumen::Parser::FTOMLReader::IsBareKeyChar( Character );
     } );
@@ -30,64 +32,59 @@ Lumen::Bool IsBareKey ( const Lumen::FStringView InKey )
 
 /* */
 
-void WriteInline ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue );
-void WriteTable ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue, const Lumen::TVector<Lumen::FString> &InPath );
-void WriteSubTable ( Lumen::FString &Out,
-                     const Lumen::Parser::FParserValue &InValue,
-                     const Lumen::TVector<Lumen::FString> &InPath );
-
-/* */
-
+/** @brief Writes a key, bare when possible, basic-quoted otherwise. */
 void WriteKey ( Lumen::FString &Out, const Lumen::FStringView InKey )
 {
-    if ( IsBareKey( InKey ) )
+    if ( NeedsQuote( InKey ) )
     {
-        Out.append( InKey );
+        Lumen::Parser::Internal::WriteQuotedString( Out, InKey );
     }
     else
     {
-        Lumen::Parser::Internal::WriteQuotedString( Out, InKey );
+        Out.append( InKey );
     }
 }
 
 /* */
 
-void WriteArray /**< NOLINT(misc-no-recursion) */
-    ( Lumen::FString &Out, const Lumen::TVector<Lumen::Parser::FParserValue> &InValues )
+void WriteInline ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue );
+void WriteTable ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue, const Lumen::TVector<Lumen::FString> &InPath );
+
+/* */
+
+/** @brief Writes an array on a single line; objects inside become inline tables. */
+void WriteArray /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue )
 {
     Out.push_back( '[' );
-    for ( Lumen::USize Index = 0; Index < InValues.size(); ++Index )
+    for ( Lumen::USize Index = 0; Index < InValue.Items.size(); ++Index )
     {
         if ( Index != 0 )
         {
             Out.append( ", " );
         }
-        WriteInline( Out, InValues[Index] );
+        WriteInline( Out, InValue.Items[Index] );
     }
     Out.push_back( ']' );
 }
 
 /* */
 
-void WriteObject /**< NOLINT(misc-no-recursion) */
-    ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue )
+/** @brief Writes an object as a single-line inline table; null members are omitted. */
+void WriteInlineTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue )
 {
     Out.push_back( '{' );
     Lumen::Bool bFirst = true;
 
     for ( Lumen::USize Index = 0; Index < InValue.Keys.size(); ++Index )
     {
-
         if ( InValue.Items[Index].Kind == Lumen::Parser::EValueKind::Null )
         {
             continue;
         }
-
         if ( not bFirst )
         {
             Out.append( ", " );
         }
-
         bFirst = false;
         WriteKey( Out, InValue.Keys[Index] );
         Out.append( " = " );
@@ -98,46 +95,13 @@ void WriteObject /**< NOLINT(misc-no-recursion) */
 
 /* */
 
-void WriteScalar ( Lumen::FString &Out, const Lumen::FString &InKey, const Lumen::Parser::FParserValue &InValue )
-{
-    WriteKey( Out, InKey );
-    Out.append( " = " );
-    WriteInline( Out, InValue );
-}
-
-/* */
-
-void WriteSubTable /** NOLINT(misc-no-recursion) */
-    ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue, const Lumen::TVector<Lumen::FString> &InPath )
-{
-    Lumen::TVector<Lumen::FString> SubPath = InPath;
-
-    SubPath.push_back( InValue.Keys[Index] );
-    Out.append( "\n[" );
-
-    for ( Lumen::USize Segment = 0; Segment < SubPath.size(); ++Segment )
-    {
-        if ( Segment != 0 )
-        {
-            Out.push_back( '.' );
-        }
-        WriteKey( Out, SubPath[Segment] );
-    }
-
-    Out.append( "]\n" );
-
-    WriteTable( Out, InValue, SubPath );
-}
-
-/* */
-
-void WriteInline /**< NOLINT(misc-no-recursion) */
-    ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue )
+/** @brief Writes a value on a single line: bool, integer, float, string, array or inline table. */
+void WriteInline /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue )
 {
     switch ( InValue.Kind )
     {
     case Lumen::Parser::EValueKind::Null:
-        /** NOTE: TOML has no null; inside arrays/inline tables emit empty string */
+        /** NOTE: TOML has no null; inside arrays and inline tables emit an empty string */
         Lumen::Parser::Internal::WriteQuotedString( Out, "" );
         break;
     case Lumen::Parser::EValueKind::Bool:
@@ -150,15 +114,11 @@ void WriteInline /**< NOLINT(misc-no-recursion) */
         Lumen::Parser::Internal::WriteFloatKindPreserving( Out, InValue.Real, "nan", "inf" );
         break;
     case Lumen::Parser::EValueKind::Array:
-    {
-        WriteArray( Out, InValue.Items );
+        WriteArray( Out, InValue );
         break;
-    }
     case Lumen::Parser::EValueKind::Object:
-    {
-        WriteObject( Out, InValue );
+        WriteInlineTable( Out, InValue );
         break;
-    }
     default:
         Lumen::Parser::Internal::WriteQuotedString( Out, InValue.Text );
         break;
@@ -167,12 +127,51 @@ void WriteInline /**< NOLINT(misc-no-recursion) */
 
 /* */
 
-void WriteTable /**< NOLINT(misc-no-recursion) */
-    ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue, const Lumen::TVector<Lumen::FString> &InPath )
+/** @brief Writes a "Key = Value" assignment, without the trailing newline. */
+void WriteKeyValue ( Lumen::FString &Out, const Lumen::FStringView InKey, const Lumen::Parser::FParserValue &InValue )
+{
+    WriteKey( Out, InKey );
+    Out.append( " = " );
+    WriteInline( Out, InValue );
+}
+
+/* */
+
+/** @brief Writes the "[Path.Key]" header of a sub-table, then its body. */
+void WriteSubTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
+                                                       const Lumen::FStringView InKey,
+                                                       const Lumen::Parser::FParserValue &InValue,
+                                                       const Lumen::TVector<Lumen::FString> &InPath )
+{
+    Lumen::TVector<Lumen::FString> SubPath = InPath;
+    SubPath.push_back( Lumen::FString( InKey ) );
+
+    Out.append( "\n[" );
+    for ( Lumen::USize Segment = 0; Segment < SubPath.size(); ++Segment )
+    {
+        if ( Segment != 0 )
+        {
+            Out.push_back( '.' );
+        }
+        WriteKey( Out, SubPath[Segment] );
+    }
+    Out.append( "]\n" );
+
+    WriteTable( Out, InValue, SubPath );
+}
+
+/* */
+
+/**
+ * @brief Writes a table body: scalars and arrays first, then sub-tables under their own header.
+ *        Null members are omitted (TOML has no null; absent = default kept).
+ */
+void WriteTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
+                                                    const Lumen::Parser::FParserValue &InValue,
+                                                    const Lumen::TVector<Lumen::FString> &InPath )
 {
     /**
-     * INFO: Scalars / arrays first, then sub-tables.
-     *       Null members are omitted (absent = default kept).
+     * INFO: Scalars and arrays come first
      */
 
     for ( Lumen::USize Index = 0; Index < InValue.Keys.size(); ++Index )
@@ -182,13 +181,12 @@ void WriteTable /**< NOLINT(misc-no-recursion) */
         {
             continue;
         }
-
-        WriteScalar( Out, InValue.Keys[Index], Child );
+        WriteKeyValue( Out, InValue.Keys[Index], Child );
         Out.push_back( '\n' );
     }
 
     /**
-     * INFO: Sub-tables are written after scalars / arrays.
+     * INFO: Sub-tables come after, each under its own [Header]
      */
 
     for ( Lumen::USize Index = 0; Index < InValue.Keys.size(); ++Index )
@@ -198,16 +196,14 @@ void WriteTable /**< NOLINT(misc-no-recursion) */
         {
             continue;
         }
-
-        WriteTable( Out, Child, InPath );
-        WriteSubTable( Out, Child, InPath );
+        WriteSubTable( Out, InValue.Keys[Index], Child, InPath );
     }
 }
 
 } // namespace
 
 /**
- * Public
+ * Static
  */
 
 void Lumen::Parser::FTOMLWriter::WriteValue ( FString &Out, const FParserValue &InValue )

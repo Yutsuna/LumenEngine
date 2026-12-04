@@ -14,9 +14,10 @@
 namespace
 {
 
-inline Lumen::Bool IsRealNumber ( const Lumen::FStringView Number ) noexcept
+/** @brief True when a cleaned numeric token denotes a float (dot, exponent, inf, nan). */
+inline Lumen::Bool IsRealNumber ( const Lumen::FStringView InToken ) noexcept
 {
-    return Number.contains( '.' ) or Number.contains( 'e' ) or Number.contains( 'E' ) or Number == "inf" or Number == "nan";
+    return InToken.contains( '.' ) or InToken.contains( 'e' ) or InToken.contains( 'E' ) or InToken == "inf" or InToken == "nan";
 }
 
 } // namespace
@@ -95,22 +96,16 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLRea
     }
 }
 
+/* */
+
+Lumen::Bool Lumen::Parser::FTOMLReader::IsBareKeyChar ( const Lumen::AnsiChar InCharacter )
+{
+    return IsAsciiIdentifierChar( InCharacter ) or IsDecimalDigit( InCharacter );
+}
+
 /**
  * Private
  */
-
-void Lumen::Parser::FTOMLReader::SkipComment ()
-{
-    if ( Scanner.Peek() == '#' )
-    {
-        while ( not Scanner.AtEnd() and Scanner.Peek() != '\n' )
-        {
-            Scanner.Take();
-        }
-    }
-}
-
-/* */
 
 void Lumen::Parser::FTOMLReader::SkipBlanks ()
 {
@@ -123,6 +118,19 @@ void Lumen::Parser::FTOMLReader::SkipBlanks ()
             continue;
         }
         break;
+    }
+}
+
+/* */
+
+void Lumen::Parser::FTOMLReader::SkipComment ()
+{
+    if ( Scanner.Peek() == '#' )
+    {
+        while ( not Scanner.AtEnd() and Scanner.Peek() != '\n' )
+        {
+            Scanner.Take();
+        }
     }
 }
 
@@ -171,6 +179,10 @@ Lumen::Parser::TParseResult<Lumen::FString> Lumen::Parser::FTOMLReader::ParseKey
 {
     Scanner.SkipInlineSpaces();
 
+    /**
+     * INFO: Check for basic (quoted) string
+     */
+
     if ( Scanner.Peek() == '"' )
     {
         return Internal::ReadQuotedString( Scanner, '"' );
@@ -190,7 +202,7 @@ Lumen::Parser::TParseResult<Lumen::FString> Lumen::Parser::FTOMLReader::ParseKey
      */
 
     const USize Start = Scanner.GetPos();
-    while ( Lumen::IsAsciiIdentifierChar( Scanner.Peek() ) )
+    while ( IsBareKeyChar( Scanner.Peek() ) )
     {
         Scanner.Take();
     }
@@ -215,7 +227,6 @@ Lumen::Parser::TParseResult<Lumen::TVector<Lumen::FString>> Lumen::Parser::FTOML
 
     while ( true )
     {
-
         /**
          * INFO: Parse key segment
          */
@@ -238,14 +249,15 @@ Lumen::Parser::TParseResult<Lumen::TVector<Lumen::FString>> Lumen::Parser::FTOML
 /* */
 
 Lumen::Parser::TParseResult<Lumen::Parser::FParserValue *>
-Lumen::Parser::FTOMLReader::Navigate ( FParserValue &Root, const TVector<FString> &Path, const Bool bAll )
+Lumen::Parser::FTOMLReader::Navigate ( FParserValue &Root, const TVector<FString> &Path, const Bool bInAll )
 {
     /**
-     * INFO: Count = size - 1 because of the trailing separator
+     * INFO: The last segment names the key to insert; only bInAll (table headers)
+     *       descends into it, key-value pairs stop one segment earlier.
      */
 
     FParserValue *Cursor = &Root;
-    const USize Count    = bAll ? Path.size() : Path.size() - 1;
+    const USize Count    = bInAll ? Path.size() : Path.size() - 1;
 
     /**
      * INFO: Count is the number of segments to navigate
@@ -284,7 +296,7 @@ Lumen::Parser::FTOMLReader::InsertKey ( FParserValue &Table, const TVector<FStri
 
     if ( Parent->HasKey( Path.back() ) )
     {
-        return ParseFailure( EParseErrorCode::DuplicateKey, std::format( "duplicate key '{}'", Path.back() ), Scanner.Loc() );
+        return MakeDuplicateKeyFailure( std::format( "duplicate key '{}'", Path.back() ), Scanner.Loc() );
     }
 
     Parent->Append( Path.back(), std::move( Value ) );
@@ -293,7 +305,7 @@ Lumen::Parser::FTOMLReader::InsertKey ( FParserValue &Table, const TVector<FStri
 
 /* */
 
-Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLReader::ParseValue /**< NOLINT( misc-no-recursion) */
+Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLReader::ParseValue /**< NOLINT(misc-no-recursion) */
     ( const USize Depth )
 {
     Scanner.SkipInlineSpaces();
@@ -302,10 +314,18 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLRea
         return Scanner.Fail( EParseErrorCode::SyntaxError, "expected a TOML value" );
     }
 
+    /**
+     * INFO: Check if the nesting depth exceeds the maximum allowed depth
+     */
+
     if ( Depth > Internal::MaxDepth )
     {
         return Scanner.Fail( EParseErrorCode::SyntaxError, "maximum nesting depth exceeded" );
     }
+
+    /**
+     * INFO: Dispatch on the first character of the value
+     */
 
     const FParserLocation Location = Scanner.Loc();
     const AnsiChar Character       = Scanner.Peek();
@@ -334,9 +354,47 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLRea
 /* */
 
 Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
+Lumen::Parser::FTOMLReader::ParseBareToken ( const FParserLocation InLocation )
+{
+    const USize Start = Scanner.GetPos();
+
+    /**
+     * INFO: Parse tokens
+     */
+
+    while ( not Scanner.AtEnd() )
+    {
+        /**
+         * INFO: Stop at whitespace, delimiters, or comments
+         */
+
+        const AnsiChar Next = Scanner.Peek();
+        if ( IsSpace( Next ) or Next == ',' or Next == ']' or Next == '}' or Next == '#' )
+        {
+            break;
+        }
+
+        Scanner.Take();
+    }
+
+    /**
+     * INFO: Extract token and classify
+     */
+
+    const FStringView Token = Scanner.Since( Start );
+    if ( Token.empty() )
+    {
+        return Scanner.Fail( EParseErrorCode::SyntaxError, "expected a TOML value" );
+    }
+
+    return ClassifyToken( Token, InLocation );
+}
+
+/* */
+
+Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
 Lumen::Parser::FTOMLReader::ClassifyToken ( const FStringView Token, const FParserLocation InLocation )
 {
-
     /**
      * INFO: Classify boolean tokens
      */
@@ -370,7 +428,7 @@ Lumen::Parser::FTOMLReader::ClassifyToken ( const FStringView Token, const FPars
     }
 
     /**
-     * INFO: Classify based on the token's content
+     * INFO: Strip the underscores before parsing the number
      */
 
     FString CleanNumber;
@@ -394,7 +452,7 @@ Lumen::Parser::FTOMLReader::ClassifyToken ( const FStringView Token, const FPars
     }
 
     /**
-     * INFO:
+     * INFO: Parse the magnitude as a decimal integer
      */
 
     const Bool bReal = IsRealNumber( Number );
@@ -409,7 +467,7 @@ Lumen::Parser::FTOMLReader::ClassifyToken ( const FStringView Token, const FPars
     }
 
     /**
-     * INFO:
+     * INFO: Parse the cleaned token as a real number
      */
 
     Float64 Real; /**< NOLINT(cppcoreguidelines-init-variables) */
@@ -424,8 +482,7 @@ Lumen::Parser::FTOMLReader::ClassifyToken ( const FStringView Token, const FPars
 /* */
 
 Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
-    Lumen::Parser::FTOMLReader::ParseInteger /**< NOLINT(misc-no-recursion) */
-    ( const FStringView Token, const FParserLocation InLocation )
+Lumen::Parser::FTOMLReader::ParseInteger ( const FStringView Token, const FParserLocation InLocation )
 {
     /**
      * INFO: Check the integer base
@@ -480,6 +537,11 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLRea
 {
     Scanner.Take();
     FParserValue Node = FParserValue::MakeArray( InLocation );
+
+    /**
+     * INFO: Check for an empty array
+     */
+
     while ( true )
     {
         SkipBlanks();
@@ -491,9 +553,19 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLRea
         {
             return Scanner.Fail( EParseErrorCode::SyntaxError, "unterminated array" );
         }
+
+        /**
+         * INFO: Parse each value in the array
+         */
+
         LUMEN_EXPECT( Child, ParseValue( Depth + 1 ) );
         Node.Items.push_back( std::move( Child ) );
         SkipBlanks();
+
+        /**
+         * INFO: Handle the value separator
+         */
+
         if ( Scanner.Eat( ',' ) )
         {
             continue;
@@ -577,43 +649,4 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
         }
         return Scanner.Fail( EParseErrorCode::SyntaxError, "expected ',' or '}' in inline table" );
     }
-}
-
-/* */
-
-Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
-Lumen::Parser::FTOMLReader::ParseBareToken ( const FParserLocation InLocation )
-{
-    const USize Start = Scanner.GetPos();
-
-    /**
-     * INFO: Parse tokens
-     */
-
-    while ( not Scanner.AtEnd() )
-    {
-        /**
-         * INFO: Stop at whitespace, delimiters, or comments
-         */
-
-        const AnsiChar Next = Scanner.Peek();
-        if ( IsSpace( Next ) or Next == ',' or Next == ']' or Next == '}' or Next == '#' )
-        {
-            break;
-        }
-
-        Scanner.Take();
-    }
-
-    /**
-     * INFO: Extract token and classify
-     */
-
-    const FStringView Token = Scanner.Since( Start );
-    if ( Token.empty() )
-    {
-        return Scanner.Fail( EParseErrorCode::SyntaxError, "expected a TOML value" );
-    }
-
-    return ClassifyToken( Token, InLocation );
 }
