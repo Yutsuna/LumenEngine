@@ -35,12 +35,6 @@ namespace Parser
         Object,  /**< Object */
     };
 
-    struct FParserLocation
-    {
-        USize Line   = 0;
-        USize Column = 0;
-    };
-
     /**
      * @struct FParserValue
      * @brief One node of a parsed document.
@@ -93,7 +87,7 @@ namespace Parser
         [[nodiscard]] FParserValue *Find ( const FStringView InKey ) noexcept;
 
         /** @brief Appends an object member. */
-        void Append ( FString InKey, FParserValue InValue ) noexcept;
+        void Append ( FString InKey, FParserValue InValue );
     };
 
 } // namespace Parser
