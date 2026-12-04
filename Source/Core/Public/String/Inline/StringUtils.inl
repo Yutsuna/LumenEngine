@@ -83,6 +83,19 @@ constexpr Lumen::USize Lumen::SkipWhitespace ( FStringView InString ) noexcept
     return SkipWhitespace( InString, 0 );
 }
 
+constexpr Lumen::FStringView Lumen::TrimBlanks ( FStringView InString ) noexcept
+{
+    while ( not InString.empty() and IsBlank( InString.front() ) )
+    {
+        InString.remove_prefix( 1 );
+    }
+    while ( not InString.empty() and IsBlank( InString.back() ) )
+    {
+        InString.remove_suffix( 1 );
+    }
+    return InString;
+}
+
 constexpr Lumen::FString Lumen::ToLower ( FStringView InString )
 {
     FString Result;
@@ -117,6 +130,19 @@ constexpr Lumen::Bool Lumen::EqualsIgnoreCase ( FStringView InStringA, FStringVi
     {
         return ToLower( A ) == ToLower( B );
     } );
+}
+
+template <typename TValue> Lumen::Bool Lumen::TryParseNumber ( const FStringView InToken, TValue &OutValue ) noexcept
+{
+    const auto Result = std::from_chars( InToken.data(), InToken.data() + InToken.size(), OutValue );
+    return Result.ec == std::errc{} and Result.ptr == InToken.data() + InToken.size();
+}
+
+template <typename TValue>
+Lumen::Bool Lumen::TryParseNumber ( const FStringView InToken, TValue &OutValue, const Int32 InBase ) noexcept
+{
+    const auto Result = std::from_chars( InToken.data(), InToken.data() + InToken.size(), OutValue, InBase );
+    return Result.ec == std::errc{} and Result.ptr == InToken.data() + InToken.size();
 }
 
 constexpr Lumen::FStringView Lumen::StripParam ( FStringView InArgument ) noexcept

@@ -15,6 +15,8 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
+#include <charconv>
+
 namespace Lumen
 {
 
@@ -48,6 +50,9 @@ namespace Lumen
 /** @brief Skips whitespace characters at the beginning of a string. */
 [[nodiscard]] constexpr USize SkipWhitespace ( FStringView InString ) noexcept;
 
+/** @brief Trims blank characters (space or tab) from both ends of a string view. */
+[[nodiscard]] constexpr FStringView TrimBlanks ( FStringView InString ) noexcept;
+
 /**
  * @brief Converts a StringView to a lower-case FString.
  * Note: Handles both FString and FStringView via implicit conversion.
@@ -65,6 +70,12 @@ constexpr void ToLowerInline ( FString &InOutString ) noexcept;
 
 /** @brief Converts a signed integer to its decimal FString. */
 [[nodiscard]] CORE_EXPORT FString ToString ( Int64 InValue ) noexcept;
+
+/** @brief Full-token std::from_chars; true only on an exact, error-free parse. */
+template <typename TValue> [[nodiscard]] Bool TryParseNumber ( FStringView InToken, TValue &OutValue ) noexcept;
+
+/** @brief Full-token std::from_chars in the given base (integers only). */
+template <typename TValue> [[nodiscard]] Bool TryParseNumber ( FStringView InToken, TValue &OutValue, Int32 InBase ) noexcept;
 
 /** @brief Strips leading spaces */
 [[nodiscard]] constexpr FStringView StripParam ( FStringView InArgument ) noexcept;
