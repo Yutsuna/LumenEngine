@@ -9,6 +9,13 @@
 
 #include <ShaderCompiler/ShaderCompilerState.hpp>
 
+namespace
+{
+
+constexpr Lumen::USize ShaderCacheEntryCapacity = 512U;
+
+} // namespace
+
 /**
  * Public
  */
@@ -21,7 +28,7 @@ Lumen::FShaderCompilerState::FShaderCompilerState ( FShaderCompilerConfig InConf
     }
     if ( not Config.Cache.IsValid() )
     {
-        Config.Cache = MakeShaderMemoryCache();
+        Config.Cache = TSharedPtr<FShaderCompileCache>( MakeShareable( new FShaderCompileCache( ShaderCacheEntryCapacity ) ) );
     }
 }
 
@@ -131,7 +138,6 @@ void Lumen::FShaderCompilerState::ClearCache () noexcept
  * Private
  */
 
-
 /* */
 
 Lumen::UInt64 Lumen::FShaderCompilerState::ComputeCacheKey ( const FShaderCompileInput &InInput,
@@ -154,7 +160,7 @@ Lumen::UInt64 Lumen::FShaderCompilerState::ComputeCacheKey ( const FShaderCompil
 
 void Lumen::FShaderCompilerState::RecordCacheAccess ( const Bool bInHit ) noexcept
 {
- const   HAL::TUniqueLock<HAL::FPlatformSharedMutex> Lock( Mutex );
+    const HAL::TUniqueLock<HAL::FPlatformSharedMutex> Lock( Mutex );
     if ( bInHit )
     {
         ++Aggregate.CacheHits;
