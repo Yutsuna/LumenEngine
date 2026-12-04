@@ -110,6 +110,11 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FJSONRea
 Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FJSONReader::ParseObject /**< NOLINT(misc-no-recursion) */
     ( const FParserLocation InLocation, const USize Depth )
 {
+
+    /**
+     * INFO: Consume the opening '{' and parse the object.
+     */
+
     Scanner.Take();
     FParserValue Node = FParserValue::MakeObject( InLocation );
     Scanner.SkipSpaces();
@@ -118,26 +123,55 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FJSONRea
     {
         return Node;
     }
+
+    /**
+     *  INFO: For each key-value pair, parse the key and value and append to the object.
+     */
+
     while ( true )
     {
+
+        /**
+         * INFO: Skip spaces and check for the key.
+         */
+
         Scanner.SkipSpaces();
         if ( Scanner.Peek() != '"' )
         {
             return Scanner.Fail( EParseErrorCode::SyntaxError, "expected a quoted object key" );
         }
+
+        /**
+         * INFO: Parse the key
+         */
+
         LUMEN_EXPECT( Key, ReadQuotedString( Scanner, '"' ) );
         Scanner.SkipSpaces();
         if ( not Scanner.Eat( ':' ) )
         {
             return Scanner.Fail( EParseErrorCode::SyntaxError, "expected ':' after object key" );
         }
+
+        /**
+         * INFO: Parse the value
+         */
+
         LUMEN_EXPECT( Child, ParseValue( Depth + 1 ) );
         if ( Node.HasKey( Key ) )
         {
-            return ParseFailure( EParseErrorCode::DuplicateKey, std::format( "duplicate key '{}'", Key ), Child.Location );
+            return MakeDuplicateKeyFailure( std::format( "duplicate key '{}'", Key ), Child.Location );
         }
+
+        /**
+         * INFO: And append it to the object.
+         */
         Node.Append( std::move( Key ), std::move( Child ) );
         Scanner.SkipSpaces();
+
+        /**
+         * INFO: Skip spaces and check for the next key or closing brace.
+         */
+
         if ( Scanner.Eat( ',' ) )
         {
             Scanner.SkipSpaces();
@@ -147,6 +181,11 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FJSONRea
             }
             continue;
         }
+
+        /**
+         * INFO: Close the object with '}'
+         */
+
         if ( Scanner.Eat( '}' ) )
         {
             return Node;

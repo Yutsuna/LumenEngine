@@ -61,8 +61,7 @@ Lumen::Parser::TParseResult<FParserCommandLineAssignment> ParseAssignment ( cons
 
     if ( Out.Key.empty() )
     {
-        return Lumen::Parser::ParseFailure( Lumen::Parser::EParseErrorCode::SyntaxError,
-                                            std::format( "empty option name in '--{}'", InBody ) );
+        return Lumen::Parser::MakeSyntaxError( std::format( "empty option name in '--{}'", InBody ) );
     }
 
     return Out;
