@@ -100,7 +100,7 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLRea
 
 Lumen::Bool Lumen::Parser::FTOMLReader::IsBareKeyChar ( const Lumen::AnsiChar InCharacter )
 {
-    return IsAsciiIdentifierChar( InCharacter ) or IsDecimalDigit( InCharacter );
+    return IsAsciiIdentifierChar( InCharacter ) or IsDecimalDigit( InCharacter ) or InCharacter == '-';
 }
 
 /**

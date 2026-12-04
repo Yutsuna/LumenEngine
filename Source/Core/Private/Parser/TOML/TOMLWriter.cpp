@@ -8,7 +8,7 @@
 #include <Parser/ParserScanner.hpp>
 #include <Parser/TOML/TOMLReader.hpp>
 
-#include <Algo/AnyOf.hpp>
+#include <Algo/Any.hpp>
 
 /**
  * Private
