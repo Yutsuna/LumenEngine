@@ -4,12 +4,13 @@
  */
 
 #include <Parser/ParserError.hpp>
+#include <format>
 
 /**
  * Public
  */
 
-Lumen::FString Lumen::Parser::FParseError::ToString () const noexcept
+Lumen::FString Lumen::Parser::FParserError::ToString () const noexcept
 {
     try
     {

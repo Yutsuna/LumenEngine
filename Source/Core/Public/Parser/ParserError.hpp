@@ -36,48 +36,78 @@ namespace Parser
     };
 
     /**
-     * @struct FParseLocation
+     * @struct FParserLocation
      * @brief Position in the source text.
      */
-    struct FParseLocation
+    struct FParserLocation
     {
         UInt32 Line   = 0; /**< 1-based. 0 = unknown / not applicable. */
         UInt32 Column = 0; /**< 1-based. 0 = unknown / not applicable. */
     };
 
     /**
-     * @struct FParseError
+     * @struct FParserError
      * @brief Full diagnostic of a parse failure.
      */
-    struct FParseError
+    struct FParserError
     {
         EParseErrorCode Code = EParseErrorCode::None;
         FString Message; /**< Human readable, without location. */
-        FString Source;  /**< File name or "<command line>"; empty when unknown. */
+        FString Source;  /**< File name or "<Command Line>"; empty when unknown. */
         FString Path;    /**< Dotted path of the offending field, e.g. "WindowConfig.Title". */
-        FParseLocation Location;
+        FParserLocation Location;
 
         /** @brief "config.yaml: TypeMismatch: expected integer, got 'abc' (at 'WindowConfig.PosX') [line 4, column 11]" */
         [[nodiscard]] FString ToString () const noexcept;
     };
 
+    /* */
+
     /** @brief Result type of every reader and of the binder. */
-    template <typename TObjectType> using TParseResult = TExpected<TObjectType, FParseError>;
+    template <typename TObjectType> using TParseResult = TExpected<TObjectType, FParserError>;
 
     /** @brief Builds the failure side of a TParseResult. */
-    [[nodiscard]] inline TUnexpected<FParseError> ParseFailure ( const EParseErrorCode InCode,
-                                                                 FString InMessage,
-                                                                 const FParseLocation InLocation = {},
-                                                                 FString InPath                  = {} ) noexcept;
+    [[nodiscard]] inline TUnexpected<FParserError> ParseFailure ( const EParseErrorCode InCode,
+                                                                  FString InMessage,
+                                                                  const FParserLocation InLocation = {},
+                                                                  FString InPath                   = {} ) noexcept;
 
-    /** @brief True when the result holds an error. */
-    template <typename TResult> [[nodiscard]] constexpr Bool Failed ( const TResult &InResult ) noexcept;
+    /* */
 
-    /** @brief Copy of the error held by a failed result. */
-    template <typename TResult> [[nodiscard]] auto ErrorOf ( const TResult &InResult );
+    [[nodiscard]] inline TUnexpected<FParserError>
+    MakeIoFailure ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError>
+    MakeUnsupportedFormatFailure ( FString InMessage, const FParserLocation InLocation = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError> MakeSyntaxError ( FString InMessage,
+                                                                     const FParserLocation InLocation = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError> MakeDuplicateKeyFailure ( FString InMessage,
+                                                                             const FParserLocation InLocation = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError> MakeTypeMismatchFailure ( FString InMessage,
+                                                                             const FParserLocation InLocation = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError> MakeOutOfRangeFailure ( FString InMessage,
+                                                                           const FParserLocation InLocation = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError>
+    MakeInvalidEnumeratorFailure ( FString InMessage, const FParserLocation InLocation = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError> MakeUnknownKeyFailure ( FString InMessage,
+                                                                           const FParserLocation InLocation = {} ) noexcept;
+
+    /* */
 
     /** @brief Re-wraps the error of a failed TParseResult<X> as the failure of a TParseResult<Y>. */
-    template <typename TResult> [[nodiscard]] TUnexpected<FParseError> ForwardFailure ( const TResult &InResult ) noexcept;
+    template <typename TResult> [[nodiscard]] TUnexpected<FParserError> ForwardFailure ( TResult &InResult ) noexcept;
+
+    /** @brief Returns true if the result holds an error. */
+    template <typename TResult> [[nodiscard]] constexpr Bool Failed ( const TResult &InResult ) noexcept;
+
+    /** @brief Returns the error held by a failed result. */
+    template <typename TResult> auto ErrorOf ( const TResult &InResult );
 
 } // namespace Parser
 
