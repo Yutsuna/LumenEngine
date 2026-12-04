@@ -35,10 +35,11 @@ private:
     [[nodiscard]] UInt64 ComputeCacheKey ( const FShaderCompileInput &InInput,
                                            const FShaderPreprocessOutput &InPreprocessed ) const noexcept;
 
-    void RecordCacheHit () noexcept;
-    void RecordCacheMiss () noexcept;
+    void RecordCacheAccess ( Bool bInHit ) noexcept;
     void
     RecordTimings ( Float64 InPreprocessSeconds, Float64 InTranslateSeconds, USize InSourceBytes, USize InOutputBytes ) noexcept;
+
+private:
 
     FShaderCompilerConfig Config;
     mutable HAL::FPlatformSharedMutex Mutex;
