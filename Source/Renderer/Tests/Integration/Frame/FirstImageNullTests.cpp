@@ -3,10 +3,10 @@
  * @brief Deterministic Null coverage of proxies, the first opaque image and presentation ordering.
  */
 
-#include <Backend/StartWithTestDevice.hpp>
-#include <Execution/Renderer.hpp>
+#include <Renderer/Backend/StartWithTestDevice.hpp>
+#include <Renderer/Execution/Renderer.hpp>
 
-#include <Frame/RenderFrameContracts.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 
 #include <HAL/PlatformTime.hpp>
 

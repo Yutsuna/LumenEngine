@@ -3,8 +3,8 @@
  * @brief Steady-state enqueue and Null clear-frame CPU costs; no GPU timing is reported.
  */
 
-#include <Backend/StartWithTestDevice.hpp>
-#include <Execution/Renderer.hpp>
+#include <Renderer/Backend/StartWithTestDevice.hpp>
+#include <Renderer/Execution/Renderer.hpp>
 
 #include <World/World.hpp>
 #include <World/WorldTypes.hpp>

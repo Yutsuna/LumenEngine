@@ -3,7 +3,7 @@
  * @brief Functional coverage for canonical proxy snapshot synchronization.
  */
 
-#include <Frame/RenderProxyRegistry.hpp>
+#include <Renderer/Frame/RenderProxyRegistry.hpp>
 
 #include <Rendering/RenderRecords.hpp>
 

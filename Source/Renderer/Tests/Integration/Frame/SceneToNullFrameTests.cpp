@@ -3,8 +3,8 @@
  * @brief Scene snapshot to portable RHI clear-pass integration on the test-only Null backend.
  */
 
-#include <Backend/StartWithTestDevice.hpp>
-#include <Execution/Renderer.hpp>
+#include <Renderer/Backend/StartWithTestDevice.hpp>
+#include <Renderer/Execution/Renderer.hpp>
 
 #include <World/World.hpp>
 #include <World/WorldTypes.hpp>

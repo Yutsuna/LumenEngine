@@ -3,8 +3,8 @@
  * @brief Transient aliasing contracts: disjoint lifetimes may share memory, live ranges may not.
  */
 
-#include <RenderGraph/CompiledRenderGraph.hpp>
-#include <RenderGraph/RenderGraphBuilder.hpp>
+#include <Renderer/Graph/CompiledRenderGraph.hpp>
+#include <Renderer/Graph/RenderGraphBuilder.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 #include <RHI/Device/IRHIDevice.hpp>

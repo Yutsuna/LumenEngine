@@ -3,7 +3,7 @@
  * @brief Functional coverage for control-time geometry asset registration on Null RHI.
  */
 
-#include <Frame/RenderAssetRegistry.hpp>
+#include <Renderer/Frame/RenderAssetRegistry.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 

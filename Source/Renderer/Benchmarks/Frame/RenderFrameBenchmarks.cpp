@@ -3,10 +3,10 @@
  * @brief CPU cost of proxy synchronization, deterministic graph planning and one opaque Null frame.
  */
 
-#include <Backend/StartWithTestDevice.hpp>
-#include <Execution/Renderer.hpp>
+#include <Renderer/Backend/StartWithTestDevice.hpp>
+#include <Renderer/Execution/Renderer.hpp>
 
-#include <Frame/RenderFrameContracts.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 
@@ -16,8 +16,8 @@
 #include <Rendering/RenderSnapshotStream.hpp>
 #include <Rendering/SceneExtractor.hpp>
 
-#include <RenderGraph/RenderGraphBuilder.hpp>
-#include <RenderGraph/RenderGraphContext.hpp>
+#include <Renderer/Graph/RenderGraphBuilder.hpp>
+#include <Renderer/Graph/RenderGraphContext.hpp>
 
 #include <Templates/Vector.hpp>
 
