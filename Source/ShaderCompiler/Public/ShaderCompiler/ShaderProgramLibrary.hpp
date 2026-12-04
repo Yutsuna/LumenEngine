@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <Execution/RenderFeature.hpp>
+#include <Renderer/Execution/RenderFeature.hpp>
 
 #include <ShaderCompiler/ShaderCompiler.hpp>
 #include <ShaderCompilerExport.hpp>
@@ -43,6 +43,8 @@ public:
 
     FShaderProgramLibrary () noexcept;
     ~FShaderProgramLibrary () noexcept;
+
+public:
 
     /** @brief Compiles every declared program and creates its neutral GPU resources. */
     [[nodiscard]] FRenderExtensionExpected Initialize ( IRenderFeatureHost &InHost,

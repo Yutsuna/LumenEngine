@@ -10,7 +10,7 @@
 #include <Core/CoreTypes.hpp>
 #include <Core/EnumFlags.hpp>
 
-#include <Execution/RenderFeature.hpp>
+#include <Renderer/Execution/RenderFeature.hpp>
 
 #include <Memory/SharedPtr.hpp>
 #include <Memory/Span.hpp>
@@ -54,7 +54,7 @@ LUMEN_ENUM_FLAGS( EShaderCompileFlags );
  * @enum EShaderIssueCode
  * @brief Structured shader compilation issue identifiers.
  */
-enum class EShaderIssueCode : UInt16
+enum class EShaderIssueCode : UInt8
 {
     None,
     InvalidInput,
@@ -131,8 +131,11 @@ class SHADERCOMPILER_EXPORT FShaderParameterMap final
 public:
 
     Bool Add ( FStringView InName, const FShaderParameterAllocation &InAllocation ) noexcept;
+
+public:
+
     [[nodiscard]] TOptional<FShaderParameterAllocation> Find ( FStringView InName ) const noexcept;
-    [[nodiscard]] USize Num () const noexcept;
+    [[nodiscard]] USize Size () const noexcept;
     [[nodiscard]] const TMap<FString, FShaderParameterAllocation> &GetAllocations () const noexcept;
 
 private:
