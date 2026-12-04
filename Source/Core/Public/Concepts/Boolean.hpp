@@ -1,6 +1,6 @@
 /**
- * @file IsBool.hpp
- * @brief Boolean type traits and concepts for Lumen.
+ * @file Boolean.hpp
+ * @brief Boolean concepts
  */
 
 #pragma once
@@ -87,8 +87,8 @@ namespace Concepts
      * @concept CIsBool
      * @brief Checks if a type is Bool (cv-qualified variants included).
      */
-    template <class T>
-    concept CIsBool = Internal::TIsBoolV<T>;
+    template <class TObject>
+    concept CIsBool = Internal::TIsBoolV<TObject>;
 
 } // namespace Concepts
 
