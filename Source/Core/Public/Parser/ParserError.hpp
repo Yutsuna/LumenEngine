@@ -78,25 +78,25 @@ namespace Parser
     MakeIoFailure ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
 
     [[nodiscard]] inline TUnexpected<FParserError>
-    MakeUnsupportedFormatFailure ( FString InMessage, const FParserLocation InLocation = {} ) noexcept;
-
-    [[nodiscard]] inline TUnexpected<FParserError> MakeSyntaxError ( FString InMessage,
-                                                                     const FParserLocation InLocation = {} ) noexcept;
-
-    [[nodiscard]] inline TUnexpected<FParserError> MakeDuplicateKeyFailure ( FString InMessage,
-                                                                             const FParserLocation InLocation = {} ) noexcept;
-
-    [[nodiscard]] inline TUnexpected<FParserError> MakeTypeMismatchFailure ( FString InMessage,
-                                                                             const FParserLocation InLocation = {} ) noexcept;
-
-    [[nodiscard]] inline TUnexpected<FParserError> MakeOutOfRangeFailure ( FString InMessage,
-                                                                           const FParserLocation InLocation = {} ) noexcept;
+    MakeUnsupportedFormatFailure ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
 
     [[nodiscard]] inline TUnexpected<FParserError>
-    MakeInvalidEnumeratorFailure ( FString InMessage, const FParserLocation InLocation = {} ) noexcept;
+    MakeSyntaxError ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
 
-    [[nodiscard]] inline TUnexpected<FParserError> MakeUnknownKeyFailure ( FString InMessage,
-                                                                           const FParserLocation InLocation = {} ) noexcept;
+    [[nodiscard]] inline TUnexpected<FParserError>
+    MakeDuplicateKeyFailure ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError>
+    MakeTypeMismatchFailure ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError>
+    MakeOutOfRangeFailure ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError>
+    MakeInvalidEnumeratorFailure ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
+
+    [[nodiscard]] inline TUnexpected<FParserError>
+    MakeUnknownKeyFailure ( FString InMessage, const FParserLocation InLocation = {}, FString InPath = {} ) noexcept;
 
     /* */
 

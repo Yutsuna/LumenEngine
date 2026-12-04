@@ -39,57 +39,57 @@ Lumen::Parser::MakeIoFailure ( FString InMessage, const FParserLocation InLocati
 /* */
 
 inline Lumen::TUnexpected<Lumen::Parser::FParserError>
-Lumen::Parser::MakeUnsupportedFormatFailure ( FString InMessage, const FParserLocation InLocation ) noexcept
+Lumen::Parser::MakeUnsupportedFormatFailure ( FString InMessage, const FParserLocation InLocation, FString InPath ) noexcept
 {
-    return ParseFailure( EParseErrorCode::UnsupportedFormat, std::move( InMessage ), InLocation, {} );
+    return ParseFailure( EParseErrorCode::UnsupportedFormat, std::move( InMessage ), InLocation, std::move( InPath ) );
 }
 
 /* */
 
 inline Lumen::TUnexpected<Lumen::Parser::FParserError>
-Lumen::Parser::MakeSyntaxError ( FString InMessage, const FParserLocation InLocation ) noexcept
+Lumen::Parser::MakeSyntaxError ( FString InMessage, const FParserLocation InLocation, FString InPath ) noexcept
 {
-    return ParseFailure( EParseErrorCode::SyntaxError, std::move( InMessage ), InLocation, {} );
+    return ParseFailure( EParseErrorCode::SyntaxError, std::move( InMessage ), InLocation, std::move( InPath ) );
 }
 
 /* */
 
 inline Lumen::TUnexpected<Lumen::Parser::FParserError>
-Lumen::Parser::MakeDuplicateKeyFailure ( FString InMessage, const FParserLocation InLocation ) noexcept
+Lumen::Parser::MakeDuplicateKeyFailure ( FString InMessage, const FParserLocation InLocation, FString InPath ) noexcept
 {
-    return ParseFailure( EParseErrorCode::DuplicateKey, std::move( InMessage ), InLocation, {} );
+    return ParseFailure( EParseErrorCode::DuplicateKey, std::move( InMessage ), InLocation, std::move( InPath ) );
 }
 
 /* */
 
 inline Lumen::TUnexpected<Lumen::Parser::FParserError>
-Lumen::Parser::MakeTypeMismatchFailure ( FString InMessage, const FParserLocation InLocation ) noexcept
+Lumen::Parser::MakeTypeMismatchFailure ( FString InMessage, const FParserLocation InLocation, FString InPath ) noexcept
 {
-    return ParseFailure( EParseErrorCode::TypeMismatch, std::move( InMessage ), InLocation, {} );
+    return ParseFailure( EParseErrorCode::TypeMismatch, std::move( InMessage ), InLocation, std::move( InPath ) );
 }
 
 /* */
 
 inline Lumen::TUnexpected<Lumen::Parser::FParserError>
-Lumen::Parser::MakeOutOfRangeFailure ( FString InMessage, const FParserLocation InLocation ) noexcept
+Lumen::Parser::MakeOutOfRangeFailure ( FString InMessage, const FParserLocation InLocation, FString InPath ) noexcept
 {
-    return ParseFailure( EParseErrorCode::OutOfRange, std::move( InMessage ), InLocation, {} );
+    return ParseFailure( EParseErrorCode::OutOfRange, std::move( InMessage ), InLocation, std::move( InPath ) );
 }
 
 /* */
 
 inline Lumen::TUnexpected<Lumen::Parser::FParserError>
-Lumen::Parser::MakeInvalidEnumeratorFailure ( FString InMessage, const FParserLocation InLocation ) noexcept
+Lumen::Parser::MakeInvalidEnumeratorFailure ( FString InMessage, const FParserLocation InLocation, FString InPath ) noexcept
 {
-    return ParseFailure( EParseErrorCode::InvalidEnumerator, std::move( InMessage ), InLocation, {} );
+    return ParseFailure( EParseErrorCode::InvalidEnumerator, std::move( InMessage ), InLocation, std::move( InPath ) );
 }
 
 /* */
 
 inline Lumen::TUnexpected<Lumen::Parser::FParserError>
-Lumen::Parser::MakeUnknownKeyFailure ( FString InMessage, const FParserLocation InLocation ) noexcept
+Lumen::Parser::MakeUnknownKeyFailure ( FString InMessage, const FParserLocation InLocation, FString InPath ) noexcept
 {
-    return ParseFailure( EParseErrorCode::UnknownKey, std::move( InMessage ), InLocation, {} );
+    return ParseFailure( EParseErrorCode::UnknownKey, std::move( InMessage ), InLocation, std::move( InPath ) );
 }
 
 /* */
