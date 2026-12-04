@@ -13,7 +13,7 @@
 
 constexpr Lumen::Int32 Lumen::Launch::FLaunchError::ToExitCode () const noexcept
 {
-    return static_cast<Lumen::Int32>( Code );
+    return Code == ELaunchErrorCode::HelpRequested ? 0 : static_cast<Lumen::Int32>( Code );
 }
 
 static_assert( Lumen::Concepts::CTriviallyCopyable<Lumen::Launch::FLaunchError>,

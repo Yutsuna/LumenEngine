@@ -7,6 +7,7 @@
 
 #include <Concepts/TriviallyCopyable.hpp>
 #include <Core/CoreTypes.hpp>
+#include <Logging/LoggingCategory.hpp>
 
 #include <String/StringView.hpp>
 #include <Templates/Expected.hpp>
@@ -29,6 +30,7 @@ namespace Launch
         InvalidConfiguration,
         ConfigParseFailed,
         OutOfMemory,
+        HelpRequested,
         Unknown,
     };
 
@@ -51,6 +53,10 @@ namespace Launch
     [[nodiscard]] constexpr TUnexpected<FLaunchError> LaunchFailure ( const ELaunchErrorCode InCode,
                                                                       const FStringView InMessage ) noexcept;
 
+    extern const FLogCategory LaunchLog;
+
 } // namespace Launch
 
 } // namespace Lumen
+
+#include "Inline/LaunchError.inl"
