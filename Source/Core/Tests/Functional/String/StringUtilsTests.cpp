@@ -235,6 +235,24 @@ namespace
         LUMEN_CHECK_EQ( ToString( Int64( -9223372036854775807LL - 1 ) ), FString( "-9223372036854775808" ) );
     }
 
+    LUMEN_TEST( CoreStringUtils, TrimBlanks )
+    {
+        static_assert( TrimBlanks( FStringView() ).empty() );
+        static_assert( TrimBlanks( FStringView( "  value  " ) ) == FStringView( "value" ) );
+        static_assert( TrimBlanks( FStringView( " \t " ) ).empty() );
+
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView() ), FStringView() );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "value" ) ), FStringView( "value" ) );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "  value" ) ), FStringView( "value" ) );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "value  " ) ), FStringView( "value" ) );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "\t value \t" ) ), FStringView( "value" ) );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( " \t " ) ), FStringView() );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( " a b " ) ), FStringView( "a b" ) );
+
+        /** NOTE: Only blanks (space/tab) are trimmed; other whitespace is kept. */
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "\nvalue\n" ) ), FStringView( "\nvalue\n" ) );
+    }
+
     LUMEN_TEST( CoreStringUtils, StripParam )
     {
         static_assert( StripParam( FStringView() ).empty() );

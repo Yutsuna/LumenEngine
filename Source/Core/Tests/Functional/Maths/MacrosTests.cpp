@@ -18,8 +18,7 @@ namespace Lumen
 namespace
 {
 
-    template <Maths::Concepts::CFloatingPoint Type>
-    void CheckNear ( const Type Actual, const Type Expected, const Type Tolerance )
+    template <Concepts::CIsFloatingPoint Type> void CheckNear ( const Type Actual, const Type Expected, const Type Tolerance )
     {
         LUMEN_CHECK_MSG( Maths::Abs( Actual - Expected ) <= Tolerance,
                          std::format( "expected {} within {}, got {}", Expected, Tolerance, Actual ) );
@@ -51,13 +50,13 @@ namespace
      *  Compile-time invariants — constraints, values and constexpr executability.
      */
 
-    static_assert( Maths::Concepts::CFloatingPoint<Float32> );
-    static_assert( Maths::Concepts::CFloatingPoint<Float64> );
-    static_assert( Maths::Concepts::CFloatingPoint<long double> );
-    static_assert( !Maths::Concepts::CFloatingPoint<Int32> );
-    static_assert( !Maths::Concepts::CFloatingPoint<UInt64> );
-    static_assert( !Maths::Concepts::CFloatingPoint<Bool> );
-    static_assert( !Maths::Concepts::CFloatingPoint<Float32 *> );
+    static_assert( Concepts::CIsFloatingPoint<Float32> );
+    static_assert( Concepts::CIsFloatingPoint<Float64> );
+    static_assert( Concepts::CIsFloatingPoint<long double> );
+    static_assert( !Concepts::CIsFloatingPoint<Int32> );
+    static_assert( !Concepts::CIsFloatingPoint<UInt64> );
+    static_assert( !Concepts::CIsFloatingPoint<Bool> );
+    static_assert( !Concepts::CIsFloatingPoint<Float32 *> );
 
     /** The scalar helpers are constrained to floating point; integers are rejected. */
     template <typename Type>
@@ -126,11 +125,11 @@ namespace
 
     LUMEN_TEST( Macros_Concepts, FloatingPointTypePredicate )
     {
-        LUMEN_CHECK_TRUE( Maths::Concepts::CFloatingPoint<Float32> );
-        LUMEN_CHECK_TRUE( Maths::Concepts::CFloatingPoint<Float64> );
-        LUMEN_CHECK_FALSE( Maths::Concepts::CFloatingPoint<Int8> );
-        LUMEN_CHECK_FALSE( Maths::Concepts::CFloatingPoint<USize> );
-        LUMEN_CHECK_FALSE( Maths::Concepts::CFloatingPoint<Float32 *> );
+        LUMEN_CHECK_TRUE( Concepts::CIsFloatingPoint<Float32> );
+        LUMEN_CHECK_TRUE( Concepts::CIsFloatingPoint<Float64> );
+        LUMEN_CHECK_FALSE( Concepts::CIsFloatingPoint<Int8> );
+        LUMEN_CHECK_FALSE( Concepts::CIsFloatingPoint<USize> );
+        LUMEN_CHECK_FALSE( Concepts::CIsFloatingPoint<Float32 *> );
     }
 
     LUMEN_TEST( Macros_Constants, PiMatchesStdNumbers )

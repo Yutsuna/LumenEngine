@@ -10,9 +10,7 @@
 #include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
 #include <Logging/Logger.hpp>
-
-#include <Meta/Reflection.hpp>
-#include <Meta/SerializeToJSON.hpp>
+#include <Parser/ParserJSON.hpp>
 
 #include <algorithm>
 #include <format>
@@ -217,7 +215,7 @@ namespace Benchmarks
             .Benchmarks = std::move( Results ),
         };
 
-        const FString Json     = Meta::SerializeToJSON( Report );
+        const FString Json     = Parser::ToJSON( Report );
         const auto WriteResult = Filesystem::FFile::WriteAllText( Filesystem::FPath{ OutputPath }, Json );
 
         if ( WriteResult )
@@ -232,17 +230,17 @@ namespace Benchmarks
 
     void FDebugBenchmarkReporter::OnRunStarted ( const FBenchmarkRunInfo &Info )
     {
-        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Meta::SerializeToJSON( Info, { .bPretty = false } ) );
+        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Parser::ToJSON( Info, { .bPretty = false } ) );
     }
 
     void FDebugBenchmarkReporter::OnBenchmarkFinished ( const FBenchmarkResult &Result )
     {
-        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Meta::SerializeToJSON( Result, { .bPretty = false } ) );
+        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Parser::ToJSON( Result, { .bPretty = false } ) );
     }
 
     void FDebugBenchmarkReporter::OnRunFinished ( const FBenchmarkRunSummary &Summary )
     {
-        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Meta::SerializeToJSON( Summary, { .bPretty = false } ) );
+        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Parser::ToJSON( Summary, { .bPretty = false } ) );
     }
 
 } // namespace Benchmarks
