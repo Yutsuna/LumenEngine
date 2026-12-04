@@ -10,7 +10,7 @@
 
 #include <Concepts/ConvertibleTo.hpp>
 
-#include <MathsExport.hpp>
+#include <CoreExport.hpp>
 
 namespace Lumen
 {
@@ -165,7 +165,7 @@ namespace Maths
 
     template <typename Type, USize Dimension>
         requires CVecDimension<Type, Dimension>
-    struct MATHS_EXPORT TVec : Internal::TVecData<Type, Dimension>
+    struct CORE_EXPORT TVec : Internal::TVecData<Type, Dimension>
     {
         constexpr TVec () noexcept;
 

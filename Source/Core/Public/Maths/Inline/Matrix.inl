@@ -389,7 +389,7 @@ namespace Maths
         {
             for ( USize Row = 0; Row < TRow; ++Row )
             {
-                if constexpr ( Concepts::CFloatingPoint<Type> )
+                if constexpr ( Lumen::Concepts::CIsFloatingPoint<Type> )
                 {
                     if ( not IsEqual( MatA[Col].Data[Row], MatB[Col].Data[Row], InEpsilon ) )
                     {

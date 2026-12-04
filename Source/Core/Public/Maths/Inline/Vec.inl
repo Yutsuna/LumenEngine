@@ -3,7 +3,7 @@
 #include <Maths/Macros.hpp>
 #include <Maths/Vec.hpp>
 
-#include <Concepts/IsIntegral.hpp>
+#include <Concepts/Numeric.hpp>
 
 #include <cmath>
 

@@ -20,7 +20,7 @@ inline Lumen::Bool Lumen::Maths::IsEqual ( const Float64 Fa, const Float64 Fb, c
     return Abs( Fa - Fb ) <= Tolerance;
 }
 
-template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Abs ( const Type V ) noexcept
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Abs ( const Type V ) noexcept
 {
     return static_cast<Type>( std::abs( V ) );
 }
@@ -73,22 +73,22 @@ constexpr Float64 ReduceHalfPi ( const Float64 V, Int32 &Quadrant ) noexcept /**
 
 } // namespace Lumen::Maths::Internal
 
-template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Sin ( const Type V ) noexcept
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Sin ( const Type V ) noexcept
 {
     return static_cast<Type>( std::sin( static_cast<Float64>( V ) ) );
 }
 
-template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Cos ( const Type V ) noexcept
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Cos ( const Type V ) noexcept
 {
     return static_cast<Type>( std::cos( static_cast<Float64>( V ) ) );
 }
 
-template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Tan ( const Type V ) noexcept
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Tan ( const Type V ) noexcept
 {
     return static_cast<Type>( std::tan( static_cast<Float64>( V ) ) );
 }
 
-template <Lumen::Maths::Concepts::CFloatingPoint Type> constexpr Type Lumen::Maths::Exp ( const Type V ) noexcept
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Exp ( const Type V ) noexcept
 {
     return static_cast<Type>( std::exp( static_cast<Float64>( V ) ) );
 }

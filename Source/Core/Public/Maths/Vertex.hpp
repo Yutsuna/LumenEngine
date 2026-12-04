@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <MathsExport.hpp>
+#include <CoreExport.hpp>
 
 #include <Core/CoreDefinitions.hpp>
 #include <Maths/Vec.hpp>
@@ -20,7 +20,7 @@ namespace Maths
      * @struct FVertex
      * @brief Represents a vertex in 3D space, containing position, normal, UV coordinates, and tangent information.
      */
-    struct MATHS_EXPORT FVertex final
+    struct CORE_EXPORT FVertex final
     {
         Maths::FVec3f Position;
         Maths::FVec3f Normal;

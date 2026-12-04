@@ -8,8 +8,8 @@
 #include <Core/CoreDefinitions.hpp>
 
 #if defined( LUMEN_ARCH_ARM64 )
+    #include <CoreExport.hpp>
     #include <Maths/SIMD/SIMDTypes.hpp>
-    #include <MathsExport.hpp>
 
     #include <arm_neon.h>
 
@@ -52,12 +52,12 @@ namespace Maths
         /**
          * @brief Multiplies two 4x4 column-major matrices A and B, storing the result in Out.
          */
-        MATHS_EXPORT void MatrixMul4x4 ( const Float32 *InLeft, const Float32 *InRight, Float32 *OutResult ) noexcept;
+        CORE_EXPORT void MatrixMul4x4 ( const Float32 *InLeft, const Float32 *InRight, Float32 *OutResult ) noexcept;
 
         /**
          * @brief Multiplies a 4x4 column-major matrix by a scalar.
          */
-        MATHS_EXPORT void MatrixScalarMul4x4 ( const Float32 *InMatrix, const Float32 Scalar, Float32 *OutResult ) noexcept;
+        CORE_EXPORT void MatrixScalarMul4x4 ( const Float32 *InMatrix, const Float32 Scalar, Float32 *OutResult ) noexcept;
 
     } // namespace SIMD
 

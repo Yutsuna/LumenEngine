@@ -8,8 +8,8 @@
 #include <Core/CoreDefinitions.hpp>
 
 #if defined( LUMEN_ARCH_X64 ) or defined( LUMEN_ARCH_X86 )
+    #include <CoreExport.hpp>
     #include <Maths/SIMD/SIMDTypes.hpp>
-    #include <MathsExport.hpp>
 
     #include <immintrin.h>
 
@@ -55,7 +55,7 @@ namespace Maths
          * @param InRight A pointer to the first element of the second 4x4 matrix (16 Float32 values, 16-byte aligned).
          * @param OutResult A pointer to the output 4x4 matrix (16 Float32 values, 16-byte aligned).
          */
-        MATHS_EXPORT void MatrixMul4x4 ( const Float32 *InLeft, const Float32 *InRight, Float32 *OutResult ) noexcept;
+        CORE_EXPORT void MatrixMul4x4 ( const Float32 *InLeft, const Float32 *InRight, Float32 *OutResult ) noexcept;
 
         /**
          * @brief Multiplies a 4x4 column-major matrix by a scalar, storing the result in Out.
@@ -63,7 +63,7 @@ namespace Maths
          * @param Scalar The scalar value to multiply by.
          * @param OutResult A pointer to the output 4x4 matrix (16 Float32 values, 16-byte aligned).
          */
-        MATHS_EXPORT void MatrixScalarMul4x4 ( const Float32 *InMatrix, const Float32 Scalar, Float32 *OutResult ) noexcept;
+        CORE_EXPORT void MatrixScalarMul4x4 ( const Float32 *InMatrix, const Float32 Scalar, Float32 *OutResult ) noexcept;
 
     } // namespace SIMD
 

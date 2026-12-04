@@ -8,6 +8,8 @@
 #include <Core/CoreDefinitions.hpp>
 #include <Core/CoreTypes.hpp>
 
+#include <Concepts/Numeric.hpp>
+
 #include <limits>
 #include <numbers>
 
@@ -17,21 +19,15 @@ namespace Lumen
 namespace Maths
 {
 
-    namespace Concepts
-    {
-        template <typename Type>
-        concept CFloatingPoint = std::is_floating_point_v<Type>;
-    }
+    template <Lumen::Concepts::CIsFloatingPoint Type> inline constexpr Type Pi = std::numbers::pi_v<Type>;
 
-    template <Concepts::CFloatingPoint Type> inline constexpr Type Pi = std::numbers::pi_v<Type>;
+    template <Lumen::Concepts::CIsFloatingPoint Type> inline constexpr Type TwoPi = Type{ 2 } * Pi<Type>;
 
-    template <Concepts::CFloatingPoint Type> inline constexpr Type TwoPi = Type{ 2 } * Pi<Type>;
+    template <Lumen::Concepts::CIsFloatingPoint Type> inline constexpr Type HalfPi = Pi<Type> / Type{ 2 };
 
-    template <Concepts::CFloatingPoint Type> inline constexpr Type HalfPi = Pi<Type> / Type{ 2 };
+    template <Lumen::Concepts::CIsFloatingPoint Type> inline constexpr Type DegToRad = Pi<Type> / Type{ 180 };
 
-    template <Concepts::CFloatingPoint Type> inline constexpr Type DegToRad = Pi<Type> / Type{ 180 };
-
-    template <Concepts::CFloatingPoint Type> inline constexpr Type RadToDeg = Type{ 180 } / Pi<Type>;
+    template <Lumen::Concepts::CIsFloatingPoint Type> inline constexpr Type RadToDeg = Type{ 180 } / Pi<Type>;
 
     template <typename Type> inline constexpr Type Epsilon = std::numeric_limits<Type>::epsilon();
 
@@ -42,11 +38,11 @@ namespace Maths
     template <typename Type> constexpr Type Min ( Type A, Type B ) noexcept;
     template <typename Type> constexpr Type Clamp ( Type V, Type Lo, Type Hi ) noexcept;
 
-    template <Concepts::CFloatingPoint Type> constexpr Type Abs ( Type V ) noexcept;
-    template <Concepts::CFloatingPoint Type> constexpr Type Sin ( Type V ) noexcept;
-    template <Concepts::CFloatingPoint Type> constexpr Type Cos ( Type V ) noexcept;
-    template <Concepts::CFloatingPoint Type> constexpr Type Tan ( Type V ) noexcept;
-    template <Concepts::CFloatingPoint Type> constexpr Type Exp ( Type V ) noexcept;
+    template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Abs ( Type V ) noexcept;
+    template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Sin ( Type V ) noexcept;
+    template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Cos ( Type V ) noexcept;
+    template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Tan ( Type V ) noexcept;
+    template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Exp ( Type V ) noexcept;
 
 } // namespace Maths
 

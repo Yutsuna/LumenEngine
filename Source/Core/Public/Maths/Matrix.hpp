@@ -7,9 +7,9 @@
 
 #include <Core/CoreTypes.hpp>
 
+#include <CoreExport.hpp>
 #include <Maths/Macros.hpp>
 #include <Maths/Vec.hpp>
-#include <MathsExport.hpp>
 
 namespace Lumen
 {
@@ -172,11 +172,11 @@ namespace Maths
      * @param OutWorldMin The minimum corner of the transformed AABB.
      * @param OutWorldMax The maximum corner of the transformed AABB.
      */
-    MATHS_EXPORT void TransformAABB ( const FVec3f &LocalMin,
-                                      const FVec3f &LocalMax,
-                                      const FMat4x4f &Transform,
-                                      FVec3f &OutWorldMin,
-                                      FVec3f &OutWorldMax ) noexcept;
+    CORE_EXPORT void TransformAABB ( const FVec3f &LocalMin,
+                                     const FVec3f &LocalMax,
+                                     const FMat4x4f &Transform,
+                                     FVec3f &OutWorldMin,
+                                     FVec3f &OutWorldMax ) noexcept;
 
     template <typename Type, USize TRow, USize TColumn>
     [[nodiscard]] Bool IsEqual ( const TMatrix<Type, TRow, TColumn> &MatA,
