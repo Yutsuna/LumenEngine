@@ -63,6 +63,10 @@ Lumen::Parser::Internal::Mismatch ( const FParserValue &InNode, const FStringVie
 template <typename TValue>
 Lumen::Bool Lumen::Parser::Internal::TryAssignInteger ( const UInt64 InMagnitude, const Bool bInNegative, TValue &OutValue )
 {
+    /**
+     * INFO: Signed targets accept up to 2^digits in magnitude, and only when negative
+     */
+
     if constexpr ( Concepts::CIsSignedIntegral<TValue> )
     {
         constexpr UInt64 Limit = static_cast<UInt64>( 1 ) << std::numeric_limits<TValue>::digits;
@@ -74,6 +78,11 @@ Lumen::Bool Lumen::Parser::Internal::TryAssignInteger ( const UInt64 InMagnitude
             bInNegative ? static_cast<TValue>( static_cast<UInt64>( 0 ) - InMagnitude ) : static_cast<TValue>( InMagnitude );
         return true;
     }
+
+    /**
+     * INFO: Unsigned targets reject negative values and overflow
+     */
+
     else
     {
         if ( ( bInNegative and InMagnitude != 0 ) or InMagnitude > std::numeric_limits<TValue>::max() )
@@ -145,6 +154,11 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeEnum ( con
 {
     using FUnderlying = std::underlying_type_t<TEnum>;
 
+    /**
+     * INFO: A string is one enumerator name, or several combined with '|' (flags);
+     *       a "::"-qualified part keeps only the enumerator name
+     */
+
     if ( InNode.Kind == EValueKind::String or InNode.Kind == EValueKind::Text )
     {
         const FStringView Text  = InNode.Text;
@@ -159,12 +173,17 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeEnum ( con
             {
                 Part.remove_prefix( Qualifier + 2 );
             }
+
+            /**
+             * INFO: An unknown name falls back to a numeric coercion when enabled, on the last part only
+             */
+
             const TOptional<TEnum> Match = EnumeratorFromString<TEnum>( Part, InOptions.bNoCaseSensitive );
             if ( not Match.HasValue() )
             {
                 if ( InOptions.bCoerceStrings and Bar == FString::npos )
                 {
-                    if ( const auto Number = ScalarFromString<FUnderlying>( Part ) )
+                    if ( const TOptional<FUnderlying> Number = ScalarFromString<FUnderlying>( Part ) )
                     {
                         OutValue = static_cast<TEnum>( *Number );
                         return {};
@@ -185,6 +204,10 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeEnum ( con
         return {};
     }
 
+    /**
+     * INFO: An integer node assigns through the underlying type, with range checking
+     */
+
     if ( InNode.Kind == EValueKind::Integer )
     {
         FUnderlying Underlying{};
@@ -203,13 +226,17 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeEnum ( con
 /* */
 
 template <typename... TAlternatives>
-Lumen::Parser::TParseResult<void>
-Lumen::Parser::Internal::DeserializeVariantAlternative ( const FParserValue &InValueNode,
-                                                         std::variant<TAlternatives...> &OutValue,
-                                                         const FStringView InTypeName,
-                                                         const FStringView InPath,
-                                                         const FDeserializeOptions &InOptions )
+Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeVariantAlternative /**< NOLINT(misc-no-recursion) */ (
+    const FParserValue &InValueNode,
+    std::variant<TAlternatives...> &OutValue,
+    const FStringView InTypeName,
+    const FStringView InPath,
+    const FDeserializeOptions &InOptions )
 {
+    /**
+     * INFO: The "None" tag maps to a monostate alternative when one exists
+     */
+
     const Bool bNone = NameEquals( InTypeName, "None", InOptions.bNoCaseSensitive );
     if ( bNone )
     {
@@ -219,6 +246,10 @@ Lumen::Parser::Internal::DeserializeVariantAlternative ( const FParserValue &InV
             return {};
         }
     }
+
+    /**
+     * INFO: Try each alternative whose type name matches the tag
+     */
 
     TParseResult<void> Result = MakeTypeMismatchFailure( std::format( "unknown variant alternative '{}'", InTypeName ),
                                                          InValueNode.Location, FString( InPath ) );
@@ -251,12 +282,14 @@ Lumen::Parser::Internal::DeserializeVariantAlternative ( const FParserValue &InV
 /* */
 
 template <typename TValue>
-Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( const FParserValue &InNode,
-                                                                              TValue &OutValue,
-                                                                              const FStringView InPath,
-                                                                              const FDeserializeOptions &InOptions )
+Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue /**< NOLINT(misc-no-recursion) */
+    ( const FParserValue &InNode, TValue &OutValue, const FStringView InPath, const FDeserializeOptions &InOptions )
 {
     using Bare = std::remove_cvref_t<TValue>;
+
+    /**
+     * INFO: Booleans accept a native bool node, or a coerced string when enabled
+     */
 
     if constexpr ( Concepts::CIsBool<Bare> )
     {
@@ -267,7 +300,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         if ( InOptions.bCoerceStrings and InNode.Kind == EValueKind::String )
         {
-            if ( const auto Coerced = BoolFromString( InNode.Text ) )
+            if ( const TOptional<Bool> Coerced = BoolFromString( InNode.Text ) )
             {
                 OutValue = *Coerced;
                 return {};
@@ -275,6 +308,11 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         return Mismatch( InNode, "bool", InPath );
     }
+
+    /**
+     * INFO: Floating-point targets accept float and integer nodes, or a coerced string
+     */
+
     else if constexpr ( Concepts::CIsFloatingPoint<Bare> )
     {
         if ( InNode.Kind == EValueKind::Float )
@@ -291,7 +329,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         if ( InOptions.bCoerceStrings and InNode.Kind == EValueKind::String )
         {
-            if ( const auto Coerced = ScalarFromString<Bare>( InNode.Text ) )
+            if ( const TOptional<Bare> Coerced = ScalarFromString<Bare>( InNode.Text ) )
             {
                 OutValue = *Coerced;
                 return {};
@@ -299,6 +337,11 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         return Mismatch( InNode, "number", InPath );
     }
+
+    /**
+     * INFO: Integral targets accept integer nodes with range checking, or a coerced string
+     */
+
     else if constexpr ( Concepts::CIsIntegral<Bare> )
     {
         if ( InNode.Kind == EValueKind::Integer )
@@ -312,7 +355,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         if ( InOptions.bCoerceStrings and InNode.Kind == EValueKind::String )
         {
-            if ( const auto Coerced = ScalarFromString<Bare>( InNode.Text ) )
+            if ( const TOptional<Bare> Coerced = ScalarFromString<Bare>( InNode.Text ) )
             {
                 OutValue = *Coerced;
                 return {};
@@ -320,10 +363,20 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         return Mismatch( InNode, "integer", InPath );
     }
+
+    /**
+     * INFO: Enums go through the enumerator-name binder
+     */
+
     else if constexpr ( std::is_enum_v<Bare> )
     {
         return DeserializeEnum( InNode, OutValue, InPath, InOptions );
     }
+
+    /**
+     * INFO: String-like targets copy the text of string nodes
+     */
+
     else if constexpr ( Concepts::CConvertibleTo<const Bare &, FStringView> )
     {
         static_assert( not Concepts::CSameAs<Bare, FStringView>,
@@ -335,6 +388,11 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         return Mismatch( InNode, "string", InPath );
     }
+
+    /**
+     * INFO: Monostate accepts only the null node
+     */
+
     else if constexpr ( Concepts::CSameAs<Bare, std::monostate> )
     {
         if ( InNode.Kind == EValueKind::Null )
@@ -343,6 +401,11 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         return Mismatch( InNode, "null", InPath );
     }
+
+    /**
+     * INFO: A null node resets an optional; anything else binds the inner value
+     */
+
     else if constexpr ( IsOptionalV<Bare> )
     {
         if ( InNode.Kind == EValueKind::Null )
@@ -355,6 +418,11 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         OutValue.Emplace( std::move( Inner ) );
         return {};
     }
+
+    /**
+     * INFO: Variants bind from a tagged { "Type", "Value" } object; null resets a monostate alternative
+     */
+
     else if constexpr ( IsVariantV<Bare> )
     {
         if ( InNode.Kind == EValueKind::Null )
@@ -377,6 +445,11 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         }
         return DeserializeVariantAlternative( *ValueNode, OutValue, TypeNode->Text, InPath, InOptions );
     }
+
+    /**
+     * INFO: Growable ranges bind from array nodes, element by element
+     */
+
     else if constexpr ( Concepts::CInputRange<Bare> and
                         requires( Bare &Range, Algo::Internal::TRangeElementValue<Bare> Element ) {
                             Range.push_back( std::move( Element ) );
@@ -403,6 +476,11 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue ( co
         OutValue = std::move( Bound );
         return {};
     }
+
+    /**
+     * INFO: Reflected objects bind each object member to the field of the same name
+     */
+
     else if constexpr ( Meta::CReflected<Bare> )
     {
 #if LUMEN_HAS_REFLECTION

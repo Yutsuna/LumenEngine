@@ -17,11 +17,11 @@ namespace Lumen
 namespace Parser
 {
 
-    namespace Detail
+    namespace Internal
     {
         /** @brief Integral -> Integer node, sign + magnitude (exact for Int64_MIN..UInt64_MAX). */
         template <typename TValue> [[nodiscard]] FParserValue SerializeIntegral ( TValue InValue );
-    } // namespace Detail
+    } // namespace Internal
 
     /**
      * @brief Converts any supported value to a FParserValue tree, using static reflection as the schema.
