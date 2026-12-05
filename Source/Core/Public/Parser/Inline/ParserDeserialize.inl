@@ -437,7 +437,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue /**<
         const FParserValue *ValueNode = InNode.Find( "Value" );
         if ( InNode.Kind != EValueKind::Object or TypeNode == nullptr or ValueNode == nullptr )
         {
-            return Mismatch( InNode, "tagged object { \"Type\", \"Value\" }", InPath );
+            return Mismatch( InNode, R"(tagged object { "Type", "Value" })", InPath );
         }
         if ( TypeNode->Kind != EValueKind::String and TypeNode->Kind != EValueKind::Text )
         {
