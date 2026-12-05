@@ -29,19 +29,6 @@ public:
      */
     [[nodiscard]] FShaderPreprocessResult Run ( const FShaderCompileInput &InInput,
                                                 Filesystem::IFileSystem &InFileSystem ) const noexcept;
-
-private:
-
-    struct FExpansion;
-
-    [[nodiscard]] FShaderCompileStatus
-    Expand ( FExpansion &InOutExpansion, FStringView InSource, UInt32 InSourceId, UInt32 InDepth ) const noexcept;
-
-    [[nodiscard]] FShaderCompileStatus ExpandInclude ( FExpansion &InOutExpansion,
-                                                       FStringView InIncludeName,
-                                                       UInt32 InParentSourceId,
-                                                       UInt32 InParentLine,
-                                                       UInt32 InDepth ) const noexcept;
 };
 
 } // namespace Lumen
