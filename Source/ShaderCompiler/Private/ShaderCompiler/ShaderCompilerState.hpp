@@ -9,9 +9,9 @@
 #include <HAL/PlatformMutex.hpp>
 #include <Templates/Hash.hpp>
 
+#include <ShaderCompiler/Parser/ShaderPreprocessor.hpp>
+#include <ShaderCompiler/Parser/ShaderReflection.hpp>
 #include <ShaderCompiler/ShaderCompiler.hpp>
-#include <ShaderCompiler/ShaderPreprocessor.hpp>
-#include <ShaderCompiler/ShaderReflection.hpp>
 
 namespace Lumen
 {

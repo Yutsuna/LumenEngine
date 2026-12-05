@@ -6,7 +6,7 @@
 #include <String/StringUtils.hpp>
 #include <String/TextScanner.hpp>
 
-#include <ShaderCompiler/ShaderParsing.hpp>
+#include <ShaderCompiler/Parser/ShaderParsing.hpp>
 
 /**
  * Public
