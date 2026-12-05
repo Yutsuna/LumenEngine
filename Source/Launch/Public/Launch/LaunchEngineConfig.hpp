@@ -99,9 +99,6 @@ namespace Launch
         FLaunchInputConfig InputConfig;
         FLaunchRuntimeConfig RuntimeConfig;
 
-        FLaunchEngineConfig () noexcept  = default;
-        ~FLaunchEngineConfig () noexcept = default;
-
         /** @brief Return the default configuration */
         static FLaunchEngineConfig Default () noexcept;
 

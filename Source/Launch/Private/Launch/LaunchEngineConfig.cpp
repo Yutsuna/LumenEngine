@@ -3,8 +3,8 @@
  * @brief Implementation of the FLaunchEngineConfig struct.
  */
 
-#include "Launch/LaunchError.hpp"
 #include <Launch/LaunchEngineConfig.hpp>
+#include <Launch/LaunchError.hpp>
 
 #include <Logging/Logger.hpp>
 #include <Parser/Parser.hpp>
