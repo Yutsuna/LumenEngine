@@ -29,8 +29,9 @@ namespace Parser
     {
 
         /** @brief Stamps InSource on the error of a failed result; passes a success through unchanged. */
-        template <typename TObject> TParseResult<TObject> WithSource /**< NOLINT(misc-use-internal-linkage) */
-        ( TParseResult<TObject> InResult, FString InSource )
+        template <typename TObject>
+        TParseResult<TObject> WithSource /**< NOLINT(misc-use-internal-linkage) */
+            ( TParseResult<TObject> InResult, FString InSource )
         {
             if ( InResult )
             {
@@ -45,9 +46,8 @@ namespace Parser
 
         /** @brief Shared body of FromJSON / FromTOML / FromYAML: read a DOM, then bind it. */
         template <typename TTarget, typename TReader>
-        TParseResult<void>
-        ParseAndBind /**< NOLINT(misc-use-internal-linkage) */
-        ( const FStringView InText, TTarget &OutTarget, const FDeserializeOptions &InOptions, TReader &InReader )
+        TParseResult<void> ParseAndBind /**< NOLINT(misc-use-internal-linkage) */
+            ( const FStringView InText, TTarget &OutTarget, const FDeserializeOptions &InOptions, TReader &InReader )
         {
             LUMEN_EXPECT( Node, InReader( InText ) );
             return Deserialize( Node, OutTarget, InOptions );

@@ -49,7 +49,7 @@ namespace Parser
      * @struct FParserError
      * @brief Full diagnostic of a parse failure.
      */
-    struct FParserError
+    struct CORE_EXPORT FParserError
     {
         EParseErrorCode Code = EParseErrorCode::None;
         FString Message; /**< Human readable, without location. */

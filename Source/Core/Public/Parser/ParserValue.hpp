@@ -39,7 +39,7 @@ namespace Parser
      * @struct FParserValue
      * @brief One node of a parsed document.
      */
-    struct FParserValue
+    struct CORE_EXPORT FParserValue
     {
         static constexpr USize NoIndex = static_cast<USize>( -1 );
 
