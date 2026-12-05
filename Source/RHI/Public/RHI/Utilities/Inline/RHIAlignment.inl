@@ -8,15 +8,19 @@
 #include <RHI/Utilities/RHIAlignment.hpp>
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
+/**
+ * Public
+ */
+
 template <typename ValueType>
-    requires std::is_unsigned_v<ValueType>
+    requires Lumen::Concepts::CIsUnsignedIntegral<ValueType>
 constexpr Lumen::Bool Lumen::RHI::RHIIsPowerOfTwo ( const ValueType InValue ) noexcept
 {
     return InValue != 0U and ( InValue & ( InValue - 1U ) ) == 0U;
 }
 
 template <typename ValueType>
-    requires std::is_unsigned_v<ValueType>
+    requires Lumen::Concepts::CIsUnsignedIntegral<ValueType>
 constexpr Lumen::TOptional<ValueType> Lumen::RHI::RHIAlignUp ( const ValueType InValue, const ValueType InAlignment ) noexcept
 {
     if ( not RHIIsPowerOfTwo( InAlignment ) )
@@ -31,7 +35,7 @@ constexpr Lumen::TOptional<ValueType> Lumen::RHI::RHIAlignUp ( const ValueType I
 }
 
 template <typename ValueType>
-    requires std::is_unsigned_v<ValueType>
+    requires Lumen::Concepts::CIsUnsignedIntegral<ValueType>
 constexpr Lumen::TOptional<ValueType> Lumen::RHI::RHIAlignDown ( const ValueType InValue, const ValueType InAlignment ) noexcept
 {
     if ( not RHIIsPowerOfTwo( InAlignment ) )

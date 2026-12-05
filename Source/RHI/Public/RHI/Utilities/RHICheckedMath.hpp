@@ -8,9 +8,7 @@
 #include <Core/CoreTypes.hpp>
 #include <Templates/Optional.hpp>
 
-#include <Concepts/IsIntegral.hpp>
-
-#include <type_traits>
+#include <Concepts/Numeric.hpp>
 
 namespace Lumen
 {
@@ -20,17 +18,17 @@ namespace RHI
 
     /** @return Sum of two unsigned values, or empty on overflow. */
     template <typename ValueType>
-        requires std::is_unsigned_v<ValueType>
+        requires Concepts::CIsUnsignedIntegral<ValueType>
     [[nodiscard]] constexpr TOptional<ValueType> RHICheckedAdd ( ValueType InLeft, ValueType InRight ) noexcept;
 
     /** @return Product of two unsigned values, or empty on overflow. */
     template <typename ValueType>
-        requires std::is_unsigned_v<ValueType>
+        requires Concepts::CIsUnsignedIntegral<ValueType>
     [[nodiscard]] constexpr TOptional<ValueType> RHICheckedMultiply ( ValueType InLeft, ValueType InRight ) noexcept;
 
     /** @return Ceiling division for a nonzero divisor, otherwise empty. */
     template <typename ValueType>
-        requires std::is_unsigned_v<ValueType>
+        requires Concepts::CIsUnsignedIntegral<ValueType>
     [[nodiscard]] constexpr TOptional<ValueType> RHICheckedDivideCeil ( ValueType InDividend, ValueType InDivisor ) noexcept;
 
     /** @return InValue converted to the destination type when representable. */

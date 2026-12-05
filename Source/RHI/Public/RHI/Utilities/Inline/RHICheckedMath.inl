@@ -7,10 +7,12 @@
 
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
-#include <type_traits>
+/**
+ * Public
+ */
 
 template <typename ValueType>
-    requires std::is_unsigned_v<ValueType>
+    requires Lumen::Concepts::CIsUnsignedIntegral<ValueType>
 constexpr Lumen::TOptional<ValueType> Lumen::RHI::RHICheckedAdd ( const ValueType InLeft, const ValueType InRight ) noexcept
 {
     if ( InRight > std::numeric_limits<ValueType>::max() - InLeft )
@@ -21,7 +23,7 @@ constexpr Lumen::TOptional<ValueType> Lumen::RHI::RHICheckedAdd ( const ValueTyp
 }
 
 template <typename ValueType>
-    requires std::is_unsigned_v<ValueType>
+    requires Lumen::Concepts::CIsUnsignedIntegral<ValueType>
 constexpr Lumen::TOptional<ValueType> Lumen::RHI::RHICheckedMultiply ( const ValueType InLeft, const ValueType InRight ) noexcept
 {
     if ( InLeft != 0U and InRight > std::numeric_limits<ValueType>::max() / InLeft )
@@ -32,7 +34,7 @@ constexpr Lumen::TOptional<ValueType> Lumen::RHI::RHICheckedMultiply ( const Val
 }
 
 template <typename ValueType>
-    requires std::is_unsigned_v<ValueType>
+    requires Lumen::Concepts::CIsUnsignedIntegral<ValueType>
 constexpr Lumen::TOptional<ValueType> Lumen::RHI::RHICheckedDivideCeil ( const ValueType InDividend,
                                                                          const ValueType InDivisor ) noexcept
 {
@@ -49,7 +51,7 @@ template <typename DestinationType, typename SourceType>
     requires Lumen::Concepts::CIsIntegral<DestinationType> and Lumen::Concepts::CIsIntegral<SourceType>
 constexpr Lumen::TOptional<DestinationType> Lumen::RHI::RHICheckedCast ( const SourceType InValue ) noexcept
 {
-    if constexpr ( std::is_signed_v<SourceType> == std::is_signed_v<DestinationType> )
+    if constexpr ( Concepts::CIsSignedIntegral<SourceType> == Concepts::CIsSignedIntegral<DestinationType> )
     {
         using CommonType = std::common_type_t<SourceType, DestinationType>;
         if ( static_cast<CommonType>( InValue ) < static_cast<CommonType>( std::numeric_limits<DestinationType>::min() ) or
@@ -58,7 +60,7 @@ constexpr Lumen::TOptional<DestinationType> Lumen::RHI::RHICheckedCast ( const S
             return {};
         }
     }
-    else if constexpr ( std::is_signed_v<SourceType> )
+    else if constexpr ( Concepts::CIsSignedIntegral<SourceType> )
     {
         if ( InValue < 0 )
         {
