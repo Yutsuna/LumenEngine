@@ -4,7 +4,8 @@
  */
 
 #include <Parser/JSON/JSONWriter.hpp>
-#include <Parser/ParserScanner.hpp>
+
+#include <String/StringUtils.hpp>
 
 #include <cmath>
 #include <format>
@@ -57,7 +58,7 @@ void WriteObject /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
         }
 
         Lumen::Parser::FJSONWriter::WriteBreak( Out, InOptions, Depth + 1 );
-        Lumen::Parser::Internal::WriteQuotedString( Out, InValue.Keys[Index] );
+        Lumen::AppendJsonQuotedString( Out, InValue.Keys[Index] );
         Out.append( InOptions.bPretty ? ": " : ":" );
         Lumen::Parser::FJSONWriter::WriteValue( Out, InValue.Items[Index], InOptions, Depth + 1 );
     }
@@ -117,16 +118,16 @@ void Lumen::Parser::FJSONWriter::WriteScalar ( FString &Out, const FParserValue 
         WriteNull( Out );
         break;
     case EValueKind::Bool:
-        Internal::WriteBool( Out, InValue.bBoolean );
+        Lumen::AppendBool( Out, InValue.bBoolean );
         break;
     case EValueKind::Integer:
-        Internal::WriteInteger( Out, InValue.Magnitude, InValue.bNegative );
+        Lumen::AppendSignedInteger( Out, InValue.Magnitude, InValue.bNegative );
         break;
     case EValueKind::Float:
         WriteFloat( Out, InValue.Real );
         break;
     default:
-        Internal::WriteQuotedString( Out, InValue.Text );
+        Lumen::AppendJsonQuotedString( Out, InValue.Text );
         break;
     }
 }

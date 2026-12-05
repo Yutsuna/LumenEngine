@@ -15,8 +15,6 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
-#include <charconv>
-
 namespace Lumen
 {
 
@@ -104,6 +102,21 @@ template <typename TValue> [[nodiscard]] Bool TryParseNumber ( FStringView InTok
                                               USize &InOutOffset,
                                               const USize InCapacity,
                                               const UInt64 InValue ) noexcept;
+
+/** @brief Appends a Unicode code point to the output string encoded as UTF-8. */
+void AppendUTF8 ( FString &InOut, UInt32 InCodePoint );
+
+/** @brief Appends "true" or "false" to the output string. */
+void AppendBool ( FString &InOut, Bool bInValue );
+
+/** @brief Appends a signed integer described by its magnitude and sign to the output string. */
+void AppendSignedInteger ( FString &InOut, UInt64 InMagnitude, Bool bInNegative );
+
+/** @brief Appends InText as a JSON-style double-quoted string with escapes. */
+void AppendJsonQuotedString ( FString &InOut, FStringView InText );
+
+/** @brief Appends a floating-point value, writing NaN/Inf as the requested text tokens. */
+void AppendFloatKindPreserving ( FString &InOut, Float64 InValue, FStringView InNanText, FStringView InInfText );
 
 } // namespace Lumen
 

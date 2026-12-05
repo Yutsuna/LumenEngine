@@ -202,3 +202,49 @@ constexpr Lumen::Bool Lumen::AppendCString ( AnsiChar *const InOutBuffer,
     InOutBuffer[InOutOffset] = '\0';
     return true;
 }
+
+/* */
+
+inline void Lumen::AppendUTF8 ( FString &InOut, const UInt32 InCodePoint )
+{
+    if ( InCodePoint <= 0x7F )
+    {
+        InOut.push_back( static_cast<AnsiChar>( InCodePoint ) );
+    }
+    else if ( InCodePoint <= 0x7FF )
+    {
+        InOut.push_back( static_cast<AnsiChar>( 0xC0 | ( InCodePoint >> 6 ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+    }
+    else if ( InCodePoint <= 0xFFFF )
+    {
+        InOut.push_back( static_cast<AnsiChar>( 0xE0 | ( InCodePoint >> 12 ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 6 ) & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+    }
+    else
+    {
+        InOut.push_back( static_cast<AnsiChar>( 0xF0 | ( InCodePoint >> 18 ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 12 ) & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 6 ) & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+    }
+}
+
+/* */
+
+inline void Lumen::AppendBool ( FString &InOut, const Bool bInValue )
+{
+    InOut.append( bInValue ? "true" : "false" );
+}
+
+/* */
+
+inline void Lumen::AppendSignedInteger ( FString &InOut, const UInt64 InMagnitude, const Bool bInNegative )
+{
+    if ( bInNegative and InMagnitude != 0 )
+    {
+        InOut.push_back( '-' );
+    }
+    InOut += ToString( InMagnitude );
+}

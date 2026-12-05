@@ -5,8 +5,8 @@
 
 #include <Parser/YAML/YAMLWriter.hpp>
 
-#include <Parser/ParserScanner.hpp>
 #include <Parser/YAML/YAMLReader.hpp>
+#include <String/StringUtils.hpp>
 
 /**
  * Private
@@ -74,7 +74,7 @@ void WriteKeyOrString ( Lumen::FString &Out, const Lumen::FStringView InText )
 {
     if ( NeedsQuote( InText ) )
     {
-        Lumen::Parser::Internal::WriteQuotedString( Out, InText );
+        Lumen::AppendJsonQuotedString( Out, InText );
     }
     else
     {
@@ -93,13 +93,13 @@ void WriteScalar ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InVal
         Out.append( "null" );
         break;
     case Lumen::Parser::EValueKind::Bool:
-        Lumen::Parser::Internal::WriteBool( Out, InValue.bBoolean );
+        Lumen::AppendBool( Out, InValue.bBoolean );
         break;
     case Lumen::Parser::EValueKind::Integer:
-        Lumen::Parser::Internal::WriteInteger( Out, InValue.Magnitude, InValue.bNegative );
+        Lumen::AppendSignedInteger( Out, InValue.Magnitude, InValue.bNegative );
         break;
     case Lumen::Parser::EValueKind::Float:
-        Lumen::Parser::Internal::WriteFloatKindPreserving( Out, InValue.Real, ".nan", ".inf" );
+        Lumen::AppendFloatKindPreserving( Out, InValue.Real, ".nan", ".inf" );
         break;
     default:
         WriteKeyOrString( Out, InValue.Text );

@@ -5,10 +5,10 @@
 
 #include <Parser/TOML/TOMLWriter.hpp>
 
-#include <Parser/ParserScanner.hpp>
 #include <Parser/TOML/TOMLReader.hpp>
 
 #include <Algo/Any.hpp>
+#include <String/StringUtils.hpp>
 
 /**
  * Private
@@ -37,7 +37,7 @@ void WriteKey ( Lumen::FString &Out, const Lumen::FStringView InKey )
 {
     if ( NeedsQuote( InKey ) )
     {
-        Lumen::Parser::Internal::WriteQuotedString( Out, InKey );
+        Lumen::AppendJsonQuotedString( Out, InKey );
     }
     else
     {
@@ -102,16 +102,16 @@ void WriteInline /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out, const 
     {
     case Lumen::Parser::EValueKind::Null:
         /** NOTE: TOML has no null; inside arrays and inline tables emit an empty string */
-        Lumen::Parser::Internal::WriteQuotedString( Out, "" );
+        Lumen::AppendJsonQuotedString( Out, "" );
         break;
     case Lumen::Parser::EValueKind::Bool:
-        Lumen::Parser::Internal::WriteBool( Out, InValue.bBoolean );
+        Lumen::AppendBool( Out, InValue.bBoolean );
         break;
     case Lumen::Parser::EValueKind::Integer:
-        Lumen::Parser::Internal::WriteInteger( Out, InValue.Magnitude, InValue.bNegative );
+        Lumen::AppendSignedInteger( Out, InValue.Magnitude, InValue.bNegative );
         break;
     case Lumen::Parser::EValueKind::Float:
-        Lumen::Parser::Internal::WriteFloatKindPreserving( Out, InValue.Real, "nan", "inf" );
+        Lumen::AppendFloatKindPreserving( Out, InValue.Real, "nan", "inf" );
         break;
     case Lumen::Parser::EValueKind::Array:
         WriteArray( Out, InValue );
@@ -120,7 +120,7 @@ void WriteInline /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out, const 
         WriteInlineTable( Out, InValue );
         break;
     default:
-        Lumen::Parser::Internal::WriteQuotedString( Out, InValue.Text );
+        Lumen::AppendJsonQuotedString( Out, InValue.Text );
         break;
     }
 }
