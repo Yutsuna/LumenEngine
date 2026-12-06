@@ -5,15 +5,11 @@
 
 subdir('Meson/')
 
-# subdir('Examples') in the root leaves its ModuleDefinition in this scope.
-# Capture it before the loop below reuses the same variable name.
 ExternalModuleDefinition = ModuleDefinition
 
 ModuleNames = [
     'Core',
     'RHI',
-    # Backends are built before Renderer: Renderer links them as private dependencies
-    # and selects one at startup. No backend is propagated to Renderer's consumers.
     'RHIOpenGL',
 ]
 
@@ -39,8 +35,6 @@ foreach ModuleName : ModuleNames
     endif
 endforeach
 
-# External modules are declared exactly like Source modules: one
-# ModuleDefinition dict. Derive their path the same way, from SourceDir.
 ModuleDefinitions += [ExternalModuleDefinition + {
     'SourceDirRel' : FileSystem.relative_to(ExternalModuleDefinition.get('SourceDir'), SourceRoot)
 }]
