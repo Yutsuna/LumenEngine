@@ -1,0 +1,159 @@
+/**
+ * @file EngineRuntimeLoop.cpp
+ * @brief Ordered frame loop, frame pacing and OS exit signal handling.
+ */
+
+#include <Engine/EngineRuntimeLoop.hpp>
+
+#include <HAL/PlatformSignal.hpp>
+#include <HAL/PlatformTime.hpp>
+
+#include <Maths/Macros.hpp>
+#include <Thread/Thread.hpp>
+
+/**
+ * Private
+ */
+
+namespace
+{
+
+Lumen::TAtomic<Lumen::Bool> GRuntimeSignalExitRequested{ false };
+
+void OnRuntimeExitSignal ( const Lumen::HAL::ESystemSignal::Type InSignal ) noexcept
+{
+    static_cast<void>( InSignal );
+    GRuntimeSignalExitRequested.store( true, std::memory_order_release );
+}
+
+Lumen::Float64 WaitUntil ( const Lumen::Float64 InDeadline ) noexcept
+{
+    static constexpr Lumen::Float64 SpinMargin = 0.0015;
+    Lumen::Float64 NowSeconds                  = Lumen::HAL::FPlatformTime::Seconds();
+    if ( const Lumen::Float64 Remaining = InDeadline - NowSeconds; Remaining > SpinMargin )
+    {
+        Lumen::HAL::FPlatformTime::Sleep( Remaining - SpinMargin );
+        NowSeconds = Lumen::HAL::FPlatformTime::Seconds();
+    }
+    while ( NowSeconds < InDeadline )
+    {
+        Lumen::FThread::Yield();
+        NowSeconds = Lumen::HAL::FPlatformTime::Seconds();
+    }
+    return NowSeconds;
+}
+
+} // namespace
+
+/**
+ * Public
+ */
+
+Lumen::Runtime::Internal::FFrameLimiter::FFrameLimiter ( const Lumen::UInt32 InMaxFrameRate ) noexcept
+    : FrameBudget( InMaxFrameRate > 0U ? 1.0 / static_cast<Lumen::Float64>( InMaxFrameRate ) : 0.0 ),
+      NextDeadline( Lumen::HAL::FPlatformTime::Seconds() )
+{
+    /* */
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FFrameLimiter::Wait () noexcept
+{
+    if ( FrameBudget <= 0.0 )
+    {
+        return;
+    }
+    NextDeadline += FrameBudget;
+    if ( const Lumen::Float64 WokeAt = WaitUntil( NextDeadline ); WokeAt - NextDeadline > FrameBudget ) [[unlikely]]
+    {
+        NextDeadline = WokeAt;
+    }
+}
+
+/* */
+
+Lumen::Runtime::Internal::FEngineRuntimeLoop::FEngineRuntimeLoop ( Lumen::Runtime::FEngineBus &InBus,
+                                                                   const Lumen::Runtime::FRuntimeConfig &InRuntimeConfig,
+                                                                   const Lumen::UInt32 InMaxFrameRate,
+                                                                   Lumen::Bool &InOutExitRequested,
+                                                                   Lumen::Bool &InOutInterrupted ) noexcept
+    : Bus( InBus ), RuntimeConfig( InRuntimeConfig ), Limiter( InMaxFrameRate ), bExitRequested( InOutExitRequested ),
+      bInterrupted( InOutInterrupted )
+{
+    /* */
+}
+
+/* */
+
+Lumen::Runtime::FEngineRunSummary Lumen::Runtime::Internal::FEngineRuntimeLoop::Run () noexcept
+{
+    const Float64 StartSeconds = HAL::FPlatformTime::Seconds();
+    Float64 PreviousSeconds    = StartSeconds;
+    Float64 Accumulator        = 0.0;
+    FEngineRunSummary Summary;
+
+    while ( not bExitRequested )
+    {
+        HAL::FPlatformSignal::Dispatch();
+        if ( GRuntimeSignalExitRequested.load( std::memory_order_acquire ) )
+        {
+            bExitRequested = true;
+            bInterrupted   = true;
+        }
+        if ( bExitRequested )
+        {
+            break;
+        }
+
+        const Float64 NowSeconds   = HAL::FPlatformTime::Seconds();
+        const Float64 DeltaSeconds = Maths::Clamp( NowSeconds - PreviousSeconds, 0.0, RuntimeConfig.MaxFrameTime );
+        PreviousSeconds            = NowSeconds;
+        Accumulator += DeltaSeconds;
+        while ( Accumulator >= RuntimeConfig.FixedStep )
+        {
+            Accumulator -= RuntimeConfig.FixedStep;
+        }
+
+        const FBusFrameTick Tick{ .DeltaSeconds = DeltaSeconds, .Alpha = Accumulator / RuntimeConfig.FixedStep };
+        Bus.Publish( Topics::Frame::Input, Tick );
+        Bus.Publish( Topics::Frame::Update, Tick );
+        Bus.Publish( Topics::Frame::PreRender, Tick );
+
+        ++Summary.FrameCount;
+        if ( RuntimeConfig.MaxFrames != 0ULL and Summary.FrameCount >= RuntimeConfig.MaxFrames )
+        {
+            break;
+        }
+        Limiter.Wait();
+    }
+
+    Summary.ElapsedSeconds = HAL::FPlatformTime::Seconds() - StartSeconds;
+    Summary.bInterrupted   = bInterrupted;
+    return Summary;
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FEngineRuntimeLoop::BindExitSignals () noexcept
+{
+    HAL::FPlatformSignal::Bind( HAL::ESystemSignal::Interrupt, &OnRuntimeExitSignal );
+    HAL::FPlatformSignal::Bind( HAL::ESystemSignal::Terminate, &OnRuntimeExitSignal );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FEngineRuntimeLoop::UnbindExitSignals () noexcept
+{
+    HAL::FPlatformSignal::Unbind( HAL::ESystemSignal::Interrupt );
+    HAL::FPlatformSignal::Unbind( HAL::ESystemSignal::Terminate );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FEngineRuntimeLoop::ResetExitSignal () noexcept
+{
+    GRuntimeSignalExitRequested.store( false, std::memory_order_release );
+}
+
+/* */
