@@ -119,7 +119,7 @@ namespace Meta
 #endif
     }
 
-    /** @brief Unqualified type name of T ("FLaunchEngineConfig", "FString"), aliases resolved. */
+    /** @brief Unqualified type name of T ("FEngineConfig", "FString"), aliases resolved. */
     template <typename TType> [[nodiscard]] consteval FStringView TypeName ()
     {
 #if LUMEN_HAS_REFLECTION

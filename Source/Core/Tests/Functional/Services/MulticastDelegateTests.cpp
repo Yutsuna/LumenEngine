@@ -89,7 +89,7 @@ namespace
         LUMEN_CHECK_EQ( Order[0], 1 );
         LUMEN_CHECK_EQ( Order[1], 2 );
         LUMEN_CHECK_EQ( Order[2], 3 );
-        LUMEN_CHECK_EQ( Delegate.Num(), 3ULL );
+        LUMEN_CHECK_EQ( Delegate.Count(), 3ULL );
     }
 
     LUMEN_TEST( FMulticastDelegate_Reset, RemovesFirstMiddleAndLast )
@@ -110,7 +110,7 @@ namespace
             Delegate.Broadcast( 0 );
 
             LUMEN_CHECK_EQ( Order.size(), 2ULL );
-            LUMEN_CHECK_EQ( Delegate.Num(), 2ULL );
+            LUMEN_CHECK_EQ( Delegate.Count(), 2ULL );
             for ( const Int32 Id : Order )
             {
                 LUMEN_CHECK_NOT_EQ( Id, Receivers[RemovedIndex].Id );
@@ -129,7 +129,7 @@ namespace
         Delegate.Broadcast( 0 );
 
         LUMEN_CHECK_EQ( Receiver.Calls, 1 );
-        LUMEN_CHECK_EQ( Delegate.Num(), 0ULL );
+        LUMEN_CHECK_EQ( Delegate.Count(), 0ULL );
     }
 
     LUMEN_TEST( FMulticastDelegate_Broadcast, DefersAdditionsUntilNextDispatch )
@@ -143,7 +143,7 @@ namespace
         Delegate.Broadcast( 1 );
         LUMEN_CHECK_EQ( Receiver.Calls, 1 );
         LUMEN_CHECK_EQ( Counter.Value, 0 );
-        LUMEN_CHECK_EQ( Delegate.Num(), 2ULL );
+        LUMEN_CHECK_EQ( Delegate.Count(), 2ULL );
 
         Delegate.Broadcast( 2 );
         LUMEN_CHECK_EQ( Receiver.Calls, 2 );
@@ -166,7 +166,7 @@ namespace
         Delegate.Broadcast( 5 );
 
         LUMEN_CHECK_EQ( Counter.Value, 0 );
-        LUMEN_CHECK_EQ( Delegate.Num(), 1ULL );
+        LUMEN_CHECK_EQ( Delegate.Count(), 1ULL );
     }
 
     LUMEN_TEST( FMulticastDelegate_Subscription, MoveTransfersConnection )
@@ -186,7 +186,7 @@ namespace
         Delegate.Broadcast( 4 );
 
         LUMEN_CHECK_EQ( Counter.Value, 4 );
-        LUMEN_CHECK_EQ( Delegate.Num(), 0ULL );
+        LUMEN_CHECK_EQ( Delegate.Count(), 0ULL );
     }
 
     LUMEN_TEST( FMulticastDelegate_Subscription, SurvivesEmitterDestruction )

@@ -102,7 +102,7 @@ void TMulticastDelegate<TArgs...>::Broadcast ( TArgs... InArgs ) noexcept(
     }
 }
 
-template <typename... TArgs> USize TMulticastDelegate<TArgs...>::Num () const noexcept
+template <typename... TArgs> USize TMulticastDelegate<TArgs...>::Count () const noexcept
 {
     AssertThread();
     USize Count = 0ULL;

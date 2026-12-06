@@ -22,8 +22,8 @@ ModuleNames += [
     'Renderer',
     'ShaderCompiler',
     'AppCore',
-    'Launch',
     'Runtime',
+    'Launch',
     'TestPlugin'
     #'RHIVulkan',
 ]
