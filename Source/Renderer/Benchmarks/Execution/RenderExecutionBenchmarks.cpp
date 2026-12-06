@@ -88,7 +88,7 @@ namespace
         const FRendererDesc Desc{
             .SnapshotStream  = &World.GetRenderSnapshotStream(),
             .Extent          = { Extent, Extent, 1U },
-            .Surface         = {},
+            .NativeWindow    = {},
             .Backend         = {},
             .CommandCapacity = 64ULL,
             .Shaders         = {},

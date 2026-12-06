@@ -13,10 +13,10 @@
 #include <Core/NonCopyable.hpp>
 #include <Core/NonMovable.hpp>
 
+#include <HAL/NativeWindowHandles.hpp>
 #include <Renderer/Execution/RenderExecutor.hpp>
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
-#include <Renderer/Execution/RenderSurfaceDesc.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 
 #include <Renderer/Frame/RenderAssetTypes.hpp>
@@ -45,9 +45,9 @@ struct RENDERER_EXPORT FRendererDesc final
 {
     FRenderSnapshotStream *SnapshotStream = nullptr;
     FRenderExtent3D Extent{ .Width = 64U, .Height = 64U, .Depth = 1U };
-    FRenderSurfaceDesc Surface;
-    FString Backend       = "auto";
-    USize CommandCapacity = 64ULL;
+    TOptional<FNativeWindowHandles> NativeWindow;
+    ERendererBackend Backend = ERendererBackend::Auto;
+    USize CommandCapacity    = 64ULL;
     FRenderShaderSet Shaders;
     USize ProxyCapacity = 256ULL;
     USize AssetCapacity = 64ULL;

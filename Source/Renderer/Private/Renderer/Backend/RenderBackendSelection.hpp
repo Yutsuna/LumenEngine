@@ -33,7 +33,7 @@ struct FSelectedRenderBackend final
 };
 
 /**
- * @brief Selects a backend from the opaque preference string and creates its device.
+ * @brief Selects a backend from the configured enum and creates its device.
  * @param InDesc Neutral renderer description carrying the opaque surface handles.
  * @param InExtent Concrete RHI extent derived from the neutral extent.
  * @param InInjectedDevice Optional device supplied by the internal test hook.

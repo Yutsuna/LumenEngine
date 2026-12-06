@@ -15,34 +15,28 @@
 #include <RHIOpenGL/RHIOpenGLModule.hpp>
 #include <RHIOpenGL/RHIOpenGLSurfaceBridge.hpp>
 
-/**
- * Private
- */
-
 namespace
 {
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRenderBackend, "RenderBackend" );
 
-/** @brief Maps the opaque surface identifier to the backend-local window-system tag. */
 [[nodiscard]] Lumen::TOptional<Lumen::RHIOpenGL::EOpenGLNativeWindowSystem>
-ToOpenGLWindowSystem ( const Lumen::FStringView InSource ) noexcept
+ToOpenGLWindowSystem ( const Lumen::ENativeWindowSystem InWindowSystem ) noexcept
 {
-    using ENativeWindowSystem = Lumen::RHIOpenGL::EOpenGLNativeWindowSystem;
+    using EOpenGLNativeWindowSystem = Lumen::RHIOpenGL::EOpenGLNativeWindowSystem;
 
-    if ( InSource == Lumen::FStringView( "Win32" ) )
+    switch ( InWindowSystem )
     {
-        return Lumen::TOptional<Lumen::RHIOpenGL::EOpenGLNativeWindowSystem>( ENativeWindowSystem::Win32 );
+    case Lumen::ENativeWindowSystem::Win32:
+        return Lumen::TOptional<EOpenGLNativeWindowSystem>( EOpenGLNativeWindowSystem::Win32 );
+    case Lumen::ENativeWindowSystem::X11:
+        return Lumen::TOptional<EOpenGLNativeWindowSystem>( EOpenGLNativeWindowSystem::X11 );
+    case Lumen::ENativeWindowSystem::Wayland:
+        return Lumen::TOptional<EOpenGLNativeWindowSystem>( EOpenGLNativeWindowSystem::Wayland );
+    case Lumen::ENativeWindowSystem::Unknown:
+    default:
+        return {};
     }
-    if ( InSource == Lumen::FStringView( "X11" ) )
-    {
-        return Lumen::TOptional<ENativeWindowSystem>( ENativeWindowSystem::X11 );
-    }
-    if ( InSource == Lumen::FStringView( "Wayland" ) )
-    {
-        return Lumen::TOptional<ENativeWindowSystem>( ENativeWindowSystem::Wayland );
-    }
-    return {};
 }
 
 } // namespace
@@ -56,7 +50,6 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
 
     FSelectedRenderBackend Selected;
 
-    /** INFO: The internal test hook supplies a device directly; no module is created in that path. */
     if ( InInjectedDevice )
     {
         Selected.Device.Emplace( *InInjectedDevice );
@@ -64,26 +57,27 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
         return Selected;
     }
 
-    if ( InDesc.Backend == FStringView( "null" ) )
+    if ( InDesc.Backend != ERendererBackend::Auto and InDesc.Backend != ERendererBackend::OpenGL )
     {
         return MakeUnexpected( ERendererError::CapabilityUnsupported );
     }
 
     TOptional<RHIOpenGL::FOpenGLNativeWindowDesc> NativeWindow;
-    if ( InDesc.Surface.bPresent )
+    if ( InDesc.NativeWindow.HasValue() )
     {
-        const auto WindowSystem = ToOpenGLWindowSystem( InDesc.Surface.Source );
-        if ( not WindowSystem or InDesc.Surface.NativeWindow == 0U )
+        const FNativeWindowHandles &Handles = *InDesc.NativeWindow;
+        const auto WindowSystem             = ToOpenGLWindowSystem( Handles.WindowSystem );
+        if ( not WindowSystem or Handles.NativeWindow == 0U )
         {
             return MakeUnexpected( ERendererError::InvalidDesc );
         }
-        RHIOpenGL::FOpenGLNativeWindowDesc Desc;
-        Desc.WindowSystem           = *WindowSystem;
-        Desc.NativeWindow           = InDesc.Surface.NativeWindow;
-        Desc.NativeDisplay          = InDesc.Surface.NativeDisplay;
-        Desc.NativeWindowAttachment = InDesc.Surface.NativeWindowAttachment;
-        Desc.Extent                 = InExtent;
-        NativeWindow.Emplace( Desc );
+        NativeWindow.Emplace( RHIOpenGL::FOpenGLNativeWindowDesc{
+            .WindowSystem           = *WindowSystem,
+            .NativeWindow           = Handles.NativeWindow,
+            .NativeDisplay          = Handles.NativeDisplay,
+            .NativeWindowAttachment = Handles.NativeWindowAttachment,
+            .Extent                 = InExtent,
+        } );
     }
 
     const auto ModuleResult =
@@ -121,7 +115,7 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
     DeviceDesc.AdapterId.Emplace( Chosen->AdapterId );
     DeviceDesc.RequiredCapabilities.Features =
         RHI::ERHICapabilityFlags::DynamicRendering | RHI::ERHICapabilityFlags::TimelineSemaphores;
-    if ( InDesc.Surface.bPresent )
+    if ( InDesc.NativeWindow.HasValue() )
     {
         DeviceDesc.RequiredCapabilities.Features |= RHI::ERHICapabilityFlags::Presentation;
     }
@@ -133,7 +127,7 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
     }
     Selected.Device.Emplace( *DeviceResult );
 
-    if ( InDesc.Surface.bPresent )
+    if ( InDesc.NativeWindow.HasValue() )
     {
         auto BridgeResult = RHIOpenGL::CreateRHIOpenGLSurfaceBridge( *NativeWindow );
         if ( not BridgeResult ) [[unlikely]]
@@ -145,9 +139,9 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
         RHI::FRHISwapchainDesc SwapchainDesc;
         SwapchainDesc.Surface = {
             .Type             = RHI::ERHISurfaceType::Window,
-            .NativeWindow     = InDesc.Surface.NativeWindow,
-            .NativeDisplay    = InDesc.Surface.NativeDisplay,
-            .bRequiresDisplay = InDesc.Surface.bRequiresDisplay,
+            .NativeWindow     = InDesc.NativeWindow->NativeWindow,
+            .NativeDisplay    = InDesc.NativeWindow->NativeDisplay,
+            .bRequiresDisplay = InDesc.NativeWindow->NativeDisplay != 0U,
             .Bridge           = *BridgeResult,
             .InitialExtent    = InExtent,
         };

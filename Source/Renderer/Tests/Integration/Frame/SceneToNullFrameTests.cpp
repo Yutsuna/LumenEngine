@@ -89,8 +89,8 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, CompletesOneThousandFramesWithoutLe
     const FRendererDesc Desc{
         .SnapshotStream  = &World.GetRenderSnapshotStream(),
         .Extent          = { 16U, 16U, 1U },
-        .Surface         = {},
-        .Backend         = "null",
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::Null,
         .CommandCapacity = 64ULL,
         .Shaders         = {},
         .ProxyCapacity   = 256ULL,
@@ -142,8 +142,8 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, ValidationOnReportsDeviceLossAndShu
     const FRendererDesc Desc{
         .SnapshotStream  = &World.GetRenderSnapshotStream(),
         .Extent          = { 16U, 16U, 1U },
-        .Surface         = {},
-        .Backend         = "null",
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::Null,
         .CommandCapacity = 16ULL,
         .Shaders         = {},
         .ProxyCapacity   = 256ULL,

@@ -131,7 +131,7 @@ namespace
         Benchmarks::DoNotOptimize( Indices.size() );
         const FRendererDesc Desc{ .SnapshotStream  = &Stream,
                                   .Extent          = { 16U, 16U, 1U },
-                                  .Surface         = {},
+                                  .NativeWindow    = {},
                                   .Backend         = {},
                                   .CommandCapacity = 64ULL,
                                   .Shaders         = FRenderShaderSet{ .VertexBytecode   = { Byte{ 1U } },

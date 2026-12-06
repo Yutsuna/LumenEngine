@@ -86,6 +86,18 @@ struct FRenderCommand
 };
 
 /**
+ * @enum ERendererBackend
+ * @brief Backend selected by the engine configuration and Renderer facade.
+ */
+enum class ERendererBackend : UInt8
+{
+    Auto,
+    OpenGL,
+    Vulkan,
+    Null,
+};
+
+/**
  * @enum ERendererError
  * @brief Failures reported by the public renderer facade and service sessions.
  */

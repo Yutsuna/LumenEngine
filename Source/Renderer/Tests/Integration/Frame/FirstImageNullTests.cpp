@@ -127,8 +127,8 @@ namespace
         const FRendererDesc Desc{
             .SnapshotStream  = &InStream,
             .Extent          = { 64U, 64U, 1U },
-            .Surface         = {},
-            .Backend         = "null",
+            .NativeWindow    = {},
+            .Backend         = ERendererBackend::Null,
             .CommandCapacity = 64ULL,
             .Shaders         = MakeNullShaders(),
             .ProxyCapacity   = 32ULL,

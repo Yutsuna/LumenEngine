@@ -117,8 +117,8 @@ namespace
         FRenderer Renderer;
         const FRendererDesc Desc{ .SnapshotStream  = &Stream,
                                   .Extent          = { 64U, 64U, 1U },
-                                  .Surface         = {},
-                                  .Backend         = "null",
+                                  .NativeWindow    = {},
+                                  .Backend         = ERendererBackend::Null,
                                   .CommandCapacity = 16ULL,
                                   .Shaders         = {},
                                   .ProxyCapacity   = 1ULL,
@@ -160,8 +160,8 @@ namespace
         FRenderer Renderer;
         const FRendererDesc Desc{ .SnapshotStream  = &Stream,
                                   .Extent          = { 16U, 16U, 1U },
-                                  .Surface         = {},
-                                  .Backend         = "null",
+                                  .NativeWindow    = {},
+                                  .Backend         = ERendererBackend::Null,
                                   .CommandCapacity = 16ULL,
                                   .Shaders         = {},
                                   .ProxyCapacity   = 1ULL,
