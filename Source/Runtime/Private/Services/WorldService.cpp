@@ -65,7 +65,7 @@ Lumen::Bool Lumen::FWorldHandle::IsValid () const noexcept
 
 Lumen::FWorld *Lumen::FWorldHandle::Get () const noexcept
 {
-    return IsValid() ? Lease->World.Get() : nullptr;
+    return IsValid() ? &Lease->World : nullptr;
 }
 
 /* */
@@ -92,7 +92,7 @@ Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldHandle::Post ( const
         return MakeUnexpected( EWorldPostError::InvalidHandle );
     }
 
-    const UInt64 FrameIndex = Lease->World->GetFrameIndex() + 1ULL;
+    const UInt64 FrameIndex = Lease->World.GetFrameIndex() + 1ULL;
     const auto Posted       = Lease->Journal.AppendMessage( FrameIndex, InTarget, InvalidActorID, InMessage );
 
     if ( Posted )

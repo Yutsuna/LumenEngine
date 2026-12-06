@@ -55,14 +55,14 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey,
     {
         Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
     }
-    Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key=InKey, .bIsRepeated=bIsRepeated } );
+    Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }
 
 /* */
 
 void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
 {
-    Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key=InKey, .bIsRepeated=bIsRepeated } );
+    Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }
 
 /* */
@@ -81,8 +81,7 @@ void Lumen::Runtime::FEngineMessageHandler::OnMouseUp ( const EMouseButton::Type
 
 /* */
 
-void
-Lumen::Runtime::FEngineMessageHandler::OnMouseDoubleClick ( const EMouseButton::Type InMouseButton ) noexcept
+void Lumen::Runtime::FEngineMessageHandler::OnMouseDoubleClick ( const EMouseButton::Type InMouseButton ) noexcept
 {
     Owner->Publish( Topics::Input::MouseDoubleClick, FInputMouseDoubleClick{ InMouseButton } );
 }

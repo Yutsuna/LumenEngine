@@ -16,7 +16,6 @@
 #include <Memory/SharedPtr.hpp>
 #include <Templates/Optional.hpp>
 
-
 namespace Lumen
 {
 

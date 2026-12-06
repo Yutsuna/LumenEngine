@@ -1,19 +1,30 @@
 /**
  * @file EngineWorldModule.cpp
- * @brief Implementation of Engine World Module.
+ * @brief World creation, stable scheduling and lease invalidation.
  */
 
+#include "Algo/ForEach.hpp"
+#include <Engine/Modules/EngineWorldLease.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
-#include <Services/WorldService.hpp>
 
 /**
  * Public
  */
 
-Lumen::Runtime::FEngineWorldModule( FEngineBus &InBus ) noexcept : FEngineModule( InBus, "World" )
+Lumen::Runtime::Internal::FWorldLease::FWorldLease ( const FWorldDesc &InDesc ) noexcept : World( InDesc )
+{
+    Journal.Reserve( FWorldIngressJournal::DefaultCapacity );
+    World.SetIngressJournal( &Journal );
+}
+
+/* */
+
+Lumen::Runtime::FEngineWorldModule::FEngineWorldModule ( FEngineBus &InBus ) noexcept : FEngineModule( InBus, "World" )
 {
     /* */
 }
+
+/* */
 
 Lumen::Runtime::FEngineWorldModule::~FEngineWorldModule () noexcept
 {
@@ -24,48 +35,47 @@ Lumen::Runtime::FEngineWorldModule::~FEngineWorldModule () noexcept
 
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnStart () noexcept
 {
-    /** INFO: Advertise tick failed topic */
     Advertise( Topics::World::TickFailed );
-    /** INFO: Respond to create world topic */
     Respond( Topics::World::Create, this, &FEngineWorldModule::OnCreateWorld );
-    /** INFO: Subscribe to frame update topic */
-    Subscribe( Topics::Frame::Update, this, &FEngineWorldModule::OnTickUpdate );
+    Subscribe<&FEngineWorldModule::OnTickUpdate>( Topics::Frame::Update, this );
 
     return {};
 }
 
+/* */
+
 void Lumen::Runtime::FEngineWorldModule::OnStop () noexcept
 {
-    Algo::ForEach( Worlds, [] ( TSharedPtr<Internal::FWorldLease> &Lease ) noexcept -> void
-    {
-        ReleaseWorld( *Lease );
-    } );
-    Worlds.reset();
     FEngineModule::OnStop();
-}
 
-/**
- * Private
- */
-
-Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FWorldDesc &InDesc ) noexcept
-{
-    /** INFO: Backend allocates FWorld + Journal */
-    TSharedPtr<Internal::FWorldLease> Lease = MakeShared<Internal::FWorldLease>( InDesc );
-
-    if ( not Lease.IsValid() ) [[unlikely]]
+    Algo::ForEach( Worlds, [] ( TSharedPtr<Internal::FWorldLease> &Lease )
     {
-        return RuntimeFailure( "World allocation failed." );
-    }
+        if ( Lease.IsValid() )
+        {
+            Lease->Owner = nullptr;
+        }
+    } );
 
-    Lease->Owner = this;
-    Worlds.push_back( Lease );
-
-    return FWorldHandle{ Lease };
+    Worlds.clear();
 }
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<Lumen::FWorldHandle>
+Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FWorldDesc &InDesc ) noexcept
+{
+    TSharedRef<Internal::FWorldLease> Lease = MakeShared<Internal::FWorldLease>( InDesc );
+    Lease->Owner                            = this;
+
+    Worlds.emplace_back( Lease );
+    return FWorldHandle( Lease );
+}
+
+/* */
 
 void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InTick ) noexcept
 {
+
     for ( TSharedPtr<Internal::FWorldLease> &Lease : Worlds )
     {
 
@@ -74,22 +84,35 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
             continue;
         }
 
-        /** INFO: Backend tries tick once per frame. */
-        const auto Result = Lease->World->TryTick( InTick.DeltaSeconds );
+        /**
+         * INFO: Tries to tick the world, publishes an error if it fails.
+         */
 
+        const TExpected<FWorldTickResult, EWorldTickError> Result = Lease->World.TryTick( InTick.DeltaSeconds );
         if ( not Result )
         {
-            Publish( Topics::World::TickFailed, FWorldTickFailed{ Result.Error() } );
+            Publish( Topics::World::TickFailed, Result.Error() );
+            continue;
         }
-        else
-        {
-            Lease->LastCompletedFrame += 1ULL;
-        }
+
+        Lease->LastCompletedFrame = Result->FrameIndex;
+        Lease->Journal.Clear();
     }
 }
 
-void Lumen::Runtime::FEngineWorldModule::ReleaseWorld ( Internal::FWorldLease &Lease ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineWorldModule::ReleaseWorld ( Internal::FWorldLease &InLease ) noexcept
 {
-    /** INFO: Backend: the shared lease can survive via a renderer. */
+    for ( USize Index = 0ULL; Index < Worlds.size(); ++Index )
+    {
+
+        if ( Worlds[Index].Get() == &InLease )
+        {
+            Worlds.erase( Worlds.begin() + static_cast<ISize>( Index ) );
+            break;
+        }
+    }
+
     InLease.Owner = nullptr;
 }

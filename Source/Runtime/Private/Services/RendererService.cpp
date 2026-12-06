@@ -59,5 +59,5 @@ void Lumen::FRenderSession::Reset () noexcept
 
 Lumen::Bool Lumen::FRenderSession::IsActive () const noexcept
 {
-    return State.IsValid() and State->Renderer.IsValid() and State->Renderer->IsRunning();
+    return State.IsValid() and State->Renderer.IsRunning();
 }
