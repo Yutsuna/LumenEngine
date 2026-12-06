@@ -9,7 +9,7 @@
 #include <Core/CoreTypes.hpp>
 
 #include <Concepts/Boolean.hpp>
-#include <Concepts/RemoveCv.hpp>
+#include <Concepts/RemoveCV.hpp>
 
 namespace Lumen
 {
