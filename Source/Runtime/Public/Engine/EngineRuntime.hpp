@@ -58,6 +58,9 @@ namespace Runtime
 
     private:
 
+        void PopulateModules();
+        TRuntimeResult<void> StartModules () noexcept;
+        void StopModules () noexcept;
         void OnExitRequested ( const FBusExitRequested &InEvent ) noexcept;
 
     private:
@@ -72,6 +75,12 @@ namespace Runtime
         Bool bInterrupted   = false;
     };
 
+    /**
+     * @brief Runs the engine with the given configuration.
+     *
+     * @param InConfig The configuration to run the engine with.
+     * @return A result containing the run summary or an error.
+     */
     [[nodiscard]] RUNTIME_EXPORT TRuntimeResult<FEngineRunSummary> Run ( FEngineConfig InConfig ) noexcept;
 
 } // namespace Runtime
