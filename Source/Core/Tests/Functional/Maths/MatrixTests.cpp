@@ -29,20 +29,20 @@ namespace
     }
 
     /**
-     *  Compile-time invariants
+     *  CompilE-time invariants
      */
 
     /** Dimensions accepted: any non-zero up to 4. */
     static_assert( Maths::Concepts::CMatrixDimension<1, 1> );
     static_assert( Maths::Concepts::CMatrixDimension<4, 4> );
     static_assert( Maths::Concepts::CMatrixDimension<2, 3> );
-    static_assert( !Maths::Concepts::CMatrixDimension<0, 1> );
-    static_assert( !Maths::Concepts::CMatrixDimension<1, 0> );
-    static_assert( !Maths::Concepts::CMatrixDimension<5, 5> );
-    static_assert( !Maths::Concepts::CMatrixDimension<1, 5> );
+    static_assert( not Maths::Concepts::CMatrixDimension<0, 1> );
+    static_assert( not Maths::Concepts::CMatrixDimension<1, 0> );
+    static_assert( not Maths::Concepts::CMatrixDimension<5, 5> );
+    static_assert( not Maths::Concepts::CMatrixDimension<1, 5> );
 
     static_assert( Maths::Concepts::CSquareMatrix<2, 2> );
-    static_assert( !Maths::Concepts::CSquareMatrix<2, 3> );
+    static_assert( not Maths::Concepts::CSquareMatrix<2, 3> );
     static_assert( Maths::Concepts::CSquareMatrix<4, 4> );
 
     /** Factory methods only exist for square 4×4. */
@@ -332,9 +332,9 @@ namespace
                                       M[0].Y * YAxis.X + M[1].Y * YAxis.Y + M[2].Y * YAxis.Z + M[3].Y,
                                       M[0].Z * YAxis.X + M[1].Z * YAxis.Y + M[2].Z * YAxis.Z + M[3].Z );
 
-        LUMEN_CHECK_TRUE( std::fabs( YRotated.X ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( YRotated.Y ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( YRotated.Z - 1.0F ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( YRotated.X ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( YRotated.Y ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( YRotated.Z - 1.0F ) < 1.0E-4F );
     }
 
     LUMEN_TEST( Matrix_RotateY, QuarterTurnRotatesZToX )
@@ -344,10 +344,10 @@ namespace
 
         /** Z axis -> X axis with the given layout (Y rotation: [cos, -sin; sin, cos] */
         /** placed at cols 0 and 2). Verify by inspecting entries. */
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[2] - 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[0] + 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[2] - 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[0] + 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] ) < 1.0E-4F );
     }
 
     LUMEN_TEST( Matrix_RotateZ, QuarterTurnRotatesXToY )
@@ -355,10 +355,10 @@ namespace
         const Float32 HalfPi = Maths::HalfPi<Float32>;
         const auto M         = Maths::FMat4x4f::RotateZ( HalfPi );
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[1] - 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[0] + 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[1] - 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[0] + 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] ) < 1.0E-4F );
     }
 
     LUMEN_TEST( Matrix_Rotations, HalfTurnIsNegationOfIdentityOnPlane )
@@ -367,10 +367,10 @@ namespace
         const Float32 Pi = Maths::Pi<Float32>;
         const auto M     = Maths::FMat4x4f::RotateZ( Pi );
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] + 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] + 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[1] ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[0] ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] + 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] + 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[1] ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[0] ) < 1.0E-4F );
     }
 
     /**
@@ -388,11 +388,11 @@ namespace
 
         const Float32 TanHalf = Maths::Tan( Fov * 0.5F );
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F / ( Aspect * TanHalf ) ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - ( -1.0F / TanHalf ) ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( FarZ / ( FarZ - NearZ ) ) ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[3] - 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] - ( -( FarZ * NearZ ) / ( FarZ - NearZ ) ) ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F / ( Aspect * TanHalf ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - ( -1.0F / TanHalf ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( FarZ / ( FarZ - NearZ ) ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[3] - 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] - ( -( FarZ * NearZ ) / ( FarZ - NearZ ) ) ) < 1.0E-4F );
 
         /** Untouched entries */
         LUMEN_CHECK_EQ( M[0].Data[1], 0.0F );
@@ -408,10 +408,10 @@ namespace
     {
         const auto M = Maths::FMat4x4f::Orthographic( 2.0F, 2.0F, 0.1F, 100.0F );
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F ) < 1.0e-4F ); /** 2/2 */
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] + 1.0F ) < 1.0e-4F ); /** -2/2 */
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( 1.0F / 99.9F ) ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] + ( 0.1F / 99.9F ) ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F ) < 1.0E-4F ); /** 2/2 */
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] + 1.0F ) < 1.0E-4F ); /** -2/2 */
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( 1.0F / 99.9F ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] + ( 0.1F / 99.9F ) ) < 1.0E-4F );
         LUMEN_CHECK_EQ( M[3].Data[3], 1.0F );
     }
 
@@ -427,22 +427,22 @@ namespace
 
         const auto M = Maths::FMat4x4f::LookAt( Eye, Target, Up );
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] + 1.0F ) < 1.0e-4F ); /** R.X */
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[0] ) < 1.0e-4F );        /** R.Y */
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[0] ) < 1.0e-4F );        /** R.Z */
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] + 1.0F ) < 1.0E-4F ); /** R.X */
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[0] ) < 1.0E-4F );        /** R.Y */
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[0] ) < 1.0E-4F );        /** R.Z */
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[1] ) < 1.0e-4F );        /** U.X */
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - 1.0F ) < 1.0e-4F ); /** U.Y */
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[1] ) < 1.0e-4F );        /** U.Z */
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[1] ) < 1.0E-4F );        /** U.X */
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - 1.0F ) < 1.0E-4F ); /** U.Y */
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[1] ) < 1.0E-4F );        /** U.Z */
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[2] ) < 1.0e-4F );        /** F.X */
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[2] ) < 1.0e-4F );        /** F.Y */
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] + 1.0F ) < 1.0e-4F ); /** F.Z */
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[2] ) < 1.0E-4F );        /** F.X */
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[2] ) < 1.0E-4F );        /** F.Y */
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] + 1.0F ) < 1.0E-4F ); /** F.Z */
 
         /** Translation part is zero (eye at origin). */
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[0] ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[1] ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[0] ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[1] ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] ) < 1.0E-4F );
     }
 
     LUMEN_TEST( Matrix_LookAt, EyeAtOriginLookingNegativeZIsRigidTransform )
@@ -455,13 +455,13 @@ namespace
         const Maths::FVec3f C1( M[1].Data[0], M[1].Data[1], M[1].Data[2] );
         const Maths::FVec3f C2( M[2].Data[0], M[2].Data[1], M[2].Data[2] );
 
-        LUMEN_CHECK_TRUE( std::fabs( C0.Length() - 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( C1.Length() - 1.0F ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( C2.Length() - 1.0F ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( C0.Length() - 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( C1.Length() - 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( C2.Length() - 1.0F ) < 1.0E-4F );
 
-        LUMEN_CHECK_TRUE( std::fabs( C0.Dot( C1 ) ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( C0.Dot( C2 ) ) < 1.0e-4F );
-        LUMEN_CHECK_TRUE( std::fabs( C1.Dot( C2 ) ) < 1.0e-4F );
+        LUMEN_CHECK_TRUE( std::fabs( C0.Dot( C1 ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( C0.Dot( C2 ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( C1.Dot( C2 ) ) < 1.0E-4F );
     }
 
     LUMEN_TEST( Matrix_LookAt, NonOriginEyeBakesTranslation )
@@ -498,9 +498,9 @@ namespace
 
         const auto R = A * B;
 
-        LUMEN_CHECK_TRUE( std::fabs( R[3].Data[0] - 1.0F ) < 1.0e-5F );
-        LUMEN_CHECK_TRUE( std::fabs( R[3].Data[1] - 2.0F ) < 1.0e-5F );
-        LUMEN_CHECK_TRUE( std::fabs( R[3].Data[2] - 3.0F ) < 1.0e-5F );
+        LUMEN_CHECK_TRUE( std::fabs( R[3].Data[0] - 1.0F ) < 1.0E-5F );
+        LUMEN_CHECK_TRUE( std::fabs( R[3].Data[1] - 2.0F ) < 1.0E-5F );
+        LUMEN_CHECK_TRUE( std::fabs( R[3].Data[2] - 3.0F ) < 1.0E-5F );
     }
 
     LUMEN_TEST( Matrix_Mul, FourByFour_Float32_SIMDPath_Associative )
@@ -512,7 +512,7 @@ namespace
         const auto ABC1 = A * ( B * C );
         const auto ABC2 = ( A * B ) * C;
 
-        LUMEN_CHECK_TRUE( Maths::IsEqual( ABC1, ABC2, 1.0e-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( ABC1, ABC2, 1.0E-4F ) );
     }
 
     LUMEN_TEST( Matrix_Mul, TwoByTwo_Float64_ScalarPath )
@@ -712,7 +712,7 @@ namespace
         Maths::TransformAABB( LocalMin, LocalMax, Transform, OutMin, OutMax );
 
         LUMEN_CHECK_TRUE(
-            Maths::IsEqual( ( Maths::FMat4x4f::Identity() * 0.0F ) + 0.0F, Maths::FMat4x4f( 0.0F ), 1.0e-6F ) ); /** sanity */
+            Maths::IsEqual( ( Maths::FMat4x4f::Identity() * 0.0F ) + 0.0F, Maths::FMat4x4f( 0.0F ), 1.0E-6F ) ); /** sanity */
         LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, -1.0F ) );
         LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, -2.0F ) );
         LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, -3.0F ) );
@@ -788,10 +788,10 @@ namespace
 
         /** Half-extent along X/Y is now sqrt(2), ~1.414. */
         const Float32 Sqrt2 = std::numbers::sqrt2_v<Float32>;
-        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMin.X ), Sqrt2, 1.0e-4F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMax.X ), Sqrt2, 1.0e-4F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMin.Y ), Sqrt2, 1.0e-4F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMax.Y ), Sqrt2, 1.0e-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMin.X ), Sqrt2, 1.0E-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMax.X ), Sqrt2, 1.0E-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMin.Y ), Sqrt2, 1.0E-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMax.Y ), Sqrt2, 1.0E-4F ) );
     }
 
     LUMEN_TEST( TransformAABB, BoxMustContainAllEightCorners )
@@ -822,9 +822,9 @@ namespace
                 ( Transform[0].Y * Corner.X ) + ( Transform[1].Y * Corner.Y ) + ( Transform[2].Y * Corner.Z ) + Transform[3].Y,
                 ( Transform[0].Z * Corner.X ) + ( Transform[1].Z * Corner.Y ) + ( Transform[2].Z * Corner.Z ) + Transform[3].Z );
 
-            ExpectedMin.X = Maths::Max( ExpectedMin.X, C.X );
-            ExpectedMin.Y = Maths::Max( ExpectedMin.Y, C.Y );
-            ExpectedMin.Z = Maths::Max( ExpectedMin.Z, C.Z );
+            ExpectedMin.X = Maths::Min( ExpectedMin.X, C.X );
+            ExpectedMin.Y = Maths::Min( ExpectedMin.Y, C.Y );
+            ExpectedMin.Z = Maths::Min( ExpectedMin.Z, C.Z );
             ExpectedMax.X = Maths::Max( ExpectedMax.X, C.X );
             ExpectedMax.Y = Maths::Max( ExpectedMax.Y, C.Y );
             ExpectedMax.Z = Maths::Max( ExpectedMax.Z, C.Z );
@@ -834,12 +834,12 @@ namespace
         Maths::FVec3f OutMax;
         Maths::TransformAABB( LocalMin, LocalMax, Transform, OutMin, OutMax );
 
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, ExpectedMin.X, 1.0e-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, ExpectedMin.Y, 1.0e-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, ExpectedMin.Z, 1.0e-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.X, ExpectedMax.X, 1.0e-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Y, ExpectedMax.Y, 1.0e-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Z, ExpectedMax.Z, 1.0e-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, ExpectedMin.X, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, ExpectedMin.Y, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, ExpectedMin.Z, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.X, ExpectedMax.X, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Y, ExpectedMax.Y, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Z, ExpectedMax.Z, 1.0E-3F ) );
     }
 
     LUMEN_TEST( TransformAABB, DegenerateBoxIsPoint )
