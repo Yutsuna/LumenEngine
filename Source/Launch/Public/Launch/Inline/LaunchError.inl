@@ -1,6 +1,6 @@
 /**
  * @file LaunchError.inl
- * @brief Inline implementation of FLaunchError.
+ * @brief Inline implementation of launch errors.
  */
 
 #pragma once
@@ -8,7 +8,7 @@
 #include <Launch/LaunchError.hpp>
 
 /**
- * Launch Error
+ * Public
  */
 
 constexpr Lumen::Int32 Lumen::Launch::FLaunchError::ToExitCode () const noexcept
@@ -16,15 +16,10 @@ constexpr Lumen::Int32 Lumen::Launch::FLaunchError::ToExitCode () const noexcept
     return Code == ELaunchErrorCode::HelpRequested ? 0 : static_cast<Lumen::Int32>( Code );
 }
 
-static_assert( Lumen::Concepts::CTriviallyCopyable<Lumen::Launch::FLaunchError>,
-               "FLaunchError travels by value through TExpected." );
+/* */
 
-/**
- * Launch Result
- */
-
-constexpr Lumen::TUnexpected<Lumen::Launch::FLaunchError> Lumen::Launch::LaunchFailure ( const ELaunchErrorCode InCode,
-                                                                                         const FStringView InMessage ) noexcept
+inline Lumen::TUnexpected<Lumen::Launch::FLaunchError> Lumen::Launch::LaunchFailure ( const ELaunchErrorCode InCode,
+                                                                                      FString InMessage ) noexcept
 {
-    return MakeUnexpected<FLaunchError>( { .Code = InCode, .Message = InMessage } );
+    return MakeUnexpected<FLaunchError>( { .Code = InCode, .Message = std::move( InMessage ) } );
 }

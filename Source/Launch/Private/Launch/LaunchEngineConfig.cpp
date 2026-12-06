@@ -1,6 +1,6 @@
 /**
  * @file LaunchEngineConfig.cpp
- * @brief Implementation of the FLaunchEngineConfig struct.
+ * @brief Command-line and file parsing for the Runtime configuration.
  */
 
 #include <Launch/LaunchEngineConfig.hpp>
@@ -16,37 +16,31 @@
 namespace
 {
 
-Lumen::Launch::TLaunchResult<Lumen::Launch::FLaunchEngineConfig>
-LaunchCommandHelp ( const Lumen::AnsiChar *const Program ) noexcept
+Lumen::Launch::TLaunchResult<Lumen::Runtime::FEngineConfig> LaunchCommandHelp ( const Lumen::AnsiChar *const Program ) noexcept
 {
-    const Lumen::FString Help = Lumen::Parser::BuildCommandLineHelp( Lumen::Launch::FLaunchEngineConfig::Default() );
+    const Lumen::FString Help = Lumen::Parser::BuildCommandLineHelp( Lumen::Runtime::FEngineConfig{} );
 
-    LUMEN_LOG_DISPLAY( Lumen::Launch::LaunchLog, "Usage: %s [--Section.Field=Value ...] (bare --Section.Flag means true)\n\n",
+    LUMEN_LOG_DISPLAY( Lumen::Launch::LaunchLog, "Usage: {} [--Section.Field=Value ...] (bare --Section.Flag means true)\n\n",
                        Program );
-    LUMEN_LOG_DISPLAY( Lumen::Launch::LaunchLog, "%s", Help.c_str() );
+    LUMEN_LOG_DISPLAY( Lumen::Launch::LaunchLog, "{}", Help );
     return LaunchFailure( Lumen::Launch::ELaunchErrorCode::HelpRequested, "Command-line help printed to stdout." );
 }
 
 } // namespace
 
 /**
- * Static
+ * Public
  */
 
-Lumen::Launch::FLaunchEngineConfig Lumen::Launch::FLaunchEngineConfig::Default () noexcept
-{
-    return {};
-}
-
-/* */
-
-Lumen::Launch::TLaunchResult<Lumen::Launch::FLaunchEngineConfig>
-Lumen::Launch::FLaunchEngineConfig::FromFile ( const Filesystem::FPath &FilePath ) noexcept
+Lumen::Launch::TLaunchResult<Lumen::Runtime::FEngineConfig>
+Lumen::Launch::EngineConfigFromFile ( const Filesystem::FPath &FilePath ) noexcept
 {
     try
     {
-        FLaunchEngineConfig Config              = Default();
+        Runtime::FEngineConfig Config;
         const Parser::TParseResult<void> Result = Parser::FromFile( FilePath, Config );
+
+        LUMEN_LOG_INFO( Lumen::Launch::LaunchLog, "Parsing configuration file from {}", FilePath );
 
         if ( Failed( Result ) )
         {
@@ -62,23 +56,13 @@ Lumen::Launch::FLaunchEngineConfig::FromFile ( const Filesystem::FPath &FilePath
 
 /* */
 
-Lumen::Launch::TLaunchResult<Lumen::Launch::FLaunchEngineConfig>
-Lumen::Launch::FLaunchEngineConfig::FromCommandLine ( const Int32 Argc, const AnsiChar *Argv[] ) noexcept
+Lumen::Launch::TLaunchResult<Lumen::Runtime::FEngineConfig>
+Lumen::Launch::EngineConfigFromCommandLine ( const Int32 Argc, const AnsiChar *Argv[] ) noexcept
 {
     try
     {
-
-        /**
-         * INFO: parse every arguments in search for help flags
-         */
-
         for ( Int32 Index = 1; Index < Argc; ++Index )
         {
-
-            /**
-             * INFO: Early exit if any help flag is found.
-             */
-
             const FStringView Argument = ( Argv[Index] != nullptr ) ? FStringView( Argv[Index] ) : FStringView();
             if ( Argument == "--help" or Argument == "-h" )
             {
@@ -86,20 +70,14 @@ Lumen::Launch::FLaunchEngineConfig::FromCommandLine ( const Int32 Argc, const An
             }
         }
 
-        /**
-         * INFO: Parse the configuration from the command line arguments
-         */
-
-        FLaunchEngineConfig Config              = Default();
+        Runtime::FEngineConfig Config;
         const Parser::TParseResult<void> Result = Parser::FromCommandLine( Argc, Argv, Config );
         if ( Failed( Result ) )
         {
             return LaunchFailure( ELaunchErrorCode::InvalidArgument, Result.Error().Message );
         }
-
         return Config;
     }
-
     catch ( const std::bad_alloc & )
     {
         return LaunchFailure( ELaunchErrorCode::OutOfMemory, "Out of memory while parsing the command line." );
