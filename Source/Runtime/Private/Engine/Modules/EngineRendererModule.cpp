@@ -3,8 +3,8 @@
  * @brief Renderer session ownership and game-thread status/resize dispatch.
  */
 
-#include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineRenderSessionState.hpp>
+#include <Engine/Modules/EngineRendererModule.hpp>
 
 #include <Renderer/Execution/Renderer.hpp>
 
@@ -224,8 +224,7 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame ( Internal::FRende
     }
     else if ( Queued.Error() != ERendererError::QueueFull )
     {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected with error {}.",
-                           static_cast<UInt32>( Queued.Error() ) );
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected with error {}.", static_cast<UInt32>( Queued.Error() ) );
         InState.PendingFrame.Reset();
     }
 }

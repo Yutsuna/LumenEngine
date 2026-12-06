@@ -1,6 +1,6 @@
 #{
 # Source/Runtime/meson.build
-# Domain service contracts and platform/renderer providers above the Launch kernel.
+# Domain service contracts and platform/renderer providers used by Launch.
 #}
 
 ModuleDefinition = {
@@ -10,5 +10,5 @@ ModuleDefinition = {
     'Private' : 'Private',
     'Public' : 'Public',
     'Tests' : 'Tests',
-    'Depends' : ['Core', 'Scene', 'Renderer', 'AppCore', 'Launch'],
+    'Depends' : ['Core', 'Scene', 'Renderer', 'AppCore'],
 }
