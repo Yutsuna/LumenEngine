@@ -5,12 +5,11 @@
 
 #include <Benchmarks/Benchmark.hpp>
 
-#include <Benchmarks/BenchmarkReporter.hpp>
-
 #include <Algo/Sort.hpp>
+#include <Benchmarks/BenchmarkReporter.hpp>
 #include <HAL/PlatformTime.hpp>
+#include <Maths/Macros.hpp>
 
-#include <cmath>
 #include <exception>
 #include <format>
 #include <numeric>
@@ -152,9 +151,9 @@ namespace Benchmarks
                         const Float64 PerIteration = Probe.ElapsedSeconds / static_cast<Float64>( Probe.Executed );
                         const Float64 Current      = static_cast<Float64>( Iterations );
                         const Float64 Wanted  = PerIteration > 0.0 ? Config.MinTimeSeconds * 1.4 / PerIteration : Current * 10.0;
-                        const Float64 Clamped = std::clamp( Wanted, Current * 2.0, Current * 10.0 );
+                        const Float64 Clamped = Maths::Clamp( Wanted, Current * 2.0, Current * 10.0 );
 
-                        Iterations = std::min<UInt64>( static_cast<UInt64>( std::ceil( Clamped ) ), Config.MaxIterations );
+                        Iterations = Maths::Min<UInt64>( static_cast<UInt64>( std::ceil( Clamped ) ), Config.MaxIterations );
                     }
                 }
 
@@ -339,8 +338,8 @@ namespace Benchmarks
         for ( const FPlannedRun &Run : Plan )
         {
             Info.LongestNameLength =
-                std::max( Info.LongestNameLength,
-                          FormatBenchmarkName( Run.Metadata->SuiteName, Run.Metadata->BenchmarkName, Run.Argument ).size() );
+                Maths::Max( Info.LongestNameLength,
+                            FormatBenchmarkName( Run.Metadata->SuiteName, Run.Metadata->BenchmarkName, Run.Argument ).size() );
         }
 
         FBenchmarkRunSummary Summary{};

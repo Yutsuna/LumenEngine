@@ -6,13 +6,12 @@
 #include <Benchmarks/BenchmarkReporter.hpp>
 
 #include <Core/CoreDefinitions.hpp>
-
 #include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
 #include <Logging/Logger.hpp>
+#include <Maths/Macros.hpp>
 #include <Parser/ParserJSON.hpp>
 
-#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -143,7 +142,7 @@ namespace Benchmarks
                                               "representative. Reconfigure with --buildtype=release (or debugoptimized)." );
         }
 
-        NameColumnWidth = std::max<USize>( Info.LongestNameLength, 9 );
+        NameColumnWidth = Maths::Max<USize>( Info.LongestNameLength, 9 );
 
         FLogger::Flush( FormatRuntime( "{:<{}}  {:>12}  {:>12}  {:>7}  {:>22}  {}" LUMEN_NEWLINE, "Benchmark", NameColumnWidth,
                                        "Median/op", "Min/op", "CV", "Iterations x Samples", "Throughput" ) );

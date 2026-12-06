@@ -8,9 +8,6 @@
 #include <Maths/Vec.hpp>
 #include <Tests/UnitTest.hpp>
 
-#include <cmath>
-#include <type_traits>
-
 namespace Lumen
 {
 
@@ -389,7 +386,7 @@ namespace
 
         const auto M = Maths::FMat4x4f::Perspective( Fov, Aspect, NearZ, FarZ );
 
-        const Float32 TanHalf = std::tan( Fov * 0.5F );
+        const Float32 TanHalf = Maths::Tan( Fov * 0.5F );
 
         LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F / ( Aspect * TanHalf ) ) < 1.0e-4F );
         LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - ( -1.0F / TanHalf ) ) < 1.0e-4F );
@@ -825,12 +822,12 @@ namespace
                 ( Transform[0].Y * Corner.X ) + ( Transform[1].Y * Corner.Y ) + ( Transform[2].Y * Corner.Z ) + Transform[3].Y,
                 ( Transform[0].Z * Corner.X ) + ( Transform[1].Z * Corner.Y ) + ( Transform[2].Z * Corner.Z ) + Transform[3].Z );
 
-            ExpectedMin.X = std::min( ExpectedMin.X, C.X );
-            ExpectedMin.Y = std::min( ExpectedMin.Y, C.Y );
-            ExpectedMin.Z = std::min( ExpectedMin.Z, C.Z );
-            ExpectedMax.X = std::max( ExpectedMax.X, C.X );
-            ExpectedMax.Y = std::max( ExpectedMax.Y, C.Y );
-            ExpectedMax.Z = std::max( ExpectedMax.Z, C.Z );
+            ExpectedMin.X = Maths::Max( ExpectedMin.X, C.X );
+            ExpectedMin.Y = Maths::Max( ExpectedMin.Y, C.Y );
+            ExpectedMin.Z = Maths::Max( ExpectedMin.Z, C.Z );
+            ExpectedMax.X = Maths::Max( ExpectedMax.X, C.X );
+            ExpectedMax.Y = Maths::Max( ExpectedMax.Y, C.Y );
+            ExpectedMax.Z = Maths::Max( ExpectedMax.Z, C.Z );
         }
 
         Maths::FVec3f OutMin;
