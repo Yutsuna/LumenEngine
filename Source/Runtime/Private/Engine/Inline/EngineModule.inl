@@ -26,8 +26,38 @@ inline Lumen::Runtime::FEngineModule::~FEngineModule () noexcept
 
 /* */
 
+inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::OnStart () noexcept
+{
+    if ( bStopped ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
+                               "A Runtime module cannot be restarted after stop." );
+    }
+    if ( bStarted )
+    {
+        return {};
+    }
+    bStarted = true;
+    return OnStartImpl();
+}
+
+/* */
+
+inline void Lumen::Runtime::FEngineModule::OnStopImpl () noexcept
+{
+    /* */
+}
+
+/* */
+
 inline void Lumen::Runtime::FEngineModule::OnStop () noexcept
 {
+    if ( bStopped )
+    {
+        return;
+    }
+    bStopped = true;
+    OnStopImpl();
     Subscriptions.clear();
     if ( Bus != nullptr )
     {

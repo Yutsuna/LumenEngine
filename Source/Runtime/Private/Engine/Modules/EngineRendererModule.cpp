@@ -20,6 +20,15 @@ namespace
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
 
+[[nodiscard]] Lumen::FRenderExtent3D MakeExtent ( const Lumen::UInt32 InWidth, const Lumen::UInt32 InHeight ) noexcept
+{
+    return {
+        .Width  = InWidth,
+        .Height = InHeight,
+        .Depth  = 1U,
+    };
+}
+
 } // namespace
 
 /**
@@ -29,11 +38,7 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
 Lumen::Runtime::FEngineRendererModule::FEngineRendererModule ( FEngineBus &InBus, const FEngineConfig &InConfig ) noexcept
     : FEngineModule( InBus, "Renderer" ), Config( InConfig )
 {
-    Extent = {
-        .Width  = Config.RenderingConfig.WindowWidth,
-        .Height = Config.RenderingConfig.WindowHeight,
-        .Depth  = 1U,
-    };
+    Extent = MakeExtent( Config.RenderingConfig.WindowWidth, Config.RenderingConfig.WindowHeight );
 }
 
 /* */
@@ -45,7 +50,7 @@ Lumen::Runtime::FEngineRendererModule::~FEngineRendererModule () noexcept
 
 /* */
 
-Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnStart () noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnStartImpl () noexcept
 {
     Advertise( Topics::Renderer::Status );
 
@@ -60,13 +65,12 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
 
 /* */
 
-void Lumen::Runtime::FEngineRendererModule::OnStop () noexcept
+void Lumen::Runtime::FEngineRendererModule::OnStopImpl () noexcept
 {
     if ( ActiveSession.IsValid() )
     {
         CloseSession( *ActiveSession );
     }
-    FEngineModule::OnStop();
 }
 
 /* */
@@ -82,63 +86,16 @@ void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTic
 
     if ( Session.PendingResize.HasValue() )
     {
-
-        /**
-         * INFO: Resize the renderer to the pending extent.
-         */
-
-        const TExpected<void, ERendererError> Resized = Session.Renderer.RequestResize( *Session.PendingResize );
-        if ( Resized or Resized.Error() != ERendererError::QueueFull )
+        const FResizeResult Resized = FlushPendingResize( Session );
+        if ( not Resized and Resized.Error() != ERendererError::QueueFull )
         {
-            Session.PendingResize.Reset();
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected with error {}.",
+                               static_cast<UInt32>( Resized.Error() ) );
         }
     }
 
-    if ( not Session.bHasRequestedFrame )
-    {
-        Session.PendingFrame.Emplace( 0ULL );
-    }
-
-    else if ( Session.World->LastCompletedFrame > Session.LastRequestedFrame )
-    {
-        Session.PendingFrame.Emplace( Session.World->LastCompletedFrame );
-    }
-
-    if ( Session.PendingFrame.HasValue() )
-    {
-
-        /**
-         * INFO: Queue the pending frame for rendering.
-         */
-
-        const TExpected<void, ERendererError> Queued = Session.Renderer.RequestRender( *Session.PendingFrame );
-        if ( Queued )
-        {
-            Session.LastRequestedFrame = *Session.PendingFrame;
-            Session.bHasRequestedFrame = true;
-            Session.PendingFrame.Reset();
-        }
-
-        else if ( Queued.Error() != ERendererError::QueueFull )
-        {
-            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected with error {}.",
-                               static_cast<UInt32>( Queued.Error() ) );
-            Session.PendingFrame.Reset();
-        }
-    }
-
-    /**
-     * INFO: Swap the status buffers and publish the updated status if it has changed.
-     */
-
-    const FRenderFrameStatus Previous = Session.Renderer.GetStatus();
-    Session.Renderer.SwapStatusBuffers();
-    const FRenderFrameStatus &Current = Session.Renderer.GetStatus();
-
-    if ( Current != Previous )
-    {
-        Publish( Topics::Renderer::Status, Current );
-    }
+    FlushPendingFrame( Session );
+    PublishStatusIfChanged( Session );
 }
 
 /* */
@@ -149,20 +106,11 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
     if ( InHandles.Width > 0U and InHandles.Height > 0U )
     {
-        Extent = {
-            .Width  = InHandles.Width,
-            .Height = InHandles.Height,
-            .Depth  = 1U,
-        };
+        Extent = MakeExtent( InHandles.Width, InHandles.Height );
 
         if ( ActiveSession.IsValid() )
         {
-
-            /**
-             * INFO: Resize the renderer to the new window extent.
-             */
-
-            const TExpected<void, ERendererError> Resized = OnRequestResize( Extent );
+            const FResizeResult Resized = OnRequestResize( Extent );
             if ( not Resized and Resized.Error() != ERendererError::QueueFull )
             {
                 LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected with error {}.",
@@ -209,10 +157,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     const TExpected<void, ERendererError> Started = State->Renderer.Start( RendererDesc );
     if ( not Started )
     {
-        State->Renderer.RequestShutdown();
-        State->Renderer.Join();
-        State->World.Reset();
-        State->Owner = nullptr;
+        CloseSession( *State );
         return MakeUnexpected( Started.Error() );
     }
 
@@ -232,14 +177,75 @@ Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::OnRequestResize ( co
     if ( ActiveSession.IsValid() )
     {
         ActiveSession->PendingResize.Emplace( Extent );
-        const TExpected<void, ERendererError> Result = ActiveSession->Renderer.RequestResize( Extent );
-        if ( Result )
-        {
-            ActiveSession->PendingResize.Reset();
-        }
-        return Result;
+        return FlushPendingResize( *ActiveSession );
     }
     return {};
+}
+
+/* */
+
+Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept
+{
+    const FResizeResult Result = InState.Renderer.RequestResize( *InState.PendingResize );
+    if ( Result or Result.Error() != ERendererError::QueueFull )
+    {
+        InState.PendingResize.Reset();
+    }
+    return Result;
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame ( Internal::FRenderSessionState &InState ) noexcept
+{
+    if ( not InState.LastRequestedFrame.HasValue() )
+    {
+        InState.PendingFrame.Emplace( 0ULL );
+    }
+    else if ( InState.World->LastCompletedFrame > *InState.LastRequestedFrame )
+    {
+        InState.PendingFrame.Emplace( InState.World->LastCompletedFrame );
+    }
+
+    if ( not InState.PendingFrame.HasValue() )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Queue the pending frame for rendering.
+     */
+
+    const TExpected<void, ERendererError> Queued = InState.Renderer.RequestRender( *InState.PendingFrame );
+    if ( Queued )
+    {
+        InState.LastRequestedFrame.Emplace( *InState.PendingFrame );
+        InState.PendingFrame.Reset();
+    }
+    else if ( Queued.Error() != ERendererError::QueueFull )
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected with error {}.",
+                           static_cast<UInt32>( Queued.Error() ) );
+        InState.PendingFrame.Reset();
+    }
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept
+{
+    /**
+     * INFO: Swap the status buffers and publish the updated status if it has changed.
+     */
+
+    const FRenderFrameStatus Previous = InState.Renderer.GetStatus();
+    InState.Renderer.SwapStatusBuffers();
+    const FRenderFrameStatus &Current = InState.Renderer.GetStatus();
+
+    if ( Current != Previous )
+    {
+        Publish( Topics::Renderer::Status, Current );
+    }
 }
 
 /* */

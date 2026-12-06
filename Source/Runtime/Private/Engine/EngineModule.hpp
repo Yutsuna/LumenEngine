@@ -32,8 +32,21 @@ namespace Runtime
 
     public:
 
-        [[nodiscard]] virtual TRuntimeResult<void> OnStart () noexcept = 0;
-        virtual void OnStop () noexcept;
+        /**
+         * @brief Starts the provider exactly once and forwards to OnStartImpl.
+         * @return The start result, or InvalidState when restarted after stop.
+         */
+        [[nodiscard]] TRuntimeResult<void> OnStart () noexcept;
+
+        /**
+         * @brief Stops the provider exactly once: OnStopImpl runs first, then every tracked registration is detached.
+         */
+        void OnStop () noexcept;
+
+    protected:
+
+        [[nodiscard]] virtual TRuntimeResult<void> OnStartImpl () noexcept = 0;
+        virtual void OnStopImpl () noexcept;
 
     protected:
 
@@ -70,6 +83,8 @@ namespace Runtime
     private:
 
         TVector<FSubscription> Subscriptions;
+        Bool bStarted = false;
+        Bool bStopped = false;
     };
 
 } // namespace Runtime

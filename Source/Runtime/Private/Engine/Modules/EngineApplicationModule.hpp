@@ -6,7 +6,6 @@
 #pragma once
 
 #include <Engine/EngineBus.hpp>
-#include <Engine/EngineConfig.hpp>
 #include <Engine/EngineModule.hpp>
 #include <Errors/RuntimeError.hpp>
 #include <Services/NativeWindowEventsService.hpp>
@@ -34,7 +33,6 @@ namespace Runtime
     {
     public:
 
-        FEngineMessageHandler () noexcept = default;
         explicit FEngineMessageHandler ( FEngineApplicationModule &InOwner ) noexcept;
 
     public:
@@ -85,17 +83,10 @@ namespace Runtime
         explicit FEngineApplicationModule ( FEngineBus &InBus ) noexcept;
         ~FEngineApplicationModule () noexcept override;
 
-    public:
+    protected:
 
-        /** @return Whether the engine application module is enabled. */
-
-        [[nodiscard]] static Bool IsEnabled ( const FEngineConfig &InConfig ) noexcept;
-
-        /** @brief Called when the engine application module is started. */
-        [[nodiscard]] TRuntimeResult<void> OnStart () noexcept override;
-
-        /** @brief Called when the engine application module is stopped. */
-        void OnStop () noexcept override;
+        [[nodiscard]] TRuntimeResult<void> OnStartImpl () noexcept override;
+        void OnStopImpl () noexcept override;
 
     private:
 

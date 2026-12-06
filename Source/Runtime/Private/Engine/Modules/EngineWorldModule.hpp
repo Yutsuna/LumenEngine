@@ -22,8 +22,10 @@ namespace Runtime
         explicit FEngineWorldModule ( FEngineBus &InBus ) noexcept;
         ~FEngineWorldModule () noexcept override;
 
-        [[nodiscard]] TRuntimeResult<void> OnStart () noexcept override;
-        void OnStop () noexcept override;
+    protected:
+
+        [[nodiscard]] TRuntimeResult<void> OnStartImpl () noexcept override;
+        void OnStopImpl () noexcept override;
 
     private:
 

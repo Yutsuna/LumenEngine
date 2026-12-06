@@ -36,7 +36,7 @@ void Lumen::Runtime::FEngineMessageHandler::OnRequestExit () noexcept
 
 void Lumen::Runtime::FEngineMessageHandler::OnQuit () noexcept
 {
-    Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
+    OnRequestExit();
 }
 
 /* */
@@ -123,14 +123,7 @@ Lumen::Runtime::FEngineApplicationModule::~FEngineApplicationModule () noexcept
 
 /* */
 
-Lumen::Bool Lumen::Runtime::FEngineApplicationModule::IsEnabled ( const FEngineConfig &InConfig ) noexcept
-{
-    return not InConfig.RuntimeConfig.bHeadless;
-}
-
-/* */
-
-Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::OnStart () noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::OnStartImpl () noexcept
 {
 
     /**
@@ -189,22 +182,16 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::O
 
 /* */
 
-void Lumen::Runtime::FEngineApplicationModule::OnStop () noexcept
+void Lumen::Runtime::FEngineApplicationModule::OnStopImpl () noexcept
 {
     if ( Application.IsValid() )
     {
         Application->SetMessageHandler( MakeShared<FGenericApplicationMessageHandler>() );
-        MessageHandler.Reset();
         Application->Shutdown();
         Application.Reset();
         GPlatformApplication.Reset();
     }
-    else
-    {
-        MessageHandler.Reset();
-    }
-
-    FEngineModule::OnStop();
+    MessageHandler.Reset();
 }
 
 /**

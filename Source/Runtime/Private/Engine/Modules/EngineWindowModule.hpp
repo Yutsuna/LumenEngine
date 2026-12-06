@@ -32,11 +32,10 @@ namespace Runtime
         FEngineWindowModule ( FEngineBus &InBus, const FEngineConfig &InConfig ) noexcept;
         ~FEngineWindowModule () noexcept override;
 
-    public:
+    protected:
 
-        [[nodiscard]] static Bool IsEnabled ( const FEngineConfig &InConfig ) noexcept;
-        [[nodiscard]] TRuntimeResult<void> OnStart () noexcept override;
-        void OnStop () noexcept override;
+        [[nodiscard]] TRuntimeResult<void> OnStartImpl () noexcept override;
+        void OnStopImpl () noexcept override;
 
     private:
 

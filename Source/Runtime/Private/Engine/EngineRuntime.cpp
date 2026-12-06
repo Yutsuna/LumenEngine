@@ -83,7 +83,14 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
                                                                         EBusTopicNeed::Optional );
 
     PopulateModules();
-    StartModules();
+
+    TRuntimeResult<void> StartedResult = StartModules();
+    if ( not StartedResult ) [[unlikely]]
+    {
+        FRuntimeError Error = std::move( StartedResult.Error() );
+        Stop();
+        return MakeUnexpected( std::move( Error ) );
+    }
 
     TExpected<void, FBusWiringError> Validated = Bus.Validate();
     if ( not Validated ) [[unlikely]]
@@ -153,13 +160,9 @@ void Lumen::Runtime::FEngineRuntime::OnExitRequested ( const FBusExitRequested &
 
 void Lumen::Runtime::FEngineRuntime::PopulateModules ()
 {
-    if ( FEngineApplicationModule::IsEnabled( Config ) )
+    if ( not Config.RuntimeConfig.bHeadless )
     {
         Modules.emplace_back( MakeUnique<FEngineApplicationModule>( Bus ) );
-    }
-
-    if ( FEngineWindowModule::IsEnabled( Config ) )
-    {
         Modules.emplace_back( MakeUnique<FEngineWindowModule>( Bus, Config ) );
     }
 
@@ -183,11 +186,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::StartModule
         if ( not StartedResult ) [[unlikely]]
         {
             /**
-             * INFO: If so then stop the runtime and return an error
+             * INFO: If so then return an error; the caller rolls back with Stop.
              */
 
             FRuntimeError Error = std::move( StartedResult.Error() );
-            Stop();
             return MakeUnexpected( std::move( Error ) );
         }
     }
@@ -198,8 +200,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::StartModule
 
 void Lumen::Runtime::FEngineRuntime::StopModules () noexcept
 {
-    for ( TUniquePtr<FEngineModule> &Module : Modules )
+    for ( USize Index = Modules.size(); Index > 0ULL; --Index )
     {
-        Module->OnStop();
+        Modules[Index - 1ULL]->OnStop();
     }
 }

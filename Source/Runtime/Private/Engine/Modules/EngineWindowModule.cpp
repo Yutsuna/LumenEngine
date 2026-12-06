@@ -51,14 +51,7 @@ Lumen::Runtime::FEngineWindowModule::~FEngineWindowModule () noexcept
 
 /* */
 
-Lumen::Bool Lumen::Runtime::FEngineWindowModule::IsEnabled ( const FEngineConfig &InConfig ) noexcept
-{
-    return not InConfig.RuntimeConfig.bHeadless;
-}
-
-/* */
-
-Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStart () noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStartImpl () noexcept
 {
     Advertise( Topics::Window::State );
     Respond( Topics::Window::SetTitle, this, &FEngineWindowModule::OnSetTitle );
@@ -105,10 +98,9 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStar
 
 /* */
 
-void Lumen::Runtime::FEngineWindowModule::OnStop () noexcept
+void Lumen::Runtime::FEngineWindowModule::OnStopImpl () noexcept
 {
     Withdraw( Topics::Window::State );
-    FEngineModule::OnStop();
 
     if ( Window.IsValid() )
     {

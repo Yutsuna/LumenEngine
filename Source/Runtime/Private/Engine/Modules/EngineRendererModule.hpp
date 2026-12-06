@@ -21,24 +21,29 @@ namespace Lumen
 
 namespace Runtime
 {
-    class FEngineRendererModule : public FEngineModule
+    class FEngineRendererModule final : public FEngineModule
     {
     public:
 
         FEngineRendererModule ( FEngineBus &InBus, const FEngineConfig &InConfig ) noexcept;
         ~FEngineRendererModule () noexcept override;
 
-        [[nodiscard]] TRuntimeResult<void> OnStart () noexcept override;
-        void OnStop () noexcept override;
+    protected:
 
-        static constexpr Float64 JoinWarningSeconds = 0.1;
+        [[nodiscard]] TRuntimeResult<void> OnStartImpl () noexcept override;
+        void OnStopImpl () noexcept override;
 
     private:
+
+        static constexpr Float64 JoinWarningSeconds = 0.1;
 
         void OnTickPreRender ( const FBusFrameTick &InTick ) noexcept;
         void OnWindowState ( const FNativeWindowHandles &InHandles ) noexcept;
         [[nodiscard]] FOpenSessionResult OnOpenSession ( const FRenderSessionDesc &InDesc ) noexcept;
         [[nodiscard]] FResizeResult OnRequestResize ( const FRenderExtent3D &InExtent ) noexcept;
+        [[nodiscard]] FResizeResult FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept;
+        void FlushPendingFrame ( Internal::FRenderSessionState &InState ) noexcept;
+        void PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept;
         void CloseSession ( Internal::FRenderSessionState &InState ) noexcept;
 
     private:

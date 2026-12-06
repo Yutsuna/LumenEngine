@@ -3,7 +3,6 @@
  * @brief World creation, stable scheduling and lease invalidation.
  */
 
-#include "Algo/ForEach.hpp"
 #include <Engine/Modules/EngineWorldLease.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 
@@ -33,7 +32,7 @@ Lumen::Runtime::FEngineWorldModule::~FEngineWorldModule () noexcept
 
 /* */
 
-Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnStart () noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnStartImpl () noexcept
 {
     Advertise( Topics::World::TickFailed );
     Respond( Topics::World::Create, this, &FEngineWorldModule::OnCreateWorld );
@@ -44,17 +43,15 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnStart
 
 /* */
 
-void Lumen::Runtime::FEngineWorldModule::OnStop () noexcept
+void Lumen::Runtime::FEngineWorldModule::OnStopImpl () noexcept
 {
-    FEngineModule::OnStop();
-
-    Algo::ForEach( Worlds, [] ( TSharedPtr<Internal::FWorldLease> &Lease )
+    for ( TSharedPtr<Internal::FWorldLease> &Lease : Worlds )
     {
         if ( Lease.IsValid() )
         {
             Lease->Owner = nullptr;
         }
-    } );
+    }
 
     Worlds.clear();
 }

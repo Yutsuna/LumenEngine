@@ -26,8 +26,7 @@ namespace Runtime
             TSharedPtr<FWorldLease> World;
             TOptional<UInt64> PendingFrame;
             TOptional<FRenderExtent3D> PendingResize;
-            UInt64 LastRequestedFrame = 0ULL;
-            Bool bHasRequestedFrame   = false;
+            TOptional<UInt64> LastRequestedFrame;
         };
     } // namespace Internal
 

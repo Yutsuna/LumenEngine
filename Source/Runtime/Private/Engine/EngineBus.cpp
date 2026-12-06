@@ -161,9 +161,9 @@ Lumen::TExpected<void, Lumen::Runtime::FBusWiringError> Lumen::Runtime::FEngineB
 Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( const FStringView InName ) noexcept
 {
     using FBusEntry        = FEngineBusState::FTopicEntry;
-    FBusEntry *const Entry = Algo::FindIf( State->Topics, [InName] ( const FBusEntry &Entry )
+    FBusEntry *const Entry = Algo::FindIf( State->Topics, [InName] ( const FBusEntry &InEntry )
     {
-        return Entry.Name == InName;
+        return InEntry.Name == InName;
     } );
 
     return Entry != nullptr ? Entry->Topic.Get() : nullptr;
@@ -174,9 +174,9 @@ Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( con
 const Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( const FStringView InName ) const noexcept
 {
     using FBusEntry              = FEngineBusState::FTopicEntry;
-    const FBusEntry *const Entry = Algo::FindIf( State->Topics, [InName] ( const FBusEntry &Entry )
+    const FBusEntry *const Entry = Algo::FindIf( State->Topics, [InName] ( const FBusEntry &InEntry )
     {
-        return Entry.Name == InName;
+        return InEntry.Name == InName;
     } );
 
     return Entry != nullptr ? Entry->Topic.Get() : nullptr;
@@ -194,9 +194,9 @@ void Lumen::Runtime::FEngineBus::InsertTopic ( const FStringView InName, TUnique
 Lumen::Runtime::Internal::FBusRequest *Lumen::Runtime::FEngineBus::FindRequest ( const FStringView InName ) noexcept
 {
     using FBusEntry        = FEngineBusState::FRequestEntry;
-    FBusEntry *const Entry = Algo::FindIf( State->Requests, [InName] ( const FBusEntry &Entry )
+    FBusEntry *const Entry = Algo::FindIf( State->Requests, [InName] ( const FBusEntry &InEntry )
     {
-        return Entry.Name == InName;
+        return InEntry.Name == InName;
     } );
 
     return Entry != nullptr ? Entry->Request.Get() : nullptr;
