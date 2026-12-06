@@ -1,7 +1,8 @@
 # Module: Renderer
 
 - **Type:** shared library (`Source/Renderer/meson.build`), public `Depends` on
-  `Core`, `Maths`, `Scene`; private `Depends` on `RHI`, `RHIOpenGL` via the
+  `Core` and `Scene` (Maths types are part of Core, not a separate module);
+  private `Depends` on `RHI`, `RHIOpenGL` via the
   `PrivateDepends` Meson key.
 - **Status:** built. Listed after `RHIOpenGL` in `ModuleNames`
   (`Source/meson.build`) so the private backend dependency resolves.
@@ -16,12 +17,13 @@
   `ERenderShaderFormat`, `ERenderResourceState`, `ERendererError`, …), opaque
   resource refs (`FRenderTextureRef`, `FRenderPipelineRef`, …), `IRenderFeatureHost`,
   `IRenderFeature`, `IRenderFrameBuilder`, `IRenderCompiledFrame`,
-  `IRenderPassEncoder`, `FRenderSurfaceDesc` and the `FRenderer` facade.
+  `IRenderPassEncoder`, `FNativeWindowHandles`, `ERendererBackend` and the
+  `FRenderer` facade.
   `FRenderExecutorDesc` (`Execution/RenderExecutor.hpp`) carries the bounded
   command capacity and the initial extent applied on the render thread.
-- `FRendererDesc` has **no** device, adapter or swapchain; it accepts a neutral
-  surface description and an opaque backend preference string interpreted only
-  in `Private/Backend/RenderBackendSelection.cpp`.
+- `FRendererDesc` has **no** device, adapter or swapchain; it accepts the shared
+  optional native handles and `ERendererBackend` directly. Only the private
+  OpenGL backend adapter translates these values to its backend-local ABI.
 - `FRenderFrameStatus` includes the extent applied on the render thread. Runtime
   promotes it on the game thread before emitting status/resize callbacks.
 - `FRenderer` is a PIMPL: `TUniquePtr<FRendererState>` holds every RHI object.

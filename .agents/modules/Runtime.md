@@ -1,46 +1,73 @@
 # Module: Runtime
 
 - **Type:** shared library (`Source/Runtime/meson.build`).
-- **Depends:** Core, Maths, Scene, Renderer, AppCore and Launch. This is the
-  adapter/composition layer above the generic Launch kernel.
-- **Role:** domain service contracts and their native providers. It keeps
-  backend selection and all RHI objects inside Renderer/Private.
+- **Depends:** Core, Scene, Renderer and AppCore. It has no Launch dependency;
+  Launch parses and passes `FEngineConfig`, keeping the dependency graph
+  `Launch -> Runtime` acyclic without translating configuration types.
+- **Status:** built.
+- **Role:** owns the engine runtime loop and native/domain providers. Services
+  communicate through typed topics and requests on the game-thread bus.
 
-## Contracts
+## Public surface
 
-- `Services/InputService.hpp` — keyboard/mouse multicast subscriptions using
-  neutral AppCore key and mouse values; no window resize or concrete handler.
-- `Services/WindowService.hpp` — `Maths::FVec2i` extent, optional native handles,
-  title and resize events. No shared `FGenericWindow` escapes the provider.
-- `Services/WorldService.hpp` — `FWorldHandle` RAII, bounded ingress posting and
-  stable world scheduling. Reset removes the world from ticking while a render
-  session may retain the snapshot lease.
-- `Services/RenderService.hpp` — move-only `FRenderSession`, readback policy,
-  neutral extent/device text and game-thread status/resize events.
+- `Engine/EngineConfig.hpp` — the single global engine configuration. Launch
+  produces this type directly and Runtime consumes the same object. Backend
+  selection uses `ERendererBackend`, not a second string-based setting.
+- `Engine/EngineRuntime.hpp` — `FEngineRuntime` composition root, `Start`,
+  `Run`, `Stop`, `RequestExit`, bus access and `FEngineRunSummary`. Instances are
+  single-run: restarting after `Stop` returns `InvalidState`. The loop
+  publishes `Frame.Input`, `Frame.Update`, then `Frame.PreRender` once per
+  frame. It honors `RenderingConfig.MaxFrameRate`, `RuntimeConfig.MaxFrames`,
+  exit topics and OS signals; shutdown runs in reverse provider order. World
+  fixed stepping remains inside `FWorld::TryTick`, not in a second Runtime
+  scheduler.
+- `Errors/RuntimeError.hpp` — structured Runtime lifecycle failures
+  (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
+- `Engine/EngineBus.hpp` — typed multicast topics, optional/latest retention,
+  synchronous single-responder requests, required-wiring validation and RAII
+  `FSubscription` lifetime. All service topics live under `Lumen::Topics`.
+- `Services/InputService.hpp` — neutral keyboard/mouse events.
+- `Services/WindowService.hpp` — retained `FNativeWindowHandles` and title
+  command. The topic is optional for headless subscribers.
+- `Services/WorldService.hpp` — move-only `FWorldHandle`, bounded ingress
+  posting, creation request and `EWorldTickError` events.
+- `Services/RendererService.hpp` — move-only `FRenderSession`,
+  `FRenderFrameStatus` events and session/`FRenderExtent3D` resize requests.
+- `Services/NativeWindowEventsService.hpp` — native creation requests carry
+  `FGenericWindowDescription` directly; resize events carry the window pointer.
 
-## Providers
+## Private providers
 
-- `FLaunchApplicationModule` owns the AppCore application and one native input
-  handler. Escape/OS exit remains on the game loop; all other input is sent to
-  subscriptions without linked decorator handlers.
-- `FLaunchWindowModule` owns the native window and registers an internal
-  `IWindowEventSink`; its RAII subscription is reset before window destruction.
-- `FLaunchWorldModule` calls `FWorld::TryTick` once per world in creation order,
-  then clears ingress after success even when no fixed step ran. Failed ticks do
-  not clear the journal. No second fixed-tick loop is introduced.
-- `FLaunchRendererModule` owns the `renderer` CLI option and allows one active
-  render session at a time (a second `OpenSession` fails with
-  `ERendererError::AlreadyRunning`). It retries pending render or resize
-  requests on `QueueFull` and joins the worker synchronously during close.
-  The `FRenderer` object is destroyed before releasing the world lease. A join
-  longer than 100 ms emits a warning; there is deliberately no timeout.
+- `FEngineApplicationModule` owns the platform application and one native
+  message handler. It pumps on `Frame.Input`, publishes input/resize/exit and
+  creates native windows directly from their AppCore description.
+- `FEngineWindowModule` owns the native window, publishes its shared native
+  handles, applies titles and unsubscribes before native destruction.
+- `FEngineWorldModule` calls `FWorld::TryTick` once per world in creation order,
+  stores the resulting frame index and clears ingress only after success.
+  Provider destruction invalidates handles while renderer leases may retain
+  snapshot storage. `FWorld` lives directly in its shared lease.
+- `FEngineRendererModule` owns one active render session. It forwards shared
+  native handles and the configured backend directly to `FRendererDesc`,
+  retries pending render/resize requests on `QueueFull`, publishes promoted
+  status and joins the render worker before releasing the world lease. A join
+  longer than 100 ms emits a warning. `FRenderer` lives directly in the shared
+  session state.
 
-## TestPlugin fixture
+- `Internal::FEngineRuntimeLoop` owns the ordered frame publication, fixed-step
+  alpha accumulation, frame-rate pacing and OS exit-signal polling. `FEngineRuntime`
+  remains the composition root: it creates and starts the providers, then delegates
+  the loop and finally stops providers in reverse order.
 
-- `Source/TestPlugin/` is a separate shared library (`Depends: Core, Launch`)
-  loaded by path in `LaunchTests`; no host statically links its implementation.
-- `LumenGetPluginManifest()` exposes one `FPluginDescriptor` for
-  `TestPluginModule` (id `0x4c756d656e546573`), whose `Create`/`Destroy`
-  callbacks own the `TModule` instance. `-testpluginfail` forces a creation
-  failure; `LumenTestSetAbiVersion` and `LumenTestGetLiveInstances` drive ABI
-  and lifetime assertions.
+Provider base classes, concrete modules and lease/session state are private.
+Launch and games consume service contracts, not these concrete types. RHI and
+backend objects remain behind Renderer.
+
+## Tests
+
+- `Tests/Functional/Engine/EngineBusTests.cpp` — retention, required wiring,
+  duplicate responders, request replies, void requests, unsubscribe and detach.
+- `Tests/Functional/Engine/EngineRuntimeTests.cpp` — headless phase order,
+  `MaxFrames`, exit-topic termination and clean shutdown.
+- `Tests/Functional/World/WorldServiceTests.cpp` — stable world scheduling,
+  journal clearing and handle invalidation.

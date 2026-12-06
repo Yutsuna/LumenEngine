@@ -12,9 +12,9 @@
   conversions and result translation. `Private/RHIVulkan/Memory` and
   `Private/RHIVulkan/Resources` now own native heaps, buffers, images, views,
   samplers, staging rings, buffer recycling, transient placement and compaction
-  planning. Currently commented out in `ModuleNames` (`Source/meson.build:24`),
+  planning. Currently commented out in `ModuleNames` (`Source/meson.build:28`),
   so it is not compiled. Do not depend on it from production renderer code yet.
-- **Tests:** the standard test runner builds 89 backend-local tests covering
+- **Tests:** the standard test runner builds 88 backend-local tests covering
   native-free utilities, synthetic negotiation, real module/device/queue
   integration, and the heap/staging/resource/pool/transient/defrag paths.
   No shared-conformance factory or custom driver-policy runner is currently

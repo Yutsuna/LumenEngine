@@ -62,7 +62,7 @@ condition variables, locks, the HAL and the algorithms).
 | Error value | `std::expected` | `TExpected<T, E>` + `TUnexpected<E>`, `Unexpect`, `MakeUnexpected` (`Templates/Expected.hpp`, `Templates/Unexpected.hpp`) |
 | Monadic pipeline | ad-hoc `if` chains | `FMonadic`: `Transform` / `AndThen` / `OrElse` / `Inspect` / `ValueOr` / `ValueOrElse` (`Templates/Monadic.hpp`; inherited by `TOptional`, `TExpected` and non-array `TUniquePtr`) |
 | Callable | `std::function` | `TFunction<Signature>` (`Templates/Function.hpp`) |
-| Events / multicast callbacks | hand-rolled listener arrays | `TMulticastDelegate<TArgs...>`, `FSubscription`, `TDelegateCallback<TArgs...>` (`Delegates/MulticastDelegate.hpp`; call `Reserve` before `Subscribe`) |
+| Events / multicast callbacks | hand-rolled listener arrays | `TMulticastDelegate<TArgs...>`, `FSubscription`, `TDelegateCallback<TArgs...>` (`Services/MulticastDelegate.hpp`; call `Reserve` before `Subscribe`) |
 | String / view | `std::string` / `std::string_view` | `FString` / `FStringView` |
 | Span | `std::span` | `TSpan<T>` (`Memory/Span.hpp`) |
 | Unique ownership | `std::unique_ptr` / `std::make_unique` | `TUniquePtr<T>` / `MakeUnique<T>` |
@@ -89,7 +89,7 @@ condition variables, locks, the HAL and the algorithms).
 | Index / descriptor allocation | hand-rolled free list or bitmap | `FIndiceAllocator` / `FIndiceHeapAllocator` (`Memory/IndiceAllocator.hpp`) |
 | Path / file / directory | `std::filesystem` | `Filesystem::FPath`, `FFile`, `FDirectory`, `IFileSystem`, `IFileHandle` (`Filesystem/*.hpp`) |
 | Logging | `printf` / `std::cout` | `FLogger`, `FLogCategory`, `LUMEN_LOG*` (`Logging/*.hpp`) |
-| Enum → name / reflection / JSON | ad-hoc `switch` / macros | `CReflected`, `Meta::EnumName`, `Meta::EnumQualifiedName` (`Meta/Reflection.hpp`), `Meta::SerializeToJSON` (`Meta/SerializeToJSON.hpp`) |
+| Enum → name / reflection / JSON | ad-hoc `switch` / macros | `CReflected`, `Meta::EnumName`, `Meta::EnumQualifiedName` (`Meta/Reflection.hpp`), `Parser::ToJSON` (`Parser/ParserJSON.hpp`) |
 | Invoke | `std::invoke` | `Invoke`, `TInvokeResult` / `TInvokeResultT`, `TIsInvocable` / `TIsInvocableV` (`Templates/Invoke.hpp`) |
 | Sort | `std::sort` / `std::stable_sort` | `Algo::Sort` / `Algo::StableSort` (`Algo/Sort.hpp`; introsort variants in `Algo/{IntroSort,QuickSort,HeapSort,InsertionSort}.hpp`) |
 | Range access / traits | `std::ranges` | `Algo::Begin` / `End` / `IterMove`, `Concepts::CRange` / `CInputRange` / `CBorrowedRange` (`Algo/Range.hpp`) |
@@ -122,8 +122,9 @@ constraints instead of spelling out `std::constructible_from`,
 | --- | --- |
 | `Concepts/ConstructibleFrom.hpp` | `CConstructibleFrom` |
 | `Concepts/ConvertibleTo.hpp` | `CConvertibleTo` |
-| `Concepts/IsBool.hpp` | `CIsBool` |
-| `Concepts/IsIntegral.hpp` | `CIsIntegral` |
+| `Concepts/Boolean.hpp` | `CIsBool` |
+| `Concepts/Numeric.hpp` | `CIsIntegral`, `CIsFloatingPoint`, `CIsArithmetic`, `CIsSignedIntegral`, `CIsUnsignedIntegral`, `CIsNumber` |
+| `Concepts/RemoveCv.hpp` | `TRemoveCvV` / `TRemoveCVvVT` (trait, not a concept) |
 | `Concepts/IsInvocable.hpp` | `CIsInvocable` (in `Lumen::Concepts`) |
 | `Concepts/IsLockable.hpp` | `CIsLockable` |
 | `Concepts/IsStringLike.hpp` | `CIsStringLike` |
@@ -158,7 +159,7 @@ throwing; they are part of the type system:
   whole flow monadically.
 
 For signatures, the propagation macros, worked recipes and pitfalls, follow
-`.agents/skills/core-abstractions.md`.
+the section below and `.agents/skills/core-abstractions.md`.
 
 Why this is enforced:
 
@@ -180,6 +181,110 @@ reported by the test runner — see `rules/testing.md`). `try`/`catch` are
 allowed only at boundaries that translate a throwing std call (e.g.
 `std::visit`) into a structured error (RHI binding and transition validation)
 or report console output failure (`FLogger`); they are never control flow.
+
+## Early-exit propagation macros
+
+The macros are the idiomatic way to unwrap a result or bail out of a function
+that **already returns** `TOptional<T>` or `TExpected<T, E>`. They are defined
+next to the type they operate on (`Templates/Expected.hpp`,
+`Templates/Optional.hpp`); the shared machinery
+(`Internal::UnpackResult`, `Internal::PropagateError`,
+`Internal::PropagateResultError`, `ConvertError`) lives in
+`Templates/Inline/ResultMacros.inl`. Each macro tests `static_cast<bool>` on
+the result and marks the failure branch `[[unlikely]]`.
+
+| Macro | Only valid in a function returning | Success path | Failure path |
+| --- | --- | --- | --- |
+| `LUMEN_EXPECT( Var, Expr )` | `TExpected<T, E>` | binds `Var` to the payload, preserving value category (`void` payload → unused stand-in) | `return PropagateResultError( Expr )`: the result's own error, converted to `E` |
+| `LUMEN_TRY_EXPECT_ERROR( Expr )` | `TExpected<T, E>` | nothing, execution continues | same as `LUMEN_EXPECT`, payload discarded |
+| `LUMEN_EXPECT_AS( Var, Expr, Error )` | `TExpected<T, E>` | binds `Var` | `return PropagateError( Error )`: explicit error, not the result's |
+| `LUMEN_OPTIONAL( Var, Expr )` | `TOptional<T>` | binds `Var` | `return {}`: empty optional |
+| `LUMEN_OPTIONAL_AS( Var, Expr, Error )` | `TExpected<T, E>` | binds `Var` | `return PropagateError( Error )`: absence becomes a structured error |
+| `LUMEN_TRY_OPTIONAL( Expr )` | `TOptional<T>` | nothing, execution continues | `return {}` |
+| `LUMEN_TRY_OPTIONAL_ERROR( Expr )` | `TExpected<T, E>` | nothing — the optional is **empty** | `return PropagateError( *Optional )` — the optional **has a value** |
+
+### Use cases — correct patterns
+
+```cpp
+// Expected: unwrap a payload, or forward the callee's error unchanged.
+TExpected<Int32, ERenderError> Double ( const TExpected<Int32, ERenderError> &InValue ) noexcept
+{
+    LUMEN_EXPECT( Value, InValue );
+    return Value * 2;
+}
+
+// Expected<void>: validation step whose payload has no meaning.
+TExpected<void, ERenderError> Validate ( const FDesc &InDesc ) noexcept
+{
+    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    return {};
+}
+
+// Optional: absence is a normal "no value" outcome.
+TOptional<FStringView> GetTitle ( const WindowId InId ) noexcept
+{
+    LUMEN_OPTIONAL( Window, FindWindowByID( InId ) );
+    return Window->GetTitle();
+}
+
+// Optional -> Expected: absence must become a specific error.
+TExpected<FString, FError> GetTitleOrError ( const WindowId InId ) noexcept
+{
+    LUMEN_OPTIONAL_AS( Window, FindWindowByID( InId ), FError{ EErrorCode::WindowNotFound } );
+    return Window;
+}
+
+// Optional<Error> used as an error channel: inverted check (has value => error).
+TExpected<void, FError> Submit ( FContext &InContext ) noexcept
+{
+    LUMEN_TRY_OPTIONAL_ERROR( InContext.GetUnavailableError( "Queue::Submit" ) );
+    /** ... submit ... */
+    return {};
+}
+
+// Discard a void payload with `_` (the macro declares it `[[maybe_unused]]`).
+TExpected<void, E> Apply ( const TExpected<void, E> &InStep ) noexcept
+{
+    LUMEN_EXPECT( _, InStep );
+    return {};
+}
+```
+
+All failure paths go through `Internal::PropagateError`, whose conversion
+operator deduces the enclosing `TExpected`'s error type and calls
+`Lumen::ConvertError`. The generic fallback performs an implicit/`static_cast`
+conversion; for cross-layer mappings, declare a **non-template** overload in
+the namespace of either error type so ADL finds it, e.g.
+`FRenderExtensionError ConvertError ( Internal::TErrorTag<FRenderExtensionError>, FShaderCompileError && )`.
+
+### Anti-patterns — do not do this
+
+- **Wrong container**: `LUMEN_OPTIONAL( Var, Expr )` in a `TExpected`-returning
+  function: `return {}` means *success* there and silently hides the miss —
+  use `LUMEN_OPTIONAL_AS`. Conversely, `LUMEN_EXPECT` in a `TOptional`-returning
+  function cannot convert the error carrier to an optional — use
+  `LUMEN_TRY_OPTIONAL_ERROR` when the optional carries the error, or handle it
+  explicitly.
+- **Inverted error channel**: `LUMEN_TRY_OPTIONAL_ERROR` on a `TOptional<T>`
+  where `T` is not an error. The macro returns as soon as the optional **has**
+  a value, so an ordinary payload would be mistaken for a failure.
+- **Manual `TUnexpected` in the failure expression**: writing
+  `return MakeUnexpected( ... )` around a macro call bypasses `ConvertError`
+  and breaks cross-layer error mapping. Pass the error to the macro's `Error`
+  parameter instead.
+- **Assuming loop control flow**: every macro `return`s from the **enclosing
+  function**, it does not `break`/`continue` a loop. Use an explicit `if` when
+  that is the intent.
+- **Reusing the payload name in one scope**: the macros declare both `Var` and
+  `Var##Lumen*Priv` locals; two expansions with the same `Var` in one scope
+  collide. Use distinct names (or a nested scope), and do not declare locals
+  named `LumenExpectedPriv`, `LumenOptionalPriv` or `LumenOptionalError_`.
+- **Chained `if` without braces / multiple macros on one line**: these macros
+  expand to several statements and a `do { … } while( false )` block. Always
+  terminate with `;` and give each expansion its own statement.
+- **Manual `HasValue()`/`Error()` chains across a public API**: prefer the
+  macro for early exit, or `Transform`/`AndThen`/`OrElse` for a pipeline —
+  both express the failure policy once and keep the `noexcept` contract.
 
 ## Non-negotiables behind the rule
 

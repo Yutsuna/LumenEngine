@@ -14,11 +14,15 @@ The agent ID is the filename without extension:
 - `test-writer` — writes comprehensive unit tests with the in-house Core test
   framework; covers every exposed API surface so refactors can be validated by
   running tests alone.
+- `perf-auditor` — measures CPU/GPU hot paths of the compiled renderer stack
+  (in-house benchmarks, RHI timestamp queries, host samplers) and delivers a
+  reproducible, quantified optimisation report.
 
 Scope notes:
 
-- Performance is **not** the reviewer's job — a dedicated
-  benchmarks/performance agent will be authored separately.
+- Performance is **not** the reviewer's job — the dedicated `perf-auditor`
+  owns benchmarks and profiling; reviewers list perf questions as out of scope
+  and move on.
 - All reviewers are strictly read-only: they may read code and run read-only
   git commands (`diff`, `show`, `log`, `status`), never edit files.
 - Reviewers must load the relevant `.agents/rules/*.md` and

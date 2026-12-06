@@ -28,7 +28,7 @@ will be wrong.
   `F/E/T/b` names, precise variable names).
 - Every `*.cpp` under `Tests/` compiles into the **single** `<Module>Tests`
   binary; a default `main` (`Scripts/Meson/TestRunner.cpp`) is appended unless
-  `Tests/Main.cpp` or `TestMain.cpp` exists. Do **not** put a `main()` in an
+  `Tests/Main.cpp` or `Tests/TestMain.cpp` exists. Do **not** put a `main()` in an
   ordinary test file — only those two exact filenames may replace the runner
   (`modules/RHI.md` and `modules/RHIOpenGL.md` document the two in-tree cases).
 - A failed run exits **84**, not 1 (Epitech-style). `meson test` still
@@ -55,7 +55,7 @@ meson test -C Build --suite Scene            # one module
 
 Binaries land under `Build/Source/Meson/Tests/`. New test files need
 `meson setup Build --reconfigure` on an existing tree (fresh trees are
-configured without it — `rules/build.md:73-75`).
+configured without it — `rules/build.md:76-82`).
 
 ## Benchmarks
 
@@ -64,7 +64,7 @@ configured without it — `rules/build.md:73-75`).
   `LUMEN_BENCHMARK`, `LUMEN_BENCHMARK_ARGS`, `LUMEN_BENCHMARK_RANGE`,
   `LUMEN_MACRO_BENCHMARK`.
 - Default `main` from `Scripts/Meson/BenchRunner.cpp` (override with a local
-  `Main.cpp`); second argv = optional JSON report path.
+  `Main.cpp` or `BenchmarkMain.cpp`); second argv = optional JSON report path.
 
 ```sh
 meson benchmark -C Build                     # or run Build/Source/Meson/Benchmarks/<Module>Benchmarks

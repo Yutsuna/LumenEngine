@@ -85,7 +85,7 @@ step silently.
 - Strictly read-only. No edits, no state-changing commands (only
   `git diff/show/log/status`).
 - **Performance is out of scope.** If you notice a perf question, list it
-  separately under "Out of scope (for the future performance agent)" without
+  separately under "Out of scope (perf-auditor)" without
   analysing it.
 - Never invent rules. Findings must cite the rule they break (e.g.
   `rules/coding-style.md § Naming prefixes`) or a concrete defect visible in
