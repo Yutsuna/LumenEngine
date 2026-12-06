@@ -3,8 +3,8 @@
  * @brief Ownership and validation contracts of the render graph execution context.
  */
 
-#include <RenderGraph/RenderGraphBuilder.hpp>
-#include <RenderGraph/RenderGraphContext.hpp>
+#include <Renderer/Graph/RenderGraphBuilder.hpp>
+#include <Renderer/Graph/RenderGraphContext.hpp>
 
 #include <Tests/UnitTest.hpp>
 

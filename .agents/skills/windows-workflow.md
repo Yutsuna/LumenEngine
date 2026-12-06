@@ -85,7 +85,8 @@ Test and benchmark binaries live beside their targets in
 `Build*/Source/Meson/` and resolve the engine DLLs through the
 `Build*/Source/Meson/Private` directory added by `.envrc`.
 
-`Scripts/Tools/BuildMeson.ps1` reconfigures the available build trees in parallel
-(it skips `Build-TSAN` when GCC has no TSan runtime) but calls a bare
+`Scripts/Windows/BuildMeson.ps1` reconfigures the available build trees in
+parallel (it skips `Build-TSAN` when GCC has no TSan runtime, and configures
+`Build` as plain Debug when ASan/UBSan is missing) but calls a bare
 `meson`: it is only safe **from an activated shell**. Never run it from a
 plain PowerShell where global tools could win.

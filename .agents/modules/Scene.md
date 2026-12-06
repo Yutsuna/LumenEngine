@@ -1,7 +1,8 @@
 # Module: Scene
 
-- **Type:** Shared library (`Source/Scene/meson.build`), depends on `Core`,
-  `Maths`. Benchmarks enabled.
+- **Type:** Shared library (`Source/Scene/meson.build`), depends on `Core`
+  only (Maths types are part of Core, not a separate module). Benchmarks
+  enabled.
 - **Status:** built.
 - **Role:** ECS/actor-model layer of the engine.
 
@@ -54,6 +55,12 @@
   The fixed M9 arbitrages are summarized in the replication section below
   and covered by `Tests/Functional/Replication/`.
 - `Messages/` — `EngineMessageTypes.hpp` (`EEngineMessage`, payload structs).
+- `Camera/` — `CameraTypes.hpp` (`FCameraComponent`, `FCameraComponentDesc`,
+  `ECameraComponentError`), `CameraRegistry.hpp` (`FCameraComponentRegistry`,
+  the bounded, pre-reserved camera component column indexed by `ActorID`),
+  `CameraActor.hpp` (`ACameraActor`, thin `SetPose`/`SetLookAt`/`SetParams`/
+  `SetActive` message adapter) and `OrbitController.hpp` (`FOrbitController`,
+  orbit state/spawn/projection/resize policy).
 - `Actor/Inline/`, `World/Inline/`, `WorldPartition/Inline/`,
   `Replication/Inline/` — `.inl` implementations.
 

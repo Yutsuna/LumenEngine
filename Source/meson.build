@@ -11,7 +11,6 @@ ExternalModuleDefinition = ModuleDefinition
 
 ModuleNames = [
     'Core',
-    'Maths',
     'RHI',
     # Backends are built before Renderer: Renderer links them as private dependencies
     # and selects one at startup. No backend is propagated to Renderer's consumers.
@@ -23,8 +22,8 @@ ModuleNames += [
     'Renderer',
     'ShaderCompiler',
     'AppCore',
-    'Launch',
     'Runtime',
+    'Launch',
     'TestPlugin'
     #'RHIVulkan',
 ]

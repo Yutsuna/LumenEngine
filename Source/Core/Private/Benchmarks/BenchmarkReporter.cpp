@@ -6,15 +6,12 @@
 #include <Benchmarks/BenchmarkReporter.hpp>
 
 #include <Core/CoreDefinitions.hpp>
-
 #include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
 #include <Logging/Logger.hpp>
+#include <Maths/Macros.hpp>
+#include <Parser/ParserJSON.hpp>
 
-#include <Meta/Reflection.hpp>
-#include <Meta/SerializeToJSON.hpp>
-
-#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -145,7 +142,7 @@ namespace Benchmarks
                                               "representative. Reconfigure with --buildtype=release (or debugoptimized)." );
         }
 
-        NameColumnWidth = std::max<USize>( Info.LongestNameLength, 9 );
+        NameColumnWidth = Maths::Max<USize>( Info.LongestNameLength, 9 );
 
         FLogger::Flush( FormatRuntime( "{:<{}}  {:>12}  {:>12}  {:>7}  {:>22}  {}" LUMEN_NEWLINE, "Benchmark", NameColumnWidth,
                                        "Median/op", "Min/op", "CV", "Iterations x Samples", "Throughput" ) );
@@ -217,7 +214,7 @@ namespace Benchmarks
             .Benchmarks = std::move( Results ),
         };
 
-        const FString Json     = Meta::SerializeToJSON( Report );
+        const FString Json     = Parser::ToJSON( Report );
         const auto WriteResult = Filesystem::FFile::WriteAllText( Filesystem::FPath{ OutputPath }, Json );
 
         if ( WriteResult )
@@ -232,17 +229,17 @@ namespace Benchmarks
 
     void FDebugBenchmarkReporter::OnRunStarted ( const FBenchmarkRunInfo &Info )
     {
-        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Meta::SerializeToJSON( Info, { .bPretty = false } ) );
+        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Parser::ToJSON( Info, { .bPretty = false } ) );
     }
 
     void FDebugBenchmarkReporter::OnBenchmarkFinished ( const FBenchmarkResult &Result )
     {
-        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Meta::SerializeToJSON( Result, { .bPretty = false } ) );
+        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Parser::ToJSON( Result, { .bPretty = false } ) );
     }
 
     void FDebugBenchmarkReporter::OnRunFinished ( const FBenchmarkRunSummary &Summary )
     {
-        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Meta::SerializeToJSON( Summary, { .bPretty = false } ) );
+        LUMEN_LOG_VERY_VERBOSE( LogBenchmarks, "{}", Parser::ToJSON( Summary, { .bPretty = false } ) );
     }
 
 } // namespace Benchmarks

@@ -17,20 +17,27 @@
 
 namespace Lumen
 {
+
 /** @brief Checks if the given character is a space character. */
-[[nodiscard]] constexpr CORE_EXPORT Bool IsSpace ( const AnsiChar InChar ) noexcept;
+[[nodiscard]] constexpr Bool IsSpace ( const AnsiChar InChar ) noexcept;
 
 /** @brief Checks if the given null-terminated string contains only space characters. */
-[[nodiscard]] constexpr CORE_EXPORT Bool IsSpace ( const AnsiChar *const InCString ) noexcept;
+[[nodiscard]] constexpr Bool IsSpace ( const AnsiChar *const InCString ) noexcept;
+
+/** @brief Strips the BOM (Byte Order Mark) from the given string view. */
+[[nodiscard]] constexpr FStringView StripBOM ( FStringView InString ) noexcept;
+
+/** @brief Checks if the given character is a blank character (space or tab). */
+[[nodiscard]] constexpr Bool IsBlank ( const AnsiChar InChar ) noexcept;
 
 /** @brief Checks if the given character is an ASCII decimal digit. */
-[[nodiscard]] constexpr CORE_EXPORT Bool IsDecimalDigit ( const AnsiChar InChar ) noexcept;
+[[nodiscard]] constexpr Bool IsDecimalDigit ( const AnsiChar InChar ) noexcept;
 
 /** @brief Checks if the given string view contains only space characters. */
-[[nodiscard]] constexpr CORE_EXPORT Bool IsSpace ( FStringView InStringView ) noexcept;
+[[nodiscard]] constexpr Bool IsSpace ( FStringView InStringView ) noexcept;
 
 /** @brief To lower ASCII (Branchless-friendly single comparison) */
-[[nodiscard]] constexpr CORE_EXPORT AnsiChar ToLower ( const AnsiChar InChar ) noexcept;
+[[nodiscard]] constexpr AnsiChar ToLower ( const AnsiChar InChar ) noexcept;
 
 /** @brief Checks if the given character is an ASCII identifier character. */
 [[nodiscard]] constexpr Bool IsAsciiIdentifierChar ( const AnsiChar InCharacter ) noexcept;
@@ -41,17 +48,20 @@ namespace Lumen
 /** @brief Skips whitespace characters at the beginning of a string. */
 [[nodiscard]] constexpr USize SkipWhitespace ( FStringView InString ) noexcept;
 
+/** @brief Trims blank characters (space or tab) from both ends of a string view. */
+[[nodiscard]] constexpr FStringView TrimBlanks ( FStringView InString ) noexcept;
+
 /**
- * @brief Converts a StringView to a lower-case FString (Allocates).
+ * @brief Converts a StringView to a lower-case FString.
  * Note: Handles both FString and FStringView via implicit conversion.
  */
-[[nodiscard]] constexpr CORE_EXPORT FString ToLower ( FStringView InString );
+[[nodiscard]] constexpr FString ToLower ( FStringView InString );
 
-/** @brief In-place conversion to lower-case (Zero allocations). */
-constexpr CORE_EXPORT void ToLowerInline ( FString &InOutString ) noexcept;
+/** @brief In-place conversion to lower-case. */
+constexpr void ToLowerInline ( FString &InOutString ) noexcept;
 
-/** @brief Case-insensitive comparison (Zero allocations, early exit). */
-[[nodiscard]] constexpr CORE_EXPORT Bool EqualsIgnoreCase ( FStringView InStringA, FStringView InStringB ) noexcept;
+/** @brief Case-insensitive comparison. */
+[[nodiscard]] constexpr Bool EqualsIgnoreCase ( FStringView InStringA, FStringView InStringB ) noexcept;
 
 /** @brief Converts an unsigned integer to its decimal FString, reusing AppendUInt64. */
 [[nodiscard]] CORE_EXPORT FString ToString ( UInt64 InValue ) noexcept;
@@ -59,11 +69,17 @@ constexpr CORE_EXPORT void ToLowerInline ( FString &InOutString ) noexcept;
 /** @brief Converts a signed integer to its decimal FString. */
 [[nodiscard]] CORE_EXPORT FString ToString ( Int64 InValue ) noexcept;
 
+/** @brief Full-token std::from_chars; true only on an exact, error-free parse. */
+template <typename TValue> [[nodiscard]] Bool TryParseNumber ( FStringView InToken, TValue &OutValue ) noexcept;
+
+/** @brief Full-token std::from_chars in the given base (integers only). */
+template <typename TValue> [[nodiscard]] Bool TryParseNumber ( FStringView InToken, TValue &OutValue, Int32 InBase ) noexcept;
+
 /** @brief Strips leading spaces */
-[[nodiscard]] constexpr CORE_EXPORT FStringView StripParam ( FStringView InArgument ) noexcept;
+[[nodiscard]] constexpr FStringView StripParam ( FStringView InArgument ) noexcept;
 
 /** @brief Strips dashes ( - and -- ) */
-[[nodiscard]] constexpr CORE_EXPORT FStringView StripDashes ( FStringView InArgument ) noexcept;
+[[nodiscard]] constexpr FStringView StripDashes ( FStringView InArgument ) noexcept;
 
 /** @brief Converts a raw C-string to an option string view (Strips leading dashes). */
 [[nodiscard]] constexpr FStringView AsOption ( const AnsiChar *const InRawCString ) noexcept;
@@ -77,15 +93,30 @@ constexpr CORE_EXPORT void ToLowerInline ( FString &InOutString ) noexcept;
  * @param InCString The C-string to append.
  * @return True if the C-string was successfully appended, false otherwise.
  */
-[[nodiscard]] constexpr CORE_EXPORT Bool AppendCString ( AnsiChar *const InOutBuffer,
-                                                         USize &InOutOffset,
-                                                         const USize InCapacity,
-                                                         const AnsiChar *const InCString ) noexcept;
+[[nodiscard]] constexpr Bool AppendCString ( AnsiChar *const InOutBuffer,
+                                             USize &InOutOffset,
+                                             const USize InCapacity,
+                                             const AnsiChar *const InCString ) noexcept;
 
 [[nodiscard]] CORE_EXPORT Bool AppendUInt64 ( AnsiChar *const InOutBuffer,
                                               USize &InOutOffset,
                                               const USize InCapacity,
                                               const UInt64 InValue ) noexcept;
+
+/** @brief Appends a Unicode code point to the output string encoded as UTF-8. */
+void AppendUTF8 ( FString &InOut, UInt32 InCodePoint );
+
+/** @brief Appends "true" or "false" to the output string. */
+void AppendBool ( FString &InOut, Bool bInValue );
+
+/** @brief Appends a signed integer described by its magnitude and sign to the output string. */
+void AppendSignedInteger ( FString &InOut, UInt64 InMagnitude, Bool bInNegative );
+
+/** @brief Appends InText as a JSON-style double-quoted string with escapes. */
+void AppendJsonQuotedString ( FString &InOut, FStringView InText );
+
+/** @brief Appends a floating-point value, writing NaN/Inf as the requested text tokens. */
+void AppendFloatKindPreserving ( FString &InOut, Float64 InValue, FStringView InNanText, FStringView InInfText );
 
 } // namespace Lumen
 

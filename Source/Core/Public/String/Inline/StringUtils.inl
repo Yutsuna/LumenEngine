@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Algo/Any.hpp>
 #include <String/StringUtils.hpp>
 
 /**
@@ -23,14 +24,24 @@ constexpr Lumen::Bool Lumen::IsSpace ( const AnsiChar *const InCString ) noexcep
         return false;
     }
 
-    for ( const AnsiChar *Ptr = InCString; *Ptr != '\0'; ++Ptr )
+    return not Algo::AnyOf( FStringView( InCString ), [] ( AnsiChar Char ) noexcept
     {
-        if ( not IsSpace( *Ptr ) )
-        {
-            return false;
-        }
+        return not IsSpace( Char );
+    } );
+}
+
+constexpr Lumen::FStringView Lumen::StripBOM ( Lumen::FStringView InString ) noexcept
+{
+    if ( InString.starts_with( "\xEF\xBB\xBF" ) )
+    {
+        InString.remove_prefix( 3 );
     }
-    return true;
+    return InString;
+}
+
+constexpr Lumen::Bool Lumen::IsBlank ( const AnsiChar InChar ) noexcept
+{
+    return InChar == ' ' or InChar == '\t';
 }
 
 constexpr Lumen::Bool Lumen::IsDecimalDigit ( const AnsiChar InChar ) noexcept
@@ -72,6 +83,19 @@ constexpr Lumen::USize Lumen::SkipWhitespace ( FStringView InString ) noexcept
     return SkipWhitespace( InString, 0 );
 }
 
+constexpr Lumen::FStringView Lumen::TrimBlanks ( FStringView InString ) noexcept
+{
+    while ( not InString.empty() and IsBlank( InString.front() ) )
+    {
+        InString.remove_prefix( 1 );
+    }
+    while ( not InString.empty() and IsBlank( InString.back() ) )
+    {
+        InString.remove_suffix( 1 );
+    }
+    return InString;
+}
+
 constexpr Lumen::FString Lumen::ToLower ( FStringView InString )
 {
     FString Result;
@@ -106,6 +130,19 @@ constexpr Lumen::Bool Lumen::EqualsIgnoreCase ( FStringView InStringA, FStringVi
     {
         return ToLower( A ) == ToLower( B );
     } );
+}
+
+template <typename TValue> Lumen::Bool Lumen::TryParseNumber ( const FStringView InToken, TValue &OutValue ) noexcept
+{
+    const auto Result = std::from_chars( InToken.data(), InToken.data() + InToken.size(), OutValue );
+    return Result.ec == std::errc{} and Result.ptr == InToken.data() + InToken.size();
+}
+
+template <typename TValue>
+Lumen::Bool Lumen::TryParseNumber ( const FStringView InToken, TValue &OutValue, const Int32 InBase ) noexcept
+{
+    const auto Result = std::from_chars( InToken.data(), InToken.data() + InToken.size(), OutValue, InBase );
+    return Result.ec == std::errc{} and Result.ptr == InToken.data() + InToken.size();
 }
 
 constexpr Lumen::FStringView Lumen::StripParam ( FStringView InArgument ) noexcept
@@ -148,7 +185,7 @@ constexpr Lumen::Bool Lumen::AppendCString ( AnsiChar *const InOutBuffer,
                                              const USize InCapacity,
                                              const AnsiChar *const InCString ) noexcept
 {
-    if ( InOutBuffer == nullptr or InCString == nullptr or InCapacity == 0 )
+    if ( InOutBuffer == nullptr or InCString == nullptr or InCapacity == 0 ) [[unlikely]]
     {
         return false;
     }
@@ -164,4 +201,50 @@ constexpr Lumen::Bool Lumen::AppendCString ( AnsiChar *const InOutBuffer,
 
     InOutBuffer[InOutOffset] = '\0';
     return true;
+}
+
+/* */
+
+inline void Lumen::AppendUTF8 ( FString &InOut, const UInt32 InCodePoint )
+{
+    if ( InCodePoint <= 0x7F )
+    {
+        InOut.push_back( static_cast<AnsiChar>( InCodePoint ) );
+    }
+    else if ( InCodePoint <= 0x7FF )
+    {
+        InOut.push_back( static_cast<AnsiChar>( 0xC0 | ( InCodePoint >> 6 ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+    }
+    else if ( InCodePoint <= 0xFFFF )
+    {
+        InOut.push_back( static_cast<AnsiChar>( 0xE0 | ( InCodePoint >> 12 ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 6 ) & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+    }
+    else
+    {
+        InOut.push_back( static_cast<AnsiChar>( 0xF0 | ( InCodePoint >> 18 ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 12 ) & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 6 ) & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+    }
+}
+
+/* */
+
+inline void Lumen::AppendBool ( FString &InOut, const Bool bInValue )
+{
+    InOut.append( bInValue ? "true" : "false" );
+}
+
+/* */
+
+inline void Lumen::AppendSignedInteger ( FString &InOut, const UInt64 InMagnitude, const Bool bInNegative )
+{
+    if ( bInNegative and InMagnitude != 0 )
+    {
+        InOut.push_back( '-' );
+    }
+    InOut += ToString( InMagnitude );
 }

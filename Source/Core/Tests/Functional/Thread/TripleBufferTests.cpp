@@ -10,8 +10,7 @@
 #include <Thread/Thread.hpp>
 #include <Thread/TripleBuffer.hpp>
 
-#include <Core/CoreTypes.hpp>
-#include <algorithm>
+#include <Maths/Macros.hpp>
 
 namespace Lumen
 {
@@ -583,7 +582,7 @@ namespace
             {
                 const Int32 Sampled = Buffer.ReadBuffer();
 
-                MaximumSampled = std::max( Sampled, MaximumSampled );
+                MaximumSampled = Maths::Max( Sampled, MaximumSampled );
 
                 ++ObservedCounts[ReaderIndex];
 

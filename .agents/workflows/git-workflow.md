@@ -19,10 +19,12 @@ Example: Feat(AppCore): #142 Add SDL3 window support
 - The `#<number>` must reference a **real Issue** of this repo — PR numbers
   are rejected (`Not an issue` if it points at a PR).
 - `Description` must start with an uppercase letter.
-- CI ("Build & Test") runs on every `push` to `main` and, for PRs, only
+- CI (`name: CI` in `.github/workflows/Ci.yml`, jobs `Build Linux` :17 and
+  `Build Windows` :56) runs on every `push` to `main` and, for PRs, only
   after the PR Title Check workflow succeeds. The guard is
   `github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'`
-  (`Ci.yml:20,48`): a bad PR title blocks PR-triggered CI but not a push build.
+  (`Ci.yml:20,59`, one per job): a bad PR title blocks PR-triggered CI but
+  not a push build.
 
 ## Commit style
 

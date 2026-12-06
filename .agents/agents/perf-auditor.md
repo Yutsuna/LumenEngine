@@ -62,8 +62,8 @@ capture/artifact and the build tree it came from.
 
 - The **only compiled graphics backend is `RHIOpenGL`** (OpenGL 4.6 core; EGL
   surfaceless on Linux/macOS, WGL on Windows), listed before `Renderer` in
-  `Source/meson.build:14`. **`RHIVulkan` is commented out at
-  `Source/meson.build:24`**: it is not a capture target and no finding may
+  `Source/meson.build:17`. **`RHIVulkan` is commented out at
+  `Source/meson.build:28`**: it is not a capture target and no finding may
   depend on it.
 - `RHI`/`RHIOpenGL` are **private dependencies** of `Renderer`
   (`PrivateDepends`). Instrument through the neutral public surfaces
@@ -76,10 +76,14 @@ capture/artifact and the build tree it came from.
 - CI uses Mesa **llvmpipe** through headless EGL. A software adapter is visible
   as `IRenderFeatureHost::GetCapabilities().bSoftwareAdapter`. Label such
   numbers as software-adapter measurements, not hardware GPU performance.
-- The frame loop is configured with `-fixedstep=`, `-maxframetime=`, `-fps=`
-  (`0` = uncapped), `-maxframes=N`, `-headless`
-  (`Source/Launch/Public/Engine/LaunchEngineConfig.hpp`). Keep these fixed
-  across every run of a comparison.
+- The frame loop is configured with reflected `--Section.Field=Value`
+  arguments that Launch parses into `Runtime::FEngineConfig`
+  (`Source/Launch/Public/Launch/LaunchEngineConfig.hpp`; fields in
+  `Source/Runtime/Public/Engine/EngineConfig.hpp`):
+  `--RenderingConfig.MaxFrameRate=N` (`0` = uncapped),
+  `--RuntimeConfig.FixedStep=`, `--RuntimeConfig.MaxFrameTime=`,
+  `--RuntimeConfig.MaxFrames=N`, `--RuntimeConfig.bHeadless`. Keep these
+  fixed across every run of a comparison.
 - The only shader format is **GLSL 460 source** (`modules/RHIOpenGL.md`): no
   SPIR-V specialization constants. Warm-up cost is real GLSL compile/link on
   the GL Executor, amortised by the LRU pipeline cache and DSA VAO cache in
@@ -118,9 +122,10 @@ defaults):
   ASan/UBSan and `Build-TSAN` is for races only — their numbers are not
   comparable. State the host OS, adapter (hardware vs llvmpipe) and tool
   versions.
-- Fix the workload: scene, camera/trajectory, `-fps=0`, `-maxframes=N`,
-  `-headless`, fixed `-fixedstep`/`-maxframetime`, ≥ 60 s or a fixed frame
-  count. Without a stable workload no comparison is valid.
+- Fix the workload: scene, camera/trajectory, `--RenderingConfig.MaxFrameRate=0`,
+  `--RuntimeConfig.MaxFrames=N`, `--RuntimeConfig.bHeadless`, fixed
+  `--RuntimeConfig.FixedStep`/`--RuntimeConfig.MaxFrameTime`, ≥ 60 s or a fixed
+  frame count. Without a stable workload no comparison is valid.
 
 ### Phase 1 — Baseline
 

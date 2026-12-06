@@ -1,12 +1,23 @@
 /**
  * @file EngineApplicationModule.cpp
- * @brief Implementation of the EngineApplicationModule.
+ * @brief Native application ownership and platform-message translation.
  */
 
 #include <Engine/Modules/EngineApplicationModule.hpp>
 
+#include <Core/CoreDefinitions.hpp>
+#include <Generic/GenericApplication.hpp>
+#include <Generic/GenericWindow.hpp>
+#include <Services/InputService.hpp>
+
+#if defined( LUMEN_PLATFORM_LINUX )
+    #include <Linux/LinuxApplication.hpp>
+#elif defined( LUMEN_PLATFORM_WINDOWS )
+    #include <Windows/WindowsApplication.hpp>
+#endif
+
 /**
- * Engine Message Handler
+ * FEngineMessageHandler
  */
 
 Lumen::Runtime::FEngineMessageHandler::FEngineMessageHandler ( FEngineApplicationModule &InOwner ) noexcept : Owner( &InOwner )
@@ -14,58 +25,87 @@ Lumen::Runtime::FEngineMessageHandler::FEngineMessageHandler ( FEngineApplicatio
     /* */
 }
 
+/* */
+
 void Lumen::Runtime::FEngineMessageHandler::OnRequestExit () noexcept
 {
     Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
 }
 
+/* */
+
 void Lumen::Runtime::FEngineMessageHandler::OnQuit () noexcept
 {
-    Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
+    OnRequestExit();
 }
+
+/* */
 
 void Lumen::Runtime::FEngineMessageHandler::OnWindowResized ( const TSharedRef<FGenericWindow> &InWindow ) noexcept
 {
-    Owner->Publish( Topics::NativeWindow::Resized, FNativeWindowResized{ &InWindow.Get() } );
+    const FGenericWindow *Window = InWindow.Get();
+    Owner->Publish( Topics::NativeWindow::Resized, Window );
 }
 
-void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( EKeys::Type InKey, Bool bIsRepeated ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
 {
-    Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ InKey, bIsRepeated } );
+    if ( InKey == EKeys::Escape )
+    {
+        Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
+    }
+    Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }
 
-void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( EKeys::Type InKey, Bool bIsRepeated ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
 {
-    Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ InKey, bIsRepeated } );
+    Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }
 
-void Lumen::Runtime::FEngineMessageHandler::OnMouseDown ( EMouseButton::Type InMouseButton ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnMouseDown ( const EMouseButton::Type InMouseButton ) noexcept
 {
     Owner->Publish( Topics::Input::MouseDown, FInputMouseDown{ InMouseButton } );
 }
 
-void Lumen::Runtime::FEngineMessageHandler::OnMouseUp ( EMouseButton::Type InMouseButton ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnMouseUp ( const EMouseButton::Type InMouseButton ) noexcept
 {
     Owner->Publish( Topics::Input::MouseUp, FInputMouseUp{ InMouseButton } );
 }
 
-void Lumen::Runtime::FEngineMessageHandler::OnMouseDoubleClick ( EMouseButton::Type InMouseButton ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnMouseDoubleClick ( const EMouseButton::Type InMouseButton ) noexcept
 {
     Owner->Publish( Topics::Input::MouseDoubleClick, FInputMouseDoubleClick{ InMouseButton } );
 }
 
-void Lumen::Runtime::FEngineMessageHandler::OnMouseMove ( Int32 InX, Int32 InY ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnMouseMove ( const Int32 InX, const Int32 InY ) noexcept
 {
     Owner->Publish( Topics::Input::MouseMove, FInputMouseMove{ InX, InY } );
 }
 
-void Lumen::Runtime::FEngineMessageHandler::OnMouseWheel ( Int32 InDelta ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnMouseWheel ( const Int32 InDelta ) noexcept
 {
     Owner->Publish( Topics::Input::MouseWheel, FInputMouseWheel{ InDelta } );
 }
 
 /**
- * Engine Application Module
+ * FEngineApplicationModule
+ */
+
+/**
+ * Public
  */
 
 Lumen::Runtime::FEngineApplicationModule::FEngineApplicationModule ( FEngineBus &InBus ) noexcept
@@ -73,18 +113,23 @@ Lumen::Runtime::FEngineApplicationModule::FEngineApplicationModule ( FEngineBus 
 {
     /* */
 }
+
+/* */
+
 Lumen::Runtime::FEngineApplicationModule::~FEngineApplicationModule () noexcept
 {
     OnStop();
 }
 
-Bool Lumen::Runtime::FEngineApplicationModule::IsEnabled ( const Launch::FLaunchEngineConfig &InConfig ) noexcept
-{
-    return not InConfig.bHeadless;
-}
+/* */
 
-TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::OnStart () noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::OnStartImpl () noexcept
 {
+
+    /**
+     * INFO: Advertise Inputs topics to the bus.
+     */
+
     Advertise( Topics::Engine::ExitRequested );
     Advertise( Topics::NativeWindow::Resized );
     Advertise( Topics::Input::KeyDown );
@@ -94,31 +139,98 @@ TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::OnStart () noexce
     Advertise( Topics::Input::MouseDoubleClick );
     Advertise( Topics::Input::MouseMove );
     Advertise( Topics::Input::MouseWheel );
-    Respond( Topics::NativeWindow::Create, this, &FEngineApplicationModule::OnCreateNativeWindow );
-    Subscribe( Topics::Frame::Input, this, &FEngineApplicationModule::OnTickInput );
 
-    /** Backend: create FGenericApplication + MessageHandler */
+    /**
+     * INFO: Respond to Native Window Create requests from the bus.
+     */
+
+    Respond( Topics::NativeWindow::Create, this, &FEngineApplicationModule::OnCreateNativeWindow );
+
+    /**
+     * INFO: Subscribe to Frame Input events from the bus.
+     */
+
+    Subscribe<&FEngineApplicationModule::OnTickInput>( Topics::Frame::Input, this );
+
+#if defined( LUMEN_PLATFORM_LINUX )
+    Application = FLinuxApplication::MakeLinuxApplication();
+#elif defined( LUMEN_PLATFORM_WINDOWS )
+    Application = FWindowsApplication::MakeWindowsApplication();
+#else
+    return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::PlatformInitializationFailed,
+                           "No native application implementation exists for this platform." );
+#endif
+
+    /**
+     * INFO: Initialize the native application.
+     */
+
+    if ( not Application.IsValid() ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::PlatformInitializationFailed,
+                               "Failed to create the native application." );
+    }
+
+    /**
+     * INFO: Set the message handler for the native application.
+     */
+
+    MessageHandler.Emplace( MakeShared<FEngineMessageHandler>( *this ) );
+    Application->SetMessageHandler( *MessageHandler );
     return {};
 }
 
-void Lumen::Runtime::FEngineApplicationModule::OnStop () noexcept
+/* */
+
+void Lumen::Runtime::FEngineApplicationModule::OnStopImpl () noexcept
 {
+    if ( Application.IsValid() )
+    {
+        Application->SetMessageHandler( MakeShared<FGenericApplicationMessageHandler>() );
+        Application->Shutdown();
+        Application.Reset();
+        GPlatformApplication.Reset();
+    }
     MessageHandler.Reset();
-    Application.Reset();
-    FEngineModule::OnStop();
 }
+
+/**
+ * Private
+ */
 
 void Lumen::Runtime::FEngineApplicationModule::OnTickInput ( const FBusFrameTick &InTick ) noexcept
 {
     if ( Application.IsValid() ) [[likely]]
     {
-        Application->PumpMessages( InTick.DeltaSeconds ); /** Backend: FGenericApplication. */
+        Application->PumpMessages( InTick.DeltaSeconds );
     }
 }
 
-Lumen::TSharedPtr<Lumen::FGenericWindow>
-Lumen::Runtime::FEngineApplicationModule::OnCreateNativeWindow ( const FNativeWindowDesc &InDesc ) noexcept
+/* */
+
+Lumen::TSharedPtr<Lumen::FGenericWindow> Lumen::Runtime::FEngineApplicationModule::OnCreateNativeWindow (
+    const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept
 {
-    /** Backend: Application->CreateWindow( InDesc.Title, InDesc.Extent ). */
-    return {};
+    if ( not Application.IsValid() ) [[unlikely]]
+    {
+        return {};
+    }
+
+    /**
+     * INFO: Allocate and initialize the Native OS Window
+     */
+
+    TSharedRef<FGenericWindow> Window = Application->MakeWindow();
+    Application->InitializeWindow( Window, InDescription, nullptr, true );
+
+    /**
+     * INFO: Destroy if the Window fails to initialize.
+     */
+
+    if ( not Window->GetNativeHandles().HasValue() ) [[unlikely]]
+    {
+        Window->Destroy();
+        return {};
+    }
+    return { Window };
 }

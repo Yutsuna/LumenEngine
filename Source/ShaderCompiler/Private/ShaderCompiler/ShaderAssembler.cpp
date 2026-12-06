@@ -26,6 +26,78 @@ struct FMergedBinding final
     Lumen::FString Name;
 };
 
+/* */
+
+/** @brief Builds the Renderer description shared by both program stages. */
+Lumen::FRenderShaderDesc MakeShaderDesc ( const Lumen::FShaderCompileOutput &InOutput, const Lumen::ERenderShaderStage InStage )
+{
+    Lumen::FRenderShaderDesc Desc;
+    Desc.Stage               = InStage;
+    Desc.Format              = InOutput.Format;
+    Desc.EntryPoint          = InOutput.EntryPoint;
+    Desc.Bytecode            = Lumen::TSpan<const Lumen::Byte>( InOutput.Code.data(), InOutput.Code.size() );
+    Desc.InlineConstantBytes = InOutput.ResourceTable.InlineConstantBytes;
+    return Desc;
+}
+
+/* */
+
+/** @brief Merges one stage's reflected bindings by slot. */
+void MergeBindings ( Lumen::TMap<Lumen::UInt32, FMergedBinding> &InOutMerged,
+                     const Lumen::TVector<Lumen::FShaderResourceBinding> &InBindings,
+                     const Lumen::ERenderShaderStage InStage )
+{
+    Lumen::Algo::ForEach( InBindings, [&InOutMerged, InStage] ( const Lumen::FShaderResourceBinding &InBinding )
+    {
+        FMergedBinding &Entry = InOutMerged[InBinding.Slot];
+        Entry.Slot            = InBinding.Slot;
+        Entry.bVertex         = Entry.bVertex or InStage == Lumen::ERenderShaderStage::Vertex;
+        Entry.bPixel          = Entry.bPixel or InStage == Lumen::ERenderShaderStage::Pixel;
+        Entry.Name            = InBinding.Name;
+    } );
+}
+
+/* */
+
+void SortMergedBindings ( Lumen::TMap<Lumen::UInt32, FMergedBinding> &InOutMerged, Lumen::TVector<FMergedBinding> &OutSorted )
+{
+    Lumen::Algo::ForEach( InOutMerged, [&OutSorted] ( const auto &InEntry )
+    {
+        OutSorted.push_back( InEntry.second );
+    } );
+    Lumen::Algo::Sort( OutSorted, [] ( const FMergedBinding &InLeft, const FMergedBinding &InRight )
+    {
+        return InLeft.Slot < InRight.Slot;
+    } );
+}
+
+/* */
+
+void PopulateBindingLayout ( const Lumen::FRenderBindingLayoutDesc &InLayoutDesc, Lumen::FString &OutLayoutSignature )
+{
+    Lumen::Algo::ForEach( InLayoutDesc.Entries, [&OutLayoutSignature] ( const Lumen::FRenderBindingLayoutDesc::FEntry &InEntry )
+    {
+        OutLayoutSignature += Lumen::ToString( static_cast<Lumen::UInt64>( InEntry.Slot ) );
+        OutLayoutSignature += ':';
+        OutLayoutSignature += Lumen::ToString( static_cast<Lumen::UInt64>( InEntry.Stages ) );
+        OutLayoutSignature += ';';
+    } );
+}
+
+/* */
+
+void PopulatePipelineLayout ( const Lumen::UInt32 ConstantBytes,
+                              const Lumen::FRenderBindingLayoutRef &BindingLayout,
+                              Lumen::FRenderPipelineLayoutDesc &OutLayoutDesc )
+{
+    OutLayoutDesc.BindingLayouts.push_back( BindingLayout );
+    if ( ConstantBytes > 0U )
+    {
+        OutLayoutDesc.InlineConstants.push_back(
+            { .Offset = 0U, .Size = ConstantBytes, .Stages = Lumen::ERenderShaderStage::AllGraphics } );
+    }
+}
+
 } // namespace
 
 /**
@@ -40,95 +112,73 @@ Lumen::FRenderExtensionExpected Lumen::FShaderProgramAssembler::Assemble ( const
 {
     const UInt32 VertexConstantBytes = InVertex.ResourceTable.InlineConstantBytes;
     const UInt32 PixelConstantBytes  = InPixel.ResourceTable.InlineConstantBytes;
+
     if ( VertexConstantBytes > 0U and PixelConstantBytes > 0U and VertexConstantBytes != PixelConstantBytes )
     {
-        return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
-                                                      .Message = "Vertex and pixel inline constant blocks differ." } );
+        return MakeRenderInvalidDesc( "Vertex and pixel inline constant blocks differ." );
     }
+
+    /**
+     * INFO: Compute the maximum constant byte size.
+     */
+
     const UInt32 ConstantBytes = VertexConstantBytes > PixelConstantBytes ? VertexConstantBytes : PixelConstantBytes;
 
-    FRenderShaderDesc VertexDesc;
-    VertexDesc.Stage               = ERenderShaderStage::Vertex;
-    VertexDesc.Format              = InVertex.Format;
-    VertexDesc.EntryPoint          = InVertex.EntryPoint;
-    VertexDesc.Bytecode            = TSpan<const Byte>( InVertex.Code.data(), InVertex.Code.size() );
-    VertexDesc.InlineConstantBytes = VertexConstantBytes;
-    LUMEN_EXPECT( VertexShader, InHost.CreateShader( VertexDesc ) );
+    LUMEN_EXPECT( VertexShader, InHost.CreateShader( MakeShaderDesc( InVertex, ERenderShaderStage::Vertex ) ) );
+    LUMEN_EXPECT( PixelShader, InHost.CreateShader( MakeShaderDesc( InPixel, ERenderShaderStage::Pixel ) ) );
 
-    FRenderShaderDesc PixelDesc;
-    PixelDesc.Stage               = ERenderShaderStage::Pixel;
-    PixelDesc.Format              = InPixel.Format;
-    PixelDesc.EntryPoint          = InPixel.EntryPoint;
-    PixelDesc.Bytecode            = TSpan<const Byte>( InPixel.Code.data(), InPixel.Code.size() );
-    PixelDesc.InlineConstantBytes = PixelConstantBytes;
-    LUMEN_EXPECT( PixelShader, InHost.CreateShader( PixelDesc ) );
+    /**
+     * INFO: Merge the vertex and pixel bindings into a single map.
+     */
 
     TMap<UInt32, FMergedBinding> Merged;
-    Algo::ForEach( InVertex.ResourceTable.Bindings, [&Merged] ( const FShaderResourceBinding &InBinding ) noexcept
-    {
-        FMergedBinding &Entry = Merged[InBinding.Slot];
-        Entry.Slot            = InBinding.Slot;
-        Entry.bVertex         = true;
-        Entry.Name            = InBinding.Name;
-    } );
-    Algo::ForEach( InPixel.ResourceTable.Bindings, [&Merged] ( const FShaderResourceBinding &InBinding ) noexcept
-    {
-        FMergedBinding &Entry = Merged[InBinding.Slot];
-        Entry.Slot            = InBinding.Slot;
-        Entry.bPixel          = true;
-        Entry.Name            = InBinding.Name;
-    } );
+    MergeBindings( Merged, InVertex.ResourceTable.Bindings, ERenderShaderStage::Vertex );
+    MergeBindings( Merged, InPixel.ResourceTable.Bindings, ERenderShaderStage::Pixel );
+
+    /**
+     * INFO: Sort the merged bindings by slot.
+     */
 
     TVector<FMergedBinding> Sorted;
     Sorted.reserve( Merged.size() );
-    Algo::ForEach( Merged, [&Sorted] ( const auto &InEntry ) noexcept
-    {
-        Sorted.push_back( InEntry.second );
-    } );
-    Algo::Sort( Sorted, [] ( const FMergedBinding &InLeft, const FMergedBinding &InRight ) noexcept -> Bool
-    {
-        return InLeft.Slot < InRight.Slot;
-    } );
+    SortMergedBindings( Merged, Sorted );
 
-    // One pass after sorting: if slot i is not i, either a slot is missing or duplicated.
+    /**
+     * INFO: If Slot[Index] is not Index then either a Slot is missing or duplicated.
+     */
+
     for ( USize Index = 0U; Index < Sorted.size(); ++Index )
     {
         if ( Sorted[Index].Slot != Index )
         {
-            return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
-                                                          .Message = "Reflected binding slots must be contiguous." } );
+            return MakeRenderInvalidDesc( "Reflected binding slots must be contiguous." );
         }
     }
+
     const UInt32 SlotCount = static_cast<UInt32>( Sorted.size() );
 
     FRenderBindingLayoutDesc LayoutDesc;
-    Algo::ForEach( Sorted, [&LayoutDesc] ( const FMergedBinding &InBinding ) noexcept
-    {
-        const ERenderShaderStage Stages = InBinding.bVertex and InBinding.bPixel
-                                              ? ERenderShaderStage::AllGraphics
-                                              : ( InBinding.bVertex ? ERenderShaderStage::Vertex : ERenderShaderStage::Pixel );
-        LayoutDesc.Entries.push_back(
-            { .Slot = InBinding.Slot, .Type = ERenderBindingType::CombinedTextureSampler, .Stages = Stages } );
-    } );
+
+    /**
+     * INFO: Populate the binding layout descriptor from the sorted bindings.
+     */
+
     FString LayoutSignature;
-    Algo::ForEach( LayoutDesc.Entries, [&LayoutSignature] ( const FRenderBindingLayoutDesc::FEntry &InEntry ) noexcept
-    {
-        LayoutSignature += ToString( static_cast<UInt64>( InEntry.Slot ) );
-        LayoutSignature += ':';
-        LayoutSignature += ToString( static_cast<UInt64>( InEntry.Stages ) );
-        LayoutSignature += ';';
-    } );
+    PopulateBindingLayout( LayoutDesc, LayoutSignature );
 
     LUMEN_EXPECT( BindingLayout, InHost.CreateBindingLayout( LayoutDesc ) );
 
+    /**
+     * INFO: Populate the pipeline layout descriptor.
+     */
+
     FRenderPipelineLayoutDesc PipelineLayoutDesc;
-    PipelineLayoutDesc.BindingLayouts.push_back( BindingLayout );
-    if ( ConstantBytes > 0U )
-    {
-        PipelineLayoutDesc.InlineConstants.push_back(
-            { .Offset = 0U, .Size = ConstantBytes, .Stages = ERenderShaderStage::AllGraphics } );
-    }
+    PopulatePipelineLayout( ConstantBytes, BindingLayout, PipelineLayoutDesc );
     LUMEN_EXPECT( PipelineLayout, InHost.CreatePipelineLayout( PipelineLayoutDesc ) );
+
+    /**
+     * INFO: Populate the graphics pipeline descriptor.
+     */
 
     FRenderGraphicsPipelineDesc PipelineDesc;
     PipelineDesc.VertexShader = VertexShader;
@@ -137,6 +187,10 @@ Lumen::FRenderExtensionExpected Lumen::FShaderProgramAssembler::Assemble ( const
     PipelineDesc.Topology     = ERenderPrimitiveTopology::TriangleList;
     PipelineDesc.ColorFormats.push_back( InProgram.TargetFormat );
     LUMEN_EXPECT( Pipeline, InHost.CreateGraphicsPipeline( PipelineDesc ) );
+
+    /**
+     * INFO: Populate the assembled program output.
+     */
 
     OutAssembled.VertexShader  = VertexShader;
     OutAssembled.PixelShader   = PixelShader;

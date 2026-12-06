@@ -1,20 +1,48 @@
 /**
  * @file EngineWindowModule.cpp
- * @brief Implementation of Engine Window Module.
+ * @brief Native window ownership behind Window service topics.
  */
 
 #include <Engine/Modules/EngineWindowModule.hpp>
+
+#include <Generic/GenericWindow.hpp>
+#include <String/String.hpp>
+
+/**
+ * Private
+ */
+
+namespace
+{
+
+Lumen::EWindowGraphicsApi ToWindowGraphicsApi ( const Lumen::ERendererBackend InBackend ) noexcept
+{
+    switch ( InBackend )
+    {
+    case Lumen::ERendererBackend::Vulkan:
+        return Lumen::EWindowGraphicsApi::Vulkan;
+    case Lumen::ERendererBackend::Auto:
+    case Lumen::ERendererBackend::OpenGL:
+        return Lumen::EWindowGraphicsApi::OpenGL;
+    case Lumen::ERendererBackend::Null:
+    default:
+        return Lumen::EWindowGraphicsApi::None;
+    }
+}
+
+} // namespace
 
 /**
  * Public
  */
 
-Lumen::Runtime::FEngineWindowModule::FEngineWindowModule ( FEngineBus &InBus,
-                                                           const Launch::FLaunchEngineConfig &InConfig ) noexcept
-    : FEngineModule( InBus, "Window" ), Config( &InConfig )
+Lumen::Runtime::FEngineWindowModule::FEngineWindowModule ( FEngineBus &InBus, const FEngineConfig &InConfig ) noexcept
+    : FEngineModule( InBus, "Window" ), Config( InConfig )
 {
     /* */
 }
+
+/* */
 
 Lumen::Runtime::FEngineWindowModule::~FEngineWindowModule () noexcept
 {
@@ -23,66 +51,95 @@ Lumen::Runtime::FEngineWindowModule::~FEngineWindowModule () noexcept
 
 /* */
 
-Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStart () noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStartImpl () noexcept
 {
-    /** INFO: Advertise the window state topic. */
     Advertise( Topics::Window::State );
-
-    /** INFO: Respond to the set title topic. */
     Respond( Topics::Window::SetTitle, this, &FEngineWindowModule::OnSetTitle );
+    Subscribe<&FEngineWindowModule::OnNativeWindowResized>( Topics::NativeWindow::Resized, this );
 
-    /** INFO: Subscribe to the native window resized topic. */
-    Subscribe( Topics::NativeWindow::Resized, this, &FEngineWindowModule::OnNativeWindowResized );
+    /**
+     * INFO: Creates a shared reference to the window description and sets its properties from the engine config.
+     */
 
-    FNativeWindowDesc WindowDesc = {
-        .Title  = Config->WindowTitle,
-        .Extent = Config->WindowExtent,
-    };
+    TSharedRef<FGenericWindowDescription> Description = MakeShared<FGenericWindowDescription>();
+    Description->Title                                = Config.WindowConfig.Title;
+    Description->Position                             = Maths::FVec2i( Config.WindowConfig.PosX, Config.WindowConfig.PosY );
+    Description->Size         = Maths::FVec2i( static_cast<Int32>( Config.RenderingConfig.WindowWidth ),
+                                               static_cast<Int32>( Config.RenderingConfig.WindowHeight ) );
+    Description->GraphicsApi  = ToWindowGraphicsApi( Config.RenderingConfig.Backend );
+    Description->WindowMode   = Config.RenderingConfig.bFullscreen ? EWindowMode::Fullscreen : EWindowMode::Windowed;
+    Description->bIsResizable = Config.WindowConfig.bResizable;
 
-    LUMEN_EXPECT( NativeWindow, Request( Topics::NativeWindow::Create, std::move( WindowDesc ) ) );
+    /**
+     * INFO: Requests the native window to be created using the description.
+     */
 
-    Window = std::move( NativeWindow );
+    TExpected<TSharedPtr<FGenericWindow>, EBusError> NativeWindow = Request( Topics::NativeWindow::Create, Description );
+    if ( not NativeWindow ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::ServiceUnavailable,
+                               "The native application did not accept the window creation request." );
+    }
 
-    /** INFO: Publish the initial window state. */
+    if ( not NativeWindow->IsValid() ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WindowCreationFailed,
+                               "The native window could not be initialized." );
+    }
+
+    /**
+     * INFO: Moves the native window into the window member variable and publishes the initial state.
+     */
+
+    Window = std::move( *NativeWindow );
     PublishState();
     return {};
 }
 
 /* */
 
-void Lumen::Runtime::FEngineWindowModule::OnStop () noexcept
+void Lumen::Runtime::FEngineWindowModule::OnStopImpl () noexcept
 {
     Withdraw( Topics::Window::State );
-    Window.reset();
-    FEngineModule::OnStop();
-}
 
-/**
- * Static
- */
-
-Lumen::Bool Lumen::Runtime::FEngineWindowModule::IsEnabled ( const Launch::FLaunchEngineConfig &InConfig ) noexcept
-{
-    return not InConfig.bHeadless;
-}
-
-/**
- * Private
- */
-
-void Lumen::Runtime::FEngineWindowModule::OnNativeWindowResized ( const FNativeWindowResized &InEvent ) noexcept
-{
-    if ( InEvent.Window != Window.Get() )
+    if ( Window.IsValid() )
     {
-        return;
+        Window->Destroy();
+        Window.Reset();
     }
-    PublishState();
 }
+
+/* */
+
+void Lumen::Runtime::FEngineWindowModule::OnNativeWindowResized ( const FGenericWindow *const &InWindow ) noexcept
+{
+    if ( InWindow == Window.Get() )
+    {
+        PublishState();
+    }
+}
+
+/* */
 
 void Lumen::Runtime::FEngineWindowModule::OnSetTitle ( const FStringView &InTitle ) noexcept
 {
     if ( Window.IsValid() ) [[likely]]
     {
-        Window->SetTitle( InTitle );
+        const FString TerminatedTitle( InTitle );
+        Window->SetWindowTitle( TerminatedTitle.c_str() );
+    }
+}
+
+/* */
+
+void Lumen::Runtime::FEngineWindowModule::PublishState () noexcept
+{
+    if ( Window.IsValid() )
+    {
+        const TOptional<FNativeWindowHandles> Handles = Window->GetNativeHandles();
+        if ( Handles.HasValue() )
+        {
+            Publish( Topics::Window::State, *Handles );
+        }
     }
 }

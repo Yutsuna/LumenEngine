@@ -3,7 +3,7 @@
  * @brief Tests for render executor value contracts.
  */
 
-#include <Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen

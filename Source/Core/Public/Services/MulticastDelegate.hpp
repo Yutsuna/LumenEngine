@@ -67,7 +67,7 @@ public:
 
     void
     Broadcast ( TArgs... InArgs ) noexcept( ( std::is_nothrow_invocable_v<void ( * )( void *, TArgs... ), void *, TArgs...> ));
-    [[nodiscard]] USize Num () const noexcept;
+    [[nodiscard]] USize Count () const noexcept;
 
 private:
 

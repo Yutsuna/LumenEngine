@@ -8,50 +8,31 @@
 #include <Algo/Find.hpp>
 #include <Algo/ForEach.hpp>
 
-#include <String/StringView.hpp>
+#include <format>
 
-#include <cstdarg>
+/**
+ * Private
+ */
 
 namespace
 {
 
-void RemoveOwner ( Lumen::TVector<Lumen::FStringView> &InOwners, Lumen::FStringView InOwner ) noexcept
+void RemoveOwner ( Lumen::TVector<Lumen::FStringView> &InOwners, const Lumen::FStringView InOwner ) noexcept
 {
-
     std::erase_if( InOwners, [InOwner] ( const Lumen::FStringView InOther ) noexcept -> Lumen::Bool
     {
         return InOther == InOwner;
     } );
 }
 
-#if defined( LUMEN_COMPILER_GCC ) or defined( LUMEN_COMPILER_CLANG )
-    #define LUMEN_PRINTF_LIKE( fmt, args ) __attribute__( ( format( printf, fmt, args ) ) )
-#else
-    #define LUMEN_PRINTF_LIKE( fmt, args )
-#endif
-
-/** NOLINTNEXTLINE(cert-*,modernize-*) */
-void FormatMessageBuffer ( Lumen::AnsiChar *Buffer, Lumen::USize BufferSize, const Lumen::AnsiChar *Format, ... ) noexcept
-    LUMEN_PRINTF_LIKE( 3, 4 );
-
-/** NOLINTNEXTLINE(cert-*,modernize-*) */
-void FormatMessageBuffer ( Lumen::AnsiChar *Buffer, Lumen::USize BufferSize, const Lumen::AnsiChar *Format, ... ) noexcept
-{
-    va_list Args; /**< NOLINT(cppcoreguidelines-*) */
-    va_start( Args, Format );
-    std::vsnprintf( Buffer, BufferSize, Format, Args );
-    va_end( Args );
-}
-
 } // namespace
 
 /**
- * Engine Bus State
+ * Public
  */
 
 struct Lumen::Runtime::FEngineBus::FEngineBusState
 {
-
     struct FTopicEntry
     {
         FString Name;
@@ -68,158 +49,169 @@ struct Lumen::Runtime::FEngineBus::FEngineBusState
     TVector<FRequestEntry> Requests;
 };
 
-/**
- * Public
- */
+/* */
 
 Lumen::Runtime::FEngineBus::FEngineBus () noexcept : State( MakeUnique<FEngineBusState>() )
 {
     /* */
 }
 
+/* */
+
 Lumen::Runtime::FEngineBus::~FEngineBus () noexcept = default;
 
-void Lumen::Runtime::FEngineBus::Detach ( FStringView InOwner ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineBus::Detach ( const FStringView InOwner ) noexcept
 {
-    Algo::ForEach( State->Topics, [InOwner] ( FEngineBusState::FTopicEntry &Entry )
+    /**
+     * INFO: For each topic, remove the owner from the advertisers and required owners.
+     */
+
+    Algo::ForEach( State->Topics, [&] ( FEngineBusState::FTopicEntry &Entry )
     {
         RemoveOwner( Entry.Topic->Advertisers, InOwner );
         RemoveOwner( Entry.Topic->RequiredOwners, InOwner );
     } );
 
-    Algo::ForEach( State->Requests, [InOwner] ( FEngineBusState::FRequestEntry &Entry )
+    /**
+     * INFO: For each request, mark it as detached if the owner matches, and remove the owner from the extra responders.
+     */
+
+    Algo::ForEach( State->Requests, [&] ( FEngineBusState::FRequestEntry &Entry )
     {
         if ( Entry.Request->Owner == InOwner )
         {
-            Entry.Request->bActive = false;
+            Entry.Request->bDetached = true;
         }
         RemoveOwner( Entry.Request->ExtraResponders, InOwner );
     } );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::Runtime::FBusWiringError> Lumen::Runtime::FEngineBus::Validate () const noexcept
 {
-    AnsiChar Buffer[512];
+
+    /**
+     * INFO: For each state topic
+     */
 
     for ( const FEngineBusState::FTopicEntry &Entry : State->Topics )
     {
+
         const Internal::FBusTopic *Topic = Entry.Topic.Get();
 
         /**
-         * INFO: If the topic has a payload mismatch, return an error.
+         * INFO: Validate the topic's payload to ensure it matches the expected type
          */
 
         if ( Topic->bPayloadMismatch ) [[unlikely]]
         {
-
-            FormatMessageBuffer( /**< NOLINT(cppcoreguidelines-*) */ Buffer, sizeof( Buffer ),
-                                 "Topic '%.*s': payload type mismatch between registrations.",
-                                 static_cast<Int32>( Entry.Name.size() ), Entry.Name.data() );
-            return MakeUnexpected( FBusWiringError{ .Message = Buffer } );
+            FString Message = std::format( "Topic '{}': payload type mismatch between registrations.", Entry.Name );
+            return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
         }
 
         /**
-         * INFO: If the topic has required owners but no advertisers, return an error.
+         * INFO: Validate the topic's required owners to ensure they are advertised
          */
 
         if ( not Topic->RequiredOwners.empty() and Topic->Advertisers.empty() ) [[unlikely]]
         {
-            FormatMessageBuffer( /**< NOLINT(cppcoreguidelines-*) */ Buffer, sizeof( Buffer ),
-                                 "Module '%.*s': Required topic '%.*s' has no publisher.",
-                                 static_cast<Int32>( Topic->RequiredOwners.front().size() ), Topic->RequiredOwners.front().data(),
-                                 static_cast<Int32>( Entry.Name.size() ), Entry.Name.data() );
-            return MakeUnexpected( FBusWiringError{ .Message = Buffer } );
+            FString Message =
+                std::format( "Module '{}': Required topic '{}' has no publisher.", Topic->RequiredOwners.front(), Entry.Name );
+            return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
         }
     }
+
+    /**
+     * INFO: For each state request
+     */
 
     for ( const FEngineBusState::FRequestEntry &Entry : State->Requests )
     {
         const Internal::FBusRequest *Request = Entry.Request.Get();
 
         /**
-         * INFO: Check for payload type mismatch between registrations.
+         * INFO: Validate the request's payload to ensure it matches the expected type
          */
 
         if ( Request->bPayloadMismatch ) [[unlikely]]
         {
-            FormatMessageBuffer( /**< NOLINT(cppcoreguidelines-*) */ Buffer, sizeof( Buffer ),
-                                 "Request topic '%.*s': payload type mismatch between registrations.",
-                                 static_cast<Int32>( Entry.Name.size() ), Entry.Name.data() );
-            return MakeUnexpected( FBusWiringError{ .Message = Buffer } );
+            FString Message = std::format( "Request topic '{}': payload type mismatch between registrations.", Entry.Name );
+            return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
         }
 
         /**
-         * INFO: Check for multiple responders on the same request topic.
+         * INFO: Validate the request's extra responders to ensure they match the expected type
          */
 
         if ( not Request->ExtraResponders.empty() ) [[unlikely]]
         {
-            FormatMessageBuffer( /**< NOLINT(cppcoreguidelines-*) */
-                                 Buffer, sizeof( Buffer ), "Request topic '%.*s': more than one responder ('%.*s', '%.*s').",
-                                 static_cast<Int32>( Entry.Name.size() ), Entry.Name.data(),
-                                 static_cast<Int32>( Request->Owner.size() ), Request->Owner.data(),
-                                 static_cast<Int32>( Request->ExtraResponders.front().size() ),
-                                 Request->ExtraResponders.front().data() );
-            return MakeUnexpected( FBusWiringError{ .Message = Buffer } );
+            FString Message = std::format( "Request topic '{}': more than one responder ('{}', '{}').", Entry.Name,
+                                           Request->Owner, Request->ExtraResponders.front() );
+            return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
         }
     }
-
     return {};
 }
 
-/**
- * Private
- */
+/* */
 
-Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( FStringView InName ) noexcept
+Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( const FStringView InName ) noexcept
 {
-    return Algo::FindIf( State->Topics.begin(), State->Topics.end(),
-                         [InName] ( const FEngineBusState::FTopicEntry &Entry ) noexcept -> Bool
+    using FBusEntry        = FEngineBusState::FTopicEntry;
+    FBusEntry *const Entry = Algo::FindIf( State->Topics, [InName] ( const FBusEntry &InEntry )
     {
-        return Entry.Name == InName;
-    } )->Topic.Get();
+        return InEntry.Name == InName;
+    } );
+
+    return Entry != nullptr ? Entry->Topic.Get() : nullptr;
 }
 
-const Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( FStringView InName ) const noexcept
+/* */
+
+const Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( const FStringView InName ) const noexcept
 {
-    return Algo::FindIf( State->Topics.begin(), State->Topics.end(),
-                         [InName] ( const FEngineBusState::FTopicEntry &Entry ) noexcept -> Bool
+    using FBusEntry              = FEngineBusState::FTopicEntry;
+    const FBusEntry *const Entry = Algo::FindIf( State->Topics, [InName] ( const FBusEntry &InEntry )
     {
-        return Entry.Name == InName;
-    } )->Topic.Get();
+        return InEntry.Name == InName;
+    } );
+
+    return Entry != nullptr ? Entry->Topic.Get() : nullptr;
 }
 
-void Lumen::Runtime::FEngineBus::InsertTopic ( FStringView InName, TUniquePtr<Internal::FBusTopic> InTopic ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineBus::InsertTopic ( const FStringView InName, TUniquePtr<Internal::FBusTopic> InTopic ) noexcept
 {
     State->Topics.emplace_back( FString( InName ), std::move( InTopic ) );
 }
 
-Lumen::Runtime::Internal::FBusRequest *Lumen::Runtime::FEngineBus::FindRequest ( FStringView InName ) noexcept
+/* */
+
+Lumen::Runtime::Internal::FBusRequest *Lumen::Runtime::FEngineBus::FindRequest ( const FStringView InName ) noexcept
 {
-    return Algo::FindIf( State->Requests.begin(), State->Requests.end(),
-                         [InName] ( const FEngineBusState::FRequestEntry &Entry ) noexcept -> Bool
+    using FBusEntry        = FEngineBusState::FRequestEntry;
+    FBusEntry *const Entry = Algo::FindIf( State->Requests, [InName] ( const FBusEntry &InEntry )
     {
-        return Entry.Name == InName;
-    } )->Request.Get();
+        return InEntry.Name == InName;
+    } );
+
+    return Entry != nullptr ? Entry->Request.Get() : nullptr;
 }
 
-void Lumen::Runtime::FEngineBus::InsertRequest ( FStringView InName, TUniquePtr<Internal::FBusRequest> InRequest ) noexcept
+/* */
+
+void Lumen::Runtime::FEngineBus::InsertRequest ( const FStringView InName, TUniquePtr<Internal::FBusRequest> InRequest ) noexcept
 {
     State->Requests.emplace_back( FString( InName ), std::move( InRequest ) );
 }
 
-void Lumen::Runtime::FEngineBus::ClearResponder ( FStringView InName, FStringView InOwner ) noexcept
-{
-    if ( Internal::FBusRequest *Entry = FindRequest( InName ) )
-    {
-        if ( Entry->Owner == InOwner )
-        {
-            Entry->bActive = false;
-        }
-    }
-}
+/* */
 
-void Lumen::Runtime::FEngineBus::DebugCheckAdvertised ( FStringView InTopicName ) const noexcept
+void Lumen::Runtime::FEngineBus::DebugCheckAdvertised ( const FStringView InTopicName ) const noexcept
 {
 #if LUMEN_BUILD_DEBUG
     const Internal::FBusTopic *Topic = FindTopic( InTopicName );

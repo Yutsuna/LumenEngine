@@ -1,8 +1,9 @@
 # Module: RHIOpenGL
 
-- **Type:** Shared library (`Source/RHIOpenGL/meson.build`), depends on `Core`,
-  `Maths`, `RHI`. Listed in the first `ModuleNames` list on every host OS
-  (`Source/meson.build:14`), after `RHI` and before `Scene`/`Renderer`.
+- **Type:** Shared library (`Source/RHIOpenGL/meson.build`), depends on `Core`
+  and `RHI` (Maths types are part of Core, not a separate module). Listed in
+  the first `ModuleNames` list on every host OS (`Source/meson.build:17`),
+  after `RHI` and before `Scene`/`Renderer`.
   The `gl`/`egl` pkg-config dependencies are opportunistic:
   GL entry points are resolved at runtime with `dlopen`/`eglGetProcAddress`,
   so a stale pkg-config environment does not break configuration. On Windows,
@@ -86,7 +87,8 @@ on failure.
   claimed. Conformance covers headless draw/dispatch and Null-surface rings;
   it does not verify pixel values from the texture-to-buffer readback path.
 - **Build/verification:** reconfigure the trees with
-  `Scripts/Tools/BuildMeson.ps1` / `.bash` when adding a `.cpp`; every configured
+  `Scripts/Windows/BuildMeson.ps1` / `Scripts/Linux/BuildMeson.bash` when
+  adding a `.cpp`; every configured
   tree (`Build`, `Build-Release`, and `Build-TSAN` where TSan exists) must
   compile, `RHIOpenGLTests` must pass (TSan clean where TSan is built), and
   `python3 Scripts/CI/CheckClangFormat.py` must be clean. Mesa's per-draw

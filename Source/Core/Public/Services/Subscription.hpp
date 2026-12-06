@@ -39,3 +39,5 @@ private:
 };
 
 } // namespace Lumen
+
+#include "Inline/Subscription.inl"

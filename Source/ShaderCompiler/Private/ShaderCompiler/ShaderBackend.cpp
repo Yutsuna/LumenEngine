@@ -44,8 +44,6 @@ Lumen::FShaderSourceBackend::Translate ( const FShaderCompileInput &InInput,
     const Byte *Begin = reinterpret_cast<const Byte *>( InPreprocessed.Source.data() );
     Owned.Code.assign( Begin, Begin + InPreprocessed.Source.size() );
     Owned.ContentHash       = FHash::StringHash( InPreprocessed.Source );
-    Owned.Dependencies      = InPreprocessed.Dependencies;
-    Owned.Diagnostics       = InPreprocessed.Diagnostics;
     Owned.Stats.SourceBytes = InPreprocessed.Source.size();
     Owned.Stats.OutputBytes = Owned.Code.size();
     return Owned;

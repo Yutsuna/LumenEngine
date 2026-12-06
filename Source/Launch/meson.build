@@ -10,6 +10,6 @@ ModuleDefinition = {
     'Private' : 'Private',
     'Public' : 'Public',
     'Tests' : 'Tests',
-    'Depends' : ['Core'],
+    'Depends' : ['Core', 'Runtime'],
     'TestsExcludeFiles' : ['Main.cpp'],
 }

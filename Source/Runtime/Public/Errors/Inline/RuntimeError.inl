@@ -1,6 +1,6 @@
 /**
  * @file RuntimeError.inl
- * @brief Inline implementation of Lumen Engine Runtime Errors
+ * @brief Inline implementation of Runtime errors.
  */
 
 #pragma once
@@ -18,8 +18,8 @@ constexpr Lumen::Int32 Lumen::Runtime::FRuntimeError::ToExitCode () const noexce
 
 /* */
 
-constexpr Lumen::TUnexpected<Lumen::Runtime::FRuntimeError> Lumen::Runtime::RuntimeFailure (
-    const ERuntimeStage InStage, const ERuntimeErrorCode InCode, const FStringView InMessage ) noexcept
+inline Lumen::TUnexpected<Lumen::Runtime::FRuntimeError>
+Lumen::Runtime::RuntimeFailure ( const ERuntimeStage InStage, const ERuntimeErrorCode InCode, FString InMessage ) noexcept
 {
-    return MakeUnexpected<FRuntimeError>( { .Stage = InStage, .Code = InCode, .Message = InMessage } );
+    return MakeUnexpected<FRuntimeError>( { .Stage = InStage, .Code = InCode, .Message = std::move( InMessage ) } );
 }

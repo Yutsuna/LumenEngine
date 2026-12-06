@@ -1,40 +1,39 @@
 /**
  * @file RendererService.hpp
- * @brief Renderer service contract as topics: retained state, status events, typed session/resize requests.
+ * @brief Renderer frame status and move-only render sessions.
  */
 
 #pragma once
 
-#include <Core/NonCopyable.hpp>
-#include <Maths/Vec.hpp>
-#include <Memory/SharedPtr.hpp>
-#include <String/String.hpp>
-#include <Templates/Expected.hpp>
-
 #include <Engine/EngineBus.hpp>
+#include <RuntimeExport.hpp>
 #include <Services/WorldService.hpp>
 
-#include <Execution/RenderFeature.hpp>
-#include <Execution/RenderFrameTypes.hpp>
+#include <Core/NonCopyable.hpp>
+#include <Memory/SharedPtr.hpp>
+#include <Templates/Expected.hpp>
 
-#include <RuntimeExport.hpp>
+#include <Renderer/Execution/RenderFeature.hpp>
+#include <Renderer/Execution/RenderFrameTypes.hpp>
 
 namespace Lumen
 {
 
-namespace Internal
-{
-    struct FRenderSessionState;
-}
-
 namespace Runtime
 {
+
     class FEngineRendererModule;
-}
+
+    namespace Internal
+    {
+        struct FRenderSessionState;
+    }
+
+} // namespace Runtime
 
 /**
  * @enum ERenderReadbackPolicy
- * @brief Selects readback by surface role instead of client-side device capability probes.
+ * @brief Selects readback by surface role instead of client-side device probes.
  */
 enum class ERenderReadbackPolicy : UInt8
 {
@@ -45,8 +44,6 @@ enum class ERenderReadbackPolicy : UInt8
 /**
  * @struct FRenderSessionDesc
  * @brief Inputs for one renderer session sharing its source world's lifetime.
- *        Passed by const reference to the responder: pointers/views inside are valid only for the
- *        duration of the call; the responder copies the feature and the world lease it needs.
  */
 struct RUNTIME_EXPORT FRenderSessionDesc
 {
@@ -68,57 +65,42 @@ public:
     FRenderSession &operator=( FRenderSession &&InOther ) noexcept;
     ~FRenderSession () noexcept;
 
-public:
-
     void Reset () noexcept;
     [[nodiscard]] Bool IsActive () const noexcept;
 
 private:
 
-    explicit FRenderSession ( TSharedPtr<Internal::FRenderSessionState> InState ) noexcept;
+    explicit FRenderSession ( TSharedPtr<Runtime::Internal::FRenderSessionState> InState ) noexcept;
 
 private:
 
-    TSharedPtr<Internal::FRenderSessionState> State;
-
+    TSharedPtr<Runtime::Internal::FRenderSessionState> State;
     friend class Runtime::FEngineRendererModule;
 };
 
-/**
- * @struct FRendererState
- * @brief Retained device model; replaces GetExtent()/GetDeviceDescription(). Every resize is a new value.
- */
-struct FRendererState
-{
-    Maths::FVec2i Extent{};
-    FString DeviceDescription;
-    FString Backend;
-};
-
-/** @brief Domain results carried as TReply: transport failures are EBusError, domain failures stay here. */
 using FOpenSessionResult = TExpected<FRenderSession, ERendererError>;
 using FResizeResult      = TExpected<void, ERendererError>;
 
 namespace Topics
 {
 
-    /**
-     * @namespace Renderer
-     * @brief Renderer service topics. State is Latest (replayed to late subscribers, withdrawn on shutdown);
-     *        Status is a per-frame event; OpenSession/Resize have exactly one responder, checked by Validate().
-     */
     namespace Renderer
     {
 
-        inline constexpr Runtime::TBusTopic<FRendererState> State{ .Name      = "Renderer.State",
-                                                                   .Retention = Runtime::EBusTopicRetention::Latest };
+        /** @brief Published after each render frame completes. */
+        inline constexpr Runtime::TBusTopic<FRenderFrameStatus> Status{
+            .Name = "Renderer.Status",
+        };
 
-        inline constexpr Runtime::TBusTopic<FRenderFrameStatus> Status{ .Name = "Renderer.Status" };
-
+        /** @brief Request topic for opening a render session. */
         inline constexpr Runtime::TBusRequestTopic<FRenderSessionDesc, FOpenSessionResult> OpenSession{
-            .Name = "Renderer.OpenSession" };
+            .Name = "Renderer.OpenSession",
+        };
 
-        inline constexpr Runtime::TBusRequestTopic<Maths::FVec2i, FResizeResult> Resize{ .Name = "Renderer.Resize" };
+        /** @brief Request topic for resizing the render session. */
+        inline constexpr Runtime::TBusRequestTopic<FRenderExtent3D, FResizeResult> Resize{
+            .Name = "Renderer.Resize",
+        };
 
     } // namespace Renderer
 

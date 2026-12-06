@@ -1,5 +1,5 @@
 
-#include <Concepts/IsIntegral.hpp>
+#include <Concepts/Numeric.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen

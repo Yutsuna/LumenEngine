@@ -11,7 +11,7 @@ ModuleDefinition = {
     'Public' : 'Public',
     'Tests' : 'Tests',
     'Benchmarks' : 'Benchmarks',
-    'Depends' : ['Core', 'Maths', 'Scene'],
+    'Depends' : ['Core', 'Scene'],
     'PrivateDepends' : ['RHI', 'RHIOpenGL'],
     'ExtraTestSources' : RHINullTestSupportSources,
     'ExtraTestIncludeDirectories' : [ RHIConformanceIncludeDirectories, RHIPrivateIncludeDirectories ],

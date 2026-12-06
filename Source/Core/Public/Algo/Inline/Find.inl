@@ -10,7 +10,7 @@
 
 #include <Templates/Invoke.hpp>
 
-#include <Concepts/IsIntegral.hpp>
+#include <Concepts/Numeric.hpp>
 
 #include <memory>
 #include <utility>

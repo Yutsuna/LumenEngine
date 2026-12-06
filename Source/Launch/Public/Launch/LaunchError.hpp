@@ -5,10 +5,10 @@
 
 #pragma once
 
-#include <Concepts/TriviallyCopyable.hpp>
 #include <Core/CoreTypes.hpp>
+#include <Logging/LoggingCategory.hpp>
 
-#include <String/StringView.hpp>
+#include <String/String.hpp>
 #include <Templates/Expected.hpp>
 
 namespace Lumen
@@ -27,8 +27,9 @@ namespace Launch
         MissingArgument,
         InvalidArgument,
         InvalidConfiguration,
-        ModuleCreationFailed,
+        ConfigParseFailed,
         OutOfMemory,
+        HelpRequested,
         Unknown,
     };
 
@@ -39,7 +40,7 @@ namespace Launch
     struct FLaunchError
     {
         ELaunchErrorCode Code;
-        FStringView Message;
+        FString Message;
 
         [[nodiscard]] constexpr Int32 ToExitCode () const noexcept;
     };
@@ -48,9 +49,12 @@ namespace Launch
     template <class TObjectType> using TLaunchResult = TExpected<TObjectType, FLaunchError>;
 
     /** @brief Builds the failure side of a TLaunchResult. */
-    [[nodiscard]] constexpr TUnexpected<FLaunchError> LaunchFailure ( const ELaunchErrorCode InCode,
-                                                                      const FStringView InMessage ) noexcept;
+    [[nodiscard]] inline TUnexpected<FLaunchError> LaunchFailure ( const ELaunchErrorCode InCode, FString InMessage ) noexcept;
+
+    extern const FLogCategory LaunchLog;
 
 } // namespace Launch
 
 } // namespace Lumen
+
+#include "Inline/LaunchError.inl"

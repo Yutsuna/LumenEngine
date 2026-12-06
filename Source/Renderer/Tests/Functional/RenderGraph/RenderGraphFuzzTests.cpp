@@ -3,8 +3,8 @@
  * @brief Literal-seed fuzz against an independent reference model for stable plans and live ranges.
  */
 
-#include <RenderGraph/CompiledRenderGraph.hpp>
-#include <RenderGraph/RenderGraphBuilder.hpp>
+#include <Renderer/Graph/CompiledRenderGraph.hpp>
+#include <Renderer/Graph/RenderGraphBuilder.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 #include <RHI/Device/IRHIDevice.hpp>

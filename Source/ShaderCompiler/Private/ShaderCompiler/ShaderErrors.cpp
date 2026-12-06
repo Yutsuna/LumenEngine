@@ -17,15 +17,17 @@ Lumen::FShaderCompileError Lumen::MakeShaderError ( const EShaderIssueCode InCod
     return Error;
 }
 
+/* */
+
 Lumen::FShaderCompileError
 Lumen::MakeShaderError ( const EShaderIssueCode InCode, const FStringView InPrefix, const FStringView InSubject ) noexcept
 {
-    FShaderCompileError Error;
-    Error.Code    = InCode;
-    Error.Message = FString( InPrefix );
+    FShaderCompileError Error = MakeShaderError( InCode, InPrefix );
     Error.Message.append( InSubject.data(), InSubject.size() );
     return Error;
 }
+
+/* */
 
 Lumen::FShaderDiagnostic Lumen::MakeShaderDiagnostic ( const EShaderDiagnosticSeverity InSeverity,
                                                        const EShaderIssueCode InCode,
@@ -42,7 +44,9 @@ Lumen::FShaderDiagnostic Lumen::MakeShaderDiagnostic ( const EShaderDiagnosticSe
     return Diagnostic;
 }
 
-Lumen::FRenderExtensionError Lumen::ConvertError ( Internal::TErrorTag<FRenderExtensionError>,
+/* */
+
+Lumen::FRenderExtensionError Lumen::ConvertError ( Internal::TErrorTag<FRenderExtensionError> LUMEN_UNUSED ErrorTag,
                                                    FShaderCompileError &&InError ) noexcept
 {
     return { .Code = ERenderExtensionErrorCode::CreationFailed, .Message = std::move( InError.Message ) };
