@@ -19,14 +19,14 @@
 namespace
 {
 
-   LUMEN_FORCE_INLINE void EngineBusAdvertise( Lumen::Runtime::FEngineBus &InBus )
-    {
-        InBus.Advertise( Lumen::Topics::Frame::Input, "Runtime" );
-        InBus.Advertise( Lumen::Topics::Frame::Update, "Runtime" );
-        InBus.Advertise( Lumen::Topics::Frame::PreRender, "Runtime" );
-    }
-
+LUMEN_FORCE_INLINE void EngineBusAdvertise ( Lumen::Runtime::FEngineBus &InBus )
+{
+    InBus.Advertise( Lumen::Topics::Frame::Input, "Runtime" );
+    InBus.Advertise( Lumen::Topics::Frame::Update, "Runtime" );
+    InBus.Advertise( Lumen::Topics::Frame::PreRender, "Runtime" );
 }
+
+} // namespace
 
 /**
  * Public
@@ -165,7 +165,6 @@ void Lumen::Runtime::FEngineRuntime::PopulateModules ()
 
     Modules.emplace_back( MakeUnique<FEngineWorldModule>( Bus ) );
     Modules.emplace_back( MakeUnique<FEngineRendererModule>( Bus, Config ) );
-
 }
 
 /* */
@@ -189,16 +188,15 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::StartModule
 
             FRuntimeError Error = std::move( StartedResult.Error() );
             Stop();
-            return MakeUnexpected(std::move(Error));
+            return MakeUnexpected( std::move( Error ) );
         }
-
     }
     return {};
 }
 
 /* */
 
-void Lumen::Runtime::FEngineRuntime::StopModules() noexcept
+void Lumen::Runtime::FEngineRuntime::StopModules () noexcept
 {
     for ( TUniquePtr<FEngineModule> &Module : Modules )
     {

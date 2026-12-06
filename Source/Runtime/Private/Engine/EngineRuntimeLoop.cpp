@@ -18,7 +18,11 @@
 namespace
 {
 
+/* */
+
 Lumen::TAtomic<Lumen::Bool> GRuntimeSignalExitRequested{ false };
+
+/* */
 
 void OnRuntimeExitSignal ( const Lumen::HAL::ESystemSignal::Type InSignal ) noexcept
 {
@@ -26,20 +30,30 @@ void OnRuntimeExitSignal ( const Lumen::HAL::ESystemSignal::Type InSignal ) noex
     GRuntimeSignalExitRequested.store( true, std::memory_order_release );
 }
 
+/* */
+
 Lumen::Float64 WaitUntil ( const Lumen::Float64 InDeadline ) noexcept
 {
+
+    /**
+     * TODO: REWRITE WaitUntil maybe move it to a time object like HAL::FPlatformTime
+     */
+
     static constexpr Lumen::Float64 SpinMargin = 0.0015;
     Lumen::Float64 NowSeconds                  = Lumen::HAL::FPlatformTime::Seconds();
+
     if ( const Lumen::Float64 Remaining = InDeadline - NowSeconds; Remaining > SpinMargin )
     {
         Lumen::HAL::FPlatformTime::Sleep( Remaining - SpinMargin );
         NowSeconds = Lumen::HAL::FPlatformTime::Seconds();
     }
+
     while ( NowSeconds < InDeadline )
     {
         Lumen::FThread::Yield();
         NowSeconds = Lumen::HAL::FPlatformTime::Seconds();
     }
+
     return NowSeconds;
 }
 
@@ -93,29 +107,49 @@ Lumen::Runtime::FEngineRunSummary Lumen::Runtime::Internal::FEngineRuntimeLoop::
     Float64 Accumulator        = 0.0;
     FEngineRunSummary Summary;
 
+    /**
+     * INFO: Engine Loop
+     */
+
     while ( not bExitRequested )
     {
+
+        /**
+         * INFO: Dispatch signals and check for exit request
+         */
+
         HAL::FPlatformSignal::Dispatch();
         if ( GRuntimeSignalExitRequested.load( std::memory_order_acquire ) )
         {
             bExitRequested = true;
             bInterrupted   = true;
         }
+
         if ( bExitRequested )
         {
             break;
         }
 
+        /**
+         * INFO: Wait for next frame
+         */
+
         const Float64 NowSeconds   = HAL::FPlatformTime::Seconds();
         const Float64 DeltaSeconds = Maths::Clamp( NowSeconds - PreviousSeconds, 0.0, RuntimeConfig.MaxFrameTime );
         PreviousSeconds            = NowSeconds;
         Accumulator += DeltaSeconds;
+
         while ( Accumulator >= RuntimeConfig.FixedStep )
         {
             Accumulator -= RuntimeConfig.FixedStep;
         }
 
         const FBusFrameTick Tick{ .DeltaSeconds = DeltaSeconds, .Alpha = Accumulator / RuntimeConfig.FixedStep };
+
+        /**
+         * INFO: Publish frame tick
+         */
+
         Bus.Publish( Topics::Frame::Input, Tick );
         Bus.Publish( Topics::Frame::Update, Tick );
         Bus.Publish( Topics::Frame::PreRender, Tick );
@@ -125,6 +159,11 @@ Lumen::Runtime::FEngineRunSummary Lumen::Runtime::Internal::FEngineRuntimeLoop::
         {
             break;
         }
+
+        /**
+         * INFO: Wait for next frame
+         */
+
         Limiter.Wait();
     }
 
@@ -155,5 +194,3 @@ void Lumen::Runtime::Internal::FEngineRuntimeLoop::ResetExitSignal () noexcept
 {
     GRuntimeSignalExitRequested.store( false, std::memory_order_release );
 }
-
-/* */
