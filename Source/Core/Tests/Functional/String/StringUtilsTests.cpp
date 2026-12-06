@@ -7,6 +7,8 @@
 
 #include <Tests/UnitTest.hpp>
 
+#include <limits>
+
 namespace Lumen
 {
 
@@ -235,6 +237,24 @@ namespace
         LUMEN_CHECK_EQ( ToString( Int64( -9223372036854775807LL - 1 ) ), FString( "-9223372036854775808" ) );
     }
 
+    LUMEN_TEST( CoreStringUtils, TrimBlanks )
+    {
+        static_assert( TrimBlanks( FStringView() ).empty() );
+        static_assert( TrimBlanks( FStringView( "  value  " ) ) == FStringView( "value" ) );
+        static_assert( TrimBlanks( FStringView( " \t " ) ).empty() );
+
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView() ), FStringView() );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "value" ) ), FStringView( "value" ) );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "  value" ) ), FStringView( "value" ) );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "value  " ) ), FStringView( "value" ) );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "\t value \t" ) ), FStringView( "value" ) );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( " \t " ) ), FStringView() );
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( " a b " ) ), FStringView( "a b" ) );
+
+        /** NOTE: Only blanks (space/tab) are trimmed; other whitespace is kept. */
+        LUMEN_CHECK_EQ( TrimBlanks( FStringView( "\nvalue\n" ) ), FStringView( "\nvalue\n" ) );
+    }
+
     LUMEN_TEST( CoreStringUtils, StripParam )
     {
         static_assert( StripParam( FStringView() ).empty() );
@@ -393,6 +413,109 @@ namespace
         LUMEN_CHECK_TRUE( AppendUInt64( Buffer, Offset, 4U, UInt64( 123ULL ) ) );
         LUMEN_CHECK_EQ( Offset, 3U );
         LUMEN_CHECK_EQ( FString( Buffer ), FString( "123" ) );
+    }
+
+    LUMEN_TEST( CoreStringUtils, AppendUTF8 )
+    {
+        FString Out;
+
+        AppendUTF8( Out, '$' );
+        LUMEN_CHECK_EQ( Out, FString( "$" ) );
+
+        Out.clear();
+        AppendUTF8( Out, 0xA9 );
+        LUMEN_CHECK_EQ( Out, FString( "\xC2\xA9" ) );
+
+        Out.clear();
+        AppendUTF8( Out, 0x4F60 );
+        LUMEN_CHECK_EQ( Out, FString( "\xE4\xBD\xA0" ) );
+
+        Out.clear();
+        AppendUTF8( Out, 0x1F600 );
+        LUMEN_CHECK_EQ( Out, FString( "\xF0\x9F\x98\x80" ) );
+    }
+
+    LUMEN_TEST( CoreStringUtils, AppendBool )
+    {
+        FString Out;
+        AppendBool( Out, true );
+        LUMEN_CHECK_EQ( Out, FString( "true" ) );
+        AppendBool( Out, false );
+        LUMEN_CHECK_EQ( Out, FString( "truefalse" ) );
+    }
+
+    LUMEN_TEST( CoreStringUtils, AppendSignedInteger )
+    {
+        FString Out;
+
+        AppendSignedInteger( Out, 0, false );
+        LUMEN_CHECK_EQ( Out, FString( "0" ) );
+
+        Out.clear();
+        AppendSignedInteger( Out, 42, true );
+        LUMEN_CHECK_EQ( Out, FString( "-42" ) );
+
+        Out.clear();
+        AppendSignedInteger( Out, 0, true );
+        LUMEN_CHECK_EQ( Out, FString( "0" ) );
+
+        Out.clear();
+        AppendSignedInteger( Out, UInt64( 18446744073709551615ULL ), false );
+        LUMEN_CHECK_EQ( Out, FString( "18446744073709551615" ) );
+    }
+
+    LUMEN_TEST( CoreStringUtils, AppendJsonQuotedString )
+    {
+        FString Out;
+
+        AppendJsonQuotedString( Out, "" );
+        LUMEN_CHECK_EQ( Out, FString( "\"\"" ) );
+
+        Out.clear();
+        AppendJsonQuotedString( Out, "hello" );
+        LUMEN_CHECK_EQ( Out, FString( "\"hello\"" ) );
+
+        Out.clear();
+        AppendJsonQuotedString( Out, "a\"b\\c" );
+        LUMEN_CHECK_EQ( Out, FString( "\"a\\\"b\\\\c\"" ) );
+
+        Out.clear();
+        AppendJsonQuotedString( Out, "line1\nline2\t" );
+        LUMEN_CHECK_EQ( Out, FString( "\"line1\\nline2\\t\"" ) );
+
+        Out.clear();
+        AppendJsonQuotedString( Out, FStringView( "a\x01\x1F"
+                                                  "b",
+                                                  4U ) );
+        LUMEN_CHECK_EQ( Out, FString( "\"a\\u0001\\u001fb\"" ) );
+    }
+
+    LUMEN_TEST( CoreStringUtils, AppendFloatKindPreserving )
+    {
+        FString Out;
+
+        AppendFloatKindPreserving( Out, 1.0, ".nan", ".inf" );
+        LUMEN_CHECK_EQ( Out, FString( "1.0" ) );
+
+        Out.clear();
+        AppendFloatKindPreserving( Out, 3.14, ".nan", ".inf" );
+        LUMEN_CHECK_EQ( Out, FString( "3.14" ) );
+
+        Out.clear();
+        AppendFloatKindPreserving( Out, 1e20, ".nan", ".inf" );
+        LUMEN_CHECK_TRUE( Out.contains( 'e' ) or Out.contains( 'E' ) );
+
+        Out.clear();
+        AppendFloatKindPreserving( Out, std::numeric_limits<Float64>::quiet_NaN(), ".nan", ".inf" );
+        LUMEN_CHECK_EQ( Out, FString( ".nan" ) );
+
+        Out.clear();
+        AppendFloatKindPreserving( Out, std::numeric_limits<Float64>::infinity(), ".nan", ".inf" );
+        LUMEN_CHECK_EQ( Out, FString( ".inf" ) );
+
+        Out.clear();
+        AppendFloatKindPreserving( Out, -std::numeric_limits<Float64>::infinity(), ".nan", ".inf" );
+        LUMEN_CHECK_EQ( Out, FString( "-.inf" ) );
     }
 
 } // namespace

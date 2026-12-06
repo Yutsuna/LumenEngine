@@ -28,7 +28,7 @@ ModuleDefinition = {
     'Private' : 'Private',
     'Public' : 'Public',
     'Tests' : 'Tests',
-    'Depends' : ['Core', 'Maths', 'RHI'],
+    'Depends' : ['Core', 'RHI'],
     'ExternalDeps' : OpenGLDependencies,
 
     'ExtraTestSources' : [

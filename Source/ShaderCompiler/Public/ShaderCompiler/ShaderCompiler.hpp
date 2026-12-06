@@ -13,7 +13,7 @@
 
 #include <Filesystem/IFileSystem.hpp>
 
-#include <Memory/SharedPtr.hpp>
+#include <Memory/Cache.hpp>
 #include <Memory/UniquePtr.hpp>
 
 namespace Lumen
@@ -22,24 +22,29 @@ namespace Lumen
 class FShaderCompilerState;
 
 /**
+ * @class FShaderCompileCache
+ * @brief Thread-safe in-memory cache of immutable compiled shaders.
+ */
+using FShaderCompileCache = TCache<UInt64, FShaderCompileOutput>;
+
+/**
  * @struct FShaderCompilerConfig
  * @brief Replaceable services of one shader compiler instance.
  */
 struct SHADERCOMPILER_EXPORT FShaderCompilerConfig final
 {
-    /** @brief Injected Core filesystem; null means the process-wide default filesystem. */
     TSharedPtr<Filesystem::IFileSystem> FileSystem;
     TSharedPtr<IShaderCompilerBackend> Backend;
-    TSharedPtr<IShaderCompileCache> Cache;
+    TSharedPtr<FShaderCompileCache> Cache;
 
     [[nodiscard]] Filesystem::IFileSystem &GetFileSystem () const noexcept;
 };
 
-/** @brief Creates the GLSL-source backend (text is handed to the driver unchanged). */
+/**
+ * @brief Creates a new GLSL-source backend.
+ * @return A new GLSL-source backend.
+ */
 [[nodiscard]] SHADERCOMPILER_EXPORT TSharedPtr<IShaderCompilerBackend> MakeShaderSourceBackend () noexcept;
-
-/** @brief Creates a bounded, content-addressed in-memory cache. */
-[[nodiscard]] SHADERCOMPILER_EXPORT TSharedPtr<IShaderCompileCache> MakeShaderMemoryCache ( USize InMaxEntries = 512U ) noexcept;
 
 /**
  * @class FShaderCompiler
@@ -51,6 +56,8 @@ public:
 
     explicit FShaderCompiler ( FShaderCompilerConfig InConfig = {} ) noexcept;
     ~FShaderCompiler () noexcept;
+
+public:
 
     /** @brief Preprocesses, reflects and compiles one shader. */
     [[nodiscard]] FShaderCompileResult Compile ( const FShaderCompileInput &InInput ) noexcept;

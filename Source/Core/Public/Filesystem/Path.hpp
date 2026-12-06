@@ -11,6 +11,8 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
+#include <format>
+
 namespace Lumen
 {
 
@@ -75,5 +77,19 @@ namespace Filesystem
 } // namespace Filesystem
 
 } // namespace Lumen
+
+namespace std
+{
+
+template <> struct formatter<Lumen::Filesystem::FPath, char> : formatter<Lumen::FStringView, char>
+{
+    template <typename FormatContext>
+    [[nodiscard]] auto format ( const Lumen::Filesystem::FPath &InPath, FormatContext &InContext ) const
+    {
+        return formatter<Lumen::FStringView, char>::format( Lumen::FStringView( InPath.ToString() ), InContext );
+    }
+};
+
+} // namespace std
 
 #include <Filesystem/Inline/Path.inl>

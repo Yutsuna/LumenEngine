@@ -21,6 +21,8 @@ public:
 
     virtual ~IShaderCompilerBackend () noexcept = default;
 
+public:
+
     [[nodiscard]] virtual FStringView GetName () const noexcept                                                   = 0;
     [[nodiscard]] virtual ERenderShaderFormat GetOutputFormat () const noexcept                                   = 0;
     [[nodiscard]] virtual Bool Supports ( ERenderShaderStage InStage, EShaderLanguage InLanguage ) const noexcept = 0;
@@ -28,21 +30,6 @@ public:
     /** @brief Translates text into an owned output; the facade wraps it once for sharing. */
     [[nodiscard]] virtual FShaderCompileOwnedResult
     Translate ( const FShaderCompileInput &InInput, const FShaderPreprocessOutput &InPreprocessed ) const noexcept = 0;
-};
-
-/**
- * @class IShaderCompileCache
- * @brief Content-addressed store of immutable compiled shader outputs.
- */
-class SHADERCOMPILER_EXPORT IShaderCompileCache
-{
-public:
-
-    virtual ~IShaderCompileCache () noexcept = default;
-
-    [[nodiscard]] virtual TOptional<FShaderCompileOutputRef> Find ( UInt64 InKey ) const noexcept = 0;
-    virtual void Store ( UInt64 InKey, FShaderCompileOutputRef InOutput ) noexcept                = 0;
-    virtual void Clear () noexcept                                                                = 0;
 };
 
 } // namespace Lumen

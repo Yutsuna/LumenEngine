@@ -8,7 +8,8 @@ Run inside the active local toolchain: direnv loads it via `.envrc` (Nix
 devshell on Linux/macOS, MSYS2 UCRT64 on Windows). On Windows without direnv,
 prefix commands with `.\Scripts\Windows\Setup.ps1 -Command "…"`.
 On Windows/MSYS2 UCRT64 GCC has no sanitizer runtime: prefer
-`Scripts/Tools/BuildMeson.ps1`, which probes support, or drop `-Db_sanitize`.
+`Scripts/Windows/BuildMeson.ps1`, which probes support (and falls back to a
+plain-Debug `Build` without ASan/UBSan), or drop `-Db_sanitize` yourself.
 
 If `Build/` exists and is already configured:
 

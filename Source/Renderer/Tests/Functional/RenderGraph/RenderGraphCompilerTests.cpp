@@ -3,8 +3,8 @@
  * @brief Deterministic DAG, culling, lifetime, barrier, and queue contracts of graph compilation.
  */
 
-#include <RenderGraph/RenderGraphBuilder.hpp>
-#include <RenderGraph/RenderGraphContext.hpp>
+#include <Renderer/Graph/RenderGraphBuilder.hpp>
+#include <Renderer/Graph/RenderGraphContext.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 #include <RHI/Device/IRHIDevice.hpp>

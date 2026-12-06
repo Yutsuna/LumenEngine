@@ -19,4 +19,5 @@ project(
 
 add_project_arguments('-freflection', language : 'cpp')
 
+subdir('Examples')
 subdir('Source')

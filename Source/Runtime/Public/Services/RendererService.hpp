@@ -1,0 +1,109 @@
+/**
+ * @file RendererService.hpp
+ * @brief Renderer frame status and move-only render sessions.
+ */
+
+#pragma once
+
+#include <Engine/EngineBus.hpp>
+#include <RuntimeExport.hpp>
+#include <Services/WorldService.hpp>
+
+#include <Core/NonCopyable.hpp>
+#include <Memory/SharedPtr.hpp>
+#include <Templates/Expected.hpp>
+
+#include <Renderer/Execution/RenderFeature.hpp>
+#include <Renderer/Execution/RenderFrameTypes.hpp>
+
+namespace Lumen
+{
+
+namespace Runtime
+{
+
+    class FEngineRendererModule;
+
+    namespace Internal
+    {
+        struct FRenderSessionState;
+    }
+
+} // namespace Runtime
+
+/**
+ * @enum ERenderReadbackPolicy
+ * @brief Selects readback by surface role instead of client-side device probes.
+ */
+enum class ERenderReadbackPolicy : UInt8
+{
+    None,
+    WhenHeadless,
+};
+
+/**
+ * @struct FRenderSessionDesc
+ * @brief Inputs for one renderer session sharing its source world's lifetime.
+ */
+struct RUNTIME_EXPORT FRenderSessionDesc
+{
+    const FWorldHandle *World = nullptr;
+    TSharedPtr<IRenderFeature> Feature;
+    ERenderReadbackPolicy Readback = ERenderReadbackPolicy::None;
+};
+
+/**
+ * @class FRenderSession
+ * @brief Move-only session handle; reset joins the render thread before releasing its world lease.
+ */
+class RUNTIME_EXPORT FRenderSession final : public FNonCopyable
+{
+public:
+
+    FRenderSession () noexcept = default;
+    FRenderSession ( FRenderSession &&InOther ) noexcept;
+    FRenderSession &operator=( FRenderSession &&InOther ) noexcept;
+    ~FRenderSession () noexcept;
+
+    void Reset () noexcept;
+    [[nodiscard]] Bool IsActive () const noexcept;
+
+private:
+
+    explicit FRenderSession ( TSharedPtr<Runtime::Internal::FRenderSessionState> InState ) noexcept;
+
+private:
+
+    TSharedPtr<Runtime::Internal::FRenderSessionState> State;
+    friend class Runtime::FEngineRendererModule;
+};
+
+using FOpenSessionResult = TExpected<FRenderSession, ERendererError>;
+using FResizeResult      = TExpected<void, ERendererError>;
+
+namespace Topics
+{
+
+    namespace Renderer
+    {
+
+        /** @brief Published after each render frame completes. */
+        inline constexpr Runtime::TBusTopic<FRenderFrameStatus> Status{
+            .Name = "Renderer.Status",
+        };
+
+        /** @brief Request topic for opening a render session. */
+        inline constexpr Runtime::TBusRequestTopic<FRenderSessionDesc, FOpenSessionResult> OpenSession{
+            .Name = "Renderer.OpenSession",
+        };
+
+        /** @brief Request topic for resizing the render session. */
+        inline constexpr Runtime::TBusRequestTopic<FRenderExtent3D, FResizeResult> Resize{
+            .Name = "Renderer.Resize",
+        };
+
+    } // namespace Renderer
+
+} // namespace Topics
+
+} // namespace Lumen

@@ -1,7 +1,8 @@
 # Module: AppCore
 
-- **Type:** Shared library (`Source/AppCore/meson.build`), depends on `Core`,
-  `Maths`; external dependency `sdl3` (pkg-config, Linux only).
+- **Type:** Shared library (`Source/AppCore/meson.build`), depends on `Core`
+  only (Maths types are part of Core, not a separate module); external
+  dependency `sdl3` (pkg-config, Linux only).
 - **Status:** built.
 - **Role:** application/platform layer — windows, application lifecycle,
   input, window events (SDL3-backed on Linux, Win32-backed on Windows).
@@ -10,12 +11,17 @@
 
 ## Public surface (`Source/AppCore/Public/`)
 
-- `Generic/` — platform-independent API: `GenericApplication`,
+- `Generic/` — platform-independent API: `AppCoreError.hpp`
+  (`EAppCoreError::Type`), `GenericApplication`,
   `GenericApplicationInput`, `GenericApplicationMessageHandler`,
-  `GenericWindow`, `GenericWindowDescription`. Generic `_DESCRIPTION`-style
+  `GenericWindow`, `GenericWindowDescription`. `GenericNativeWindowHandles.hpp`
+  includes the shared Core contract in `HAL/NativeWindowHandles.hpp`, also used
+  directly by Renderer. Generic `_DESCRIPTION`-style
   virtuals are placeholders to be implemented per-platform — marked with
   `/** NOTE: To be implemented by children */` (do not "fix" those as errors).
-- `Linux/` — Linux SDL3 implementation of the generic API.
+- `Linux/` — Linux SDL3 implementation of the generic API
+  (`FLinuxApplication`, `FLinuxWindow`) plus `LinuxBackend.hpp`
+  (`FLinuxBackend`: SDL subsystem lifetime and event pump).
 - `Windows/` — Win32 implementation of the generic API
   (`FWindowsApplication`, `FWindowsWindow`). No SDL3 dependency on Windows;
   native handles are exposed as `ENativeWindowSystem::Win32` (HWND in

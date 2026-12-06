@@ -3,10 +3,10 @@
  * @brief Deterministic Null coverage of proxies, the first opaque image and presentation ordering.
  */
 
-#include <Backend/StartWithTestDevice.hpp>
-#include <Execution/Renderer.hpp>
+#include <Renderer/Backend/StartWithTestDevice.hpp>
+#include <Renderer/Execution/Renderer.hpp>
 
-#include <Frame/RenderFrameContracts.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 
 #include <HAL/PlatformTime.hpp>
 
@@ -127,8 +127,8 @@ namespace
         const FRendererDesc Desc{
             .SnapshotStream  = &InStream,
             .Extent          = { 64U, 64U, 1U },
-            .Surface         = {},
-            .Backend         = "null",
+            .NativeWindow    = {},
+            .Backend         = ERendererBackend::Null,
             .CommandCapacity = 64ULL,
             .Shaders         = MakeNullShaders(),
             .ProxyCapacity   = 32ULL,

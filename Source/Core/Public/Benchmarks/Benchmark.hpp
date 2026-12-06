@@ -10,9 +10,9 @@
 #include <Benchmarks/BenchmarkState.hpp>
 #include <Benchmarks/BenchmarkTypes.hpp>
 
+#include <Maths/Macros.hpp>
 #include <Templates/Vector.hpp>
 
-#include <algorithm>
 #include <source_location>
 #include <utility>
 
@@ -61,7 +61,7 @@ namespace Benchmarks
     [[nodiscard]] inline TVector<Int64> MakeRange ( const Int64 Min, const Int64 Max, Int64 Multiplier = 8 )
     {
         TVector<Int64> Values;
-        Multiplier = std::max<Lumen::Int64>( Multiplier, 2 );
+        Multiplier = Maths::Max<Lumen::Int64>( Multiplier, 2 );
 
         Int64 Value = Min > 0 ? Min : 1;
         while ( Value < Max )

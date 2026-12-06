@@ -37,8 +37,8 @@ namespace RHIOpenGL
     /**
      * @struct FOpenGLNativeWindowDesc
      * @brief Backend-local, non-owning native handles used to request an OpenGL surface bridge.
-     * @details This value deliberately mirrors only scalar data. Launch performs the conversion from
-     *          its window abstraction, so RHIOpenGL has no AppCore or SDL dependency.
+     * @details This value deliberately mirrors only scalar data. Renderer performs the conversion from
+     *          its shared native handles, so RHIOpenGL has no AppCore or SDL dependency.
      */
     struct FOpenGLNativeWindowDesc
     {

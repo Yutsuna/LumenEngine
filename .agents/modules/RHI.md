@@ -1,7 +1,8 @@
 # Module: RHI
 
-- **Type:** shared library (`Source/RHI/meson.build`), depends on `Core` and
-  `Maths`.
+- **Type:** shared library (`Source/RHI/meson.build`), depends on `Core`
+  only. The Maths types live in Core (`Public/Maths/`); `Maths` is not a
+  separate module.
 - **Status:** built. The public layers, the Null backend and the validation
   decorator are implemented.
 - **Role:** the hardware-independent contract between the renderer and graphics
@@ -10,7 +11,8 @@
   window-system-specific implementation belongs in this module.
 - **Namespaces and includes:** all RHI API lives in `namespace Lumen {
   namespace RHI { ... } }` (nested blocks, never `namespace Lumen::RHI { }`);
-  `.cpp`/`.inl` qualify with `Lumen::RHI::` and leave Core/Maths symbols under
+  `.cpp`/`.inl` qualify with `Lumen::RHI::` and leave Core symbols (Maths
+  types included) under
   `Lumen::`. Public headers are under `Public/RHI/` and use `<RHI/...>`
   includes; test helpers are in `Lumen::RHI::Tests`.
 
@@ -29,7 +31,8 @@ without inheriting their allocation or native-handle policy.
 
 ## Dependency layers
 
-`Types` depends only on Core and Maths. `Module` and `Device` depend on Types.
+`Types` depends only on Core (including its Maths types). `Module` and
+`Device` depend on Types.
 Memory value types and requirements precede Resources. Shaders and Queries are
 created by Device. Bindings consumes Resources; Pipelines consumes Shaders and
 Bindings. Commands consumes Resources, Bindings, Pipelines and Queries.
@@ -314,8 +317,9 @@ backend module.
 
 ## Constraints and limitations
 
-RHI depends only on Core and Maths; no allocator, shader-translation or other
-third-party dependency belongs here. No vendor name, native header, shader
+RHI depends only on Core (Maths types included); no allocator,
+shader-translation or other third-party dependency belongs here. No vendor
+name, native header, shader
 language or window-system name appears under `Source/RHI`.
 
 RHI itself contains only the Null and validation backends. RHIVulkan is a

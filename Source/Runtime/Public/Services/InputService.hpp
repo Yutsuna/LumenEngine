@@ -1,46 +1,122 @@
 /**
  * @file InputService.hpp
- * @brief Backend-neutral keyboard and mouse subscriptions.
+ * @brief Input contract as topics: the only input channel, published on the game thread.
  */
 
 #pragma once
 
-#include <Delegates/MulticastDelegate.hpp>
+#include <Core/CoreTypes.hpp>
+
 #include <Generic/GenericApplicationInput.hpp>
-#include <RuntimeExport.hpp>
+
+#include <Engine/EngineBus.hpp>
 
 namespace Lumen
 {
 
-namespace Launch
+/**
+ * INFO: Event topics published by the application provider while pumping platform messages.
+ */
+
+/**
+ * @struct FInputKeyDown
+ * @brief Data structure for key down events.
+ */
+struct FInputKeyDown
+{
+    EKeys::Type Key;
+    Bool bIsRepeated = false;
+};
+
+/**
+ * @struct FInputKeyUp
+ * @brief Data structure for key up events.
+ */
+struct FInputKeyUp
+{
+    EKeys::Type Key;
+    Bool bIsRepeated = false;
+};
+
+/**
+ * @struct FInputMouseDown
+ * @brief Data structure for mouse down events.
+ */
+struct FInputMouseDown
+{
+    EMouseButton::Type Button;
+};
+
+/**
+ * @struct FInputMouseUp
+ * @brief Data structure for mouse up events.
+ */
+struct FInputMouseUp
+{
+    EMouseButton::Type Button;
+};
+
+/**
+ * @struct FInputMouseDoubleClick
+ * @brief Data structure for mouse double click events.
+ */
+struct FInputMouseDoubleClick
+{
+    EMouseButton::Type Button;
+};
+
+/**
+ * @struct FInputMouseMove
+ * @brief Data structure for mouse move events.
+ */
+struct FInputMouseMove
+{
+    Int32 X = 0;
+    Int32 Y = 0;
+};
+
+/**
+ * @struct FInputMouseWheel
+ * @brief Data structure for mouse wheel events.
+ */
+struct FInputMouseWheel
+{
+    Int32 Delta = 0;
+};
+
+namespace Topics
 {
 
     /**
-     * @class IInputService
-     * @brief Publishes keyboard and mouse values on the game thread.
+     * @namespace Input
+     * @brief Input event topics.
      */
-    class RUNTIME_EXPORT IInputService
+    namespace Input
     {
-    public:
 
-        using FKeyEvent         = TMulticastDelegate<EKeys::Type, Bool>;
-        using FMouseButtonEvent = TMulticastDelegate<EMouseButton::Type>;
-        using FMouseMoveEvent   = TMulticastDelegate<Int32, Int32>;
-        using FMouseWheelEvent  = TMulticastDelegate<Int32>;
+        /** @brief Topic for key down events. */
+        inline constexpr Runtime::TBusTopic<FInputKeyDown> KeyDown{ .Name = "Input.KeyDown" };
 
-        virtual ~IInputService () noexcept = default;
+        /** @brief Topic for key up events. */
+        inline constexpr Runtime::TBusTopic<FInputKeyUp> KeyUp{ .Name = "Input.KeyUp" };
 
-    public:
+        /** @brief Topic for mouse down events. */
+        inline constexpr Runtime::TBusTopic<FInputMouseDown> MouseDown{ .Name = "Input.MouseDown" };
 
-        [[nodiscard]] virtual FKeyEvent &OnKeyDown () noexcept                  = 0;
-        [[nodiscard]] virtual FKeyEvent &OnKeyUp () noexcept                    = 0;
-        [[nodiscard]] virtual FMouseButtonEvent &OnMouseDown () noexcept        = 0;
-        [[nodiscard]] virtual FMouseButtonEvent &OnMouseUp () noexcept          = 0;
-        [[nodiscard]] virtual FMouseButtonEvent &OnMouseDoubleClick () noexcept = 0;
-        [[nodiscard]] virtual FMouseMoveEvent &OnMouseMove () noexcept          = 0;
-        [[nodiscard]] virtual FMouseWheelEvent &OnMouseWheel () noexcept        = 0;
-    };
+        /** @brief Topic for mouse up events. */
+        inline constexpr Runtime::TBusTopic<FInputMouseUp> MouseUp{ .Name = "Input.MouseUp" };
 
-} // namespace Launch
+        /** @brief Topic for mouse double click events. */
+        inline constexpr Runtime::TBusTopic<FInputMouseDoubleClick> MouseDoubleClick{ .Name = "Input.MouseDoubleClick" };
+
+        /** @brief Topic for mouse move events. */
+        inline constexpr Runtime::TBusTopic<FInputMouseMove> MouseMove{ .Name = "Input.MouseMove" };
+
+        /** @brief Topic for mouse wheel events. */
+        inline constexpr Runtime::TBusTopic<FInputMouseWheel> MouseWheel{ .Name = "Input.MouseWheel" };
+
+    } // namespace Input
+
+} // namespace Topics
 
 } // namespace Lumen

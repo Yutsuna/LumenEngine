@@ -5,6 +5,9 @@
 
 #include <String/StringUtils.hpp>
 
+#include <cmath>
+#include <format>
+
 /**
  * Public
  */
@@ -47,4 +50,78 @@ Lumen::FString Lumen::ToString ( const Int64 InValue ) noexcept
     FString Result         = ToString( Magnitude );
     Result.insert( Result.begin(), '-' );
     return Result;
+}
+
+/* */
+
+void Lumen::AppendJsonQuotedString ( FString &Out, const FStringView InText )
+{
+    Out.push_back( '"' );
+    for ( const AnsiChar Character : InText )
+    {
+        switch ( Character )
+        {
+        case '"':
+            Out.append( "\\\"" );
+            break;
+        case '\\':
+            Out.append( "\\\\" );
+            break;
+        case '\b':
+            Out.append( "\\b" );
+            break;
+        case '\f':
+            Out.append( "\\f" );
+            break;
+        case '\n':
+            Out.append( "\\n" );
+            break;
+        case '\r':
+            Out.append( "\\r" );
+            break;
+        case '\t':
+            Out.append( "\\t" );
+            break;
+        default:
+            if ( static_cast<UInt8>( Character ) < 0x20 )
+            {
+                std::format_to( std::back_inserter( Out ), "\\u{:04x}", static_cast<UInt8>( Character ) );
+            }
+            else
+            {
+                Out.push_back( Character );
+            }
+            break;
+        }
+    }
+    Out.push_back( '"' );
+}
+
+/* */
+
+void Lumen::AppendFloatKindPreserving ( FString &Out,
+                                        const Float64 InValue,
+                                        const FStringView InNanText,
+                                        const FStringView InInfText )
+{
+    if ( std::isnan( InValue ) )
+    {
+        Out.append( InNanText );
+        return;
+    }
+    if ( std::isinf( InValue ) )
+    {
+        if ( InValue < 0 )
+        {
+            Out.push_back( '-' );
+        }
+        Out.append( InInfText );
+        return;
+    }
+    const FString Formatted = std::format( "{}", InValue );
+    Out += Formatted;
+    if ( Formatted.find_first_of( ".eE" ) == FString::npos )
+    {
+        Out.append( ".0" );
+    }
 }

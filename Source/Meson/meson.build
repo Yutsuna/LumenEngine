@@ -28,6 +28,10 @@ ALL_WARNINGS = [
     '-Wno-error=cpp',
 ]
 
+if get_option('buildtype') in ['debug', 'debugoptimized']
+    add_project_arguments('-DLUMEN_BUILD_DEBUG', language: 'cpp')
+endif
+
 # glibc emits a noisy #warning when _FORTIFY_SOURCE is active without optimization.
 # Use -Og in debug so __OPTIMIZE__ is defined while keeping debug-friendly codegen.
 if get_option('optimization') == '0'

@@ -1,22 +1,24 @@
 # Module: Core
 
-- **Type:** Shared library (`Source/Core/meson.build`), no module dependencies
-  (platform libraries only: `synchronization`/`stdc++exp` on Windows, `dl` on Linux).
+- **Type:** Shared library (`Source/Core/meson.build`), no module dependencies.
+  External libraries only: `synchronization` + `stdc++exp` on Windows (MinGW),
+  `dl` on Linux.
 - **Status:** built; everything else depends on it (auto-linked into every
   benchmark target; test targets list `Core` in `Depends` explicitly).
 - **Role:** engine foundation — containers, strings, memory, algorithms,
-  threading, synchronization, filesystem, HAL, reflection, logging, the
-  in-house test and benchmark frameworks.
+  threading, synchronization, filesystem, HAL, reflection, parsing, logging,
+  math types (vectors/matrices/SIMD), the in-house test and benchmark
+  frameworks.
 
 ## Public headers map (use these before writing anything new)
 
-Some headers are currently thin aliases over `std` (`TVector`, `TArray`,
-`TMap`, `TPair`, `TQueue`, `TVariant`, `TFunction`) or over `std::atomic`
-(`TAtomic`, `FAtomicFlag`); `TSpan` is also an alias. Always use the Lumen
-name anyway: aliases may be replaced by real implementations later, and the
-name keeps call sites consistent. Hand-written replacements exist for memory
-ownership (unique/shared), optional/expected, threads, stop tokens, condition
-variables, atomic bitsets, locks, the HAL and the algorithms.
+Some headers are thin aliases over `std` (`TVector`, `TArray`, `TMap`,
+`TPair`, `TQueue`, `TVariant`, `TFunction`, `TSpan`, `FString`,
+`FStringView`). Always use the Lumen name anyway: aliases may be replaced by
+real implementations later, and the name keeps call sites consistent.
+Hand-written replacements exist for ownership (unique/shared pointers),
+optional/expected, threads, stop tokens, condition variables, atomic bitsets,
+locks, the HAL, the algorithms and the math types.
 
 ### Core basics, containers, strings, ownership
 
@@ -31,10 +33,11 @@ variables, atomic bitsets, locks, the HAL and the algorithms.
 | `Templates/Optional.hpp` | `TOptional<T>` | maybe-value (hand-written) |
 | `Templates/Expected.hpp` (+ `Unexpected.hpp`, `Monadic.hpp`, `MonadicDetails.hpp`) | `TExpected<T, E>`, `TUnexpected<E>`, `MakeUnexpected`, `Unexpect`, `FMonadic`, `Transform`/`AndThen`/`OrElse`/`Inspect`/`ValueOr`/`ValueOrElse`; concepts `CMonadic`, `CTransformable`, `CBindable`, `CRecoverable` (`TOptional` and non-array `TUniquePtr` also inherit `FMonadic`) | error propagation without exceptions |
 | `Templates/Function.hpp` | `TFunction<Signature>` | type-erased callable (`std::function` equivalent) |
-| `Delegates/MulticastDelegate.hpp` | `TMulticastDelegate`, `FSubscription`, `TDelegateCallback` | single-thread ordered events; capacity must be reserved with `Reserve` before `Subscribe`, move-only subscriptions, tombstones during dispatch, no allocation in `Broadcast` |
-| `String/String.hpp`, `String/StringView.hpp`, `String/StringUtils.hpp` | `FString`, `FStringView`; `IsSpace`, `ToLower`/`ToLowerInline`, `EqualsIgnoreCase`, `StripParam`/`StripDashes`/`AsOption` | all text handling (currently aliases; TODO real types) |
+| `Services/MulticastDelegate.hpp`, `Services/Subscription.hpp` | `TMulticastDelegate`, `FSubscription`, `TDelegateCallback` | single-thread ordered events; capacity must be reserved with `Reserve` before `Subscribe`, move-only subscriptions, tombstones during dispatch, no allocation in `Broadcast` |
+| `String/String.hpp`, `String/StringView.hpp`, `String/StringUtils.hpp`, `String/TextScanner.hpp` | `FString`, `FStringView` (aliases); `IsSpace`, `ToLower`/`ToLowerInline`, `EqualsIgnoreCase`, `TrimBlanks`, `StripParam`/`StripDashes`/`AsOption`; `FTextScanner`, line/identifier/unsigned scanning, newline normalization and C-style comment stripping | all text handling and shared text cursors |
 | `Memory/UniquePtr.hpp`, `Memory/SharedPtr.hpp`, `Memory/Span.hpp` | `TUniquePtr`/`MakeUnique`, `TSharedPtr`/`TSharedRef`, `MakeShared` (returns `TSharedRef`)/`MakeSharedRef`/`MakeShareable`, `StaticCastSharedPtr`/`StaticCastSharedRef`, `TSpan` | memory ownership (no raw `new`) |
 | `Memory/IndiceAllocator.hpp` | `FIndiceAllocator` (free-list, first-fit), `FIndiceHeapAllocator` (bitmap), `FIndiceAllocation`, `FIndiceAllocatorRange` | thread-safe index/descriptor allocation, variable-size or fixed-size |
+| `Memory/Cache.hpp` | bounded, sharded, thread-safe content-addressed cache of immutable values (`FCacheStats` counters) | caching expensive immutable results by key |
 | `Core/CoreTypes.hpp` | `Int8`…`UInt64`, `Float32/64`, `AnsiChar`, `WideChar`, `Byte`, `Bool`, `USize`, `ISize`, `UPtr/IPtr`, `NullPtrType`, `AlwaysFalseV`, `TVoid`/`TVoidT`, `TAtomic<T>`, `FAtomicFlag` | Lumen typedefs, compile-time helpers and atomics |
 | `Core/CoreDefinitions.hpp` | `LUMEN_PLATFORM_{UNIX,WINDOWS,LINUX,MACOS}`, `LUMEN_ARCH_*`, `LUMEN_COMPILER_*`, `LUMEN_PATH_SEPARATOR`, `LUMEN_NEWLINE`, `LUMEN_SHARED_LIB_EXTENSION`, `LUMEN_EXIT_SUCCESS`/`LUMEN_EXIT_FAILURE`, `LUMEN_FORCE_INLINE`/`LUMEN_NO_INLINE`, `LUMEN_ASSERT`, `LUMEN_UNUSED`, `LUMEN_DISABLE_UBSAN` | platform/compiler gating, path/exit constants and inline attributes |
 
@@ -52,7 +55,7 @@ variables, atomic bitsets, locks, the HAL and the algorithms.
 | `Templates/Invoke.hpp` | `Invoke`, `TInvokeResult`/`TInvokeResultT`, `TIsInvocable`/`TIsInvocableV`, `CIsInvocable` (in `Lumen`) | invoking callables/member pointers without `std::invoke` |
 | `Templates/AtomicBitset.hpp` | `FAtomicBitset` (`Resize`/`ClearAll`/`GetNumBits`, `Set`/`Clear`/`Test`/`ForEachSetBitAndClear`) | concurrent dirty tracking / flag sets |
 | `Core/EnumFlags.hpp`, `Core/NonCopyable.hpp`, `Core/NonMovable.hpp` | `LUMEN_ENUM_FLAGS`, `FNonCopyable`, `FNonMovable` | bitmask enums, reuse control |
-| `Concepts/*.hpp` | `CConstructibleFrom`, `CConvertibleTo`, `CIsBool`, `CIsIntegral`, `CIsInvocable`, `CIsLockable`, `CIsStringLike`, `CIsVoid`, `CSameAs`/`CIsSame`, `CRange`/`CInputRange`/`CRandomAccessRange`/`CCommonRange`/`CBorrowedRange`, `CSortableRange`, `CTriviallyCopyable` | constraining templates; use these instead of `std::` concepts (full list in `rules/core-first.md`) |
+| `Concepts/*.hpp` | `CConstructibleFrom`, `CConvertibleTo`, `CIsBool`, `CIsIntegral`, `CIsFloatingPoint`, `CIsArithmetic`, `CIsSignedIntegral`, `CIsUnsignedIntegral`, `CIsNumber`, `CIsInvocable`, `CIsLockable`, `CIsStringLike`, `CIsVoid`, `CSameAs`/`CIsSame`, `CRange`/`CInputRange`/`CRandomAccessRange`/`CCommonRange`/`CBorrowedRange`, `CSortableRange`, `CTriviallyCopyable`; `TRemoveCvV`/`TRemoveCVvVT` (`Concepts/RemoveCv.hpp`) | constraining templates; use these instead of `std::` concepts (full list in `rules/core-first.md`) |
 
 ### Threading and synchronization
 
@@ -67,26 +70,43 @@ variables, atomic bitsets, locks, the HAL and the algorithms.
 | `HAL/PlatformFutex.hpp` (+ `Linux/`, `MacOS/`, `Windows/`) | `HAL::FPlatformFutex::{Wait, WaitFor, WakeOne, WakeAll}` | address-based wait/wake under condition variables |
 | `HAL/PlatformThread.hpp` (+ `Unix/`, `Windows/`) | `HAL::FPlatformThread` with `FId`, `FNativeHandle` | low-level native thread backend (prefer `FThread`) |
 | `HAL/PlatformTime.hpp` | `HAL::FPlatformTime::{Seconds, NowNanoseconds, Sleep}` | timing and sleeping |
+| `HAL/NativeWindowHandles.hpp` | `FNativeWindowHandles`, `ENativeWindowSystem` | shared non-owning native handles used by AppCore and Renderer |
 | `Thread/MPSCQueue.hpp` | `Lumen::Thread::TMPSCQueue<T>`, `EMPSCQueueError::{InvalidCapacity,AlreadyInitialized,NotInitialized,OutOfMemory,QueueFull}` | bounded preallocated multi-producer/single-consumer queue; `Initialize` is serial and allocates all nodes once, `Push`/`Pop`/recycle never allocate or release |
 | `Thread/SPMCQueue.hpp` | `Lumen::Thread::TSPMCQueue<T>` | lock-free bounded single-producer/multi-consumer queue (e.g. free lists) |
 | `Thread/TripleBuffer.hpp` | `Lumen::Thread::TTripleBuffer<T>` | lock-free latest-snapshot publish/swap of state |
 
-### HAL, filesystem, reflection, logging, diagnostics
+### HAL, filesystem, reflection, parsing, logging, diagnostics
 
 | Area / header | Provides | Use when |
 | --- | --- | --- |
 | `HAL/PlatformDynamicLibrary.hpp` | `HAL::FPlatformDynamicLibrary`, `HAL::FDynamicLibraryError` | RAII dynamic library/symbol loading; owned errors; quiescence is the caller's responsibility before unload |
 | `HAL/PlatformSignal.hpp` | `HAL::FPlatformSignal` (alias `HAL::FSignal`), `ESystemSignal`, `Bind`/`Raise`/`Dispatch`/`Unbind`/`Reset` | OS signal trapping (never `std::signal` handling directly) |
-| `Filesystem/Path.hpp`, `File.hpp`, `Directory.hpp`, `IFileSystem.hpp`, `IFileHandle.hpp` | `FPath`, file/dir abstractions behind interfaces | any file/dir work |
+| `Filesystem/Path.hpp`, `File.hpp`, `FileTypes.hpp`, `IFileSystem.hpp`, `IFileHandle.hpp` | `FPath`, file/dir abstractions behind interfaces | any file/dir work |
+| `Filesystem/MemoryFileSystem.hpp` | in-memory `IFileSystem` implementation | virtual files and tests |
+| `Filesystem/FilesystemUtils.hpp` | `Filesystem::ResolveExistingPath` (parent dir + ordered search roots) | resolving a name against search paths |
 | `Logging/Logger.hpp`, `LoggingCategory.hpp`, `LoggingVerbosity.hpp` | `FLogger`, `FLogCategory`, verbosity levels | all diagnostics (tests init/shutdown it) |
-| `Meta/Reflection.hpp`, `Meta/Overloaded.hpp`, `Meta/SerializeToJSON.hpp` | C++26 reflection-based introspection (`CReflected` concept), `Meta::Overloaded` visitor helper, `Meta::EnumName` (unqualified) and `Meta::EnumQualifiedName` (qualified) enum-name helpers, `Meta::SerializeToJSON` with `FJSONOptions` | field iteration, serialization, enum → name conversion |
+| `Meta/Reflection.hpp`, `Meta/Overloaded.hpp` | C++26 reflection-based introspection (`CReflected` concept), `Meta::FOverloaded` visitor helper, `Meta::EnumName` (unqualified) and `Meta::EnumQualifiedName` (qualified) enum-name helpers | field iteration, enum → name conversion |
+| `Parser/Parser.hpp` (+ `ParserJSON.hpp`, `ParserTOML.hpp`, `ParserYAML.hpp`, `ParserCommandLine.hpp`, `ParserSerialize.hpp`, `ParserDeserialize.hpp`, `ParserError.hpp`, `ParserValue.hpp`) | format-agnostic `FParserValue` DOM, `ReadJSON`/`ReadTOML`/`ReadYAML`/`ReadCommandLine` + writers, reflection-driven `Serialize`/`Deserialize`, `FromJSON`/`FromTOML`/`FromYAML`/`FromCommandLine`/`FromFile` facade, `ToJSON`/`ToTOML`/`ToYAML`, `BuildCommandLineHelp`, `TParseResult`/`FParserError` | configuration parsing/serialization (replaces `Meta::SerializeToJSON`) |
 | `Tests/UnitTest.hpp` (framework) | `LUMEN_TEST`, `LUMEN_INTEGRATION_TEST`, `LUMEN_CHECK*` | unit tests (see `rules/testing.md`) |
 | `Benchmarks/Benchmark.hpp` (framework) | `LUMEN_BENCHMARK*` | benchmarks (see `rules/testing.md`) |
 
+### Maths (vectors, matrices, SIMD)
+
+Maths is part of Core (`Public/Maths/`), not a separate module.
+
+| Area / header | Provides | Use when |
+| --- | --- | --- |
+| `Maths/Vec.hpp`, `Maths/Matrix.hpp`, `Maths/Vertex.hpp` | `TVec<Type, Dimension>` (aliases `FVec2f`…`FVec4f`, `FVec2d`…, `FVec2i`…, `FVec2u`…), matrix and vertex math types | vector/matrix math |
+| `Maths/SIMD/SIMD.hpp`, `SIMD/SIMDTypes.hpp`, `SIMD/Backend/` (`SIMDSSE`, `SIMDNeon`) | SIMD abstraction with per-architecture backends | hot math paths — wire vectorized ops through `SIMD.hpp`, never call intrinsics at call sites |
+| `Maths/Macros.hpp` | `Concepts::CIsFloatingPoint`; constants `Pi<Type>`, `TwoPi<Type>`, `HalfPi<Type>`, `DegToRad<Type>`, `RadToDeg<Type>`, `Epsilon<Type>`; `IsEqual` (`Float32`/`Float64` overloads); `Max`/`Min`/`Clamp`/`Abs`/`Sin`/`Cos`/`Tan`/`Exp` — `constexpr`, `noexcept`, implementations in `Inline/Macros.inl` | scalar math helpers and angle constants |
+
+## Layout
+
 Source lives in `Source/Core/Private/**`, mirroring the `Public/` topics
 (`Core/`, `Templates/`, `Thread/`, `Logging/`, `Filesystem/`, `HAL/`,
-`Memory/`, `Tests/`, `Benchmarks/`); `Algo/` is header-only. Tests live in
-`Source/Core/Tests/{Functional,Integration}`.
+`Memory/`, `Maths/`, `Parser/`, `String/`, `Benchmarks/`, `Tests/`);
+`Algo/`, `Concepts/`, `Meta/`, `Services/` are header-only. Tests
+live in `Source/Core/Tests/Functional/`.
 
 ## Notes for agents
 
@@ -99,5 +119,7 @@ Source lives in `Source/Core/Private/**`, mirroring the `Public/` topics
 - The HAL layer is `Lumen::HAL`: mutex/thread/futex/signal/time types are
   selected by `HAL/Platform*.hpp`; include the `Platform*` header, not a
   platform-specific one.
+- Math hot paths must avoid allocation and dynamic dispatch; SIMD backends
+  share one API contract.
 - Never add module-specific or RHI-flavoured API to Core; keep it generic.
 - New Core utilities must come with tests in `Source/Core/Tests/`.

@@ -5,8 +5,9 @@
 All commands run inside the active **repository-local** toolchain; `.envrc`
 wires it automatically via direnv. Linux/macOS use the Nix devshell, Windows
 uses the portable MSYS2 UCRT64 under `.win-env/` (see
-`skills/windows-workflow.md`). CI invokes Nix explicitly
-(`.github/workflows/Ci.yml`):
+`skills/windows-workflow.md`). CI invokes the toolchain explicitly per job
+(`.github/workflows/Ci.yml`: `nix develop` on Linux below, `Setup.ps1` on
+Windows further below):
 
 ```sh
 nix develop --command meson setup Build     # first configure; Build/ is gitignored
@@ -31,8 +32,9 @@ setup script so no global tool can be picked up:
 | `Build-Release` | Release, `-O3`, benchmarks enabled |
 | `Build-TSAN` | Debug, TSan when available (`b_sanitize=thread`) |
 
-`Scripts/Tools/BuildMeson.ps1` probes sanitizer runtimes and skips trees whose
-runtime is missing (MSYS2 UCRT64 GCC ships none). `Scripts/Tools/BuildMeson.bash`
+`Scripts/Windows/BuildMeson.ps1` probes sanitizer runtimes: without a TSan
+runtime it skips `Build-TSAN` (MSYS2 UCRT64 GCC ships none), and without
+ASan/UBSan it configures `Build` as plain Debug. `Scripts/Linux/BuildMeson.bash`
 runs in the Linux/Nix devshell, where all runtimes exist, and builds all three.
 
 Release-only failures happen (e.g. GCC `-Warray-bounds` false positives that
@@ -55,22 +57,25 @@ deleting, or renaming any `.cpp`, reconfigure. How those declarations are
 written (module keys, target types, discovery) is documented in
 `skills/meson-build-customization.md`.
 
-**Prefer reconfiguring via `Scripts/Tools/BuildMeson.bash`** (or `.ps1` on Windows).
+**Prefer reconfiguring via `Scripts/Linux/BuildMeson.bash`** (or
+`Scripts/Windows/BuildMeson.ps1` on Windows).
 It configures the build trees in one shot with the correct settings
-(`--native-file`, buildtype, and sanitizer flags); on Windows it probes and
-skips trees whose sanitizer runtime is missing, so no configured tree is
+(`--native-file`, buildtype, and sanitizer flags); on Windows it probes
+sanitizer runtimes, skips `Build-TSAN` when TSan is missing and configures
+`Build` as plain Debug when ASan/UBSan is missing, so no configured tree is
 stale:
 
 ```sh
-Scripts/Tools/BuildMeson.bash
+Scripts/Linux/BuildMeson.bash
 ```
 
-`Scripts/Tools/BuildMeson.ps1` is the Windows equivalent. Both scripts call a bare
+`Scripts/Windows/BuildMeson.ps1` is the Windows equivalent. Both scripts call a bare
 `meson` from `PATH`, so run them only from an activated local environment
 (direnv or a `Scripts/Windows/Setup.ps1` dev shell), never from a plain shell.
 
-The script runs `meson setup ... --reconfigure` for the available trees in
-parallel (`Build`, `Build-Release`, and `Build-TSAN` where supported). Only fall back to a manual reconfigure (e.g.
+The script runs `meson setup` for the available trees in parallel (`Build`,
+`Build-Release`, and `Build-TSAN` where supported), adding `--reconfigure`
+only to trees that already have a `build.ninja`. Only fall back to a manual reconfigure (e.g.
 `meson setup Build --reconfigure`) when you intentionally want to touch a
 single tree or need different flags. On a **fresh, unconfigured** tree, drop
 `--reconfigure` (it errors there — `commands/build-debug.md:24-25`); configure

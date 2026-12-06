@@ -17,7 +17,7 @@ ModuleDefinition = {
     'Private' : 'Private',
     'Public' : 'Public',
     'Tests' : 'Tests',
-    'Depends' : [ 'Core', 'Maths', 'RHI' ],
+    'Depends' : [ 'Core', 'RHI' ],
     'ExternalDeps' : VulkanDependencies,
     'TestEnvironment' : [
         'LSAN_OPTIONS=suppressions=' + meson.current_source_dir() / 'lsan.supp',

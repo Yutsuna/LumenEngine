@@ -5,6 +5,8 @@
 
 #include <Memory/IndiceAllocator.hpp>
 
+#include <Maths/Inline/Macros.inl>
+
 #include <HAL/LockGuard.hpp>
 #include <HAL/PlatformMutex.hpp>
 
@@ -423,7 +425,7 @@ void Lumen::FIndiceHeapAllocator::Free ( FIndiceAllocation InAllocation ) noexce
 
         --Allocated;
 
-        FirstHint = std::min( FreedWord, FirstHint );
+        FirstHint = Maths::Min( FreedWord, FirstHint );
 
         return;
     }
@@ -454,7 +456,7 @@ void Lumen::FIndiceHeapAllocator::Free ( FIndiceAllocation InAllocation ) noexce
     Allocated -= InAllocation.Count;
 
     /** INFO: The released range may introduce free bits before the current hint. */
-    FirstHint = std::min( FreedWord, FirstHint );
+    FirstHint = Maths::Min( FreedWord, FirstHint );
 }
 
 Lumen::UInt32 Lumen::FIndiceHeapAllocator::GetAllocatedCount () const noexcept

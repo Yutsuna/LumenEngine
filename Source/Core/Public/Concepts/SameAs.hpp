@@ -7,7 +7,7 @@
 
 #include <Core/CoreTypes.hpp>
 
-#include <Concepts/IsBool.hpp>
+#include <Concepts/Boolean.hpp>
 
 namespace Lumen
 {
