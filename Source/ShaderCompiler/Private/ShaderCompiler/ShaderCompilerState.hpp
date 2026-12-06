@@ -9,9 +9,9 @@
 #include <HAL/PlatformMutex.hpp>
 #include <Templates/Hash.hpp>
 
+#include <ShaderCompiler/Parser/ShaderPreprocessor.hpp>
+#include <ShaderCompiler/Parser/ShaderReflection.hpp>
 #include <ShaderCompiler/ShaderCompiler.hpp>
-#include <ShaderCompiler/ShaderPreprocessor.hpp>
-#include <ShaderCompiler/ShaderReflection.hpp>
 
 namespace Lumen
 {
@@ -35,10 +35,11 @@ private:
     [[nodiscard]] UInt64 ComputeCacheKey ( const FShaderCompileInput &InInput,
                                            const FShaderPreprocessOutput &InPreprocessed ) const noexcept;
 
-    void RecordCacheHit () noexcept;
-    void RecordCacheMiss () noexcept;
+    void RecordCacheAccess ( Bool bInHit ) noexcept;
     void
     RecordTimings ( Float64 InPreprocessSeconds, Float64 InTranslateSeconds, USize InSourceBytes, USize InOutputBytes ) noexcept;
+
+private:
 
     FShaderCompilerConfig Config;
     mutable HAL::FPlatformSharedMutex Mutex;

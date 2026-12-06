@@ -8,9 +8,9 @@
 
 One module with an internal layering by dependency direction, not by size:
 
-- `Preprocessor/` — virtual-file `#include` expansion and a deterministic
-  `#define` prelude.
-- `Reflection/` — GLSL binding and std140 uniform-block reflection.
+- `Parser/` — source loading/emission, virtual-file `#include` expansion and a
+  deterministic `#define` prelude, line mapping, GLSL binding and std140
+  uniform-block reflection.
 - `Cache/` — bounded, content-addressed in-memory cache.
 - `Backends/` — GLSL-source backend (the real compile stays in the driver).
 - `Program/` — declarative named programs mapped to neutral Renderer pipelines.
@@ -25,8 +25,8 @@ assembler consumes `IRenderFeatureHost`.
 - `Public/ShaderCompiler/` exposes neutral values: `EShaderLanguage`,
   `EShaderIssueCode`, `FShaderDiagnostic`, `FShaderCompileInput`,
   `FShaderCompileOutput`, `FShaderProgramDesc`, `FShaderProgramLibrary`, the
-  `TExpected` aliases and the injectable interfaces `IShaderCompilerBackend`,
-  `IShaderCompileCache`; filesystem injection uses Core's
+  `TExpected` aliases, the injectable `IShaderCompilerBackend` and the concrete
+  `FShaderCompileCache` alias of Core's `TCache`; filesystem injection uses Core's
   `Filesystem::IFileSystem`. Renderer types are used
   directly (`ERenderShaderStage`, `ERenderShaderFormat`,
   `ERenderBindingType`) — there is no duplicate enum or glue translation.
@@ -39,8 +39,9 @@ assembler consumes `IRenderFeatureHost`.
   `FShaderPreprocessOutput::SourceStringTable` decodes ids back to virtual
   paths when an info-log is parsed.
 - Reflection recognises `layout(binding = N) uniform [precision] sampler2D Name;`
-  and the block named `UniformBlock0` (named constant in `Reflection.cpp`). Its
+  and the block named `UniformBlock0` (named constant in `ShaderUniformBlock.cpp`). Its
   std140 size (aligned to 16) becomes `FShaderResourceTable::InlineConstantBytes`.
+  Layout keys are matched as whole identifiers, and all offset/size arithmetic is checked.
   Unsupported types/structs and malformed arrays fail with `ReflectionFailed`;
   supported scalars, vectors, `mat2/3/4` and 1-D arrays get their real std140
   size. A sampler with no binding is an error in `StrictMode`, otherwise a
@@ -68,10 +69,11 @@ assembler consumes `IRenderFeatureHost`.
   file/line decoded through `SourceStringTable`.
 - Cache keys use only `Lumen::FHash::{StringHash, HashCombine}` from Core and
   cover the preprocessed source plus backend/stage/entry/flags — the define
-  prelude and includes are already inside that source. The cache is an
-  extension point: with the source backend it saves only reflection and one
-  copy, so its benefit appears with a heavier backend. `CacheHits`/`CacheMisses`
-  are cumulative counters in `GetAggregateStats()`, not a sticky output flag.
+  prelude and includes are already inside that source. `FShaderCompileCache`
+  directly aliases Core's bounded `TCache`; the cache is an extension point:
+  with the source backend it saves only reflection and one copy, so its benefit
+  appears with a heavier backend. `CacheHits`/`CacheMisses` are cumulative
+  counters in `GetAggregateStats()`, not a sticky output flag.
 - Outputs are immutable `TSharedPtr<const FShaderCompileOutput>`, so cache hits
   and consumers never copy bytecode, maps or strings. `ContentHash` remains the
   backend's hash of the compiled source; `KeepPreprocessed` attaches the
@@ -87,13 +89,14 @@ assembler consumes `IRenderFeatureHost`.
 ## Tests and benchmarks
 
 - `Tests/Functional/ShaderCompiler/ShaderCompilerTests.cpp` uses an in-memory
-  filesystem (14 tests): include expansion and define prelude, cycle detection,
+  filesystem (17 tests): include expansion and define prelude, cycle detection,
   std140 offsets (6×vec4 = 96 bytes), cache invalidation and hit/miss counters,
   missing/overflowing/precision-qualified binding slots, single root `#version`,
   nested includes relative to a resolved parent, same-named includes in two
   directories, repeated includes in inactive/active branches, real std140
-  sizes for `mat2` and arrays, rejection of unknown types and a warning for
-  reflected conditional directives.
+  sizes for `mat2` and arrays, rejection of unknown types, malformed/overflowing
+  arrays and partial `binding` identifier matches, plus a warning for reflected
+  conditional directives.
 - `Benchmarks/` targets run on `Build-Release` (`LUMEN_BENCHMARK_OPTIMIZED_BUILD`).
 
 ## Notes for agents

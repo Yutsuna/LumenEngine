@@ -72,7 +72,7 @@ namespace Benchmarks
 
     /**
      * @class FDebugBenchmarkReporter
-     * @brief Dumps every event as JSON via Meta::SerializeToJSON. Debug/CI only.
+     * @brief Dumps every event as JSON via Parser::ToJSON. Debug/CI only.
      */
     class CORE_EXPORT FDebugBenchmarkReporter final : public IBenchmarkReporter
     {

@@ -5,9 +5,9 @@
 
 #pragma once
 
+#include <Concepts/Numeric.hpp>
 #include <Core/CoreTypes.hpp>
 #include <Templates/Optional.hpp>
-#include <type_traits>
 
 namespace Lumen
 {
@@ -17,17 +17,17 @@ namespace RHI
 
     /** @return True for a nonzero power of two. */
     template <typename ValueType>
-        requires std::is_unsigned_v<ValueType>
+        requires Concepts::CIsUnsignedIntegral<ValueType>
     [[nodiscard]] constexpr Bool RHIIsPowerOfTwo ( ValueType InValue ) noexcept;
 
     /** @return InValue rounded up to InAlignment, or empty on invalid alignment/overflow. */
     template <typename ValueType>
-        requires std::is_unsigned_v<ValueType>
+        requires Concepts::CIsUnsignedIntegral<ValueType>
     [[nodiscard]] constexpr TOptional<ValueType> RHIAlignUp ( ValueType InValue, ValueType InAlignment ) noexcept;
 
     /** @return InValue rounded down, or empty for an invalid alignment. */
     template <typename ValueType>
-        requires std::is_unsigned_v<ValueType>
+        requires Concepts::CIsUnsignedIntegral<ValueType>
     [[nodiscard]] constexpr TOptional<ValueType> RHIAlignDown ( ValueType InValue, ValueType InAlignment ) noexcept;
 
     /** @return True when two half-open ranges overlap; invalid arithmetic returns false. */

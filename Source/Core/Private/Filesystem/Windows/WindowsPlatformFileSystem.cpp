@@ -11,6 +11,8 @@
 #include <Filesystem/IFileSystem.hpp>
 #include <Filesystem/Path.hpp>
 
+#include <Maths/Macros.hpp>
+
 #include <Memory/UniquePtr.hpp>
 #include <Templates/Function.hpp>
 #include <Templates/Vector.hpp>
@@ -139,8 +141,9 @@ namespace Filesystem
                     return static_cast<USize>( 0 );
                 }
 
-                DWORD BytesRead    = 0;
-                const DWORD ToRead = static_cast<DWORD>( std::min<USize>( OutBuffer.size(), std::numeric_limits<DWORD>::max() ) );
+                DWORD BytesRead = 0;
+                const DWORD ToRead =
+                    static_cast<DWORD>( Maths::Min<USize>( OutBuffer.size(), std::numeric_limits<DWORD>::max() ) );
                 if ( ::ReadFile( FileHandle, OutBuffer.data(), ToRead, &BytesRead, nullptr ) == 0 )
                 {
                     return MakeUnexpected( MapPlatformError( ::GetLastError() ) );
@@ -156,8 +159,9 @@ namespace Filesystem
                     return static_cast<USize>( 0 );
                 }
 
-                DWORD BytesWritten  = 0;
-                const DWORD ToWrite = static_cast<DWORD>( std::min<USize>( InBuffer.size(), std::numeric_limits<DWORD>::max() ) );
+                DWORD BytesWritten = 0;
+                const DWORD ToWrite =
+                    static_cast<DWORD>( Maths::Min<USize>( InBuffer.size(), std::numeric_limits<DWORD>::max() ) );
                 if ( ::WriteFile( FileHandle, InBuffer.data(), ToWrite, &BytesWritten, nullptr ) == 0 )
                 {
                     return MakeUnexpected( MapPlatformError( ::GetLastError() ) );

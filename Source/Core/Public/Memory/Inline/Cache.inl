@@ -5,10 +5,9 @@
 
 #pragma once
 
+#include <Maths/Macros.hpp>
 #include <Memory/Cache.hpp>
 #include <Templates/Hash.hpp>
-
-#include <algorithm>
 
 /**
  * Private
@@ -17,8 +16,8 @@
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
 constexpr Lumen::USize Lumen::TCache<TKey, TValue, bTrackStats>::ComputeShardCount ( const USize InMaxEntries ) noexcept
 {
-    const USize Wanted = std::max<USize>( InMaxEntries / MinEntriesPerShard, 1U );
-    return std::min<USize>( std::bit_floor( Wanted ), MaxShardCount );
+    const USize Wanted = Maths::Max<USize>( InMaxEntries / MinEntriesPerShard, 1U );
+    return Maths::Min<USize>( std::bit_floor( Wanted ), MaxShardCount );
 }
 
 /**
@@ -27,7 +26,7 @@ constexpr Lumen::USize Lumen::TCache<TKey, TValue, bTrackStats>::ComputeShardCou
 
 template <typename TKey, typename TValue, Lumen::Bool bTrackStats>
 Lumen::TCache<TKey, TValue, bTrackStats>::TCache ( const USize InMaxEntries ) noexcept
-    : MaxEntries( std::clamp<USize>( InMaxEntries, 1U, std::numeric_limits<UInt32>::max() ) ),
+    : MaxEntries( Maths::Clamp<USize>( InMaxEntries, 1U, std::numeric_limits<UInt32>::max() ) ),
       ShardCount( ComputeShardCount( MaxEntries ) ), ShardMask( ShardCount - 1U ), Shards( MakeUnique<FShard[]>( ShardCount ) )
 {
     /** INFO: The global bound is exact: the remainder is spread over the first shards. */
@@ -40,7 +39,7 @@ Lumen::TCache<TKey, TValue, bTrackStats>::TCache ( const USize InMaxEntries ) no
         Shard.Capacity = BaseCapacity + ( Index < Remainder ? 1U : 0U );
 
         /** INFO: Avoid reallocation / rehash for the common sizes. */
-        const USize Reserved = std::min( Shard.Capacity, PreallocatedEntriesPerShard );
+        const USize Reserved = Maths::Min( Shard.Capacity, PreallocatedEntriesPerShard );
         Shard.Slots.reserve( Reserved );
         Shard.SlotIndices.reserve( Reserved );
     }
@@ -213,7 +212,7 @@ void Lumen::TCache<TKey, TValue, bTrackStats>::Clear () noexcept
             OldSlots.swap( Shard.Slots );
             OldIndices.swap( Shard.SlotIndices );
 
-            const USize Reserved = std::min( Shard.Capacity, PreallocatedEntriesPerShard );
+            const USize Reserved = Maths::Min( Shard.Capacity, PreallocatedEntriesPerShard );
             Shard.Slots.reserve( Reserved );
             Shard.SlotIndices.reserve( Reserved );
 

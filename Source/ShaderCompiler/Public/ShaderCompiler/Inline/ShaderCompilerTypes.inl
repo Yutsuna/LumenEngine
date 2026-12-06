@@ -18,6 +18,8 @@ inline Lumen::FShaderCompilerEnvironment &Lumen::FShaderCompilerEnvironment::Set
     return *this;
 }
 
+/* */
+
 inline Lumen::TOptional<Lumen::FString> Lumen::FShaderCompilerEnvironment::FindDefine ( const FStringView InName ) const noexcept
 {
     const auto Iterator = Definitions.find( FString( InName ) );
@@ -27,6 +29,8 @@ inline Lumen::TOptional<Lumen::FString> Lumen::FShaderCompilerEnvironment::FindD
     }
     return TOptional<FString>( Iterator->second );
 }
+
+/* */
 
 inline Lumen::Bool Lumen::FShaderParameterMap::Add ( const FStringView InName,
                                                      const FShaderParameterAllocation &InAllocation ) noexcept
@@ -40,6 +44,8 @@ inline Lumen::Bool Lumen::FShaderParameterMap::Add ( const FStringView InName,
     return true;
 }
 
+/* */
+
 inline Lumen::TOptional<Lumen::FShaderParameterAllocation>
 Lumen::FShaderParameterMap::Find ( const FStringView InName ) const noexcept
 {
@@ -51,10 +57,14 @@ Lumen::FShaderParameterMap::Find ( const FStringView InName ) const noexcept
     return TOptional<FShaderParameterAllocation>( Iterator->second );
 }
 
-inline Lumen::USize Lumen::FShaderParameterMap::Num () const noexcept
+/* */
+
+inline Lumen::USize Lumen::FShaderParameterMap::Size () const noexcept
 {
     return Allocations.size();
 }
+
+/* */
 
 inline const Lumen::TMap<Lumen::FString, Lumen::FShaderParameterAllocation> &
 Lumen::FShaderParameterMap::GetAllocations () const noexcept

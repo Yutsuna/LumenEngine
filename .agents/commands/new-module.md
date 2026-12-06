@@ -27,13 +27,20 @@ description: Scaffold a new Source module, wire it into the build, and prepare i
 5. If the module is a shared library: mark public classes with
    `<NAME>_EXPORT` (upper-cased module name) and include the generated
    `<Name>Export.hpp` in public headers (`Scripts/Meson/ExportTemplate.hpp.inl`).
-6. If the module must boot at runtime (engine module), derive from `TModule<T>`
-   and use `LUMEN_REGISTER_MODULE` in its private source (the macro lives in
-   `Source/Launch/Public/Engine/LaunchEngineModule.hpp`). `FModuleManager`
-   reconciles the registered descriptors; there is no
-   `Source/Launch/Public/Engine/Modules/` directory to edit.
+6. Being listed in `ModuleNames` compiles the module; it does not boot it.
+   There is no module-registration macro or manager. Boot is Runtime's job:
+   `Runtime::FEngineRuntime` is the composition root — it creates its private
+   providers (`Source/Runtime/Private/Engine/Modules/`, `FEngineModule`
+   subclasses), starts them, delegates to the frame loop and stops them in
+   reverse order (`modules/Runtime.md`). Launch only parses
+   `Runtime::FEngineConfig` from the command line/file and transfers it to
+   `Runtime::Run`; it registers nothing (`modules/Launch.md`). So if the new
+   module must run at engine boot, consume it from a Runtime provider (add
+   the provider there, wired to the `FEngineBus` topics/requests) and list
+   the module in that consumer's `Depends`/`PrivateDepends` (step 3) — do
+   not invent a registration layer in Launch.
 7. Reconfigure: `meson setup Build --reconfigure` on an existing tree (a
-   fresh tree is configured without it — `rules/build.md:73-75`). New module
+   fresh tree is configured without it — `rules/build.md:76-82`). New module
    names must not
    collide with tags: the PR scope will pick up `Source/<Name>` automatically
    (`workflows/git-workflow.md`).

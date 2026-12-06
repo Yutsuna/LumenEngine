@@ -13,7 +13,7 @@
 #include <Tests/UnitTestAssertionFailure.hpp>
 #include <Tests/UnitTestTypes.hpp>
 
-#include <Concepts/IsIntegral.hpp>
+#include <Concepts/Numeric.hpp>
 #include <Concepts/SameAs.hpp>
 
 #include <format>

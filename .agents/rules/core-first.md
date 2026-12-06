@@ -62,7 +62,7 @@ condition variables, locks, the HAL and the algorithms).
 | Error value | `std::expected` | `TExpected<T, E>` + `TUnexpected<E>`, `Unexpect`, `MakeUnexpected` (`Templates/Expected.hpp`, `Templates/Unexpected.hpp`) |
 | Monadic pipeline | ad-hoc `if` chains | `FMonadic`: `Transform` / `AndThen` / `OrElse` / `Inspect` / `ValueOr` / `ValueOrElse` (`Templates/Monadic.hpp`; inherited by `TOptional`, `TExpected` and non-array `TUniquePtr`) |
 | Callable | `std::function` | `TFunction<Signature>` (`Templates/Function.hpp`) |
-| Events / multicast callbacks | hand-rolled listener arrays | `TMulticastDelegate<TArgs...>`, `FSubscription`, `TDelegateCallback<TArgs...>` (`Delegates/MulticastDelegate.hpp`; call `Reserve` before `Subscribe`) |
+| Events / multicast callbacks | hand-rolled listener arrays | `TMulticastDelegate<TArgs...>`, `FSubscription`, `TDelegateCallback<TArgs...>` (`Services/MulticastDelegate.hpp`; call `Reserve` before `Subscribe`) |
 | String / view | `std::string` / `std::string_view` | `FString` / `FStringView` |
 | Span | `std::span` | `TSpan<T>` (`Memory/Span.hpp`) |
 | Unique ownership | `std::unique_ptr` / `std::make_unique` | `TUniquePtr<T>` / `MakeUnique<T>` |
@@ -89,7 +89,7 @@ condition variables, locks, the HAL and the algorithms).
 | Index / descriptor allocation | hand-rolled free list or bitmap | `FIndiceAllocator` / `FIndiceHeapAllocator` (`Memory/IndiceAllocator.hpp`) |
 | Path / file / directory | `std::filesystem` | `Filesystem::FPath`, `FFile`, `FDirectory`, `IFileSystem`, `IFileHandle` (`Filesystem/*.hpp`) |
 | Logging | `printf` / `std::cout` | `FLogger`, `FLogCategory`, `LUMEN_LOG*` (`Logging/*.hpp`) |
-| Enum → name / reflection / JSON | ad-hoc `switch` / macros | `CReflected`, `Meta::EnumName`, `Meta::EnumQualifiedName` (`Meta/Reflection.hpp`), `Meta::SerializeToJSON` (`Meta/SerializeToJSON.hpp`) |
+| Enum → name / reflection / JSON | ad-hoc `switch` / macros | `CReflected`, `Meta::EnumName`, `Meta::EnumQualifiedName` (`Meta/Reflection.hpp`), `Parser::ToJSON` (`Parser/ParserJSON.hpp`) |
 | Invoke | `std::invoke` | `Invoke`, `TInvokeResult` / `TInvokeResultT`, `TIsInvocable` / `TIsInvocableV` (`Templates/Invoke.hpp`) |
 | Sort | `std::sort` / `std::stable_sort` | `Algo::Sort` / `Algo::StableSort` (`Algo/Sort.hpp`; introsort variants in `Algo/{IntroSort,QuickSort,HeapSort,InsertionSort}.hpp`) |
 | Range access / traits | `std::ranges` | `Algo::Begin` / `End` / `IterMove`, `Concepts::CRange` / `CInputRange` / `CBorrowedRange` (`Algo/Range.hpp`) |
@@ -122,8 +122,9 @@ constraints instead of spelling out `std::constructible_from`,
 | --- | --- |
 | `Concepts/ConstructibleFrom.hpp` | `CConstructibleFrom` |
 | `Concepts/ConvertibleTo.hpp` | `CConvertibleTo` |
-| `Concepts/IsBool.hpp` | `CIsBool` |
-| `Concepts/IsIntegral.hpp` | `CIsIntegral` |
+| `Concepts/Boolean.hpp` | `CIsBool` |
+| `Concepts/Numeric.hpp` | `CIsIntegral`, `CIsFloatingPoint`, `CIsArithmetic`, `CIsSignedIntegral`, `CIsUnsignedIntegral`, `CIsNumber` |
+| `Concepts/RemoveCv.hpp` | `TRemoveCvV` / `TRemoveCVvVT` (trait, not a concept) |
 | `Concepts/IsInvocable.hpp` | `CIsInvocable` (in `Lumen::Concepts`) |
 | `Concepts/IsLockable.hpp` | `CIsLockable` |
 | `Concepts/IsStringLike.hpp` | `CIsStringLike` |

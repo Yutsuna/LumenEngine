@@ -31,18 +31,17 @@ not a rule file; `agents/README.md` is an internal index.
 
 | Module | Status | Doc |
 | --- | --- | --- |
-| `Core` | built (shared library) | `modules/Core.md` |
-| `Maths` | built (shared library) | `modules/Maths.md` |
+| `Core` | built (shared library; includes the Maths types) | `modules/Core.md` |
 | `RHI` | built (shared library; Null + validation backends) | `modules/RHI.md` |
 | `RHIOpenGL` | built (OpenGL 4.6; EGL on Linux/macOS, WGL on Windows; full conformance matrix on Linux) | `modules/RHIOpenGL.md` |
 | `Scene` | built (shared library) | `modules/Scene.md` |
 | `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
 | `ShaderCompiler` | built (shared library; CPU frontend + declarative program library) | `modules/ShaderCompiler.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
-| `Launch` | built (shared library; generic kernel and plugin host) | `modules/Launch.md` |
-| `Runtime` | built (shared library; domain services and native providers) | `modules/Runtime.md` |
-| `TestPlugin` | built (shared-library plugin fixture; not statically linked by its host) | `modules/Runtime.md` |
-| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:24`); do not depend on it | `modules/RHIVulkan.md` |
+| `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
+| `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |
+| `TestPlugin` | listed in `ModuleNames` (`Source/meson.build:27`) but no `Source/TestPlugin/` exists, so the `is_file` gate (`:34`) skips it — not compiled | — |
+| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:28`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
 has a `meson.build` in its `Source/` directory.
@@ -57,16 +56,18 @@ backend.
 
 - Up to three build trees: `Build` (Debug, ASan+UBSan), `Build-Release`
   (Release, `-O3`, benchmarks enabled) and `Build-TSAN` (Debug, TSan).
-  `Scripts/Tools/BuildMeson.ps1` probes sanitizer runtimes and skips trees whose
-  runtime is missing (MSYS2 UCRT64 GCC ships none); `Scripts/Tools/BuildMeson.bash`
+  `Scripts/Windows/BuildMeson.ps1` probes sanitizer runtimes: without a TSan
+  runtime it skips `Build-TSAN` (MSYS2 UCRT64 GCC ships none), and without
+  ASan/UBSan it configures `Build` as plain Debug; `Scripts/Linux/BuildMeson.bash`
   is the Linux/Nix devshell script where all runtimes exist. Every tree that
   is configured must compile cleanly at the end of a task.
 - `.agents/` is the canonical agent-documentation directory. `.kimi-code` and
   `.opencode` are symbolic links to it: never edit files through those paths;
   all agent-documentation changes must be made directly under `.agents/`.
 - All commands run inside the active local toolchain (direnv loads it via
-  `.envrc`: Nix devshell on Linux/macOS, MSYS2 UCRT64 on Windows; CI uses
-  `nix develop` explicitly), e.g. `meson compile -C Build`. Never rely on
+  `.envrc`: Nix devshell on Linux/macOS, MSYS2 UCRT64 on Windows; CI spells
+  it out explicitly — `nix develop` on Linux, `.\Scripts\Windows\Setup.ps1
+  -Command "meson …"` on Windows), e.g. `meson compile -C Build`. Never rely on
   globally installed compilers or build tools. The root `.gitignore` covers
   `Build/` and `Build-Release/` only; a locally created `Build-TSAN/` must be
   ignored separately or removed before committing.

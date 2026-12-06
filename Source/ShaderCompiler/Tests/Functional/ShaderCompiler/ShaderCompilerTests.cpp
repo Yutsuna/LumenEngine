@@ -19,8 +19,6 @@ namespace
     {
         FShaderCompilerConfig Config;
         Config.FileSystem = StaticCastSharedPtr<Filesystem::IFileSystem>( InFileSystem );
-        Config.Backend    = MakeShaderSourceBackend();
-        Config.Cache      = MakeShaderMemoryCache();
         return Config;
     }
 
@@ -127,7 +125,7 @@ LUMEN_TEST( ShaderCompiler, ReflectsStd140UniformBlock )
         return;
     }
     LUMEN_CHECK_EQ( ( *Result )->ResourceTable.InlineConstantBytes, 96U );
-    LUMEN_CHECK_EQ( ( *Result )->ParameterMap.Num(), 6U );
+    LUMEN_CHECK_EQ( ( *Result )->ParameterMap.Size(), 6U );
     const TOptional<FShaderParameterAllocation> CameraUp = ( *Result )->ParameterMap.Find( "CameraUp" );
     LUMEN_CHECK( CameraUp.HasValue() );
     if ( CameraUp )
@@ -180,7 +178,6 @@ LUMEN_TEST( ShaderCompiler, WarnsOnMissingBindingSlotOutsideStrictMode )
     LUMEN_CHECK( Result );
     if ( Result )
     {
-        // A sampler without a binding is diagnosed but never registered at slot 0.
         LUMEN_CHECK_EQ( ( *Result )->ResourceTable.Bindings.size(), 0U );
         const Bool HasWarning =
             Algo::AnyOf( ( *Result )->Diagnostics, [] ( const FShaderDiagnostic &InDiagnostic ) noexcept -> Bool
@@ -333,7 +330,7 @@ LUMEN_TEST( ShaderCompiler, ReflectsPrecisionQualifiedSampler )
     }
 }
 
-LUMEN_TEST( ShaderCompiler, RejectsUnsupportedStd140MemberType )
+LUMEN_TEST( ShaderCompiler, ReflectsMatrixAndArrayStd140Members )
 {
     auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
     FileSystem->AddFile( "Bad.frag", FString( "#version 460 core\n"
@@ -388,12 +385,12 @@ LUMEN_TEST( ShaderCompiler, RejectsUnknownStd140MemberType )
 LUMEN_TEST( ShaderCompiler, WarnsWhenConditionalDirectivesAreReflected )
 {
     auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    FileSystem->AddFile( "Conditional.frag", FString( "#version 460 core\n"
-                                                      "#ifdef NEVER_DEFINED\n"
-                                                      "layout( binding = 0 ) uniform sampler2D Tex;\n"
-                                                      "#endif\n"
-                                                      "out vec4 OutColor;\n"
-                                                      "void main() { OutColor = vec4( 1.0 ); }\n" ) );
+    FileSystem->AddFile( "Conditional.frag", "#version 460 core\n"
+                                             "#ifdef NEVER_DEFINED\n"
+                                             "layout( binding = 0 ) uniform sampler2D Tex;\n"
+                                             "#endif\n"
+                                             "out vec4 OutColor;\n"
+                                             "void main() { OutColor = vec4( 1.0 ); }\n" );
 
     FShaderCompiler Compiler( MakeConfig( FileSystem ) );
     const FShaderCompileResult Result = Compiler.Compile( MakeInput( "Conditional.frag" ) );
@@ -407,6 +404,63 @@ LUMEN_TEST( ShaderCompiler, WarnsWhenConditionalDirectivesAreReflected )
                    InDiagnostic.Severity == EShaderDiagnosticSeverity::Warning;
         } );
         LUMEN_CHECK( HasWarning );
+    }
+}
+
+LUMEN_TEST( ShaderCompiler, RejectsMalformedStd140ArrayDeclarator )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "MalformedArray.frag", "#version 460 core\n"
+                                                "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                                "{\n"
+                                                "    float Weights[];\n"
+                                                "};\n"
+                                                "void main() {}\n" );
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "MalformedArray.frag" ) );
+    LUMEN_CHECK( not Result );
+    if ( not Result )
+    {
+        LUMEN_CHECK_EQ( std::move( Result ).Error().Code, EShaderIssueCode::ReflectionFailed );
+    }
+}
+
+LUMEN_TEST( ShaderCompiler, RejectsOverflowingStd140ArraySize )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "OverflowingArray.frag", "#version 460 core\n"
+                                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                                  "{\n"
+                                                  "    float Weights[268435456];\n"
+                                                  "};\n"
+                                                  "void main() {}\n" );
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "OverflowingArray.frag" ) );
+    LUMEN_CHECK( not Result );
+    if ( not Result )
+    {
+        LUMEN_CHECK_EQ( std::move( Result ).Error().Code, EShaderIssueCode::ReflectionFailed );
+    }
+}
+
+LUMEN_TEST( ShaderCompiler, RequiresExactBindingLayoutKey )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "BindingKey.frag", "#version 460 core\n"
+                                            "layout( notbinding = 2 ) uniform sampler2D Source;\n"
+                                            "void main() {}\n" );
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    FShaderCompileInput Input = MakeInput( "BindingKey.frag" );
+    Input.Flags               = EShaderCompileFlags::StrictMode;
+
+    const FShaderCompileResult Result = Compiler.Compile( Input );
+    LUMEN_CHECK( not Result );
+    if ( not Result )
+    {
+        LUMEN_CHECK_EQ( std::move( Result ).Error().Code, EShaderIssueCode::MissingBindingSlot );
     }
 }
 

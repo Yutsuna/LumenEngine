@@ -9,6 +9,13 @@
 
 #include <ShaderCompiler/ShaderCompilerState.hpp>
 
+namespace
+{
+
+constexpr Lumen::USize ShaderCacheEntryCapacity = 512U;
+
+} // namespace
+
 /**
  * Public
  */
@@ -21,9 +28,117 @@ Lumen::FShaderCompilerState::FShaderCompilerState ( FShaderCompilerConfig InConf
     }
     if ( not Config.Cache.IsValid() )
     {
-        Config.Cache = MakeShaderMemoryCache();
+        Config.Cache = TSharedPtr<FShaderCompileCache>( MakeShareable( new FShaderCompileCache( ShaderCacheEntryCapacity ) ) );
     }
 }
+
+/* */
+
+Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShaderCompileInput &InInput ) noexcept
+{
+    if ( InInput.VirtualSourceFile.empty() )
+    {
+        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, "Empty shader source file name." ) );
+    }
+
+    /**
+     * INFO: Calculate preprocess time
+     */
+
+    const Float64 BeginSeconds = HAL::FPlatformTime::Seconds();
+    LUMEN_EXPECT( Preprocessed, Preprocessor.Run( InInput, Config.GetFileSystem() ) );
+    const Float64 PreprocessSeconds = HAL::FPlatformTime::Seconds() - BeginSeconds;
+    const USize SourceBytes         = Preprocessed.Source.size();
+
+    /**
+     * INFO: Get cache key and check cache
+     */
+
+    const UInt64 Key = ComputeCacheKey( InInput, Preprocessed );
+    if ( not HasAnyFlags( InInput.Flags, EShaderCompileFlags::SkipCache ) )
+    {
+        if ( const TOptional<FShaderCompileOutputRef> Cached = Config.Cache->Find( Key ) )
+        {
+            RecordCacheAccess( true );
+            return *Cached;
+        }
+    }
+    RecordCacheAccess( false );
+
+    /**
+     * INFO: Parse shader reflection
+     */
+
+    FShaderCompileOutput Output;
+    LUMEN_TRY_EXPECT_ERROR( FShaderReflectionParser::Parse( Preprocessed.Source, Preprocessed, InInput.Stage, InInput.Flags,
+                                                            Output.ParameterMap, Output.ResourceTable, Output.Diagnostics ) );
+
+    /**
+     * INFO: Translate shader
+     */
+
+    const Float64 TranslateBegin = HAL::FPlatformTime::Seconds();
+    LUMEN_EXPECT( Translated, Config.Backend->Translate( InInput, Preprocessed ) );
+    const Float64 TranslateSeconds = HAL::FPlatformTime::Seconds() - TranslateBegin;
+
+    /**
+     * INFO: Populate translated output
+     */
+
+    Translated.ParameterMap  = std::move( Output.ParameterMap );
+    Translated.ResourceTable = std::move( Output.ResourceTable );
+    Algo::ForEach( Preprocessed.Diagnostics, [&Translated] ( const FShaderDiagnostic &InDiagnostic ) noexcept
+    {
+        Translated.Diagnostics.push_back( InDiagnostic );
+    } );
+    Algo::ForEach( Output.Diagnostics, [&Translated] ( FShaderDiagnostic &InDiagnostic ) noexcept
+    {
+        Translated.Diagnostics.push_back( std::move( InDiagnostic ) );
+    } );
+    Translated.Dependencies = Preprocessed.Dependencies;
+    if ( HasAnyFlags( InInput.Flags, EShaderCompileFlags::KeepPreprocessed ) )
+    {
+        Translated.Preprocessed.Emplace( std::move( Preprocessed ) );
+    }
+
+    /**
+     * INFO: Move translated output into final shared pointer
+     */
+
+    TSharedRef<FShaderCompileOutput> Final = MakeShared<FShaderCompileOutput>( std::move( Translated ) );
+    if ( not HasAnyFlags( InInput.Flags, EShaderCompileFlags::SkipCache ) )
+    {
+        Config.Cache->Store( Key, FShaderCompileOutputRef( Final ) );
+    }
+
+    /**
+     * INFO: Record timings and return final shared pointer
+     */
+
+    RecordTimings( PreprocessSeconds, TranslateSeconds, SourceBytes, Final->Code.size() );
+    return FShaderCompileOutputRef( Final );
+}
+
+/* */
+
+Lumen::FShaderCompileStats Lumen::FShaderCompilerState::GetAggregateStats () const noexcept
+{
+    const HAL::TSharedLock<HAL::FPlatformSharedMutex> Lock( Mutex );
+    return Aggregate;
+}
+
+/* */
+
+void Lumen::FShaderCompilerState::ClearCache () noexcept
+{
+    Config.Cache->Clear();
+}
+
+/**
+ * Private
+ */
+
+/* */
 
 Lumen::UInt64 Lumen::FShaderCompilerState::ComputeCacheKey ( const FShaderCompileInput &InInput,
                                                              const FShaderPreprocessOutput &InPreprocessed ) const noexcept
@@ -41,89 +156,31 @@ Lumen::UInt64 Lumen::FShaderCompilerState::ComputeCacheKey ( const FShaderCompil
     return Hash;
 }
 
-void Lumen::FShaderCompilerState::RecordCacheHit () noexcept
+/* */
+
+void Lumen::FShaderCompilerState::RecordCacheAccess ( const Bool bInHit ) noexcept
 {
-    HAL::TUniqueLock<HAL::FPlatformSharedMutex> Lock( Mutex );
-    ++Aggregate.CacheHits;
+    const HAL::TUniqueLock<HAL::FPlatformSharedMutex> Lock( Mutex );
+    if ( bInHit )
+    {
+        ++Aggregate.CacheHits;
+    }
+    else
+    {
+        ++Aggregate.CacheMisses;
+    }
 }
 
-void Lumen::FShaderCompilerState::RecordCacheMiss () noexcept
-{
-    HAL::TUniqueLock<HAL::FPlatformSharedMutex> Lock( Mutex );
-    ++Aggregate.CacheMisses;
-}
+/* */
 
 void Lumen::FShaderCompilerState::RecordTimings ( const Float64 InPreprocessSeconds,
                                                   const Float64 InTranslateSeconds,
                                                   const USize InSourceBytes,
                                                   const USize InOutputBytes ) noexcept
 {
-    HAL::TUniqueLock<HAL::FPlatformSharedMutex> Lock( Mutex );
+    const HAL::TUniqueLock<HAL::FPlatformSharedMutex> Lock( Mutex );
     Aggregate.PreprocessSeconds += InPreprocessSeconds;
     Aggregate.TranslateSeconds += InTranslateSeconds;
     Aggregate.SourceBytes += InSourceBytes;
     Aggregate.OutputBytes += InOutputBytes;
-}
-
-Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShaderCompileInput &InInput ) noexcept
-{
-    if ( InInput.VirtualSourceFile.empty() )
-    {
-        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, "Empty shader source file name." ) );
-    }
-
-    const Float64 BeginSeconds = HAL::FPlatformTime::Seconds();
-    LUMEN_EXPECT( Preprocessed, Preprocessor.Run( InInput, Config.GetFileSystem() ) );
-    const Float64 PreprocessSeconds = HAL::FPlatformTime::Seconds() - BeginSeconds;
-    const USize SourceBytes         = Preprocessed.Source.size();
-
-    const UInt64 Key = ComputeCacheKey( InInput, Preprocessed );
-    if ( not HasAnyFlags( InInput.Flags, EShaderCompileFlags::SkipCache ) )
-    {
-        if ( const TOptional<FShaderCompileOutputRef> Cached = Config.Cache->Find( Key ) )
-        {
-            RecordCacheHit();
-            return *Cached;
-        }
-    }
-    RecordCacheMiss();
-
-    auto Output = MakeShared<FShaderCompileOutput>();
-    LUMEN_TRY_EXPECT_ERROR( FShaderReflectionParser::Parse( Preprocessed.Source, Preprocessed, InInput.Stage, InInput.Flags,
-                                                            Output->ParameterMap, Output->ResourceTable, Output->Diagnostics ) );
-
-    const Float64 TranslateBegin = HAL::FPlatformTime::Seconds();
-    LUMEN_EXPECT( Translated, Config.Backend->Translate( InInput, Preprocessed ) );
-    const Float64 TranslateSeconds = HAL::FPlatformTime::Seconds() - TranslateBegin;
-
-    Translated.ParameterMap  = std::move( Output->ParameterMap );
-    Translated.ResourceTable = std::move( Output->ResourceTable );
-    Algo::ForEach( Output->Diagnostics, [&Translated] ( FShaderDiagnostic &InDiagnostic ) noexcept
-    {
-        Translated.Diagnostics.push_back( std::move( InDiagnostic ) );
-    } );
-    Translated.Dependencies = Preprocessed.Dependencies;
-    if ( HasAnyFlags( InInput.Flags, EShaderCompileFlags::KeepPreprocessed ) )
-    {
-        Translated.Preprocessed.Emplace( std::move( Preprocessed ) );
-    }
-
-    TSharedRef<FShaderCompileOutput> Final = MakeShared<FShaderCompileOutput>( std::move( Translated ) );
-    if ( not HasAnyFlags( InInput.Flags, EShaderCompileFlags::SkipCache ) )
-    {
-        Config.Cache->Store( Key, FShaderCompileOutputRef( Final ) );
-    }
-    RecordTimings( PreprocessSeconds, TranslateSeconds, SourceBytes, Final->Code.size() );
-    return FShaderCompileOutputRef( Final );
-}
-
-Lumen::FShaderCompileStats Lumen::FShaderCompilerState::GetAggregateStats () const noexcept
-{
-    HAL::TSharedLock<HAL::FPlatformSharedMutex> Lock( Mutex );
-    return Aggregate;
-}
-
-void Lumen::FShaderCompilerState::ClearCache () noexcept
-{
-    Config.Cache->Clear();
 }

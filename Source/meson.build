@@ -5,12 +5,11 @@
 
 subdir('Meson/')
 
+ExternalModuleDefinition = ModuleDefinition
+
 ModuleNames = [
     'Core',
-    'Maths',
     'RHI',
-    # Backends are built before Renderer: Renderer links them as private dependencies
-    # and selects one at startup. No backend is propagated to Renderer's consumers.
     'RHIOpenGL',
 ]
 
@@ -19,8 +18,8 @@ ModuleNames += [
     'Renderer',
     'ShaderCompiler',
     'AppCore',
-    'Launch',
     'Runtime',
+    'Launch',
     'TestPlugin'
     #'RHIVulkan',
 ]
@@ -30,9 +29,15 @@ ModuleDefinitions = []
 foreach ModuleName : ModuleNames
     if FileSystem.is_file(ModuleName / 'meson.build')
         subdir(ModuleName)
-        ModuleDefinitions += [ModuleDefinition + { 'SourceDirRel' : ModuleName }]
+        ModuleDefinitions += [ModuleDefinition + {
+            'SourceDirRel' : FileSystem.relative_to(ModuleDefinition.get('SourceDir'), SourceRoot)
+        }]
     endif
 endforeach
+
+ModuleDefinitions += [ExternalModuleDefinition + {
+    'SourceDirRel' : FileSystem.relative_to(ExternalModuleDefinition.get('SourceDir'), SourceRoot)
+}]
 
 subdir('Meson/Public')
 subdir('Meson/Private')

@@ -24,7 +24,7 @@ improves at once.
 
 ---
 
-# 1. Loop → `Algo` cookbook
+## 1. Loop → `Algo` cookbook
 
 ## 1.1 `Algo::ForEach` / `Algo::AnyOf` API surface
 
@@ -254,7 +254,7 @@ both ended, so no separate `size()` comparison is needed.
 
 ---
 
-# 2. `TOptional` cookbook
+## 2. `TOptional` cookbook
 
 Include `<Templates/Optional.hpp>`.
 
@@ -364,7 +364,7 @@ TOptional<FStringView> GetTitle ( const WindowId InId ) const noexcept
 Only valid in a function where `return {}` means empty — in practice a
 `TOptional`-returning function. In `TExpected<void, E>`, `return {}` means
 **success** and would hide the miss. It declares two locals in the enclosing
-scope (`Var##_lumenOptional_` and `Var`), so terminate with `;` and do not
+scope (`Var##LumenOptionalPriv` and `Var`), so terminate with `;` and do not
 reuse the name. Use `_` to discard the value: `LUMEN_OPTIONAL( _, Expr );`.
 
 ## 2.6 Optional carries an error → `LUMEN_TRY_OPTIONAL_ERROR( Expr )`
@@ -385,12 +385,13 @@ LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "Queue::Submit" ) );
 ```
 
 Inverted check: **HasValue means error present**. It is a `do { … }
-while( 0 )` block (no leaked locals, no runtime loop) and returns
-`MakeUnexpected( *Optional )` from the enclosing function.
+while( false )` block (one local, `LumenOptionalError_`, no runtime loop)
+and returns `Internal::PropagateError( *Optional )` from the enclosing
+function — the optional's value, converted to the enclosing error type.
 
 ---
 
-# 3. `TExpected` / `TUnexpected` cookbook
+## 3. `TExpected` / `TUnexpected` cookbook
 
 Includes: `<Templates/Expected.hpp>` (value + `void` specialization and the
 macros) and `<Templates/Unexpected.hpp>` (`FUnexpect`, `Unexpect`,
@@ -498,7 +499,8 @@ LUMEN_EXPECT( ShaderFormatsCheck, ValidateShaderFormats( InAdapter, InDesc.Requi
 return {};
 ```
 
-On failure it returns `MakeUnexpected( …Error() )`; on success `Var` is an
+On failure it returns `Internal::PropagateResultError( Expr )` — the result's
+own error, converted to the enclosing error type; on success `Var` is an
 `auto&&` bound to the unwrapped value (for `TExpected<void, E>` an opaque
 placeholder — use the next macro for void results). Branch is marked
 `[[unlikely]]`; it is the same branch manual code needs, not an extra one.
@@ -590,15 +592,15 @@ if ( not Result ) { Log( Result.Error() ); return MakeFallback(); }
 return Result;
 ```
 
-After (`Launch/Public/CLI/Inline/CommandLine.inl`):
+After (`RHI/Private/Memory/RHIMemoryAllocator.cpp:43-47`):
 
 ```cpp
-return Load()
-    .OrElse( [] ( const FError InError ) noexcept -> TExpected<TValue, FError>
-    {
-        Log( InError );
-        return MakeFallback();
-    } );
+return Allocator->Allocate( InDesc )
+    .OrElse( [this, &InDesc] ( const FRHIError &InError )
+{
+    Budget->Release( InDesc.Size );
+    return TExpected<FRHIAllocation, FRHIError>( TUnexpected<FRHIError>( InError ) );
+} );
 ```
 
 The callback receives `Error()` for `TExpected`, no arguments for `TOptional`.
@@ -667,7 +669,7 @@ the failure) — add the explicit branch.
 
 ---
 
-# 4. `FMonadic` reference (all six methods)
+## 4. `FMonadic` reference (all six methods)
 
 | Method | Callback input | Return | Skipped when |
 | --- | --- | --- | --- |
@@ -692,7 +694,7 @@ Tests/contract: `Source/Core/Tests/Functional/Templates/MonadicTests.cpp`.
 
 ---
 
-# 5. What CANNOT be simplified (and what costs something)
+## 5. What CANNOT be simplified (and what costs something)
 
 Reported honestly, against the stated definition of slow: an unnecessary
 conditional, or a second pass where one pass sufficed.
@@ -742,7 +744,7 @@ write the single manual pass instead, or add a Core algorithm with tests.
 
 ---
 
-# 6. Workflow
+## 6. Workflow
 
 1. Classify: absence → `TOptional`, failure → `TExpected<T, E>`; put it in the
    public signature.

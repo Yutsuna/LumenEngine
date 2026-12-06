@@ -203,8 +203,8 @@ foreach ModuleDefinition : ModuleDefinitions
         # the DLLs next to the executables removes any PATH requirement.
         SharedLibraryInstallDir = OSName == 'windows' ? get_option('bindir') : []
 
-        ModuleImplementation = static_library(
-            ModuleName + 'Implementation', PrivateSources,
+        ModuleImpl = static_library(
+            ModuleName + 'Impl', PrivateSources,
             include_directories : IncludeDirectories,
             dependencies : TargetDependencies,
             cpp_args : CompileArguments + BuildDefines,
@@ -214,7 +214,7 @@ foreach ModuleDefinition : ModuleDefinitions
         )
         ModuleTarget = shared_library(
             ModuleName,
-            link_whole : ModuleImplementation,
+            link_whole : ModuleImpl,
             include_directories : IncludeDirectories,
             dependencies : TargetDependencies,
             cpp_args : CompileArguments + BuildDefines,
@@ -234,13 +234,13 @@ foreach ModuleDefinition : ModuleDefinitions
         )
         ModuleTestDependency = declare_dependency(
             include_directories : PublicIncludeDirectories,
-            link_whole : ModuleImplementation,
+            link_whole : ModuleImpl,
             dependencies : TargetDependencies,
         )
 
         if HasTestExclusions
-            ModuleTestImplementation = static_library(
-                ModuleName + 'TestImplementation', TestPrivateSources,
+            ModuleTestImpl = static_library(
+                ModuleName + 'TestImpl', TestPrivateSources,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 cpp_args : CompileArguments + BuildDefines,
@@ -250,7 +250,7 @@ foreach ModuleDefinition : ModuleDefinitions
             )
             ModuleTestDependency = declare_dependency(
                 include_directories : PublicIncludeDirectories,
-                link_whole : ModuleTestImplementation,
+                link_whole : ModuleTestImpl,
                 dependencies : TargetDependencies,
             )
         endif

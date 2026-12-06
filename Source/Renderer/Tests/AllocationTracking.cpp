@@ -7,14 +7,18 @@
 #include <Core/CoreTypes.hpp>
 
 #include <AllocationTracking.hpp>
+#include <Maths/Macros.hpp>
 
-#include <cstddef>
 #include <cstdlib>
 #include <new>
 
 #if defined( LUMEN_PLATFORM_WINDOWS )
     #include <malloc.h>
 #endif
+
+/**
+ * Private
+ */
 
 namespace
 {
@@ -36,6 +40,10 @@ void FreeTrackedAllocation ( void *const InPointer,
     std::free( InPointer );
 }
 } // namespace
+
+/**
+ * Public
+ */
 
 Lumen::TAtomic<Lumen::UInt64> Lumen::GTrackedAllocations{ 0ULL };
 Lumen::TAtomic<Lumen::Bool> Lumen::bTrackingAllocations{ false };

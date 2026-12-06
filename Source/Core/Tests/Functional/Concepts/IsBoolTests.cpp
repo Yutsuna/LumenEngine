@@ -1,5 +1,5 @@
 
-#include <Concepts/IsBool.hpp>
+#include <Concepts/Boolean.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
