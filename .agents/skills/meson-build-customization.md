@@ -73,8 +73,8 @@ defines no such variable breaks collection.
 | --- | --- | --- | --- | --- |
 | `Name` | `Public:10`, `Private:13`, `Tests:15`, `Benchmarks:15` | Key in `PublicIncludes` / `GlobalModules` / `GlobalTestModules`; target name `<Name>`, `<Name>Tests`, `<Name>Benchmarks`; suite name; export macro prefix | **mandatory** (no default; read via `.get('Name')`) | `Core:22` `'Core'` |
 | `Type` | `Private:14` | Chooses one of three topologies (§3); unknown value → `error()` at `Private:274` | machinery: `'StaticLibrary'`; **scaffold: `'SharedLibrary'`** (`Scripts/Tools/NewModule.py:24`) | `Launch:8` `'SharedLibrary'` |
-| `SourceDir` | `Source:38,46` | Absolute module dir (`meson.current_source_dir()`); `Source/` derives `SourceDirRel` from it with `FileSystem.relative_to` | **mandatory** | `Core:24`, `Examples:9` |
-| `SourceDirRel` | derived at `Source:38,46`; read `Public:11`, `Private:15`, `Tests:16`, `Benchmarks:16` | Relative module dir under `SourceRoot`; stage files resolve it with `SourceRoot / <dir>` and compute includes via `FileSystem.relative_to`, so modules outside the engine tree work too | computed from `SourceDir` | `Source/meson.build:38` |
+| `SourceDir` | `Source:37,45` | Absolute module dir (`meson.current_source_dir()`); `Source/` derives `SourceDirRel` from it with `FileSystem.relative_to` | **mandatory** | `Core:24`, `Examples:9` |
+| `SourceDirRel` | derived at `Source:37,45`; read `Public:11`, `Private:15`, `Tests:16`, `Benchmarks:16` | Relative module dir under `SourceRoot`; stage files resolve it with `SourceRoot / <dir>` and compute includes via `FileSystem.relative_to`, so modules outside the engine tree work too | computed automatically from `SourceDir` | `Source/meson.build:37` |
 | `Private` | `Private:19,24`; `Tests:19,50`; `Benchmarks:20,51` | Implementation dir: globbed sources + private include dir | `'Private'` | `Core:25` |
 | `Public` | `Public:12` only | Public include dir exposed through `PublicIncludes` | `'Public'` | `Core:26` |
 | `Tests` | `Tests:20,51` | Test source dir + custom-main detection | `'Tests'` | `RHI:53` |
@@ -98,9 +98,9 @@ Globals the machinery supplies, not definition keys:
 
 | Symbol | Defined at | Used by |
 | --- | --- | --- |
-| `FileSystem = import('fs')` | `Meson:41` | `Source:38,46`, `Public:18`, `Private:27,33,64`, `Tests:24,43-44,59`, `Benchmarks:25,44-45,60` |
+| `FileSystem = import('fs')` | `Meson:41` | `Source:37,45`, `Public:18`, `Private:27,33,64`, `Tests:24,43-44,59`, `Benchmarks:25,44-45,60` |
 | `OSName = host_machine.system()` | `Meson:42` | `AppCore:8` |
-| `SourceRoot = meson.project_source_root() / 'Source'` | `Meson:56` | `Source:38,46`, `Private:18`, `Tests:18`, `Benchmarks:19` |
+| `SourceRoot = meson.project_source_root() / 'Source'` | `Meson:56` | `Source:37,45`, `Private:18`, `Tests:18`, `Benchmarks:19` |
 | `ALL_WARNINGS` | `Meson:6-29,37-39` | all module targets via `CompileArguments`; `Tests:80,87-88`; `Benchmarks:77,84-85` |
 | `ModuleDefinitions` | `Meson:58`, filled `Source:37-39,45-47` | all four stage files |
 | `PublicIncludes` | `Meson:51`, filled `Public:23` | `Private:21`, `Tests:56`, `Benchmarks:57` |
@@ -338,7 +338,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:274`).
 - Do not put args on the `shared_library()` wrapper; they belong on the
   implementation `static_library()` (`Private:206-224`).
 - Never hardcode a relative path such as `'../Examples'`; declare `SourceDir`
-  with `meson.current_source_dir()` and let `Source:38,46` derive `SourceDirRel`.
+  with `meson.current_source_dir()` and let `Source:37,45` derive `SourceDirRel`.
 - `Type` has two different defaults: machinery `StaticLibrary` vs scaffold
   `SharedLibrary` (`NewModule.py:24`). Always set it explicitly.
 - Shared-module tests need `ModuleTestDependency` / `link_whole`; benchmarks

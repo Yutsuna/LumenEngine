@@ -8,7 +8,7 @@
 
 One module with an internal layering by dependency direction, not by size:
 
-- `Parser/` — source loading/emission, virtual-file `#include` expansion,
+- `Parser/` — source loading/emission, virtual-file `#include` expansion and a
   deterministic `#define` prelude, line mapping, GLSL binding and std140
   uniform-block reflection.
 - `Cache/` — bounded, content-addressed in-memory cache.
@@ -70,10 +70,10 @@ assembler consumes `IRenderFeatureHost`.
 - Cache keys use only `Lumen::FHash::{StringHash, HashCombine}` from Core and
   cover the preprocessed source plus backend/stage/entry/flags — the define
   prelude and includes are already inside that source. `FShaderCompileCache`
-  directly aliases Core's bounded `TCache`; with the source backend it saves only
-  reflection and one copy, so its benefit appears with a heavier backend.
-  `CacheHits`/`CacheMisses` are cumulative counters in `GetAggregateStats()`, not
-  a sticky output flag.
+  directly aliases Core's bounded `TCache`; the cache is an extension point:
+  with the source backend it saves only reflection and one copy, so its benefit
+  appears with a heavier backend. `CacheHits`/`CacheMisses` are cumulative
+  counters in `GetAggregateStats()`, not a sticky output flag.
 - Outputs are immutable `TSharedPtr<const FShaderCompileOutput>`, so cache hits
   and consumers never copy bytecode, maps or strings. `ContentHash` remains the
   backend's hash of the compiled source; `KeepPreprocessed` attaches the
