@@ -58,7 +58,7 @@ namespace Runtime
 
     private:
 
-        void PopulateModules();
+        void PopulateModules ();
         TRuntimeResult<void> StartModules () noexcept;
         void StopModules () noexcept;
         void OnExitRequested ( const FBusExitRequested &InEvent ) noexcept;
