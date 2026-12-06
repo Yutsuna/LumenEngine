@@ -67,7 +67,7 @@ exactly `ModuleDefinition`; `Source/meson.build:32` copies it and injects
 | `Name` | `Public:10`, `Private:13`, `Tests:15`, `Benchmarks:15` | Key in `PublicIncludes` / `GlobalModules` / `GlobalTestModules`; target name `<Name>`, `<Name>Tests`, `<Name>Benchmarks`; suite name; export macro prefix | **mandatory** (no default; read via `.get('Name')`) | `Core:22` `'Core'` |
 | `Type` | `Private:14` | Chooses one of three topologies (§3); unknown value → `error()` at `Private:269` | machinery: `'StaticLibrary'`; **scaffold: `'SharedLibrary'`** (`Scripts/Tools/NewModule.py:24`) | `Launch:16` `'SharedLibrary'` |
 | `SourceDir` | **never read** | Inert — every module still declares it, but no `.get('SourceDir')` exists | n/a | `Core:24` |
-| `SourceDirRel` | injected at `Source/meson.build:32`; read `Public:11`, `Private:15`, `Tests:16`, `Benchmarks:16` | Relative module dir for `'../../@0@/@1@'.format(...)` includes and `SourceRoot / <dir>` paths | injected automatically | `Source/meson.build:32` |
+| `SourceDirRel` | injected at `Source/meson.build:32`; read `Public:11`, `Private:15`, `Tests:16`, `Benchmarks:16` | Relative module dir under `SourceRoot`; stage files resolve it with `SourceRoot / <dir>` and compute includes via `FileSystem.relative_to`, so modules outside the engine tree work too | injected automatically | `Source/meson.build:32` |
 | `Private` | `Private:19,24`; `Tests:19,50`; `Benchmarks:20,51` | Implementation dir: globbed sources + private include dir | `'Private'` | `Core:25` |
 | `Public` | `Public:12` only | Public include dir exposed through `PublicIncludes` | `'Public'` | `Core:26` |
 | `Tests` | `Tests:20,51` | Test source dir + custom-main detection | `'Tests'` | `RHI:53` |
@@ -85,6 +85,7 @@ exactly `ModuleDefinition`; `Source/meson.build:32` copies it and injects
 | `ExtraBenchmarkDependencies` | `Benchmarks:70` | Appends deps after the chosen module/test dep | `[]` | none in-tree — extension point |
 | `TestsExcludeFiles` | `Private:8,49-85` | Removes named sources from discovered test targets; bad entries fail at configure time | `[]` | `Launch:22` `['Main.cpp']` |
 | `BenchmarkTestDependency` | `Benchmarks:65` | `true` → link `GlobalTestModules` (implementation objects) instead of `GlobalModules` (shared lib) | `false` | `Renderer:21` `true` |
+| `ExtraCppArgs` | `Private:118` | Appended to `ALL_WARNINGS` for the module's compile args (defines, extra flags) | `[]` | parent-project game modules passing `-D` defines |
 
 Globals the machinery supplies, not definition keys:
 

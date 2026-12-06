@@ -20,7 +20,7 @@ to `.agents/`; an explicit `.agents/` prefix is equally valid.
 | `rules/testing.md` | adding or running tests or benchmarks |
 | `workflows/git-workflow.md` | creating commits or PRs |
 | `modules/<Module>.md` | working in `Source/<Module>/` (status, links, inventory) |
-| `agents/` | agent definitions — `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, `documentation` auditor of the `.agents/` corpus, and `test-writer` for unit-test authoring (definitions in `agents/*.md`) |
+| `agents/` | agent definitions — `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, `documentation` auditor of the `.agents/` corpus, `test-writer` for unit-test authoring, and `perf-auditor` for measured performance audits (definitions in `agents/*.md`) |
 | `commands/` | ready-made recipes: `build-debug`, `build-release`, `test`, `review`, `new-module` |
 | `skills/` | procedural guides: `core-abstractions`, `debug-sanitizer`, `write-benchmarks`, `nix-workflow`, `windows-workflow`, `meson-build-customization` (declarative Meson mechanics: `ModuleDefinition` keys, target types) |
 
@@ -37,6 +37,7 @@ not a rule file; `agents/README.md` is an internal index.
 | `RHIOpenGL` | built (OpenGL 4.6; EGL on Linux/macOS, WGL on Windows; full conformance matrix on Linux) | `modules/RHIOpenGL.md` |
 | `Scene` | built (shared library) | `modules/Scene.md` |
 | `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
+| `ShaderCompiler` | built (shared library; CPU frontend + declarative program library) | `modules/ShaderCompiler.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Launch` | built (shared library; generic kernel and plugin host) | `modules/Launch.md` |
 | `Runtime` | built (shared library; domain services and native providers) | `modules/Runtime.md` |
