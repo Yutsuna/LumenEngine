@@ -20,6 +20,7 @@ Lumen::FRenderGraph::FRenderGraph ( const FRenderGraphCapacities &InCapacities )
     AccessNodes.reserve( Capacities.PassCount * ( Capacities.ReadCountPerPass + Capacities.WriteCountPerPass ) );
     PassStates.reserve( Capacities.PassCount );
     ResourceStates.resize( Capacities.ResourceCount );
+    ResourceWriters.resize( Capacities.ResourceCount );
 
     /**
      * INFO: Reserve arena for topological order storage.
@@ -27,7 +28,7 @@ Lumen::FRenderGraph::FRenderGraph ( const FRenderGraphCapacities &InCapacities )
 
     TopologicalOrder.reserve( Capacities.PassCount );
     ExecutionOrder.reserve( Capacities.PassCount );
-    ReadyHeap.reserve( Capacities.PassCount );
+    ReadyHeap.Reserve( Capacities.PassCount );
     CullingStack.reserve( Capacities.PassCount );
     PassSegmentIndices.resize( Capacities.PassCount, InvalidRenderQueueSegmentIndex );
 
@@ -66,6 +67,7 @@ void Lumen::FRenderGraph::Reset () noexcept
      */
 
     ResourceStates.assign( Capacities.ResourceCount, FResourceCompilerState{} );
+    ResourceWriters.assign( Capacities.ResourceCount, 0U );
     PassSegmentIndices.assign( Capacities.PassCount, InvalidRenderQueueSegmentIndex );
 
     /**
@@ -74,7 +76,7 @@ void Lumen::FRenderGraph::Reset () noexcept
 
     TopologicalOrder.clear();
     ExecutionOrder.clear();
-    ReadyHeap.clear();
+    ReadyHeap.Clear();
     CullingStack.clear();
 
     /**

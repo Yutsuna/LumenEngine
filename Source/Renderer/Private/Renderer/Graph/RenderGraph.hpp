@@ -7,6 +7,7 @@
 
 #include <RHI/Memory/RHITransientBatch.hpp>
 #include <Renderer/Graph/RenderGraphTypes.hpp>
+#include <Templates/BinaryHeap.hpp>
 
 namespace Lumen
 {
@@ -14,6 +15,12 @@ namespace Lumen
 class FRenderGraphBuilder;
 class FRenderGraphCompiler;
 class FCompiledRenderGraph;
+class FResourceDependencyBuilder;
+class FTopologicalSorter;
+class FPassCuller;
+class FLifetimeBuilder;
+class FQueueSegmentBuilder;
+class FTransitionBuilder;
 
 /**
  * @class FRenderGraph
@@ -65,6 +72,7 @@ private:
     {
         UInt32 FirstAccess                  = InvalidRenderResourceIndex;
         UInt32 LastAccess                   = InvalidRenderResourceIndex;
+        UInt32 LastWriteAccess              = InvalidRenderResourceIndex;
         UInt32 LastBarrierPass              = InvalidRenderPassOrdinal;
         RHI::ERHIResourceState BarrierState = RHI::ERHIResourceState::Undefined;
         RHI::ERHIQueueType BarrierQueue     = RHI::ERHIQueueType::Graphics;
@@ -81,10 +89,11 @@ private:
     TVector<FAccessNode> AccessNodes;
     TVector<FPassCompilerState> PassStates;
     TVector<FResourceCompilerState> ResourceStates;
+    TVector<UInt8> ResourceWriters;
 
     TVector<UInt32> TopologicalOrder;
     TVector<UInt32> ExecutionOrder;
-    TVector<UInt32> ReadyHeap;
+    TBinaryHeap<UInt32> ReadyHeap;
     TVector<UInt32> CullingStack;
     TVector<UInt32> PassSegmentIndices;
 
@@ -99,6 +108,12 @@ private:
     friend class FRenderGraphBuilder;
     friend class FRenderGraphCompiler;
     friend class FCompiledRenderGraph;
+    friend class FResourceDependencyBuilder;
+    friend class FTopologicalSorter;
+    friend class FPassCuller;
+    friend class FLifetimeBuilder;
+    friend class FQueueSegmentBuilder;
+    friend class FTransitionBuilder;
 };
 
 } // namespace Lumen
