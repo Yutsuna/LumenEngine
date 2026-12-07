@@ -3,9 +3,7 @@
  * @brief Implements #line transition mapping.
  */
 
-#include <algorithm>
-#include <iterator>
-
+#include <Algo/Find.hpp>
 #include <Core/CoreDefinitions.hpp>
 
 #include <ShaderCompiler/Parser/ShaderLineMap.hpp>
@@ -94,7 +92,7 @@ Lumen::FShaderLineMap Lumen::FShaderLineMap::Build ( const FStringView InSource,
 
 Lumen::FShaderSourceLocation Lumen::FShaderLineMap::Resolve ( const UInt32 InOutputLine ) const noexcept
 {
-    const auto After = std::ranges::upper_bound( Entries, InOutputLine, {}, &FEntry::OutputLine );
+    const auto After = Algo::UpperBound( Entries, InOutputLine, {}, &FEntry::OutputLine );
     if ( After == Entries.begin() )
     {
         return {};
