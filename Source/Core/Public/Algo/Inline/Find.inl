@@ -12,7 +12,10 @@
 
 #include <Concepts/Numeric.hpp>
 
+#include <functional>
+#include <iterator>
 #include <memory>
+#include <type_traits>
 #include <utility>
 
 /**
@@ -256,4 +259,111 @@ Lumen::Algo::FindIfNotOrNone ( TRangeType &&InRange, TPredicate &&InPredicate )
         }
     }
     return TOptional<TElement>();
+}
+
+/**
+ * LowerBound / UpperBound over a sorted range
+ *
+ * The half-based count loop needs a single iterator subtraction up front, then only
+ * `InFirst + Half` steps. Keeping the window as a count (instead of recomputing
+ * `InLast - InFirst` every iteration) is what guarantees O(log n) comparisons with
+ * no per-step distance recomputation on random-access iterators.
+ */
+
+template <class TIterator, class TValue>
+    requires std::random_access_iterator<TIterator>
+constexpr TIterator Lumen::Algo::LowerBound ( TIterator InFirst, TIterator InLast, const TValue &InValue )
+{
+    return LowerBound( InFirst, InLast, InValue, std::less<>{} );
+}
+
+template <class TIterator, class TValue, class TComparator>
+    requires std::random_access_iterator<TIterator>
+constexpr TIterator
+Lumen::Algo::LowerBound ( TIterator InFirst, TIterator InLast, const TValue &InValue, TComparator &&InComparator )
+{
+    auto &&Comp = std::forward<TComparator>( InComparator );
+
+    auto Count = InLast - InFirst;
+    while ( Count > 0 )
+    {
+        const auto Half     = Count / 2;
+        const TIterator Mid = InFirst + Half;
+        if ( Invoke( Comp, *Mid, InValue ) )
+        {
+            InFirst = Mid + 1;
+            Count -= Half + 1;
+        }
+        else
+        {
+            Count = Half;
+        }
+    }
+    return InFirst;
+}
+
+template <class TIterator, class TValue>
+    requires std::random_access_iterator<TIterator>
+constexpr TIterator Lumen::Algo::UpperBound ( TIterator InFirst, TIterator InLast, const TValue &InValue )
+{
+    return UpperBound( InFirst, InLast, InValue, std::less<>{} );
+}
+
+template <class TIterator, class TValue, class TComparator>
+    requires std::random_access_iterator<TIterator>
+constexpr TIterator
+Lumen::Algo::UpperBound ( TIterator InFirst, TIterator InLast, const TValue &InValue, TComparator &&InComparator )
+{
+    auto &&Comp = std::forward<TComparator>( InComparator );
+
+    auto Count = InLast - InFirst;
+    while ( Count > 0 )
+    {
+        const auto Half     = Count / 2;
+        const TIterator Mid = InFirst + Half;
+        if ( Invoke( Comp, InValue, *Mid ) )
+        {
+            Count = Half;
+        }
+        else
+        {
+            InFirst = Mid + 1;
+            Count -= Half + 1;
+        }
+    }
+    return InFirst;
+}
+
+template <class TRangeType, class TValue>
+    requires Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType>
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType> Lumen::Algo::LowerBound ( TRangeType &&InRange,
+                                                                                       const TValue &InValue )
+{
+    return LowerBound( Begin( InRange ), End( InRange ), InValue );
+}
+
+template <class TRangeType, class TValue, class TComparator>
+    requires( Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType> and
+              not std::random_access_iterator<std::decay_t<TRangeType>> )
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType>
+Lumen::Algo::LowerBound ( TRangeType &&InRange, const TValue &InValue, TComparator &&InComparator )
+{
+    return LowerBound( Begin( InRange ), End( InRange ), InValue, std::forward<TComparator>( InComparator ) );
+}
+
+template <class TRangeType, class TValue>
+    requires Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType>
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType> Lumen::Algo::UpperBound ( TRangeType &&InRange,
+                                                                                       const TValue &InValue )
+{
+    return UpperBound( Begin( InRange ), End( InRange ), InValue );
+}
+
+template <class TRangeType, class TValue, class TComparator>
+    requires( Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType> and
+              not std::random_access_iterator<std::decay_t<TRangeType>> )
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType>
+Lumen::Algo::UpperBound ( TRangeType &&InRange, const TValue &InValue, TComparator &&InComparator )
+{
+    return UpperBound( Begin( InRange ), End( InRange ), InValue, std::forward<TComparator>( InComparator ) );
 }

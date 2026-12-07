@@ -1,6 +1,6 @@
 /**
  * @file AlgoFindTest.cpp
- * @brief Exhaustive functional tests for every Algo::Find* overload.
+ * @brief Exhaustive functional tests for every Algo::Find* overload and the LowerBound/UpperBound bounds.
  */
 
 #include <Algo/Find.hpp>
@@ -11,6 +11,8 @@
 #include <Templates/Array.hpp>
 #include <Templates/Vector.hpp>
 
+#include <functional>
+#include <list>
 #include <type_traits>
 #include <utility>
 
@@ -45,6 +47,12 @@ namespace
     {
         return ( L % 3 ) == ( R % 3 );
     }
+
+    /** @brief Element searched heterogeneously by its Id member in the LowerBound/UpperBound tests. */
+    struct FKeyedEntry
+    {
+        Int32 Id;
+    };
 
     struct FOverloadedAddress
     {
@@ -151,9 +159,53 @@ namespace
                                          std::declval<FIntIterator>(), std::declval<FIntIterator>(), Int32{}, &SameMod3 ) ),
                                      TOptional<FIntIterator>> );
 
+    // LowerBound/UpperBound iterator overloads (return the iterator type, like Find).
+    static_assert(
+        Concepts::CIsSame<decltype( Algo::LowerBound( std::declval<FIntIterator>(), std::declval<FIntIterator>(), Int32{} ) ),
+                          FIntIterator> );
+    static_assert( Concepts::CIsSame<
+                   decltype( Algo::UpperBound( std::declval<FIntConstIterator>(), std::declval<FIntConstIterator>(), Int32{} ) ),
+                   FIntConstIterator> );
+    static_assert( Concepts::CIsSame<
+                   decltype( Algo::LowerBound( std::declval<FIntIterator>(), std::declval<FIntIterator>(), Int32{}, &LessThan ) ),
+                   FIntIterator> );
+    static_assert(
+        Concepts::CIsSame<decltype( Algo::UpperBound( std::declval<Int32 *>(), std::declval<Int32 *>(), Int32{}, &LessThan ) ),
+                          Int32 *> );
+
+    // LowerBound/UpperBound range overloads (return an iterator, never a pointer: End must be representable).
+    static_assert( Concepts::CIsSame<decltype( Algo::LowerBound( std::declval<TVector<Int32> &>(), Int32{} ) ), FIntIterator> );
+    static_assert(
+        Concepts::CIsSame<decltype( Algo::UpperBound( std::declval<const TVector<Int32> &>(), Int32{} ) ), FIntConstIterator> );
+    static_assert( Concepts::CIsSame<decltype( Algo::LowerBound( std::declval<TSpan<Int32>>(), Int32{} ) ),
+                                     decltype( Algo::Begin( std::declval<TSpan<Int32>>() ) )> );
+
+    // Bounds require random access: a bidirectional iterator, a non-random-access range and an
+    // owning (non-borrowed) range whose iterators would dangle are all rejected at compile time.
+    template <class TIterator>
+    concept CLowerBoundIterator = requires( TIterator It ) { Algo::LowerBound( It, It, Int32{} ); };
+
+    template <class TRangeType>
+    concept CLowerBoundRange = requires( TRangeType &&Range ) { Algo::LowerBound( std::forward<TRangeType>( Range ), Int32{} ); };
+
+    static_assert( CLowerBoundIterator<Int32 *> );
+    static_assert( CLowerBoundIterator<FIntIterator> );
+    static_assert( not CLowerBoundIterator<std::list<Int32>::iterator> );
+    static_assert( CLowerBoundRange<TVector<Int32> &> );
+    static_assert( CLowerBoundRange<TSpan<Int32>> );
+    static_assert( not CLowerBoundRange<TVector<Int32>> );
+    static_assert( not CLowerBoundRange<std::list<Int32> &> );
+
     constexpr Int32 ConstexprFindValues[] = { 7, 7, 42, 7, 7 };
     static_assert( Algo::Find( ConstexprFindValues, ConstexprFindValues + 5, 42 ) == ConstexprFindValues + 2 );
     static_assert( Algo::Find( ConstexprFindValues, 42 ) == ConstexprFindValues + 2 );
+
+    constexpr Int32 ConstexprSortedValues[] = { 1, 2, 2, 2, 3, 5 };
+    static_assert( Algo::LowerBound( ConstexprSortedValues, ConstexprSortedValues + 6, 2 ) == ConstexprSortedValues + 1 );
+    static_assert( Algo::UpperBound( ConstexprSortedValues, ConstexprSortedValues + 6, 2 ) == ConstexprSortedValues + 4 );
+    static_assert( Algo::LowerBound( ConstexprSortedValues, 2 ) == ConstexprSortedValues + 1 );
+    static_assert( Algo::UpperBound( ConstexprSortedValues, 9 ) == ConstexprSortedValues + 6 );
+    static_assert( Algo::LowerBound( ConstexprSortedValues, 0 ) == ConstexprSortedValues );
     static_assert( Concepts::CBorrowedRange<TSpan<Int32>> );
     static_assert( Concepts::CBorrowedRange<TVector<Int32> &> );
     static_assert( not Concepts::CBorrowedRange<TVector<Int32>> );
@@ -826,6 +878,166 @@ namespace
         } );
 
         LUMEN_CHECK_TRUE( Result == Values.data() + 1 );
+    }
+
+    /**
+     * LowerBound / UpperBound over sorted ranges.
+     */
+
+    /** @brief Sorted sequence with duplicates used by most bound tests. */
+    [[nodiscard]] TVector<Int32> SortedWithDuplicates ()
+    {
+        return MakeRange( { 1, 2, 2, 2, 3, 5 } );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Iter, FirstOfDuplicates )
+    {
+        TVector<Int32> Values = SortedWithDuplicates();
+
+        const auto It = Algo::LowerBound( Values.begin(), Values.end(), 2 );
+        LUMEN_CHECK_TRUE( It == Values.begin() + 1 );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Iter, AbsentValueGivesInsertionPoint )
+    {
+        TVector<Int32> Values = SortedWithDuplicates();
+
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values.begin(), Values.end(), 0 ) == Values.begin() );
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values.begin(), Values.end(), 4 ) == Values.begin() + 5 );
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values.begin(), Values.end(), 9 ) == Values.end() );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Iter, EmptyRange )
+    {
+        TVector<Int32> Values;
+
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values.begin(), Values.end(), 42 ) == Values.end() );
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values, 42 ) == Values.end() );
+    }
+
+    LUMEN_TEST( Algo_UpperBound_Iter, AfterDuplicates )
+    {
+        TVector<Int32> Values = SortedWithDuplicates();
+
+        const auto It = Algo::UpperBound( Values.begin(), Values.end(), 2 );
+        LUMEN_CHECK_TRUE( It == Values.begin() + 4 );
+    }
+
+    LUMEN_TEST( Algo_UpperBound_Iter, AbsentValueGivesFirstGreater )
+    {
+        TVector<Int32> Values = SortedWithDuplicates();
+
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Values.begin(), Values.end(), 0 ) == Values.begin() );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Values.begin(), Values.end(), 4 ) == Values.begin() + 5 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Values.begin(), Values.end(), 9 ) == Values.end() );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Values.begin(), Values.end(), 5 ) == Values.end() );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Range, AgreesWithIteratorOverload )
+    {
+        TVector<Int32> Values = SortedWithDuplicates();
+
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values, 3 ) == Values.begin() + 4 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Values, 3 ) == Values.begin() + 5 );
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values, 9 ) == Values.end() );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Values, 0 ) == Values.begin() );
+
+        const TVector<Int32> &ConstValues = Values;
+        LUMEN_CHECK_TRUE( Algo::LowerBound( ConstValues, 2 ) == ConstValues.begin() + 1 );
+        LUMEN_CHECK_EQ( *Algo::UpperBound( TSpan<Int32>( Values ), 2 ), 3 );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Iter, CustomComparatorDescending )
+    {
+        TVector<Int32> Values = MakeRange( { 9, 7, 7, 4, 1 } );
+
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values, 7, std::greater<>{} ) == Values.begin() + 1 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Values, 7, std::greater<>{} ) == Values.begin() + 3 );
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Values, 8, std::greater<>{} ) == Values.begin() + 1 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Values, 8, std::greater<>{} ) == Values.begin() + 1 );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Range, HeterogeneousValueByMember )
+    {
+        TVector<FKeyedEntry> Entries{ { 1 }, { 2 }, { 2 }, { 4 } };
+
+        const auto ById = [] ( auto &&Left, auto &&Right ) noexcept -> Bool
+        {
+            if constexpr ( Concepts::CIsSame<std::decay_t<decltype( Left )>, FKeyedEntry> )
+            {
+                return Left.Id < Right;
+            }
+            else
+            {
+                return Left < Right.Id;
+            }
+        };
+
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Entries, 2, ById ) == Entries.begin() + 1 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Entries, 2, ById ) == Entries.begin() + 3 );
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Entries, 3, ById ) == Entries.begin() + 3 );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Iter, LogarithmicComparisonCount )
+    {
+        TVector<Int32> Values( 1000U );
+        for ( USize Index = 0U; Index < Values.size(); ++Index )
+        {
+            Values[Index] = static_cast<Int32>( Index ) * 2;
+        }
+
+        USize Comparisons       = 0U;
+        const auto CountingLess = [&Comparisons] ( const Int32 Left, const Int32 Right ) noexcept -> Bool
+        {
+            ++Comparisons;
+            return Left < Right;
+        };
+
+        const auto Lower = Algo::LowerBound( Values.begin(), Values.end(), 1234, CountingLess );
+        LUMEN_CHECK_TRUE( Lower == Values.begin() + 617 );
+        LUMEN_CHECK_TRUE( Comparisons > 0U );
+        LUMEN_CHECK_TRUE( Comparisons <= 10U );
+
+        Comparisons      = 0U;
+        const auto Upper = Algo::UpperBound( Values.begin(), Values.end(), 1234, CountingLess );
+        LUMEN_CHECK_TRUE( Upper == Values.begin() + 618 );
+        LUMEN_CHECK_TRUE( Comparisons > 0U );
+        LUMEN_CHECK_TRUE( Comparisons <= 10U );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Iter, MatchesLinearScanForEverySizeAndNeedle )
+    {
+        for ( USize Size = 0U; Size <= 65U; ++Size )
+        {
+            TVector<Int32> Values( Size );
+            for ( USize Index = 0U; Index < Size; ++Index )
+            {
+                Values[Index] = static_cast<Int32>( Index / 2U );
+            }
+
+            for ( Int32 Needle = -1; Needle <= static_cast<Int32>( Size ); ++Needle )
+            {
+                USize ExpectedLower = Size;
+                USize ExpectedUpper = Size;
+                for ( USize Index = 0U; Index < Size; ++Index )
+                {
+                    if ( ExpectedLower == Size and Values[Index] >= Needle )
+                    {
+                        ExpectedLower = Index;
+                    }
+                    if ( ExpectedUpper == Size and Values[Index] > Needle )
+                    {
+                        ExpectedUpper = Index;
+                    }
+                }
+
+                const auto Lower = Algo::LowerBound( Values.begin(), Values.end(), Needle );
+                const auto Upper = Algo::UpperBound( Values, Needle );
+                LUMEN_CHECK_TRUE( Lower == Values.begin() + static_cast<ISize>( ExpectedLower ) );
+                LUMEN_CHECK_TRUE( Upper == Values.begin() + static_cast<ISize>( ExpectedUpper ) );
+                LUMEN_CHECK_TRUE( Lower <= Upper );
+            }
+        }
     }
 
     /**
