@@ -27,7 +27,7 @@ namespace Filesystem
      * @param InSearchRoots Ordered roots tried after the parent directory.
      * @return The first existing candidate path, or an empty value when none exists.
      */
-    [[nodiscard]] CORE_EXPORT TOptional<FPath> ResolveExistingPath ( IFileSystem &InFileSystem,
+    [[nodiscard]] CORE_EXPORT TOptional<FPath> ResolveExistingPath ( const IFileSystem &InFileSystem,
                                                                      FStringView InName,
                                                                      FStringView InParent,
                                                                      TSpan<const FString> InSearchRoots ) noexcept;
@@ -40,7 +40,7 @@ namespace Filesystem
      * @return The first existing candidate path, or an empty value when none exists.
      */
     [[nodiscard]] CORE_EXPORT TOptional<FPath>
-    ResolveExistingPath ( IFileSystem &InFileSystem, FStringView InName, TSpan<const FString> InSearchRoots ) noexcept;
+    ResolveExistingPath ( const IFileSystem &InFileSystem, FStringView InName, TSpan<const FString> InSearchRoots ) noexcept;
 
 } // namespace Filesystem
 
