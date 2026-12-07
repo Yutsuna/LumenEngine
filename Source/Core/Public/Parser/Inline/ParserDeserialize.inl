@@ -189,8 +189,9 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeEnum ( con
                         return {};
                     }
                 }
-                return MakeInvalidEnumeratorFailure( std::format( "unknown enumerator '{}' for {}", Part, Meta::TypeName<TEnum> ),
-                                                     InNode.Location, FString( InPath ) );
+                return MakeInvalidEnumeratorFailure(
+                    std::format( "unknown enumerator '{}' for {}", Part, Meta::TypeName<TEnum>() ), InNode.Location,
+                    FString( InPath ) );
             }
             Accumulated |= static_cast<FUnderlying>( *Match );
             if ( Bar == FString::npos )
@@ -212,7 +213,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeEnum ( con
         FUnderlying Underlying{};
         if ( not TryAssignInteger( InNode.Magnitude, InNode.bNegative, Underlying ) )
         {
-            return MakeOutOfRangeFailure( std::format( "value out of range for {}", Meta::TypeName<TEnum> ), InNode.Location,
+            return MakeOutOfRangeFailure( std::format( "value out of range for {}", Meta::TypeName<TEnum>() ), InNode.Location,
                                           FString( InPath ) );
         }
         OutValue = static_cast<TEnum>( Underlying );
@@ -260,7 +261,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeVariantAlt
         {
             return;
         }
-        const FStringView Name = Meta::TypeName<TAlternative>;
+        const FStringView Name = Meta::TypeName<TAlternative>();
         const Bool bHit        = NameEquals( Name, InTypeName, InOptions.bNoCaseSensitive );
         if ( not bHit )
         {
@@ -272,7 +273,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeVariantAlt
         {
             OutValue = std::move( Alternative );
         }
-    }.template operator()<TAlternatives>,
+    }.template operator()<TAlternatives>(),
         ... );
 
     return Result;
@@ -347,7 +348,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue /**<
         {
             if ( not TryAssignInteger( InNode.Magnitude, InNode.bNegative, OutValue ) )
             {
-                return MakeOutOfRangeFailure( std::format( "value out of range for {}", Meta::TypeName<Bare> ), InNode.Location,
+                return MakeOutOfRangeFailure( std::format( "value out of range for {}", Meta::TypeName<Bare>() ), InNode.Location,
                                               FString( InPath ) );
             }
             return {};
