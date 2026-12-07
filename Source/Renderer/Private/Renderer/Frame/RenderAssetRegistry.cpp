@@ -69,9 +69,10 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     LUMEN_EXPECT( Staging, UploadAllocator->Allocate( Lumen::RHI::FRHIAllocationDesc{
                                .Size = TotalBytes, .Alignment = 16ULL, .MemoryClass = Lumen::RHI::ERHIMemoryClass::Upload } ) );
 
-    Lumen::FScopedUploadRange UploadRange( UploadAllocator, Staging );
-    std::memcpy( Staging.MappedData.data(), InDesc.Positions.data(), static_cast<Lumen::USize>( InVertexBytes ) );
-    std::memcpy( Staging.MappedData.data() + static_cast<Lumen::USize>( InVertexBytes ), InDesc.Indices.data(),
+    Lumen::FScopedUploadRange UploadRange( UploadAllocator, std::move( Staging ) );
+    const Lumen::RHI::FRHIUploadAllocation &Allocation = UploadRange.GetAllocation();
+    std::memcpy( Allocation.MappedData.data(), InDesc.Positions.data(), static_cast<Lumen::USize>( InVertexBytes ) );
+    std::memcpy( Allocation.MappedData.data() + static_cast<Lumen::USize>( InVertexBytes ), InDesc.Indices.data(),
                  static_cast<Lumen::USize>( InIndexBytes ) );
 
     const Lumen::RHI::FRHIBufferDesc VertexDesc{ .Size         = InVertexBytes,
@@ -94,9 +95,9 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
 
     LUMEN_TRY_EXPECT_ERROR( CommandList->Begin() );
     LUMEN_TRY_EXPECT_ERROR(
-        CommandList->CopyBuffer( Staging.Buffer, VertexBuffer, Lumen::RHI::FRHIBufferCopy{ .Size = InVertexBytes } ) );
+        CommandList->CopyBuffer( Allocation.Buffer, VertexBuffer, Lumen::RHI::FRHIBufferCopy{ .Size = InVertexBytes } ) );
     LUMEN_TRY_EXPECT_ERROR( CommandList->CopyBuffer(
-        Staging.Buffer, IndexBuffer, Lumen::RHI::FRHIBufferCopy{ .SourceOffset = InVertexBytes, .Size = InIndexBytes } ) );
+        Allocation.Buffer, IndexBuffer, Lumen::RHI::FRHIBufferCopy{ .SourceOffset = InVertexBytes, .Size = InIndexBytes } ) );
     LUMEN_TRY_EXPECT_ERROR( CommandList->End() );
 
     const Lumen::UInt64 LastCompletedValue = InQueue.GetCompletedValue().Value;
