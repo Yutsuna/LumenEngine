@@ -10,7 +10,7 @@
  */
 
 Lumen::TOptional<Lumen::Filesystem::FPath>
-Lumen::Filesystem::ResolveExistingPath ( IFileSystem &InFileSystem,
+Lumen::Filesystem::ResolveExistingPath ( const IFileSystem &InFileSystem,
                                          const FStringView InName,
                                          const FStringView InParent,
                                          const TSpan<const FString> InSearchRoots ) noexcept
@@ -53,7 +53,7 @@ Lumen::Filesystem::ResolveExistingPath ( IFileSystem &InFileSystem,
 /* */
 
 Lumen::TOptional<Lumen::Filesystem::FPath> Lumen::Filesystem::ResolveExistingPath (
-    IFileSystem &InFileSystem, const FStringView InName, const TSpan<const FString> InSearchRoots ) noexcept
+    const IFileSystem &InFileSystem, const FStringView InName, const TSpan<const FString> InSearchRoots ) noexcept
 {
     return ResolveExistingPath( InFileSystem, InName, FStringView(), InSearchRoots );
 }

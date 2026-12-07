@@ -44,7 +44,9 @@ Lumen::Filesystem::FMemoryFileSystem::AddFile ( const FStringView InPath, const 
 /* */
 
 Lumen::TExpected<Lumen::TUniquePtr<Lumen::Filesystem::IFileHandle>, Lumen::Filesystem::EFileError>
-Lumen::Filesystem::FMemoryFileSystem::OpenFile ( const FPath &InPath, const EFileAccess, const EFileMode ) noexcept
+Lumen::Filesystem::FMemoryFileSystem::OpenFile ( const FPath &InPath,
+                                                 const EFileAccess LUMEN_UNUSED InAccess,
+                                                 const EFileMode LUMEN_UNUSED InMode ) noexcept
 {
     const HAL::TSharedLock<HAL::FPlatformSharedMutex> Lock( Mutex );
     const auto Found = Files.find( InPath.ToString() );
@@ -66,7 +68,7 @@ Lumen::Bool Lumen::Filesystem::FMemoryFileSystem::FileExists ( const FPath &InPa
 
 /* */
 
-Lumen::Bool Lumen::Filesystem::FMemoryFileSystem::DirectoryExists ( const FPath & ) const noexcept
+Lumen::Bool Lumen::Filesystem::FMemoryFileSystem::DirectoryExists ( const FPath LUMEN_UNUSED &InPath ) const noexcept
 {
     return false;
 }
@@ -83,7 +85,8 @@ Lumen::Filesystem::FMemoryFileSystem::DeleteFile ( const FPath &InPath ) noexcep
 /* */
 
 Lumen::TExpected<void, Lumen::Filesystem::EFileError>
-Lumen::Filesystem::FMemoryFileSystem::DeleteDirectory ( const FPath &, const Bool ) noexcept
+Lumen::Filesystem::FMemoryFileSystem::DeleteDirectory ( const FPath LUMEN_UNUSED &InPath,
+                                                        const Bool LUMEN_UNUSED bRecursive ) noexcept
 {
     return {};
 }
@@ -91,7 +94,7 @@ Lumen::Filesystem::FMemoryFileSystem::DeleteDirectory ( const FPath &, const Boo
 /* */
 
 Lumen::TExpected<void, Lumen::Filesystem::EFileError>
-Lumen::Filesystem::FMemoryFileSystem::CreateDirectory ( const FPath & ) noexcept
+Lumen::Filesystem::FMemoryFileSystem::CreateDirectory ( const FPath LUMEN_UNUSED &InPath ) noexcept
 {
     return {};
 }
@@ -99,7 +102,7 @@ Lumen::Filesystem::FMemoryFileSystem::CreateDirectory ( const FPath & ) noexcept
 /* */
 
 Lumen::TExpected<void, Lumen::Filesystem::EFileError>
-Lumen::Filesystem::FMemoryFileSystem::CreateDirectories ( const FPath & ) noexcept
+Lumen::Filesystem::FMemoryFileSystem::CreateDirectories ( const FPath LUMEN_UNUSED &InPath ) noexcept
 {
     return {};
 }
