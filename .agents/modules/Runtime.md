@@ -14,7 +14,12 @@
   produces this type directly and Runtime consumes the same object. Backend
   selection uses `ERendererBackend`, not a second string-based setting.
 - `Engine/EngineRuntime.hpp` — `FEngineRuntime` composition root, `Start`,
-  `Run`, `Stop`, `RequestExit`, bus access and `FEngineRunSummary`. Instances are
+  `Run`, `Stop`, `RequestExit`, `AddModule` (appends a client `FEngineModule`
+  after the engine providers, before `Start`), bus access, `FEngineRunSummary`
+  and the free `Run(FEngineConfig, const TDelegateCallback<FEngineRuntime &> &)`
+  overload that invokes the configure callback (Launch passes its registered
+  `GetGameBootstrap()` there) on the freshly built composition root before
+  `Start`. Instances are
   single-run: restarting after `Stop` returns `InvalidState`. The loop
   publishes `Frame.Input`, `Frame.Update`, then `Frame.PreRender` once per
   frame. It honors `RenderingConfig.MaxFrameRate`, `RuntimeConfig.MaxFrames`,

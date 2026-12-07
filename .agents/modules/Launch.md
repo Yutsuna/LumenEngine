@@ -6,8 +6,11 @@
 - **Status:** built.
 - **Role:** process entry-point and pre-launch layer. Launch initializes the
   logger, parses arguments directly into `Runtime::FEngineConfig`, reports
-  diagnostics and transfers that same configuration to Runtime. It owns no
-  alternate engine configuration and performs no field-by-field conversion.
+  diagnostics and transfers that same configuration to Runtime together with
+  the registered game bootstrap hook (`GetGameBootstrap()`), which Runtime
+  invokes before `Start` so a game can append its modules to the composition
+  root. It owns no alternate engine configuration and performs no
+  field-by-field conversion.
 
 ## Public surface
 
@@ -18,12 +21,21 @@
   `RuntimeConfig.MaxFrames` provides a bounded run (`0` means until exit).
 - `Launch/LaunchError.hpp` — `FLaunchError`, `ELaunchErrorCode` and
   `TLaunchResult`. Dynamic diagnostics own an `FString`; help maps to exit 0.
+- `Launch/LaunchGameBootstrap.hpp` — `FLaunchGameBootstrap`
+  (`TDelegateCallback<Runtime::FEngineRuntime &>`), `RegisterGameBootstrap`
+  (the last registration wins; an empty callback restores the engine-only
+  composition) and `GetGameBootstrap`. `GuardedMain` passes the registered
+  hook to the `Runtime::Run(FEngineConfig, InConfigure)` overload.
 
 ## Private surface
 
 - `Launch/LaunchEngine.hpp/.cpp` — `GuardedMain` performs only pre-launch and
-  moves the parsed `FEngineConfig` into `Runtime::Run`. It contains no frame
-  loop, configuration translation or concrete provider.
+  moves the parsed `FEngineConfig`, together with the registered game
+  bootstrap hook, into the configure overload of `Runtime::Run`. It contains
+  no frame loop, configuration translation or concrete provider.
+- `Launch/LaunchGameBoostrap.cpp` (spelling as on disk) — process-wide,
+  function-local storage for the registered game bootstrap hook, so game-side
+  static registrars do not depend on initialization order.
 - `Launch/LaunchEngineProcessGuard.hpp/.cpp` — RAII logger initialization and
   shutdown. OS exit signals are dispatched by Runtime on the game thread.
 - `Main.cpp` — exported process entry-point for executables linking libLaunch;

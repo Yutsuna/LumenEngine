@@ -40,8 +40,8 @@ not a rule file; `agents/README.md` is an internal index.
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |
-| `TestPlugin` | listed in `ModuleNames` (`Source/meson.build:27`) but no `Source/TestPlugin/` exists, so the `is_file` gate (`:34`) skips it — not compiled | — |
-| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:28`); do not depend on it | `modules/RHIVulkan.md` |
+| `TestPlugin` | listed in `ModuleNames` (`Source/meson.build:23`) but no `Source/TestPlugin/` exists, so the `is_file` gate (`:30`) skips it — not compiled | — |
+| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:24`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
 has a `meson.build` in its `Source/` directory.

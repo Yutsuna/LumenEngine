@@ -31,10 +31,11 @@
 - `Frame/RenderAssetTypes.hpp` (public) keeps only `ERenderAssetError` and
   `FRenderGeometryAssetDesc`; `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.
-- `RenderGraph/*` and `Execution/RenderFrameExtension.hpp` are private. Clients
-  implement `IRenderFeature` instead.
+- `Graph/RenderGraph*`, `Graph/CompiledRenderGraph.*` and
+  `Execution/RenderFrameExtension.hpp` (all under `Renderer/Private/Renderer/`)
+  are private. Clients implement `IRenderFeature` instead.
 - Barrier state (Committed/Pending) is owned and committed in
-  `Private/Backend/RenderFeatureHost.cpp`; features declare intent only and
+  `Private/Renderer/Backend/RenderFeatureHost.cpp`; features declare intent only and
   never carry transition arrays.
 - `IRenderFeatureHost::GetCapabilities().bSoftwareAdapter` is a neutral `Bool`
   letting clients detect software adapters (e.g. to lower render resolution).
@@ -45,7 +46,7 @@
   conformance/private include dirs and `BenchmarkTestDependency` are preserved
   in `Source/Renderer/meson.build`.
 - Tests inject a device through the internal hook in
-  `Private/Backend/StartWithTestDevice.hpp` (`StartWithTestDevice`), which also
+  `Private/Renderer/Backend/StartWithTestDevice.hpp` (`StartWithTestDevice`), which also
   accepts an optional swapchain for presentation tests. No device type appears
   in `Public/`.
 - `RHINullTestSupportSources` are linked only into tests/benchmarks; production
