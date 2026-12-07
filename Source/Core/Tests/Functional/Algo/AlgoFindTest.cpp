@@ -978,6 +978,40 @@ namespace
         LUMEN_CHECK_TRUE( Algo::LowerBound( Entries, 3, ById ) == Entries.begin() + 3 );
     }
 
+    LUMEN_TEST( Algo_LowerBound_Range, MemberPointerProjectionLikeStdRanges )
+    {
+        TVector<FKeyedEntry> Entries{ { 1 }, { 2 }, { 2 }, { 4 } };
+
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Entries, 2, {}, &FKeyedEntry::Id ) == Entries.begin() + 1 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Entries, 2, {}, &FKeyedEntry::Id ) == Entries.begin() + 3 );
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Entries.begin(), Entries.end(), 2, {}, &FKeyedEntry::Id ) == Entries.begin() + 1 );
+
+        // Projection-only shape: (range, value, projection) and (first, last, value, projection).
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Entries, 2, &FKeyedEntry::Id ) == Entries.begin() + 3 );
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Entries.begin(), Entries.end(), 2, &FKeyedEntry::Id ) == Entries.begin() + 1 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Entries.begin(), Entries.end(), 4, &FKeyedEntry::Id ) == Entries.end() );
+    }
+
+    LUMEN_TEST( Algo_LowerBound_Range, LambdaProjectionAndCustomComparator )
+    {
+        TVector<FKeyedEntry> Entries{ { 1 }, { 2 }, { 2 }, { 4 } };
+        TVector<FKeyedEntry> Descending{ { 4 }, { 2 }, { 2 }, { 1 } };
+
+        const auto IdOf = [] ( const FKeyedEntry &Entry ) noexcept -> Int32
+        {
+            return Entry.Id;
+        };
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Entries, 4, IdOf ) == Entries.begin() + 3 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Entries, 4, IdOf ) == Entries.end() );
+
+        const auto Greater = [] ( const Int32 Left, const Int32 Right ) noexcept -> Bool
+        {
+            return Left > Right;
+        };
+        LUMEN_CHECK_TRUE( Algo::LowerBound( Descending, 2, Greater, &FKeyedEntry::Id ) == Descending.begin() + 1 );
+        LUMEN_CHECK_TRUE( Algo::UpperBound( Descending, 2, Greater, &FKeyedEntry::Id ) == Descending.begin() + 3 );
+    }
+
     LUMEN_TEST( Algo_LowerBound_Iter, LogarithmicComparisonCount )
     {
         TVector<Int32> Values( 1000U );

@@ -153,6 +153,9 @@ namespace Concepts
     concept CBorrowedRange = CRange<TRangeType> and
                              ( std::is_lvalue_reference_v<TRangeType> or EnableBorrowedRangeV<std::remove_cvref_t<TRangeType>> );
 
+    template <class TIterator>
+    concept CRandomAccessIterator = std::random_access_iterator<TIterator>;
+
 } // namespace Concepts
 
 namespace Algo
