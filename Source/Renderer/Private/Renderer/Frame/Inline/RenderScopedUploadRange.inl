@@ -12,7 +12,7 @@
  */
 
 inline Lumen::FScopedUploadRange::FScopedUploadRange ( const Lumen::TSharedRef<Lumen::RHI::IRHIUploadAllocator> &InAllocator,
-                                                       Lumen::RHI::FRHIUploadAllocation &InAllocation ) noexcept
+                                                       Lumen::RHI::FRHIUploadAllocation InAllocation ) noexcept
     : Allocator( InAllocator ), Allocation( std::move( InAllocation ) )
 {
     /** Empty */
@@ -34,4 +34,11 @@ inline void Lumen::FScopedUploadRange::Free () noexcept
         static_cast<void>( Allocator->Free( Allocation.Allocation ) );
         bActive = false;
     }
+}
+
+/* */
+
+inline const Lumen::RHI::FRHIUploadAllocation &Lumen::FScopedUploadRange::GetAllocation () const noexcept
+{
+    return Allocation;
 }

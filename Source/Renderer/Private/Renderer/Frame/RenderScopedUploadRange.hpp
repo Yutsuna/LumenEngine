@@ -20,8 +20,11 @@ class FScopedUploadRange final
 {
 public:
 
+    /** @brief Takes ownership of the allocation; the caller must not use its moved-from copy. */
     FScopedUploadRange ( const Lumen::TSharedRef<Lumen::RHI::IRHIUploadAllocator> &InAllocator,
-                         Lumen::RHI::FRHIUploadAllocation &InAllocation ) noexcept;
+                         Lumen::RHI::FRHIUploadAllocation InAllocation ) noexcept;
+
+public:
 
     FScopedUploadRange ( const FScopedUploadRange & )           = delete;
     FScopedUploadRange &operator=( const FScopedUploadRange & ) = delete;
@@ -34,6 +37,9 @@ public:
 
     /** @brief Releases the range once; later calls are no-ops. */
     void Free () noexcept;
+
+    /** @return The owned allocation; valid until destruction, buffer front survives Free (). */
+    [[nodiscard]] const Lumen::RHI::FRHIUploadAllocation &GetAllocation () const noexcept;
 
 private:
 
