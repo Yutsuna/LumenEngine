@@ -53,70 +53,63 @@ namespace Algo
 
     } // namespace Internal
 
+    /**
+     * @brief Returns the beginning of the range.
+     */
     template <class TRangeType>
         requires Internal::CArrayRange<TRangeType>
-    [[nodiscard]] constexpr auto Begin ( TRangeType &&InRange ) noexcept
-    {
-        return InRange + 0;
-    }
+    [[nodiscard]] constexpr auto Begin ( TRangeType &&InRange ) noexcept;
 
+    /**
+     * @brief Returns the beginning of the range.
+     */
     template <class TRangeType>
         requires Internal::CMemberBeginRange<TRangeType>
-    [[nodiscard]] constexpr decltype( auto ) Begin ( TRangeType &&InRange ) noexcept( noexcept( InRange.begin() ) )
-    {
-        return InRange.begin();
-    }
+    [[nodiscard]] constexpr decltype( auto ) Begin ( TRangeType &&InRange ) noexcept( noexcept( InRange.begin() ) );
 
+    /**
+     * @brief Returns the end of the range.
+     */
     template <class TRangeType>
         requires Internal::CAdlBeginRange<TRangeType>
-    [[nodiscard]] constexpr decltype( auto ) Begin ( TRangeType &&InRange ) noexcept( noexcept( begin( InRange ) ) )
-    {
-        return begin( InRange );
-    }
+    [[nodiscard]] constexpr decltype( auto ) Begin ( TRangeType &&InRange ) noexcept( noexcept( begin( InRange ) ) );
 
+    /**
+     * @brief Returns the end of the range.
+     */
     template <class TRangeType>
         requires Internal::CArrayRange<TRangeType>
-    [[nodiscard]] constexpr auto End ( TRangeType &&InRange ) noexcept
-    {
-        return InRange + std::extent_v<std::remove_reference_t<TRangeType>>;
-    }
+    [[nodiscard]] constexpr auto End ( TRangeType &&InRange ) noexcept;
 
+    /**
+     * @brief Returns the end of the range.
+     */
     template <class TRangeType>
         requires Internal::CMemberEndRange<TRangeType>
-    [[nodiscard]] constexpr decltype( auto ) End ( TRangeType &&InRange ) noexcept( noexcept( InRange.end() ) )
-    {
-        return InRange.end();
-    }
+    [[nodiscard]] constexpr decltype( auto ) End ( TRangeType &&InRange ) noexcept( noexcept( InRange.end() ) );
 
+    /**
+     * @brief Returns the end of the range.
+     */
     template <class TRangeType>
         requires Internal::CAdlEndRange<TRangeType>
-    [[nodiscard]] constexpr decltype( auto ) End ( TRangeType &&InRange ) noexcept( noexcept( end( InRange ) ) )
-    {
-        return end( InRange );
-    }
+    [[nodiscard]] constexpr decltype( auto ) End ( TRangeType &&InRange ) noexcept( noexcept( end( InRange ) ) );
 
+    /**
+     * @brief Moves the iterator.
+     */
     template <class TIterator>
         requires Internal::CAdlIterMove<TIterator>
     [[nodiscard]] constexpr decltype( auto )
-    IterMove ( TIterator &&InIterator ) noexcept( noexcept( iter_move( std::forward<TIterator>( InIterator ) ) ) )
-    {
-        return iter_move( std::forward<TIterator>( InIterator ) );
-    }
+    IterMove ( TIterator &&InIterator ) noexcept( noexcept( iter_move( std::forward<TIterator>( InIterator ) ) ) );
 
+    /**
+     * @brief Moves the iterator.
+     */
     template <class TIterator>
         requires( not Internal::CAdlIterMove<TIterator> )
     [[nodiscard]] constexpr decltype( auto )
-    IterMove ( TIterator &&InIterator ) noexcept( noexcept( *std::forward<TIterator>( InIterator ) ) )
-    {
-        if constexpr ( std::is_lvalue_reference_v<decltype( *std::forward<TIterator>( InIterator ) )> )
-        {
-            return std::move( *std::forward<TIterator>( InIterator ) );
-        }
-        else
-        {
-            return *std::forward<TIterator>( InIterator );
-        }
-    }
+    IterMove ( TIterator &&InIterator ) noexcept( noexcept( *std::forward<TIterator>( InIterator ) ) );
 
     namespace Internal
     {
@@ -178,3 +171,5 @@ namespace Algo
 } // namespace Algo
 
 } // namespace Lumen
+
+#include "Inline/Range.inl"
