@@ -3,10 +3,10 @@
  * @brief Implementation of the render compiler adapter.
  */
 
+#include <Renderer/Backend/RenderBackendError.hpp>
 #include <Renderer/Backend/RenderCompilerAdapter.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
 #include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
-#include <Renderer/Backend/RenderBackendError.hpp>
 
 #include <Algo/ForEach.hpp>
 

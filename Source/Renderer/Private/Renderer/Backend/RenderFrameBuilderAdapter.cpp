@@ -3,8 +3,13 @@
  * @brief Implements the render frame builder adapter.
  */
 
-#include <Renderer/Backend/RenderFrameBuilderAdapter.hpp>
 #include <Renderer/Backend/RenderBackendError.hpp>
+#include <Renderer/Backend/RenderCompilerAdapter.hpp>
+#include <Renderer/Backend/RenderFrameBuilderAdapter.hpp>
+#include <Renderer/Graph/CompiledRenderGraph.hpp>
+#include <Renderer/Graph/RenderGraphContext.hpp>
+
+#include <Algo/ForEach.hpp>
 
 /**
  * Public

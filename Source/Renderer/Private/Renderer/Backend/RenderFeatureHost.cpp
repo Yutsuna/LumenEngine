@@ -5,6 +5,7 @@
 
 #include <Renderer/Backend/RenderBackendError.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
+#include <Renderer/Backend/RenderFrameBuilderAdapter.hpp>
 #include <Renderer/Execution/RenderFrameBuilder.hpp>
 
 #include <RHI/Pipelines/RHIGraphicsPipelineDesc.hpp>

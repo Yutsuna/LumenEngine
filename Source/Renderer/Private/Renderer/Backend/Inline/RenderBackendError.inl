@@ -1,5 +1,6 @@
 /**
- * @file
+ * @file RenderBackendError.inl
+ * @brief Inline implementation of the backend error helpers.
  */
 
 #pragma once
@@ -10,14 +11,14 @@
  * Public
  */
 
-Lumen::FRenderExtensionError FeatureError ( const Lumen::FStringView InMessage ) noexcept
+inline Lumen::FRenderExtensionError Lumen::FeatureError ( const Lumen::FStringView InMessage ) noexcept
 {
     return { .Code = Lumen::ERenderExtensionErrorCode::CreationFailed, .Message = Lumen::FString( InMessage ) };
 }
 
 /* */
 
-Lumen::FRenderExtensionError RecordError ( const Lumen::FStringView InMessage ) noexcept
+inline Lumen::FRenderExtensionError Lumen::RecordError ( const Lumen::FStringView InMessage ) noexcept
 {
     return { .Code = Lumen::ERenderExtensionErrorCode::RecordFailed, .Message = Lumen::FString( InMessage ) };
 }

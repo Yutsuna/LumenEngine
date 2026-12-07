@@ -3,8 +3,35 @@
  * @brief Implementation of the FRenderPassEncoderAdapter class.
  */
 
-#include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
 #include <Renderer/Backend/RenderBackendError.hpp>
+#include <Renderer/Backend/RenderFeatureHost.hpp>
+#include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
+
+/**
+ * Private
+ */
+
+namespace
+{
+
+/* */
+
+inline Lumen::RHI::ERHIShaderStage ToRHIShaderStage ( const Lumen::ERenderShaderStage InStage ) noexcept
+{
+    using namespace Lumen;
+    switch ( InStage )
+    {
+    case ERenderShaderStage::Vertex:
+        return RHI::ERHIShaderStage::Vertex;
+    case ERenderShaderStage::Pixel:
+        return RHI::ERHIShaderStage::Pixel;
+    case ERenderShaderStage::AllGraphics:
+    default:
+        return RHI::ERHIShaderStage::AllGraphics;
+    }
+}
+
+} // namespace
 
 /**
  * Public
