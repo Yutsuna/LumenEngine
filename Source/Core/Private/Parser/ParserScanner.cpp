@@ -80,7 +80,7 @@ Lumen::Parser::TParseResult<Lumen::UInt32> Lumen::Parser::Internal::ReadHex4 ( F
         {
             return InScanner.Fail( EParseErrorCode::SyntaxError, "invalid \\u escape: expected 4 hexadecimal digits" );
         }
-        Value = ( Value << 4 ) | Digit;
+        Value = ( Value << 4U ) | Digit;
     }
     return Value;
 }
@@ -156,7 +156,7 @@ Lumen::Parser::TParseResult<Lumen::FString> Lumen::Parser::Internal::ReadQuotedS
                 {
                     return InScanner.Fail( EParseErrorCode::SyntaxError, "invalid low surrogate" );
                 }
-                CodePoint = 0x10000 + ( ( CodePoint - 0xD800 ) << 10 ) + ( Low - 0xDC00 );
+                CodePoint = 0x10000 + ( ( CodePoint - 0xD800 ) << 10U ) + ( Low - 0xDC00 );
             }
             else if ( CodePoint >= 0xDC00 and CodePoint <= 0xDFFF )
             {

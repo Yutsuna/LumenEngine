@@ -30,7 +30,7 @@ void WriteArray /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
             Out.push_back( ',' );
         }
         Lumen::Parser::FJSONWriter::WriteBreak( Out, InOptions, Depth + 1 );
-        Lumen::Parser::FJSONWriter::WriteValue( Out, InValue.Items[Index], InOptions, Depth + 1 );
+        Lumen::Parser::FJSONWriter::WriteValue( Out, InValue.Items.at( Index ), InOptions, Depth + 1 );
     }
 
     if ( not InValue.Items.empty() )
@@ -58,9 +58,9 @@ void WriteObject /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
         }
 
         Lumen::Parser::FJSONWriter::WriteBreak( Out, InOptions, Depth + 1 );
-        Lumen::AppendJsonQuotedString( Out, InValue.Keys[Index] );
+        Lumen::AppendJsonQuotedString( Out, InValue.Keys.at( Index ) );
         Out.append( InOptions.bPretty ? ": " : ":" );
-        Lumen::Parser::FJSONWriter::WriteValue( Out, InValue.Items[Index], InOptions, Depth + 1 );
+        Lumen::Parser::FJSONWriter::WriteValue( Out, InValue.Items.at( Index ), InOptions, Depth + 1 );
     }
 
     if ( not InValue.Keys.empty() )

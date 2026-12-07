@@ -120,7 +120,7 @@ Lumen::Bool Lumen::Parser::FParserValue::HasKey ( const FStringView InKey ) cons
 const Lumen::Parser::FParserValue *Lumen::Parser::FParserValue::Find ( const FStringView InKey ) const noexcept
 {
     const USize Index = IndexOf( InKey );
-    return Index == NoIndex ? nullptr : &Items[Index];
+    return Index == NoIndex ? nullptr : &Items.at( Index );
 }
 
 /* */
@@ -128,7 +128,7 @@ const Lumen::Parser::FParserValue *Lumen::Parser::FParserValue::Find ( const FSt
 Lumen::Parser::FParserValue *Lumen::Parser::FParserValue::Find ( const FStringView InKey ) noexcept
 {
     const USize Index = IndexOf( InKey );
-    return Index == NoIndex ? nullptr : &Items[Index];
+    return Index == NoIndex ? nullptr : &Items.at( Index );
 }
 
 /* */

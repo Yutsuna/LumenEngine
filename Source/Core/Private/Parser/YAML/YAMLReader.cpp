@@ -21,7 +21,7 @@ namespace
 /** @brief 1-based line location with an unknown column. */
 Lumen::Parser::FParserLocation LineLoc ( const Lumen::USize InLine )
 {
-    return Lumen::Parser::FParserLocation{ static_cast<Lumen::UInt32>( InLine ), 0 };
+    return { .Line = static_cast<Lumen::UInt32>( InLine ), .Column = 0 };
 }
 
 /* */
@@ -37,7 +37,7 @@ template <typename TPredicate> Lumen::USize FindOutsideQuotes ( const Lumen::FSt
 
     for ( Lumen::USize Index = 0; Index < InContent.size(); ++Index )
     {
-        const Lumen::AnsiChar Character = InContent[Index];
+        const Lumen::AnsiChar Character = InContent.at( Index );
 
         /**
          * INFO: Inside a double-quoted span, backslash escapes the next character
@@ -63,7 +63,7 @@ template <typename TPredicate> Lumen::USize FindOutsideQuotes ( const Lumen::FSt
         {
             if ( Character == '\'' )
             {
-                if ( Index + 1 < InContent.size() and InContent[Index + 1] == '\'' )
+                if ( Index + 1 < InContent.size() and InContent.at( Index + 1 ) == '\'' )
                 {
                     ++Index;
                 }
@@ -104,7 +104,7 @@ Lumen::FStringView StripComment ( const Lumen::FStringView InContent )
 {
     const Lumen::USize Index = FindOutsideQuotes( InContent, [] ( const Lumen::FStringView Text, const Lumen::USize Position )
     {
-        return Text[Position] == '#' and ( Position == 0 or Lumen::IsBlank( Text[Position - 1] ) );
+        return Text.at( Position ) == '#' and ( Position == 0 or Lumen::IsBlank( Text.at( Position - 1 ) ) );
     } );
     return Index == Lumen::FStringView::npos ? InContent : InContent.substr( 0, Index );
 }
@@ -143,16 +143,17 @@ Lumen::Parser::TParseResult<Lumen::TVector<Lumen::Parser::Internal::FYAMLLine>> 
          */
 
         Lumen::USize Indent = 0;
-        while ( Indent < Raw.size() and Raw[Indent] == ' ' )
+        while ( Indent < Raw.size() and Raw.at( Indent ) == ' ' )
         {
             ++Indent;
         }
-        if ( Indent < Raw.size() and Raw[Indent] == '\t' )
+        if ( Indent < Raw.size() and Raw.at( Indent ) == '\t' )
         {
-            return Lumen::Parser::MakeSyntaxError(
-                "tabs are not allowed in YAML indentation",
-                Lumen::Parser::FParserLocation{ .Line   = static_cast<Lumen::UInt32>( LineNumber ),
-                                                .Column = static_cast<Lumen::UInt32>( Indent + 1 ) } );
+            return Lumen::Parser::MakeSyntaxError( "tabs are not allowed in YAML indentation",
+                                                   Lumen::Parser::FParserLocation{
+                                                       .Line   = static_cast<Lumen::UInt32>( LineNumber ),
+                                                       .Column = static_cast<Lumen::UInt32>( Indent + 1 ),
+                                                   } );
         }
 
         /**
@@ -175,7 +176,7 @@ Lumen::Parser::TParseResult<Lumen::TVector<Lumen::Parser::Internal::FYAMLLine>> 
                     break;
                 }
                 Lumen::USize Skip = 1;
-                while ( Skip < Content.size() and Content[Skip] == ' ' )
+                while ( Skip < Content.size() and Content.at( Skip ) == ' ' )
                 {
                     ++Skip;
                 }
@@ -202,7 +203,7 @@ Lumen::Bool FindMappingColon ( const Lumen::FStringView InContent, Lumen::USize 
 {
     OutPosition = FindOutsideQuotes( InContent, [] ( const Lumen::FStringView Text, const Lumen::USize Position )
     {
-        return Text[Position] == ':' and ( Position + 1 == Text.size() or Lumen::IsBlank( Text[Position + 1] ) );
+        return Text.at( Position ) == ':' and ( Position + 1 == Text.size() or Lumen::IsBlank( Text.at( Position + 1 ) ) );
     } );
     return OutPosition != Lumen::FStringView::npos;
 }
@@ -288,10 +289,10 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FYAMLRea
      * INFO: Parse the single root block, then reject any leftover line
      */
 
-    LUMEN_EXPECT( Root, ParseBlock( Lines[Index].Indent, 0 ) );
+    LUMEN_EXPECT( Root, ParseBlock( Lines.at( Index ).Indent, 0 ) );
     if ( Index != Lines.size() )
     {
-        return MakeSyntaxError( "unexpected indentation or content", LineLoc( Lines[Index].Number ) );
+        return MakeSyntaxError( "unexpected indentation or content", LineLoc( Lines.at( Index ).Number ) );
     }
     return Root;
 }
@@ -401,14 +402,14 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FYAMLRea
 
     if ( Depth > Internal::MaxDepth )
     {
-        return MakeSyntaxError( "maximum nesting depth exceeded", LineLoc( Lines[Index].Number ) );
+        return MakeSyntaxError( "maximum nesting depth exceeded", LineLoc( Lines.at( Index ).Number ) );
     }
 
     /**
      * INFO: A missing or shallower line means the block is empty: parse as null
      */
 
-    if ( Index >= Lines.size() or Lines[Index].Indent < Indent )
+    if ( Index >= Lines.size() or Lines.at( Index ).Indent < Indent )
     {
         return FParserValue::MakeNull();
     }
@@ -417,7 +418,7 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FYAMLRea
      * INFO: Dispatch on the shape of the first line: sequence, mapping or single value
      */
 
-    const Internal::FYAMLLine First = Lines[Index];
+    const Internal::FYAMLLine First = Lines.at( Index );
     if ( First.Content == "-" )
     {
         return ParseSequence( First.Indent, Depth );
@@ -443,15 +444,15 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FYAMLRea
 Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
     Lumen::Parser::FYAMLReader::ParseSequence /**< NOLINT(misc-no-recursion) */ ( const USize BlockIndent, const USize Depth )
 {
-    FParserValue Node = FParserValue::MakeArray( LineLoc( Lines[Index].Number ) );
+    FParserValue Node = FParserValue::MakeArray( LineLoc( Lines.at( Index ).Number ) );
 
     /**
      * INFO: Parse each dash line at the block indent
      */
 
-    while ( Index < Lines.size() and Lines[Index].Indent == BlockIndent and Lines[Index].Content == "-" )
+    while ( Index < Lines.size() and Lines.at( Index ).Indent == BlockIndent and Lines.at( Index ).Content == "-" )
     {
-        const USize DashLine = Lines[Index].Number;
+        const USize DashLine = Lines.at( Index ).Number;
         ++Index;
 
         /**
@@ -459,9 +460,9 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
          */
 
         FParserValue Child = FParserValue::MakeNull( LineLoc( DashLine ) );
-        if ( Index < Lines.size() and Lines[Index].Indent > BlockIndent )
+        if ( Index < Lines.size() and Lines.at( Index ).Indent > BlockIndent )
         {
-            LUMEN_EXPECT( Value, ParseBlock( Lines[Index].Indent, Depth + 1 ) );
+            LUMEN_EXPECT( Value, ParseBlock( Lines.at( Index ).Indent, Depth + 1 ) );
             Child = std::move( Value );
         }
         Node.Items.push_back( std::move( Child ) );
@@ -474,15 +475,15 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
 Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
     Lumen::Parser::FYAMLReader::ParseMapping /**< NOLINT(misc-no-recursion) */ ( const USize BlockIndent, const USize Depth )
 {
-    FParserValue Node = FParserValue::MakeObject( LineLoc( Lines[Index].Number ) );
+    FParserValue Node = FParserValue::MakeObject( LineLoc( Lines.at( Index ).Number ) );
 
     /**
      * INFO: Parse each "Key: value" line at the block indent
      */
 
-    while ( Index < Lines.size() and Lines[Index].Indent == BlockIndent and Lines[Index].Content != "-" )
+    while ( Index < Lines.size() and Lines.at( Index ).Indent == BlockIndent and Lines.at( Index ).Content != "-" )
     {
-        const Internal::FYAMLLine Line = Lines[Index];
+        const Internal::FYAMLLine Line = Lines.at( Index );
 
         /**
          * INFO: Document markers end the subset: only one document is supported
@@ -524,10 +525,10 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
             LUMEN_EXPECT( Value, ParseInline( Rest, Line.Number, Depth + 1 ) );
             Child = std::move( Value );
         }
-        else if ( Index < Lines.size() and ( Lines[Index].Indent > BlockIndent or
-                                             ( Lines[Index].Indent == BlockIndent and Lines[Index].Content == "-" ) ) )
+        else if ( Index < Lines.size() and ( Lines.at( Index ).Indent > BlockIndent or
+                                             ( Lines.at( Index ).Indent == BlockIndent and Lines.at( Index ).Content == "-" ) ) )
         {
-            LUMEN_EXPECT( Value, ParseBlock( Lines[Index].Indent, Depth + 1 ) );
+            LUMEN_EXPECT( Value, ParseBlock( Lines.at( Index ).Indent, Depth + 1 ) );
             Child = std::move( Value );
         }
         Node.Append( std::move( Key ), std::move( Child ) );
@@ -537,7 +538,9 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
 
 /* */
 
-Lumen::Parser::TParseResult<Lumen::FString> Lumen::Parser::FYAMLReader::ParseKey ( const FStringView InKey, const USize InLine )
+Lumen::Parser::TParseResult<Lumen::FString>
+    Lumen::Parser::FYAMLReader::ParseKey /**< NOLINT(readability-convert-member-functions-to-static) */
+    ( const FStringView InKey, const USize InLine )
 {
     /**
      * INFO: A quoted key is unescaped, then must consume the whole token
@@ -761,7 +764,9 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
 
 /* */
 
-Lumen::Parser::TParseResult<Lumen::FString> Lumen::Parser::FYAMLReader::ParseFlowKey ( Internal::FParserScanner &InScanner )
+Lumen::Parser::TParseResult<Lumen::FString>
+    Lumen::Parser::FYAMLReader::ParseFlowKey /**< NOLINT(readability-convert-member-functions-to-static) */
+    ( Internal::FParserScanner &InScanner )
 {
     /**
      * INFO: A quoted key is unescaped
@@ -845,7 +850,8 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
 /* */
 
 Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
-Lumen::Parser::FYAMLReader::ParseQuotedScalar ( const FStringView InContent, const USize InLine, const AnsiChar InQuote )
+    Lumen::Parser::FYAMLReader::ParseQuotedScalar /**< NOLINT(readability-convert-member-functions-to-static) */
+    ( const FStringView InContent, const USize InLine, const AnsiChar InQuote )
 {
     Internal::FParserScanner Scanner( InContent, InLine );
     TParseResult<FString> Scalar = ReadQuoted( Scanner, InQuote );
