@@ -5,8 +5,9 @@
 
 #pragma once
 
-#include <Services/MulticastDelegate.hpp>
 #include <Services/Subscription.hpp>
+
+#include <Services/MulticastDelegate.hpp>
 
 #include <Algo/ForEach.hpp>
 #include <Core/CoreDefinitions.hpp>
@@ -19,6 +20,8 @@ namespace Lumen
  * Multicast Control
  */
 
+/* */
+
 template <typename... TArgs>
 TMulticastDelegate<TArgs...>::TMulticastDelegate () noexcept
     : Control( MakeShared<Internal::FDelegateControl>() ), OwnerThread( FThread::GetCurrentId() ), Capacity( 0ULL )
@@ -27,11 +30,15 @@ TMulticastDelegate<TArgs...>::TMulticastDelegate () noexcept
     Control->Disconnect = &TMulticastDelegate::Disconnect;
 }
 
+/* */
+
 template <typename... TArgs>
 TMulticastDelegate<TArgs...>::TMulticastDelegate ( const USize InCapacity ) noexcept : TMulticastDelegate()
 {
     Reserve( InCapacity );
 }
+
+/* */
 
 template <typename... TArgs> TMulticastDelegate<TArgs...>::~TMulticastDelegate () noexcept
 {
@@ -41,6 +48,8 @@ template <typename... TArgs> TMulticastDelegate<TArgs...>::~TMulticastDelegate (
     Control->Disconnect = nullptr;
 }
 
+/* */
+
 template <typename... TArgs> void TMulticastDelegate<TArgs...>::Reserve ( const USize InCapacity ) noexcept
 {
     AssertThread();
@@ -48,6 +57,8 @@ template <typename... TArgs> void TMulticastDelegate<TArgs...>::Reserve ( const 
     Entries.reserve( InCapacity );
     Capacity = InCapacity;
 }
+
+/* */
 
 template <typename... TArgs>
 FSubscription TMulticastDelegate<TArgs...>::Subscribe ( const TDelegateCallback<TArgs...> &InCallback ) noexcept
@@ -61,6 +72,8 @@ FSubscription TMulticastDelegate<TArgs...>::Subscribe ( const TDelegateCallback<
     Entries.push_back( FEntry{ .Callback = InCallback, .Id = NextId++ } );
     return FSubscription( Control, Entries.back().Id );
 }
+
+/* */
 
 template <typename... TArgs>
 template <auto InFunction, typename TContext>
@@ -77,6 +90,8 @@ FSubscription TMulticastDelegate<TArgs...>::Subscribe ( TContext *const InContex
     },
     } );
 }
+
+/* */
 
 template <typename... TArgs>
 void TMulticastDelegate<TArgs...>::Broadcast ( TArgs... InArgs ) noexcept(
@@ -102,6 +117,8 @@ void TMulticastDelegate<TArgs...>::Broadcast ( TArgs... InArgs ) noexcept(
     }
 }
 
+/* */
+
 template <typename... TArgs> USize TMulticastDelegate<TArgs...>::Count () const noexcept
 {
     AssertThread();
@@ -114,10 +131,14 @@ template <typename... TArgs> USize TMulticastDelegate<TArgs...>::Count () const 
     return Count;
 }
 
+/* */
+
 template <typename... TArgs> void TMulticastDelegate<TArgs...>::AssertThread () const noexcept
 {
     LUMEN_ASSERT( OwnerThread == FThread::GetCurrentId() );
 }
+
+/* */
 
 template <typename... TArgs> void TMulticastDelegate<TArgs...>::Disconnect ( const UInt64 InId ) noexcept
 {
@@ -136,10 +157,14 @@ template <typename... TArgs> void TMulticastDelegate<TArgs...>::Disconnect ( con
     }
 }
 
+/* */
+
 template <typename... TArgs> void TMulticastDelegate<TArgs...>::Disconnect ( void *const InOwner, const UInt64 InId ) noexcept
 {
     static_cast<TMulticastDelegate *>( InOwner )->Disconnect( InId );
 }
+
+/* */
 
 template <typename... TArgs> void TMulticastDelegate<TArgs...>::Compact () noexcept
 {

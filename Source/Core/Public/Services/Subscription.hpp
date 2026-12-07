@@ -5,12 +5,22 @@
 
 #pragma once
 
+#include <Core/CoreTypes.hpp>
+#include <Core/NonCopyable.hpp>
 #include <CoreExport.hpp>
-#include <Services/MulticastDelegate.hpp>
+
+#include <Memory/SharedPtr.hpp>
+#include <Services/DelegateControl.hpp>
 
 namespace Lumen
 {
 
+template <typename... TArgs> class TMulticastDelegate;
+
+/**
+ * @class FSubscription
+ * @brief Move-only connection to one multicast delegate callback.
+ */
 class CORE_EXPORT FSubscription final : public FNonCopyable
 {
 public:
