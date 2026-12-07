@@ -124,8 +124,8 @@ constexpr Lumen::Algo::Internal::TRangeElementPtr<TRangeType> Lumen::Algo::Find 
 {
     if constexpr ( Concepts::CCommonRange<TRangeType> )
     {
-        auto Last   = End( InRange );
-        auto Result = Find( Begin( InRange ), Last, InValue );
+        const auto Last   = End( InRange );
+        const auto Result = Find( Begin( InRange ), Last, InValue );
         return Result == Last ? nullptr : std::addressof( *Result );
     }
     else
