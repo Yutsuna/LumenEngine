@@ -5,12 +5,11 @@
 
 #include <Renderer/Graph/RenderGraphBuilder.hpp>
 
+#include <Renderer/Graph/RenderGraphCompileError.hpp>
 #include <Renderer/Graph/RenderGraphCompiler.hpp>
 
 #include <Algo/Any.hpp>
 #include <Algo/Find.hpp>
-
-#include <utility>
 
 /**
  * Private
@@ -18,18 +17,6 @@
 
 namespace
 {
-
-inline Lumen::TUnexpected<Lumen::FRenderError>
-MakeRenderError ( const Lumen::ERenderErrorCode InCode,
-                  const Lumen::UInt32 InPass        = Lumen::InvalidRenderPassOrdinal,
-                  const Lumen::UInt32 InResource    = Lumen::InvalidRenderResourceIndex,
-                  const Lumen::UInt32 InRelatedPass = Lumen::InvalidRenderPassOrdinal ) noexcept
-{
-    return MakeUnexpected( Lumen::FRenderError{
-        .Code = InCode, .PassOrdinal = InPass, .ResourceIndex = InResource, .RelatedPassOrdinal = InRelatedPass } );
-}
-
-/* */
 
 inline Lumen::Bool IsQueueValid ( const Lumen::RHI::ERHIQueueType InQueue ) noexcept
 {
@@ -61,13 +48,13 @@ Lumen::FRenderGraphBuilder::AddResource ( FRenderResource &&InResource ) noexcep
 {
     if ( bCompiled )
     {
-        return MakeRenderError( ERenderErrorCode::GraphAlreadyCompiled );
+        return MakeCompileError( ERenderErrorCode::GraphAlreadyCompiled );
     }
 
     if ( Graph.Resources.size() >= Graph.Capacities.ResourceCount or Graph.Resources.size() >= InvalidRenderResourceIndex or
          Graph.NextResourceGeneration == 0U )
     {
-        return MakeRenderError( ERenderErrorCode::CapacityExceeded );
+        return MakeCompileError( ERenderErrorCode::CapacityExceeded );
     }
 
     /**
@@ -113,7 +100,7 @@ Lumen::FRenderGraphBuilder::CreateTransient ( const FRenderResourceDesc &InDesc 
 
     if ( not bValidDescriptor )
     {
-        return MakeRenderError( ERenderErrorCode::InvalidResourceDescriptor );
+        return MakeCompileError( ERenderErrorCode::InvalidResourceDescriptor );
     }
 
     /**
@@ -131,29 +118,13 @@ Lumen::FRenderGraphBuilder::CreateTransient ( const FRenderResourceDesc &InDesc 
 Lumen::TExpected<Lumen::FRenderResourceHandle, Lumen::FRenderError>
 Lumen::FRenderGraphBuilder::Import ( TSharedRef<RHI::IRHIBuffer> InBuffer, const FRenderImportedResourceDesc &InDesc ) noexcept
 {
-    /**
-     * INFO: Validate the resource descriptor.
-     */
-
-    if ( not IsDeclaredStateValid( InDesc.InitialState ) or not IsDeclaredStateValid( InDesc.FinalState ) or
-         not IsQueueValid( InDesc.InitialQueue ) or not IsQueueValid( InDesc.FinalQueue ) )
-    {
-        return MakeRenderError( ERenderErrorCode::InvalidResourceDescriptor );
-    }
-
-    /**
-     * INFO: Extract buffer information.
-     */
+    LUMEN_TRY_EXPECT_ERROR( ValidateImportDesc( InDesc ) );
 
     FRenderResource Resource;
-    Resource.Desc.Creation        = InBuffer->GetDesc();
-    Resource.Desc.Requirements    = InBuffer->GetRequirements();
-    Resource.Binding.Resource     = TSharedPtr<RHI::IRHIBuffer>( InBuffer );
-    Resource.Binding.InitialState = InDesc.InitialState;
-    Resource.Binding.FinalState   = InDesc.FinalState;
-    Resource.Binding.InitialQueue = InDesc.InitialQueue;
-    Resource.Binding.FinalQueue   = InDesc.FinalQueue;
-    Resource.bImported            = true;
+    Resource.Desc.Creation     = InBuffer->GetDesc();
+    Resource.Desc.Requirements = InBuffer->GetRequirements();
+    Resource.Binding.Resource  = TSharedPtr<RHI::IRHIBuffer>( InBuffer );
+    ApplyImportBinding( Resource, InDesc );
     return AddResource( std::move( Resource ) );
 }
 
@@ -162,33 +133,45 @@ Lumen::FRenderGraphBuilder::Import ( TSharedRef<RHI::IRHIBuffer> InBuffer, const
 Lumen::TExpected<Lumen::FRenderResourceHandle, Lumen::FRenderError>
 Lumen::FRenderGraphBuilder::Import ( TSharedRef<RHI::IRHITexture> InTexture, const FRenderImportedResourceDesc &InDesc ) noexcept
 {
-    /**
-     * INFO: Validate the resource descriptor
-     */
-
-    if ( not IsDeclaredStateValid( InDesc.InitialState ) or not IsDeclaredStateValid( InDesc.FinalState ) or
-         not IsQueueValid( InDesc.InitialQueue ) or not IsQueueValid( InDesc.FinalQueue ) )
-    {
-        return MakeRenderError( ERenderErrorCode::InvalidResourceDescriptor );
-    }
+    LUMEN_TRY_EXPECT_ERROR( ValidateImportDesc( InDesc ) );
 
     /**
-     * INFO: Extract texture information.
+     * INFO: Extract the texture descriptor and populate the imported resource, including its subresource range.
      */
 
     const RHI::FRHITextureDesc &Texture = InTexture->GetDesc();
     FRenderResource Resource;
-    Resource.Desc.Creation        = Texture;
-    Resource.Desc.Requirements    = InTexture->GetRequirements();
-    Resource.Binding.Resource     = TSharedPtr<RHI::IRHITexture>( InTexture );
-    Resource.Binding.InitialState = InDesc.InitialState;
-    Resource.Binding.FinalState   = InDesc.FinalState;
-    Resource.Binding.InitialQueue = InDesc.InitialQueue;
-    Resource.Binding.FinalQueue   = InDesc.FinalQueue;
-    Resource.Range.MipCount       = Texture.MipCount;
-    Resource.Range.LayerCount     = Texture.LayerCount;
-    Resource.bImported            = true;
+    Resource.Desc.Creation     = Texture;
+    Resource.Desc.Requirements = InTexture->GetRequirements();
+    Resource.Binding.Resource  = TSharedPtr<RHI::IRHITexture>( InTexture );
+    Resource.Range.MipCount    = Texture.MipCount;
+    Resource.Range.LayerCount  = Texture.LayerCount;
+    ApplyImportBinding( Resource, InDesc );
     return AddResource( std::move( Resource ) );
+}
+
+/* */
+
+Lumen::FRenderExpected Lumen::FRenderGraphBuilder::ValidateImportDesc ( const FRenderImportedResourceDesc &InDesc ) noexcept
+{
+    if ( not IsDeclaredStateValid( InDesc.InitialState ) or not IsDeclaredStateValid( InDesc.FinalState ) or
+         not IsQueueValid( InDesc.InitialQueue ) or not IsQueueValid( InDesc.FinalQueue ) )
+    {
+        return MakeCompileError( ERenderErrorCode::InvalidResourceDescriptor );
+    }
+    return {};
+}
+
+/* */
+
+void Lumen::FRenderGraphBuilder::ApplyImportBinding ( FRenderResource &InOutResource,
+                                                      const FRenderImportedResourceDesc &InDesc ) noexcept
+{
+    InOutResource.Binding.InitialState = InDesc.InitialState;
+    InOutResource.Binding.FinalState   = InDesc.FinalState;
+    InOutResource.Binding.InitialQueue = InDesc.InitialQueue;
+    InOutResource.Binding.FinalQueue   = InDesc.FinalQueue;
+    InOutResource.bImported            = true;
 }
 
 /* */
@@ -198,15 +181,15 @@ Lumen::FRenderGraphBuilder::AddPass ( const FRenderPassDesc &InDesc ) noexcept
 {
     if ( bCompiled )
     {
-        return MakeRenderError( ERenderErrorCode::GraphAlreadyCompiled );
+        return MakeCompileError( ERenderErrorCode::GraphAlreadyCompiled );
     }
     if ( not IsQueueValid( InDesc.Queue ) )
     {
-        return MakeRenderError( ERenderErrorCode::InvalidQueue );
+        return MakeCompileError( ERenderErrorCode::InvalidQueue );
     }
     if ( Graph.Passes.size() >= Graph.Capacities.PassCount or Graph.Passes.size() >= InvalidRenderPassOrdinal )
     {
-        return MakeRenderError( ERenderErrorCode::CapacityExceeded );
+        return MakeCompileError( ERenderErrorCode::CapacityExceeded );
     }
 
     /**
@@ -231,11 +214,11 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::ValidatePass ( const FRenderP
 {
     if ( bCompiled )
     {
-        return MakeRenderError( ERenderErrorCode::GraphAlreadyCompiled );
+        return MakeCompileError( ERenderErrorCode::GraphAlreadyCompiled );
     }
     if ( not InPass.IsValid() or InPass.Ordinal >= Graph.Passes.size() )
     {
-        return MakeRenderError( ERenderErrorCode::InvalidPassHandle, InPass.Ordinal );
+        return MakeCompileError( ERenderErrorCode::InvalidPassHandle, InPass.Ordinal );
     }
     return {};
 }
@@ -246,12 +229,12 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::ValidateResource ( const FRen
 {
     if ( bCompiled )
     {
-        return MakeRenderError( ERenderErrorCode::GraphAlreadyCompiled );
+        return MakeCompileError( ERenderErrorCode::GraphAlreadyCompiled );
     }
     if ( not InResource.IsValid() or InResource.Index >= Graph.Resources.size() or
          Graph.Resources.at( InResource.Index ).Handle != InResource )
     {
-        return MakeRenderError( ERenderErrorCode::InvalidResourceHandle, InvalidRenderPassOrdinal, InResource.Index );
+        return MakeCompileError( ERenderErrorCode::InvalidResourceHandle, InvalidRenderPassOrdinal, InResource.Index );
     }
     return {};
 }
@@ -270,47 +253,69 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::AddAccess ( const FRenderPass
 
     LUMEN_TRY_EXPECT_ERROR( ValidatePass( InPass ) );
     LUMEN_TRY_EXPECT_ERROR( ValidateResource( InResource ) );
-    if ( not IsDeclaredStateValid( InState ) )
-    {
-        return MakeRenderError( ERenderErrorCode::InvalidState, InPass.Ordinal, InResource.Index );
-    }
-
-    FRenderPass &Pass = Graph.Passes.at( InPass.Ordinal );
 
     /**
-     * INFO: Check for duplicate accesses.
+     * INFO: Validate the declared resource state.
      */
 
-    if ( Algo::AnyOf( Pass.Reads, [InResource] ( const FRenderResourceAccess &InAccess ) noexcept
+    if ( not IsDeclaredStateValid( InState ) )
     {
-        return InAccess.Resource == InResource;
-    } ) )
-    {
-        return MakeRenderError( ERenderErrorCode::InvalidAccess, InPass.Ordinal, InResource.Index );
-    }
-
-    if ( Algo::AnyOf( Pass.Writes, [InResource] ( const FRenderResourceAccess &InAccess ) noexcept
-    {
-        return InAccess.Resource == InResource;
-    } ) )
-    {
-        return MakeRenderError( bWrite ? ERenderErrorCode::AmbiguousWrite : ERenderErrorCode::InvalidAccess, InPass.Ordinal,
-                                InResource.Index );
+        return MakeCompileError( ERenderErrorCode::InvalidState, InPass.Ordinal, InResource.Index );
     }
 
     /**
-     * INFO: Add the resource access to the pass descriptor.
+     * INFO: Check for duplicate resource accesses on the pass.
+     */
+
+    FRenderPass &Pass = Graph.Passes.at( InPass.Ordinal );
+    LUMEN_TRY_EXPECT_ERROR( CheckNoDuplicateAccess( Pass, InResource, bWrite ) );
+
+    /**
+     * INFO: Check that the declared per-pass access capacity has not been exceeded.
      */
 
     TVector<FRenderResourceAccess> &Accesses = bWrite ? Pass.Writes : Pass.Reads;
     const USize Capacity                     = bWrite ? Graph.Capacities.WriteCountPerPass : Graph.Capacities.ReadCountPerPass;
-
     if ( Accesses.size() >= Capacity )
     {
-        return MakeRenderError( ERenderErrorCode::CapacityExceeded, InPass.Ordinal, InResource.Index );
+        return MakeCompileError( ERenderErrorCode::CapacityExceeded, InPass.Ordinal, InResource.Index );
     }
 
+    /**
+     * INFO: Record the resource access on the pass.
+     */
+
     Accesses.push_back( { .Resource = InResource, .State = InState } );
+    return {};
+}
+
+Lumen::FRenderExpected Lumen::FRenderGraphBuilder::CheckNoDuplicateAccess ( const FRenderPass &InPass,
+                                                                            const FRenderResourceHandle InResource,
+                                                                            const Bool bWrite ) const noexcept
+{
+    const auto ReferencesResource = [InResource] ( const FRenderResourceAccess &InAccess ) noexcept
+    {
+        return InAccess.Resource == InResource;
+    };
+
+    /**
+     * INFO: Reject the access if the resource is already declared as a read by the pass.
+     */
+
+    if ( Algo::AnyOf( InPass.Reads, ReferencesResource ) )
+    {
+        return MakeCompileError( ERenderErrorCode::InvalidAccess, InPass.Ordinal, InResource.Index );
+    }
+
+    /**
+     * INFO: Reject the access if the resource is already declared as a write by the pass.
+     */
+
+    if ( Algo::AnyOf( InPass.Writes, ReferencesResource ) )
+    {
+        return MakeCompileError( bWrite ? ERenderErrorCode::AmbiguousWrite : ERenderErrorCode::InvalidAccess, InPass.Ordinal,
+                                 InResource.Index );
+    }
     return {};
 }
 
@@ -345,8 +350,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::AddDependency ( const FRender
     LUMEN_TRY_EXPECT_ERROR( ValidatePass( InAfter ) );
     if ( InBefore.Ordinal == InAfter.Ordinal )
     {
-        return MakeRenderError( ERenderErrorCode::DependencyCycle, InBefore.Ordinal, InvalidRenderResourceIndex,
-                                InAfter.Ordinal );
+        return MakeCompileError( ERenderErrorCode::DependencyCycle, InBefore.Ordinal, InvalidRenderResourceIndex,
+                                 InAfter.Ordinal );
     }
 
     /**
@@ -367,8 +372,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::AddDependency ( const FRender
     if ( Before.Dependents.size() >= Graph.Capacities.DependencyCountPerPass or
          After.Dependencies.size() >= Graph.Capacities.DependencyCountPerPass )
     {
-        return MakeRenderError( ERenderErrorCode::CapacityExceeded, InBefore.Ordinal, InvalidRenderResourceIndex,
-                                InAfter.Ordinal );
+        return MakeCompileError( ERenderErrorCode::CapacityExceeded, InBefore.Ordinal, InvalidRenderResourceIndex,
+                                 InAfter.Ordinal );
     }
 
     Before.Dependents.push_back( InAfter.Ordinal );
@@ -391,7 +396,7 @@ Lumen::TExpected<Lumen::FCompiledRenderGraph, Lumen::FRenderError> Lumen::FRende
 {
     if ( bCompiled )
     {
-        return MakeRenderError( ERenderErrorCode::GraphAlreadyCompiled );
+        return MakeCompileError( ERenderErrorCode::GraphAlreadyCompiled );
     }
     bCompiled = true;
     return FRenderGraphCompiler::Compile( std::move( Graph ) );

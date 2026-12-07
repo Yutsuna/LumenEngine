@@ -8,6 +8,12 @@
 #include <Core/CoreTypes.hpp>
 
 #include <Memory/SharedPtr.hpp>
+#include <Memory/SlotStorage.hpp>
+
+#include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
+#include <Templates/Variant.hpp>
+
 #include <RHI/Commands/RHITransition.hpp>
 #include <RHI/Memory/RHIResourceLifetime.hpp>
 #include <RHI/Memory/RHIResourceRequirements.hpp>
@@ -17,10 +23,6 @@
 #include <RHI/Resources/RHITextureDesc.hpp>
 #include <RHI/Types/RHIQueueType.hpp>
 #include <RHI/Types/RHIResourceState.hpp>
-#include <Templates/Expected.hpp>
-#include <Templates/Optional.hpp>
-#include <Templates/Variant.hpp>
-#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -45,22 +47,8 @@ struct FRenderPassHandle
     friend constexpr auto operator<=>( const FRenderPassHandle &, const FRenderPassHandle & ) = default;
 };
 
-/**
- * @struct FRenderResourceHandle
- * @brief Graph-scoped index and generation identifying one declared resource.
- */
-struct FRenderResourceHandle
-{
-    UInt32 Index      = InvalidRenderResourceIndex;
-    UInt32 Generation = 0U;
-
-    [[nodiscard]] constexpr Bool IsValid () const noexcept
-    {
-        return Index != InvalidRenderResourceIndex and Generation != 0U;
-    }
-
-    friend constexpr auto operator<=>( const FRenderResourceHandle &, const FRenderResourceHandle & ) = default;
-};
+/** @brief Graph-scoped index and generation identifying one declared resource (Core slot handle). */
+using FRenderResourceHandle = FSlotHandle;
 
 /**
  * @struct FRenderGraphCapacities

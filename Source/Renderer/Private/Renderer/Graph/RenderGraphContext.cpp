@@ -61,6 +61,10 @@ inline Lumen::FRenderError MakeBindingError ( const Lumen::ERenderErrorCode InCo
 
 Lumen::FRenderGraphContext::FRenderGraphContext ( FCompiledRenderGraph &&InGraph ) noexcept : Graph( std::move( InGraph ) )
 {
+    /**
+     * INFO: Initialize the resource bindings from the compiled graph resources.
+     */
+
     Bindings.reserve( Graph.GetResources().size() );
     Algo::ForEach( Graph.GetResources(), [&] ( const FRenderResource &Resource )
     {
@@ -73,6 +77,10 @@ Lumen::FRenderGraphContext::FRenderGraphContext ( FCompiledRenderGraph &&InGraph
 Lumen::FRenderExpected Lumen::FRenderGraphContext::BindTransient ( const FRenderResourceHandle InResource,
                                                                    TSharedRef<RHI::IRHIBuffer> InBuffer ) noexcept
 {
+    /**
+     * INFO: Validate the resource handle and check that it accepts a transient buffer binding.
+     */
+
     LUMEN_EXPECT( Resource, Graph.GetResource( InResource ) );
     if ( Resource->bImported ) [[unlikely]]
     {
@@ -89,10 +97,18 @@ Lumen::FRenderExpected Lumen::FRenderGraphContext::BindTransient ( const FRender
         return MakeUnexpected<FRenderError>( MakeBindingError( ERenderErrorCode::ResourceTypeMismatch, InResource ) );
     }
 
+    /**
+     * INFO: Check that the materialized buffer is compatible with the declared descriptor.
+     */
+
     if ( not IsCompatible( std::get<RHI::FRHIBufferDesc>( Resource->Desc.Creation ), InBuffer->GetDesc() ) ) [[unlikely]]
     {
         return MakeUnexpected<FRenderError>( MakeDescriptorError( InResource ) );
     }
+
+    /**
+     * INFO: Bind the materialized buffer to the resource.
+     */
 
     Bindings.at( InResource.Index ).Resource = TSharedPtr<RHI::IRHIBuffer>( InBuffer );
     return {};
@@ -103,6 +119,10 @@ Lumen::FRenderExpected Lumen::FRenderGraphContext::BindTransient ( const FRender
 Lumen::FRenderExpected Lumen::FRenderGraphContext::BindTransient ( const FRenderResourceHandle InResource,
                                                                    TSharedRef<RHI::IRHITexture> InTexture ) noexcept
 {
+    /**
+     * INFO: Validate the resource handle and check that it accepts a transient texture binding.
+     */
+
     LUMEN_EXPECT( Resource, Graph.GetResource( InResource ) );
     if ( Resource->bImported ) [[unlikely]]
     {
@@ -116,10 +136,20 @@ Lumen::FRenderExpected Lumen::FRenderGraphContext::BindTransient ( const FRender
     {
         return MakeUnexpected<FRenderError>( MakeBindingError( ERenderErrorCode::ResourceTypeMismatch, InResource ) );
     }
+
+    /**
+     * INFO: Check that the materialized texture is compatible with the declared descriptor.
+     */
+
     if ( not IsCompatible( std::get<RHI::FRHITextureDesc>( Resource->Desc.Creation ), InTexture->GetDesc() ) ) [[unlikely]]
     {
         return MakeUnexpected<FRenderError>( MakeDescriptorError( InResource ) );
     }
+
+    /**
+     * INFO: Bind the materialized texture to the resource.
+     */
+
     Bindings.at( InResource.Index ).Resource = TSharedPtr<RHI::IRHITexture>( InTexture );
     return {};
 }
@@ -129,6 +159,10 @@ Lumen::FRenderExpected Lumen::FRenderGraphContext::BindTransient ( const FRender
 Lumen::TExpected<Lumen::FRenderResourceBinding, Lumen::FRenderError>
 Lumen::FRenderGraphContext::GetResourceBinding ( const FRenderResourceHandle InResource ) const noexcept
 {
+    /**
+     * INFO: Validate the resource handle and return its binding.
+     */
+
     LUMEN_EXPECT( Resource, Graph.GetResource( InResource ) );
     return Bindings.at( InResource.Index );
 }
@@ -138,19 +172,35 @@ Lumen::FRenderGraphContext::GetResourceBinding ( const FRenderResourceHandle InR
 Lumen::TExpected<Lumen::RHI::FRHITransition, Lumen::FRenderError>
 Lumen::FRenderGraphContext::ResolveTransition ( const USize InTransitionIndex ) const noexcept
 {
+    /**
+     * INFO: Check that the transition index is in range.
+     */
+
     if ( InTransitionIndex >= Graph.GetTransitions().size() ) [[unlikely]]
     {
         return MakeUnexpected<FRenderError>( FRenderError{ .Code = ERenderErrorCode::TransitionOutOfRange } );
     }
 
-    const FRenderTransition &Transition = Graph.GetTransitions()[InTransitionIndex];
+    /**
+     * INFO: Retrieve the declared transition, its resource, and the associated binding.
+     */
+
+    const FRenderTransition &Transition = Graph.GetTransitions().at( InTransitionIndex );
     LUMEN_EXPECT( Resource, Graph.GetResource( Transition.Resource ) );
 
     const FRenderResourceBinding &Binding = Bindings.at( Transition.Resource.Index );
 
+    /**
+     * INFO: Materialize the RHI transition from the declared transition and the bound resource.
+     */
+
     TExpected<RHI::FRHITransition, FRenderError> RHITransition =
         MakeBoundTransition( Transition.Resource, Resource->Desc, Binding, Transition.Range, Transition.Before, Transition.After,
                              Transition.SourceQueue, Transition.DestinationQueue, ERenderErrorCode::InvalidTransition );
+
+    /**
+     * INFO: Propagate any error raised while materializing the transition.
+     */
 
     if ( not RHITransition ) [[unlikely]]
     {
