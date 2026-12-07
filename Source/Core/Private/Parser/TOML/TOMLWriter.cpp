@@ -62,7 +62,7 @@ void WriteArray /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out, const L
         {
             Out.append( ", " );
         }
-        WriteInline( Out, InValue.Items[Index] );
+        WriteInline( Out, InValue.Items.at( Index ) );
     }
     Out.push_back( ']' );
 }
@@ -77,7 +77,7 @@ void WriteInlineTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out, c
 
     for ( Lumen::USize Index = 0; Index < InValue.Keys.size(); ++Index )
     {
-        if ( InValue.Items[Index].Kind == Lumen::Parser::EValueKind::Null )
+        if ( InValue.Items.at( Index ).Kind == Lumen::Parser::EValueKind::Null )
         {
             continue;
         }
@@ -86,9 +86,9 @@ void WriteInlineTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out, c
             Out.append( ", " );
         }
         bFirst = false;
-        WriteKey( Out, InValue.Keys[Index] );
+        WriteKey( Out, InValue.Keys.at( Index ) );
         Out.append( " = " );
-        WriteInline( Out, InValue.Items[Index] );
+        WriteInline( Out, InValue.Items.at( Index ) );
     }
     Out.push_back( '}' );
 }
@@ -144,7 +144,7 @@ void WriteSubTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
                                                        const Lumen::TVector<Lumen::FString> &InPath )
 {
     Lumen::TVector<Lumen::FString> SubPath = InPath;
-    SubPath.push_back( Lumen::FString( InKey ) );
+    SubPath.emplace_back( InKey );
 
     Out.append( "\n[" );
     for ( Lumen::USize Segment = 0; Segment < SubPath.size(); ++Segment )
@@ -153,7 +153,7 @@ void WriteSubTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
         {
             Out.push_back( '.' );
         }
-        WriteKey( Out, SubPath[Segment] );
+        WriteKey( Out, SubPath.at( Segment ) );
     }
     Out.append( "]\n" );
 
@@ -176,12 +176,12 @@ void WriteTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
 
     for ( Lumen::USize Index = 0; Index < InValue.Keys.size(); ++Index )
     {
-        const Lumen::Parser::FParserValue &Child = InValue.Items[Index];
+        const Lumen::Parser::FParserValue &Child = InValue.Items.at( Index );
         if ( Child.Kind == Lumen::Parser::EValueKind::Object or Child.Kind == Lumen::Parser::EValueKind::Null )
         {
             continue;
         }
-        WriteKeyValue( Out, InValue.Keys[Index], Child );
+        WriteKeyValue( Out, InValue.Keys.at( Index ), Child );
         Out.push_back( '\n' );
     }
 
@@ -191,12 +191,12 @@ void WriteTable /**< NOLINT(misc-no-recursion) */ ( Lumen::FString &Out,
 
     for ( Lumen::USize Index = 0; Index < InValue.Keys.size(); ++Index )
     {
-        const Lumen::Parser::FParserValue &Child = InValue.Items[Index];
+        const Lumen::Parser::FParserValue &Child = InValue.Items.at( Index );
         if ( Child.Kind != Lumen::Parser::EValueKind::Object )
         {
             continue;
         }
-        WriteSubTable( Out, InValue.Keys[Index], Child, InPath );
+        WriteSubTable( Out, InValue.Keys.at( Index ), Child, InPath );
     }
 }
 

@@ -17,6 +17,8 @@ constexpr Lumen::Bool Lumen::IsSpace ( const AnsiChar InChar ) noexcept
     return InChar == ' ' or static_cast<UInt32>( InChar - '\t' ) < 5U;
 }
 
+/* */
+
 constexpr Lumen::Bool Lumen::IsSpace ( const AnsiChar *const InCString ) noexcept
 {
     if ( InCString == nullptr ) [[unlikely]]
@@ -30,6 +32,8 @@ constexpr Lumen::Bool Lumen::IsSpace ( const AnsiChar *const InCString ) noexcep
     } );
 }
 
+/* */
+
 constexpr Lumen::FStringView Lumen::StripBOM ( Lumen::FStringView InString ) noexcept
 {
     if ( InString.starts_with( "\xEF\xBB\xBF" ) )
@@ -39,15 +43,21 @@ constexpr Lumen::FStringView Lumen::StripBOM ( Lumen::FStringView InString ) noe
     return InString;
 }
 
+/* */
+
 constexpr Lumen::Bool Lumen::IsBlank ( const AnsiChar InChar ) noexcept
 {
     return InChar == ' ' or InChar == '\t';
 }
 
+/* */
+
 constexpr Lumen::Bool Lumen::IsDecimalDigit ( const AnsiChar InChar ) noexcept
 {
     return InChar >= '0' and InChar <= '9';
 }
+
+/* */
 
 constexpr Lumen::Bool Lumen::IsSpace ( FStringView InStringView ) noexcept
 {
@@ -57,17 +67,23 @@ constexpr Lumen::Bool Lumen::IsSpace ( FStringView InStringView ) noexcept
     } );
 }
 
+/* */
+
 constexpr Lumen::AnsiChar Lumen::ToLower ( const AnsiChar InChar ) noexcept
 {
     const auto U = static_cast<UInt8>( InChar );
     return ( static_cast<UInt8>( U - 'A' ) < 26U ) ? static_cast<AnsiChar>( U | 0x20 ) : InChar; /** NOLINT */
 }
 
+/* */
+
 constexpr Lumen::Bool Lumen::IsAsciiIdentifierChar ( const AnsiChar InCharacter ) noexcept
 {
     return ( InCharacter >= 'a' and InCharacter <= 'z' ) or ( InCharacter >= 'A' and InCharacter <= 'Z' ) or
            ( InCharacter == '_' );
 }
+
+/* */
 
 constexpr Lumen::USize Lumen::SkipWhitespace ( const FStringView InSource, USize InOffset ) noexcept
 {
@@ -78,10 +94,14 @@ constexpr Lumen::USize Lumen::SkipWhitespace ( const FStringView InSource, USize
     return InOffset;
 }
 
+/* */
+
 constexpr Lumen::USize Lumen::SkipWhitespace ( FStringView InString ) noexcept
 {
     return SkipWhitespace( InString, 0 );
 }
+
+/* */
 
 constexpr Lumen::FStringView Lumen::TrimBlanks ( FStringView InString ) noexcept
 {
@@ -95,6 +115,8 @@ constexpr Lumen::FStringView Lumen::TrimBlanks ( FStringView InString ) noexcept
     }
     return InString;
 }
+
+/* */
 
 constexpr Lumen::FString Lumen::ToLower ( FStringView InString )
 {
@@ -118,6 +140,8 @@ constexpr void Lumen::ToLowerInline ( FString &InOutString ) noexcept
         Char = ToLower( Char );
     } );
 }
+
+/* */
 
 constexpr Lumen::Bool Lumen::EqualsIgnoreCase ( FStringView InStringA, FStringView InStringB ) noexcept
 {
@@ -145,6 +169,8 @@ Lumen::Bool Lumen::TryParseNumber ( const FStringView InToken, TValue &OutValue,
     return Result.ec == std::errc{} and Result.ptr == InToken.data() + InToken.size();
 }
 
+/* */
+
 constexpr Lumen::FStringView Lumen::StripParam ( FStringView InArgument ) noexcept
 {
     while ( not InArgument.empty() and InArgument.front() == ' ' )
@@ -153,6 +179,8 @@ constexpr Lumen::FStringView Lumen::StripParam ( FStringView InArgument ) noexce
     }
     return InArgument;
 }
+
+/* */
 
 constexpr Lumen::FStringView Lumen::StripDashes ( FStringView InArgument ) noexcept
 {
@@ -171,6 +199,8 @@ constexpr Lumen::FStringView Lumen::StripDashes ( FStringView InArgument ) noexc
     return {};
 }
 
+/* */
+
 constexpr Lumen::FStringView Lumen::AsOption ( const AnsiChar *const InRawCString ) noexcept
 {
     if ( InRawCString == nullptr or InRawCString[0] != '-' )
@@ -179,6 +209,8 @@ constexpr Lumen::FStringView Lumen::AsOption ( const AnsiChar *const InRawCStrin
     }
     return StripDashes( FStringView( InRawCString ) );
 }
+
+/* */
 
 constexpr Lumen::Bool Lumen::AppendCString ( AnsiChar *const InOutBuffer,
                                              USize &InOutOffset,
@@ -207,27 +239,33 @@ constexpr Lumen::Bool Lumen::AppendCString ( AnsiChar *const InOutBuffer,
 
 inline void Lumen::AppendUTF8 ( FString &InOut, const UInt32 InCodePoint )
 {
-    if ( InCodePoint <= 0x7F )
+    static constexpr UInt32 Mask2Bytes   = 0xC0U;
+    static constexpr UInt32 Mask3Bytes   = 0xE0U;
+    static constexpr UInt32 Mask4Bytes   = 0xF0U;
+    static constexpr UInt32 Continuation = 0x80U;
+    static constexpr UInt32 Mask6Bits    = 0x3FU;
+
+    if ( InCodePoint <= 0x7FU )
     {
         InOut.push_back( static_cast<AnsiChar>( InCodePoint ) );
     }
-    else if ( InCodePoint <= 0x7FF )
+    else if ( InCodePoint <= 0x7FFU )
     {
-        InOut.push_back( static_cast<AnsiChar>( 0xC0 | ( InCodePoint >> 6 ) ) );
-        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Mask2Bytes | ( InCodePoint >> 6U ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Continuation | ( InCodePoint & Mask6Bits ) ) );
     }
-    else if ( InCodePoint <= 0xFFFF )
+    else if ( InCodePoint <= 0xFFFFU )
     {
-        InOut.push_back( static_cast<AnsiChar>( 0xE0 | ( InCodePoint >> 12 ) ) );
-        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 6 ) & 0x3F ) ) );
-        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Mask3Bytes | ( InCodePoint >> 12U ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Continuation | ( ( InCodePoint >> 6U ) & Mask6Bits ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Continuation | ( InCodePoint & Mask6Bits ) ) );
     }
     else
     {
-        InOut.push_back( static_cast<AnsiChar>( 0xF0 | ( InCodePoint >> 18 ) ) );
-        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 12 ) & 0x3F ) ) );
-        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( ( InCodePoint >> 6 ) & 0x3F ) ) );
-        InOut.push_back( static_cast<AnsiChar>( 0x80 | ( InCodePoint & 0x3F ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Mask4Bytes | ( InCodePoint >> 18U ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Continuation | ( ( InCodePoint >> 12U ) & Mask6Bits ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Continuation | ( ( InCodePoint >> 6U ) & Mask6Bits ) ) );
+        InOut.push_back( static_cast<AnsiChar>( Continuation | ( InCodePoint & Mask6Bits ) ) );
     }
 }
 

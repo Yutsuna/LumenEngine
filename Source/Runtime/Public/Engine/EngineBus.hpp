@@ -144,9 +144,9 @@ namespace Runtime
          */
         struct FBusRequest
         {
-            virtual ~FBusRequest () noexcept                                       = default;
-            virtual void Invoke ( const void *InRequest, void *OutReply ) noexcept = 0;
-            [[nodiscard]] virtual Bool HasResponder () const noexcept              = 0;
+            virtual ~FBusRequest () noexcept                                                     = default;
+            [[nodiscard]] virtual Bool Invoke ( const void *InRequest, void *OutReply ) noexcept = 0;
+            [[nodiscard]] virtual Bool HasResponder () const noexcept                            = 0;
 
         public:
 
@@ -169,7 +169,7 @@ namespace Runtime
             explicit TBusRequestState ( TCallback InCallback ) noexcept;
 
             static void InvokeCallback ( void *InErasedContext, const TRequest &InRequest, TOptional<TReply> &OutReply ) noexcept;
-            void Invoke ( const void *InRequest, void *OutReply ) noexcept override;
+            [[nodiscard]] Bool Invoke ( const void *InRequest, void *OutReply ) noexcept override;
 
             [[nodiscard]] FSubscription MakeSubscription () noexcept;
             [[nodiscard]] Bool HasResponder () const noexcept override;
@@ -190,7 +190,7 @@ namespace Runtime
             explicit TBusRequestState ( TCallback InCallback ) noexcept;
 
             static void InvokeCallback ( void *InErasedContext, const TRequest &InRequest ) noexcept;
-            void Invoke ( const void *InRequest, void *OutReply ) noexcept override;
+            [[nodiscard]] Bool Invoke ( const void *InRequest, void *OutReply ) noexcept override;
 
             [[nodiscard]] FSubscription MakeSubscription () noexcept;
             [[nodiscard]] Bool HasResponder () const noexcept override;
@@ -234,7 +234,7 @@ namespace Runtime
         ~FEngineBus () noexcept;
 
         template <typename TPayload> void Advertise ( const TBusTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
-        template <typename TPayload> UInt32 Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
+        template <typename TPayload> void Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
         template <typename TPayload> void Withdraw ( const TBusTopic<TPayload> &InTopic ) noexcept;
 
         template <typename TPayload>

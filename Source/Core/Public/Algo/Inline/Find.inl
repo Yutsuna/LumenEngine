@@ -12,7 +12,9 @@
 
 #include <Concepts/Numeric.hpp>
 
+#include <iterator>
 #include <memory>
+#include <type_traits>
 #include <utility>
 
 /**
@@ -34,6 +36,8 @@ constexpr TIterator Lumen::Algo::FindIf ( TIterator InFirst, TIterator InLast, T
     return InLast;
 }
 
+/* */
+
 template <class TIterator, class TValue>
 constexpr TIterator Lumen::Algo::Find ( TIterator InFirst, TIterator InLast, const TValue &InValue )
 {
@@ -43,6 +47,8 @@ constexpr TIterator Lumen::Algo::Find ( TIterator InFirst, TIterator InLast, con
     } );
 }
 
+/* */
+
 template <class TIterator, class TPredicate>
 constexpr TIterator Lumen::Algo::FindIfNot ( TIterator InFirst, TIterator InLast, TPredicate &&InPredicate )
 {
@@ -51,6 +57,8 @@ constexpr TIterator Lumen::Algo::FindIfNot ( TIterator InFirst, TIterator InLast
         return not Invoke( InPredicate, Item );
     } );
 }
+
+/* */
 
 template <class TIterator, class TValue, class TComparator>
 constexpr TIterator
@@ -77,6 +85,8 @@ constexpr Lumen::TOptional<TIterator> Lumen::Algo::FindIfOrNone ( TIterator InFi
     return TOptional<TIterator>();
 }
 
+/* */
+
 template <class TIterator, class TValue>
 constexpr Lumen::TOptional<TIterator> Lumen::Algo::FindOrNone ( TIterator InFirst, TIterator InLast, const TValue &InValue )
 {
@@ -85,6 +95,8 @@ constexpr Lumen::TOptional<TIterator> Lumen::Algo::FindOrNone ( TIterator InFirs
         return Item == InValue;
     } );
 }
+
+/* */
 
 template <class TIterator, class TPredicate>
 constexpr Lumen::TOptional<TIterator>
@@ -95,6 +107,8 @@ Lumen::Algo::FindIfNotOrNone ( TIterator InFirst, TIterator InLast, TPredicate &
         return not Invoke( InPredicate, Item );
     } );
 }
+
+/* */
 
 template <class TIterator, class TValue, class TComparator>
 constexpr Lumen::TOptional<TIterator>
@@ -118,14 +132,16 @@ constexpr Lumen::Algo::Internal::TRangeElementPtr<TRangeType> Lumen::Algo::FindI
     return ForEachUntil( std::forward<TRangeType>( InRange ), std::forward<TPredicate>( InPredicate ) );
 }
 
+/* */
+
 template <class TRangeType, class TValue>
     requires Lumen::Algo::Internal::CPointerReturnRange<TRangeType>
 constexpr Lumen::Algo::Internal::TRangeElementPtr<TRangeType> Lumen::Algo::Find ( TRangeType &&InRange, const TValue &InValue )
 {
     if constexpr ( Concepts::CCommonRange<TRangeType> )
     {
-        auto Last   = End( InRange );
-        auto Result = Find( Begin( InRange ), Last, InValue );
+        const auto Last   = End( InRange );
+        const auto Result = Find( Begin( InRange ), Last, InValue );
         return Result == Last ? nullptr : std::addressof( *Result );
     }
     else
@@ -140,6 +156,8 @@ constexpr Lumen::Algo::Internal::TRangeElementPtr<TRangeType> Lumen::Algo::Find 
         return {};
     }
 }
+
+/* */
 
 template <class TRangeType, class TPredicate>
     requires Lumen::Algo::Internal::CPointerReturnRange<TRangeType>
@@ -194,6 +212,8 @@ Lumen::Algo::FindIfOrNone ( TRangeType &&InRange, TPredicate &&InPredicate )
     return TOptional<TElement>();
 }
 
+/* */
+
 template <class TRangeType, class TValue>
 constexpr Lumen::TOptional<Lumen::Algo::Internal::TRangeElementValue<TRangeType>>
 Lumen::Algo::FindOrNone ( TRangeType &&InRange, const TValue &InValue )
@@ -226,6 +246,8 @@ Lumen::Algo::FindOrNone ( TRangeType &&InRange, const TValue &InValue )
     return TOptional<TElement>();
 }
 
+/* */
+
 template <class TRangeType, class TPredicate>
 constexpr Lumen::TOptional<Lumen::Algo::Internal::TRangeElementValue<TRangeType>>
 Lumen::Algo::FindIfNotOrNone ( TRangeType &&InRange, TPredicate &&InPredicate )
@@ -256,4 +278,230 @@ Lumen::Algo::FindIfNotOrNone ( TRangeType &&InRange, TPredicate &&InPredicate )
         }
     }
     return TOptional<TElement>();
+}
+
+/**
+ * LowerBound
+ */
+
+template <class TIterator, class TValue>
+    requires Lumen::Concepts::CRandomAccessIterator<TIterator>
+constexpr TIterator Lumen::Algo::LowerBound ( TIterator InFirst, TIterator InLast, const TValue &InValue )
+{
+    return LowerBound( InFirst, InLast, InValue, std::less<>{} );
+}
+
+/* */
+
+template <class TIterator, class TValue, class TComparator>
+    requires( Lumen::Concepts::CRandomAccessIterator<TIterator> and
+              Lumen::Concepts::CIsInvocable<TComparator, decltype( *std::declval<TIterator &>() ), const TValue &> )
+constexpr TIterator
+Lumen::Algo::LowerBound ( TIterator InFirst, TIterator InLast, const TValue &InValue, TComparator &&InComparator )
+{
+    return LowerBound( InFirst, InLast, InValue, std::forward<TComparator>( InComparator ),
+                       [] ( auto &&Elem ) noexcept -> decltype( auto )
+    {
+        return Elem;
+    } );
+}
+
+/* */
+
+template <class TIterator, class TValue, class TProjection>
+    requires( Lumen::Concepts::CRandomAccessIterator<TIterator> and
+              Lumen::Concepts::CIsInvocable<TProjection, decltype( *std::declval<TIterator &>() )> and
+              not Lumen::Concepts::CIsInvocable<TProjection, decltype( *std::declval<TIterator &>() ), const TValue &> )
+constexpr TIterator
+Lumen::Algo::LowerBound ( TIterator InFirst, TIterator InLast, const TValue &InValue, TProjection &&InProjection )
+{
+    return LowerBound( InFirst, InLast, InValue, std::less<>{}, std::forward<TProjection>( InProjection ) );
+}
+
+/* */
+
+template <class TIterator, class TValue, class TProjection, class TComparator>
+    requires Lumen::Concepts::CRandomAccessIterator<TIterator>
+constexpr TIterator Lumen::Algo::LowerBound (
+    TIterator InFirst, TIterator InLast, const TValue &InValue, TComparator &&InComparator, TProjection &&InProjection )
+{
+    auto &&Comp = std::forward<TComparator>( InComparator );
+    auto &&Proj = std::forward<TProjection>( InProjection );
+
+    auto Count = InLast - InFirst;
+    while ( Count > 0 )
+    {
+        const auto Half     = Count / 2;
+        const TIterator Mid = InFirst + Half;
+        if ( Invoke( Comp, Invoke( Proj, *Mid ), InValue ) )
+        {
+            InFirst = Mid + 1;
+            Count -= Half + 1;
+        }
+        else
+        {
+            Count = Half;
+        }
+    }
+    return InFirst;
+}
+
+/**
+ * UpperBound
+ */
+
+template <class TIterator, class TValue>
+    requires Lumen::Concepts::CRandomAccessIterator<TIterator>
+constexpr TIterator Lumen::Algo::UpperBound ( TIterator InFirst, TIterator InLast, const TValue &InValue )
+{
+    return UpperBound( InFirst, InLast, InValue, std::less<>{} );
+}
+
+/* */
+
+template <class TIterator, class TValue, class TComparator>
+    requires( Lumen::Concepts::CRandomAccessIterator<TIterator> and
+              Lumen::Concepts::CIsInvocable<TComparator, const TValue &, decltype( *std::declval<TIterator &>() )> )
+constexpr TIterator
+Lumen::Algo::UpperBound ( TIterator InFirst, TIterator InLast, const TValue &InValue, TComparator &&InComparator )
+{
+    return UpperBound( InFirst, InLast, InValue, std::forward<TComparator>( InComparator ),
+                       [] ( auto &&Elem ) noexcept -> decltype( auto )
+    {
+        return Elem;
+    } );
+}
+
+/* */
+
+template <class TIterator, class TValue, class TProjection>
+    requires( Lumen::Concepts::CRandomAccessIterator<TIterator> and
+              Lumen::Concepts::CIsInvocable<TProjection, decltype( *std::declval<TIterator &>() )> and
+              not Lumen::Concepts::CIsInvocable<TProjection, const TValue &, decltype( *std::declval<TIterator &>() )> )
+constexpr TIterator
+Lumen::Algo::UpperBound ( TIterator InFirst, TIterator InLast, const TValue &InValue, TProjection &&InProjection )
+{
+    return UpperBound( InFirst, InLast, InValue, std::less<>{}, std::forward<TProjection>( InProjection ) );
+}
+
+/* */
+
+template <class TIterator, class TValue, class TProjection, class TComparator>
+    requires Lumen::Concepts::CRandomAccessIterator<TIterator>
+constexpr TIterator Lumen::Algo::UpperBound (
+    TIterator InFirst, TIterator InLast, const TValue &InValue, TComparator &&InComparator, TProjection &&InProjection )
+{
+    auto &&Comp = std::forward<TComparator>( InComparator );
+    auto &&Proj = std::forward<TProjection>( InProjection );
+
+    auto Count = InLast - InFirst;
+    while ( Count > 0 )
+    {
+        const auto Half     = Count / 2;
+        const TIterator Mid = InFirst + Half;
+        if ( Invoke( Comp, InValue, Invoke( Proj, *Mid ) ) )
+        {
+            Count = Half;
+        }
+        else
+        {
+            InFirst = Mid + 1;
+            Count -= Half + 1;
+        }
+    }
+    return InFirst;
+}
+
+/* */
+
+template <class TRangeType, class TValue>
+    requires Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType>
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType> Lumen::Algo::LowerBound ( TRangeType &&InRange,
+                                                                                       const TValue &InValue )
+{
+    return LowerBound( Begin( InRange ), End( InRange ), InValue );
+}
+
+/* */
+
+template <class TRangeType, class TValue, class TComparator>
+    requires( Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType> and
+              Lumen::Concepts::CIsInvocable<TComparator, Lumen::Algo::Internal::TRangeReferenceT<TRangeType>, const TValue &> and
+              not Lumen::Concepts::CRandomAccessIterator<std::decay_t<TRangeType>> )
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType>
+Lumen::Algo::LowerBound ( TRangeType &&InRange, const TValue &InValue, TComparator &&InComparator )
+{
+    return LowerBound( Begin( InRange ), End( InRange ), InValue, std::forward<TComparator>( InComparator ) );
+}
+
+/* */
+
+template <class TRangeType, class TValue, class TProjection>
+    requires(
+        Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType> and
+        Lumen::Concepts::CIsInvocable<TProjection, Lumen::Algo::Internal::TRangeReferenceT<TRangeType>> and
+        not Lumen::Concepts::CIsInvocable<TProjection, Lumen::Algo::Internal::TRangeReferenceT<TRangeType>, const TValue &> )
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType>
+Lumen::Algo::LowerBound ( TRangeType &&InRange, const TValue &InValue, TProjection &&InProjection )
+{
+    return LowerBound( Begin( InRange ), End( InRange ), InValue, std::forward<TProjection>( InProjection ) );
+}
+
+/* */
+
+template <class TRangeType, class TValue, class TProjection, class TComparator>
+    requires( Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType> and
+              not Lumen::Concepts::CRandomAccessIterator<std::decay_t<TRangeType>> )
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType>
+Lumen::Algo::LowerBound ( TRangeType &&InRange, const TValue &InValue, TComparator &&InComparator, TProjection &&InProjection )
+{
+    return LowerBound( Begin( InRange ), End( InRange ), InValue, std::forward<TComparator>( InComparator ),
+                       std::forward<TProjection>( InProjection ) );
+}
+
+/* */
+
+template <class TRangeType, class TValue>
+    requires Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType>
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType> Lumen::Algo::UpperBound ( TRangeType &&InRange,
+                                                                                       const TValue &InValue )
+{
+    return UpperBound( Begin( InRange ), End( InRange ), InValue );
+}
+
+/* */
+
+template <class TRangeType, class TValue, class TComparator>
+    requires( Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType> and
+              Lumen::Concepts::CIsInvocable<TComparator, const TValue &, Lumen::Algo::Internal::TRangeReferenceT<TRangeType>> and
+              not Lumen::Concepts::CRandomAccessIterator<std::decay_t<TRangeType>> )
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType>
+Lumen::Algo::UpperBound ( TRangeType &&InRange, const TValue &InValue, TComparator &&InComparator )
+{
+    return UpperBound( Begin( InRange ), End( InRange ), InValue, std::forward<TComparator>( InComparator ) );
+}
+
+/* */
+
+template <class TRangeType, class TValue, class TProjection>
+    requires(
+        Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType> and
+        Lumen::Concepts::CIsInvocable<TProjection, Lumen::Algo::Internal::TRangeReferenceT<TRangeType>> and
+        not Lumen::Concepts::CIsInvocable<TProjection, const TValue &, Lumen::Algo::Internal::TRangeReferenceT<TRangeType>> )
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType>
+Lumen::Algo::UpperBound ( TRangeType &&InRange, const TValue &InValue, TProjection &&InProjection )
+{
+    return UpperBound( Begin( InRange ), End( InRange ), InValue, std::forward<TProjection>( InProjection ) );
+}
+
+/* */
+
+template <class TRangeType, class TValue, class TProjection, class TComparator>
+    requires( Lumen::Concepts::CRandomAccessRange<TRangeType> and Lumen::Concepts::CBorrowedRange<TRangeType> and
+              not Lumen::Concepts::CRandomAccessIterator<std::decay_t<TRangeType>> )
+constexpr Lumen::Algo::Internal::TRangeIteratorT<TRangeType>
+Lumen::Algo::UpperBound ( TRangeType &&InRange, const TValue &InValue, TComparator &&InComparator, TProjection &&InProjection )
+{
+    return UpperBound( Begin( InRange ), End( InRange ), InValue, std::forward<TComparator>( InComparator ),
+                       std::forward<TProjection>( InProjection ) );
 }

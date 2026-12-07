@@ -157,7 +157,7 @@ namespace
             auto Resource = Builder.CreateTransient( MakeBuffer( 64ULL ) );
             if ( not Resource )
             {
-                return TUnexpected<FRenderError>( Resource.Error() );
+                return MakeUnexpected( Resource.Error() );
             }
             Resources.push_back( *Resource );
         }
@@ -166,7 +166,7 @@ namespace
             auto Pass = Builder.AddPass( { .bHasSideEffects = true } );
             if ( not Pass )
             {
-                return TUnexpected<FRenderError>( Pass.Error() );
+                return MakeUnexpected( Pass.Error() );
             }
             Passes.push_back( *Pass );
         }
@@ -177,7 +177,7 @@ namespace
                 const auto Result = Builder.AddDependency( Passes[Source], Passes[Target] );
                 if ( not Result )
                 {
-                    return TUnexpected<FRenderError>( Result.Error() );
+                    return MakeUnexpected( Result.Error() );
                 }
             }
         }
@@ -187,7 +187,7 @@ namespace
                 Builder.Write( Passes[Index], Resources[InWriters[Index]], RHI::ERHIResourceState::UnorderedAccess );
             if ( not Result )
             {
-                return TUnexpected<FRenderError>( Result.Error() );
+                return MakeUnexpected( Result.Error() );
             }
         }
         return std::move( Builder ).Compile();

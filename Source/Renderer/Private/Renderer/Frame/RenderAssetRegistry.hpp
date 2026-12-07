@@ -41,10 +41,6 @@ struct FRenderGeometryAsset final
 /**
  * @class FRenderAssetRegistry
  * @brief Creates and stores geometry buffers owned by the renderer.
- * @details Registration is a control-time operation: it stages CPU data through
- *          an RHI upload allocation, records one copy command list and waits for
- *          its completion before recycling transient RHI objects. The asset
- *          array is reserved once in the constructor and stays sorted by id.
  */
 class FRenderAssetRegistry final
 {
@@ -53,11 +49,15 @@ public:
     /** @brief Reserves storage for InCapacity assets; zero is a valid capacity. */
     explicit FRenderAssetRegistry ( USize InCapacity ) noexcept;
 
+public:
+
     FRenderAssetRegistry ( const FRenderAssetRegistry & )           = delete;
     FRenderAssetRegistry &operator=( const FRenderAssetRegistry & ) = delete;
     FRenderAssetRegistry ( FRenderAssetRegistry && )                = default;
     FRenderAssetRegistry &operator=( FRenderAssetRegistry && )      = default;
     ~FRenderAssetRegistry ()                                        = default;
+
+public:
 
     /**
      * @brief Uploads and registers one geometry asset.

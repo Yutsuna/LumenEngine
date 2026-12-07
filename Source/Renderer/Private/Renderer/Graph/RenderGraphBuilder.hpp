@@ -68,6 +68,10 @@ private:
                                               FRenderResourceHandle InResource,
                                               RHI::ERHIResourceState InState,
                                               Bool bWrite ) noexcept;
+    [[nodiscard]] FRenderExpected
+    CheckNoDuplicateAccess ( const FRenderPass &InPass, FRenderResourceHandle InResource, Bool bWrite ) const noexcept;
+    [[nodiscard]] static FRenderExpected ValidateImportDesc ( const FRenderImportedResourceDesc &InDesc ) noexcept;
+    static void ApplyImportBinding ( FRenderResource &InOutResource, const FRenderImportedResourceDesc &InDesc ) noexcept;
     [[nodiscard]] TExpected<FRenderResourceHandle, FRenderError> AddResource ( FRenderResource &&InResource ) noexcept;
 
 private:

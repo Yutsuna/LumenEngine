@@ -7,6 +7,8 @@
 
 #include <Engine/EngineModule.hpp>
 
+#include <Templates/Invoke.hpp>
+
 /**
  * Public
  */
@@ -91,16 +93,16 @@ void Lumen::Runtime::FEngineModule::Respond ( const TBusRequestTopic<TRequest, T
 {
     Subscriptions.emplace_back( Bus->Respond( InTopic, [InSelf, InMethod] ( const TRequest &InRequest ) noexcept -> TReply
     {
-        return ( InSelf->*InMethod )( InRequest );
+        return Invoke( InMethod, InSelf, InRequest );
     }, Name ) );
 }
 
 /* */
 
 template <typename TPayload>
-Lumen::UInt32 Lumen::Runtime::FEngineModule::Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+void Lumen::Runtime::FEngineModule::Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
 {
-    return Bus->Publish( InTopic, InValue );
+    Bus->Publish( InTopic, InValue );
 }
 
 /* */

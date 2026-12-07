@@ -3,6 +3,8 @@
  * @brief Runtime provider composition.
  */
 
+#include "Generic/GenericApplicationInput.hpp"
+#include "Templates/Expected.hpp"
 #include <Engine/EngineModule.hpp>
 #include <Engine/EngineRuntime.hpp>
 #include <Engine/EngineRuntimeLoop.hpp>
@@ -34,15 +36,37 @@ LUMEN_FORCE_INLINE void EngineBusAdvertise ( Lumen::Runtime::FEngineBus &InBus )
 
 Lumen::Runtime::TRuntimeResult<Lumen::Runtime::FEngineRunSummary> Lumen::Runtime::Run ( FEngineConfig InConfig ) noexcept
 {
-    FEngineRuntime Runtime( std::move( InConfig ) );
-    return Runtime.Run();
+    return Run( std::move( InConfig ), {} );
+}
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<Lumen::Runtime::FEngineRunSummary>
+Lumen::Runtime::Run ( FEngineConfig InConfig, const TDelegateCallback<FEngineRuntime &> &InConfigure ) noexcept
+{
+    FEngineRuntime Engine( std::move( InConfig ) );
+
+    /**
+     * INFO: The client appends its modules after the engine ones, before any Start.
+     */
+    if ( InConfigure.Function != nullptr )
+    {
+        Invoke( InConfigure.Function, InConfigure.Context, Engine );
+    }
+
+    LUMEN_TRY_EXPECT_ERROR( Engine.Start() );
+    return Engine.Run();
 }
 
 /* */
 
 Lumen::Runtime::FEngineRuntime::FEngineRuntime ( FEngineConfig InConfig ) noexcept : Config( std::move( InConfig ) )
 {
-    /* */
+    /**
+     * INFO: Engine modules are populated at construction so client modules appended
+     *       through AddModule always start after them.
+     */
+    PopulateModules();
 }
 
 /* */
@@ -50,6 +74,25 @@ Lumen::Runtime::FEngineRuntime::FEngineRuntime ( FEngineConfig InConfig ) noexce
 Lumen::Runtime::FEngineRuntime::~FEngineRuntime () noexcept
 {
     Stop();
+}
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::AddModule ( TUniquePtr<FEngineModule> InModule ) noexcept
+{
+    if ( bStarted ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::InvalidState,
+                               "AddModule must be called before Start." );
+    }
+
+    if ( not InModule ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::InvalidState, "AddModule requires a non-null module." );
+    }
+
+    Modules.push_back( std::move( InModule ) );
+    return {};
 }
 
 /* */
@@ -81,8 +124,6 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
 
     ExitSubscription = Bus.Subscribe<&FEngineRuntime::OnExitRequested>( Topics::Engine::ExitRequested, this, "Runtime",
                                                                         EBusTopicNeed::Optional );
-
-    PopulateModules();
 
     TRuntimeResult<void> StartedResult = StartModules();
     if ( not StartedResult ) [[unlikely]]

@@ -269,11 +269,11 @@ Lumen::Parser::FTOMLReader::Navigate ( FParserValue &Root, const TVector<FString
          * INFO: Navigate to the next segment
          */
 
-        FParserValue *Next = Internal::FindOrCreateObjectMember( *Cursor, Path[Index], Scanner.Loc() );
+        FParserValue *Next = Internal::FindOrCreateObjectMember( *Cursor, Path.at( Index ), Scanner.Loc() );
         if ( Next == nullptr )
         {
             return Scanner.Fail( EParseErrorCode::TypeMismatch,
-                                 std::format( "cannot nest '{}' under a non-table value", Path[Index] ) );
+                                 std::format( "cannot nest '{}' under a non-table value", Path.at( Index ) ) );
         }
         Cursor = Next;
     }
@@ -413,7 +413,7 @@ Lumen::Parser::FTOMLReader::ClassifyToken ( const FStringView Token, const FPars
      * INFO: Classify datetime tokens
      */
 
-    if ( Token.contains( ':' ) or ( Token.size() > 4 and Token[4] == '-' ) )
+    if ( Token.contains( ':' ) or ( Token.size() > 4 and Token.at( 4 ) == '-' ) )
     {
         return Scanner.Fail( EParseErrorCode::SyntaxError, "TOML datetimes are not supported" );
     }
@@ -422,7 +422,7 @@ Lumen::Parser::FTOMLReader::ClassifyToken ( const FStringView Token, const FPars
      * INFO: Classify based integer tokens
      */
 
-    if ( Token.size() > 2 and Token[0] == '0' and ( Token[1] == 'x' or Token[1] == 'o' or Token[1] == 'b' ) )
+    if ( Token.size() > 2 and Token.at( 0 ) == '0' and ( Token.at( 1 ) == 'x' or Token.at( 1 ) == 'o' or Token.at( 1 ) == 'b' ) )
     {
         return ParseInteger( Token, InLocation );
     }
@@ -488,7 +488,23 @@ Lumen::Parser::FTOMLReader::ParseInteger ( const FStringView Token, const FParse
      * INFO: Check the integer base
      */
 
-    const Int32 Base = Token[1] == 'x' ? 16 : ( Token[1] == 'o' ? 8 : 2 );
+    Int32 Base = 10;
+    switch ( Token.at( 1 ) )
+    {
+    case 'x':
+        Base = 16;
+        break;
+    case 'o':
+        Base = 8;
+        break;
+    case 'b':
+        Base = 2;
+        break;
+    default:
+        Base = 10;
+        break;
+    }
+
     FString Digits;
 
     /**
@@ -497,9 +513,9 @@ Lumen::Parser::FTOMLReader::ParseInteger ( const FStringView Token, const FParse
 
     for ( USize Index = 2; Index < Token.size(); ++Index )
     {
-        if ( Token[Index] != '_' )
+        if ( Token.at( Index ) != '_' )
         {
-            Digits.push_back( Token[Index] );
+            Digits.push_back( Token.at( Index ) );
         }
     }
 

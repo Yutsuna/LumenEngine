@@ -29,6 +29,8 @@ locks, the HAL, the algorithms and the math types.
 | `Templates/Map.hpp` | `TMap<K, V>` | hash-map lookup (`std::unordered_map` equivalent) |
 | `Templates/Pair.hpp` | `TPair<A, B>` | two-tuple key/value |
 | `Templates/Queue.hpp` | `TQueue<T>` | FIFO (`std::queue` equivalent) |
+| `Templates/BinaryHeap.hpp` | `TBinaryHeap<T, TCompare = std::less<>>` (`Push`/`Pop`/`TryPop`/`Top`/`TryTop`/`Reserve`/`Clear`) | priority extraction in O(log n); default is a min-heap, `std::greater<>` makes it a max-heap |
+| `Memory/SlotStorage.hpp` | `TSlotStorage<TValue, THandle = FSlotHandle>` (`Emplace`/`Acquire`/`Release`/`Get`/`Contains`/`ForEachAlive`/`Clear`), `FSlotHandle`, `InvalidSlotIndex` | slot storage with generational handles and LIFO free-list reuse; stale handles are rejected |
 | `Templates/Variant.hpp` | `TVariant<…>` | type-safe union |
 | `Templates/Optional.hpp` | `TOptional<T>` | maybe-value (hand-written) |
 | `Templates/Expected.hpp` (+ `Unexpected.hpp`, `Monadic.hpp`, `MonadicDetails.hpp`) | `TExpected<T, E>`, `TUnexpected<E>`, `MakeUnexpected`, `Unexpect`, `FMonadic`, `Transform`/`AndThen`/`OrElse`/`Inspect`/`ValueOr`/`ValueOrElse`; concepts `CMonadic`, `CTransformable`, `CBindable`, `CRecoverable` (`TOptional` and non-array `TUniquePtr` also inherit `FMonadic`) | error propagation without exceptions |

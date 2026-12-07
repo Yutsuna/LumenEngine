@@ -32,13 +32,13 @@ description: Scaffold a new Source module, wire it into the build, and prepare i
    `Runtime::FEngineRuntime` is the composition root — it creates its private
    providers (`Source/Runtime/Private/Engine/Modules/`, `FEngineModule`
    subclasses), starts them, delegates to the frame loop and stops them in
-   reverse order (`modules/Runtime.md`). Launch only parses
-   `Runtime::FEngineConfig` from the command line/file and transfers it to
-   `Runtime::Run`; it registers nothing (`modules/Launch.md`). So if the new
-   module must run at engine boot, consume it from a Runtime provider (add
-   the provider there, wired to the `FEngineBus` topics/requests) and list
-   the module in that consumer's `Depends`/`PrivateDepends` (step 3) — do
-   not invent a registration layer in Launch.
+   reverse order (`modules/Runtime.md`). Launch parses `Runtime::FEngineConfig`
+   and transfers it to `Runtime::Run` together with the game bootstrap hook
+   registered via `Launch::RegisterGameBootstrap` (empty by default;
+   `modules/Launch.md`). So if the new module must run at engine boot,
+   consume it from a Runtime provider (add the provider there, wired to the
+   `FEngineBus` topics/requests) and list the module in that consumer's `Depends`/
+   `PrivateDepends` (step 3) — do not invent a registration layer in Launch.
 7. Reconfigure: `meson setup Build --reconfigure` on an existing tree (a
    fresh tree is configured without it — `rules/build.md:76-82`). New module
    names must not

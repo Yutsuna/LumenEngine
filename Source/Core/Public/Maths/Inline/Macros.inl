@@ -10,35 +10,51 @@
 
 #include <cmath>
 
+/**
+ * Public
+ */
+
 inline Lumen::Bool Lumen::Maths::IsEqual ( const Float32 Fa, const Float32 Fb, const Float32 Tolerance ) noexcept
 {
     return Abs( Fa - Fb ) <= Tolerance;
 }
+
+/* */
 
 inline Lumen::Bool Lumen::Maths::IsEqual ( const Float64 Fa, const Float64 Fb, const Float64 Tolerance ) noexcept
 {
     return Abs( Fa - Fb ) <= Tolerance;
 }
 
+/* */
+
 template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Abs ( const Type V ) noexcept
 {
     return static_cast<Type>( std::abs( V ) );
 }
+
+/* */
 
 template <typename Type> constexpr Type Lumen::Maths::Max ( const Type A, const Type B ) noexcept
 {
     return static_cast<Type>( std::max( A, B ) );
 }
 
+/* */
+
 template <typename Type> constexpr Type Lumen::Maths::Min ( const Type A, const Type B ) noexcept
 {
     return static_cast<Type>( std::min( A, B ) );
 }
 
+/* */
+
 template <typename Type> constexpr Type Lumen::Maths::Clamp ( const Type V, const Type Lo, const Type Hi ) noexcept
 {
     return Min( Max( V, Lo ), Hi );
 }
+
+/* */
 
 namespace Lumen::Maths::Internal
 {
@@ -65,7 +81,7 @@ constexpr Float64 ReduceHalfPi ( const Float64 V, Int32 &Quadrant ) noexcept /**
     const auto N    = static_cast<Int64>( K >= 0.0 ? K + 0.5 : K - 0.5 ); // round to nearest
 
     /** NOTE: => correct modulo 4 for negatives */
-    Quadrant = static_cast<Int32>( N & 3 );
+    Quadrant = static_cast<Int32>( static_cast<UInt64>( N ) & 3ULL );
 
     const auto Nf = static_cast<Float64>( N );
     return ( V - ( Nf * PiO2Hi ) ) - ( Nf * PiO2Lo );
@@ -73,20 +89,28 @@ constexpr Float64 ReduceHalfPi ( const Float64 V, Int32 &Quadrant ) noexcept /**
 
 } // namespace Lumen::Maths::Internal
 
+/* */
+
 template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Sin ( const Type V ) noexcept
 {
     return static_cast<Type>( std::sin( static_cast<Float64>( V ) ) );
 }
+
+/* */
 
 template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Cos ( const Type V ) noexcept
 {
     return static_cast<Type>( std::cos( static_cast<Float64>( V ) ) );
 }
 
+/* */
+
 template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Tan ( const Type V ) noexcept
 {
     return static_cast<Type>( std::tan( static_cast<Float64>( V ) ) );
 }
+
+/* */
 
 template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Exp ( const Type V ) noexcept
 {

@@ -256,7 +256,7 @@ void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSess
         return;
     }
     const Float64 StartedSeconds = HAL::FPlatformTime::Seconds();
-    InState.Renderer.RequestShutdown();
+    InState.Renderer.RequestStop();
     InState.Renderer.Join();
     const Float64 JoinSeconds = HAL::FPlatformTime::Seconds() - StartedSeconds;
     if ( JoinSeconds > JoinWarningSeconds )

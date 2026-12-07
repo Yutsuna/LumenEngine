@@ -20,11 +20,6 @@ namespace Lumen
 /**
  * @class FRenderProxyRegistry
  * @brief Stores one sorted entry per valid mesh proxy in the latest snapshot.
- * @details Both the committed entries and the sorting scratch space are reserved
- *          once in the constructor. A snapshot is validated in full before any
- *          committed state changes, so an overflow or invalid input can never
- *          leave a partially applied proxy set behind. Snapshot spans are read
- *          only during Sync and are never retained past the call.
  */
 class RENDERER_EXPORT FRenderProxyRegistry final
 {
@@ -33,11 +28,15 @@ public:
     /** @brief Reserves storage for InCapacity proxies; zero is a valid capacity. */
     explicit FRenderProxyRegistry ( USize InCapacity ) noexcept;
 
+public:
+
     FRenderProxyRegistry ( const FRenderProxyRegistry & )           = delete;
     FRenderProxyRegistry &operator=( const FRenderProxyRegistry & ) = delete;
     FRenderProxyRegistry ( FRenderProxyRegistry && )                = default;
     FRenderProxyRegistry &operator=( FRenderProxyRegistry && )      = default;
     ~FRenderProxyRegistry ()                                        = default;
+
+public:
 
     /**
      * @brief Replaces the registry contents with the valid proxies of one snapshot.
@@ -70,10 +69,45 @@ public:
 
 private:
 
+    [[nodiscard]] Bool IsReplayOfLastSync ( TSpan<const FRenderMeshRecord> InMeshes,
+                                            TSpan<const FRenderTransformRecord> InTransforms,
+                                            UInt64 InSyncSequence ) const noexcept;
+    [[nodiscard]] USize CountUniqueStaged () const noexcept;
+
+    UInt32 StageValidMeshes ( TSpan<const FRenderMeshRecord> InMeshes,
+                              TSpan<const FRenderTransformRecord> InTransforms,
+                              UInt64 InSyncSequence ) noexcept;
+
+    void SortStagedIndices () noexcept;
+    void ComputeDiffStats ( FRenderProxyStats &InOutStats ) const noexcept;
+    void CommitStagedEntries ( USize InDedupedCount ) noexcept;
+    void RememberLastSync ( TSpan<const FRenderMeshRecord> InMeshes,
+                            TSpan<const FRenderTransformRecord> InTransforms,
+                            UInt64 InSyncSequence,
+                            UInt32 InRejected ) noexcept;
+
+private:
+
     TVector<FRenderProxyEntry> Entries;
-    /** @brief Sorted, deduplicated staging set; kept sorted to avoid any post-construction allocation. */
+
+    /** @brief Unsorted staging set in snapshot order, deduplicated after sorting ScratchIndices. */
     TVector<FRenderProxyEntry> ScratchEntries;
+
+    /** @brief ScratchEntries positions sorted by proxy id, then by snapshot order so the first duplicate wins. */
+    TVector<USize> ScratchIndices;
+
+private:
+
     USize Capacity = 0ULL;
+
+    /** @brief Identity of the last accepted snapshot; replaying it is a no-op (sequence is the snapshot version). */
+    const FRenderMeshRecord *LastMeshesData          = nullptr;
+    USize LastMeshesSize                             = 0ULL;
+    const FRenderTransformRecord *LastTransformsData = nullptr;
+    USize LastTransformsSize                         = 0ULL;
+    UInt64 LastSyncSequence                          = 0ULL;
+    UInt32 LastRejected                              = 0U;
+    Bool bHasLastSync                                = false;
 };
 
 } // namespace Lumen

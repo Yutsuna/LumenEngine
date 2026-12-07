@@ -19,22 +19,32 @@
   `IRenderFeature`, `IRenderFrameBuilder`, `IRenderCompiledFrame`,
   `IRenderPassEncoder`, `FNativeWindowHandles`, `ERendererBackend` and the
   `FRenderer` facade.
-  `FRenderExecutorDesc` (`Execution/RenderExecutor.hpp`) carries the bounded
+  The render executor is internal: `FRenderExecutorDesc`
+  (`Private/Renderer/Execution/RenderExecutor.hpp`) carries the bounded
   command capacity and the initial extent applied on the render thread.
 - `FRendererDesc` has **no** device, adapter or swapchain; it accepts the shared
   optional native handles and `ERendererBackend` directly. Only the private
   OpenGL backend adapter translates these values to its backend-local ABI.
 - `FRenderFrameStatus` includes the extent applied on the render thread. Runtime
   promotes it on the game thread before emitting status/resize callbacks.
-- `FRenderer` is a PIMPL: `TUniquePtr<FRendererState>` holds every RHI object.
-  `HandleRenderCommand` forwards to the private state on the render thread.
+- `FRenderer` is a PIMPL: `TUniquePtr<FRendererSession>` holds every RHI object.
+  The session is the `IRenderCommandHandler` on the render thread; the facade
+  exposes only `RequestStop`/`Join` for shutdown. Execution is split by owned
+  state under `Private/Renderer/Execution/`: `RendererSession` (composition and
+  control plane), `RenderFrameLoop` (one frame — the only writer of
+  `FRenderFrameStatus`), `RenderFrameChannel`, `RenderTarget`, `RenderPresenter`,
+  `RenderReadback`, `RenderForwardPass`, `RenderBarrierCache` and
+  `RenderFrameResources`, each constructed through a static `Create` with a
+  paired `.cpp`. `FRendererAssets` keeps control-time registration
+  (`RegisterGeometry`, `UploadPending`) and proxy synchronization.
 - `Frame/RenderAssetTypes.hpp` (public) keeps only `ERenderAssetError` and
   `FRenderGeometryAssetDesc`; `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.
-- `RenderGraph/*` and `Execution/RenderFrameExtension.hpp` are private. Clients
-  implement `IRenderFeature` instead.
+- `Graph/RenderGraph*` and `Graph/CompiledRenderGraph.*` (under
+  `Renderer/Private/Renderer/`) are private. Clients implement `IRenderFeature`
+  instead.
 - Barrier state (Committed/Pending) is owned and committed in
-  `Private/Backend/RenderFeatureHost.cpp`; features declare intent only and
+  `Private/Renderer/Backend/RenderFeatureHost.cpp`; features declare intent only and
   never carry transition arrays.
 - `IRenderFeatureHost::GetCapabilities().bSoftwareAdapter` is a neutral `Bool`
   letting clients detect software adapters (e.g. to lower render resolution).
@@ -45,7 +55,7 @@
   conformance/private include dirs and `BenchmarkTestDependency` are preserved
   in `Source/Renderer/meson.build`.
 - Tests inject a device through the internal hook in
-  `Private/Backend/StartWithTestDevice.hpp` (`StartWithTestDevice`), which also
+  `Private/Renderer/Backend/StartWithTestDevice.hpp` (`StartWithTestDevice`), which also
   accepts an optional swapchain for presentation tests. No device type appears
   in `Public/`.
 - `RHINullTestSupportSources` are linked only into tests/benchmarks; production

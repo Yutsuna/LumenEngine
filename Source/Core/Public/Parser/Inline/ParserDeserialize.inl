@@ -255,7 +255,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeVariantAlt
                                                          InValueNode.Location, FString( InPath ) );
 
     (
-        [&]<typename TAlternative>()
+        [&]<typename TAlternative>
     {
         if ( Result.HasValue() )
         {

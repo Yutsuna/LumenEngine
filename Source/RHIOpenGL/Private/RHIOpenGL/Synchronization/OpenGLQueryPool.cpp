@@ -14,6 +14,8 @@
 
 #include <RHIOpenGL/Loader/GLDispatchTable.hpp>
 
+#include <utility>
+
 /**
  * File-local helpers
  */
@@ -89,7 +91,14 @@ Lumen::RHIOpenGL::FOpenGLQueryPool::Create ( TSharedRef<FOpenGLDeviceContext> In
         return TUnexpected(
             RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Query, "OpenGL returned an invalid query handle." ) );
     }
-    Pool->Queries = NativeQueries;
+    USize Index = 0ULL;
+    for ( const GLuint NativeQuery : NativeQueries )
+    {
+        FOpenGLQueryPool::FQuerySlot Slot;
+        Slot.Query           = NativeQuery;
+        Pool->Handles[Index] = Pool->Slots.Acquire( std::move( Slot ) );
+        ++Index;
+    }
     return Pool;
 }
 
@@ -98,33 +107,36 @@ Lumen::RHIOpenGL::FOpenGLQueryPool::FOpenGLQueryPool ( TSharedRef<FOpenGLDeviceC
                                                        const RHI::FRHIObjectId InId ) noexcept
     : Identity( MakeOpenGLObjectBase<FOpenGLQueryPool>( InId ) ),
       Context( static_cast<TSharedRef<FOpenGLDeviceContext> &&>( InContext ) ), Desc( InDesc ),
-      Queries( static_cast<USize>( InDesc.Count ), 0U ), Active( static_cast<USize>( InDesc.Count ), false ),
-      Pending( static_cast<USize>( InDesc.Count ), false ), Available( static_cast<USize>( InDesc.Count ), false ),
-      Generations( static_cast<USize>( InDesc.Count ), 0U ), Results( static_cast<USize>( InDesc.Count ), 0ULL ),
-      Availability( static_cast<USize>( InDesc.Count ) )
+      Slots( static_cast<USize>( InDesc.Count ) ), Handles( static_cast<USize>( InDesc.Count ) )
 {
     /* */
 }
 
 Lumen::RHIOpenGL::FOpenGLQueryPool::~FOpenGLQueryPool () noexcept
 {
-    TVector<GLuint> Handles;
+    TVector<GLuint> NativeHandles;
     {
         HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-        Handles = Queries;
+        Slots.ForEachAlive( [&NativeHandles] ( const FSlotHandle &, FQuerySlot &InSlot ) noexcept
+        {
+            if ( InSlot.Query != 0U )
+            {
+                NativeHandles.push_back( InSlot.Query );
+            }
+        } );
     }
-    if ( Handles.empty() )
+    if ( NativeHandles.empty() )
     {
         return;
     }
     const RHI::FRHITimelineValue Required{ Context->GetExecutor()->GetCompletedTimeline() };
     const TSharedRef<FOpenGLContext> Executor = Context->GetExecutor();
     const FGLDispatchTable *Dispatch          = &Context->GetDispatch();
-    ( void )Context->GetExecutor()->DeferRelease( Required, [Executor, Dispatch, Handles] () noexcept
+    ( void )Context->GetExecutor()->DeferRelease( Required, [Executor, Dispatch, NativeHandles] () noexcept
     {
-        ( void )Executor->ExecuteOnGLThread( [Dispatch, Handles] () noexcept
+        ( void )Executor->ExecuteOnGLThread( [Dispatch, NativeHandles] () noexcept
         {
-            DeleteQueryHandles( *Dispatch, Handles );
+            DeleteQueryHandles( *Dispatch, NativeHandles );
         } );
     } );
 }
@@ -139,14 +151,18 @@ const Lumen::RHI::FRHIQueryPoolDesc &Lumen::RHIOpenGL::FOpenGLQueryPool::GetDesc
 void Lumen::RHIOpenGL::FOpenGLQueryPool::Reset () noexcept
 {
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    for ( USize Index = 0U; Index < Active.size(); ++Index )
+    for ( FSlotHandle &Handle : Handles )
     {
-        ++Generations[Index];
-        Active[Index]       = false;
-        Pending[Index]      = false;
-        Available[Index]    = false;
-        Results[Index]      = 0ULL;
-        Availability[Index] = {};
+        const TOptional<FQuerySlot *> Slot = Slots.Get( Handle );
+        if ( not Slot )
+        {
+            continue;
+        }
+        const GLuint NativeQuery = ( *Slot )->Query;
+        static_cast<void>( Slots.Release( Handle ) );
+        FQuerySlot Fresh;
+        Fresh.Query = NativeQuery;
+        Handle      = Slots.Acquire( std::move( Fresh ) );
     }
 }
 
@@ -165,8 +181,10 @@ Lumen::RHIOpenGL::FOpenGLQueryPool::ReadResults ( const UInt32 InFirstQuery,
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     for ( UInt32 QueryOffset = 0U; QueryOffset < InQueryCount; ++QueryOffset )
     {
-        const USize Index = static_cast<USize>( InFirstQuery ) + static_cast<USize>( QueryOffset );
-        if ( not Available[Index] or not RHI::IsRHICompletionReached( InCompleted, Availability[Index] ) )
+        const USize Index                        = static_cast<USize>( InFirstQuery ) + static_cast<USize>( QueryOffset );
+        const TOptional<const FQuerySlot *> Slot = Slots.Get( Handles[Index] );
+        if ( not Slot or ( *Slot )->State != FQuerySlot::EState::Available or
+             not RHI::IsRHICompletionReached( InCompleted, ( *Slot )->Availability ) )
         {
             return TUnexpected( RHI::FRHIError( RHI::ERHIErrorCode::InvalidState, RHI::ERHIErrorCondition::Query,
                                                 "Requested query result is unavailable." ) );
@@ -175,7 +193,7 @@ Lumen::RHIOpenGL::FOpenGLQueryPool::ReadResults ( const UInt32 InFirstQuery,
         {
             const USize DestinationIndex =
                 ( static_cast<USize>( QueryOffset ) * static_cast<USize>( ValueCount ) ) + static_cast<USize>( ValueIndex );
-            InDestination[DestinationIndex] = Results[Index];
+            InDestination[DestinationIndex] = ( *Slot )->Result;
         }
     }
     return {};
@@ -184,7 +202,12 @@ Lumen::RHIOpenGL::FOpenGLQueryPool::ReadResults ( const UInt32 InFirstQuery,
 Lumen::RHIOpenGL::GLuint Lumen::RHIOpenGL::FOpenGLQueryPool::GetQuery ( const UInt32 InIndex ) const noexcept
 {
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    return InIndex < Queries.size() ? Queries[InIndex] : 0U;
+    if ( InIndex >= Handles.size() )
+    {
+        return 0U;
+    }
+    const TOptional<const FQuerySlot *> Slot = Slots.Get( Handles[InIndex] );
+    return Slot ? ( *Slot )->Query : 0U;
 }
 
 Lumen::RHIOpenGL::GLenum Lumen::RHIOpenGL::FOpenGLQueryPool::GetNativeTarget () const noexcept
@@ -195,45 +218,54 @@ Lumen::RHIOpenGL::GLenum Lumen::RHIOpenGL::FOpenGLQueryPool::GetNativeTarget () 
 Lumen::UInt32 Lumen::RHIOpenGL::FOpenGLQueryPool::GetGeneration ( const UInt32 InIndex ) const noexcept
 {
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    return InIndex < Generations.size() ? Generations[InIndex] : 0U;
+    return InIndex < Handles.size() ? Handles[InIndex].Generation : 0U;
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLQueryPool::Begin ( const UInt32 InIndex ) noexcept
 {
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    if ( InIndex >= Queries.size() )
+    if ( InIndex >= Handles.size() )
     {
         return TUnexpected( RHI::MakeRHIInvalidQuery( "Query index is out of range." ) );
     }
-    if ( Active[InIndex] or Pending[InIndex] )
+    const TOptional<FQuerySlot *> FoundSlot = Slots.Get( Handles[InIndex] );
+    if ( not FoundSlot )
+    {
+        return TUnexpected( RHI::MakeRHIInvalidQuery( "Query index is out of range." ) );
+    }
+    FQuerySlot *const Slot = *FoundSlot;
+    if ( Slot->State == FQuerySlot::EState::Active or Slot->State == FQuerySlot::EState::Pending )
     {
         return TUnexpected( RHI::FRHIError( RHI::ERHIErrorCode::InvalidState, RHI::ERHIErrorCondition::Query,
                                             "Query is already active or awaiting its result." ) );
     }
-    Active[InIndex]       = true;
-    Available[InIndex]    = false;
-    Results[InIndex]      = 0ULL;
-    Availability[InIndex] = {};
+    Slot->State        = FQuerySlot::EState::Active;
+    Slot->Result       = 0ULL;
+    Slot->Availability = {};
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLQueryPool::End ( const UInt32 InIndex ) noexcept
 {
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    if ( InIndex >= Queries.size() )
+    if ( InIndex >= Handles.size() )
     {
         return TUnexpected( RHI::MakeRHIInvalidQuery( "Query index is out of range." ) );
     }
-    if ( not Active[InIndex] )
+    const TOptional<FQuerySlot *> FoundSlot = Slots.Get( Handles[InIndex] );
+    if ( not FoundSlot )
+    {
+        return TUnexpected( RHI::MakeRHIInvalidQuery( "Query index is out of range." ) );
+    }
+    FQuerySlot *const Slot = *FoundSlot;
+    if ( Slot->State != FQuerySlot::EState::Active )
     {
         return TUnexpected(
             RHI::FRHIError( RHI::ERHIErrorCode::InvalidState, RHI::ERHIErrorCondition::Query, "Query is not active." ) );
     }
-    Active[InIndex]       = false;
-    Pending[InIndex]      = true;
-    Available[InIndex]    = false;
-    Results[InIndex]      = 0ULL;
-    Availability[InIndex] = {};
+    Slot->State        = FQuerySlot::EState::Pending;
+    Slot->Result       = 0ULL;
+    Slot->Availability = {};
     return {};
 }
 
@@ -243,19 +275,19 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLQueryPool::PublishResult ( con
                                                                              const RHI::FRHITimelineValue InCompletion ) noexcept
 {
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    if ( InIndex >= Queries.size() )
+    if ( InIndex >= Handles.size() )
     {
         return TUnexpected( RHI::MakeRHIInvalidQuery( "Query index is out of range." ) );
     }
-    if ( Generations[InIndex] != InGeneration or not Pending[InIndex] )
+    const TOptional<FQuerySlot *> Slot = Slots.Get( FSlotHandle{ .Index = InIndex, .Generation = InGeneration } );
+    if ( not Slot or ( *Slot )->State != FQuerySlot::EState::Pending )
     {
         return TUnexpected( RHI::FRHIError( RHI::ERHIErrorCode::InvalidState, RHI::ERHIErrorCondition::Query,
                                             "Query result no longer matches the recorded query." ) );
     }
-    Pending[InIndex]      = false;
-    Available[InIndex]    = true;
-    Results[InIndex]      = InValue;
-    Availability[InIndex] = InCompletion;
+    ( *Slot )->State        = FQuerySlot::EState::Available;
+    ( *Slot )->Result       = InValue;
+    ( *Slot )->Availability = InCompletion;
     return {};
 }
 

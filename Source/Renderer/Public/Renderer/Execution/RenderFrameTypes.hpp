@@ -111,6 +111,10 @@ enum class ERendererError : UInt8
     ExecutorFailed,
     QueueFull,
     GeometryFailed,
+    CapacityExceeded,
+    RHIError,           // Runtime RHI failure (record, submit, acquire, present).
+    SwapchainOutOfDate, // Presentation surface must be recreated.
+    GraphFailed,        // Frame graph declaration or compilation rejected.
 };
 
 /**

@@ -114,10 +114,8 @@ void WriteBlock ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValu
 /* */
 
 /** @brief Writes the value part after "Key:" or "-": inline scalar, " {}"/" []" placeholder, or a nested block. */
-void WriteChild ( Lumen::FString &Out,
-                  const Lumen::Parser::FParserValue &InChild,
-                  const Lumen::USize Depth,
-                  const Lumen::USize IndentSize )
+void WriteChild /**< NOLINT(misc-no-recursion) */
+    ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InChild, const Lumen::USize Depth, const Lumen::USize IndentSize )
 {
     /**
      * INFO: Collections go on their own deeper-indented block; empty ones become flow placeholders
@@ -152,10 +150,8 @@ void WriteChild ( Lumen::FString &Out,
 /* */
 
 /** @brief Writes a mapping or sequence block at the given depth. */
-void WriteBlock ( Lumen::FString &Out,
-                  const Lumen::Parser::FParserValue &InValue,
-                  const Lumen::USize Depth,
-                  const Lumen::USize IndentSize )
+void WriteBlock /**< NOLINT(misc-no-recursion) */
+    ( Lumen::FString &Out, const Lumen::Parser::FParserValue &InValue, const Lumen::USize Depth, const Lumen::USize IndentSize )
 {
     /**
      * INFO: Write a mapping: "Key:" then its value part
@@ -169,9 +165,9 @@ void WriteBlock ( Lumen::FString &Out,
             {
                 Out.append( Depth * IndentSize, ' ' );
             }
-            WriteKeyOrString( Out, InValue.Keys[Index] );
+            WriteKeyOrString( Out, InValue.Keys.at( Index ) );
             Out.push_back( ':' );
-            WriteChild( Out, InValue.Items[Index], Depth, IndentSize );
+            WriteChild( Out, InValue.Items.at( Index ), Depth, IndentSize );
         }
     }
 
@@ -188,7 +184,7 @@ void WriteBlock ( Lumen::FString &Out,
                 Out.append( Depth * IndentSize, ' ' );
             }
             Out.push_back( '-' );
-            WriteChild( Out, InValue.Items[Index], Depth, IndentSize );
+            WriteChild( Out, InValue.Items.at( Index ), Depth, IndentSize );
         }
     }
 }

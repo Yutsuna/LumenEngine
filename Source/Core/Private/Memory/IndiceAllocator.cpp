@@ -5,6 +5,8 @@
 
 #include <Memory/IndiceAllocator.hpp>
 
+#include <Algo/Find.hpp>
+
 #include <Maths/Inline/Macros.inl>
 
 #include <HAL/LockGuard.hpp>
@@ -54,7 +56,10 @@ Lumen::TOptional<Lumen::FIndiceAllocation> Lumen::FIndiceAllocator::Allocate ( c
 
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
-    /** INFO: First-fit search through the sorted free ranges. */
+    /**
+     * INFO: First-fit search through the sorted free ranges.
+     *       Range sizes are not monotonic, so LowerBound cannot be used here.
+     */
     FIndiceAllocatorRange *const RangeData = Ranges.data();
     USize RangeIndex                       = 0U;
 
@@ -109,15 +114,18 @@ void Lumen::FIndiceAllocator::Free ( FIndiceAllocation InAllocation ) noexcept
 
     /**
      * INFO: Locate the first free range that is not strictly before the released range.
-     *       Existing ranges are sorted and non-overlapping.
+     *       Existing ranges are sorted and non-overlapping, so their Last values are strictly
+     *       increasing and "ends strictly before the released range" is a monotonic predicate:
+     *       a binary search finds the merge start in O(log n) instead of a linear scan.
      */
-    FIndiceAllocatorRange *RangeData = Ranges.data();
-    USize MergeStart                 = 0U;
-
-    while ( MergeStart < Ranges.size() and RangeData[MergeStart].Last + 1U < FreeFirst )
+    const auto MergeStartIt =
+        Algo::LowerBound( Ranges, FreeFirst, [] ( const FIndiceAllocatorRange &InRange, const UInt32 InFirst ) noexcept -> Bool
     {
-        ++MergeStart;
-    }
+        return InRange.Last + 1U < InFirst;
+    } );
+    const USize MergeStart = static_cast<USize>( MergeStartIt - Ranges.begin() );
+
+    FIndiceAllocatorRange *RangeData = Ranges.data();
 
     UInt32 MergedFirst = FreeFirst;
     UInt32 MergedLast  = FreeLast;
@@ -132,8 +140,8 @@ void Lumen::FIndiceAllocator::Free ( FIndiceAllocation InAllocation ) noexcept
     {
         const FIndiceAllocatorRange &Range = RangeData[MergeEnd];
 
-        MergedFirst = Range.First < MergedFirst ? Range.First : MergedFirst;
-        MergedLast  = Range.Last > MergedLast ? Range.Last : MergedLast;
+        MergedFirst = Maths::Min( Range.First, MergedFirst );
+        MergedLast  = Maths::Max( Range.Last, MergedLast );
 
         ++MergeEnd;
     }
@@ -178,17 +186,17 @@ Lumen::TOptional<Lumen::FIndiceAllocatorRange> Lumen::FIndiceAllocator::TryGetAl
      *       leading and trailing free ranges.
      */
     const Bool bHasLeadingFreeRange = not Ranges.empty() and Ranges.front().First == 0U;
-    const UInt32 LowerBound         = bHasLeadingFreeRange ? Ranges.front().Last + 1U : 0U;
+    const UInt32 AllocatedFirst     = bHasLeadingFreeRange ? Ranges.front().Last + 1U : 0U;
 
     const Bool bHasTrailingFreeRange = not Ranges.empty() and Ranges.back().Last == Capacity - 1U;
-    const UInt32 UpperBound          = bHasTrailingFreeRange ? Ranges.back().First - 1U : Capacity - 1U;
+    const UInt32 AllocatedLast       = bHasTrailingFreeRange ? Ranges.back().First - 1U : Capacity - 1U;
 
-    if ( LowerBound > UpperBound )
+    if ( AllocatedFirst > AllocatedLast )
     {
         return {};
     }
 
-    return TOptional<FIndiceAllocatorRange>( FIndiceAllocatorRange( LowerBound, UpperBound ) );
+    return TOptional<FIndiceAllocatorRange>( FIndiceAllocatorRange( AllocatedFirst, AllocatedLast ) );
 }
 
 /**

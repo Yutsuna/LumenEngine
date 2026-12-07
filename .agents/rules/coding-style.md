@@ -61,6 +61,11 @@ hack, and prefer reusing Core (`rules/core-first.md`).
   `#include "Inline/<Name>.inl"`.
 - Generated headers follow the same rules; wrap generated macros in
   `//clang-format off` … `//clang-format on`.
+- `.cpp` layout, in order (omit empty groups): a `Private` group header +
+  anonymous-namespace helpers, a `Public` group header + public definitions,
+  a second `Private` group header + private member definitions. Group headers
+  are three-line `/**` / ` * Private` (or ` * Public`) / ` */` blocks; separate
+  consecutive definitions with a lone `/* */` line.
 
 ## Namespaces
 
@@ -114,9 +119,11 @@ hack, and prefer reusing Core (`rules/core-first.md`).
   A one-line `/** @brief ... */` remains allowed for functions and variables
   that have no type tag, as in `Core/Public/String/StringUtils.hpp`.
 - One-liner notes use the same `/** */` doxygen style with the tags:
-  `NOTE:`, `INFO:`, `TODO:`, `WARN:` (uppercase, followed by colon, at the
-  start of the comment, e.g. `/** NOTE: To be implemented by children */`).
-  All are valid; pick the one that matches the intent.
+  `NOTE:`, `TODO:`, `WARN:` (uppercase, followed by colon, at the start of the
+  comment, e.g. `/** NOTE: To be implemented by children */`).
+  `INFO:` is the exception: never one-line — write it as a multi-line block at
+  the statement's indentation (`/**` alone, ` * INFO: ...`, ` */` alone).
+  All tags are valid; pick the one that matches the intent.
 - Comments explain intent and contracts, not restated code.
 
 ## Formatting

@@ -9,26 +9,12 @@
 #include <Core/NonCopyable.hpp>
 
 #include <Memory/SharedPtr.hpp>
+#include <Services/DelegateControl.hpp>
 #include <Templates/Vector.hpp>
 #include <Thread/Thread.hpp>
 
 namespace Lumen
 {
-
-namespace Internal
-{
-
-    /**
-     * @struct FDelegateControl
-     * @brief Shared connection endpoint; it never owns the emitting delegate.
-     */
-    struct FDelegateControl
-    {
-        void *Owner                                     = nullptr;
-        void ( *Disconnect )( void *, UInt64 ) noexcept = nullptr;
-    };
-
-} // namespace Internal
 
 class FSubscription;
 

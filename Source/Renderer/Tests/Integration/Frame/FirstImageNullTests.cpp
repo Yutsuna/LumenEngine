@@ -177,7 +177,7 @@ namespace
             LUMEN_CHECK_EQ( Readback->size(), 64ULL * 64ULL * 4ULL );
         }
         LUMEN_CHECK_EQ( Status.ReadbackByteCount, 64ULL * 64ULL * 4ULL );
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
     }
 
@@ -214,7 +214,7 @@ namespace
         LUMEN_CHECK_EQ( Renderer.GetStatus().PresentCount, 1ULL );
         LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::Presented );
 
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
     }
 
@@ -243,7 +243,7 @@ namespace
 
         RequestFrame( Renderer, 3ULL );
         WaitForFrame( Renderer, 3ULL );
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
         Renderer.SwapStatusBuffers();
 
@@ -276,7 +276,7 @@ namespace
         }
         RequestFrame( Renderer, 1ULL );
         WaitForFrame( Renderer, 1ULL );
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
         Renderer.SwapStatusBuffers();
 
@@ -318,7 +318,7 @@ namespace
         Renderer.SwapStatusBuffers();
         LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::DeviceLost );
         LUMEN_CHECK_EQ( Renderer.GetStatus().PresentCount, 0ULL );
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
     }
 

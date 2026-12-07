@@ -6,32 +6,36 @@
 #include <Filesystem/Directory.hpp>
 #include <Filesystem/IFileSystem.hpp>
 
-namespace Lumen
+/**
+ * Public
+ */
+
+/* */
+
+Lumen::Bool Lumen::Filesystem::FDirectory::Exists ( const FPath &InPath ) noexcept
 {
+    return GetDefaultFileSystem().DirectoryExists( InPath );
+}
 
-namespace Filesystem
+/* */
+
+Lumen::TExpected<void, Lumen::Filesystem::EFileError> Lumen::Filesystem::FDirectory::Create ( const FPath &InPath ) noexcept
 {
+    return GetDefaultFileSystem().CreateDirectory( InPath );
+}
 
-    Bool FDirectory::Exists ( const FPath &InPath ) noexcept
-    {
-        return GetDefaultFileSystem().DirectoryExists( InPath );
-    }
+/* */
 
-    TExpected<void, EFileError> FDirectory::Create ( const FPath &InPath ) noexcept
-    {
-        return GetDefaultFileSystem().CreateDirectory( InPath );
-    }
+Lumen::TExpected<void, Lumen::Filesystem::EFileError>
+Lumen::Filesystem::FDirectory::CreateDirectories ( const FPath &InPath ) noexcept
+{
+    return GetDefaultFileSystem().CreateDirectories( InPath );
+}
 
-    TExpected<void, EFileError> FDirectory::CreateDirectories ( const FPath &InPath ) noexcept
-    {
-        return GetDefaultFileSystem().CreateDirectories( InPath );
-    }
+/* */
 
-    TExpected<void, EFileError> FDirectory::Delete ( const FPath &InPath, const Bool bRecursive ) noexcept
-    {
-        return GetDefaultFileSystem().DeleteDirectory( InPath, bRecursive );
-    }
-
-} // namespace Filesystem
-
-} // namespace Lumen
+Lumen::TExpected<void, Lumen::Filesystem::EFileError> Lumen::Filesystem::FDirectory::Delete ( const FPath &InPath,
+                                                                                              const Bool bRecursive ) noexcept
+{
+    return GetDefaultFileSystem().DeleteDirectory( InPath, bRecursive );
+}

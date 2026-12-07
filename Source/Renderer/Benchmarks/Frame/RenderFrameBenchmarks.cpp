@@ -7,6 +7,7 @@
 #include <Renderer/Execution/Renderer.hpp>
 
 #include <Renderer/Frame/RenderFrameContracts.hpp>
+#include <Renderer/Frame/RenderProxyRegistry.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 
@@ -72,9 +73,10 @@ namespace
         FRenderProxyStats Stats;
 
         State.SetItemsPerIteration( static_cast<UInt64>( ProxyCount ) );
+        UInt64 SyncSequence = 1ULL;
         for ( auto _ : State )
         {
-            const auto Result = Registry.Sync( Scene.Meshes, Scene.Transforms, 1ULL, Stats );
+            const auto Result = Registry.Sync( Scene.Meshes, Scene.Transforms, SyncSequence++, Stats );
             LUMEN_ASSERT( Result.HasValue() );
             Benchmarks::DoNotOptimize( Registry.GetSize() );
         }
@@ -169,7 +171,7 @@ namespace
             Benchmarks::DoNotOptimize( Renderer.GetStatus().DrawCallCount );
         }
 
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
     }
 

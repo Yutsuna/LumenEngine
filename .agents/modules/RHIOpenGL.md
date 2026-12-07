@@ -2,7 +2,7 @@
 
 - **Type:** Shared library (`Source/RHIOpenGL/meson.build`), depends on `Core`
   and `RHI` (Maths types are part of Core, not a separate module). Listed in
-  the first `ModuleNames` list on every host OS (`Source/meson.build:17`),
+  the first `ModuleNames` list on every host OS (`Source/meson.build:13`),
   after `RHI` and before `Scene`/`Renderer`.
   The `gl`/`egl` pkg-config dependencies are opportunistic:
   GL entry points are resolved at runtime with `dlopen`/`eglGetProcAddress`,

@@ -5,48 +5,55 @@
 
 #include <Filesystem/FilesystemUtils.hpp>
 
-namespace Lumen
-{
+/**
+ * Public
+ */
 
-namespace Filesystem
+Lumen::TOptional<Lumen::Filesystem::FPath>
+Lumen::Filesystem::ResolveExistingPath ( const IFileSystem &InFileSystem,
+                                         const FStringView InName,
+                                         const FStringView InParent,
+                                         const TSpan<const FString> InSearchRoots ) noexcept
 {
-
-    TOptional<FPath> ResolveExistingPath ( IFileSystem &InFileSystem,
-                                           const FStringView InName,
-                                           const FStringView InParent,
-                                           const TSpan<const FString> InSearchRoots ) noexcept
+    const FPath NamePath( InName );
+    if ( NamePath.IsAbsolute() )
     {
-        const FPath NamePath( InName );
-        if ( NamePath.IsAbsolute() )
-        {
-            return InFileSystem.FileExists( NamePath ) ? TOptional<FPath>( NamePath ) : TOptional<FPath>();
-        }
-
-        if ( not InParent.empty() )
-        {
-            const FPath Candidate = FPath( InParent ).GetParent() / InName;
-            if ( InFileSystem.FileExists( Candidate ) )
-            {
-                return TOptional<FPath>( Candidate );
-            }
-        }
-        for ( const FString &Root : InSearchRoots )
-        {
-            const FPath Candidate = FPath( Root ) / InName;
-            if ( InFileSystem.FileExists( Candidate ) )
-            {
-                return TOptional<FPath>( Candidate );
-            }
-        }
         return InFileSystem.FileExists( NamePath ) ? TOptional<FPath>( NamePath ) : TOptional<FPath>();
     }
 
-    TOptional<FPath>
-    ResolveExistingPath ( IFileSystem &InFileSystem, const FStringView InName, const TSpan<const FString> InSearchRoots ) noexcept
+    /**
+     * INFO: Ensures the path is resolved relative to the parent directory, if provided.
+     */
+
+    if ( not InParent.empty() )
     {
-        return ResolveExistingPath( InFileSystem, InName, FStringView(), InSearchRoots );
+        const FPath Candidate = FPath( InParent ).GetParent() / InName;
+        if ( InFileSystem.FileExists( Candidate ) )
+        {
+            return TOptional<FPath>( Candidate );
+        }
     }
 
-} // namespace Filesystem
+    /**
+     * INFO: Resolves the path relative to the search roots, if provided.
+     */
 
-} // namespace Lumen
+    for ( const FString &Root : InSearchRoots )
+    {
+        const FPath Candidate = FPath( Root ) / InName;
+        if ( InFileSystem.FileExists( Candidate ) )
+        {
+            return TOptional<FPath>( Candidate );
+        }
+    }
+
+    return InFileSystem.FileExists( NamePath ) ? TOptional<FPath>( NamePath ) : TOptional<FPath>();
+}
+
+/* */
+
+Lumen::TOptional<Lumen::Filesystem::FPath> Lumen::Filesystem::ResolveExistingPath (
+    const IFileSystem &InFileSystem, const FStringView InName, const TSpan<const FString> InSearchRoots ) noexcept
+{
+    return ResolveExistingPath( InFileSystem, InName, FStringView(), InSearchRoots );
+}

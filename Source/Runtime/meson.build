@@ -10,5 +10,7 @@ ModuleDefinition = {
     'Private' : 'Private',
     'Public' : 'Public',
     'Tests' : 'Tests',
+    'Benchmarks' : 'Benchmarks',
+    'BenchmarkTestDependency' : true,
     'Depends' : ['Core', 'Scene', 'Renderer', 'AppCore'],
 }

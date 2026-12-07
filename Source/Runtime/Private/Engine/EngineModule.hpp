@@ -65,7 +65,7 @@ namespace Runtime
                        TReply ( TSelf::*InMethod )( const TRequest &InRequest ) ) noexcept;
 
         /** @brief Publishes a value on a topic on the bus. */
-        template <typename TPayload> UInt32 Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
+        template <typename TPayload> void Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
 
         /** @brief Withdraws a topic from the bus. */
         template <typename TPayload> void Withdraw ( const TBusTopic<TPayload> &InTopic ) noexcept;

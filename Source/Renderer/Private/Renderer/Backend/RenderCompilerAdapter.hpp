@@ -1,0 +1,59 @@
+/**
+ * @file RenderCompilerAdapter.hpp
+ * @brief Adapter for the render compiler, providing a compiled frame implementation.
+ */
+
+#pragma once
+
+#include <Renderer/Execution/RenderFrameBuilder.hpp>
+#include <Renderer/Graph/RenderGraphContext.hpp>
+
+#include <RHI/Commands/IRHICommandList.hpp>
+
+namespace Lumen
+{
+
+class FRenderFeatureHost;
+struct FRenderTextureObject;
+struct FRenderTransition;
+
+/**
+ * @class FRenderCompiledFrameAdapter
+ * @brief Compiled frame that records one pass with private barrier bookkeeping.
+ */
+class FRenderCompiledFrameAdapter final : public IRenderCompiledFrame
+{
+public:
+
+    FRenderCompiledFrameAdapter ( FRenderFeatureHost &InHost,
+                                  TVector<TSharedPtr<FRenderTextureObject>> InImports,
+                                  TSpan<const FRenderTransition> InTransitions,
+                                  FRenderGraphContext &&InContext ) noexcept;
+
+public:
+
+    /** @brief Records a pass using the given encoder and returns a result. */
+    [[nodiscard]] FRenderExtensionExpected RecordPass ( IRenderPassEncoder &InEncoder,
+                                                        UInt32 InPassOrdinal,
+                                                        const FRenderPipelineRef &InPipeline,
+                                                        const FRenderBindingSetRef &InBindingSet,
+                                                        const FRenderTextureViewRef &InTargetView,
+                                                        const FRenderExtent3D &InTargetExtent,
+                                                        TSpan<const Byte> InConstants ) noexcept override;
+
+private:
+
+    /** @brief Records the transitions for the given pass using the given command list. */
+    [[nodiscard]] Bool RecordTransitions ( RHI::IRHICommandList &InCommandList,
+                                           ERenderTransitionRecordPoint InPoint,
+                                           UInt32 InPassOrdinal ) noexcept;
+
+private:
+
+    FRenderFeatureHost &Host;
+    TVector<TSharedPtr<FRenderTextureObject>> Imports;
+    TVector<FRenderTransition> Transitions;
+    FRenderGraphContext Context;
+};
+
+} // namespace Lumen

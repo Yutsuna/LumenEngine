@@ -6,18 +6,18 @@
 #pragma once
 
 #include <Renderer/Execution/RenderFeature.hpp>
-#include <Renderer/Execution/RenderFrameBuilder.hpp>
 
-#include <Memory/SharedPtr.hpp>
-#include <RHI/Commands/IRHICommandList.hpp>
-#include <RHI/Commands/RHIRenderingDesc.hpp>
-#include <RHI/Device/IRHIDevice.hpp>
-#include <Renderer/Graph/CompiledRenderGraph.hpp>
-#include <Renderer/Graph/RenderGraphBuilder.hpp>
-#include <Renderer/Graph/RenderGraphContext.hpp>
-#include <Templates/Optional.hpp>
 #include <Templates/Pair.hpp>
-#include <Templates/Vector.hpp>
+
+#include <RHI/Bindings/IRHIBindingLayout.hpp>
+#include <RHI/Bindings/IRHIBindingSet.hpp>
+#include <RHI/Device/IRHIDevice.hpp>
+#include <RHI/Pipelines/IRHIPipeline.hpp>
+#include <RHI/Pipelines/IRHIPipelineLayout.hpp>
+#include <RHI/Resources/IRHISampler.hpp>
+#include <RHI/Resources/IRHITexture.hpp>
+#include <RHI/Resources/IRHITextureView.hpp>
+#include <RHI/Shaders/IRHIShader.hpp>
 
 namespace Lumen
 {
@@ -35,7 +35,10 @@ struct FRenderTextureObject final : IRenderOpaqueObject
     RHI::ERHIResourceState CommittedState;
 };
 
-/** @brief Opaque texture view plus its owning texture. */
+/**
+ * @struct FRenderTextureViewObject
+ * @brief Opaque texture view plus its owning texture.
+ */
 struct FRenderTextureViewObject final : IRenderOpaqueObject
 {
     FRenderTextureViewObject ( TSharedRef<RHI::IRHITextureView> InView, TSharedPtr<FRenderTextureObject> InTexture ) noexcept;
@@ -44,7 +47,10 @@ struct FRenderTextureViewObject final : IRenderOpaqueObject
     TSharedPtr<FRenderTextureObject> Texture;
 };
 
-/** @brief Opaque shader object. */
+/**
+ * @struct FRenderShaderObject
+ * @brief Opaque shader object.
+ */
 struct FRenderShaderObject final : IRenderOpaqueObject
 {
     explicit FRenderShaderObject ( TSharedRef<RHI::IRHIShader> InShader ) noexcept;
@@ -52,7 +58,10 @@ struct FRenderShaderObject final : IRenderOpaqueObject
     TSharedRef<RHI::IRHIShader> Shader;
 };
 
-/** @brief Opaque sampler object. */
+/**
+ * @struct FRenderSamplerObject
+ * @brief Opaque sampler object.
+ */
 struct FRenderSamplerObject final : IRenderOpaqueObject
 {
     explicit FRenderSamplerObject ( TSharedRef<RHI::IRHISampler> InSampler ) noexcept;
@@ -60,7 +69,10 @@ struct FRenderSamplerObject final : IRenderOpaqueObject
     TSharedRef<RHI::IRHISampler> Sampler;
 };
 
-/** @brief Opaque binding layout object. */
+/**
+ * @struct FRenderBindingLayoutObject
+ * @brief Opaque binding layout object.
+ */
 struct FRenderBindingLayoutObject final : IRenderOpaqueObject
 {
     explicit FRenderBindingLayoutObject ( TSharedRef<RHI::IRHIBindingLayout> InLayout ) noexcept;
@@ -68,7 +80,10 @@ struct FRenderBindingLayoutObject final : IRenderOpaqueObject
     TSharedRef<RHI::IRHIBindingLayout> Layout;
 };
 
-/** @brief Opaque pipeline layout object. */
+/**
+ * @struct FRenderPipelineLayoutObject
+ * @brief Opaque pipeline layout object.
+ */
 struct FRenderPipelineLayoutObject final : IRenderOpaqueObject
 {
     explicit FRenderPipelineLayoutObject ( TSharedRef<RHI::IRHIPipelineLayout> InLayout ) noexcept;
@@ -76,7 +91,10 @@ struct FRenderPipelineLayoutObject final : IRenderOpaqueObject
     TSharedRef<RHI::IRHIPipelineLayout> Layout;
 };
 
-/** @brief Opaque graphics pipeline object. */
+/**
+ * @struct FRenderPipelineObject
+ * @brief Opaque graphics pipeline object.
+ */
 struct FRenderPipelineObject final : IRenderOpaqueObject
 {
     explicit FRenderPipelineObject ( TSharedRef<RHI::IRHIPipeline> InPipeline ) noexcept;
@@ -84,7 +102,10 @@ struct FRenderPipelineObject final : IRenderOpaqueObject
     TSharedRef<RHI::IRHIPipeline> Pipeline;
 };
 
-/** @brief Opaque binding set object. */
+/**
+ * @struct FRenderBindingSetObject
+ * @brief Opaque binding set object.
+ */
 struct FRenderBindingSetObject final : IRenderOpaqueObject
 {
     explicit FRenderBindingSetObject ( TSharedRef<RHI::IRHIBindingSet> InSet ) noexcept;
@@ -92,7 +113,10 @@ struct FRenderBindingSetObject final : IRenderOpaqueObject
     TSharedRef<RHI::IRHIBindingSet> Set;
 };
 
-/** @brief One deferred state update applied when the frame is committed. */
+/**
+ * @struct FRenderPendingState
+ * @brief One deferred state update applied when the frame is committed.
+ */
 struct FRenderPendingState final
 {
     FRenderPendingState ( TSharedPtr<FRenderTextureObject> InTexture, RHI::ERHIResourceState InState ) noexcept;
@@ -111,27 +135,51 @@ public:
 
     FRenderFeatureHost ( TSharedRef<RHI::IRHIDevice> InDevice, Bool bInSoftwareAdapter, FString InDeviceName ) noexcept;
 
+public:
+
+    /** @return The device capabilities. */
     [[nodiscard]] const FRenderHostCapabilities &GetCapabilities () const noexcept override;
 
+    /** @brief Creates a shader from the given description. */
     [[nodiscard]] TRenderExtensionExpected<FRenderShaderRef> CreateShader ( const FRenderShaderDesc &InDesc ) noexcept override;
+
+    /** @brief Creates a sampler from the given description. */
     [[nodiscard]] TRenderExtensionExpected<FRenderSamplerRef>
     CreateSampler ( const FRenderSamplerDesc &InDesc ) noexcept override;
+
+    /** @brief Creates a binding layout from the given description. */
     [[nodiscard]] TRenderExtensionExpected<FRenderBindingLayoutRef>
     CreateBindingLayout ( const FRenderBindingLayoutDesc &InDesc ) noexcept override;
+
+    /** @brief Creates a pipeline layout from the given description. */
     [[nodiscard]] TRenderExtensionExpected<FRenderPipelineLayoutRef>
     CreatePipelineLayout ( const FRenderPipelineLayoutDesc &InDesc ) noexcept override;
+
+    /** @brief Creates a graphics pipeline from the given description. */
     [[nodiscard]] TRenderExtensionExpected<FRenderPipelineRef>
     CreateGraphicsPipeline ( const FRenderGraphicsPipelineDesc &InDesc ) noexcept override;
+
+    /** @brief Creates a texture from the given description. */
     [[nodiscard]] TRenderExtensionExpected<FRenderTextureRef>
     CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept override;
+
+    /** @brief Creates a texture view from the given texture. */
     [[nodiscard]] TRenderExtensionExpected<FRenderTextureViewRef>
     CreateTextureView ( const FRenderTextureRef &InTexture ) noexcept override;
+
+    /** @brief Creates a binding set from the given layout. */
     [[nodiscard]] TRenderExtensionExpected<FRenderBindingSetRef>
     CreateBindingSet ( const FRenderBindingLayoutRef &InLayout ) noexcept override;
+
+    /** @brief Writes binding data to the given binding set. */
     [[nodiscard]] FRenderExtensionExpected WriteBindingSet ( const FRenderBindingSetRef &InSet,
                                                              TSpan<const FRenderBindingWrite> InWrites ) noexcept override;
+
+    /** @brief Creates a frame builder with the given capacities. */
     [[nodiscard]] TUniquePtr<IRenderFrameBuilder>
     CreateFrameBuilder ( const FRenderFrameCapacities &InCapacities ) noexcept override;
+
+public:
 
     /** @brief Applies deferred barrier states after the frame was accepted. */
     void CommitStates () noexcept;
@@ -150,94 +198,25 @@ public:
 
 private:
 
+    /**
+     * @struct FCachedExternalWrap
+     * @brief One cached opaque wrapping of an externally owned texture/view pair.
+     */
+    struct FCachedExternalWrap final
+    {
+        RHI::IRHITexture *TextureKey  = nullptr;
+        RHI::IRHITextureView *ViewKey = nullptr;
+        FRenderTextureRef Texture;
+        FRenderTextureViewRef View;
+    };
+
     TSharedRef<RHI::IRHIDevice> Device;
     FRenderHostCapabilities Capabilities;
     TVector<FRenderPendingState> PendingStates;
-};
 
-/**
- * @class FRenderPassEncoderAdapter
- * @brief Neutral pass encoder over the private command list.
- */
-class FRenderPassEncoderAdapter final : public IRenderPassEncoder
-{
-public:
-
-    explicit FRenderPassEncoderAdapter ( RHI::IRHICommandList &InCommandList ) noexcept;
-
-    [[nodiscard]] RHI::IRHICommandList &GetCommandList () const noexcept;
-
-    [[nodiscard]] FRenderExtensionExpected SetPipeline ( const FRenderPipelineRef &InPipeline ) noexcept override;
-    [[nodiscard]] FRenderExtensionExpected BindSet ( UInt32 InSlot, const FRenderBindingSetRef &InSet ) noexcept override;
-    [[nodiscard]] FRenderExtensionExpected
-    SetConstants ( ERenderShaderStage InStage, UInt32 InOffset, TSpan<const Byte> InConstants ) noexcept override;
-    [[nodiscard]] FRenderExtensionExpected Draw ( UInt32 InVertexCount ) noexcept override;
-
-private:
-
-    RHI::IRHICommandList &CommandList;
-};
-
-/**
- * @class FRenderFrameBuilderAdapter
- * @brief Declarative frame graph over the private RHI render graph.
- */
-class FRenderFrameBuilderAdapter final : public IRenderFrameBuilder
-{
-public:
-
-    FRenderFrameBuilderAdapter ( FRenderFeatureHost &InHost, const FRenderFrameCapacities &InCapacities ) noexcept;
-
-    void Reset () noexcept override;
-    [[nodiscard]] TRenderExtensionExpected<FRenderFrameResourceHandle>
-    Import ( const FRenderTextureRef &InTexture ) noexcept override;
-    [[nodiscard]] FRenderExtensionExpected SetTarget ( const FRenderTextureRef &InTexture ) noexcept override;
-    [[nodiscard]] TRenderExtensionExpected<FRenderFramePassHandle> AddPass ( Bool bHasSideEffects ) noexcept override;
-    [[nodiscard]] FRenderExtensionExpected Read ( const FRenderFramePassHandle InPass,
-                                                  const FRenderFrameResourceHandle InResource ) noexcept override;
-    [[nodiscard]] FRenderExtensionExpected Write ( const FRenderFramePassHandle InPass,
-                                                   const FRenderFrameResourceHandle InResource ) noexcept override;
-    [[nodiscard]] TUniquePtr<IRenderCompiledFrame> Compile () noexcept override;
-
-private:
-
-    friend class FRenderCompiledFrameAdapter;
-
-    FRenderFeatureHost &Host;
-    TOptional<FRenderGraphBuilder> Graph;
-    TSharedPtr<FRenderTextureObject> Target;
-    TSharedPtr<FRenderTextureObject> LastImported;
-    TVector<TSharedPtr<FRenderTextureObject>> Imports;
-};
-
-/** @brief Compiled frame that records one pass with private barrier bookkeeping. */
-class FRenderCompiledFrameAdapter final : public IRenderCompiledFrame
-{
-public:
-
-    FRenderCompiledFrameAdapter ( FRenderFeatureHost &InHost,
-                                  TVector<TSharedPtr<FRenderTextureObject>> InImports,
-                                  TSpan<const FRenderTransition> InTransitions,
-                                  FRenderGraphContext &&InContext ) noexcept;
-
-    [[nodiscard]] FRenderExtensionExpected RecordPass ( IRenderPassEncoder &InEncoder,
-                                                        UInt32 InPassOrdinal,
-                                                        const FRenderPipelineRef &InPipeline,
-                                                        const FRenderBindingSetRef &InBindingSet,
-                                                        const FRenderTextureViewRef &InTargetView,
-                                                        const FRenderExtent3D &InTargetExtent,
-                                                        TSpan<const Byte> InConstants ) noexcept override;
-
-private:
-
-    [[nodiscard]] Bool RecordTransitions ( RHI::IRHICommandList &InCommandList,
-                                           ERenderTransitionRecordPoint InPoint,
-                                           UInt32 InPassOrdinal ) noexcept;
-
-    FRenderFeatureHost &Host;
-    TVector<TSharedPtr<FRenderTextureObject>> Imports;
-    TVector<FRenderTransition> Transitions;
-    FRenderGraphContext Context;
+    /** @brief Bounded round-robin cache so steady-state frames do not allocate wrappers. */
+    TArray<FCachedExternalWrap, 4U> ExternalWrapCache{};
+    USize NextExternalWrapSlot = 0ULL;
 };
 
 /** @brief Casts an opaque feature ref to its private implementation. */

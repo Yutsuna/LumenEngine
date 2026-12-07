@@ -3,13 +3,16 @@
  * @brief Pre-launch setup and hand-off to the Runtime loop.
  */
 
-#include "Launch/LaunchError.hpp"
+#include <Core/CoreDefinitions.hpp>
+#include <Logging/Logger.hpp>
+
 #include <Launch/LaunchEngine.hpp>
 #include <Launch/LaunchEngineConfig.hpp>
 #include <Launch/LaunchEngineProcessGuard.hpp>
+#include <Launch/LaunchError.hpp>
+#include <Launch/LaunchGameBootstrap.hpp>
 
 #include <Engine/EngineRuntime.hpp>
-#include <Logging/Logger.hpp>
 
 /**
  * Public
@@ -35,10 +38,10 @@ Lumen::Int32 Lumen::Launch::GuardedMain ( const Int32 Argc, const AnsiChar *Argv
     }
 
     /**
-     * INFO: Run the engine runtime.
+     * INFO: Run the engine runtime; the registered game bootstrap appends its modules before Start.
      */
 
-    Runtime::TRuntimeResult<Runtime::FEngineRunSummary> Ran = Runtime::Run( std::move( *Parsed ) );
+    Runtime::TRuntimeResult<Runtime::FEngineRunSummary> Ran = Runtime::Run( std::move( *Parsed ), GetGameBootstrap() );
 
     if ( not Ran ) [[unlikely]]
     {
@@ -47,5 +50,5 @@ Lumen::Int32 Lumen::Launch::GuardedMain ( const Int32 Argc, const AnsiChar *Argv
         return Ran.Error().ToExitCode();
     }
 
-    return 0;
+    return LUMEN_EXIT_SUCCESS;
 }

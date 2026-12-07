@@ -47,7 +47,7 @@ summary of the engine: modules get commented out and backends change.
    std duplicate, and follow Lumen naming/`noexcept`.
 5. `.agents/modules/<Module>.md` for every module you touch — especially
    `modules/Renderer.md`, `modules/RHI.md`, `modules/RHIOpenGL.md` and, for the
-   frame loop, `modules/Launch.md`.
+   frame loop, `modules/Runtime.md`.
 
 ## Founding principle
 
@@ -62,8 +62,8 @@ capture/artifact and the build tree it came from.
 
 - The **only compiled graphics backend is `RHIOpenGL`** (OpenGL 4.6 core; EGL
   surfaceless on Linux/macOS, WGL on Windows), listed before `Renderer` in
-  `Source/meson.build:17`. **`RHIVulkan` is commented out at
-  `Source/meson.build:28`**: it is not a capture target and no finding may
+  `Source/meson.build:13`. **`RHIVulkan` is commented out at
+  `Source/meson.build:24`**: it is not a capture target and no finding may
   depend on it.
 - `RHI`/`RHIOpenGL` are **private dependencies** of `Renderer`
   (`PrivateDepends`). Instrument through the neutral public surfaces
@@ -144,7 +144,7 @@ defaults):
   external tool is actually installed. Read the GPU timeline pass by pass and
   check overdraw and cache behaviour; Vulkan/DX12 barrier counts do **not**
   apply to this backend — inspect Renderer barrier intent committed in
-  `Renderer/Private/Backend/RenderFeatureHost.cpp` instead.
+  `Renderer/Private/Renderer/Backend/RenderFeatureHost.cpp` instead.
 
 ### Phase 3 — Root cause (Lumen-specific checklist)
 

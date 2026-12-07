@@ -11,150 +11,251 @@
 #include <cstring>
 #include <limits>
 
-namespace Lumen
+/**
+ * Anonymous namespace helpers
+ */
+
+namespace
 {
 
-namespace Filesystem
-{
+/* */
 
-    Bool FFile::Exists ( const FPath &InPath ) noexcept
+/**
+ * INFO: Returns a non-owning byte view over the content of a string view.
+ */
+
+Lumen::TSpan<const Lumen::Byte> AsByteSpan ( const Lumen::FStringView InContent ) noexcept
+{
+    return { reinterpret_cast<const Lumen::Byte *>( InContent.data() ), InContent.size() };
+}
+
+/* */
+
+/**
+ * INFO: Writes the whole span to the handle, handling partial writes.
+ */
+
+Lumen::TExpected<void, Lumen::Filesystem::EFileError> WriteAll ( Lumen::Filesystem::IFileHandle &Handle,
+                                                                 const Lumen::TSpan<const Lumen::Byte> InData )
+{
+    Lumen::USize TotalWritten = 0U;
+
+    while ( TotalWritten < InData.size() )
     {
-        return GetDefaultFileSystem().FileExists( InPath );
+        /**
+         * INFO: Writes a subspan of the bytes to the file.
+         */
+
+        LUMEN_EXPECT( Written, Handle.Write( InData.subspan( TotalWritten ) ) );
+        if ( Written == 0U ) [[unlikely]]
+        {
+            return Lumen::MakeUnexpected( Lumen::Filesystem::EFileError::DiskFull );
+        }
+
+        TotalWritten += Written;
     }
 
-    TExpected<TVector<Byte>, EFileError> FFile::ReadAllBytes ( IFileSystem &InFileSystem, const FPath &InPath )
+    return Handle.Flush();
+}
+
+/* */
+
+/**
+ * INFO: Reads the whole handle into the buffer, shrinking it to the actual read size.
+ */
+
+Lumen::TExpected<void, Lumen::Filesystem::EFileError> ReadAll ( Lumen::Filesystem::IFileHandle &Handle,
+                                                                Lumen::TVector<Lumen::Byte> &OutBuffer )
+{
+    Lumen::USize TotalRead = 0U;
+
+    while ( TotalRead < OutBuffer.size() )
     {
-        return InFileSystem.OpenFile( InPath, EFileAccess::Read, EFileMode::OpenExisting )
-            .AndThen( [] ( TUniquePtr<IFileHandle> Handle ) -> TExpected<TVector<Byte>, EFileError>
+        /**
+         * INFO: Reads a subspan of the buffer from the file.
+         */
+
+        LUMEN_EXPECT( BytesRead,
+                      Handle.Read( Lumen::TSpan<Lumen::Byte>( OutBuffer.data() + TotalRead, OutBuffer.size() - TotalRead ) ) );
+        if ( BytesRead == 0U )
         {
-            /** FAST PATH: Zero-copy memory map if available */
-            const TSpan<const Byte> MappedSpan = Handle->Map();
-            if ( not MappedSpan.empty() )
-            {
-                TVector<Byte> Buffer;
-                Buffer.resize( MappedSpan.size() );
-                std::memcpy( Buffer.data(), MappedSpan.data(), MappedSpan.size() );
-                Handle->Unmap();
-                return Buffer;
-            }
+            break;
+        }
 
-            const UInt64 FileSize = Handle->Size();
-            if ( FileSize > static_cast<UInt64>( std::numeric_limits<USize>::max() ) ) [[unlikely]]
-            {
-                return MakeUnexpected( EFileError::PathTooLong );
-            }
+        TotalRead += BytesRead;
+    }
 
-            TVector<Byte> Buffer;
-            Buffer.resize( static_cast<USize>( FileSize ) );
+    OutBuffer.resize( TotalRead );
+    return {};
+}
 
-            USize TotalRead = 0;
-            while ( TotalRead < Buffer.size() )
-            {
-                LUMEN_EXPECT( BytesRead, Handle->Read( TSpan<Byte>( Buffer.data() + TotalRead, Buffer.size() - TotalRead ) ) );
-                if ( BytesRead == 0 )
-                {
-                    break;
-                }
+/* */
 
-                TotalRead += BytesRead;
-            }
+/**
+ * INFO: Opens the file for writing and writes the whole span to it.
+ */
 
-            Buffer.resize( TotalRead );
+Lumen::TExpected<void, Lumen::Filesystem::EFileError> OpenAndWriteAll ( Lumen::Filesystem::IFileSystem &InFileSystem,
+                                                                        const Lumen::Filesystem::FPath &InPath,
+                                                                        const Lumen::TSpan<const Lumen::Byte> InData ) noexcept
+{
+    return InFileSystem.OpenFile( InPath, Lumen::Filesystem::EFileAccess::Write, Lumen::Filesystem::EFileMode::CreateAlways )
+        .AndThen( [InData] ( Lumen::TUniquePtr<Lumen::Filesystem::IFileHandle> Handle )
+    {
+        return WriteAll( *Handle, InData );
+    } );
+}
+
+/* */
+
+/**
+ * INFO: Opens the file for reading and reads all of its bytes.
+ */
+
+Lumen::TExpected<Lumen::TVector<Lumen::Byte>, Lumen::Filesystem::EFileError>
+OpenAndReadAll ( Lumen::Filesystem::IFileSystem &InFileSystem, const Lumen::Filesystem::FPath &InPath )
+{
+    return InFileSystem.OpenFile( InPath, Lumen::Filesystem::EFileAccess::Read, Lumen::Filesystem::EFileMode::OpenExisting )
+        .AndThen( [] ( Lumen::TUniquePtr<Lumen::Filesystem::IFileHandle> Handle )
+                      -> Lumen::TExpected<Lumen::TVector<Lumen::Byte>, Lumen::Filesystem::EFileError>
+    {
+        /**
+         * INFO: Fast path: zero-copy memory map if available
+         */
+
+        const Lumen::TSpan<const Lumen::Byte> MappedSpan = Handle->Map();
+        if ( not MappedSpan.empty() )
+        {
+            Lumen::TVector<Lumen::Byte> Buffer;
+            Buffer.resize( MappedSpan.size() );
+            std::memcpy( Buffer.data(), MappedSpan.data(), MappedSpan.size() );
+            Handle->Unmap();
             return Buffer;
-        } );
-    }
+        }
 
-    TExpected<FString, EFileError> FFile::ReadAllText ( const FPath &InPath )
-    {
-        return ReadAllText( GetDefaultFileSystem(), InPath );
-    }
+        /**
+         * INFO: Allocates a buffer to hold the bytes of the file.
+         */
 
-    TExpected<TVector<Byte>, EFileError> FFile::ReadAllBytes ( const FPath &InPath )
-    {
-        return ReadAllBytes( GetDefaultFileSystem(), InPath );
-    }
-
-    TExpected<FString, EFileError> FFile::ReadAllText ( IFileSystem &InFileSystem, const FPath &InPath )
-    {
-        return ReadAllBytes( InFileSystem, InPath )
-            .Transform( [] ( const TVector<Byte> &Bytes ) -> FString
+        const Lumen::UInt64 FileSize = Handle->Size();
+        if ( FileSize > static_cast<Lumen::UInt64>( std::numeric_limits<Lumen::USize>::max() ) ) [[unlikely]]
         {
-            return FString{ reinterpret_cast<const AnsiChar *>( Bytes.data() ), Bytes.size() };
-        } );
-    }
+            return Lumen::MakeUnexpected( Lumen::Filesystem::EFileError::PathTooLong );
+        }
 
-    TExpected<void, EFileError> FFile::WriteAllBytes ( const FPath &InPath, const TSpan<const Byte> InData ) noexcept
+        Lumen::TVector<Lumen::Byte> Buffer;
+        Buffer.resize( static_cast<Lumen::USize>( FileSize ) );
+
+        /**
+         * INFO: Reads the file into the buffer.
+         */
+
+        LUMEN_EXPECT( Result, ReadAll( *Handle, Buffer ) );
+        return Buffer;
+    } );
+}
+
+} // namespace
+
+/**
+ * Public
+ */
+
+/* */
+
+Lumen::Bool Lumen::Filesystem::FFile::Exists ( const FPath &InPath ) noexcept
+{
+    return GetDefaultFileSystem().FileExists( InPath );
+}
+
+/* */
+
+Lumen::TExpected<Lumen::TVector<Lumen::Byte>, Lumen::Filesystem::EFileError>
+Lumen::Filesystem::FFile::ReadAllBytes ( IFileSystem &InFileSystem, const FPath &InPath )
+{
+    return OpenAndReadAll( InFileSystem, InPath );
+}
+
+/* */
+
+Lumen::TExpected<Lumen::FString, Lumen::Filesystem::EFileError> Lumen::Filesystem::FFile::ReadAllText ( const FPath &InPath )
+{
+    return ReadAllText( GetDefaultFileSystem(), InPath );
+}
+
+/* */
+
+Lumen::TExpected<Lumen::TVector<Lumen::Byte>, Lumen::Filesystem::EFileError>
+Lumen::Filesystem::FFile::ReadAllBytes ( const FPath &InPath )
+{
+    return OpenAndReadAll( GetDefaultFileSystem(), InPath );
+}
+
+/* */
+
+Lumen::TExpected<Lumen::FString, Lumen::Filesystem::EFileError> Lumen::Filesystem::FFile::ReadAllText ( IFileSystem &InFileSystem,
+                                                                                                        const FPath &InPath )
+{
+    return OpenAndReadAll( InFileSystem, InPath )
+        .Transform( [] ( const TVector<Byte> &Bytes ) -> FString
     {
-        return GetDefaultFileSystem()
-            .OpenFile( InPath, EFileAccess::Write, EFileMode::CreateAlways )
-            .AndThen( [InData] ( TUniquePtr<IFileHandle> Handle ) -> TExpected<void, EFileError>
-        {
-            USize TotalWritten = 0;
+        return FString{ reinterpret_cast<const AnsiChar *>( Bytes.data() ), Bytes.size() };
+    } );
+}
 
-            while ( TotalWritten < InData.size() )
-            {
-                LUMEN_EXPECT( Written, Handle->Write( InData.subspan( TotalWritten ) ) );
-                if ( Written == 0 ) [[unlikely]]
-                {
-                    return MakeUnexpected( EFileError::DiskFull );
-                }
+/* */
 
-                TotalWritten += Written;
-            }
+Lumen::TExpected<void, Lumen::Filesystem::EFileError>
+Lumen::Filesystem::FFile::WriteAllBytes ( const FPath &InPath, const TSpan<const Byte> InData ) noexcept
+{
+    return OpenAndWriteAll( GetDefaultFileSystem(), InPath, InData );
+}
 
-            return Handle->Flush();
-        } );
-    }
+/* */
 
-    TExpected<void, EFileError> FFile::WriteAllText ( const FPath &InPath, const FStringView InContent ) noexcept
+Lumen::TExpected<void, Lumen::Filesystem::EFileError>
+Lumen::Filesystem::FFile::WriteAllText ( const FPath &InPath, const FStringView InContent ) noexcept
+{
+    return OpenAndWriteAll( GetDefaultFileSystem(), InPath, AsByteSpan( InContent ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::Filesystem::EFileError>
+Lumen::Filesystem::FFile::WriteAllText ( IFileSystem &InFileSystem, const FPath &InPath, const FStringView InContent ) noexcept
+{
+    return OpenAndWriteAll( InFileSystem, InPath, AsByteSpan( InContent ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::Filesystem::EFileError> Lumen::Filesystem::FFile::Delete ( const FPath &InPath ) noexcept
+{
+    return GetDefaultFileSystem().DeleteFile( InPath );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::Filesystem::EFileError>
+Lumen::Filesystem::FFile::Copy ( const FPath &InSource, const FPath &InDestination, const Bool bOverwrite ) noexcept
+{
+    return GetDefaultFileSystem().CopyFile( InSource, InDestination, bOverwrite );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::Filesystem::EFileError>
+Lumen::Filesystem::FFile::Move ( const FPath &InSource, const FPath &InDestination, const Bool bOverwrite ) noexcept
+{
+    return GetDefaultFileSystem().MoveFile( InSource, InDestination, bOverwrite );
+}
+
+/* */
+
+Lumen::TExpected<Lumen::UInt64, Lumen::Filesystem::EFileError> Lumen::Filesystem::FFile::GetSize ( const FPath &InPath ) noexcept
+{
+    return GetDefaultFileSystem().GetStat( InPath ).Transform( [] ( const FFileStat &Stat ) noexcept -> UInt64
     {
-        return WriteAllBytes( InPath, TSpan<const Byte>( reinterpret_cast<const Byte *>( InContent.data() ), InContent.size() ) );
-    }
-
-    TExpected<void, EFileError>
-    FFile::WriteAllText ( IFileSystem &InFileSystem, const FPath &InPath, const FStringView InContent ) noexcept
-    {
-        return InFileSystem.OpenFile( InPath, EFileAccess::Write, EFileMode::CreateAlways )
-            .AndThen( [InContent] ( TUniquePtr<IFileHandle> Handle ) -> TExpected<void, EFileError>
-        {
-            const auto Bytes   = TSpan<const Byte>( reinterpret_cast<const Byte *>( InContent.data() ), InContent.size() );
-            USize TotalWritten = 0U;
-            while ( TotalWritten < Bytes.size() )
-            {
-                LUMEN_EXPECT( Written, Handle->Write( Bytes.subspan( TotalWritten ) ) );
-                if ( Written == 0U ) [[unlikely]]
-                {
-                    return MakeUnexpected( EFileError::DiskFull );
-                }
-                TotalWritten += Written;
-            }
-            return Handle->Flush();
-        } );
-    }
-
-    TExpected<void, EFileError> FFile::Delete ( const FPath &InPath ) noexcept
-    {
-        return GetDefaultFileSystem().DeleteFile( InPath );
-    }
-
-    TExpected<void, EFileError> FFile::Copy ( const FPath &InSource, const FPath &InDestination, const Bool bOverwrite ) noexcept
-    {
-        return GetDefaultFileSystem().CopyFile( InSource, InDestination, bOverwrite );
-    }
-
-    TExpected<void, EFileError> FFile::Move ( const FPath &InSource, const FPath &InDestination, const Bool bOverwrite ) noexcept
-    {
-        return GetDefaultFileSystem().MoveFile( InSource, InDestination, bOverwrite );
-    }
-
-    TExpected<UInt64, EFileError> FFile::GetSize ( const FPath &InPath ) noexcept
-    {
-        return GetDefaultFileSystem().GetStat( InPath ).Transform( [] ( const FFileStat &Stat ) noexcept -> UInt64
-        {
-            return Stat.FileSize;
-        } );
-    }
-
-} // namespace Filesystem
-
-} // namespace Lumen
+        return Stat.FileSize;
+    } );
+}

@@ -337,7 +337,7 @@ implementations live in neighboring `Inline/` directories.
   must not be included from `Renderer/Public`, `Launch/Public` or any client.
 - Backend discovery, adapter preference, device/swapchain creation and error
   translation into neutral `FRenderExtensionError` live in
-  `Renderer/Private/Backend`. Production Renderer code never exposes `FRHIError`
+  `Renderer/Private/Renderer/Backend`. Production Renderer code never exposes `FRHIError`
   across its public API.
 - The Null backend still lives under `RHI/Tests`; Renderer tests and benchmarks
   link `RHINullTestSupportSources` and reach it through the private
