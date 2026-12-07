@@ -72,8 +72,7 @@ Lumen::FRenderFrameBuilderAdapter::Import ( const FRenderTextureRef &InTexture )
 
     Imports.push_back( StaticCastSharedPtr<FRenderTextureObject>( InTexture ) );
 
-    const FRenderFrameResourceHandle Handle{ .Index = Result->Index, .Generation = Result->Generation };
-    return TRenderExtensionExpected<FRenderFrameResourceHandle>{ Handle };
+    return TRenderExtensionExpected<FRenderFrameResourceHandle>{ *Result };
 }
 
 /* */
@@ -116,12 +115,7 @@ Lumen::FRenderFrameBuilderAdapter::AddPass ( const Bool bHasSideEffects ) noexce
 Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::Read ( const FRenderFramePassHandle InPass,
                                                                           const FRenderFrameResourceHandle InResource ) noexcept
 {
-    const FRenderPassHandle RenderPassHandle   = { .Ordinal = InPass.Ordinal };
-    const FRenderResourceHandle ResourceHandle = { .Index = InResource.Index, .Generation = InResource.Generation };
-
-    const FRenderExpected Result = Graph->Read( RenderPassHandle, ResourceHandle, RHI::ERHIResourceState::ShaderResource );
-
-    return Result ? FRenderExtensionExpected{} : MakeUnexpected( FeatureError( "Render graph rejected a read." ) );
+    return AddAccess( InPass, InResource, false );
 }
 
 /* */
@@ -129,11 +123,24 @@ Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::Read ( const 
 Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::Write ( const FRenderFramePassHandle InPass,
                                                                            const FRenderFrameResourceHandle InResource ) noexcept
 {
-    const FRenderPassHandle RenderPassHandle   = { .Ordinal = InPass.Ordinal };
-    const FRenderResourceHandle ResourceHandle = { .Index = InResource.Index, .Generation = InResource.Generation };
+    return AddAccess( InPass, InResource, true );
+}
 
-    const FRenderExpected Result = Graph->Write( RenderPassHandle, ResourceHandle, RHI::ERHIResourceState::RenderTarget );
-    return Result ? FRenderExtensionExpected{} : MakeUnexpected( FeatureError( "Render graph rejected a write." ) );
+/* */
+
+Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::AddAccess ( const FRenderFramePassHandle &InPass,
+                                                                               const FRenderFrameResourceHandle &InResource,
+                                                                               const Bool bWrite ) noexcept
+{
+    const FRenderPassHandle RenderPassHandle = { .Ordinal = InPass.Ordinal };
+
+    const FRenderExpected Result = bWrite ? Graph->Write( RenderPassHandle, InResource, RHI::ERHIResourceState::RenderTarget )
+                                          : Graph->Read( RenderPassHandle, InResource, RHI::ERHIResourceState::ShaderResource );
+    if ( Result )
+    {
+        return {};
+    }
+    return MakeUnexpected( FeatureError( bWrite ? "Render graph rejected a write." : "Render graph rejected a read." ) );
 }
 
 /* */

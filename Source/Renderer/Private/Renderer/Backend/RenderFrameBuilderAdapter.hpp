@@ -50,6 +50,9 @@ public:
 
 private:
 
+    [[nodiscard]] FRenderExtensionExpected
+    AddAccess ( const FRenderFramePassHandle &InPass, const FRenderFrameResourceHandle &InResource, Bool bWrite ) noexcept;
+
     friend class FRenderCompiledFrameAdapter;
 
     FRenderFeatureHost &Host;
