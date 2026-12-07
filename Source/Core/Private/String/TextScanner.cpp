@@ -5,6 +5,10 @@
 
 #include <String/TextScanner.hpp>
 
+/**
+ * Public
+ */
+
 Lumen::FString Lumen::NormalizeNewlines ( const FStringView InSource ) noexcept
 {
     FString Result;
@@ -12,9 +16,9 @@ Lumen::FString Lumen::NormalizeNewlines ( const FStringView InSource ) noexcept
     USize Offset = 0U;
     while ( Offset < InSource.size() )
     {
-        if ( InSource[Offset] == '\r' )
+        if ( InSource.at( Offset ) == '\r' )
         {
-            if ( Offset + 1U < InSource.size() and InSource[Offset + 1U] == '\n' )
+            if ( Offset + 1U < InSource.size() and InSource.at( Offset + 1U ) == '\n' )
             {
                 ++Offset;
             }
@@ -22,12 +26,14 @@ Lumen::FString Lumen::NormalizeNewlines ( const FStringView InSource ) noexcept
         }
         else
         {
-            Result.push_back( InSource[Offset] );
+            Result.push_back( InSource.at( Offset ) );
         }
         ++Offset;
     }
     return Result;
 }
+
+/* */
 
 Lumen::FString Lumen::StripCStyleComments ( const FStringView InSource ) noexcept
 {
@@ -35,40 +41,40 @@ Lumen::FString Lumen::StripCStyleComments ( const FStringView InSource ) noexcep
     USize Offset = 0U;
     while ( Offset < Result.size() )
     {
-        if ( Result[Offset] != '/' or Offset + 1U >= Result.size() )
+        if ( Result.at( Offset ) != '/' or Offset + 1U >= Result.size() )
         {
             ++Offset;
             continue;
         }
-        if ( Result[Offset + 1U] == '/' )
+        if ( Result.at( Offset + 1U ) == '/' )
         {
-            while ( Offset < Result.size() and Result[Offset] != '\n' )
+            while ( Offset < Result.size() and Result.at( Offset ) != '\n' )
             {
-                Result[Offset++] = ' ';
+                Result.at( Offset++ ) = ' ';
             }
             continue;
         }
-        if ( Result[Offset + 1U] != '*' )
+        if ( Result.at( Offset + 1U ) != '*' )
         {
             ++Offset;
             continue;
         }
 
-        Result[Offset]      = ' ';
-        Result[Offset + 1U] = ' ';
+        Result.at( Offset )      = ' ';
+        Result.at( Offset + 1U ) = ' ';
         Offset += 2U;
         while ( Offset < Result.size() )
         {
-            if ( Result[Offset] == '*' and Offset + 1U < Result.size() and Result[Offset + 1U] == '/' )
+            if ( Result.at( Offset ) == '*' and Offset + 1U < Result.size() and Result.at( Offset + 1U ) == '/' )
             {
-                Result[Offset]      = ' ';
-                Result[Offset + 1U] = ' ';
+                Result.at( Offset )      = ' ';
+                Result.at( Offset + 1U ) = ' ';
                 Offset += 2U;
                 break;
             }
-            if ( Result[Offset] != '\n' )
+            if ( Result.at( Offset ) != '\n' )
             {
-                Result[Offset] = ' ';
+                Result.at( Offset ) = ' ';
             }
             ++Offset;
         }
