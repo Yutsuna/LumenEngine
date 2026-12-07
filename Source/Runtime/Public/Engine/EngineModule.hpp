@@ -1,6 +1,6 @@
 /**
  * @file EngineModule.hpp
- * @brief Private Runtime provider base with RAII service registrations.
+ * @brief Runtime provider base with RAII service registrations.
  */
 
 #pragma once
