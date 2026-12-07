@@ -1,8 +1,6 @@
 /**
  * @file Renderer.hpp
  * @brief Backend-neutral renderer facade driving one render executor.
- * @details All RHI objects, backend selection and presentation live in Renderer/Private behind the
- *          opaque FRendererState. No device, adapter or swapchain type is exposed here.
  */
 
 #pragma once
@@ -14,27 +12,22 @@
 #include <Core/NonMovable.hpp>
 
 #include <HAL/NativeWindowHandles.hpp>
-#include <Renderer/Execution/RenderExecutor.hpp>
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Frame/RenderAssetTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 
-#include <Renderer/Frame/RenderAssetTypes.hpp>
-#include <Renderer/Frame/RenderProxyRegistry.hpp>
-
-#include <Memory/SharedPtr.hpp>
 #include <Memory/Span.hpp>
 #include <Memory/UniquePtr.hpp>
 #include <String/String.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
-#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
 
 class FRenderSnapshotStream;
-struct FRendererState;
+struct FRendererSession;
 struct FRendererInternalAccess;
 
 /**
@@ -59,12 +52,12 @@ struct RENDERER_EXPORT FRendererDesc final
  * @class FRenderer
  * @brief Owns the render thread and turns render commands into portable submissions.
  */
-class RENDERER_EXPORT FRenderer final : public IRenderCommandHandler, public FNonCopyable, public FNonMovable
+class RENDERER_EXPORT FRenderer final : public FNonCopyable, public FNonMovable
 {
 public:
 
     FRenderer () noexcept;
-    ~FRenderer () noexcept override;
+    ~FRenderer () noexcept;
 
 public:
 
@@ -77,11 +70,15 @@ public:
     /** @brief Enqueues a resize applied on the render thread. */
     [[nodiscard]] TExpected<void, ERendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
 
-    /** @brief Drains queued commands, then stops and joins the render thread. */
-    void RequestShutdown () noexcept;
+    /** @brief Drains queued commands, then stops the render thread. Idempotent. */
+    void RequestStop () noexcept;
 
+    /** @brief Requests stop if needed and joins the render thread. */
     void Join () noexcept;
+
+    /** @brief Returns whether the render thread is currently running. */
     [[nodiscard]] Bool IsRunning () const noexcept;
+
     /** @brief Adapter name chosen at Start; empty until a backend was created. */
     [[nodiscard]] const FString &GetDeviceName () const noexcept;
 
@@ -90,6 +87,7 @@ public:
      * @details Control-time operation on the caller thread; data is copied before the render thread exists.
      */
     [[nodiscard]] TExpected<void, ERendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+
     /** @brief Returns the last completed readback span; valid until the next consumed frame. */
     [[nodiscard]] TOptional<TSpan<const Byte>> GetReadbackData () const noexcept;
 
@@ -97,16 +95,11 @@ public:
     void SwapStatusBuffers () noexcept;
     [[nodiscard]] const FRenderFrameStatus &GetStatus () const noexcept;
 
-public:
-
-    /** @brief Executes one bounded POD command on the render thread. */
-    void HandleRenderCommand ( const FRenderCommand &InCommand, FRenderFrameStatus &InOutStatus ) noexcept override;
-
 private:
 
     friend struct FRendererInternalAccess;
 
-    TUniquePtr<FRendererState> State;
+    TUniquePtr<FRendererSession> Session;
 };
 
 } // namespace Lumen

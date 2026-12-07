@@ -29,6 +29,7 @@ public:
     explicit FRenderProxyRegistry ( USize InCapacity ) noexcept;
 
 public:
+
     FRenderProxyRegistry ( const FRenderProxyRegistry & )           = delete;
     FRenderProxyRegistry &operator=( const FRenderProxyRegistry & ) = delete;
     FRenderProxyRegistry ( FRenderProxyRegistry && )                = default;

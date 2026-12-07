@@ -11,6 +11,7 @@
 
 #include <Core/CoreTypes.hpp>
 
+#include <Memory/SlotStorage.hpp>
 #include <Memory/UniquePtr.hpp>
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
@@ -35,20 +36,8 @@ struct FRenderFramePassHandle final
     }
 };
 
-/**
- * @struct FRenderFrameResourceHandle
- * @brief Graph-scoped index and generation identifying one imported resource.
- */
-struct FRenderFrameResourceHandle final
-{
-    UInt32 Index      = InvalidRenderFrameResourceIndex;
-    UInt32 Generation = 0U;
-
-    [[nodiscard]] constexpr Bool IsValid () const noexcept
-    {
-        return Index != InvalidRenderFrameResourceIndex and Generation != 0U;
-    }
-};
+/** @brief Graph-scoped index and generation identifying one imported resource (Core slot handle). */
+using FRenderFrameResourceHandle = FSlotHandle;
 
 /**
  * @struct FRenderFrameCapacities
@@ -115,7 +104,11 @@ public:
 
     virtual ~IRenderFrameBuilder () noexcept = default;
 
+public:
+
     virtual void Reset () noexcept = 0;
+
+public:
 
     /** @brief Imports a texture; the private side reads its committed state itself. */
     [[nodiscard]] virtual TRenderExtensionExpected<FRenderFrameResourceHandle>
@@ -124,13 +117,18 @@ public:
     /** @brief Marks the imported target that ends in the presentable state. */
     [[nodiscard]] virtual FRenderExtensionExpected SetTarget ( const FRenderTextureRef &InTexture ) noexcept = 0;
 
+    /** @brief Adds a pass to the frame builder. */
     [[nodiscard]] virtual TRenderExtensionExpected<FRenderFramePassHandle> AddPass ( Bool bHasSideEffects = false ) noexcept = 0;
 
+    /** @brief Reads from a resource in a pass. */
     [[nodiscard]] virtual FRenderExtensionExpected Read ( const FRenderFramePassHandle InPass,
-                                                          const FRenderFrameResourceHandle InResource ) noexcept  = 0;
+                                                          const FRenderFrameResourceHandle InResource ) noexcept = 0;
+
+    /** @brief Writes to a resource in a pass. */
     [[nodiscard]] virtual FRenderExtensionExpected Write ( const FRenderFramePassHandle InPass,
                                                            const FRenderFrameResourceHandle InResource ) noexcept = 0;
 
+    /** @brief Compiles the frame builder into a compiled frame. */
     [[nodiscard]] virtual TUniquePtr<IRenderCompiledFrame> Compile () noexcept = 0;
 };
 
