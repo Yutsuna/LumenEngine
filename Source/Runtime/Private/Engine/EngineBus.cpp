@@ -8,6 +8,8 @@
 #include <Algo/Find.hpp>
 #include <Algo/ForEach.hpp>
 
+#include <Templates/Map.hpp>
+
 #include <format>
 
 /**
@@ -17,7 +19,7 @@
 namespace
 {
 
-void RemoveOwner ( Lumen::TVector<Lumen::FStringView> &InOwners, const Lumen::FStringView InOwner ) noexcept
+inline void RemoveOwner ( Lumen::TVector<Lumen::FStringView> &InOwners, const Lumen::FStringView InOwner ) noexcept
 {
     std::erase_if( InOwners, [InOwner] ( const Lumen::FStringView InOther ) noexcept -> Lumen::Bool
     {
@@ -47,6 +49,14 @@ struct Lumen::Runtime::FEngineBus::FEngineBusState
 
     TVector<FTopicEntry> Topics;
     TVector<FRequestEntry> Requests;
+
+    /**
+     * INFO: Name indexes over the vectors above, which remain the iteration
+     *       order for Validate() and Detach(). Keys own their copy of the
+     *       name, so lookups never depend on caller-side name lifetimes.
+     */
+    TMap<FString, Internal::FBusTopic *, FStringViewHash, std::equal_to<>> TopicIndex;
+    TMap<FString, Internal::FBusRequest *, FStringViewHash, std::equal_to<>> RequestIndex;
 };
 
 /* */
@@ -160,26 +170,16 @@ Lumen::TExpected<void, Lumen::Runtime::FBusWiringError> Lumen::Runtime::FEngineB
 
 Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( const FStringView InName ) noexcept
 {
-    using FBusEntry        = FEngineBusState::FTopicEntry;
-    FBusEntry *const Entry = Algo::FindIf( State->Topics, [InName] ( const FBusEntry &InEntry )
-    {
-        return InEntry.Name == InName;
-    } );
-
-    return Entry != nullptr ? Entry->Topic.Get() : nullptr;
+    const auto Entry = State->TopicIndex.find( InName );
+    return Entry != State->TopicIndex.end() ? Entry->second : nullptr;
 }
 
 /* */
 
 const Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic ( const FStringView InName ) const noexcept
 {
-    using FBusEntry              = FEngineBusState::FTopicEntry;
-    const FBusEntry *const Entry = Algo::FindIf( State->Topics, [InName] ( const FBusEntry &InEntry )
-    {
-        return InEntry.Name == InName;
-    } );
-
-    return Entry != nullptr ? Entry->Topic.Get() : nullptr;
+    const auto Entry = State->TopicIndex.find( InName );
+    return Entry != State->TopicIndex.end() ? Entry->second : nullptr;
 }
 
 /* */
@@ -187,19 +187,15 @@ const Lumen::Runtime::Internal::FBusTopic *Lumen::Runtime::FEngineBus::FindTopic
 void Lumen::Runtime::FEngineBus::InsertTopic ( const FStringView InName, TUniquePtr<Internal::FBusTopic> InTopic ) noexcept
 {
     State->Topics.emplace_back( FString( InName ), std::move( InTopic ) );
+    State->TopicIndex.emplace( State->Topics.back().Name, State->Topics.back().Topic.Get() );
 }
 
 /* */
 
 Lumen::Runtime::Internal::FBusRequest *Lumen::Runtime::FEngineBus::FindRequest ( const FStringView InName ) noexcept
 {
-    using FBusEntry        = FEngineBusState::FRequestEntry;
-    FBusEntry *const Entry = Algo::FindIf( State->Requests, [InName] ( const FBusEntry &InEntry )
-    {
-        return InEntry.Name == InName;
-    } );
-
-    return Entry != nullptr ? Entry->Request.Get() : nullptr;
+    const auto Entry = State->RequestIndex.find( InName );
+    return Entry != State->RequestIndex.end() ? Entry->second : nullptr;
 }
 
 /* */
@@ -207,6 +203,7 @@ Lumen::Runtime::Internal::FBusRequest *Lumen::Runtime::FEngineBus::FindRequest (
 void Lumen::Runtime::FEngineBus::InsertRequest ( const FStringView InName, TUniquePtr<Internal::FBusRequest> InRequest ) noexcept
 {
     State->Requests.emplace_back( FString( InName ), std::move( InRequest ) );
+    State->RequestIndex.emplace( State->Requests.back().Name, State->Requests.back().Request.Get() );
 }
 
 /* */

@@ -139,10 +139,15 @@ Lumen::Runtime::FEngineRunSummary Lumen::Runtime::Internal::FEngineRuntimeLoop::
         PreviousSeconds            = NowSeconds;
         Accumulator += DeltaSeconds;
 
-        while ( Accumulator >= RuntimeConfig.FixedStep )
-        {
-            Accumulator -= RuntimeConfig.FixedStep;
-        }
+        /**
+         * INFO: Fixed stepping itself lives inside FWorld::TryTick (see
+         *       modules/Runtime.md); the loop only keeps the sub-step
+         *       remainder as the interpolation alpha. Accumulator and
+         *       FixedStep are both non-negative (Start validates FixedStep
+         *       > 0, DeltaSeconds is clamped >= 0), so truncation is floor.
+         */
+        const Float64 ElapsedSteps = static_cast<Float64>( static_cast<UInt64>( Accumulator / RuntimeConfig.FixedStep ) );
+        Accumulator -= ElapsedSteps * RuntimeConfig.FixedStep;
 
         const FBusFrameTick Tick{ .DeltaSeconds = DeltaSeconds, .Alpha = Accumulator / RuntimeConfig.FixedStep };
 
