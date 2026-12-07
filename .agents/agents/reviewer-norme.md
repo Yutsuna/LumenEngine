@@ -51,8 +51,12 @@ file is missing. If a tool or command is denied, report it explicitly.
 
 1. `.agents/rules/coding-style.md` — prefixes `A`/`F`/`T`/`E`/`I`/`b`,
    PascalCase everywhere, no single-letter variable names, doxygen
-   `/** */` + `NOTE:`/`INFO:`/`TODO:` tags, file split
-   (`.hpp` signatures only / `.inl` in `Inline/` / `.cpp` implementations),
+   `/** */` + `NOTE:`/`INFO:`/`TODO:`/`WARN:` tags (`INFO:` never one-line:
+   multi-line block at the statement's indentation), file split
+   (`.hpp` signatures only / `.inl` in `Inline/` / `.cpp` implementations,
+   `.cpp` layout: `Private` anonymous-namespace helpers → `Public`
+   definitions → `Private` member definitions, definitions separated by a
+   lone `/* */`),
    `namespace Lumen { }` in `.hpp` but never in production `.cpp`/`.inl`
    (test and benchmark `.cpp` do open it). RHI headers use nested
    `namespace Lumen { namespace RHI { ... } }` blocks (never the shortened
@@ -85,7 +89,12 @@ file is missing. If a tool or command is denied, report it explicitly.
   `@enum` blocks, enforce the canonical layout of `rules/coding-style.md § Comments`
   literally: `/**` alone, ` * @class ...` (or `@struct`/`@enum`), ` * @brief ...`
   on the very next line, ` */` alone. Flag tags on the opening line, tags
-  combined on one line, and empty ` *` lines in place of `@brief`.
+  combined on one line, and empty ` *` lines in place of `@brief`. Also flag
+  a one-line `/** INFO: ... */` (required: multi-line block at the statement's
+  indentation, `rules/coding-style.md § Comments`) and `.cpp` definitions out
+  of the `Private` (anonymous-namespace helpers) → `Public` → `Private`
+  (member definitions) group order or missing the lone `/* */` separator
+  between consecutive definitions (`rules/coding-style.md § Files`).
 - Core-first violations: third-party/std utils duplicating Core inventory
   (threads, stop tokens, condition variables, mutexes/locks, containers,
   algorithms — see `rules/core-first.md § std → Core map`).
