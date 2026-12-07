@@ -54,12 +54,17 @@ Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply
 /* */
 
 template <typename TRequest, typename TReply, typename TCallback>
-void Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::Invoke ( const void *InRequest,
-                                                                                       void *OutReply ) noexcept
+Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::Invoke ( const void *InRequest,
+                                                                                              void *OutReply ) noexcept
 {
     TOptional<TReply> Reply;
     Subscribers.Broadcast( *static_cast<const TRequest *>( InRequest ), Reply );
+    if ( not Reply.HasValue() ) [[unlikely]]
+    {
+        return false;
+    }
     ::new ( OutReply ) TReply( std::move( *Reply ) );
+    return true;
 }
 
 /* */
@@ -105,11 +110,12 @@ Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, void, 
 /* */
 
 template <typename TRequest, typename TCallback>
-void Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::Invoke ( const void *InRequest,
-                                                                                     void *OutReply ) noexcept
+Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::Invoke ( const void *InRequest,
+                                                                                            void *OutReply ) noexcept
 {
     static_cast<void>( OutReply );
     Subscribers.Broadcast( *static_cast<const TRequest *>( InRequest ) );
+    return true;
 }
 
 /* */
@@ -136,14 +142,14 @@ void Lumen::Runtime::FEngineBus::Advertise ( const TBusTopic<TPayload> &InTopic,
 /* */
 
 template <typename TPayload>
-Lumen::UInt32 Lumen::Runtime::FEngineBus::Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+void Lumen::Runtime::FEngineBus::Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
 {
     DebugCheckAdvertised( InTopic.Name );
     Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic );
 
     if ( not Topic ) [[unlikely]]
     {
-        return 0U;
+        return;
     }
 
     /**
@@ -157,11 +163,10 @@ Lumen::UInt32 Lumen::Runtime::FEngineBus::Publish ( const TBusTopic<TPayload> &I
     }
 
     /**
-     * INFO: Broadcast the value to current subscribers and return the number notified.
+     * INFO: Broadcast the value to current subscribers.
      */
 
     Topic->Subscribers.Broadcast( InValue );
-    return static_cast<UInt32>( Topic->Subscribers.Count() );
 }
 
 /* */
@@ -298,7 +303,11 @@ Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &
 
     if constexpr ( Concepts::CIsVoid<TReply> )
     {
-        Entry->Invoke( &InRequest, nullptr );
+        const Bool bInvoked = Entry->Invoke( &InRequest, nullptr );
+        if ( not bInvoked ) [[unlikely]]
+        {
+            return MakeUnexpected( EBusError::NoResponder );
+        }
         return {};
     }
     else
@@ -308,7 +317,11 @@ Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &
          */
 
         alignas( TReply ) UInt8 Storage[sizeof( TReply )];
-        Entry->Invoke( &InRequest, Storage );
+        const Bool bInvoked = Entry->Invoke( &InRequest, Storage );
+        if ( not bInvoked ) [[unlikely]]
+        {
+            return MakeUnexpected( EBusError::NoResponder );
+        }
 
         /**
          * INFO: Then store the reply value in the result. (and dtor the storage)
