@@ -5,12 +5,14 @@
 
 #pragma once
 
+#include <Core/CoreTypes.hpp>
 #include <Core/NonCopyable.hpp>
 #include <Core/NonMovable.hpp>
 
 #include <HAL/PlatformMutex.hpp>
 
 #include <Memory/SharedPtr.hpp>
+#include <Memory/SlotStorage.hpp>
 
 #include <RHI/Queries/IRHIQueryPool.hpp>
 #include <RHI/Queries/RHIQueryPoolDesc.hpp>
@@ -77,16 +79,27 @@ namespace RHIOpenGL
 
     private:
 
+        struct FQuerySlot final
+        {
+            enum class EState : UInt8
+            {
+                Idle,
+                Active,
+                Pending,
+                Available,
+            };
+
+            GLuint Query  = 0U;
+            UInt64 Result = 0ULL;
+            RHI::FRHITimelineValue Availability{};
+            EState State = EState::Idle;
+        };
+
         RHI::FRHIObjectBase Identity;
         TSharedRef<FOpenGLDeviceContext> Context;
         RHI::FRHIQueryPoolDesc Desc;
-        TVector<GLuint> Queries;
-        TVector<Bool> Active;
-        TVector<Bool> Pending;
-        TVector<Bool> Available;
-        TVector<UInt32> Generations;
-        TVector<UInt64> Results;
-        TVector<RHI::FRHITimelineValue> Availability;
+        TSlotStorage<FQuerySlot> Slots;
+        TVector<FSlotHandle> Handles;
         mutable HAL::FPlatformRecursiveSharedMutex Mutex;
     };
 
