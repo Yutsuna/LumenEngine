@@ -111,7 +111,7 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, CompletesOneThousandFramesWithoutLe
     }
 
     WaitForSubmitted( Renderer, 1000ULL );
-    Renderer.RequestShutdown();
+    Renderer.RequestStop();
     Renderer.Join();
 
     Renderer.SwapStatusBuffers();
@@ -181,7 +181,7 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, ValidationOnReportsDeviceLossAndShu
     }
     LUMEN_CHECK_TRUE( bLostReported );
 
-    Renderer.RequestShutdown();
+    Renderer.RequestStop();
     Renderer.Join();
 }
 

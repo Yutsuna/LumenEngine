@@ -4,6 +4,7 @@
  */
 
 #include <Renderer/Backend/StartWithTestDevice.hpp>
+#include <Renderer/Execution/RenderExecutor.hpp>
 #include <Renderer/Execution/Renderer.hpp>
 
 #include <World/World.hpp>
@@ -117,7 +118,7 @@ namespace
             Benchmarks::DoNotOptimize( Result );
         }
 
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
     }
 

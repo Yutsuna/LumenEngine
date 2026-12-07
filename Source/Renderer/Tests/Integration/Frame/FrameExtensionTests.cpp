@@ -129,7 +129,7 @@ namespace
         RequestFrame( Renderer );
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { 32U, 16U, 1U } ) );
         RequestFrame( Renderer );
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
 
         LUMEN_CHECK_EQ( Extension->InitializeCount, 1ULL );
@@ -173,7 +173,7 @@ namespace
         /** INFO: Shutdown publishes its own terminal result, so observe the record failure first. */
         WaitForRecordFailure( Renderer );
         LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::RHIError );
-        Renderer.RequestShutdown();
+        Renderer.RequestStop();
         Renderer.Join();
 
         LUMEN_CHECK_EQ( Extension->RecordCount, 1ULL );

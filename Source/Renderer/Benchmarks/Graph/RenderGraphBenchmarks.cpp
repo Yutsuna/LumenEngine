@@ -56,12 +56,12 @@ namespace
             const auto Pass     = Builder.AddPass( { .bHasSideEffects = true } );
             if ( not Resource or not Pass )
             {
-                return TUnexpected<FRenderError>( Resource ? Pass.Error() : Resource.Error() );
+                return MakeUnexpected( Resource ? Pass.Error() : Resource.Error() );
             }
             const auto Written = Builder.Write( *Pass, *Resource, RHI::ERHIResourceState::UnorderedAccess );
             if ( not Written )
             {
-                return TUnexpected<FRenderError>( Written.Error() );
+                return MakeUnexpected( Written.Error() );
             }
         }
         return std::move( Builder ).Compile();
