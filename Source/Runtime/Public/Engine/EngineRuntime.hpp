@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "Services/MulticastDelegate.hpp"
 #include <Core/NonCopyable.hpp>
 #include <Core/NonMovable.hpp>
 
@@ -49,9 +50,19 @@ namespace Runtime
 
     public:
 
+        /** @brief Adds a module to the runtime. */
+        [[nodiscard]] TRuntimeResult<void> AddModule ( TUniquePtr<FEngineModule> InModule ) noexcept;
+
+        /** @brief Starts the runtime. */
         [[nodiscard]] TRuntimeResult<void> Start () noexcept;
+
+        /** @brief Runs the runtime. */
         [[nodiscard]] TRuntimeResult<FEngineRunSummary> Run () noexcept;
+
+        /** @brief Stops the runtime. */
         void Stop () noexcept;
+
+        /** @brief Requests the runtime to exit. */
         void RequestExit () noexcept;
 
         [[nodiscard]] FEngineBus &GetBus () noexcept;
@@ -82,6 +93,16 @@ namespace Runtime
      * @return A result containing the run summary or an error.
      */
     [[nodiscard]] RUNTIME_EXPORT TRuntimeResult<FEngineRunSummary> Run ( FEngineConfig InConfig ) noexcept;
+
+    /**
+     * @brief Runs the engine after a client appended its modules to the composition root.
+     *
+     * @param InConfig The configuration to run the engine with.
+     * @param InConfigure A delegate callback to configure the engine runtime.
+     * @return A result containing the run summary or an error.
+     */
+    [[nodiscard]] RUNTIME_EXPORT TRuntimeResult<FEngineRunSummary>
+    Run ( FEngineConfig InConfig, const TDelegateCallback<FEngineRuntime &> &InConfigure ) noexcept;
 
 } // namespace Runtime
 
