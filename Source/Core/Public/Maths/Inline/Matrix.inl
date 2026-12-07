@@ -9,8 +9,6 @@
 #include <Maths/Matrix.hpp>
 #include <Maths/SIMD/SIMD.hpp>
 
-#include <cmath>
-
 namespace Lumen
 {
 
@@ -41,6 +39,8 @@ namespace Maths
         }
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
     constexpr TMatrix<Type, Rows, Columns>::TMatrix( const ColumnType ( &InColumns )[Columns] ) noexcept
@@ -63,6 +63,8 @@ namespace Maths
         return Data[ColumnIndex];
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
     constexpr const TVec<Type, Rows> &TMatrix<Type, Rows, Columns>::operator[]( USize ColumnIndex ) const noexcept
@@ -71,10 +73,11 @@ namespace Maths
         return Data[ColumnIndex];
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
-    constexpr typename TMatrix<Type, Rows, Columns>::RowType
-    TMatrix<Type, Rows, Columns>::GetRow ( USize RowIndex ) const noexcept
+    constexpr TMatrix<Type, Rows, Columns>::RowType TMatrix<Type, Rows, Columns>::GetRow ( USize RowIndex ) const noexcept
     {
         [[assume( RowIndex < Rows )]];
         RowType Result;
@@ -84,6 +87,8 @@ namespace Maths
         }
         return Result;
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
@@ -99,12 +104,16 @@ namespace Maths
         return true;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
     constexpr Bool TMatrix<Type, Rows, Columns>::operator!=( const TMatrix<Type, Rows, Columns> &Other ) const noexcept
     {
         return not( *this == Other );
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
@@ -113,6 +122,8 @@ namespace Maths
     {
         return TMatrix( static_cast<Type>( 1 ) );
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
@@ -128,6 +139,8 @@ namespace Maths
         return Result;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
     constexpr TMatrix<Type, 4, 4> TMatrix<Type, Rows, Columns>::Scale ( const TVec<Type, 3> &InScale ) noexcept
@@ -142,6 +155,8 @@ namespace Maths
 
         return Result;
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
@@ -161,6 +176,8 @@ namespace Maths
         return Result;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
     constexpr TMatrix<Type, 4, 4> TMatrix<Type, Rows, Columns>::RotateY ( Type InAngleRadians ) noexcept
@@ -179,6 +196,8 @@ namespace Maths
         return Result;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
     constexpr TMatrix<Type, 4, 4> TMatrix<Type, Rows, Columns>::RotateZ ( Type InAngleRadians ) noexcept
@@ -196,6 +215,8 @@ namespace Maths
 
         return Result;
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
@@ -218,6 +239,8 @@ namespace Maths
         return Result;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
     constexpr TMatrix<Type, 4, 4>
@@ -235,6 +258,8 @@ namespace Maths
 
         return Result;
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Columns>
         requires Concepts::CMatrixDimension<Rows, Columns>
@@ -268,6 +293,8 @@ namespace Maths
         return Result;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Inner, USize Columns>
     constexpr TMatrix<Type, Rows, Columns> operator*( const TMatrix<Type, Rows, Inner> &Left,
                                                       const TMatrix<Type, Inner, Columns> &Right ) noexcept
@@ -299,12 +326,16 @@ namespace Maths
         return Result;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Inner, USize Columns>
     constexpr TMatrix<Type, Rows, Columns> operator*( const TMatrix<Type, Rows, Inner> &Left,
                                                       const TMatrix<Type, Inner, Columns> &&Right ) noexcept
     {
         return Left * Right;
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Inner, USize Columns>
     constexpr TMatrix<Type, Rows, Columns> operator*( const TMatrix<Type, Rows, Inner> &&Left,
@@ -313,12 +344,16 @@ namespace Maths
         return Left * Right;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Inner, USize Columns>
     constexpr TMatrix<Type, Rows, Columns> operator*( const TMatrix<Type, Rows, Inner> &&Left,
                                                       const TMatrix<Type, Inner, Columns> &&Right ) noexcept
     {
         return Left * Right;
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Columns>
     constexpr TMatrix<Type, Rows, Columns> operator*( const TMatrix<Type, Rows, Columns> &Left, const Type Scalar ) noexcept
@@ -344,6 +379,8 @@ namespace Maths
         return Result;
     }
 
+    /* */
+
     template <typename Type, USize Rows, USize Columns>
     constexpr TMatrix<Type, Rows, Columns> operator+( const TMatrix<Type, Rows, Columns> &Left,
                                                       const TMatrix<Type, Rows, Columns> &Right ) noexcept
@@ -360,6 +397,8 @@ namespace Maths
 
         return Result;
     }
+
+    /* */
 
     template <typename Type, USize Rows, USize Columns>
     constexpr TMatrix<Type, Rows, Columns> operator+( const TMatrix<Type, Rows, Columns> &Left, const Type Scalar ) noexcept
