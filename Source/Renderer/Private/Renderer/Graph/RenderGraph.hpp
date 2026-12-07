@@ -27,7 +27,12 @@ public:
     FRenderGraph ( const FRenderGraph & ) noexcept           = delete;
     FRenderGraph &operator=( const FRenderGraph & ) noexcept = delete;
 
+public:
+
     explicit FRenderGraph ( const FRenderGraphCapacities &InCapacities ) noexcept;
+
+public:
+
     FRenderGraph ( FRenderGraph && ) noexcept           = default;
     FRenderGraph &operator=( FRenderGraph && ) noexcept = default;
     ~FRenderGraph () noexcept                           = default;

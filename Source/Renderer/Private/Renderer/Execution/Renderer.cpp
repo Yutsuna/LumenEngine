@@ -92,26 +92,19 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRenderer, "Renderer" );
     }
 }
 
-/** @brief Records the compiled barriers at their declared point relative to the single forward pass. */
-[[nodiscard]] Lumen::Bool RecordGraphTransitions ( const Lumen::FRenderGraphContext &InContext,
-                                                   Lumen::TSpan<const Lumen::ERenderTransitionRecordPoint> InRecordPoints,
-                                                   const Lumen::ERenderTransitionRecordPoint InPoint,
-                                                   Lumen::RHI::IRHICommandList &InList ) noexcept
+/** @brief Records already-resolved barriers at their declared point relative to the single forward pass. */
+[[nodiscard]] Lumen::Bool RecordCachedTransitions ( const Lumen::TSpan<const Lumen::RHI::FRHITransition> InTransitions,
+                                                    const Lumen::TSpan<const Lumen::ERenderTransitionRecordPoint> InRecordPoints,
+                                                    const Lumen::ERenderTransitionRecordPoint InPoint,
+                                                    Lumen::RHI::IRHICommandList &InList ) noexcept
 {
-    using namespace Lumen;
-    for ( USize Index = 0U; Index < InRecordPoints.size(); ++Index )
+    for ( Lumen::USize Index = 0U; Index < InTransitions.size(); ++Index )
     {
         if ( InRecordPoints[Index] != InPoint )
         {
             continue;
         }
-        const auto Resolved = InContext.ResolveTransition( Index );
-        if ( not Resolved )
-        {
-            return false;
-        }
-        const RHI::FRHITransition &Values = *Resolved;
-        if ( not InList.Transition( TSpan<const RHI::FRHITransition>( &Values, 1U ) ) )
+        if ( not InList.Transition( Lumen::TSpan<const Lumen::RHI::FRHITransition>( &InTransitions[Index], 1U ) ) )
         {
             return false;
         }
@@ -205,7 +198,22 @@ private:
     TOptional<FRenderGraphBuilder> GraphBuilder;
     TOptional<FCompiledRenderGraph> CompiledGraph;
 
+    /** @brief Resolved forward-pass barriers for one target texture; the graph is target-stable across frames. */
+    struct FCachedGraphTransitions final
+    {
+        RHI::IRHITexture *TargetKey = nullptr;
+        TArray<RHI::FRHITransition, 4U> Transitions{};
+        TArray<ERenderTransitionRecordPoint, 4U> RecordPoints{};
+        USize TransitionCount = 0ULL;
+    };
+
+    /** @brief Bounded round-robin cache covering swapchain image rotation (3 images at selection time). */
+    TArray<FCachedGraphTransitions, 4U> GraphTransitionCache{};
+    USize NextGraphTransitionSlot = 0ULL;
+
     RHI::FRHIRenderingDesc RenderingDesc{};
+    /** @brief Reused submit description; its vectors keep their capacity across frames. */
+    RHI::FRHISubmitDesc SubmitDesc{};
     RHI::FRHIAcquiredImage AcquiredImage;
     Bool bHasAcquiredImage   = false;
     Bool bForwardEnabled     = false;
@@ -738,59 +746,88 @@ Lumen::Bool Lumen::FRendererState::RecordForwardPass ( const FRenderSnapshotView
         return true;
     }
 
-    FRenderProxyStats ProxyStats;
-    const auto SyncResult = Proxies.Sync( InView.Meshes, InView.Transforms, InView.Header.SnapshotSequence, ProxyStats );
-    if ( not SyncResult )
-    {
-        InOutStatus.Result = ERenderFrameResult::CapacityExceeded;
-        return false;
-    }
-    InOutStatus.ProxyCount = static_cast<UInt64>( Proxies.GetSize() );
+    /** INFO: Proxies were already synchronized from this snapshot by RenderLatest; do not sync twice per frame. */
 
-    GraphBuilder->Reset();
-    const TSharedRef<RHI::IRHITexture> Target = bPresentation ? *AcquiredTarget : *TargetTexture;
-    const auto Resource                       = GraphBuilder->Import( Target, { .InitialState = RHI::ERHIResourceState::Common,
-                                                                                .FinalState   = RHI::ERHIResourceState::Common,
-                                                                                .InitialQueue = RHI::ERHIQueueType::Graphics,
-                                                                                .FinalQueue   = RHI::ERHIQueueType::Graphics } );
-    const auto Pass                           = GraphBuilder->AddPass( { .bHasSideEffects = true } );
-    if ( not Resource or not Pass )
+    const TSharedRef<RHI::IRHITexture> Target        = bPresentation ? *AcquiredTarget : *TargetTexture;
+    const FCachedGraphTransitions *CachedTransitions = nullptr;
+    for ( const FCachedGraphTransitions &Cached : GraphTransitionCache )
     {
-        InOutStatus.Result = ERenderFrameResult::GraphError;
-        return false;
-    }
-    if ( not GraphBuilder->Write( *Pass, *Resource, RHI::ERHIResourceState::RenderTarget ) or
-         not GraphBuilder->Export( *Resource ) )
-    {
-        InOutStatus.Result = ERenderFrameResult::GraphError;
-        return false;
-    }
-    auto CompiledResult = std::move( *GraphBuilder ).Compile();
-    if ( not CompiledResult )
-    {
-        InOutStatus.Result = ERenderFrameResult::GraphError;
-        return false;
-    }
-
-    TArray<ERenderTransitionRecordPoint, 4U> RecordPoints{};
-    USize TransitionCount = 0U;
-    for ( const FRenderTransition &Transition : CompiledResult->GetTransitions() )
-    {
-        if ( TransitionCount < RecordPoints.size() )
+        if ( Cached.TargetKey == Target.Get() )
         {
-            RecordPoints[TransitionCount] = Transition.RecordPoint;
+            CachedTransitions = &Cached;
+            break;
         }
-        ++TransitionCount;
-    }
-    if ( TransitionCount > RecordPoints.size() )
-    {
-        InOutStatus.Result = ERenderFrameResult::GraphError;
-        return false;
     }
 
-    FRenderGraphContext Context( std::move( *CompiledResult ) );
-    if ( not RecordGraphTransitions( Context, TSpan<const ERenderTransitionRecordPoint>( RecordPoints.data(), TransitionCount ),
-                                     ERenderTransitionRecordPoint::BeforePass, InCommandList ) )
+    if ( CachedTransitions == nullptr )
+    {
+        GraphBuilder->Reset();
+        const auto Resource = GraphBuilder->Import( Target, { .InitialState = RHI::ERHIResourceState::Common,
+                                                              .FinalState   = RHI::ERHIResourceState::Common,
+                                                              .InitialQueue = RHI::ERHIQueueType::Graphics,
+                                                              .FinalQueue   = RHI::ERHIQueueType::Graphics } );
+        const auto Pass     = GraphBuilder->AddPass( { .bHasSideEffects = true } );
+        if ( not Resource or not Pass )
+        {
+            InOutStatus.Result = ERenderFrameResult::GraphError;
+            return false;
+        }
+        if ( not GraphBuilder->Write( *Pass, *Resource, RHI::ERHIResourceState::RenderTarget ) or
+             not GraphBuilder->Export( *Resource ) )
+        {
+            InOutStatus.Result = ERenderFrameResult::GraphError;
+            return false;
+        }
+        auto CompiledResult = std::move( *GraphBuilder ).Compile();
+        if ( not CompiledResult )
+        {
+            InOutStatus.Result = ERenderFrameResult::GraphError;
+            return false;
+        }
+
+        TArray<RHI::FRHITransition, 4U> ResolvedTransitions{};
+        TArray<ERenderTransitionRecordPoint, 4U> RecordPoints{};
+        USize TransitionCount = 0U;
+        for ( const FRenderTransition &Transition : CompiledResult->GetTransitions() )
+        {
+            if ( TransitionCount < RecordPoints.size() )
+            {
+                RecordPoints[TransitionCount] = Transition.RecordPoint;
+            }
+            ++TransitionCount;
+        }
+        if ( TransitionCount > RecordPoints.size() )
+        {
+            InOutStatus.Result = ERenderFrameResult::GraphError;
+            return false;
+        }
+
+        FRenderGraphContext Context( std::move( *CompiledResult ) );
+        for ( USize Index = 0U; Index < TransitionCount; ++Index )
+        {
+            const auto Resolved = Context.ResolveTransition( Index );
+            if ( not Resolved )
+            {
+                InOutStatus.Result = ERenderFrameResult::RHIError;
+                return false;
+            }
+            ResolvedTransitions[Index] = std::move( *Resolved );
+        }
+
+        FCachedGraphTransitions &Slot = GraphTransitionCache[NextGraphTransitionSlot];
+        Slot.TargetKey                = Target.Get();
+        Slot.Transitions              = ResolvedTransitions;
+        Slot.RecordPoints             = RecordPoints;
+        Slot.TransitionCount          = TransitionCount;
+        NextGraphTransitionSlot       = ( NextGraphTransitionSlot + 1ULL ) % GraphTransitionCache.size();
+        CachedTransitions             = &Slot;
+    }
+
+    if ( not RecordCachedTransitions(
+             TSpan<const RHI::FRHITransition>( CachedTransitions->Transitions.data(), CachedTransitions->TransitionCount ),
+             TSpan<const ERenderTransitionRecordPoint>( CachedTransitions->RecordPoints.data(),
+                                                        CachedTransitions->TransitionCount ),
+             ERenderTransitionRecordPoint::BeforePass, InCommandList ) )
     {
         InOutStatus.Result = ERenderFrameResult::RHIError;
         return false;
@@ -855,8 +892,11 @@ Lumen::Bool Lumen::FRendererState::RecordForwardPass ( const FRenderSnapshotView
 
     const RHI::FRHIExpected EndRenderingResult = InCommandList.EndRendering();
     if ( not EndRenderingResult or
-         not RecordGraphTransitions( Context, TSpan<const ERenderTransitionRecordPoint>( RecordPoints.data(), TransitionCount ),
-                                     ERenderTransitionRecordPoint::AfterPass, InCommandList ) )
+         not RecordCachedTransitions(
+             TSpan<const RHI::FRHITransition>( CachedTransitions->Transitions.data(), CachedTransitions->TransitionCount ),
+             TSpan<const ERenderTransitionRecordPoint>( CachedTransitions->RecordPoints.data(),
+                                                        CachedTransitions->TransitionCount ),
+             ERenderTransitionRecordPoint::AfterPass, InCommandList ) )
     {
         InOutStatus.Result = ERenderFrameResult::RHIError;
         return false;
@@ -1014,19 +1054,21 @@ void Lumen::FRendererState::RenderLatest ( const FRenderFrameRequest &InFrame, F
 
     const UInt64 QueueCompleted  = QueueRef.GetCompletedValue().Value;
     const UInt64 CompletionValue = ( QueueCompleted > NextTimelineValue ? QueueCompleted : NextTimelineValue ) + 1ULL;
-    RHI::FRHISubmitDesc Submit;
-    Submit.CommandLists = { *CommandList };
-    Submit.Signals      = { { .Semaphore = *Timeline, .Value = CompletionValue } };
+    SubmitDesc.CommandLists.clear();
+    SubmitDesc.Waits.clear();
+    SubmitDesc.Signals.clear();
+    SubmitDesc.CommandLists.push_back( *CommandList );
+    SubmitDesc.Signals.push_back( { .Semaphore = *Timeline, .Value = CompletionValue } );
     if ( bHasAcquiredImage and AcquiredImage.AcquireSemaphore )
     {
-        Submit.Waits.push_back( { .Semaphore = AcquiredImage.AcquireSemaphore, .Value = 1ULL } );
+        SubmitDesc.Waits.push_back( { .Semaphore = AcquiredImage.AcquireSemaphore, .Value = 1ULL } );
     }
     if ( bPresentation )
     {
-        Submit.Signals.push_back( { .Semaphore = *RenderComplete, .Value = 1ULL } );
+        SubmitDesc.Signals.push_back( { .Semaphore = *RenderComplete, .Value = 1ULL } );
     }
-    Submit.Completion = { CompletionValue };
-    if ( not QueueRef.Submit( Submit ).HasValue() )
+    SubmitDesc.Completion = { CompletionValue };
+    if ( not QueueRef.Submit( SubmitDesc ).HasValue() )
     {
         FeatureHost->DiscardStates();
         InOutStatus.Result = ERenderFrameResult::RHIError;

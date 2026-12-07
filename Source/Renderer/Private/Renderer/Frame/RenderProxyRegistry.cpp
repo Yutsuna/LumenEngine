@@ -5,7 +5,6 @@
 
 #include <Renderer/Frame/RenderProxyRegistry.hpp>
 
-#include <Algo/Any.hpp>
 #include <Algo/Sort.hpp>
 
 namespace
@@ -38,6 +37,7 @@ Lumen::FRenderProxyRegistry::FRenderProxyRegistry ( const USize InCapacity ) noe
 {
     Entries.reserve( InCapacity );
     ScratchEntries.reserve( InCapacity );
+    ScratchIndices.reserve( InCapacity );
 }
 
 Lumen::TExpected<void, Lumen::ERenderProxyError>
@@ -46,7 +46,18 @@ Lumen::FRenderProxyRegistry::Sync ( const TSpan<const FRenderMeshRecord> InMeshe
                                     const UInt64 InSyncSequence,
                                     FRenderProxyStats &OutStats ) noexcept
 {
+    /** INFO: Replaying the exact last accepted snapshot (same version, same spans) cannot change the result. */
+    if ( bHasLastSync and InSyncSequence == LastSyncSequence and InMeshes.data() == LastMeshesData and
+         InMeshes.size() == LastMeshesSize and InTransforms.data() == LastTransformsData and
+         InTransforms.size() == LastTransformsSize )
+    {
+        OutStats = FRenderProxyStats{
+            .Created = 0U, .Updated = static_cast<UInt32>( Entries.size() ), .Removed = 0U, .Rejected = LastRejected };
+        return {};
+    }
+
     ScratchEntries.clear();
+    ScratchIndices.clear();
 
     FRenderProxyStats Stats;
     for ( const FRenderMeshRecord &Mesh : InMeshes )
@@ -62,20 +73,7 @@ Lumen::FRenderProxyRegistry::Sync ( const TSpan<const FRenderMeshRecord> InMeshe
             continue;
         }
 
-        /** INFO: The first valid record for an id wins, so duplicate ids never change the result. */
-        const Bool bDuplicate = Algo::AnyOf( ScratchEntries, [&Mesh] ( const FRenderProxyEntry &InEntry ) noexcept -> Bool
-        {
-            return InEntry.ProxyId == Mesh.ProxyId;
-        } );
-        if ( bDuplicate )
-        {
-            continue;
-        }
-        if ( ScratchEntries.size() >= Capacity )
-        {
-            return TUnexpected<ERenderProxyError>( ERenderProxyError::CapacityExceeded );
-        }
-
+        ScratchIndices.push_back( ScratchEntries.size() );
         ScratchEntries.push_back( FRenderProxyEntry{ .ProxyId          = Mesh.ProxyId,
                                                      .MeshAssetId      = Mesh.MeshAssetId,
                                                      .MaterialAssetId  = Mesh.MaterialAssetId,
@@ -84,30 +82,86 @@ Lumen::FRenderProxyRegistry::Sync ( const TSpan<const FRenderMeshRecord> InMeshe
                                                      .LastSyncSequence = InSyncSequence } );
     }
 
-    Algo::Sort( ScratchEntries, [] ( const FRenderProxyEntry &InLeft, const FRenderProxyEntry &InRight ) noexcept -> Bool
+    /** INFO: Sorting positions with snapshot order as tiebreak keeps the first duplicate, in O(n log n). */
+    Algo::Sort( ScratchIndices, [this] ( const USize &InLeft, const USize &InRight ) noexcept -> Bool
     {
-        return InLeft.ProxyId < InRight.ProxyId;
+        const FRenderProxyId LeftId  = ScratchEntries[InLeft].ProxyId;
+        const FRenderProxyId RightId = ScratchEntries[InRight].ProxyId;
+        return LeftId != RightId ? LeftId < RightId : InLeft < InRight;
     } );
 
-    for ( const FRenderProxyEntry &Entry : ScratchEntries )
+    USize DedupedCount = 0ULL;
+    FRenderProxyId PreviousId{};
+    Bool bHasPrevious = false;
+    for ( const USize Index : ScratchIndices )
     {
-        const USize Index = LowerBound( Entries, Entry.ProxyId );
-        if ( Index < Entries.size() and Entries[Index].ProxyId == Entry.ProxyId )
+        const FRenderProxyId Id = ScratchEntries[Index].ProxyId;
+        if ( not bHasPrevious or Id != PreviousId )
+        {
+            ++DedupedCount;
+            PreviousId   = Id;
+            bHasPrevious = true;
+        }
+    }
+    if ( DedupedCount > Capacity )
+    {
+        return TUnexpected<ERenderProxyError>( ERenderProxyError::CapacityExceeded );
+    }
+
+    /** INFO: Both the committed entries and the deduplicated staging set are sorted, so the diff is a merge join. */
+    const USize PreviousEntryCount = Entries.size();
+    USize OldIndex                 = 0ULL;
+    PreviousId                     = FRenderProxyId{};
+    bHasPrevious                   = false;
+    for ( const USize Index : ScratchIndices )
+    {
+        const FRenderProxyId Id = ScratchEntries[Index].ProxyId;
+        if ( bHasPrevious and Id == PreviousId )
+        {
+            continue;
+        }
+        PreviousId   = Id;
+        bHasPrevious = true;
+        while ( OldIndex < Entries.size() and Entries[OldIndex].ProxyId < Id )
+        {
+            ++OldIndex;
+        }
+        if ( OldIndex < Entries.size() and Entries[OldIndex].ProxyId == Id )
         {
             ++Stats.Updated;
+            ++OldIndex;
         }
         else
         {
             ++Stats.Created;
         }
     }
-    Stats.Removed = static_cast<UInt32>( Entries.size() - static_cast<USize>( Stats.Updated ) );
+    Stats.Removed = static_cast<UInt32>( PreviousEntryCount - static_cast<USize>( Stats.Updated ) );
 
-    Entries.resize( ScratchEntries.size() );
-    for ( USize Index = 0ULL; Index < ScratchEntries.size(); ++Index )
+    Entries.resize( DedupedCount );
+    USize WriteIndex = 0ULL;
+    PreviousId       = FRenderProxyId{};
+    bHasPrevious     = false;
+    for ( const USize Index : ScratchIndices )
     {
-        Entries[Index] = ScratchEntries[Index];
+        const FRenderProxyEntry &Staged = ScratchEntries[Index];
+        if ( bHasPrevious and Staged.ProxyId == PreviousId )
+        {
+            continue;
+        }
+        PreviousId          = Staged.ProxyId;
+        bHasPrevious        = true;
+        Entries[WriteIndex] = Staged;
+        ++WriteIndex;
     }
+
+    LastMeshesData     = InMeshes.data();
+    LastMeshesSize     = InMeshes.size();
+    LastTransformsData = InTransforms.data();
+    LastTransformsSize = InTransforms.size();
+    LastSyncSequence   = InSyncSequence;
+    LastRejected       = Stats.Rejected;
+    bHasLastSync       = true;
 
     OutStats = Stats;
     return {};
@@ -141,4 +195,5 @@ Lumen::USize Lumen::FRenderProxyRegistry::GetCapacity () const noexcept
 void Lumen::FRenderProxyRegistry::Clear () noexcept
 {
     Entries.clear();
+    bHasLastSync = false;
 }

@@ -14,6 +14,10 @@
 
 #include <utility>
 
+/**
+ * Private
+ */
+
 namespace
 {
 
@@ -23,9 +27,11 @@ MakeCompileError ( const Lumen::ERenderErrorCode InCode,
                    const Lumen::UInt32 InResource    = Lumen::InvalidRenderResourceIndex,
                    const Lumen::UInt32 InRelatedPass = Lumen::InvalidRenderPassOrdinal ) noexcept
 {
-    return Lumen::TUnexpected<Lumen::FRenderError>( Lumen::FRenderError{
+    return Lumen::MakeUnexpected<Lumen::FRenderError>( Lumen::FRenderError{
         .Code = InCode, .PassOrdinal = InPass, .ResourceIndex = InResource, .RelatedPassOrdinal = InRelatedPass } );
 }
+
+/* */
 
 void PushReady ( Lumen::TVector<Lumen::UInt32> &InHeap, const Lumen::UInt32 InOrdinal )
 {
@@ -34,15 +40,17 @@ void PushReady ( Lumen::TVector<Lumen::UInt32> &InHeap, const Lumen::UInt32 InOr
     while ( ChildIndex > 0U )
     {
         const Lumen::USize ParentIndex = ( ChildIndex - 1U ) / 2U;
-        if ( InHeap[ParentIndex] <= InOrdinal )
+        if ( InHeap.at( ParentIndex ) <= InOrdinal )
         {
             break;
         }
-        InHeap[ChildIndex] = InHeap[ParentIndex];
-        ChildIndex         = ParentIndex;
+        InHeap.at( ChildIndex ) = InHeap.at( ParentIndex );
+        ChildIndex              = ParentIndex;
     }
-    InHeap[ChildIndex] = InOrdinal;
+    InHeap.at( ChildIndex ) = InOrdinal;
 }
+
+/* */
 
 Lumen::UInt32 PopReady ( Lumen::TVector<Lumen::UInt32> &InHeap )
 {
@@ -63,20 +71,23 @@ Lumen::UInt32 PopReady ( Lumen::TVector<Lumen::UInt32> &InHeap )
         {
             break;
         }
-        const Lumen::USize RightChild    = LeftChild + 1U;
-        const Lumen::USize SmallestChild = RightChild < Count and InHeap[RightChild] < InHeap[LeftChild] ? RightChild : LeftChild;
-        if ( InHeap[SmallestChild] >= Tail )
+        const Lumen::USize RightChild = LeftChild + 1U;
+        const Lumen::USize SmallestChild =
+            RightChild < Count and InHeap.at( RightChild ) < InHeap.at( LeftChild ) ? RightChild : LeftChild;
+        if ( InHeap.at( SmallestChild ) >= Tail )
         {
             break;
         }
-        InHeap[ParentIndex] = InHeap[SmallestChild];
-        ParentIndex         = SmallestChild;
+        InHeap.at( ParentIndex ) = InHeap.at( SmallestChild );
+        ParentIndex              = SmallestChild;
     }
-    InHeap[ParentIndex] = Tail;
+    InHeap.at( ParentIndex ) = Tail;
     return Result;
 }
 
 } // namespace
+
+/* */
 
 Lumen::TExpected<Lumen::FCompiledRenderGraph, Lumen::FRenderError>
 Lumen::FRenderGraphCompiler::Compile ( FRenderGraph &&InGraph ) noexcept
@@ -92,6 +103,8 @@ Lumen::FRenderGraphCompiler::Compile ( FRenderGraph &&InGraph ) noexcept
     return FCompiledRenderGraph( std::move( Graph ) );
 }
 
+/* */
+
 Lumen::FRenderExpected Lumen::FRenderGraphCompiler::AddDependency ( FRenderGraph &InGraph,
                                                                     const Lumen::UInt32 InBefore,
                                                                     const Lumen::UInt32 InAfter ) noexcept
@@ -101,8 +114,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::AddDependency ( FRenderGraph
         return MakeCompileError( ERenderErrorCode::DependencyCycle, InBefore, InvalidRenderResourceIndex, InAfter );
     }
 
-    FRenderPass &Before = InGraph.Passes[InBefore];
-    FRenderPass &After  = InGraph.Passes[InAfter];
+    FRenderPass &Before = InGraph.Passes.at( InBefore );
+    FRenderPass &After  = InGraph.Passes.at( InAfter );
     if ( Algo::Find( Before.Dependents, InAfter ) != nullptr )
     {
         return {};
@@ -116,6 +129,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::AddDependency ( FRenderGraph
     After.Dependencies.push_back( InBefore );
     return {};
 }
+
+/* */
 
 Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildResourceDependencies ( FRenderGraph &InGraph ) noexcept
 {
@@ -131,16 +146,16 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildResourceDependencies ( 
                                                  const Bool bWrite ) noexcept -> FRenderExpected
         {
             const Lumen::UInt32 ResourceIndex                   = InAccess.Resource.Index;
-            FRenderResource &Resource                           = InGraph.Resources[ResourceIndex];
-            FRenderGraph::FResourceCompilerState &ResourceState = InGraph.ResourceStates[ResourceIndex];
+            FRenderResource &Resource                           = InGraph.Resources.at( ResourceIndex );
+            FRenderGraph::FResourceCompilerState &ResourceState = InGraph.ResourceStates.at( ResourceIndex );
             const Lumen::UInt32 PreviousIndex                   = ResourceState.LastAccess;
             const Lumen::UInt32 OldFirstIndex                   = ResourceState.FirstAccess;
 
             UInt32 LastWriteIndex = InvalidRenderResourceIndex;
             for ( UInt32 AccessIndex = PreviousIndex; AccessIndex != InvalidRenderResourceIndex;
-                  AccessIndex        = InGraph.AccessNodes[AccessIndex].Previous )
+                  AccessIndex        = InGraph.AccessNodes.at( AccessIndex ).Previous )
             {
-                if ( InGraph.AccessNodes[AccessIndex].bWrite )
+                if ( InGraph.AccessNodes.at( AccessIndex ).bWrite )
                 {
                     LastWriteIndex = AccessIndex;
                     break;
@@ -152,13 +167,13 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildResourceDependencies ( 
                 if ( LastWriteIndex != InvalidRenderResourceIndex )
                 {
                     LUMEN_TRY_EXPECT_ERROR(
-                        AddDependency( InGraph, InGraph.AccessNodes[LastWriteIndex].PassOrdinal, Pass.Ordinal ) );
+                        AddDependency( InGraph, InGraph.AccessNodes.at( LastWriteIndex ).PassOrdinal, Pass.Ordinal ) );
                 }
                 UInt32 AccessIndex =
-                    LastWriteIndex != InvalidRenderResourceIndex ? InGraph.AccessNodes[LastWriteIndex].Next : OldFirstIndex;
+                    LastWriteIndex != InvalidRenderResourceIndex ? InGraph.AccessNodes.at( LastWriteIndex ).Next : OldFirstIndex;
                 while ( AccessIndex != InvalidRenderResourceIndex )
                 {
-                    const FRenderGraph::FAccessNode &Previous = InGraph.AccessNodes[AccessIndex];
+                    const FRenderGraph::FAccessNode &Previous = InGraph.AccessNodes.at( AccessIndex );
                     if ( not Previous.bWrite )
                     {
                         LUMEN_TRY_EXPECT_ERROR( AddDependency( InGraph, Previous.PassOrdinal, Pass.Ordinal ) );
@@ -168,7 +183,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildResourceDependencies ( 
             }
             else if ( LastWriteIndex != InvalidRenderResourceIndex )
             {
-                LUMEN_TRY_EXPECT_ERROR( AddDependency( InGraph, InGraph.AccessNodes[LastWriteIndex].PassOrdinal, Pass.Ordinal ) );
+                LUMEN_TRY_EXPECT_ERROR(
+                    AddDependency( InGraph, InGraph.AccessNodes.at( LastWriteIndex ).PassOrdinal, Pass.Ordinal ) );
             }
             else if ( not Resource.bImported )
             {
@@ -177,7 +193,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildResourceDependencies ( 
 
             if ( PreviousIndex != InvalidRenderResourceIndex )
             {
-                const FRenderGraph::FAccessNode &Previous = InGraph.AccessNodes[PreviousIndex];
+                const FRenderGraph::FAccessNode &Previous = InGraph.AccessNodes.at( PreviousIndex );
                 if ( Previous.State != InAccess.State or Previous.Queue != Pass.Desc.Queue )
                 {
                     LUMEN_TRY_EXPECT_ERROR( AddDependency( InGraph, Previous.PassOrdinal, Pass.Ordinal ) );
@@ -200,7 +216,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildResourceDependencies ( 
             }
             else
             {
-                InGraph.AccessNodes[PreviousIndex].Next = CurrentIndex;
+                InGraph.AccessNodes.at( PreviousIndex ).Next = CurrentIndex;
             }
             ResourceState.LastAccess = CurrentIndex;
             return {};
@@ -218,6 +234,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildResourceDependencies ( 
     return {};
 }
 
+/* */
+
 Lumen::FRenderExpected Lumen::FRenderGraphCompiler::TopologicalSort ( FRenderGraph &InGraph, const Bool bActiveOnly ) noexcept
 {
     TVector<UInt32> &Output = bActiveOnly ? InGraph.ExecutionOrder : InGraph.TopologicalOrder;
@@ -227,14 +245,14 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::TopologicalSort ( FRenderGra
 
     for ( FRenderPass &Pass : InGraph.Passes )
     {
-        if ( bActiveOnly and not InGraph.PassStates[Pass.Ordinal].bActive )
+        if ( bActiveOnly and not InGraph.PassStates.at( Pass.Ordinal ).bActive )
         {
             Pass.TopologicalPosition = InvalidRenderPassOrdinal;
             continue;
         }
         ++ExpectedCount;
-        InGraph.PassStates[Pass.Ordinal].IncomingDependencyCount = static_cast<UInt32>( Pass.Dependencies.size() );
-        Pass.TopologicalPosition                                 = InvalidRenderPassOrdinal;
+        InGraph.PassStates.at( Pass.Ordinal ).IncomingDependencyCount = static_cast<UInt32>( Pass.Dependencies.size() );
+        Pass.TopologicalPosition                                      = InvalidRenderPassOrdinal;
         if ( Pass.Dependencies.empty() )
         {
             PushReady( InGraph.ReadyHeap, Pass.Ordinal );
@@ -245,7 +263,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::TopologicalSort ( FRenderGra
     {
         const UInt32 Ordinal = PopReady( InGraph.ReadyHeap );
         Output.push_back( Ordinal );
-        for ( const UInt32 Dependent : InGraph.Passes[Ordinal].Dependents )
+        for ( const UInt32 Dependent : InGraph.Passes.at( Ordinal ).Dependents )
         {
             if ( bActiveOnly and not InGraph.PassStates[Dependent].bActive )
             {
@@ -264,8 +282,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::TopologicalSort ( FRenderGra
     {
         for ( const FRenderPass &Pass : InGraph.Passes )
         {
-            if ( ( not bActiveOnly or InGraph.PassStates[Pass.Ordinal].bActive ) and
-                 InGraph.PassStates[Pass.Ordinal].IncomingDependencyCount != 0U )
+            if ( ( not bActiveOnly or InGraph.PassStates.at( Pass.Ordinal ).bActive ) and
+                 InGraph.PassStates.at( Pass.Ordinal ).IncomingDependencyCount != 0U )
             {
                 const UInt32 Related = Pass.Dependencies.empty() ? InvalidRenderPassOrdinal : Pass.Dependencies.front();
                 return MakeCompileError( ERenderErrorCode::DependencyCycle, Pass.Ordinal, InvalidRenderResourceIndex, Related );
@@ -278,7 +296,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::TopologicalSort ( FRenderGra
     {
         for ( USize Position = 0U; Position < Output.size(); ++Position )
         {
-            InGraph.Passes[Output[Position]].TopologicalPosition = static_cast<UInt32>( Position );
+            InGraph.Passes.at( Output.at( Position ) ).TopologicalPosition = static_cast<UInt32>( Position );
         }
     }
     return {};
@@ -289,15 +307,15 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::CullPasses ( FRenderGraph &I
     InGraph.CullingStack.clear();
     Algo::ForEach( InGraph.Passes, [&InGraph] ( FRenderPass &InPass ) noexcept
     {
-        InGraph.PassStates[InPass.Ordinal].bActive = false;
-        InPass.bActive                             = false;
+        InGraph.PassStates.at( InPass.Ordinal ).bActive = false;
+        InPass.bActive                                  = false;
     } );
 
     auto KeepPass = [&InGraph] ( const UInt32 InOrdinal )
     {
-        if ( not InGraph.PassStates[InOrdinal].bActive )
+        if ( not InGraph.PassStates.at( InOrdinal ).bActive )
         {
-            InGraph.PassStates[InOrdinal].bActive = true;
+            InGraph.PassStates.at( InOrdinal ).bActive = true;
             InGraph.CullingStack.push_back( InOrdinal );
         }
     };
@@ -337,14 +355,14 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::CullPasses ( FRenderGraph &I
     {
         const UInt32 Ordinal = InGraph.CullingStack.back();
         InGraph.CullingStack.pop_back();
-        for ( const UInt32 Dependency : InGraph.Passes[Ordinal].Dependencies )
+        for ( const UInt32 Dependency : InGraph.Passes.at( Ordinal ).Dependencies )
         {
             KeepPass( Dependency );
         }
     }
     for ( FRenderPass &Pass : InGraph.Passes )
     {
-        Pass.bActive = InGraph.PassStates[Pass.Ordinal].bActive;
+        Pass.bActive = InGraph.PassStates.at( Pass.Ordinal ).bActive;
     }
     return {};
 }
@@ -362,7 +380,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildLifetimes ( FRenderGrap
 
     for ( USize Position = 0U; Position < InGraph.ExecutionOrder.size(); ++Position )
     {
-        const FRenderPass &Pass = InGraph.Passes[InGraph.ExecutionOrder[Position]];
+        const FRenderPass &Pass = InGraph.Passes.at( InGraph.ExecutionOrder.at( Position ) );
         auto TouchResource      = [Position] ( FRenderResource &InResource, const FRenderResourceAccess & )
         {
             if ( not InResource.bActive )
@@ -374,11 +392,11 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildLifetimes ( FRenderGrap
         };
         for ( const FRenderResourceAccess &Access : Pass.Reads )
         {
-            TouchResource( InGraph.Resources[Access.Resource.Index], Access );
+            TouchResource( InGraph.Resources.at( Access.Resource.Index ), Access );
         }
         for ( const FRenderResourceAccess &Access : Pass.Writes )
         {
-            TouchResource( InGraph.Resources[Access.Resource.Index], Access );
+            TouchResource( InGraph.Resources.at( Access.Resource.Index ), Access );
         }
     }
 
@@ -434,7 +452,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::AddQueueDependency ( FRender
     InGraph.QueueDependencies.push_back( FRenderQueueDependency{
         .SourceSegmentIndex      = InSource,
         .DestinationSegmentIndex = InDestination,
-        .WaitValue               = InGraph.QueueSegments[InSource].SignalValue,
+        .WaitValue               = InGraph.QueueSegments.at( InSource ).SignalValue,
     } );
     return {};
 }
@@ -449,8 +467,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildQueueSegments ( FRender
 
     for ( USize Position = 0U; Position < InGraph.ExecutionOrder.size(); ++Position )
     {
-        const UInt32 Ordinal    = InGraph.ExecutionOrder[Position];
-        const FRenderPass &Pass = InGraph.Passes[Ordinal];
+        const UInt32 Ordinal    = InGraph.ExecutionOrder.at( Position );
+        const FRenderPass &Pass = InGraph.Passes.at( Ordinal );
         const USize QueueIndex  = static_cast<USize>( Pass.Desc.Queue );
         if ( InGraph.QueueSegments.empty() or InGraph.QueueSegments.back().Queue != Pass.Desc.Queue )
         {
@@ -464,28 +482,28 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildQueueSegments ( FRender
                 .Queue       = Pass.Desc.Queue,
                 .BeginPass   = static_cast<UInt32>( Position ),
                 .EndPass     = static_cast<UInt32>( Position + 1U ),
-                .SignalValue = NextSignalValues[QueueIndex],
+                .SignalValue = NextSignalValues.at( QueueIndex ),
             } );
-            ++NextSignalValues[QueueIndex];
-            if ( LastSegments[QueueIndex] != InvalidRenderQueueSegmentIndex )
+            ++NextSignalValues.at( QueueIndex );
+            if ( LastSegments.at( QueueIndex ) != InvalidRenderQueueSegmentIndex )
             {
-                LUMEN_TRY_EXPECT_ERROR( AddQueueDependency( InGraph, LastSegments[QueueIndex], SegmentIndex ) );
+                LUMEN_TRY_EXPECT_ERROR( AddQueueDependency( InGraph, LastSegments.at( QueueIndex ), SegmentIndex ) );
             }
-            LastSegments[QueueIndex] = SegmentIndex;
+            LastSegments.at( QueueIndex ) = SegmentIndex;
         }
         else
         {
             InGraph.QueueSegments.back().EndPass = static_cast<UInt32>( Position + 1U );
         }
-        InGraph.PassSegmentIndices[Ordinal] = static_cast<UInt32>( InGraph.QueueSegments.size() - 1U );
+        InGraph.PassSegmentIndices.at( Ordinal ) = static_cast<UInt32>( InGraph.QueueSegments.size() - 1U );
     }
 
     for ( const UInt32 Ordinal : InGraph.ExecutionOrder )
     {
-        const UInt32 Destination = InGraph.PassSegmentIndices[Ordinal];
-        for ( const UInt32 Dependency : InGraph.Passes[Ordinal].Dependencies )
+        const UInt32 Destination = InGraph.PassSegmentIndices.at( Ordinal );
+        for ( const UInt32 Dependency : InGraph.Passes.at( Ordinal ).Dependencies )
         {
-            const UInt32 Source = InGraph.PassSegmentIndices[Dependency];
+            const UInt32 Source = InGraph.PassSegmentIndices.at( Dependency );
             LUMEN_TRY_EXPECT_ERROR( AddQueueDependency( InGraph, Source, Destination ) );
         }
     }
@@ -506,8 +524,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildQueueSegments ( FRender
     } );
     for ( USize Index = 0U; Index < InGraph.QueueDependencies.size(); ++Index )
     {
-        const FRenderQueueDependency &Dependency = InGraph.QueueDependencies[Index];
-        FRenderQueueSegment &Segment             = InGraph.QueueSegments[Dependency.DestinationSegmentIndex];
+        const FRenderQueueDependency &Dependency = InGraph.QueueDependencies.at( Index );
+        FRenderQueueSegment &Segment             = InGraph.QueueSegments.at( Dependency.DestinationSegmentIndex );
         if ( Segment.DependencyCount == 0U )
         {
             Segment.FirstDependency = static_cast<UInt32>( Index );
@@ -567,7 +585,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::EmitTransition ( FRenderGrap
     Transition.RecordPassOrdinal      = RecordPass;
     Transition.RecordPoint =
         bRecordsBeforeDestination ? ERenderTransitionRecordPoint::BeforePass : ERenderTransitionRecordPoint::AfterPass;
-    Transition.SegmentIndex = InGraph.PassSegmentIndices[RecordPass];
+    Transition.SegmentIndex = InGraph.PassSegmentIndices.at( RecordPass );
     if ( Transition.SegmentIndex == InvalidRenderQueueSegmentIndex )
     {
         return MakeCompileError( ERenderErrorCode::InvalidTransition, RecordPass, ResourceIndex );
@@ -593,8 +611,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildTransitions ( FRenderGr
     InGraph.Transitions.clear();
     for ( USize ResourceIndex = 0U; ResourceIndex < InGraph.Resources.size(); ++ResourceIndex )
     {
-        const FRenderResource &Resource             = InGraph.Resources[ResourceIndex];
-        FRenderGraph::FResourceCompilerState &State = InGraph.ResourceStates[ResourceIndex];
+        const FRenderResource &Resource             = InGraph.Resources.at( ResourceIndex );
+        FRenderGraph::FResourceCompilerState &State = InGraph.ResourceStates.at( ResourceIndex );
         State.LastBarrierPass                       = InvalidRenderPassOrdinal;
         State.BarrierState        = Resource.bImported ? Resource.Binding.InitialState : RHI::ERHIResourceState::Undefined;
         State.BarrierQueue        = Resource.bImported ? Resource.Binding.InitialQueue : RHI::ERHIQueueType::Graphics;
@@ -603,11 +621,11 @@ Lumen::FRenderExpected Lumen::FRenderGraphCompiler::BuildTransitions ( FRenderGr
 
     for ( const UInt32 Ordinal : InGraph.ExecutionOrder )
     {
-        const FRenderPass &Pass = InGraph.Passes[Ordinal];
+        const FRenderPass &Pass = InGraph.Passes.at( Ordinal );
         auto ProcessAccess      = [&InGraph, &Pass] ( const FRenderResourceAccess &InAccess ) noexcept -> FRenderExpected
         {
-            FRenderResource &Resource                   = InGraph.Resources[InAccess.Resource.Index];
-            FRenderGraph::FResourceCompilerState &State = InGraph.ResourceStates[InAccess.Resource.Index];
+            FRenderResource &Resource                   = InGraph.Resources.at( InAccess.Resource.Index );
+            FRenderGraph::FResourceCompilerState &State = InGraph.ResourceStates.at( InAccess.Resource.Index );
             const RHI::ERHIResourceState Before =
                 State.bBarrierInitialized ? State.BarrierState : RHI::ERHIResourceState::Undefined;
             const RHI::ERHIQueueType SourceQueue = State.bBarrierInitialized ? State.BarrierQueue : Pass.Desc.Queue;

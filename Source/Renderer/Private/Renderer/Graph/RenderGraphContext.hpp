@@ -33,13 +33,19 @@ public:
 
 public:
 
+    /** @brief Binds a transient buffer resource to the graph. */
     [[nodiscard]] FRenderExpected BindTransient ( FRenderResourceHandle InResource,
                                                   TSharedRef<RHI::IRHIBuffer> InBuffer ) noexcept;
+
+    /** @brief Binds a transient texture resource to the graph. */
     [[nodiscard]] FRenderExpected BindTransient ( FRenderResourceHandle InResource,
                                                   TSharedRef<RHI::IRHITexture> InTexture ) noexcept;
 
+    /** @brief Retrieves the binding for a resource, if one exists. */
     [[nodiscard]] TExpected<FRenderResourceBinding, FRenderError>
     GetResourceBinding ( FRenderResourceHandle InResource ) const noexcept;
+
+    /** @brief Resolves a transition by index, if one exists. */
     [[nodiscard]] TExpected<RHI::FRHITransition, FRenderError> ResolveTransition ( USize InTransitionIndex ) const noexcept;
 
 private:

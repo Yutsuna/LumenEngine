@@ -1,0 +1,148 @@
+/**
+ * @file RenderCompileAdapter.cpp
+ * @brief Implementation of the render compiler adapter.
+ */
+
+#include <Renderer/Backend/RenderCompilerAdapter.hpp>
+#include <Renderer/Backend/RenderFeatureHost.hpp>
+#include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
+#include <Renderer/Backend/RenderBackendError.hpp>
+
+#include <Algo/ForEach.hpp>
+
+/**
+ * Public
+ */
+
+Lumen::FRenderCompiledFrameAdapter::FRenderCompiledFrameAdapter ( FRenderFeatureHost &InHost,
+                                                                  TVector<TSharedPtr<FRenderTextureObject>> InImports,
+                                                                  const TSpan<const FRenderTransition> InTransitions,
+                                                                  FRenderGraphContext &&InContext ) noexcept
+    : Host( InHost ), Imports( std::move( InImports ) ), Context( std::move( InContext ) )
+{
+    Algo::ForEach( InTransitions, [&] ( const FRenderTransition &Transition )
+    {
+        Transitions.push_back( Transition );
+    } );
+}
+
+/* */
+
+Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
+                                                                                 const UInt32 InPassOrdinal,
+                                                                                 const FRenderPipelineRef &InPipeline,
+                                                                                 const FRenderBindingSetRef &InBindingSet,
+                                                                                 const FRenderTextureViewRef &InTargetView,
+                                                                                 const FRenderExtent3D &InTargetExtent,
+                                                                                 const TSpan<const Byte> InConstants ) noexcept
+{
+    FRenderPassEncoderAdapter *const Adapter               = dynamic_cast<FRenderPassEncoderAdapter *>( &InEncoder );
+    const FRenderTextureViewObject *const TargetViewObject = AsOpaque<FRenderTextureViewObject>( InTargetView );
+
+    /**
+     * INFO: Validate the pass encoder and target view.
+     */
+
+    if ( Adapter == nullptr or TargetViewObject == nullptr ) [[unlikely]]
+    {
+        return MakeUnexpected( RecordError( "Unsupported pass encoder or target view." ) );
+    }
+    RHI::IRHICommandList &CommandList = Adapter->GetCommandList();
+
+    /**
+     * INFO: Record pre-pass transitions.
+     */
+
+    if ( not RecordTransitions( CommandList, ERenderTransitionRecordPoint::BeforePass, InPassOrdinal ) )
+    {
+        return MakeUnexpected( RecordError( "Failed to record pre-pass transitions." ) );
+    }
+
+    /**
+     * INFO: Begin rendering.
+     */
+
+    RHI::FRHIRenderingDesc RenderingDesc;
+    RenderingDesc.Area = RHI::FRHIRect2D{ 0, 0, InTargetExtent.Width, InTargetExtent.Height };
+    RHI::FRHIRenderingAttachment Attachment;
+    Attachment.View    = TargetViewObject->View;
+    Attachment.LoadOp  = RHI::ERHIRenderingLoadOp::DontCare;
+    Attachment.StoreOp = RHI::ERHIRenderingStoreOp::Store;
+    RenderingDesc.ColorAttachments.push_back( Attachment );
+    if ( not CommandList.BeginRendering( RenderingDesc ).HasValue() ) [[unlikely]]
+    {
+        return MakeUnexpected( RecordError( "Failed to begin rendering." ) );
+    }
+
+    /**
+     * INFO: Set pipeline and binding set.
+     */
+
+    LUMEN_EXPECT( PipelineResult, Adapter->SetPipeline( InPipeline ) );
+    LUMEN_EXPECT( SetResult, Adapter->BindSet( 0U, InBindingSet ) );
+    LUMEN_EXPECT( ConstantsResult, Adapter->SetConstants( ERenderShaderStage::Pixel, 0U, InConstants ) );
+    LUMEN_EXPECT( DrawResult, Adapter->Draw( 3U ) );
+    if ( not CommandList.EndRendering().HasValue() or
+         not RecordTransitions( CommandList, ERenderTransitionRecordPoint::AfterPass, InPassOrdinal ) ) [[unlikely]]
+    {
+        return MakeUnexpected( RecordError( "Failed to end rendering or record post-pass transitions." ) );
+    }
+
+    /**
+     * INFO: Queue texture state transitions.
+     */
+
+    Algo::ForEach( Imports, [&] ( const TSharedPtr<FRenderTextureObject> &Texture )
+    {
+        const Bool bIsTarget               = Texture == TargetViewObject->Texture;
+        const RHI::ERHIResourceState Final = bIsTarget ? RHI::ERHIResourceState::Present : RHI::ERHIResourceState::ShaderResource;
+
+        Host.QueueState( Texture, Final );
+    } );
+
+    return {};
+}
+
+/**
+ * Private
+ */
+
+Lumen::Bool Lumen::FRenderCompiledFrameAdapter::RecordTransitions ( RHI::IRHICommandList &InCommandList,
+                                                                    const ERenderTransitionRecordPoint InPoint,
+                                                                    const UInt32 InPassOrdinal ) noexcept
+{
+    for ( USize Index = 0U; Index < Transitions.size(); ++Index )
+    {
+        FRenderTransition Transition = Transitions.at( Index );
+
+        /**
+         * INFO: Skip transitions that do not match the record point or pass ordinal.
+         */
+
+        if ( Transition.RecordPoint != InPoint or Transition.RecordPassOrdinal != InPassOrdinal )
+        {
+            continue;
+        }
+
+        /**
+         * INFO: Resolve the transition and apply it to the command list.
+         */
+
+        const TExpected<RHI::FRHITransition, FRenderError> Resolved = Context.ResolveTransition( Index );
+        if ( not Resolved )
+        {
+            return false;
+        }
+
+        /**
+         * INFO: Apply the resolved transition to the command list.
+         */
+
+        const RHI::FRHITransition &Values = *Resolved;
+        if ( not InCommandList.Transition( TSpan<const RHI::FRHITransition>( &Values, 1U ) ) )
+        {
+            return false;
+        }
+    }
+    return true;
+}
