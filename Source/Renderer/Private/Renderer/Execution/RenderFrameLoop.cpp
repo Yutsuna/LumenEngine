@@ -12,38 +12,10 @@
 #include <Rendering/RenderSnapshotView.hpp>
 #include <utility>
 
-/**
- * Private
- */
-
 namespace
 {
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRenderer, "Renderer" );
-
-/** @brief Single mapping from component failures to observable frame results. */
-[[nodiscard]] Lumen::ERenderFrameResult ToFrameResult ( const Lumen::ERendererError InError ) noexcept
-{
-    switch ( InError )
-    {
-    case Lumen::ERendererError::SwapchainOutOfDate:
-        return Lumen::ERenderFrameResult::SwapchainOutOfDate;
-    case Lumen::ERendererError::GraphFailed:
-        return Lumen::ERenderFrameResult::GraphError;
-    case Lumen::ERendererError::CapacityExceeded:
-        return Lumen::ERenderFrameResult::CapacityExceeded;
-    default:
-        return Lumen::ERenderFrameResult::RHIError;
-    }
-}
-
-/* */
-
-[[nodiscard]] Lumen::RHI::FRHIColorClearValue ComputeClear ( const Lumen::FRenderSnapshotView &InView ) noexcept
-{
-    const Lumen::Float32 Intensity = static_cast<Lumen::Float32>( InView.Header.SnapshotSequence % 256ULL ) / 255.0F;
-    return Lumen::RHI::FRHIColorClearValue{ .Color = { Intensity, Intensity, Intensity, 1.0F } };
-}
 
 } // namespace
 
@@ -68,6 +40,10 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
 {
     InOutStatus.LastRequestedFrame = InFrame.FrameIndex;
 
+    /**
+     * INFO: Refuse the frame outright when the device is lost or closed.
+     */
+
     const RHI::ERHIDeviceStatus DeviceStatus = Device.GetStatus();
     if ( DeviceStatus != RHI::ERHIDeviceStatus::Ready ) [[unlikely]]
     {
@@ -76,70 +52,23 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
         return;
     }
 
-    FRenderFrameChannel &Channel = Resources.Channel;
-    if ( Channel.HasSubmitted() )
-    {
-        if ( not Channel.WaitPrevious( 0.0F ) )
-        {
-            InOutStatus.Result = Resources.Presenter and Resources.Presenter->HasAcquired() ? ERenderFrameResult::Enqueued
-                                                                                            : ERenderFrameResult::Dropped;
-            return;
-        }
-        InOutStatus.LastCompletedTimeline = Channel.GetPreviousValue();
-        if ( not CompletePrevious( InOutStatus ) )
-        {
-            return;
-        }
-    }
+    /**
+     * INFO: Run the frame phases in order; each phase stops the frame by returning false with Result set.
+     */
 
-    /**
-     * INFO: The render executor is the only reader allowed to swap this stream.
-     */
-    static_cast<void>( Stream.SwapReadBuffers() );
-    const FRenderSnapshotView View   = Stream.GetReadSnapshot();
-    InOutStatus.LastConsumedFrame    = InFrame.FrameIndex;
-    InOutStatus.LastConsumedSequence = View.Header.SnapshotSequence;
-    InOutStatus.DroppedSnapshotCount = Stream.GetDroppedSnapshotCount();
-    /**
-     * INFO: Snapshot sequences start at one; a zero WorldId is the only "no publication yet" marker.
-     */
-    if ( View.Header.WorldId == 0ULL )
+    if ( not WaitForPreviousFrame( InOutStatus ) )
     {
-        InOutStatus.Result = ERenderFrameResult::Idle;
         return;
     }
 
-    if ( Resources.ForwardPass )
+    FRenderSnapshotView View{};
+    if ( not ConsumeSnapshot( InFrame, InOutStatus, View ) or not SyncProxies( View, InOutStatus ) or
+         not AcquirePresenterImage( InOutStatus ) )
     {
-        if ( not Assets.SyncProxies( View ).HasValue() ) [[unlikely]]
-        {
-            InOutStatus.Result = ERenderFrameResult::CapacityExceeded;
-            return;
-        }
-        InOutStatus.ProxyCount = static_cast<UInt64>( Assets.GetSize() );
+        return;
     }
 
-    if ( Resources.Presenter )
-    {
-        const TExpected<void, ERendererError> Acquired = Resources.Presenter->Acquire();
-        if ( not Acquired ) [[unlikely]]
-        {
-            InOutStatus.Result = ToFrameResult( Acquired.Error() );
-            return;
-        }
-        if ( Resources.Presenter->IsSuboptimal() )
-        {
-            InOutStatus.Result = ERenderFrameResult::SwapchainSuboptimal;
-        }
-    }
-
-    const FRenderFrameInput Frame{
-        .Snapshot = View,
-        .Texture  = Resources.Presenter ? Resources.Presenter->GetAcquiredTexture() : Resources.Target.GetTexture(),
-        .View     = Resources.Presenter ? Resources.Presenter->GetAcquiredView() : Resources.Target.GetView(),
-        .Extent   = Resources.Target.GetExtent(),
-        .Clear    = ComputeClear( View ),
-    };
+    const FRenderFrameInput Frame = MakeFrameInput( View );
     if ( not RecordFrame( Frame, InOutStatus ) or not SubmitFrame( InOutStatus ) )
     {
         Host.DiscardStates();
@@ -204,6 +133,156 @@ void Lumen::FRenderFrameLoop::Shutdown ( FRenderFrameStatus &InOutStatus ) noexc
 /**
  * Private
  */
+
+/* */
+
+Lumen::ERenderFrameResult Lumen::FRenderFrameLoop::ToFrameResult ( const Lumen::ERendererError InError ) noexcept
+{
+    /**
+     * INFO: Single mapping from component failures to observable frame results.
+     */
+
+    switch ( InError )
+    {
+    case Lumen::ERendererError::SwapchainOutOfDate:
+        return Lumen::ERenderFrameResult::SwapchainOutOfDate;
+    case Lumen::ERendererError::GraphFailed:
+        return Lumen::ERenderFrameResult::GraphError;
+    case Lumen::ERendererError::CapacityExceeded:
+        return Lumen::ERenderFrameResult::CapacityExceeded;
+    default:
+        return Lumen::ERenderFrameResult::RHIError;
+    }
+}
+
+/* */
+
+Lumen::RHI::FRHIColorClearValue Lumen::FRenderFrameLoop::ComputeClearColor ( const Lumen::FRenderSnapshotView &InView ) noexcept
+{
+    /**
+     * INFO: Cycle the clear intensity with the snapshot sequence so consumed frames stay distinguishable.
+     */
+
+    const Lumen::Float32 Intensity = static_cast<Lumen::Float32>( InView.Header.SnapshotSequence % 256ULL ) / 255.0F;
+    return Lumen::RHI::FRHIColorClearValue{ .Color = { Intensity, Intensity, Intensity, 1.0F } };
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::WaitForPreviousFrame ( FRenderFrameStatus &InOutStatus ) noexcept
+{
+    /**
+     * INFO: Non-blocking probe: a still-running previous frame enqueues or drops this one.
+     */
+
+    FRenderFrameChannel &Channel = Resources.Channel;
+    if ( Channel.HasSubmitted() )
+    {
+        if ( not Channel.WaitPrevious( 0.0F ) )
+        {
+            InOutStatus.Result = Resources.Presenter and Resources.Presenter->HasAcquired() ? ERenderFrameResult::Enqueued
+                                                                                            : ERenderFrameResult::Dropped;
+            return false;
+        }
+        InOutStatus.LastCompletedTimeline = Channel.GetPreviousValue();
+        if ( not CompletePrevious( InOutStatus ) )
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::ConsumeSnapshot ( const FRenderFrameRequest &InFrame,
+                                                       FRenderFrameStatus &InOutStatus,
+                                                       FRenderSnapshotView &OutView ) noexcept
+{
+    /**
+     * INFO: The render executor is the only reader allowed to swap this stream.
+     */
+
+    static_cast<void>( Stream.SwapReadBuffers() );
+    OutView                          = Stream.GetReadSnapshot();
+    InOutStatus.LastConsumedFrame    = InFrame.FrameIndex;
+    InOutStatus.LastConsumedSequence = OutView.Header.SnapshotSequence;
+    InOutStatus.DroppedSnapshotCount = Stream.GetDroppedSnapshotCount();
+
+    /**
+     * INFO: Snapshot sequences start at one; a zero WorldId is the only "no publication yet" marker.
+     */
+
+    if ( OutView.Header.WorldId == 0ULL )
+    {
+        InOutStatus.Result = ERenderFrameResult::Idle;
+        return false;
+    }
+    return true;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &InView, FRenderFrameStatus &InOutStatus ) noexcept
+{
+    /**
+     * INFO: Proxies only feed the forward pass; the clear and feature paths skip the sync.
+     */
+
+    if ( Resources.ForwardPass )
+    {
+        if ( not Assets.SyncProxies( InView ).HasValue() ) [[unlikely]]
+        {
+            InOutStatus.Result = ERenderFrameResult::CapacityExceeded;
+            return false;
+        }
+        InOutStatus.ProxyCount = static_cast<UInt64>( Assets.GetSize() );
+    }
+    return true;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::AcquirePresenterImage ( FRenderFrameStatus &InOutStatus ) noexcept
+{
+    /**
+     * INFO: A suboptimal swapchain still renders this frame; only acquire failure stops it.
+     */
+
+    if ( Resources.Presenter )
+    {
+        const TExpected<void, ERendererError> Acquired = Resources.Presenter->Acquire();
+        if ( not Acquired ) [[unlikely]]
+        {
+            InOutStatus.Result = ToFrameResult( Acquired.Error() );
+            return false;
+        }
+        if ( Resources.Presenter->IsSuboptimal() )
+        {
+            InOutStatus.Result = ERenderFrameResult::SwapchainSuboptimal;
+        }
+    }
+    return true;
+}
+
+/* */
+
+Lumen::FRenderFrameInput Lumen::FRenderFrameLoop::MakeFrameInput ( const FRenderSnapshotView &InView ) noexcept
+{
+    /**
+     * INFO: Presenting frames draw into the acquired image; headless frames draw into the offscreen target.
+     */
+
+    return FRenderFrameInput{
+        .Snapshot = InView,
+        .Texture  = Resources.Presenter ? Resources.Presenter->GetAcquiredTexture() : Resources.Target.GetTexture(),
+        .View     = Resources.Presenter ? Resources.Presenter->GetAcquiredView() : Resources.Target.GetView(),
+        .Extent   = Resources.Target.GetExtent(),
+        .Clear    = ComputeClearColor( InView ),
+    };
+}
+
+/* */
 
 Lumen::Bool Lumen::FRenderFrameLoop::CompletePrevious ( FRenderFrameStatus &InOutStatus ) noexcept
 {

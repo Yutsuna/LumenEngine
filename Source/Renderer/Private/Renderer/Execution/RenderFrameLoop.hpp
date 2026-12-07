@@ -50,6 +50,29 @@ public:
 
 private:
 
+    /** @brief Maps a component failure to the single observable frame result. */
+    [[nodiscard]] static ERenderFrameResult ToFrameResult ( ERendererError InError ) noexcept;
+
+    /** @brief Derives the per-frame clear color from the consumed snapshot sequence. */
+    [[nodiscard]] static RHI::FRHIColorClearValue ComputeClearColor ( const FRenderSnapshotView &InView ) noexcept;
+
+    /** @brief Waits without blocking for the previous submission; false when this frame enqueues, drops or fails. */
+    [[nodiscard]] Bool WaitForPreviousFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Swaps and consumes the latest snapshot into OutView; false when nothing was published yet. */
+    [[nodiscard]] Bool ConsumeSnapshot ( const FRenderFrameRequest &InFrame,
+                                         FRenderFrameStatus &InOutStatus,
+                                         FRenderSnapshotView &OutView ) noexcept;
+
+    /** @brief Syncs proxies from the snapshot for the forward pass; false on capacity overflow. */
+    [[nodiscard]] Bool SyncProxies ( const FRenderSnapshotView &InView, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Acquires the presenter image when presenting; a suboptimal swapchain still continues the frame. */
+    [[nodiscard]] Bool AcquirePresenterImage ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Resolves the frame input: acquired image when presenting, offscreen target otherwise. */
+    [[nodiscard]] FRenderFrameInput MakeFrameInput ( const FRenderSnapshotView &InView ) noexcept;
+
     [[nodiscard]] Bool CompletePrevious ( FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
