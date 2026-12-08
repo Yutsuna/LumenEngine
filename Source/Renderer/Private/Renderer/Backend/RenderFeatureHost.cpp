@@ -336,7 +336,7 @@ Lumen::FRenderFeatureHost::CreateGraphicsPipeline ( const FRenderGraphicsPipelin
 
     LUMEN_EXPECT( Created, Device->CreateGraphicsPipeline( Desc ) );
 
-    return MakeShared<FRenderPipelineObject>( FRenderPipelineObject{ Created } );
+    return MakeShared<FRenderPipelineObject>( FRenderPipelineObject{ Created, Layout->Layout->GetDesc().BindingLayouts.size() } );
 }
 
 Lumen::TRenderExtensionExpected<Lumen::FRenderTextureRef>
