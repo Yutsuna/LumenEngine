@@ -365,7 +365,9 @@ Only valid in a function where `return {}` means empty — in practice a
 `TOptional`-returning function. In `TExpected<void, E>`, `return {}` means
 **success** and would hide the miss. It declares two locals in the enclosing
 scope (`Var##LumenOptionalPriv` and `Var`), so terminate with `;` and do not
-reuse the name. Use `_` to discard the value: `LUMEN_OPTIONAL( _, Expr );`.
+reuse the name. To discard the value instead of binding it, use
+`LUMEN_TRY_OPTIONAL( Expr );` — same empty-optional return on absence, but no
+locals leak into the enclosing scope and it can be repeated.
 
 ## 2.6 Optional carries an error → `LUMEN_TRY_OPTIONAL_ERROR( Expr )`
 
@@ -493,7 +495,7 @@ Config.Features12.pNext = &Config.Features13;
 Chain of validation calls (`RHI/Private/Device/RHIBackendSupport.cpp`):
 
 ```cpp
-LUMEN_EXPECT( _, InDesc.Validate() );                       // discard a void result
+LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );                 // discard a void result: propagate, never bind it
 LUMEN_EXPECT( CapabilityValidation, InDesc.RequiredCapabilities.Validate() );
 LUMEN_EXPECT( ShaderFormatsCheck, ValidateShaderFormats( InAdapter, InDesc.RequiredCapabilities ) );
 return {};
@@ -502,8 +504,10 @@ return {};
 On failure it returns `Internal::PropagateResultError( Expr )` — the result's
 own error, converted to the enclosing error type; on success `Var` is an
 `auto&&` bound to the unwrapped value (for `TExpected<void, E>` an opaque
-placeholder — use the next macro for void results). Branch is marked
-`[[unlikely]]`; it is the same branch manual code needs, not an extra one.
+placeholder — bind it only if you need it; to discard a void result, use
+`LUMEN_TRY_EXPECT_ERROR` in §3.5 instead of binding a throwaway name). Branch
+is marked `[[unlikely]]`; it is the same branch manual code needs, not an
+extra one.
 
 ## 3.5 Propagate without unwrapping → `LUMEN_TRY_EXPECT_ERROR( Expr )`
 
@@ -522,7 +526,11 @@ LUMEN_TRY_EXPECT_ERROR( DepthStencilAttachment.Validate( true ) );
 ```
 
 `do { … } while( false )` block; no locals leak; use for void-valued
-validation results.
+validation results. Prefer it over unwrapping only to throw the payload away:
+the failure path is identical to `LUMEN_EXPECT`, but nothing is bound or
+unpacked, the temporary dies at the end of the statement (not the enclosing
+scope), and the macro can be repeated freely. The `TOptional` analogue is
+`LUMEN_TRY_OPTIONAL( Expr )`.
 
 ## 3.6 Map a value → `.Transform()`
 

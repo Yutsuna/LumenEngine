@@ -242,10 +242,11 @@ TExpected<void, FError> Submit ( FContext &InContext ) noexcept
     return {};
 }
 
-// Discard a void payload with `_` (the macro declares it `[[maybe_unused]]`).
+// Discard a payload: propagate the error without binding or unpacking it.
+// No locals leak into the enclosing scope, and the macro can be repeated.
 TExpected<void, E> Apply ( const TExpected<void, E> &InStep ) noexcept
 {
-    LUMEN_EXPECT( _, InStep );
+    LUMEN_TRY_EXPECT_ERROR( InStep );
     return {};
 }
 ```
@@ -279,6 +280,14 @@ the namespace of either error type so ADL finds it, e.g.
   `Var##Lumen*Priv` locals; two expansions with the same `Var` in one scope
   collide. Use distinct names (or a nested scope), and do not declare locals
   named `LumenExpectedPriv`, `LumenOptionalPriv` or `LumenOptionalError_`.
+- **Discarding via `_` when a `TRY_` macro exists**: binding a throwaway name
+  with `LUMEN_EXPECT`/`LUMEN_OPTIONAL` leaks that name and its `*Priv`
+  temporary into the enclosing scope, keeps the temporary alive until the end
+  of the scope, and cannot be repeated under the same name. Use
+  `LUMEN_TRY_EXPECT_ERROR` / `LUMEN_TRY_OPTIONAL` instead — identical failure
+  path, payload never unpacked, no locals leak. (The `*_AS` macros have no
+  `TRY_` form, so a throwaway binding remains legitimate there when the
+  payload is genuinely discarded under a custom error.)
 - **Chained `if` without braces / multiple macros on one line**: these macros
   expand to several statements and a `do { … } while( false )` block. Always
   terminate with `;` and give each expansion its own statement.
