@@ -231,10 +231,10 @@ namespace Maths
         TMatrix<Type, 4, 4> Result( static_cast<Type>( 0 ) );
 
         Result[0].Data[0] = static_cast<Type>( 1 ) / ( InAspectRatio * TanHalfFov );
-        Result[1].Data[1] = static_cast<Type>( -1 ) / TanHalfFov;
-        Result[2].Data[2] = InFarPlane / ( InFarPlane - InNearPlane );
-        Result[2].Data[3] = static_cast<Type>( 1 );
-        Result[3].Data[2] = -( InFarPlane * InNearPlane ) / ( InFarPlane - InNearPlane );
+        Result[1].Data[1] = static_cast<Type>( 1 ) / TanHalfFov;
+        Result[2].Data[2] = -( InFarPlane + InNearPlane ) / ( InFarPlane - InNearPlane );
+        Result[2].Data[3] = static_cast<Type>( -1 );
+        Result[3].Data[2] = -( static_cast<Type>( 2 ) * InFarPlane * InNearPlane ) / ( InFarPlane - InNearPlane );
 
         return Result;
     }
@@ -250,11 +250,11 @@ namespace Maths
         TMatrix<Type, 4, 4> Result( static_cast<Type>( 0 ) );
 
         Result[0].Data[0] = static_cast<Type>( 2 ) / InWidth;
-        Result[1].Data[1] = static_cast<Type>( -2 ) / InHeight;
-        Result[2].Data[2] = static_cast<Type>( 1 ) / ( InFarPlane - InNearPlane );
+        Result[1].Data[1] = static_cast<Type>( 2 ) / InHeight;
+        Result[2].Data[2] = static_cast<Type>( -2 ) / ( InFarPlane - InNearPlane );
         Result[3].Data[3] = static_cast<Type>( 1 );
 
-        Result[3].Data[2] = -InNearPlane / ( InFarPlane - InNearPlane );
+        Result[3].Data[2] = -( InFarPlane + InNearPlane ) / ( InFarPlane - InNearPlane );
 
         return Result;
     }
@@ -269,8 +269,8 @@ namespace Maths
         requires( Rows == 4 and Columns == 4 )
     {
         const TVec<Type, 3> F = ( InTarget - InEye ).Normalize();
-        const TVec<Type, 3> R = InUp.Cross( F ).Normalize();
-        const TVec<Type, 3> U = F.Cross( R );
+        const TVec<Type, 3> R = F.Cross( InUp ).Normalize();
+        const TVec<Type, 3> U = R.Cross( F );
 
         TMatrix<Type, 4, 4> Result = TMatrix<Type, 4, 4>::Identity();
 
@@ -282,13 +282,13 @@ namespace Maths
         Result[1].Data[1] = U.Y;
         Result[2].Data[1] = U.Z;
 
-        Result[0].Data[2] = F.X;
-        Result[1].Data[2] = F.Y;
-        Result[2].Data[2] = F.Z;
+        Result[0].Data[2] = -F.X;
+        Result[1].Data[2] = -F.Y;
+        Result[2].Data[2] = -F.Z;
 
         Result[3].Data[0] = -R.Dot( InEye );
         Result[3].Data[1] = -U.Dot( InEye );
-        Result[3].Data[2] = -F.Dot( InEye );
+        Result[3].Data[2] = F.Dot( InEye );
 
         return Result;
     }

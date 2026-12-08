@@ -11,6 +11,10 @@
 namespace Lumen
 {
 
+/**
+ * Private
+ */
+
 namespace
 {
 
@@ -29,7 +33,7 @@ namespace
     }
 
     /**
-     *  CompilE-time invariants
+     *  Compile-time invariants
      */
 
     /** Dimensions accepted: any non-zero up to 4. */
@@ -389,10 +393,10 @@ namespace
         const Float32 TanHalf = Maths::Tan( Fov * 0.5F );
 
         LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F / ( Aspect * TanHalf ) ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - ( -1.0F / TanHalf ) ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( FarZ / ( FarZ - NearZ ) ) ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[3] - 1.0F ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] - ( -( FarZ * NearZ ) / ( FarZ - NearZ ) ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - ( 1.0F / TanHalf ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( -( FarZ + NearZ ) / ( FarZ - NearZ ) ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[3] + 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] - ( -( 2.0F * FarZ * NearZ ) / ( FarZ - NearZ ) ) ) < 1.0E-4F );
 
         /** Untouched entries */
         LUMEN_CHECK_EQ( M[0].Data[1], 0.0F );
@@ -409,9 +413,9 @@ namespace
         const auto M = Maths::FMat4x4f::Orthographic( 2.0F, 2.0F, 0.1F, 100.0F );
 
         LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F ) < 1.0E-4F ); /** 2/2 */
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] + 1.0F ) < 1.0E-4F ); /** -2/2 */
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( 1.0F / 99.9F ) ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] + ( 0.1F / 99.9F ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - 1.0F ) < 1.0E-4F ); /** 2/2 */
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] + ( 2.0F / 99.9F ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] + ( 100.1F / 99.9F ) ) < 1.0E-4F );
         LUMEN_CHECK_EQ( M[3].Data[3], 1.0F );
     }
 
@@ -427,7 +431,7 @@ namespace
 
         const auto M = Maths::FMat4x4f::LookAt( Eye, Target, Up );
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] + 1.0F ) < 1.0E-4F ); /** R.X */
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F ) < 1.0E-4F ); /** R.X */
         LUMEN_CHECK_TRUE( std::fabs( M[1].Data[0] ) < 1.0E-4F );        /** R.Y */
         LUMEN_CHECK_TRUE( std::fabs( M[2].Data[0] ) < 1.0E-4F );        /** R.Z */
 
@@ -437,7 +441,7 @@ namespace
 
         LUMEN_CHECK_TRUE( std::fabs( M[0].Data[2] ) < 1.0E-4F );        /** F.X */
         LUMEN_CHECK_TRUE( std::fabs( M[1].Data[2] ) < 1.0E-4F );        /** F.Y */
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] + 1.0F ) < 1.0E-4F ); /** F.Z */
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - 1.0F ) < 1.0E-4F ); /** -F.Z */
 
         /** Translation part is zero (eye at origin). */
         LUMEN_CHECK_TRUE( std::fabs( M[3].Data[0] ) < 1.0E-4F );
