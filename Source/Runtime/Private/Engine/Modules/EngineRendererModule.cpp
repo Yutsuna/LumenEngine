@@ -68,10 +68,11 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
     Advertise( Topics::Renderer::Status );
 
     /**
-     * INFO: Respond to session open and resize requests.
+     * INFO: Respond to session open, geometry registration and resize requests.
      */
 
     Respond( Topics::Renderer::OpenSession, this, &FEngineRendererModule::OnOpenSession );
+    Respond( Topics::Renderer::RegisterGeometry, this, &FEngineRendererModule::OnRegisterGeometry );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
 
     /**
@@ -212,15 +213,42 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         .NativeWindow    = NativeWindow,
         .Backend         = Config.RenderingConfig.Backend,
         .CommandCapacity = 8ULL,
-        .Shaders         = {},
-        .ProxyCapacity   = 1ULL,
-        .AssetCapacity   = 1ULL,
+        .Shaders         = InDesc.Shaders,
+        .ProxyCapacity   = InDesc.ProxyCapacity,
+        .AssetCapacity   = InDesc.AssetCapacity,
         .Readback =
             {
                 .Capacity = bReadback ? static_cast<UInt64>( Extent.Width ) * static_cast<UInt64>( Extent.Height ) * 4ULL : 0ULL,
             },
         .Feature = InDesc.Feature,
     };
+
+    /**
+     * INFO: Register the geometry queued through RegisterGeometry; Start uploads it on the render
+     *       thread before any feature initializes. Roll back the session state on failure.
+     */
+
+    for ( const FPendingGeometry &Geometry : PendingGeometries )
+    {
+        const FRenderGeometryAssetDesc GeometryDesc{
+            .Id        = Geometry.Id,
+            .Positions = { Geometry.Positions.data(), Geometry.Positions.size() },
+            .Indices   = { Geometry.Indices.data(), Geometry.Indices.size() },
+        };
+        const FRegisterGeometryResult Registered = State->Renderer.RegisterGeometry( GeometryDesc );
+        if ( not Registered ) [[unlikely]]
+        {
+            /**
+             * INFO: A geometry the renderer rejects would fail every later open too; drop the
+             *       whole queue so corrected geometry can be re-registered. Start failures
+             *       further below keep the queue for a retry.
+             */
+
+            PendingGeometries.clear();
+            CloseSession( *State );
+            return MakeUnexpected( Registered.Error() );
+        }
+    }
 
     /**
      * INFO: Start the renderer; roll back the session state on failure.
@@ -234,11 +262,48 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     }
 
     /**
-     * INFO: Mark the session active and hand out its handle.
+     * INFO: Mark the session active, drop the queued geometry (the renderer owns it now) and
+     *       hand out its handle.
      */
 
     ActiveSession = State;
+    PendingGeometries.clear();
     return FRenderSession( State );
+}
+
+/* */
+
+Lumen::FRegisterGeometryResult
+Lumen::Runtime::FEngineRendererModule::OnRegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
+{
+    /**
+     * INFO: Geometry uploads happen when a session starts, so registering while a session is
+     *       active would never reach the device; reject it instead of pending it forever.
+     *       Validity and capacity are enforced by the renderer at the next OpenSession, the
+     *       first point where the session capacities are known.
+     */
+
+    if ( ActiveSession.IsValid() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidState, "Geometry must be registered before a render session is opened." );
+    }
+
+    /**
+     * INFO: Copy the borrowed spans now: the caller owns the source data after this request returns.
+     */
+
+    FPendingGeometry Geometry;
+    Geometry.Id = InDesc.Id;
+    if ( not InDesc.Positions.empty() )
+    {
+        Geometry.Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
+    }
+    if ( not InDesc.Indices.empty() )
+    {
+        Geometry.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
+    }
+    PendingGeometries.push_back( std::move( Geometry ) );
+    return {};
 }
 
 /* */

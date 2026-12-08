@@ -9,12 +9,19 @@
 #include <Engine/EngineConfig.hpp>
 #include <Engine/EngineModule.hpp>
 #include <Errors/RuntimeError.hpp>
+
 #include <HAL/NativeWindowHandles.hpp>
+
+#include <Maths/Vec.hpp>
 #include <Memory/SharedPtr.hpp>
+
+#include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
+
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+
 #include <Services/RendererService.hpp>
 #include <Services/WindowService.hpp>
-#include <Templates/Optional.hpp>
 
 namespace Lumen
 {
@@ -35,11 +42,23 @@ namespace Runtime
 
     private:
 
+        /**
+         * @struct FPendingGeometry
+         * @brief Geometry copied at RegisterGeometry time, registered on the next session open.
+         */
+        struct FPendingGeometry final
+        {
+            FRenderAssetId Id;
+            TVector<Maths::FVec3f> Positions;
+            TVector<UInt32> Indices;
+        };
+
         static constexpr Float64 JoinWarningSeconds = 0.1;
 
         void OnTickPreRender ( const FBusFrameTick &InTick ) noexcept;
         void OnWindowState ( const FNativeWindowHandles &InHandles ) noexcept;
         [[nodiscard]] FOpenSessionResult OnOpenSession ( const FRenderSessionDesc &InDesc ) noexcept;
+        [[nodiscard]] FRegisterGeometryResult OnRegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
         [[nodiscard]] FResizeResult OnRequestResize ( const FRenderExtent3D &InExtent ) noexcept;
         [[nodiscard]] FResizeResult FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept;
         void FlushPendingFrame ( Internal::FRenderSessionState &InState ) const noexcept;
@@ -52,6 +71,7 @@ namespace Runtime
         TOptional<FNativeWindowHandles> NativeWindow;
         FRenderExtent3D Extent;
         TSharedPtr<Internal::FRenderSessionState> ActiveSession;
+        TVector<FPendingGeometry> PendingGeometries;
         friend class Lumen::FRenderSession;
     };
 

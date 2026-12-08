@@ -15,6 +15,8 @@
 
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Frame/RenderAssetTypes.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 
 namespace Lumen
 {
@@ -49,6 +51,9 @@ struct RUNTIME_EXPORT FRenderSessionDesc
 {
     const FWorldHandle *World = nullptr;
     TSharedPtr<IRenderFeature> Feature;
+    FRenderShaderSet Shaders;
+    USize ProxyCapacity            = 256ULL;
+    USize AssetCapacity            = 64ULL;
     ERenderReadbackPolicy Readback = ERenderReadbackPolicy::None;
 };
 
@@ -78,8 +83,9 @@ private:
     friend class Runtime::FEngineRendererModule;
 };
 
-using FOpenSessionResult = TExpected<FRenderSession, FRendererError>;
-using FResizeResult      = TExpected<void, FRendererError>;
+using FOpenSessionResult      = TExpected<FRenderSession, FRendererError>;
+using FRegisterGeometryResult = TExpected<void, FRendererError>;
+using FResizeResult           = TExpected<void, FRendererError>;
 
 namespace Topics
 {
@@ -95,6 +101,13 @@ namespace Topics
         /** @brief Request topic for opening a render session. */
         inline constexpr Runtime::TBusRequestTopic<FRenderSessionDesc, FOpenSessionResult> OpenSession{
             .Name = "Renderer.OpenSession",
+        };
+
+        /**
+         * @brief Request topic for registering geometry with the next render session.
+         */
+        inline constexpr Runtime::TBusRequestTopic<FRenderGeometryAssetDesc, FRegisterGeometryResult> RegisterGeometry{
+            .Name = "Renderer.RegisterGeometry",
         };
 
         /** @brief Request topic for resizing the render session. */
