@@ -167,6 +167,32 @@ inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Inter
 /* */
 
 inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    Lumen::FShaderCompileError &&InError ) noexcept
+{
+    const FRenderExtensionError Extension =
+        Lumen::ConvertError( Lumen::Internal::TErrorTag<FRenderExtensionError>{}, std::move( InError ) );
+
+    const FStringView CodeName = Lumen::Meta::EnumName( Extension.Code );
+
+    FString Message;
+    Message.append( CodeName.data(), CodeName.size() );
+    Message += ": ";
+    Message += Extension.Message;
+    return { .Stage = ERuntimeStage::Init, .Code = ERuntimeErrorCode::ServiceUnavailable, .Message = std::move( Message ) };
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    const Lumen::FShaderCompileError &InError ) noexcept
+{
+    Lumen::FShaderCompileError Copy = InError;
+    return Lumen::Runtime::ConvertError( Lumen::Internal::TErrorTag<FRuntimeError>{}, std::move( Copy ) );
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                                     Lumen::Runtime::FRuntimeError &&InError ) noexcept
 {
     return std::move( InError );

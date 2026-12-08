@@ -13,6 +13,7 @@
 #include <Errors/RuntimeError.hpp>
 #include <Meta/Reflection.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <ShaderCompiler/ShaderCompilerTypes.hpp>
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 #include <World/WorldIngressJournal.hpp>
@@ -51,6 +52,19 @@ namespace Runtime
     /** @brief Converts a renderer facade failure, copying its diagnostic message (lvalue source). */
     [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                const FRendererError &InError ) noexcept;
+
+    /**
+     * @brief Converts a shader compilation failure.
+     * @details Folds the located diagnostics through the shader compiler's own extension
+     *          conversion, then carries the extension code name and message like a renderer
+     *          facade failure.
+     */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               Lumen::FShaderCompileError &&InError ) noexcept;
+
+    /** @brief Converts a shader compilation failure, copying it (lvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               const Lumen::FShaderCompileError &InError ) noexcept;
 
     /** @brief Identity conversion for service replies already carrying `FRuntimeError` (rvalue source). */
     [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,

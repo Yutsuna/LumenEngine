@@ -243,4 +243,19 @@ LUMEN_TEST( LogDiscard_RuntimeConversion, DescribesEnumAndStructuredErrors )
     LUMEN_LOG_DISCARD( ConversionTestLog, FailedIngress, "Orbit journal append rejected" );
 }
 
+LUMEN_TEST( ConvertError_ShaderCompileError, FoldsDiagnosticsAndMapsCode )
+{
+    FShaderCompileError Source = MakeShaderError( EShaderIssueCode::SourceNotFound, "Shader source was not found: " );
+    Source.Message.append( "Missing.vert" );
+    Source.Diagnostics.push_back( MakeShaderDiagnostic( EShaderDiagnosticSeverity::Error, EShaderIssueCode::SourceNotFound,
+                                                        "include failed (test)", "Shaders/Missing.vert", 3U ) );
+
+    const Runtime::FRuntimeError Converted = ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, std::move( Source ) );
+    LUMEN_CHECK_EQ( Converted.Stage, Runtime::ERuntimeStage::Init );
+    LUMEN_CHECK_EQ( Converted.Code, Runtime::ERuntimeErrorCode::ServiceUnavailable );
+    LUMEN_CHECK_TRUE( Converted.Message.find( "InvalidDesc" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Converted.Message.find( "Missing.vert" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Converted.Message.find( "Shaders/Missing.vert:3: include failed (test)" ) != FString::npos );
+}
+
 } // namespace Lumen
