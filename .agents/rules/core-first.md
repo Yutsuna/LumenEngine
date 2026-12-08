@@ -285,6 +285,28 @@ the namespace of either error type so ADL finds it, e.g.
 - **Manual `HasValue()`/`Error()` chains across a public API**: prefer the
   macro for early exit, or `Transform`/`AndThen`/`OrElse` for a pipeline —
   both express the failure policy once and keep the `noexcept` contract.
+- **Dropping the source error at a layer boundary**: writing
+  `if ( not Result ) { return MakeUnexpected( GenericCode ); }` destroys the
+  source code, message and context. Declare a non-template `ConvertError`
+  overload for the pair instead (reference set:
+  `Renderer/Private/Renderer/Execution/RenderErrorConversion.hpp` — `FRHIError`,
+  `FRenderError`, `ERenderProxyError`, `ERenderExecutorError` and
+  `FRenderExtensionError` into `FRendererError`, exhaustive switches, message
+  moved) and propagate with `LUMEN_TRY_EXPECT_ERROR`. Helpers that take no
+  error argument (`RenderCreationFailed()`-style) institutionalize the loss —
+  delete them.
+- **Empty diagnostic messages**: `RendererFailure( Code, "" )` (or any
+  error built with an empty message at its origin) forfeits the message
+  channel the structured error exists to carry. Origin sites must supply the
+  validation/operation context; enum-to-enum conversions must supply a
+  descriptive message per code.
+- **Logging instead of propagating**: logging `Error().Message` and then
+  returning a generic code loses the diagnostic for the caller and duplicates
+  the terminal log. Propagate the structured error and log exactly once where
+  it is converted to a different type or becomes fatal (the Launch sink for
+  `FRuntimeError`, the deduplicated `EngineRendererModule` frame log). The
+  only exception is an interface with no error channel at all (e.g. a
+  `TUniquePtr`-returning `Compile()`): there, the log is the terminal.
 
 ## Non-negotiables behind the rule
 

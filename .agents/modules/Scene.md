@@ -181,6 +181,16 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   `Code == ERenderSnapshotErrorCode::CapacityExceeded`, are observable through
   `GetLastRenderError()` and leave the previous publication and reader view
   untouched. A later success clears the error.
+- Error reporting contract: no Scene failure is silently dropped. Fallible
+  APIs return `TExpected<…, E…Error>`; legacy `void` adapters
+  (`FWorld::Tick/Broadcast/DestroyActor`) log the structured code (category
+  `World`) instead of discarding it; replication failures recorded during a
+  tick are observable through `FWorld::GetLastReplicationError()` (and
+  `FReplicationSystem::GetLastError()`), which Runtime logs once per distinct
+  signature alongside tick and snapshot failures. High-frequency message
+  drops are not logged per occurrence: they are recorded in the dead-letter
+  ring (`FActorRegistry::ReadDeadLetters` / `GetDeadLetterCount`) and in
+  replication `GetStats()` counters, which are queryable diagnostics.
 - The reader side is latest-only: exactly one thread calls
   `SwapRenderSnapshotReadBuffers()`; a view stays immutable until that swap,
   intermediate publications are counted by `GetDroppedSnapshotCount()`, and

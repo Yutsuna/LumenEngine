@@ -27,6 +27,13 @@
   OpenGL backend adapter translates these values to its backend-local ABI.
 - `FRenderFrameStatus` includes the extent applied on the render thread. Runtime
   promotes it on the game thread before emitting status/resize callbacks.
+- Facade failures are structured: `FRendererError { ERendererError Code, FString Message }`
+  (the enum remains the stable category). Internal layers keep `FRHIError`/`FRenderError`
+  and convert exactly once via the `ConvertError` overloads in
+  `Private/Renderer/Execution/RenderErrorConversion.hpp`. Per-frame diagnostics travel in a
+  separate promoted channel (`FRenderer::GetLastError()`, triple-buffered in the executor)
+  so `FRenderFrameStatus` stays trivially copyable; Runtime logs each distinct frame
+  failure signature once. `Renderer/Public` still contains no RHI type.
 - `FRenderer` is a PIMPL: `TUniquePtr<FRendererSession>` holds every RHI object.
   The session is the `IRenderCommandHandler` on the render thread; the facade
   exposes only `RequestStop`/`Join` for shutdown. Execution is split by owned
