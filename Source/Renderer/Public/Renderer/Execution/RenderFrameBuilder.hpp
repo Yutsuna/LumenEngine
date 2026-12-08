@@ -15,6 +15,7 @@
 #include <Memory/UniquePtr.hpp>
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Templates/Optional.hpp>
 
 namespace Lumen
 {
@@ -84,11 +85,14 @@ public:
     /**
      * @brief Records all transitions, the rendering scope, the draw and the trailing transitions
      *        for one declared pass. Committed/Pending texture states are maintained privately.
+     * @details An empty binding set optional records the pass without binding any set at slot 0; it is
+     *          valid only when the pipeline layout declares no binding set, which the compiled frame
+     *          enforces with a record failure.
      */
     [[nodiscard]] virtual FRenderExtensionExpected RecordPass ( IRenderPassEncoder &InEncoder,
                                                                 UInt32 InPassOrdinal,
                                                                 const FRenderPipelineRef &InPipeline,
-                                                                const FRenderBindingSetRef &InBindingSet,
+                                                                const TOptional<FRenderBindingSetRef> &InBindingSet,
                                                                 const FRenderTextureViewRef &InTargetView,
                                                                 const FRenderExtent3D &InTargetExtent,
                                                                 TSpan<const Byte> InConstants ) noexcept = 0;
