@@ -36,7 +36,12 @@
 - `Engine/EngineBus.hpp` — typed multicast topics, optional/latest retention,
   synchronous single-responder requests, required-wiring validation and RAII
   `FSubscription` lifetime. All service topics live under `Lumen::Topics`.
-- `Services/InputService.hpp` — neutral keyboard/mouse events.
+- `Services/InputService.hpp` — neutral keyboard/mouse events. `FInputMouseMove` carries absolute
+  `X/Y` plus raw, unscaled `DeltaX/DeltaY` from the previous move published by the same provider
+  (zero on the first move); the application provider owns the position history.
+- `Services/OrbitService.hpp` — engine orbit camera requests: `Orbit.Initialize`
+  (`FOrbitInitializeDesc`: handle borrowed synchronously, lease retained by the provider on success,
+  exactly one attempt per run) and `Orbit.Reset` (typed empty payload).
 - `Services/WindowService.hpp` — retained `FNativeWindowHandles` and title
   command. The topic is optional for headless subscribers. `Topics::Window::Extent`
   (`FRenderExtent3D`, `Latest`) carries the drawable size by value for clients; both window
@@ -64,6 +69,12 @@
   stores the resulting frame index and clears ingress only after success.
   Provider destruction invalidates handles while renderer leases may retain
   snapshot storage. `FWorld` lives directly in its shared lease.
+- `FEngineOrbitModule` owns the orbit controller: optional `Input.*`/`Window.Extent` subscriptions,
+  drag deltas scaled consumer-side by `FInputConfig::MouseSensitivity` (validated finite and
+  non-negative at `Start`; wheel steps stay unscaled), aspect seeded from the latest extent (1:1
+  before the first) and committed only after a successful resize journal append. It retains a copy
+  of the world lease after a successful `Orbit.Initialize` and stops forwarding once the owner
+  releases the handle (`Lease->Owner == nullptr`).
 - `FEngineRendererModule` owns one active render session. It forwards shared
   native handles and the configured backend directly to `FRendererDesc`,
   retries pending render/resize requests on `QueueFull`, publishes promoted
@@ -91,3 +102,8 @@ backend objects remain behind Renderer.
   `MaxFrames`, exit-topic termination and clean shutdown.
 - `Tests/Functional/World/WorldServiceTests.cpp` — stable world scheduling,
   journal clearing and handle invalidation.
+- `Tests/Functional/Orbit/OrbitServiceTests.cpp` — orbit provider: sensitivity scaling (bitwise
+  equivalence), drag gating, unscaled wheel, extent resize/guard, pre-init extent seeding and
+  input no-ops, reset-after-drag, initialize/reset rejections.
+- `Tests/Functional/Engine/EngineApplicationModuleTests.cpp` — provider mouse history: first move
+  reports a zero delta, subsequent moves report raw per-move deltas.
