@@ -8,6 +8,8 @@
 #include <Maths/Vec.hpp>
 #include <Tests/UnitTest.hpp>
 
+#include <cstring>
+
 namespace Lumen
 {
 
@@ -905,6 +907,30 @@ namespace
 
         const auto R = A * B;
         LUMEN_CHECK_TRUE( R == A );
+    }
+
+    LUMEN_TEST( Matrix_AsBytes, ViewsContiguousColumnStorage )
+    {
+        const Maths::FMat4x4f Matrix  = Maths::FMat4x4f::Translate( Maths::FVec3f( 1.0F, 2.0F, 3.0F ) );
+        const TSpan<const Byte> Bytes = Maths::AsBytes( Matrix );
+
+        LUMEN_CHECK_EQ( Bytes.size(), sizeof( Matrix ) );
+        LUMEN_CHECK_TRUE( Bytes.data() == reinterpret_cast<const Byte *>( &Matrix ) );
+
+        for ( USize ColumnIndex = 0ULL; ColumnIndex < 4ULL; ++ColumnIndex )
+        {
+            for ( USize RowIndex = 0ULL; RowIndex < 4ULL; ++RowIndex )
+            {
+                Float32 Scalar     = 0.0F;
+                const USize Offset = ( ColumnIndex * 4ULL + RowIndex ) * sizeof( Float32 );
+                std::memcpy( &Scalar, Bytes.data() + Offset, sizeof( Scalar ) );
+                LUMEN_CHECK_EQ( Scalar, Matrix[ColumnIndex].Data[RowIndex] );
+            }
+        }
+
+        const Maths::FMat2x3d Wide{};
+        const TSpan<const Byte> WideBytes = Maths::AsBytes( Wide );
+        LUMEN_CHECK_EQ( WideBytes.size(), sizeof( Wide ) );
     }
 
 } // namespace

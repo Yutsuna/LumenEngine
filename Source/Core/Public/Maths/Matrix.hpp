@@ -10,6 +10,7 @@
 #include <CoreExport.hpp>
 #include <Maths/Macros.hpp>
 #include <Maths/Vec.hpp>
+#include <Memory/Span.hpp>
 
 namespace Lumen
 {
@@ -163,6 +164,15 @@ namespace Maths
     using FMat3x3u = Maths::TMatrix<UInt32, 3, 3>;
     using FMat3x4u = Maths::TMatrix<UInt32, 3, 4>;
     using FMat4x4u = Maths::TMatrix<UInt32, 4, 4>;
+
+    /**
+     * @brief Returns a read-only byte view over a matrix's contiguous column-major storage.
+     * @details The view borrows the matrix: it stays valid only while the matrix outlives it and is not
+     *          mutated through another alias. Intended for uploading the matrix to a GPU constant buffer.
+     */
+    template <typename Type, USize Rows, USize Columns>
+        requires Concepts::CMatrixDimension<Rows, Columns>
+    [[nodiscard]] constexpr TSpan<const Byte> AsBytes ( const TMatrix<Type, Rows, Columns> &InMatrix ) noexcept;
 
     /**
      * @brief Transform an axis-aligned bounding box by a matrix using Arvo's method.

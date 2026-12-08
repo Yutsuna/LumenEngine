@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Concepts/TriviallyCopyable.hpp>
 #include <Maths/Macros.hpp>
 #include <Maths/Matrix.hpp>
 #include <Maths/SIMD/SIMD.hpp>
@@ -419,6 +420,20 @@ namespace Maths
     /**
      * Helper
      */
+
+    template <typename Type, USize Rows, USize Columns>
+        requires Concepts::CMatrixDimension<Rows, Columns>
+    constexpr TSpan<const Byte> AsBytes ( const TMatrix<Type, Rows, Columns> &InMatrix ) noexcept
+    {
+        static_assert( Lumen::Concepts::CTriviallyCopyable<TMatrix<Type, Rows, Columns>>,
+                       "AsBytes requires a trivially copyable matrix." );
+        static_assert( sizeof( TMatrix<Type, Rows, Columns> ) == Rows * Columns * sizeof( Type ),
+                       "AsBytes requires padding-free contiguous column storage." );
+
+        return TSpan<const Byte>( reinterpret_cast<const Byte *>( &InMatrix ), sizeof( InMatrix ) );
+    }
+
+    /* */
 
     template <typename Type, USize TRow, USize TColumn>
     Bool
