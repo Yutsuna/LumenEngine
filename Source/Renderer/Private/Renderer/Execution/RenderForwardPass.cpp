@@ -4,6 +4,7 @@
  */
 
 #include <Core/EnumFlags.hpp>
+#include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
 
 #include <RHI/Commands/IRHICommandList.hpp>
@@ -20,6 +21,7 @@
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderForwardPass.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
+#include <Renderer/Frame/RenderAssetRegistry.hpp>
 
 /**
  * Public
@@ -28,9 +30,10 @@
 Lumen::TExpected<Lumen::FRenderForwardPass, Lumen::FRendererError>
 Lumen::FRenderForwardPass::Create ( RHI::IRHIDevice &InDevice, const FRenderShaderSet &InShaders ) noexcept
 {
-    if ( InShaders.InlineConstantBytes < 128U ) [[unlikely]]
+    if ( InShaders.InlineConstantBytes < 192U ) [[unlikely]]
     {
-        return RendererFailure( ERendererError::InvalidDesc, "Shader set must provide at least 128 inline-constant bytes." );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Shader set must provide at least 192 inline-constant bytes (view, projection and world)." );
     }
 
     const TSpan<const Byte> VertexBytecode = { InShaders.VertexBytecode.data(), InShaders.VertexBytecode.size() };
@@ -66,11 +69,14 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
 {
     /**
      * INFO: Resolve the target barrier plan once, then emit begin, draws, and end in order.
+     *       A failure at any step abandons the partially recorded list inside its rendering
+     *       scope: it is never submitted, and the next Begin() legally transitions
+     *       Rendering->Recording and clears the stream, so the discard needs no EndPass here.
      */
 
     LUMEN_EXPECT( Plan, BarrierCache.GetOrResolve( InFrame.Texture ) );
     LUMEN_TRY_EXPECT_ERROR( BeginPass( InCommandList, InFrame, *Plan ) );
-    LUMEN_EXPECT( DrawCount, RecordVisibleProxies( InCommandList, InAssets ) );
+    LUMEN_EXPECT( DrawCount, RecordVisibleProxies( InCommandList, InFrame, InAssets ) );
     LUMEN_TRY_EXPECT_ERROR( EndPass( InCommandList, *Plan ) );
     return DrawCount;
 }
@@ -167,10 +173,19 @@ Lumen::FRenderForwardPass::CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
     PipelineDesc.VertexShader = InVertexShader;
     PipelineDesc.PixelShader  = InPixelShader;
     PipelineDesc.Layout       = InLayout;
-    PipelineDesc.VertexLayout.Buffers.push_back(
-        { .Slot = 0U, .Stride = static_cast<UInt32>( sizeof( Maths::FVec3f ) ), .Rate = RHI::ERHIVertexInputRate::Vertex } );
+    PipelineDesc.VertexLayout.Buffers.push_back( { .Slot   = 0U,
+                                                   .Stride = static_cast<UInt32>( sizeof( FRenderGeometryVertex ) ),
+                                                   .Rate   = RHI::ERHIVertexInputRate::Vertex } );
     PipelineDesc.VertexLayout.Attributes.push_back(
-        { .Location = 0U, .BufferSlot = 0U, .Format = RHI::ERHIFormat::RGB32Float, .Offset = 0U } );
+        { .Location   = 0U,
+          .BufferSlot = 0U,
+          .Format     = RHI::ERHIFormat::RGB32Float,
+          .Offset     = static_cast<UInt32>( offsetof( FRenderGeometryVertex, Position ) ) } );
+    PipelineDesc.VertexLayout.Attributes.push_back(
+        { .Location   = 1U,
+          .BufferSlot = 0U,
+          .Format     = RHI::ERHIFormat::RGB32Float,
+          .Offset     = static_cast<UInt32>( offsetof( FRenderGeometryVertex, Color ) ) } );
     PipelineDesc.Topology = RHI::ERHIPrimitiveTopology::TriangleList;
     PipelineDesc.ColorFormats.push_back( RHI::ERHIFormat::RGBA8Unorm );
 
@@ -196,13 +211,26 @@ Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteCameraInlineConstants (
     const Maths::FMat4x4f Projection = InCamera != nullptr ? InCamera->Projection : Maths::FMat4x4f::Identity();
 
     /**
-     * INFO: Pack view then projection into the 128-byte inline-constant block.
+     * INFO: Pack view then projection into the first 128 bytes of the inline-constant block.
      */
 
     std::memcpy( Constants.data(), &ViewMatrix, sizeof( ViewMatrix ) );
     std::memcpy( Constants.data() + sizeof( ViewMatrix ), &Projection, sizeof( Projection ) );
 
     return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, Constants );
+}
+
+/* */
+
+Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteWorldInlineConstants ( const Maths::FMat4x4f &InWorld,
+                                                                                RHI::IRHICommandList &InCommandList ) noexcept
+{
+    /**
+     * INFO: The world slot follows the camera pair, so the per-proxy write touches only its own
+     *       64 bytes and leaves the pass-level view/projection untouched.
+     */
+
+    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 128U, Maths::AsBytes( InWorld ) );
 }
 
 /* */
@@ -230,7 +258,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::BeginPa
 /* */
 
 Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass::RecordVisibleProxies /**< NOLINT */
-    ( RHI::IRHICommandList &InCommandList, const FRendererAssets &InAssets ) const noexcept
+    ( RHI::IRHICommandList &InCommandList, const FRenderFrameInput &InFrame, const FRendererAssets &InAssets ) const noexcept
 {
     /**
      * INFO: Draw only visible proxies backed by a registered geometry asset.
@@ -258,6 +286,18 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
         {
             continue;
         }
+
+        /**
+         * INFO: The synced proxy index addresses this frame's snapshot; a missing transform is
+         *       an internal inconsistency, reported instead of drawing at the origin.
+         */
+
+        const TOptional<FRenderTransformRecord> Transform = InFrame.Snapshot.GetTransform( Proxy.TransformIndex );
+        if ( not Transform or Transform->ProxyId != Proxy.ProxyId ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::GraphFailed, "A visible proxy has no transform in the current snapshot." );
+        }
+        LUMEN_TRY_EXPECT_ERROR( WriteWorldInlineConstants( Transform->WorldTransform, InCommandList ) );
 
         /**
          * INFO: Bind the geometry buffers and issue an indexed draw for the asset.
