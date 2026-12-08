@@ -49,10 +49,18 @@
   compiled-frame adapter enforces this from `FRenderPipelineObject::BindingLayoutCount` (captured
   from the pipeline layout at creation) and fails the record instead of drawing with a stale or
   absent set.
+- `IRenderFeature::Resize`/`Commit` have default no-op bodies (`Inline/RenderFeature.inl`);
+  features owning extent-sized resources must override `Resize` (documented on the hook).
 - `FRenderer::RegisterGeometry` is control-time, before `Start`: span data is copied into
   pending storage (bounded by the pre-start pending capacity, 64 by default) and uploaded at
   `Start`; registering after start is rejected. Runtime queueing through the
   `Renderer.RegisterGeometry` topic follows the same sequencing before `OpenSession`.
+- `FRenderGeometryAssetDesc::Colors` is optional (empty = white per position, otherwise one
+  color per position); uploads interleave position+color into `FRenderGeometryVertex`, the
+  single layout shared by `RenderAssetRegistry` and the built-in forward pass. The pass writes
+  View/Projection once per pass and each visible proxy's World matrix at inline-constant
+  offset 128 before its draw (`FRenderShaderSet` layout contract, 192 bytes minimum), so
+  clients draw through the built-in with no custom feature.
 - `Frame/RenderAssetTypes.hpp` (public) keeps only `ERenderAssetError` and
   `FRenderGeometryAssetDesc`; `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.

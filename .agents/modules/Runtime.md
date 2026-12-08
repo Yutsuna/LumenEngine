@@ -38,15 +38,18 @@
   `FSubscription` lifetime. All service topics live under `Lumen::Topics`.
 - `Services/InputService.hpp` — neutral keyboard/mouse events.
 - `Services/WindowService.hpp` — retained `FNativeWindowHandles` and title
-  command. The topic is optional for headless subscribers.
+  command. The topic is optional for headless subscribers. `Topics::Window::Extent`
+  (`FRenderExtent3D`, `Latest`) carries the drawable size by value for clients; both window
+  providers build it through the shared `MakeWindowExtent` helper (2D, depth 1).
 - `Services/WorldService.hpp` — move-only `FWorldHandle`, bounded ingress
-  posting, creation request and `EWorldTickError` events.
+  posting, creation request and `EWorldTickError` events. The handle forwards
+  `TrySpawnSpatialActor` (lease retained for the call; invalid handle = `WorldClosed`).
 - `Services/RendererService.hpp` — move-only `FRenderSession`,
   `FRenderFrameStatus` events, session/`FRenderExtent3D` resize requests and the
-  `Renderer.RegisterGeometry` request: geometry queued (copied) before `OpenSession` is
-  registered on the renderer at open and rejected with `ERendererError::InvalidState` while
-  a session is active. `FRenderSessionDesc` carries the session `Shaders` and proxy/asset
-  capacities (defaults 256/64) forwarded to `FRendererDesc`.
+  `Renderer.RegisterGeometry` request: geometry queued (copied, optional colors included)
+  before `OpenSession` is registered on the renderer at open and rejected with
+  `ERendererError::InvalidState` while a session is active. `FRenderSessionDesc` carries the
+  session `Shaders` and proxy/asset capacities (defaults 256/64) forwarded to `FRendererDesc`.
 - `Services/NativeWindowEventsService.hpp` — native creation requests carry
   `FGenericWindowDescription` directly; resize events carry the window pointer.
 

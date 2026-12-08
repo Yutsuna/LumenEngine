@@ -85,7 +85,11 @@ on failure.
   has no blit into a window-visible framebuffer. Windowed OpenGL presentation
   therefore needs native-display device initialization before it can be
   claimed. Conformance covers headless draw/dispatch and Null-surface rings;
-  it does not verify pixel values from the texture-to-buffer readback path.
+  the texture-to-buffer readback path is verified at pixel level by
+  `Tests/Functional/Commands/OpenGLReadbackTests.cpp` (clear -> copy -> map round
+  trip), which exposed and now locks a wrong `GL_PIXEL_PACK_BUFFER` constant
+  (`0x88ED`, the *_BINDING query token, instead of `0x88EB`) in `Loader/GLSpec.hpp`:
+  every readback copy failed with `GL_INVALID_ENUM` and returned zeros.
 - **Build/verification:** reconfigure the trees with
   `Scripts/Windows/BuildMeson.ps1` / `Scripts/Linux/BuildMeson.bash` when
   adding a `.cpp`; every configured

@@ -20,7 +20,9 @@
   (`ActorEmitContext.hpp`, bounded per-actor outbox).
 - `World/` — `FWorld` (world/phases, `bInParallelPhase` parallel phasing,
   spatial dirty tracking, fallible `TryTick`/`TryFixedTick`/`TrySpawnActor`/
-  `TryDestroyActor`/`TryBroadcast`, `SetIngressJournal`), `FWorldDesc`/
+  `TrySpawnSpatialActor` (spawn + spatial registration + initial transform, rollback
+  destroy then forced `TeardownActor` on failure)/`TryDestroyActor`/`TryBroadcast`,
+  `SetIngressJournal`), `FWorldDesc`/
   `FWorldFrameContext`/`FWorldTickResult` (`WorldTypes.hpp`),
   `FWorldIngressJournal`/`FWorldIngressRecord`/`EWorldIngressKind`/
   `EWorldIngressError` (`WorldIngressJournal.hpp`, bounded sequenced log of

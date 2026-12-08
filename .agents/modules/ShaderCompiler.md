@@ -81,10 +81,13 @@ assembler consumes `IRenderFeatureHost`.
 - Program assembly merges vertex/pixel bindings by slot (both stages ⇒
   `ERenderShaderStage::AllGraphics`), sorts slots and requires them to be
   contiguous in one O(N) pass. It reconciles vertex/pixel constant blocks
-  (equal when both non-zero), deduplicates binding layouts by their content
-  signature, and exposes `FindBindingLayout(ProgramName)` so clients cannot
-  obtain a layout divergent from the assembled pipeline. `FindSampler` is
-  intentionally absent.
+  (equal when both non-zero) and fills the binding layout descriptor from the
+  merged bindings (slot/type/stages). A program with sampler bindings gets a
+  binding set (`FindBindingSet`); a sampler-less program creates neither layout
+  nor set and declares none in its pipeline layout, so clients cannot obtain a
+  layout divergent from the assembled pipeline. `FindSampler` is
+  intentionally absent. `Initialize` accepts an `FShaderCompilerConfig` for
+  filesystem/backend/cache injection.
 - Error reporting contract: no ShaderCompiler failure is silently dropped.
   Fallible APIs return `TExpected<…, FShaderCompileError>` (or
   `FRenderExtensionExpected` at the program-library boundary) and every site
@@ -100,7 +103,9 @@ assembler consumes `IRenderFeatureHost`.
 ## Tests and benchmarks
 
 - `Tests/Functional/ShaderCompiler/ShaderCompilerTests.cpp` uses an in-memory
-  filesystem (17 tests): include expansion and define prelude, cycle detection,
+  filesystem (17 tests) plus 2 program-library tests (fake capturing host:
+  reflected sampler creates layout+set with exact entries, sampler-less program
+  exposes neither): include expansion and define prelude, cycle detection,
   std140 offsets (6×vec4 = 96 bytes), cache invalidation and hit/miss counters,
   missing/overflowing/precision-qualified binding slots, single root `#version`,
   nested includes relative to a resolved parent, same-named includes in two
