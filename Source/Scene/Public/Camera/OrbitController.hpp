@@ -77,6 +77,16 @@ class SCENE_EXPORT FOrbitController final
 {
 public:
 
+    /**
+     * @brief Spawns and registers the camera actor for this controller.
+     * @details Call exactly once per controller: a second call spawns another camera. As a documented
+     *          side effect, a successful call also publishes a render snapshot, so a world with render
+     *          extraction enabled exposes the new camera immediately, before the next tick; a snapshot
+     *          capacity failure therefore fails initialization with `SnapshotFailed`. On any failure
+     *          after the spawn, the spawned camera is destroyed again (rollback) before the error is
+     *          returned, so no active camera remains registered; failures are reported only through
+     *          the returned error, never logged here.
+     */
     [[nodiscard]] TExpected<void, EOrbitControllerError> Initialize ( FWorld &InWorld,
                                                                       FWorldIngressJournal &InJournal,
                                                                       Float32 InAspectRatio,
