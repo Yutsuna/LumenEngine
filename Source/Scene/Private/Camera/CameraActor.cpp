@@ -9,6 +9,8 @@
 #include <Logging/Logger.hpp>
 #include <Maths/Macros.hpp>
 #include <Messages/EngineMessageTypes.hpp>
+#include <Meta/Reflection.hpp>
+#include <Templates/Optional.hpp>
 #include <Templates/Unexpected.hpp>
 
 /**
@@ -30,16 +32,28 @@ void Lumen::ACameraActor::Receive ( const FMessage &InMessage ) noexcept
 
     case EEngineMessage::CameraSetPose:
     {
-        PublishPose( InMessage.GetPayload<FCameraPosePayload>().WorldTransform );
+        const TOptional<FCameraPosePayload> Pose = InMessage.TryGetPayload<FCameraPosePayload>();
+        if ( not Pose )
+        {
+            LUMEN_LOG_WARNING( LogCamera, "ACameraActor: pose message carries no FCameraPosePayload." );
+            break;
+        }
+        PublishPose( Pose->WorldTransform );
         break;
     }
 
     case EEngineMessage::CameraSetLookAt:
     {
-        const FCameraLookAtPayload LookAt = InMessage.GetPayload<FCameraLookAtPayload>();
-        const Maths::FVec3f Forward       = ( LookAt.Target - LookAt.Eye ).Normalize();
-        const Maths::FVec3f Right         = Forward.Cross( LookAt.Up ).Normalize();
-        const Maths::FVec3f Up            = Right.Cross( Forward );
+        const TOptional<FCameraLookAtPayload> MaybeLookAt = InMessage.TryGetPayload<FCameraLookAtPayload>();
+        if ( not MaybeLookAt )
+        {
+            LUMEN_LOG_WARNING( LogCamera, "ACameraActor: look-at message carries no FCameraLookAtPayload." );
+            break;
+        }
+        const FCameraLookAtPayload &LookAt = *MaybeLookAt;
+        const Maths::FVec3f Forward        = ( LookAt.Target - LookAt.Eye ).Normalize();
+        const Maths::FVec3f Right          = Forward.Cross( LookAt.Up ).Normalize();
+        const Maths::FVec3f Up             = Right.Cross( Forward );
 
         /** INFO: The camera basis stores R, U and F as columns plus Eye in column 3 (same basis as the orbit controller). */
         Maths::FMat4x4f WorldTransform = Maths::FMat4x4f::Identity();
@@ -61,32 +75,44 @@ void Lumen::ACameraActor::Receive ( const FMessage &InMessage ) noexcept
     }
     case EEngineMessage::CameraSetParams:
     {
-        const FCameraParamsPayload Params = InMessage.GetPayload<FCameraParamsPayload>();
-        const Float32 FovRadians          = Params.FieldOfViewDegrees * Maths::DegToRad<Float32>;
+        const TOptional<FCameraParamsPayload> MaybeParams = InMessage.TryGetPayload<FCameraParamsPayload>();
+        if ( not MaybeParams )
+        {
+            LUMEN_LOG_WARNING( LogCamera, "ACameraActor: params message carries no FCameraParamsPayload." );
+            break;
+        }
+        const FCameraParamsPayload &Params = *MaybeParams;
+        const Float32 FovRadians           = Params.FieldOfViewDegrees * Maths::DegToRad<Float32>;
         const Maths::FMat4x4f Projection =
             Maths::FMat4x4f::Perspective( FovRadians, Params.AspectRatio, Params.NearPlane, Params.FarPlane );
         if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetProjection( GetId(), Projection ); not Result )
         {
             LUMEN_LOG_WARNING( LogCamera, "ACameraActor: projection update rejected (error {}).",
-                               static_cast<UInt32>( Result.Error() ) );
+                               Lumen::Meta::EnumName( Result.Error() ) );
         }
         if ( const TExpected<void, ECameraComponentError> Result =
                  Cameras->TrySetClipping( GetId(), Params.NearPlane, Params.FarPlane, FRenderViewport{} );
              not Result )
         {
             LUMEN_LOG_WARNING( LogCamera, "ACameraActor: clipping update rejected (error {}).",
-                               static_cast<UInt32>( Result.Error() ) );
+                               Lumen::Meta::EnumName( Result.Error() ) );
         }
         break;
     }
     case EEngineMessage::CameraSetActive:
     {
-        const FCameraActivePayload Active = InMessage.GetPayload<FCameraActivePayload>();
-        const ERenderCameraFlags Flags    = Active.bActive ? ERenderCameraFlags::Active : ERenderCameraFlags::None;
+        const TOptional<FCameraActivePayload> MaybeActive = InMessage.TryGetPayload<FCameraActivePayload>();
+        if ( not MaybeActive )
+        {
+            LUMEN_LOG_WARNING( LogCamera, "ACameraActor: active message carries no FCameraActivePayload." );
+            break;
+        }
+        const FCameraActivePayload &Active = *MaybeActive;
+        const ERenderCameraFlags Flags     = Active.bActive ? ERenderCameraFlags::Active : ERenderCameraFlags::None;
         if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetFlags( GetId(), Flags ); not Result )
         {
             LUMEN_LOG_WARNING( LogCamera, "ACameraActor: flags update rejected (error {}).",
-                               static_cast<UInt32>( Result.Error() ) );
+                               Lumen::Meta::EnumName( Result.Error() ) );
         }
         break;
     }
@@ -106,6 +132,6 @@ void Lumen::ACameraActor::PublishPose ( const Maths::FMat4x4f &InWorldTransform 
     if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetView( GetId(), View ); not Result )
     {
         LUMEN_LOG_WARNING( LogCamera, "ACameraActor: view publication rejected (error {}).",
-                           static_cast<UInt32>( Result.Error() ) );
+                           Lumen::Meta::EnumName( Result.Error() ) );
     }
 }

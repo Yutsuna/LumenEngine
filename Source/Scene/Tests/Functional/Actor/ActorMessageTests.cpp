@@ -7,6 +7,7 @@
 #include <Actor/ActorTypes.hpp>
 #include <Concepts/TriviallyCopyable.hpp>
 #include <Messages/EngineMessageTypes.hpp>
+#include <Templates/Optional.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <cstring>
@@ -450,6 +451,41 @@ LUMEN_TEST( FMessage_Copy, CopyIsIndependentlyMutable )
 
     LUMEN_CHECK_EQ( Source.Sender, 1ULL );
     LUMEN_CHECK_EQ( Source.Type, 31U );
+}
+
+LUMEN_TEST( FMessage_TryGetPayload, ReturnsPayloadForExactSize )
+{
+    const FMessage Msg = FMessage::Make( 9U, 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
+
+    const TOptional<FBooleanPayload> Payload = Msg.TryGetPayload<FBooleanPayload>();
+
+    LUMEN_CHECK_TRUE( Payload.HasValue() );
+    LUMEN_CHECK_TRUE( Payload->bFlag );
+    LUMEN_CHECK_EQ( Payload->Value, 42 );
+}
+
+LUMEN_TEST( FMessage_TryGetPayload, RejectsHeaderOnlyMessage )
+{
+    const FMessage Msg = FMessage::Make( 9U, 5ULL );
+
+    const TOptional<FBooleanPayload> Payload = Msg.TryGetPayload<FBooleanPayload>();
+
+    /**
+     * INFO: A header-only message carries no payload: TryGetPayload stays empty instead of
+     *       surfacing the zeroed buffer as a plausible FBooleanPayload.
+     */
+    LUMEN_CHECK_FALSE( Payload.HasValue() );
+}
+
+LUMEN_TEST( FMessage_TryGetPayload, RejectsMismatchedPayloadSize )
+{
+    const FMessage Msg = FMessage::Make( 9U, 5ULL, static_cast<UInt32>( 7U ) );
+
+    const TOptional<FBooleanPayload> BooleanPayload = Msg.TryGetPayload<FBooleanPayload>();
+    const TOptional<FTextPayload> TextPayload       = Msg.TryGetPayload<FTextPayload>();
+
+    LUMEN_CHECK_FALSE( BooleanPayload.HasValue() );
+    LUMEN_CHECK_FALSE( TextPayload.HasValue() );
 }
 
 } // namespace Lumen

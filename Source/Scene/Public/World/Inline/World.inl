@@ -11,12 +11,13 @@
 #include <World/World.hpp>
 
 #include <Logging/Logger.hpp>
+#include <Meta/Reflection.hpp>
 
 #include <exception>
 
 [[noreturn]] inline void Lumen::Internal::TerminateOnSpawnFailure ( const EActorSpawnError InError ) noexcept
 {
-    LUMEN_LOG_FATAL( LogActor, "Legacy actor spawn failed with error {}.", static_cast<UInt32>( InError ) );
+    LUMEN_LOG_FATAL( LogActor, "Legacy actor spawn failed with error {}.", Lumen::Meta::EnumName( InError ) );
     std::terminate();
 }
 

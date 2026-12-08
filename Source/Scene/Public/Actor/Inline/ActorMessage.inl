@@ -40,3 +40,15 @@ template <Lumen::Concepts::CTriviallyCopyablePayload TPayloadType>
     return Storage;
 #endif
 }
+
+template <Lumen::Concepts::CTriviallyCopyablePayload TPayloadType>
+    requires( sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
+              alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
+[[nodiscard]] Lumen::TOptional<TPayloadType> Lumen::FMessage::TryGetPayload () const noexcept
+{
+    if ( PayloadSize != sizeof( TPayloadType ) )
+    {
+        return {};
+    }
+    return TOptional<TPayloadType>( GetPayload<TPayloadType>() );
+}

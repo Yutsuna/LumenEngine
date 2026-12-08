@@ -18,6 +18,7 @@
 
 #include <Logging/Logger.hpp>
 #include <Meta/Overloaded.hpp>
+#include <Meta/Reflection.hpp>
 #include <Templates/Optional.hpp>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogWorld, "World" );
@@ -131,7 +132,7 @@ Lumen::FWorld::FWorld ( const FWorldDesc &InDesc ) noexcept
         if ( const TExpected<void, ESceneHierarchyError> Result = Hierarchy.Initialize( Desc.HierarchyCapacity ); not Result )
         {
             LUMEN_LOG_WARNING( LogWorld, "FWorld: hierarchy initialization failed (error {}); hierarchy stays disabled.",
-                               static_cast<UInt32>( Result.Error() ) );
+                               Lumen::Meta::EnumName( Result.Error() ) );
         }
     }
 
@@ -147,7 +148,7 @@ Lumen::FWorld::FWorld ( const FWorldDesc &InDesc ) noexcept
         else
         {
             LUMEN_LOG_WARNING( LogWorld, "FWorld: partition initialization failed (error {}); world stays unpartitioned.",
-                               static_cast<UInt32>( Initialized.Error() ) );
+                               Lumen::Meta::EnumName( Initialized.Error() ) );
         }
     }
 }
@@ -163,7 +164,8 @@ void Lumen::FWorld::Broadcast ( const FMessage &InMessage ) noexcept
 {
     if ( const TExpected<void, EActorSendError> Result = TryBroadcast( InMessage ); not Result ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LogWorld, "FWorld::Broadcast rejected the message (error {}).", static_cast<UInt32>( Result.Error() ) );
+        LUMEN_LOG_ERROR( LogWorld, "FWorld::Broadcast rejected the message (error {}).",
+                         Lumen::Meta::EnumName( Result.Error() ) );
     }
 }
 
@@ -210,7 +212,7 @@ void Lumen::FWorld::DestroyActor ( const ActorID InId ) noexcept
 {
     if ( const TExpected<void, EActorDestroyError> Result = TryDestroyActor( InId ); not Result ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LogWorld, "FWorld::DestroyActor failed (error {}).", static_cast<UInt32>( Result.Error() ) );
+        LUMEN_LOG_ERROR( LogWorld, "FWorld::DestroyActor failed (error {}).", Lumen::Meta::EnumName( Result.Error() ) );
     }
 }
 
@@ -241,7 +243,7 @@ void Lumen::FWorld::Tick ( const Float64 InDeltaTime ) noexcept
 {
     if ( const TExpected<FWorldTickResult, EWorldTickError> Result = TryTick( InDeltaTime ); not Result ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LogWorld, "FWorld::Tick failed (error {}).", static_cast<UInt32>( Result.Error() ) );
+        LUMEN_LOG_ERROR( LogWorld, "FWorld::Tick failed (error {}).", Lumen::Meta::EnumName( Result.Error() ) );
     }
 }
 
@@ -734,7 +736,7 @@ void Lumen::FWorld::ApplyIngressJournal () noexcept
             if ( const TExpected<void, EActorDestroyError> Result = TryDestroyActor( Record.Target ); not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: ingress destroy failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
             break;
         }
@@ -1416,7 +1418,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
             if ( not Inserted )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred spawn rejected (error {}).",
-                                   static_cast<UInt32>( Inserted.Error() ) );
+                                   Lumen::Meta::EnumName( Inserted.Error() ) );
                 if ( Inserted.Error() == EActorSpawnError::WorldCapacityExceeded )
                 {
                     bWorldCapacityExceeded = true;
@@ -1428,7 +1430,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
             if ( const TExpected<void, EActorDestroyError> Result = DestroyActorImpl( InDestroy.Target ); not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred destroy failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
         },
                                        [this] ( FDeferredBroadcastCommand &InBroadcast ) noexcept
@@ -1436,7 +1438,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
             if ( const TExpected<void, EActorSendError> Result = TryBroadcast( InBroadcast.Message ); not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred broadcast failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
         },
                                        [this] ( FDeferredHierarchyRegisterCommand &InRegister ) noexcept
@@ -1446,7 +1448,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
                  not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy register failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
         },
                                        [this] ( FDeferredHierarchyAttachCommand &InAttach ) noexcept
@@ -1455,7 +1457,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
                  not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy attach failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
         },
                                        [this] ( FDeferredHierarchyDetachCommand &InDetach ) noexcept
@@ -1463,7 +1465,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
             if ( const TExpected<void, ESceneHierarchyError> Result = ApplyHierarchyDetach( InDetach.ActorId ); not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy detach failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
         },
                                        [this] ( FDeferredHierarchyLocalTransformCommand &InTransform ) noexcept
@@ -1473,7 +1475,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
                  not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy local transform failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
         },
                                        [this, &Command] ( FDeferredPartitionLoadCommand &InLoad ) noexcept
@@ -1483,7 +1485,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
                  not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred partition load failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
         },
                                        [this, &Command] ( FDeferredPartitionUnloadCommand &InUnload ) noexcept
@@ -1493,7 +1495,7 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
                  not Result )
             {
                 LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred partition unload failed (error {}).",
-                                   static_cast<UInt32>( Result.Error() ) );
+                                   Lumen::Meta::EnumName( Result.Error() ) );
             }
         } },
                     Command.Payload );

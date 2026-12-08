@@ -6,6 +6,7 @@
 #include <Actor/ActorMailbox.hpp>
 
 #include <Logging/Logger.hpp>
+#include <Meta/Reflection.hpp>
 
 #include <Templates/Unexpected.hpp>
 
@@ -26,7 +27,7 @@ Lumen::FMailBox::FMailBox ( const FMailBoxDesc &InDesc ) noexcept
     if ( not Result ) [[unlikely]]
     {
         LUMEN_LOG_ERROR( LogActor, "FMailBox: failed to reserve {} message slots (error {})", InDesc.Capacity,
-                         static_cast<UInt32>( Result.Error() ) );
+                         Lumen::Meta::EnumName( Result.Error() ) );
     }
 }
 
@@ -178,7 +179,7 @@ Lumen::TExpected<void, Lumen::EActorMailboxError> Lumen::FMailBox::Initialize ( 
             SaturationCount.fetch_add( DroppedCount, std::memory_order_relaxed );
             LUMEN_LOG_WARNING( LogActor,
                                "FMailBox::Initialize: dropped {} message(s) while draining the previous queue (error {}).",
-                               DroppedCount, static_cast<UInt32>( LastDrainError ) );
+                               DroppedCount, Lumen::Meta::EnumName( LastDrainError ) );
         }
     }
 

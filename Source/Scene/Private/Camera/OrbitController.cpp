@@ -8,6 +8,7 @@
 #include <Camera/CameraTypes.hpp>
 #include <Logging/Logger.hpp>
 #include <Maths/Macros.hpp>
+#include <Meta/Reflection.hpp>
 
 Lumen::FOrbitCameraState
 Lumen::ApplyOrbitDrag ( const FOrbitCameraState &InState, const Float32 InDeltaX, const Float32 InDeltaY ) noexcept
@@ -78,7 +79,7 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
     if ( not SpawnedCamera )
     {
         LUMEN_LOG_WARNING( LogCamera, "FOrbitController::Initialize: camera spawn failed (error {}).",
-                           static_cast<UInt32>( SpawnedCamera.Error() ) );
+                           Lumen::Meta::EnumName( SpawnedCamera.Error() ) );
         return MakeUnexpected( EOrbitControllerError::SpawnFailed );
     }
     CameraActor = ( *SpawnedCamera ).Get();
@@ -86,13 +87,13 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
     if ( const auto Registered = World->GetSpatialRegistry().TryRegisterSpatialEntity( Camera ); not Registered )
     {
         LUMEN_LOG_WARNING( LogCamera, "FOrbitController::Initialize: spatial registration failed (error {}).",
-                           static_cast<UInt32>( Registered.Error() ) );
+                           Lumen::Meta::EnumName( Registered.Error() ) );
         return MakeUnexpected( EOrbitControllerError::TransformRegistrationFailed );
     }
     if ( const TExpected<void, ECameraComponentError> Added = World->TryAddCameraComponent( Camera, CameraDesc ); not Added )
     {
         LUMEN_LOG_WARNING( LogCamera, "FOrbitController::Initialize: camera component registration failed (error {}).",
-                           static_cast<UInt32>( Added.Error() ) );
+                           Lumen::Meta::EnumName( Added.Error() ) );
         return MakeUnexpected( EOrbitControllerError::CameraRegistrationFailed );
     }
 
@@ -105,7 +106,7 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
         LUMEN_LOG_WARNING(
             LogCamera,
             "FOrbitController::Initialize: snapshot publication failed (code {}, record {}, required {}, capacity {}).",
-            static_cast<UInt32>( Error.Code ), static_cast<UInt32>( Error.RecordType ), Error.RequiredCount, Error.Capacity );
+            Lumen::Meta::EnumName( Error.Code ), Lumen::Meta::EnumName( Error.RecordType ), Error.RequiredCount, Error.Capacity );
         return MakeUnexpected( EOrbitControllerError::SnapshotFailed );
     }
     return {};

@@ -8,6 +8,7 @@
 #include <SceneExport.hpp>
 
 #include <Actor/ActorTypes.hpp>
+#include <Templates/Optional.hpp>
 
 namespace Lumen
 {
@@ -64,6 +65,19 @@ struct alignas( 64 ) SCENE_EXPORT FMessage
         requires( sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
                   alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
     [[nodiscard]] TPayloadType GetPayload () const noexcept;
+
+    /**
+     * @brief Gets the payload when the message carries a payload of this size.
+     * @details PayloadSize must equal sizeof(TPayloadType), as recorded by Make<T>. The check is by size
+     *          only: FMessage::Type remains the payload-type discriminator, so the caller must request the
+     *          type belonging to the message type it matched on. Header-only messages and mismatched sizes
+     *          yield an empty optional instead of reading the zeroed buffer.
+     * @return The payload copy, or an empty optional when the sizes do not match.
+     */
+    template <Concepts::CTriviallyCopyablePayload TPayloadType>
+        requires( sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
+                  alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
+    [[nodiscard]] TOptional<TPayloadType> TryGetPayload () const noexcept;
 };
 
 static_assert( sizeof( FMessage ) == 128, "FMessage should be exactly 128 bytes." );
