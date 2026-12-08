@@ -17,11 +17,6 @@ Lumen::RHI::FRHIError Lumen::RHI::MakeRHIInvalidArgument ( const ERHIErrorCondit
     return { ERHIErrorCode::InvalidArgument, InCondition, InMessage };
 }
 
-Lumen::RHI::FRHIError Lumen::RHI::MakeRHIInvalidCapability ( const FStringView InMessage ) noexcept
-{
-    return MakeRHIInvalidArgument( ERHIErrorCondition::Capability, InMessage );
-}
-
 Lumen::RHI::FRHIError Lumen::RHI::MakeRHIInvalidLimit ( const FStringView InMessage ) noexcept
 {
     return MakeRHIInvalidArgument( ERHIErrorCondition::Limit, InMessage );

@@ -47,5 +47,5 @@ template <typename ObjectType>
 
 void Lumen::RHI::FRHICommandStream::Retain ( const TSharedRef<ObjectType> &InObject ) noexcept
 {
-    RetainedObjects.push_back( StaticCastSharedRef<IRHIObject>( InObject ) );
+    RetainedObjects.emplace_back( StaticCastSharedRef<IRHIObject>( InObject ) );
 }

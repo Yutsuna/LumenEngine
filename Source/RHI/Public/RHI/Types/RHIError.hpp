@@ -90,9 +90,6 @@ namespace RHI
     [[nodiscard]] LUMEN_FORCE_INLINE RHI_EXPORT FRHIError MakeRHIInvalidArgument ( ERHIErrorCondition InCondition,
                                                                                    FStringView InMessage ) noexcept;
 
-    /** @brief Creates an invalid-capability error with a consistent condition. */
-    [[nodiscard]] LUMEN_FORCE_INLINE RHI_EXPORT FRHIError MakeRHIInvalidCapability ( FStringView InMessage ) noexcept;
-
     /** @brief Creates an invalid-limit error with a consistent condition. */
     [[nodiscard]] LUMEN_FORCE_INLINE RHI_EXPORT FRHIError MakeRHIInvalidLimit ( FStringView InMessage ) noexcept;
 

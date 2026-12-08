@@ -16,12 +16,11 @@ namespace RHI
 {
     /**
      * @struct FRHITransientAllocation
-     * @brief Placed range, optional resource identity, and lifetime.
+     * @brief Placed range and lifetime.
      */
     struct FRHITransientAllocation
     {
         FRHIAllocation Allocation;
-        TOptional<FRHIObjectId> ResourceId;
         FRHIResourceLifetime Lifetime;
     };
 } // namespace RHI
