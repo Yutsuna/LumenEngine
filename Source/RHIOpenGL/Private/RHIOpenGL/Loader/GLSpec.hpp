@@ -165,7 +165,7 @@ namespace RHIOpenGL
     inline constexpr GLenum GlUniformBuffer                    = 0x8A11U;
     inline constexpr GLenum GlShaderStorageBuffer              = 0x90D2U;
     inline constexpr GLenum GlPixelUnpackBuffer                = 0x88ECU;
-    inline constexpr GLenum GlPixelPackBuffer                  = 0x88EDU;
+    inline constexpr GLenum GlPixelPackBuffer                  = 0x88EBU;
     inline constexpr GLbitfield GlVertexAttribArrayBarrierBit  = 0x00000001U;
     inline constexpr GLbitfield GlElementArrayBarrierBit       = 0x00000002U;
     inline constexpr GLbitfield GlUniformBarrierBit            = 0x00000004U;

@@ -25,6 +25,9 @@ constexpr Lumen::RHIOpenGL::GLenum GlDepthComponent24      = 0x81A6U;
 constexpr Lumen::RHIOpenGL::GLenum GlDepthComponent32Float = 0x8CACU;
 constexpr Lumen::RHIOpenGL::GLenum GlStencilIndex8         = 0x8D48U;
 
+/** @brief Hard bound on cached framebuffers; the oldest entry is evicted (and deleted) beyond it. */
+constexpr Lumen::USize MaxFramebufferCacheEntries = 64U;
+
 } // namespace
 
 /**
@@ -72,7 +75,44 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
         return InEntry.Framebuffer != 0U and Matches( InEntry, InDesc );
     } ) )
     {
-        return Found->Framebuffer;
+        /**
+         * INFO: Re-attach the CURRENT payload views before reusing the framebuffer. A cached entry's
+         *       attachments still reference the texture objects alive at creation time, and GL names are
+         *       recycled after deletion: a name/size match can therefore hit an FBO attached to a previous
+         *       (deleted) texture generation, silently drawing into dead storage while the presented
+         *       texture stays black. Re-attaching by current name makes the hit correct by construction;
+         *       an FBO still incomplete afterwards is evicted and recreated below.
+         */
+        const GLuint HitFramebuffer = Found->Framebuffer;
+        const UInt32 HitColorCount  = GetColorCount( InDesc );
+        GLuint AttachedFramebuffer  = 0U;
+        const FGLDispatchTable &HitDispatch = Context->GetDispatch();
+        LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( [&] () noexcept
+        {
+            for ( UInt32 Index = 0U; Index < HitColorCount and Index < MaxOpenGLCommandColorAttachments; ++Index )
+            {
+                HitDispatch.NamedFramebufferTexture( HitFramebuffer, static_cast<GLenum>( GlColorAttachment0 + Index ),
+                                                     InDesc.ColorViews[Index], 0 );
+            }
+            if ( InDesc.DepthView != 0U and InDesc.bHasDepthStencil )
+            {
+                HitDispatch.NamedFramebufferTexture( HitFramebuffer, SelectDepthAttachment( InDesc.DepthFormat ),
+                                                     InDesc.DepthView, 0 );
+            }
+            if ( HitDispatch.CheckNamedFramebufferStatus( HitFramebuffer, GlDrawFramebuffer ) == GlFramebufferComplete )
+            {
+                AttachedFramebuffer = HitFramebuffer;
+            }
+        } ) );
+        if ( AttachedFramebuffer != 0U )
+        {
+            return AttachedFramebuffer;
+        }
+        Entries.erase( Entries.begin() + ( Found - Entries.data() ) );
+        LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( [&HitDispatch, HitFramebuffer] () noexcept
+        {
+            HitDispatch.DeleteFramebuffers( 1, &HitFramebuffer );
+        } ) );
     }
 
     const UInt32 ColorCount                            = GetColorCount( InDesc );
@@ -125,6 +165,15 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
     {
         return IsSrgbFormat( InFormat );
     } );
+    if ( Entries.size() >= MaxFramebufferCacheEntries )
+    {
+        const GLuint EvictedFramebuffer = Entries.front().Framebuffer;
+        Entries.erase( Entries.begin() );
+        LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, EvictedFramebuffer] () noexcept
+        {
+            Dispatch.DeleteFramebuffers( 1, &EvictedFramebuffer );
+        } ) );
+    }
     Entries.push_back( Entry );
     return NativeFramebuffer;
 }
