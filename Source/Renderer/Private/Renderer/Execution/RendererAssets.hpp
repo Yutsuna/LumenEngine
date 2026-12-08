@@ -57,6 +57,7 @@ private:
     {
         FRenderAssetId Id;
         TVector<Maths::FVec3f> Positions;
+        TVector<Maths::FVec3f> Colors;
         TVector<UInt32> Indices;
     };
 
