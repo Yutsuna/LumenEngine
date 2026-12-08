@@ -7,6 +7,7 @@
 #include <Engine/Modules/EngineWorldModule.hpp>
 
 #include <Logging/Logger.hpp>
+#include <Meta/Reflection.hpp>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeWorld, "RuntimeWorld" );
 
@@ -97,7 +98,7 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
             Publish( Topics::World::TickFailed, Result.Error() );
             if ( not Lease->LastLoggedTickError or *Lease->LastLoggedTickError != Result.Error() )
             {
-                LUMEN_LOG_ERROR( LogRuntimeWorld, "World tick failed (error {}).", static_cast<UInt32>( Result.Error() ) );
+                LUMEN_LOG_ERROR( LogRuntimeWorld, "World tick failed (error {}).", Lumen::Meta::EnumName( Result.Error() ) );
                 Lease->LastLoggedTickError.Emplace( Result.Error() );
             }
         }
@@ -119,7 +120,7 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
             {
                 LUMEN_LOG_WARNING( LogRuntimeWorld,
                                    "World render snapshot rejected (code {}, record {}, required {}, capacity {}).",
-                                   static_cast<UInt32>( RenderError->Code ), static_cast<UInt32>( RenderError->RecordType ),
+                                   Lumen::Meta::EnumName( RenderError->Code ), Lumen::Meta::EnumName( RenderError->RecordType ),
                                    RenderError->RequiredCount, RenderError->Capacity );
                 Lease->LastLoggedRenderError.Emplace( *RenderError );
             }
@@ -134,7 +135,7 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
              ( not Lease->LastLoggedReplicationError or *Lease->LastLoggedReplicationError != *ReplicationError ) )
         {
             LUMEN_LOG_WARNING( LogRuntimeWorld, "World replication failed (error {}).",
-                               static_cast<UInt32>( *ReplicationError ) );
+                               Lumen::Meta::EnumName( *ReplicationError ) );
             Lease->LastLoggedReplicationError.Emplace( *ReplicationError );
         }
     }

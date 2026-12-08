@@ -10,6 +10,7 @@
 
 #include <HAL/PlatformTime.hpp>
 #include <Logging/Logger.hpp>
+#include <Meta/Reflection.hpp>
 
 /**
  * Private
@@ -124,7 +125,7 @@ void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTic
         if ( not Resized and Resized.Error().Code != ERendererError::QueueFull )
         {
             LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
-                               static_cast<UInt32>( Resized.Error().Code ), Resized.Error().Message );
+                               Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
         }
     }
 
@@ -164,7 +165,7 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
             if ( not Resized and Resized.Error().Code != ERendererError::QueueFull )
             {
                 LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
-                                   static_cast<UInt32>( Resized.Error().Code ), Resized.Error().Message );
+                                   Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
             }
         }
     }
@@ -326,7 +327,7 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame /**<NOLINT(readabi
     }
     else if ( Queued.Error().Code != ERendererError::QueueFull )
     {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}", static_cast<UInt32>( Queued.Error().Code ),
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}", Lumen::Meta::EnumName( Queued.Error().Code ),
                            Queued.Error().Message );
         InState.PendingFrame.Reset();
     }
@@ -381,11 +382,12 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     if ( Current.Result == ERenderFrameResult::DeviceLost or Current.Result == ERenderFrameResult::DeviceClosed or
          Current.Result == ERenderFrameResult::RHIError )
     {
-        LUMEN_LOG_ERROR( LogRuntimeRenderer, "Render frame failed ({}): {}", static_cast<UInt32>( Error->Code ), Error->Message );
+        LUMEN_LOG_ERROR( LogRuntimeRenderer, "Render frame failed ({}): {}", Lumen::Meta::EnumName( Error->Code ),
+                         Error->Message );
     }
     else
     {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render frame failed ({}): {}", static_cast<UInt32>( Error->Code ),
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render frame failed ({}): {}", Lumen::Meta::EnumName( Error->Code ),
                            Error->Message );
     }
     InState.LastLoggedFrameError.Emplace( *Error );
