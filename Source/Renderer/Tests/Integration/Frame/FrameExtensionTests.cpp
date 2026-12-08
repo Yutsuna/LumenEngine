@@ -3,6 +3,7 @@
  * @brief Integration coverage for custom frame recording and commit-time state.
  */
 
+#include <Integration/Frame/MinimalFrameExtension.hpp>
 #include <Renderer/Backend/StartWithTestDevice.hpp>
 #include <Renderer/Execution/Renderer.hpp>
 
@@ -267,6 +268,41 @@ namespace
         LUMEN_CHECK_EQ( Extension->Extent.Height, 8U );
         LUMEN_CHECK_EQ( Extension->RecordCount, 2ULL );
         LUMEN_CHECK_EQ( Extension->CommitCount, 2ULL );
+    }
+
+    LUMEN_INTEGRATION_TEST( FFrameExtension_Null, DefaultResizeAndCommitAreNoOps )
+    {
+        const TExpected<TSharedRef<RHI::IRHIDevice>, RHI::FRHIError> Device =
+            RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
+        LUMEN_CHECK_HAS_VALUE( Device );
+        if ( not Device )
+        {
+            return;
+        }
+
+        FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_TRUE( PublishFrame( Extractor ) );
+        TSharedPtr<FMinimalFrameExtension> Extension = MakeMinimalFrameExtension();
+        FRenderer Renderer;
+        const FRendererDesc Desc{ .SnapshotStream  = &Stream,
+                                  .Extent          = { 64U, 64U, 1U },
+                                  .NativeWindow    = {},
+                                  .Backend         = ERendererBackend::Null,
+                                  .CommandCapacity = 16ULL,
+                                  .Shaders         = {},
+                                  .ProxyCapacity   = 1ULL,
+                                  .AssetCapacity   = 1ULL,
+                                  .Readback        = {},
+                                  .Feature         = StaticCastSharedPtr<IRenderFeature>( Extension ) };
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        RequestFrame( Renderer );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { 32U, 16U, 1U } ) );
+        RequestFrame( Renderer );
+        Renderer.RequestStop();
+        Renderer.Join();
+
+        LUMEN_CHECK_EQ( Extension->RecordCount, 2ULL );
     }
 
 } // namespace

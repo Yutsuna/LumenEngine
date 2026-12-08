@@ -328,10 +328,21 @@ public:
     virtual ~IRenderFeature () noexcept = default;
 
     [[nodiscard]] virtual FRenderExtensionExpected Initialize ( IRenderFeatureHost &InHost,
-                                                                const FRenderExtent3D &InExtent ) noexcept           = 0;
-    [[nodiscard]] virtual FRenderExtensionExpected Resize ( const FRenderExtent3D &InExtent ) noexcept               = 0;
+                                                                const FRenderExtent3D &InExtent ) noexcept = 0;
+
+    /**
+     * @brief Extent change hook; the default ignores the new extent.
+     * @details Features owning extent-sized resources must override this hook; the default
+     *          exists for features whose recorded work is extent-independent.
+     */
+    [[nodiscard]] virtual FRenderExtensionExpected Resize ( const FRenderExtent3D &InExtent ) noexcept;
+
     [[nodiscard]] virtual FRenderExtensionExpected Record ( const FRenderFrameExtensionContext &InContext ) noexcept = 0;
-    virtual void Commit ( UInt64 InTimelineValue, FRenderFrameStatus &InOutStatus ) noexcept                         = 0;
+
+    /** @brief Post-submission hook; the default leaves the frame status untouched. */
+    virtual void Commit ( UInt64 InTimelineValue, FRenderFrameStatus &InOutStatus ) noexcept;
 };
 
 } // namespace Lumen
+
+#include "Inline/RenderFeature.inl"
