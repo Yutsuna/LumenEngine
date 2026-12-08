@@ -38,10 +38,10 @@ void Lumen::ACameraActor::Receive ( const FMessage &InMessage ) noexcept
     {
         const FCameraLookAtPayload LookAt = InMessage.GetPayload<FCameraLookAtPayload>();
         const Maths::FVec3f Forward       = ( LookAt.Target - LookAt.Eye ).Normalize();
-        const Maths::FVec3f Right         = LookAt.Up.Cross( Forward ).Normalize();
-        const Maths::FVec3f Up            = Forward.Cross( Right );
+        const Maths::FVec3f Right         = Forward.Cross( LookAt.Up ).Normalize();
+        const Maths::FVec3f Up            = Right.Cross( Forward );
 
-        /** INFO: LookAt stores R, U, F as rows. The rigid inverse stores them as columns plus Eye in column 3. */
+        /** INFO: The camera basis stores R, U and F as columns plus Eye in column 3 (same basis as the orbit controller). */
         Maths::FMat4x4f WorldTransform = Maths::FMat4x4f::Identity();
         WorldTransform[0].Data[0]      = Right.X;
         WorldTransform[0].Data[1]      = Right.Y;
