@@ -5,6 +5,8 @@
 
 #include "RHIValidationSwapchain.hpp"
 #include <RHI/Queue/IRHIQueue.hpp>
+
+#include <Algo/Any.hpp>
 #include <RHI/Synchronization/IRHISemaphore.hpp>
 #include <RHI/Validation/RHIValidation.hpp>
 
@@ -66,11 +68,8 @@ Lumen::RHI::FRHIValidationSwapchain::GetImage ( const UInt32 InIndex ) const noe
     {
         if ( State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Presentation ) )
         {
-            return MakeUnexpected<FRHIError>( State->GetReporter()
-                                                  ->Reject( ERHIValidationMessageCode::InvalidPresentation,
-                                                            ERHIErrorCondition::Presentation,
-                                                            "Swapchain image index is out of range", this )
-                                                  .Error() );
+            return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidPresentation, ERHIErrorCondition::Presentation,
+                                                 "Swapchain image index is out of range", this );
         }
         return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Swapchain image index is out of range" ) );
     }
@@ -80,19 +79,15 @@ Lumen::RHI::FRHIValidationSwapchain::GetImage ( const UInt32 InIndex ) const noe
 Lumen::TExpected<Lumen::RHI::FRHIAcquiredImage, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIValidationSwapchain::AcquireNextImage () noexcept
 {
-    const Bool bValidate = State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Presentation );
-    Bool bAllAcquired    = not Acquired.empty();
-    for ( const Bool bAcquired : Acquired )
+    const Bool bValidate    = State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Presentation );
+    const Bool bAllAcquired = not Acquired.empty() and not Algo::AnyOf( Acquired, [] ( const Bool InAcquired ) noexcept -> Bool
     {
-        bAllAcquired = bAllAcquired and bAcquired;
-    }
+        return not InAcquired;
+    } );
     if ( bValidate and bAllAcquired )
     {
-        return MakeUnexpected<FRHIError>( State->GetReporter()
-                                              ->Reject( ERHIValidationMessageCode::InvalidPresentation,
-                                                        ERHIErrorCondition::Presentation, "Every swapchain image is acquired",
-                                                        this )
-                                              .Error() );
+        return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidPresentation, ERHIErrorCondition::Presentation,
+                                             "Every swapchain image is acquired", this );
     }
     return Underlying->AcquireNextImage().AndThen(
         [this, bValidate] ( FRHIAcquiredImage InImage ) noexcept -> TExpected<FRHIAcquiredImage, FRHIError>
@@ -101,11 +96,9 @@ Lumen::RHI::FRHIValidationSwapchain::AcquireNextImage () noexcept
         {
             if ( bValidate )
             {
-                return MakeUnexpected<FRHIError>( State->GetReporter()
-                                                      ->Reject( ERHIValidationMessageCode::InvalidPresentation,
-                                                                ERHIErrorCondition::Presentation,
-                                                                "Backend returned an invalid image index", this )
-                                                      .Error() );
+                return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidPresentation,
+                                                     ERHIErrorCondition::Presentation, "Backend returned an invalid image index",
+                                                     this );
             }
             return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Backend returned an invalid image index" ) );
         }
@@ -122,11 +115,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationSwapchain::Present ( IRHIQueu
     const Bool bValidate = State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Presentation );
     if ( bValidate )
     {
-        const FRHIExpected Owned = State->ValidateObject( InQueue, ERHIValidationObjectKind::Queue );
-        if ( not Owned )
-        {
-            return Owned;
-        }
+        LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( InQueue, ERHIValidationObjectKind::Queue ) );
         if ( InImage.ImageIndex >= Images.size() or not InImage.Image or not Acquired[InImage.ImageIndex] or
              InImage.Image.Get() != Images[InImage.ImageIndex].Get() )
         {
@@ -150,14 +139,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationSwapchain::Resize ( const FRH
 {
     if ( State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Presentation ) )
     {
-        for ( const Bool bAcquired : Acquired )
+        if ( Algo::AnyOf( Acquired, [] ( const Bool InAcquired ) noexcept -> Bool
         {
-            if ( bAcquired )
-            {
-                return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidPresentation,
-                                                     ERHIErrorCondition::Presentation, "Cannot resize while an image is acquired",
-                                                     this );
-            }
+            return InAcquired;
+        } ) )
+        {
+            return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidPresentation, ERHIErrorCondition::Presentation,
+                                                 "Cannot resize while an image is acquired", this );
         }
     }
     return Underlying->Resize( InExtent )

@@ -6,6 +6,9 @@
 #include <HAL/LockGuard.hpp>
 #include <RHI/Commands/RHICommandAllocatorBase.hpp>
 
+#include <Algo/Any.hpp>
+#include <Algo/Find.hpp>
+
 /**
  * Public
  */
@@ -24,14 +27,14 @@ Lumen::RHI::ERHIQueueType Lumen::RHI::FRHICommandAllocatorBase::GetQueueType () 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHICommandAllocatorBase::Reset ( const FRHITimelineValue InCompleted ) noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    for ( const IRHICommandList *List : Lists )
+    if ( Algo::AnyOf( Lists, [InCompleted] ( const IRHICommandList *InList ) noexcept -> Bool
     {
-        if ( List->GetState() == ERHICommandListState::Pending and
-             not IsRHICompletionReached( InCompleted, List->GetCompletion() ) )
-        {
-            return MakeUnexpected<FRHIError>(
-                MakeRHIInvalidState( ERHIErrorCondition::Command, "Cannot recycle pending command lists" ) );
-        }
+        return InList->GetState() == ERHICommandListState::Pending and
+               not IsRHICompletionReached( InCompleted, InList->GetCompletion() );
+    } ) )
+    {
+        return MakeUnexpected<FRHIError>(
+            MakeRHIInvalidState( ERHIErrorCondition::Command, "Cannot recycle pending command lists" ) );
     }
     for ( IRHICommandList *List : Lists )
     {
@@ -56,18 +59,9 @@ void Lumen::RHI::FRHICommandAllocatorBase::RegisterList ( IRHICommandList &InLis
 void Lumen::RHI::FRHICommandAllocatorBase::UnregisterList ( IRHICommandList &InList ) noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    for ( USize Index = 0U; Index < Lists.size(); ++Index )
+    const auto It = Algo::Find( Lists.begin(), Lists.end(), &InList );
+    if ( It != Lists.end() )
     {
-        if ( Lists[Index] == &InList )
-        {
-            Lists.erase( Lists.begin() + static_cast<ISize>( Index ) );
-            return;
-        }
+        Lists.erase( It );
     }
-}
-
-Lumen::USize Lumen::RHI::FRHICommandAllocatorBase::GetTrackedListCount () const noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    return Lists.size();
 }

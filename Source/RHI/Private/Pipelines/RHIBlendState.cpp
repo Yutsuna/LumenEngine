@@ -4,18 +4,21 @@
  */
 
 #include <RHI/Pipelines/RHIBlendState.hpp>
+
+#include <Algo/Any.hpp>
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBlendState::Validate () const noexcept
 {
-    for ( const auto &Attachment : Attachments )
+    if ( Algo::AnyOf( Attachments, [] ( const auto &InAttachment ) noexcept -> Bool
     {
-        if ( Attachment.WriteMask > 0xFU or Attachment.ColorOp > ERHIBlendOp::Max or Attachment.AlphaOp > ERHIBlendOp::Max or
-             Attachment.SourceColor > ERHIBlendFactor::InverseDestinationColor or
-             Attachment.DestinationColor > ERHIBlendFactor::InverseDestinationColor or
-             Attachment.SourceAlpha > ERHIBlendFactor::InverseDestinationColor or
-             Attachment.DestinationAlpha > ERHIBlendFactor::InverseDestinationColor )
-        {
-            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid blend attachment" ) );
-        }
+        return InAttachment.WriteMask > 0xFU or InAttachment.ColorOp > ERHIBlendOp::Max or
+               InAttachment.AlphaOp > ERHIBlendOp::Max or InAttachment.SourceColor > ERHIBlendFactor::InverseDestinationColor or
+               InAttachment.DestinationColor > ERHIBlendFactor::InverseDestinationColor or
+               InAttachment.SourceAlpha > ERHIBlendFactor::InverseDestinationColor or
+               InAttachment.DestinationAlpha > ERHIBlendFactor::InverseDestinationColor;
+    } ) )
+    {
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid blend attachment" ) );
     }
     return {};
 }

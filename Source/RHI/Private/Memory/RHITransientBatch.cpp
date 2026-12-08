@@ -5,6 +5,8 @@
 
 #include <RHI/Memory/RHITransientBatch.hpp>
 
+#include <Algo/Any.hpp>
+
 /**
  * Public
  */
@@ -18,12 +20,12 @@ Lumen::Bool Lumen::RHI::FRHITransientDesc::Validate () const noexcept
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHITransientBatch::Validate () const noexcept
 {
-    for ( const FRHITransientDesc &Request : Requests )
+    if ( Algo::AnyOf( Requests, [] ( const FRHITransientDesc &InRequest ) noexcept -> Bool
     {
-        if ( not Request.Validate() )
-        {
-            return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid transient request" ) );
-        }
+        return not InRequest.Validate();
+    } ) )
+    {
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid transient request" ) );
     }
     return {};
 }

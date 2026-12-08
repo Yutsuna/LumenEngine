@@ -91,7 +91,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIPoolAllocator::Free ( const FRHIAllocat
     {
         if ( ActiveAllocations[Index] == InAllocation.Id )
         {
-            ActiveAllocations.erase( ActiveAllocations.begin() + static_cast<ISize>( Index ) );
+            ActiveAllocations[Index] = ActiveAllocations.back();
+            ActiveAllocations.pop_back();
             Slots->Free( FIndiceAllocation( static_cast<UInt32>( InAllocation.Offset / SlotSize ), 1U ) );
             Stats.OnFree( SlotSize );
             return {};

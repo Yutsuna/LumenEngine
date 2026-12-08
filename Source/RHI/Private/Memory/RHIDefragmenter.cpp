@@ -9,6 +9,7 @@
 #include <RHI/Utilities/RHIAlignment.hpp>
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
+#include <Algo/Any.hpp>
 #include <Algo/Sort.hpp>
 #include <Templates/Hash.hpp>
 
@@ -47,9 +48,13 @@ Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAl
     {
         return FRHIDefragPlan{};
     }
-    Algo::StableSort( Sorted, [] ( const FRHIAllocation &InLeft, const FRHIAllocation &InRight ) noexcept
+    Algo::Sort( Sorted, [] ( const FRHIAllocation &InLeft, const FRHIAllocation &InRight ) noexcept
     {
-        return InLeft.Offset < InRight.Offset;
+        if ( InLeft.Offset != InRight.Offset )
+        {
+            return InLeft.Offset < InRight.Offset;
+        }
+        return InLeft.Id.GetValue() < InRight.Id.GetValue();
     } );
 
     Bool bHasPrevious  = false;
@@ -106,13 +111,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDefragmenter::Execute ( const FRHIDefra
 {
     LUMEN_EXPECT( _, InPlan.Validate() );
 
-    for ( const FRHIDefragMove &Move : InPlan.Moves )
+    if ( Algo::AnyOf( InPlan.Moves, [&InPlan] ( const FRHIDefragMove &InMove ) noexcept -> Bool
     {
-        if ( not IsRHICompletionReached( InPlan.ObservedCompletion, Move.Completion ) )
-        {
-            return MakeUnexpected<FRHIError>(
-                MakeRHIInvalidState( ERHIErrorCondition::Memory, "Defragmentation source is still in use by the GPU" ) );
-        }
+        return not IsRHICompletionReached( InPlan.ObservedCompletion, InMove.Completion );
+    } ) )
+    {
+        return MakeUnexpected<FRHIError>(
+            MakeRHIInvalidState( ERHIErrorCondition::Memory, "Defragmentation source is still in use by the GPU" ) );
     }
 
     Algo::ForEach( InPlan.Moves, [] ( const FRHIDefragMove &Move )

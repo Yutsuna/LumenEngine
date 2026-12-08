@@ -4,27 +4,32 @@
  */
 
 #include <RHI/Queue/RHISubmitDesc.hpp>
+
+#include <Algo/Any.hpp>
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHISubmitDesc::Validate () const noexcept
 {
     if ( not Completion.IsValid() or ( CommandLists.empty() and Signals.empty() ) )
     {
         return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Submission has no work or completion value" ) );
     }
-    for ( const auto &List : CommandLists )
+    if ( Algo::AnyOf( CommandLists, [] ( const auto &InList ) noexcept -> Bool
     {
-        if ( List->GetState() != ERHICommandListState::Executable )
-        {
-            return MakeUnexpected<FRHIError>(
-                MakeRHIInvalidState( ERHIErrorCondition::Queue, "Only executable command lists can be submitted" ) );
-        }
+        return InList->GetState() != ERHICommandListState::Executable;
+    } ) )
+    {
+        return MakeUnexpected<FRHIError>(
+            MakeRHIInvalidState( ERHIErrorCondition::Queue, "Only executable command lists can be submitted" ) );
     }
     for ( USize First = 0U; First < Signals.size(); ++First )
     {
         const auto &Signal = Signals[First];
-        if ( not Signal.Semaphore or Signal.Value == 0ULL or
-             ( Signal.Semaphore->GetDesc().Type == ERHISemaphoreType::Binary and Signal.Value != 1ULL ) or
-             ( Signal.Semaphore->GetDesc().Type == ERHISemaphoreType::Timeline and
-               Signal.Value <= Signal.Semaphore->GetValue() ) )
+        if ( not Signal.Semaphore or Signal.Value == 0ULL )
+        {
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid semaphore signal" ) );
+        }
+        const ERHISemaphoreType Type = Signal.Semaphore->GetDesc().Type;
+        if ( ( Type == ERHISemaphoreType::Binary and Signal.Value != 1ULL ) or
+             ( Type == ERHISemaphoreType::Timeline and Signal.Value <= Signal.Semaphore->GetValue() ) )
         {
             return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid semaphore signal" ) );
         }
@@ -36,12 +41,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISubmitDesc::Validate () const noexcept
             }
         }
     }
-    for ( const auto &Wait : Waits )
+    if ( Algo::AnyOf( Waits, [] ( const auto &InWait ) noexcept -> Bool
     {
-        if ( not Wait.Semaphore or ( Wait.Semaphore->GetDesc().Type == ERHISemaphoreType::Binary and Wait.Value != 1ULL ) )
-        {
-            return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid semaphore wait" ) );
-        }
+        return not InWait.Semaphore or ( InWait.Semaphore->GetDesc().Type == ERHISemaphoreType::Binary and InWait.Value != 1ULL );
+    } ) )
+    {
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid semaphore wait" ) );
     }
     return {};
 }

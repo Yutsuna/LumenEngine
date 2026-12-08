@@ -96,7 +96,7 @@ Lumen::RHI::FRHITransientResourceAllocator::Allocate ( const FRHITransientBatch 
 
         LUMEN_EXPECT( Allocation, Allocator.Allocate( *Request.Requirements.ToAllocationDesc() ) );
 
-        Results.push_back( FRHITransientAllocation{ .Allocation = Allocation, .ResourceId = {}, .Lifetime = Request.Lifetime } );
+        Results.push_back( FRHITransientAllocation{ .Allocation = Allocation, .Lifetime = Request.Lifetime } );
         PlacedRequirements.push_back( Request.Requirements );
         Released.push_back( false );
     }

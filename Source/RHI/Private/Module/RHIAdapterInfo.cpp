@@ -4,6 +4,8 @@
  */
 #include <RHI/Module/RHIAdapterInfo.hpp>
 
+#include <Algo/Any.hpp>
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIAdapterInfo::Validate () const noexcept
 {
     if ( AdapterId == 0ULL or Name.empty() or BackendName.empty() or QueueFamilies.empty() )
@@ -14,12 +16,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIAdapterInfo::Validate () const noexcept
     LUMEN_EXPECT( ValidateCapabilities, Capabilities.Validate() );
     LUMEN_EXPECT( ValidateLimits, Limits.Validate() );
 
-    for ( const FRHIQueueFamilyInfo &Family : QueueFamilies )
+    if ( Algo::AnyOf( QueueFamilies, [] ( const FRHIQueueFamilyInfo &InFamily ) noexcept -> Bool
     {
-        if ( Family.Count == 0U or Family.Type >= ERHIQueueType::Count )
-        {
-            return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid adapter queue family" ) );
-        }
+        return InFamily.Count == 0U or InFamily.Type >= ERHIQueueType::Count;
+    } ) )
+    {
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid adapter queue family" ) );
     }
     return {};
 }

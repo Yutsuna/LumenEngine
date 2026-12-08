@@ -10,6 +10,7 @@
 #include <HAL/PlatformMutex.hpp>
 #include <Memory/SharedPtr.hpp>
 #include <Templates/Map.hpp>
+#include <Templates/Unexpected.hpp>
 
 namespace Lumen
 {
@@ -57,10 +58,10 @@ namespace RHI
                       const IRHIObject *InObject   = nullptr,
                       ERHIDebugSeverity InSeverity = ERHIDebugSeverity::Error ) const noexcept;
         /** @return A ValidationFailed error and emits its corresponding diagnostic. */
-        [[nodiscard]] FRHIExpected Reject ( ERHIValidationMessageCode InCode,
-                                            ERHIErrorCondition InCondition,
-                                            FStringView InMessage,
-                                            const IRHIObject *InObject = nullptr ) const noexcept;
+        [[nodiscard]] TUnexpected<FRHIError> Reject ( ERHIValidationMessageCode InCode,
+                                                      ERHIErrorCondition InCondition,
+                                                      FStringView InMessage,
+                                                      const IRHIObject *InObject = nullptr ) const noexcept;
         /** @return The immutable diagnostic policy. */
         [[nodiscard]] const FRHIValidationDesc &GetDesc () const noexcept;
 

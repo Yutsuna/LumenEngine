@@ -4,6 +4,8 @@
  */
 
 #include <RHI/Pipelines/RHIVertexLayout.hpp>
+
+#include <Algo/Any.hpp>
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIVertexLayout::Validate () const noexcept
 {
     for ( USize First = 0U; First < Attributes.size(); ++First )
@@ -12,11 +14,11 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIVertexLayout::Validate () const noexcep
         {
             return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Unknown vertex format" ) );
         }
-        Bool bHasBuffer = false;
-        for ( const auto &Buffer : Buffers )
+        const UInt32 BufferSlot = Attributes[First].BufferSlot;
+        const Bool bHasBuffer   = Algo::AnyOf( Buffers, [BufferSlot] ( const auto &InBuffer ) noexcept -> Bool
         {
-            bHasBuffer = bHasBuffer or Buffer.Slot == Attributes[First].BufferSlot;
-        }
+            return InBuffer.Slot == BufferSlot;
+        } );
         if ( not bHasBuffer )
         {
             return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex attribute has no buffer" ) );

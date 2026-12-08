@@ -82,7 +82,8 @@ Lumen::RHI::FRHITlsfAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
             {
                 continue;
             }
-            List.erase( List.begin() + static_cast<ISize>( RangeIndex ) );
+            List[RangeIndex] = List.back();
+            List.pop_back();
 
             InsertFreeRange( { .Offset = Range.Offset, .Size = Prefix } );
             InsertFreeRange( { .Offset = *Offset + InDesc.Size, .Size = Range.Size - Prefix - InDesc.Size } );
@@ -113,7 +114,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHITlsfAllocator::Free ( const FRHIAllocat
     {
         if ( ActiveAllocations[Index] == InAllocation.Id )
         {
-            ActiveAllocations.erase( ActiveAllocations.begin() + static_cast<ISize>( Index ) );
+            ActiveAllocations[Index] = ActiveAllocations.back();
+            ActiveAllocations.pop_back();
             bFound = true;
             break;
         }

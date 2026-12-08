@@ -5,18 +5,14 @@
 
 #include <RHI/Types/RHIHash.hpp>
 
+#include <Templates/Hash.hpp>
+
 Lumen::UInt64 Lumen::RHI::RHIHashBytes ( const TSpan<const Byte> InBytes ) noexcept
 {
-    UInt64 Hash = 0xCBF29CE484222325ULL;
-    for ( const Byte Value : InBytes )
-    {
-        Hash ^= static_cast<UInt64>( Value );
-        Hash *= 0x100000001B3ULL;
-    }
-    return Hash;
+    return FHash::BytesHash( InBytes );
 }
 
 Lumen::UInt64 Lumen::RHI::RHIHashCombine ( const UInt64 InSeed, const UInt64 InValue ) noexcept
 {
-    return InSeed ^ ( InValue + 0x9E3779B97F4A7C15ULL + ( InSeed << 6U ) + ( InSeed >> 2U ) );
+    return FHash::HashCombine( InSeed, InValue );
 }

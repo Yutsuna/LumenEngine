@@ -6,6 +6,34 @@
 #include "RHIValidationMemory.hpp"
 #include <RHI/Validation/RHIValidation.hpp>
 
+/**
+ * Private
+ */
+
+namespace
+{
+
+Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>
+WrapValidationBuffer ( Lumen::TOptional<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>> &InCache,
+                       Lumen::TSharedRef<Lumen::RHI::IRHIBuffer> InBuffer,
+                       const Lumen::TSharedPtr<Lumen::RHI::FRHIValidationState> &InState ) noexcept
+{
+    if ( InCache and Lumen::RHI::UnwrapRHIObject( InCache->Get() ) == InBuffer.Get() )
+    {
+        return *InCache;
+    }
+
+    Lumen::TSharedRef<Lumen::RHI::IRHIBuffer> Wrapped = Lumen::MakeShared<Lumen::RHI::FRHIValidationBuffer>( InBuffer, InState );
+    InCache.Emplace( Wrapped );
+    return Wrapped;
+}
+
+} // namespace
+
+/**
+ * Public
+ */
+
 Lumen::RHI::FRHIValidationUploadAllocator::FRHIValidationUploadAllocator ( TSharedRef<IRHIUploadAllocator> InUnderlying,
                                                                            TSharedPtr<FRHIValidationState> InState ) noexcept
     : Underlying( std::move( InUnderlying ) ), State( std::move( InState ) )
@@ -14,7 +42,7 @@ Lumen::RHI::FRHIValidationUploadAllocator::FRHIValidationUploadAllocator ( TShar
 
 Lumen::RHI::FRHIValidationUploadAllocator::~FRHIValidationUploadAllocator () noexcept
 {
-    Buffer.Reset();
+    /* */
 }
 
 LUMEN_RHI_VALIDATION_OBJECT_FORWARDERS( FRHIValidationUploadAllocator )
@@ -22,14 +50,7 @@ LUMEN_RHI_VALIDATION_OBJECT_FORWARDERS( FRHIValidationUploadAllocator )
 Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>
 Lumen::RHI::FRHIValidationUploadAllocator::WrapBuffer ( TSharedRef<IRHIBuffer> InBuffer ) noexcept /** NOLINT */
 {
-    if ( Buffer and UnwrapRHIObject( Buffer->Get() ) == InBuffer.Get() )
-    {
-        return *Buffer;
-    }
-
-    TSharedRef<IRHIBuffer> Wrapped = MakeShared<FRHIValidationBuffer>( InBuffer, State );
-    Buffer.Emplace( Wrapped );
-    return Wrapped;
+    return WrapValidationBuffer( Buffer, InBuffer, State );
 }
 
 Lumen::TExpected<Lumen::RHI::FRHIUploadAllocation, Lumen::RHI::FRHIError>
@@ -56,7 +77,7 @@ Lumen::RHI::FRHIValidationReadbackAllocator::FRHIValidationReadbackAllocator ( T
 
 Lumen::RHI::FRHIValidationReadbackAllocator::~FRHIValidationReadbackAllocator () noexcept
 {
-    Buffer.Reset();
+    /* */
 }
 
 LUMEN_RHI_VALIDATION_OBJECT_FORWARDERS( FRHIValidationReadbackAllocator )
@@ -64,13 +85,7 @@ LUMEN_RHI_VALIDATION_OBJECT_FORWARDERS( FRHIValidationReadbackAllocator )
 Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>
 Lumen::RHI::FRHIValidationReadbackAllocator::WrapBuffer ( TSharedRef<IRHIBuffer> InBuffer ) noexcept /** NOLINT */
 {
-    if ( Buffer and UnwrapRHIObject( Buffer->Get() ) == InBuffer.Get() )
-    {
-        return *Buffer;
-    }
-    TSharedRef<IRHIBuffer> Wrapped = MakeShared<FRHIValidationBuffer>( InBuffer, State );
-    Buffer.Emplace( Wrapped );
-    return Wrapped;
+    return WrapValidationBuffer( Buffer, InBuffer, State );
 }
 
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>

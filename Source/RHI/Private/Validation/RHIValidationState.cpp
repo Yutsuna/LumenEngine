@@ -7,6 +7,8 @@
 #include "Templates/Expected.hpp"
 
 #include <HAL/LockGuard.hpp>
+
+#include <Algo/Any.hpp>
 #include <RHI/Validation/RHIValidation.hpp>
 
 #include <variant>
@@ -132,12 +134,12 @@ Lumen::RHI::FRHIValidationState::GetResourceState ( const IRHIResource &InResour
         return {};
     }
     const ERHIResourceState State = Found->second.States.front();
-    for ( const ERHIResourceState Candidate : Found->second.States )
+    if ( Algo::AnyOf( Found->second.States, [State] ( const ERHIResourceState InCandidate ) noexcept -> Bool
     {
-        if ( Candidate != State )
-        {
-            return {};
-        }
+        return InCandidate != State;
+    } ) )
+    {
+        return {};
     }
     return TOptional<ERHIResourceState>( State );
 }
@@ -184,22 +186,6 @@ Lumen::RHI::FRHIValidationState::ValidateTransition ( const IRHIResource &InReso
     return {};
 }
 
-Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::TransitionBuffer ( const FRHIBufferTransition &InTransition,
-                                                                             const ERHIQueueType InRecordingQueue,
-                                                                             const Bool bApply ) noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformSharedMutex> Lock( Mutex );
-    return ValidateBufferIn( Objects, InTransition, InRecordingQueue, bApply );
-}
-
-Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::TransitionTexture ( const FRHITextureTransition &InTransition,
-                                                                              const ERHIQueueType InRecordingQueue,
-                                                                              const Bool bApply ) noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformSharedMutex> Lock( Mutex );
-    return ValidateTextureIn( Objects, InTransition, InRecordingQueue, bApply );
-}
-
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateBufferIn ( TMap<UInt64, FEntry> &InObjects,
                                                                              const FRHIBufferTransition &InTransition,
                                                                              const ERHIQueueType InRecordingQueue,
@@ -211,11 +197,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateBufferIn ( TMa
                                  "Buffer transition has no resource" );
     }
     IRHIBuffer &Buffer = *UnwrapRHI( InTransition.Buffer.Get() );
-    FRHIExpected Owned = CheckObject( InObjects, Buffer, ERHIValidationObjectKind::Buffer );
-    if ( not Owned )
-    {
-        return Owned;
-    }
+    LUMEN_TRY_EXPECT_ERROR( CheckObject( InObjects, Buffer, ERHIValidationObjectKind::Buffer ) );
     const TMap<UInt64, FEntry>::iterator Found = InObjects.find( Buffer.GetId().GetValue() );
     FEntry &Entry                              = Found->second;
 

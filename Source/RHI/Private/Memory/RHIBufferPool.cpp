@@ -59,7 +59,8 @@ Lumen::RHI::FRHIBufferPool::Acquire ( const FRHIBufferDesc &InDesc ) noexcept
              AreBufferDescsCompatible( Entry.Buffer->GetDesc(), InDesc ) )
         {
             TSharedRef<IRHIBuffer> Result = Entry.Buffer;
-            Released.erase( Released.begin() + static_cast<ISize>( Index ) );
+            Released[Index]               = Released.back();
+            Released.pop_back();
             return Result;
         }
     }

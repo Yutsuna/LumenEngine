@@ -8,6 +8,9 @@
 
 #include <HAL/LockGuard.hpp>
 
+#include <Algo/Any.hpp>
+#include <Algo/ForEach.hpp>
+
 /**
  * Public
  */
@@ -34,22 +37,22 @@ Lumen::RHI::ERHIQueueType Lumen::RHI::FRHIValidationCommandAllocator::GetQueueTy
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandAllocator::Reset ( const FRHITimelineValue InCompleted ) noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    for ( const FRHIValidationCommandList *List : Lists )
+    if ( Algo::AnyOf( Lists, [InCompleted] ( const FRHIValidationCommandList *InList ) noexcept -> Bool
     {
-        if ( List->GetState() == ERHICommandListState::Pending and
-             not IsRHICompletionReached( InCompleted, List->GetCompletion() ) )
-        {
-            return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidCommandState, ERHIErrorCondition::Command,
-                                                 "Cannot recycle a command list before its completion", this );
-        }
+        return InList->GetState() == ERHICommandListState::Pending and
+               not IsRHICompletionReached( InCompleted, InList->GetCompletion() );
+    } ) )
+    {
+        return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidCommandState, ERHIErrorCondition::Command,
+                                             "Cannot recycle a command list before its completion", this );
     }
     return Underlying->Reset( InCompleted )
         .Inspect( [this] () noexcept
     {
-        for ( FRHIValidationCommandList *List : Lists )
+        Algo::ForEach( Lists, [] ( FRHIValidationCommandList *InList ) noexcept
         {
-            List->OnAllocatorReset();
-        }
+            InList->OnAllocatorReset();
+        } );
     } );
 }
 
@@ -66,14 +69,9 @@ void Lumen::RHI::FRHIValidationCommandAllocator::UnregisterList ( FRHIValidation
     {
         if ( Lists[Index] == &InList )
         {
-            Lists.erase( Lists.begin() + static_cast<ISize>( Index ) );
+            Lists[Index] = Lists.back();
+            Lists.pop_back();
             return;
         }
     }
-}
-
-Lumen::USize Lumen::RHI::FRHIValidationCommandAllocator::GetTrackedListCount () const noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    return Lists.size();
 }

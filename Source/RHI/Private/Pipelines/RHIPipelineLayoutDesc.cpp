@@ -9,10 +9,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIPipelineLayoutDesc::Validate () const n
 {
     for ( USize First = 0U; First < InlineConstants.size(); ++First )
     {
-        if ( not InlineConstants[First].Validate() )
-        {
-            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid inline range" ) );
-        }
+        LUMEN_TRY_EXPECT_ERROR( InlineConstants[First].Validate() );
         const TOptional<UInt32> End = RHICheckedAdd( InlineConstants[First].Offset, InlineConstants[First].Size );
         if ( not End )
         {

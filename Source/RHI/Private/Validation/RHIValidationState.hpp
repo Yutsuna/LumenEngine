@@ -121,16 +121,6 @@ namespace RHI
         [[nodiscard]] TOptional<ERHIResourceState>
         GetTextureState ( const IRHITexture &InTexture, UInt32 InMip, UInt32 InLayer ) const noexcept;
 
-        /** @brief Validates and applies one buffer transition, including queue ownership transfer. */
-        [[nodiscard]] FRHIExpected TransitionBuffer ( const FRHIBufferTransition &InTransition,
-                                                      ERHIQueueType InRecordingQueue,
-                                                      Bool bApply = true ) noexcept;
-
-        /** @brief Validates and applies a transition independently to every selected subresource. */
-        [[nodiscard]] FRHIExpected TransitionTexture ( const FRHITextureTransition &InTransition,
-                                                       ERHIQueueType InRecordingQueue,
-                                                       Bool bApply = true ) noexcept;
-
         /**
          * @brief Validates an entire batch against a speculative copy of the tracked state.
          * @details Each entry observes the state produced by the preceding entries, so a rejection is

@@ -28,23 +28,17 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISwapchainDesc::Validate () const noexce
 Lumen::RHI::FRHIExpected
 Lumen::RHI::FRHISwapchainDesc::Validate ( const FRHISwapchainCapabilities &InCapabilities ) const noexcept
 {
-    return Validate()
-        .AndThen(
-            [&InCapabilities] () noexcept -> FRHIExpected
+    LUMEN_TRY_EXPECT_ERROR( Validate() );
+    LUMEN_TRY_EXPECT_ERROR( InCapabilities.Validate() );
+
+    if ( not InCapabilities.Supports( Format, ColorSpace, PresentMode ) or ImageCount < InCapabilities.MinImageCount or
+         ImageCount > InCapabilities.MaxImageCount or Extent.Width < InCapabilities.MinExtent.Width or
+         Extent.Height < InCapabilities.MinExtent.Height or Extent.Depth < InCapabilities.MinExtent.Depth or
+         Extent.Width > InCapabilities.MaxExtent.Width or Extent.Height > InCapabilities.MaxExtent.Height or
+         Extent.Depth > InCapabilities.MaxExtent.Depth )
     {
-        return InCapabilities.Validate();
-    } )
-        .AndThen( [this, &InCapabilities] () noexcept -> FRHIExpected
-    {
-        if ( not InCapabilities.Supports( Format, ColorSpace, PresentMode ) or ImageCount < InCapabilities.MinImageCount or
-             ImageCount > InCapabilities.MaxImageCount or Extent.Width < InCapabilities.MinExtent.Width or
-             Extent.Height < InCapabilities.MinExtent.Height or Extent.Depth < InCapabilities.MinExtent.Depth or
-             Extent.Width > InCapabilities.MaxExtent.Width or Extent.Height > InCapabilities.MaxExtent.Height or
-             Extent.Depth > InCapabilities.MaxExtent.Depth )
-        {
-            return MakeUnexpected<FRHIError>(
-                MakeRHIUnsupported( ERHIErrorCondition::Presentation, "Requested swapchain configuration is not supported" ) );
-        }
-        return {};
-    } );
+        return MakeUnexpected<FRHIError>(
+            MakeRHIUnsupported( ERHIErrorCondition::Presentation, "Requested swapchain configuration is not supported" ) );
+    }
+    return {};
 }
