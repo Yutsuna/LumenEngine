@@ -5,6 +5,7 @@
 
 #include <Core/CoreDefinitions.hpp>
 #include <Logging/Logger.hpp>
+#include <Meta/Reflection.hpp>
 
 #include <Launch/LaunchEngine.hpp>
 #include <Launch/LaunchEngineConfig.hpp>
@@ -45,7 +46,7 @@ Lumen::Int32 Lumen::Launch::GuardedMain ( const Int32 Argc, const AnsiChar *Argv
 
     if ( not Ran ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LaunchLog, "Runtime failed during stage {}: {}", static_cast<UInt32>( Ran.Error().Stage ),
+        LUMEN_LOG_ERROR( LaunchLog, "Runtime failed during stage {}: {}", Lumen::Meta::EnumName( Ran.Error().Stage ),
                          Ran.Error().Message );
         return Ran.Error().ToExitCode();
     }
