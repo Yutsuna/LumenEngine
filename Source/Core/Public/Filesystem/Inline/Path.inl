@@ -53,7 +53,11 @@ inline void Lumen::Filesystem::FPath::Normalize () noexcept
     }
     PathString.erase( WriteIt, PathString.end() );
 
-    if ( PathString.size() > 1 and PathString.back() == '/' )
+    /**
+     * INFO: A trailing slash is dropped except on roots: "/" and the drive root "C:/" keep theirs.
+     */
+    const Bool bIsDriveRoot = PathString.size() == 3U and PathString[1] == ':' and PathString[2] == '/';
+    if ( PathString.size() > 1 and PathString.back() == '/' and not bIsDriveRoot )
     {
         PathString.pop_back();
     }
@@ -116,6 +120,14 @@ inline Lumen::Filesystem::FPath Lumen::Filesystem::FPath::GetParent () const noe
         return Lumen::Filesystem::FPath( FStringView( PathString ).substr( 0, 1 ) );
     }
 
+    /**
+     * INFO: The parent of a drive-rooted file is the drive root itself, slash included.
+     */
+    if ( SlashPosition == 2U and PathString[1] == ':' )
+    {
+        return Lumen::Filesystem::FPath( FStringView( PathString ).substr( 0, 3 ) );
+    }
+
     return Lumen::Filesystem::FPath( FStringView( PathString ).substr( 0, SlashPosition ) );
 }
 
@@ -134,7 +146,20 @@ inline Lumen::Bool Lumen::Filesystem::FPath::IsRelative () const noexcept
 
 inline Lumen::Bool Lumen::Filesystem::FPath::IsAbsolute () const noexcept
 {
-    return not PathString.empty() and PathString.front() == '/';
+    if ( PathString.empty() )
+    {
+        return false;
+    }
+    if ( PathString.front() == '/' )
+    {
+        return true;
+    }
+    /**
+     * INFO: Windows drive-absolute form is `<letter>:/...`; drive-relative "C:..." stays relative.
+     */
+    const Bool bHasDriveLetter =
+        ( PathString[0] >= 'A' and PathString[0] <= 'Z' ) or ( PathString[0] >= 'a' and PathString[0] <= 'z' );
+    return PathString.size() >= 3U and bHasDriveLetter and PathString[1] == ':' and PathString[2] == '/';
 }
 
 inline Lumen::Bool Lumen::Filesystem::FPath::IsEmpty () const noexcept

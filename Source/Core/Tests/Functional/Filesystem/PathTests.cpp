@@ -5,6 +5,7 @@
 
 #include <Tests/UnitTest.hpp>
 
+#include <Filesystem/Directory.hpp>
 #include <Filesystem/Path.hpp>
 
 #include <format>
@@ -39,6 +40,35 @@ namespace
 
         LUMEN_CHECK_EQ( std::format( "{:>12}", Path ), FString( "     a/b.txt" ) );
         LUMEN_CHECK_EQ( std::format( "{:.3}", Path ), FString( "a/b" ) );
+    }
+
+    LUMEN_TEST( CoreFilesystemPath, AbsoluteRecognizesDriveAndRootedForms )
+    {
+        LUMEN_CHECK( Filesystem::FPath( "C:/Engine/Bin" ).IsAbsolute() );
+        LUMEN_CHECK( Filesystem::FPath( "c:/Engine/Bin" ).IsAbsolute() );
+        LUMEN_CHECK( Filesystem::FPath( "/Engine/Bin" ).IsAbsolute() );
+        LUMEN_CHECK_FALSE( Filesystem::FPath( "C:Engine/Bin" ).IsAbsolute() );
+        LUMEN_CHECK_FALSE( Filesystem::FPath( "Engine/Bin" ).IsAbsolute() );
+        LUMEN_CHECK_FALSE( Filesystem::FPath{}.IsAbsolute() );
+    }
+
+    LUMEN_TEST( CoreFilesystemPath, DriveRootParentKeepsItsSlash )
+    {
+        LUMEN_CHECK_EQ( Filesystem::FPath( "C:/Game.exe" ).GetParent(), Filesystem::FPath( "C:/" ) );
+        LUMEN_CHECK( Filesystem::FPath( "C:/Game.exe" ).GetParent().IsAbsolute() );
+        LUMEN_CHECK_EQ( Filesystem::FPath( "C:/" ), Filesystem::FPath( "C:/" ) );
+    }
+
+    LUMEN_TEST( CoreFilesystemPath, ExecutableDirectoryIsAbsoluteAndExists )
+    {
+        const TOptional<Filesystem::FPath> Directory = Filesystem::GetExecutableDirectory();
+
+        LUMEN_CHECK( Directory.HasValue() );
+        if ( Directory )
+        {
+            LUMEN_CHECK( Directory->IsAbsolute() );
+            LUMEN_CHECK( Filesystem::FDirectory::Exists( *Directory ) );
+        }
     }
 
 } // namespace
