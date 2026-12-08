@@ -369,4 +369,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
 - `Public/Camera/OrbitController.hpp` owns generic orbital state, camera spawn,
   projection/look-at message publication and resize policy. It accepts world and
   journal references, never OS input or Launch services. Applications map their
-  input events to `Drag`/`Zoom`/`Reset`/`Resize`.
+  input events to `Drag`/`Zoom`/`Reset`/`Resize` (the Runtime orbit provider does
+  this from bus input topics). `Initialize` documents its internal snapshot
+  publication side effect, rolls back (destroys) the spawned camera on any
+  post-spawn failure, and reports failures only through its returned error.
