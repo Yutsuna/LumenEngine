@@ -90,6 +90,9 @@ LUMEN_TEST( ConvertError_ActorSpawnError, MapsEveryCategoryWithoutCollapsingToUn
                     Runtime::ERuntimeErrorCode::ServiceUnavailable );
     LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, EActorSpawnError::WorldClosed ).Code,
                     Runtime::ERuntimeErrorCode::InvalidState );
+    LUMEN_CHECK_EQ(
+        ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, EActorSpawnError::SpatialRegistrationFailed ).Code,
+        Runtime::ERuntimeErrorCode::OutOfMemory );
 
     const Runtime::FRuntimeError Converted =
         ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, EActorSpawnError::WorldCapacityExceeded );

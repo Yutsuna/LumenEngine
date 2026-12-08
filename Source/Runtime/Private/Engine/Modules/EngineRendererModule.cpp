@@ -21,19 +21,6 @@ namespace
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
 
-[[nodiscard]] Lumen::FRenderExtent3D MakeExtent ( const Lumen::UInt32 InWidth, const Lumen::UInt32 InHeight ) noexcept
-{
-    /**
-     * INFO: 2D extents always use a depth of 1.
-     */
-
-    return {
-        .Width  = InWidth,
-        .Height = InHeight,
-        .Depth  = 1U,
-    };
-}
-
 } // namespace
 
 /**
@@ -47,7 +34,7 @@ Lumen::Runtime::FEngineRendererModule::FEngineRendererModule ( FEngineBus &InBus
      * INFO: Seed the render extent from the configured window size.
      */
 
-    Extent = MakeExtent( Config.RenderingConfig.WindowWidth, Config.RenderingConfig.WindowHeight );
+    Extent = MakeWindowExtent( Config.RenderingConfig.WindowWidth, Config.RenderingConfig.WindowHeight );
 }
 
 /* */
@@ -123,7 +110,7 @@ void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTic
     if ( Session.PendingResize.HasValue() )
     {
         const FResizeResult Resized = FlushPendingResize( Session );
-        if ( not Resized and Resized.Error().Code != ERendererError::QueueFull )
+        if ( not Resized )
         {
             LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
                                Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
@@ -151,22 +138,32 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
     if ( InHandles.Width > 0U and InHandles.Height > 0U )
     {
         /**
-         * INFO: Update the extent from the native window size.
+         * INFO: Update the extent from the native window size; an unchanged extent (e.g. a
+         *       WINDOWPOSCHANGED burst) forwards nothing to the session.
          */
 
-        Extent = MakeExtent( InHandles.Width, InHandles.Height );
-
-        /**
-         * INFO: Forward the new extent to the active session, if any.
-         */
-
-        if ( ActiveSession.IsValid() )
+        const FRenderExtent3D NewExtent = MakeWindowExtent( InHandles.Width, InHandles.Height );
+        if ( NewExtent == Extent )
         {
-            const FResizeResult Resized = OnRequestResize( Extent );
-            if ( not Resized and Resized.Error().Code != ERendererError::QueueFull )
+            LUMEN_LOG_VERBOSE( LogRuntimeRenderer, "Window extent {}x{} unchanged; resize not forwarded.", NewExtent.Width,
+                               NewExtent.Height );
+        }
+        else
+        {
+            Extent = NewExtent;
+
+            /**
+             * INFO: Forward the new extent to the active session, if any.
+             */
+
+            if ( ActiveSession.IsValid() )
             {
-                LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
-                                   Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
+                const FResizeResult Resized = OnRequestResize( Extent );
+                if ( not Resized )
+                {
+                    LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
+                                       Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
+                }
             }
         }
     }
@@ -233,6 +230,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         const FRenderGeometryAssetDesc GeometryDesc{
             .Id        = Geometry.Id,
             .Positions = { Geometry.Positions.data(), Geometry.Positions.size() },
+            .Colors    = { Geometry.Colors.data(), Geometry.Colors.size() },
             .Indices   = { Geometry.Indices.data(), Geometry.Indices.size() },
         };
         const FRegisterGeometryResult Registered = State->Renderer.RegisterGeometry( GeometryDesc );
@@ -297,6 +295,10 @@ Lumen::Runtime::FEngineRendererModule::OnRegisterGeometry ( const FRenderGeometr
     if ( not InDesc.Positions.empty() )
     {
         Geometry.Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
+    }
+    if ( not InDesc.Colors.empty() )
+    {
+        Geometry.Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
     }
     if ( not InDesc.Indices.empty() )
     {
@@ -390,11 +392,14 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame /**<NOLINT(readabi
         InState.LastRequestedFrame.Emplace( *InState.PendingFrame );
         InState.PendingFrame.Reset();
     }
-    else if ( Queued.Error().Code != ERendererError::QueueFull )
+    else
     {
         LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}", Lumen::Meta::EnumName( Queued.Error().Code ),
                            Queued.Error().Message );
-        InState.PendingFrame.Reset();
+        if ( Queued.Error().Code != ERendererError::QueueFull )
+        {
+            InState.PendingFrame.Reset();
+        }
     }
 }
 

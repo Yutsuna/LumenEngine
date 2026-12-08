@@ -9,8 +9,13 @@
 #include <HAL/NativeWindowHandles.hpp>
 #include <String/StringView.hpp>
 
+#include <Renderer/Execution/RenderFrameTypes.hpp>
+
 namespace Lumen
 {
+
+/** @brief Builds a 2D drawable extent (depth always 1) from a window client size. */
+[[nodiscard]] FRenderExtent3D MakeWindowExtent ( const UInt32 InWidth, const UInt32 InHeight ) noexcept;
 
 namespace Topics
 {
@@ -22,6 +27,15 @@ namespace Topics
         inline constexpr Runtime::TBusTopic<FNativeWindowHandles> State{ .Name      = "Window.State",
                                                                          .Retention = Runtime::EBusTopicRetention::Latest };
 
+        /**
+         * @brief Latest drawable extent by value; absent in headless runs.
+         * @details Domain payload for clients that only need the size (aspect, render extent):
+         *          no native handle crosses the bus. The native State topic stays for the
+         *          renderer provider, which forwards the handles to its backend.
+         */
+        inline constexpr Runtime::TBusTopic<FRenderExtent3D> Extent{ .Name      = "Window.Extent",
+                                                                     .Retention = Runtime::EBusTopicRetention::Latest };
+
         /** @brief Set title request topic. The only possible failure is transport (NoResponder in headless). */
         inline constexpr Runtime::TBusRequestTopic<FStringView, void> SetTitle{ .Name = "Window.SetTitle" };
 
@@ -30,3 +44,5 @@ namespace Topics
 } // namespace Topics
 
 } // namespace Lumen
+
+#include "Inline/WindowService.inl"

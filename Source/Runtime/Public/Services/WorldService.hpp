@@ -8,6 +8,7 @@
 #include <Core/NonCopyable.hpp>
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
+#include <Maths/Matrix.hpp>
 #include <Memory/SharedPtr.hpp>
 #include <RuntimeExport.hpp>
 #include <Templates/Expected.hpp>
@@ -57,6 +58,14 @@ public:
     [[nodiscard]] FWorldIngressJournal *GetJournal () const noexcept;
     [[nodiscard]] TExpected<void, EWorldPostError> Post ( ActorID InTarget, const FMessage &InMessage ) noexcept;
 
+    /**
+     * @brief Forwards the world's spawn/register/initial-transform recipe on this handle.
+     * @details An invalid handle fails with EActorSpawnError::WorldClosed without touching any world.
+     */
+    template <typename ActorType, typename... Args>
+    [[nodiscard]] TExpected<TSharedRef<ActorType>, EActorSpawnError>
+    TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept;
+
 private:
 
     explicit FWorldHandle ( TSharedPtr<Runtime::Internal::FWorldLease> InLease ) noexcept;
@@ -80,3 +89,5 @@ namespace Topics
 } // namespace Topics
 
 } // namespace Lumen
+
+#include "Inline/WorldService.inl"

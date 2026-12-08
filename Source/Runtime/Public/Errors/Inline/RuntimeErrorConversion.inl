@@ -55,6 +55,10 @@ inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Inter
         return { .Stage   = ERuntimeStage::Init,
                  .Code    = ERuntimeErrorCode::InvalidState,
                  .Message = "Actor spawn failed: world is closed." };
+    case EActorSpawnError::SpatialRegistrationFailed:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::OutOfMemory,
+                 .Message = "Actor spawn failed: spatial registry capacity exceeded." };
     }
     return { .Stage   = ERuntimeStage::Init,
              .Code    = ERuntimeErrorCode::ServiceUnavailable,
