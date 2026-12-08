@@ -6,11 +6,21 @@
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Types/RHICapabilities.hpp>
 
+#include <HAL/LockGuard.hpp>
+#include <Logging/Logger.hpp>
+
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RendererSession.hpp>
 #include <Rendering/RenderSnapshotStream.hpp>
 
 #include <Templates/Unexpected.hpp>
+
+namespace
+{
+
+LUMEN_LOG_DEFINE_CATEGORY( LogRendererSession, "RendererSession" );
+
+} // namespace
 
 /**
  * Public
@@ -123,6 +133,15 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::RequestRe
         return RendererFailure( ERendererError::NotRunning, "Renderer is not running." );
     }
 
+    /**
+     * INFO: Record the latest extent before enqueueing: queued commands coalesce onto it when drained,
+     *       so a burst of intermediate extents (e.g. a maximize animation) rebuilds once, at the final size.
+     */
+    {
+        const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ ResizeMutex };
+        PendingResizeExtent.Emplace( InExtent );
+    }
+
     const TExpected<void, ERenderExecutorError> Result = Executor.Enqueue( FRenderCommand::MakeResize( InExtent ) );
     LUMEN_TRY_EXPECT_ERROR( Result );
     return {};
@@ -166,8 +185,34 @@ void Lumen::FRendererSession::HandleRenderCommand ( const FRenderCommand &InComm
         Loop->Render( InCommand.Frame, InOutStatus );
         break;
     case ERenderCommandType::Resize:
-        Loop->Resize( InCommand.Extent, InOutStatus );
+    {
+        /**
+         * INFO: Drain the latest requested extent: superseded commands queued behind a newer request
+         *       re-apply LastResizeExtent and dedup-hit in the loop instead of rebuilding at stale sizes.
+         */
+        FRenderExtent3D AppliedExtent = InCommand.Extent;
+        {
+            const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ ResizeMutex };
+            if ( PendingResizeExtent )
+            {
+                AppliedExtent = *PendingResizeExtent;
+                PendingResizeExtent.Reset();
+            }
+            else if ( LastResizeExtent )
+            {
+                AppliedExtent = *LastResizeExtent;
+            }
+            LastResizeExtent.Emplace( AppliedExtent );
+        }
+        if ( AppliedExtent != InCommand.Extent )
+        {
+            LUMEN_LOG_WARNING( LogRendererSession,
+                               "Resize to {}x{} superseded by {}x{}: intermediate extent dropped (coalesced).",
+                               InCommand.Extent.Width, InCommand.Extent.Height, AppliedExtent.Width, AppliedExtent.Height );
+        }
+        Loop->Resize( AppliedExtent, InOutStatus );
         break;
+    }
     case ERenderCommandType::Shutdown:
         Loop->Shutdown( InOutStatus );
         break;

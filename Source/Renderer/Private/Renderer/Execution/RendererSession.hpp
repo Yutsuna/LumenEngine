@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <HAL/PlatformMutex.hpp>
 #include <Memory/SharedPtr.hpp>
 
 #include <Renderer/Backend/RenderBackendSelection.hpp>
@@ -65,6 +66,16 @@ private:
     TOptional<FRenderFrameLoop> Loop;
     TOptional<TSharedRef<RHI::IRHIDevice>> InjectedDevice;
     TSharedPtr<RHI::IRHISwapchain> InjectedSwapchain;
+
+    /**
+     * @brief Coalescing state for resize requests: only the latest extent is ever applied.
+     * @details RequestResize overwrites PendingResizeExtent on every call; the render thread drains it
+     *          (falling back to LastResizeExtent for superseded commands queued behind it) so a burst of
+     *          intermediate extents costs one rebuild instead of one per queued command.
+     */
+    HAL::FPlatformMutex ResizeMutex;
+    TOptional<FRenderExtent3D> PendingResizeExtent;
+    TOptional<FRenderExtent3D> LastResizeExtent;
 };
 
 /**
