@@ -3,7 +3,8 @@
 # Discovers and registers each module's test suite.
 #
 # Reads  : ModuleDefinitions, GlobalTestModules, GlobalModuleTargets, PublicIncludes, ALL_WARNINGS,
-#          PythonInterpreter, SourceGlobber, ModuleDefinition.get('TestBuildDepends')
+#          PythonInterpreter, SourceGlobber, ModuleDefinition.get('TestBuildDepends'),
+#          ModuleDefinition.get('ResourceFiles'), ModuleDefinition.get('TestWorkdir')
 # Writes : (nothing; only registers `test()` targets)
 #}
 
@@ -77,11 +78,19 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
             TestBuildDepends += GlobalModuleTargets.get(DependencyName)
         endforeach
 
+        ResourceTargets = []
+        foreach ResourceFile : ModuleDefinition.get('ResourceFiles', [])
+            ResourceTargets += FileSystem.copyfile(ResourceFile, FileSystem.name(ResourceFile.full_path()))
+        endforeach
+        TestBuildDepends += ResourceTargets
+
+        TestWorkdir = ModuleDefinition.get('TestWorkdir', meson.project_source_root())
+
         CompileArguments = ALL_WARNINGS
 
         TestTarget = executable(
             '@0@Tests'.format(ModuleName),
-            TestSources,
+            TestSources + ResourceTargets,
             include_directories : TestIncludeDirectories,
             dependencies : TestDependencies,
             cpp_args : CompileArguments,
@@ -92,7 +101,7 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
         test(
             '@0@Tests'.format(ModuleName),
             TestTarget,
-            workdir : meson.project_source_root(),
+            workdir : TestWorkdir,
             suite : ModuleName,
             env : TestEnvironment,
             depends : TestBuildDepends,

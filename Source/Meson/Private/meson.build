@@ -5,7 +5,7 @@
 # Reads  : ModuleDefinitions, PublicIncludes, GlobalModules, ALL_WARNINGS, OSName,
 #          PythonInterpreter, SourceGlobber,
 #          ModuleDefinition.get('Depends'), ModuleDefinition.get('PrivateDepends'),
-#          ModuleDefinition.get('TestsExcludeFiles')
+#          ModuleDefinition.get('TestsExcludeFiles'), ModuleDefinition.get('ResourceFiles')
 # Writes : GlobalModules, GlobalTestModules, GlobalModuleTargets, RuntimeLibraries
 #}
 
@@ -117,14 +117,16 @@ foreach ModuleDefinition : ModuleDefinitions
 
     CompileArguments = ALL_WARNINGS + ModuleDefinition.get('ExtraCppArgs', [])
 
+    ResourceTargets = []
+    foreach ResourceFile : ModuleDefinition.get('ResourceFiles', [])
+        ResourceTargets += FileSystem.copyfile(ResourceFile, FileSystem.name(ResourceFile.full_path()))
+    endforeach
+
     if ModuleType == 'Executable'
         MainFilePath = RelPrivatePath / 'Main.cpp'
         MainSources = []
         LibrarySources = PrivateSources
 
-        # An executable is not required to provide its own main: libLaunch
-        # exports one. files() fails on a missing path, so only look for
-        # Main.cpp when it actually exists.
         if FileSystem.is_file(MainFilePath)
             MainFile = files(MainFilePath)[0]
             foreach SourcePath : PrivateSources
@@ -147,7 +149,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
         if LibrarySources.length() > 0
             ModuleLibrary = static_library(
-                ModuleName + 'Lib', LibrarySources,
+                ModuleName + 'Lib', LibrarySources + ResourceTargets,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 cpp_args : CompileArguments,
@@ -156,7 +158,7 @@ foreach ModuleDefinition : ModuleDefinitions
             )
 
             ModuleTarget = executable(
-                ModuleName, MainSources,
+                ModuleName, MainSources + ResourceTargets,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 link_with : ModuleLibrary,
@@ -171,7 +173,7 @@ foreach ModuleDefinition : ModuleDefinitions
             )
         else
             ModuleTarget = executable(
-                ModuleName, MainSources,
+                ModuleName, MainSources + ResourceTargets,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 cpp_args : CompileArguments,
@@ -199,12 +201,10 @@ foreach ModuleDefinition : ModuleDefinitions
         PublicIncludeDirectories += ExportIncludeDirectories
         BuildDefines = ['-D' + ModuleName.to_upper() + '_BUILD_SHARED']
 
-        # On Windows the loader looks in the executable's directory first. Installing
-        # the DLLs next to the executables removes any PATH requirement.
         SharedLibraryInstallDir = OSName == 'windows' ? get_option('bindir') : []
 
         ModuleImpl = static_library(
-            ModuleName + 'Impl', PrivateSources,
+            ModuleName + 'Impl', PrivateSources + ResourceTargets,
             include_directories : IncludeDirectories,
             dependencies : TargetDependencies,
             cpp_args : CompileArguments + BuildDefines,
@@ -240,7 +240,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
         if HasTestExclusions
             ModuleTestImpl = static_library(
-                ModuleName + 'TestImpl', TestPrivateSources,
+                ModuleName + 'TestImpl', TestPrivateSources + ResourceTargets,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 cpp_args : CompileArguments + BuildDefines,
@@ -257,7 +257,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
     elif ModuleType == 'StaticLibrary'
         ModuleTarget = static_library(
-            ModuleName, PrivateSources,
+            ModuleName, PrivateSources + ResourceTargets,
             include_directories : IncludeDirectories,
             dependencies : TargetDependencies,
             cpp_args : CompileArguments,
