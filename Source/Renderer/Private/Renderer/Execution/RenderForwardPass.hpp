@@ -80,9 +80,6 @@ private:
                              const TSharedRef<RHI::IRHIShader> &InPixelShader,
                              const TSharedRef<RHI::IRHIPipelineLayout> &InLayout ) noexcept;
 
-    /** @return The active camera with the smallest proxy id, or nullptr when none is active. */
-    [[nodiscard]] static const FRenderCameraRecord *SelectActiveCamera ( const FRenderSnapshotView &InView ) noexcept;
-
     /** @brief Writes the active camera view/projection matrices as inline constants. */
     [[nodiscard]] static RHI::FRHIExpected WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
                                                                         RHI::IRHICommandList &InCommandList ) noexcept;

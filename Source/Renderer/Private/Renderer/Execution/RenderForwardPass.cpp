@@ -180,39 +180,6 @@ Lumen::FRenderForwardPass::CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
 
 /* */
 
-const Lumen::FRenderCameraRecord *Lumen::FRenderForwardPass::SelectActiveCamera ( const FRenderSnapshotView &InView ) noexcept
-{
-    const FRenderCameraRecord *Camera = nullptr;
-
-    /**
-     * INFO: Walk every camera in the snapshot.
-     */
-
-    for ( const FRenderCameraRecord &Candidate : InView.Cameras )
-    {
-        /**
-         * INFO: Skip cameras that are not flagged active.
-         */
-
-        if ( not HasAnyFlags( Candidate.Flags, ERenderCameraFlags::Active ) )
-        {
-            continue;
-        }
-
-        /**
-         * INFO: Keep the active camera with the smallest proxy id.
-         */
-
-        if ( Camera == nullptr or Candidate.ProxyId < Camera->ProxyId )
-        {
-            Camera = &Candidate;
-        }
-    }
-    return Camera;
-}
-
-/* */
-
 Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
                                                                                  RHI::IRHICommandList &InCommandList ) noexcept
 {
@@ -256,7 +223,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::BeginPa
     SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
     LUMEN_TRY_EXPECT_ERROR( InCommandList.BeginRendering( RenderingDesc ) );
     LUMEN_TRY_EXPECT_ERROR( InCommandList.SetPipeline( Pipeline ) );
-    LUMEN_TRY_EXPECT_ERROR( WriteCameraInlineConstants( SelectActiveCamera( InFrame.Snapshot ), InCommandList ) );
+    LUMEN_TRY_EXPECT_ERROR( WriteCameraInlineConstants( InFrame.Snapshot.FindActiveCamera(), InCommandList ) );
     return {};
 }
 
