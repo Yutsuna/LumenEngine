@@ -8,7 +8,10 @@
 #include <Core/CoreDefinitions.hpp>
 #include <Generic/GenericApplication.hpp>
 #include <Generic/GenericWindow.hpp>
+#include <Maths/Macros.hpp>
 #include <Services/InputService.hpp>
+
+#include <limits>
 
 #if defined( LUMEN_PLATFORM_LINUX )
     #include <Linux/LinuxApplication.hpp>
@@ -90,7 +93,30 @@ void Lumen::Runtime::FEngineMessageHandler::OnMouseDoubleClick ( const EMouseBut
 
 void Lumen::Runtime::FEngineMessageHandler::OnMouseMove ( const Int32 InX, const Int32 InY ) noexcept
 {
-    Owner->Publish( Topics::Input::MouseMove, FInputMouseMove{ InX, InY } );
+    /**
+     * INFO: The provider owns the absolute-position history, so published deltas are raw and unscaled;
+     *       the first move only establishes the baseline and reports a zero delta. Consumers apply their
+     *       own sensitivity to the deltas.
+     */
+    Int32 DeltaX = 0;
+    Int32 DeltaY = 0;
+    if ( bHasLastMousePosition )
+    {
+        /**
+         * INFO: Compute in 64-bit and saturate: platform coordinates are `Int32`, and a plain `Int32`
+         *       subtraction could overflow (undefined behavior) at extreme positions.
+         */
+        const Int64 DeltaXWide = static_cast<Int64>( InX ) - static_cast<Int64>( LastMouseX );
+        const Int64 DeltaYWide = static_cast<Int64>( InY ) - static_cast<Int64>( LastMouseY );
+        DeltaX = static_cast<Int32>( Lumen::Maths::Clamp( DeltaXWide, static_cast<Int64>( std::numeric_limits<Int32>::min() ),
+                                                          static_cast<Int64>( std::numeric_limits<Int32>::max() ) ) );
+        DeltaY = static_cast<Int32>( Lumen::Maths::Clamp( DeltaYWide, static_cast<Int64>( std::numeric_limits<Int32>::min() ),
+                                                          static_cast<Int64>( std::numeric_limits<Int32>::max() ) ) );
+    }
+    LastMouseX            = InX;
+    LastMouseY            = InY;
+    bHasLastMousePosition = true;
+    Owner->Publish( Topics::Input::MouseMove, FInputMouseMove{ .X = InX, .Y = InY, .DeltaX = DeltaX, .DeltaY = DeltaY } );
 }
 
 /* */

@@ -15,6 +15,7 @@
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <String/String.hpp>
 #include <String/StringView.hpp>
+#include <World/WorldIngressJournal.hpp>
 #include <World/WorldSpatialRegistry.hpp>
 
 namespace Lumen
@@ -38,6 +39,10 @@ namespace Runtime
     /** @brief Converts an orbit camera initialization failure. */
     [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                EOrbitControllerError InError ) noexcept;
+
+    /** @brief Converts a world ingress journal append failure (orbit pose/parameter publication). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               EWorldIngressError InError ) noexcept;
 
     /** @brief Converts a renderer facade failure, moving its diagnostic message (rvalue source). */
     [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,

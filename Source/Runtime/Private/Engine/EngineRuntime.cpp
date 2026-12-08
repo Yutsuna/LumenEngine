@@ -3,16 +3,17 @@
  * @brief Runtime provider composition.
  */
 
-#include "Generic/GenericApplicationInput.hpp"
-#include "Templates/Expected.hpp"
 #include <Engine/EngineModule.hpp>
 #include <Engine/EngineRuntime.hpp>
 #include <Engine/EngineRuntimeLoop.hpp>
 
 #include <Engine/Modules/EngineApplicationModule.hpp>
+#include <Engine/Modules/EngineOrbitModule.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineWindowModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
+
+#include <cmath>
 
 /**
  * Private
@@ -113,6 +114,11 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
         return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::InvalidState,
                                "Runtime timing values must be positive." );
     }
+    if ( not std::isfinite( Config.InputConfig.MouseSensitivity ) or Config.InputConfig.MouseSensitivity < 0.0F ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::InvalidState,
+                               "Mouse sensitivity must be finite and non-negative." );
+    }
 
     bExitRequested = false;
     bInterrupted   = false;
@@ -209,6 +215,7 @@ void Lumen::Runtime::FEngineRuntime::PopulateModules ()
 
     Modules.emplace_back( MakeUnique<FEngineWorldModule>( Bus ) );
     Modules.emplace_back( MakeUnique<FEngineRendererModule>( Bus, Config ) );
+    Modules.emplace_back( MakeUnique<FEngineOrbitModule>( Bus, Config ) );
 }
 
 /* */

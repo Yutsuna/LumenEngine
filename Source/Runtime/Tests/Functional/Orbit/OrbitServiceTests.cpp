@@ -1,0 +1,346 @@
+/**
+ * @file OrbitServiceTests.cpp
+ * @brief Functional tests for the engine orbit camera provider.
+ */
+
+#include <Algo/Equal.hpp>
+#include <Camera/CameraRegistry.hpp>
+#include <Engine/Modules/EngineOrbitModule.hpp>
+#include <Engine/Modules/EngineWorldModule.hpp>
+#include <Maths/Matrix.hpp>
+#include <Maths/Vec.hpp>
+#include <Templates/Vector.hpp>
+#include <Tests/UnitTest.hpp>
+
+namespace Lumen
+{
+
+namespace
+{
+    [[nodiscard]] FWorldDesc MakeWorldDesc () noexcept
+    {
+        return FWorldDesc{
+            .MaxActors        = 4ULL,
+            .RenderCapacities = { .TransformCapacity = 8ULL,
+                                  .MeshCapacity      = 8ULL,
+                                  .CameraCapacity    = 4ULL,
+                                  .LightCapacity     = 8ULL },
+        };
+    }
+
+    [[nodiscard]] FOrbitControllerDesc MakeControllerDesc () noexcept
+    {
+        return FOrbitControllerDesc{ .InitialState =
+                                         FOrbitCameraState{ .Distance = 4.0F, .Target = Maths::FVec3f( 0.0F, 0.0F, 0.0F ) } };
+    }
+
+    [[nodiscard]] FWorldHandle CreateWorld ( Runtime::FEngineBus &InBus )
+    {
+        TExpected<Runtime::TRuntimeResult<FWorldHandle>, Runtime::EBusError> Created =
+            InBus.Request( Topics::World::Create, MakeWorldDesc() );
+        LUMEN_CHECK_HAS_VALUE( Created );
+        LUMEN_CHECK_HAS_VALUE( *Created );
+        return std::move( **Created );
+    }
+
+    [[nodiscard]] Runtime::TRuntimeResult<void> RequestInitialize ( Runtime::FEngineBus &InBus, const FWorldHandle *InWorld )
+    {
+        TExpected<Runtime::TRuntimeResult<void>, Runtime::EBusError> Reply = InBus.Request(
+            Topics::Orbit::Initialize, FOrbitInitializeDesc{ .World = InWorld, .Controller = MakeControllerDesc() } );
+        LUMEN_CHECK_HAS_VALUE( Reply );
+        return *Reply;
+    }
+
+    [[nodiscard]] Bool MatricesEqual ( const Maths::FMat4x4f &InLeft, const Maths::FMat4x4f &InRight ) noexcept
+    {
+        return Algo::Equal( Maths::AsBytes( InLeft ), Maths::AsBytes( InRight ) );
+    }
+
+    /**
+     * @struct FOrbitFixture
+     * @brief One bus with the world and orbit providers and an orbit-initialized world.
+     * @details Member declaration order is destruction order in reverse: the handle releases its
+     *          world while both providers are still alive, then the providers detach from the bus.
+     */
+    struct FOrbitFixture final
+    {
+        Runtime::FEngineBus Bus;
+        Runtime::FEngineConfig Config;
+        Runtime::FEngineWorldModule WorldModule{ Bus };
+        Runtime::FEngineOrbitModule OrbitModule{ Bus, Config };
+        FWorldHandle World;
+
+        explicit FOrbitFixture ( const Float32 InSensitivity )
+        {
+            Config.InputConfig.MouseSensitivity = InSensitivity;
+            LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
+            LUMEN_CHECK_HAS_VALUE( OrbitModule.OnStart() );
+            Bus.Advertise( Topics::Input::MouseDown, "Test" );
+            Bus.Advertise( Topics::Input::MouseUp, "Test" );
+            Bus.Advertise( Topics::Input::MouseMove, "Test" );
+            Bus.Advertise( Topics::Input::MouseWheel, "Test" );
+            Bus.Advertise( Topics::Window::Extent, "Test" );
+            Bus.Advertise( Topics::Frame::Update, "Test" );
+
+            World = CreateWorld( Bus );
+            LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, &World ) );
+        }
+
+        void Tick () noexcept
+        {
+            Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+        }
+
+        void PublishMove ( const Int32 InDeltaX, const Int32 InDeltaY ) noexcept
+        {
+            Bus.Publish( Topics::Input::MouseMove, FInputMouseMove{ .DeltaX = InDeltaX, .DeltaY = InDeltaY } );
+        }
+
+        void PublishButton ( const Bool bDown, const EMouseButton::Type InButton ) noexcept
+        {
+            if ( bDown )
+            {
+                Bus.Publish( Topics::Input::MouseDown, FInputMouseDown{ .Button = InButton } );
+            }
+            else
+            {
+                Bus.Publish( Topics::Input::MouseUp, FInputMouseUp{ .Button = InButton } );
+            }
+        }
+
+        void Drag ( const Int32 InDeltaX, const Int32 InDeltaY ) noexcept
+        {
+            PublishButton( true, EMouseButton::Left );
+            PublishMove( InDeltaX, InDeltaY );
+            PublishButton( false, EMouseButton::Left );
+            Tick();
+        }
+
+        [[nodiscard]] Maths::FMat4x4f View () const
+        {
+            TVector<FRenderCameraRecord> Records;
+            World.Get()->GetCameraRegistry().CollectRecords( Records );
+            LUMEN_CHECK_EQ( Records.size(), 1ULL );
+            return Records[0].View;
+        }
+
+        [[nodiscard]] Maths::FMat4x4f Projection () const
+        {
+            TVector<FRenderCameraRecord> Records;
+            World.Get()->GetCameraRegistry().CollectRecords( Records );
+            LUMEN_CHECK_EQ( Records.size(), 1ULL );
+            return Records[0].Projection;
+        }
+
+        [[nodiscard]] USize PendingJournalRecords () const noexcept
+        {
+            return World.GetJournal()->GetRecordCount();
+        }
+    };
+    /**
+     * @brief Publishes an extent before requesting orbit initialization and returns the initial projection.
+     */
+    [[nodiscard]] Maths::FMat4x4f ProjectionWithExtentSeededBeforeInitialize ()
+    {
+        Runtime::FEngineBus Bus;
+        Runtime::FEngineConfig Config;
+        Runtime::FEngineWorldModule WorldModule{ Bus };
+        Runtime::FEngineOrbitModule OrbitModule{ Bus, Config };
+        LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
+        LUMEN_CHECK_HAS_VALUE( OrbitModule.OnStart() );
+        Bus.Advertise( Topics::Window::Extent, "Test" );
+
+        FWorldHandle World = CreateWorld( Bus );
+        Bus.Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 200U, .Height = 100U, .Depth = 1U } );
+        LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, &World ) );
+
+        TVector<FRenderCameraRecord> Records;
+        World.Get()->GetCameraRegistry().CollectRecords( Records );
+        LUMEN_CHECK_EQ( Records.size(), 1ULL );
+        return Records[0].Projection;
+    }
+} // namespace
+
+LUMEN_TEST( FEngineOrbitModule_Drag, ScalesDeltasByMouseSensitivity )
+{
+    /**
+     * INFO: Sensitivity 2.0 with half the delta must land exactly where sensitivity 1.0 with the
+     *       full delta lands: both paths feed identical arguments into the orbit controller.
+     */
+    FOrbitFixture Scaled{ 2.0F };
+    Scaled.Drag( 10, -5 );
+    const Maths::FMat4x4f ScaledView = Scaled.View();
+
+    FOrbitFixture Reference{ 1.0F };
+    Reference.Drag( 20, -10 );
+    const Maths::FMat4x4f ReferenceView = Reference.View();
+
+    LUMEN_CHECK_TRUE( MatricesEqual( ScaledView, ReferenceView ) );
+}
+
+LUMEN_TEST( FEngineOrbitModule_Drag, GatesOnLeftButtonDragOnly )
+{
+    FOrbitFixture Fixture{ 1.0F };
+    const Maths::FMat4x4f InitialView = Fixture.View();
+
+    Fixture.PublishMove( 10, 0 );
+    Fixture.Tick();
+    LUMEN_CHECK_TRUE( MatricesEqual( Fixture.View(), InitialView ) );
+
+    Fixture.PublishButton( true, EMouseButton::Right );
+    Fixture.PublishMove( 10, 0 );
+    Fixture.Tick();
+    LUMEN_CHECK_TRUE( MatricesEqual( Fixture.View(), InitialView ) );
+
+    Fixture.PublishButton( true, EMouseButton::Left );
+    Fixture.PublishMove( 10, 0 );
+    Fixture.Tick();
+    const Maths::FMat4x4f DraggedView = Fixture.View();
+    LUMEN_CHECK_FALSE( MatricesEqual( DraggedView, InitialView ) );
+
+    Fixture.PublishButton( false, EMouseButton::Left );
+    Fixture.PublishMove( 10, 0 );
+    Fixture.Tick();
+    LUMEN_CHECK_TRUE( MatricesEqual( Fixture.View(), DraggedView ) );
+}
+
+LUMEN_TEST( FEngineOrbitModule_Wheel, ZoomsUnscaledByMouseSensitivity )
+{
+    /**
+     * INFO: Wheel steps are intentionally not scaled by mouse sensitivity: the same wheel delta at
+     *       sensitivity 2.0 lands exactly where sensitivity 1.0 lands, and both differ from no zoom.
+     */
+    FOrbitFixture Scaled{ 2.0F };
+    const Maths::FMat4x4f ScaledInitialView = Scaled.View();
+    Scaled.Bus.Publish( Topics::Input::MouseWheel, FInputMouseWheel{ .Delta = -120 } );
+    Scaled.Tick();
+    const Maths::FMat4x4f ScaledView = Scaled.View();
+    LUMEN_CHECK_FALSE( MatricesEqual( ScaledView, ScaledInitialView ) );
+
+    FOrbitFixture Reference{ 1.0F };
+    Reference.Bus.Publish( Topics::Input::MouseWheel, FInputMouseWheel{ .Delta = -120 } );
+    Reference.Tick();
+
+    LUMEN_CHECK_TRUE( MatricesEqual( ScaledView, Reference.View() ) );
+}
+
+LUMEN_TEST( FEngineOrbitModule_Reset, RestoresInitialPoseAfterDrag )
+{
+    FOrbitFixture Fixture{ 1.0F };
+    const Maths::FMat4x4f InitialView = Fixture.View();
+
+    Fixture.Drag( 10, -5 );
+    LUMEN_CHECK_FALSE( MatricesEqual( Fixture.View(), InitialView ) );
+
+    TExpected<Runtime::TRuntimeResult<void>, Runtime::EBusError> Reply =
+        Fixture.Bus.Request( Topics::Orbit::Reset, FOrbitResetRequest{} );
+    LUMEN_CHECK_HAS_VALUE( Reply );
+    LUMEN_CHECK_HAS_VALUE( *Reply );
+    Fixture.Tick();
+
+    LUMEN_CHECK_TRUE( MatricesEqual( Fixture.View(), InitialView ) );
+}
+
+LUMEN_TEST( FEngineOrbitModule_Extent, ResizesAspectOnChangeOnly )
+{
+    FOrbitFixture Fixture{ 1.0F };
+    const Maths::FMat4x4f InitialProjection = Fixture.Projection();
+
+    Fixture.Bus.Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 200U, .Height = 100U, .Depth = 1U } );
+    LUMEN_CHECK_EQ( Fixture.PendingJournalRecords(), 1ULL );
+    Fixture.Tick();
+    LUMEN_CHECK_FALSE( MatricesEqual( Fixture.Projection(), InitialProjection ) );
+
+    /**
+     * INFO: Re-publishing the same aspect must not journal another resize; an invalid extent is ignored.
+     */
+    Fixture.Bus.Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 200U, .Height = 100U, .Depth = 1U } );
+    LUMEN_CHECK_EQ( Fixture.PendingJournalRecords(), 0ULL );
+
+    Fixture.Bus.Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 0U, .Height = 0U, .Depth = 0U } );
+    LUMEN_CHECK_EQ( Fixture.PendingJournalRecords(), 0ULL );
+
+    Fixture.Bus.Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 100U, .Height = 100U, .Depth = 1U } );
+    LUMEN_CHECK_EQ( Fixture.PendingJournalRecords(), 1ULL );
+}
+
+LUMEN_TEST( FEngineOrbitModule_Initialize, SeedsAspectFromExtentPublishedBeforeInitialize )
+{
+    const Maths::FMat4x4f SeededProjection = ProjectionWithExtentSeededBeforeInitialize();
+
+    FOrbitFixture Fixture{ 1.0F };
+    const Maths::FMat4x4f InitialProjection = Fixture.Projection();
+    LUMEN_CHECK_FALSE( MatricesEqual( SeededProjection, InitialProjection ) );
+
+    Fixture.Bus.Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 200U, .Height = 100U, .Depth = 1U } );
+    Fixture.Tick();
+    LUMEN_CHECK_TRUE( MatricesEqual( SeededProjection, Fixture.Projection() ) );
+}
+
+LUMEN_TEST( FEngineOrbitModule_Input, IgnoresInputBeforeInitialize )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineConfig Config;
+    Runtime::FEngineWorldModule WorldModule{ Bus };
+    Runtime::FEngineOrbitModule OrbitModule{ Bus, Config };
+    LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( OrbitModule.OnStart() );
+    Bus.Advertise( Topics::Input::MouseDown, "Test" );
+    Bus.Advertise( Topics::Input::MouseUp, "Test" );
+    Bus.Advertise( Topics::Input::MouseMove, "Test" );
+    Bus.Advertise( Topics::Input::MouseWheel, "Test" );
+
+    FWorldHandle World = CreateWorld( Bus );
+    Bus.Publish( Topics::Input::MouseDown, FInputMouseDown{ .Button = EMouseButton::Left } );
+    Bus.Publish( Topics::Input::MouseMove, FInputMouseMove{ .DeltaX = 10, .DeltaY = 0 } );
+    Bus.Publish( Topics::Input::MouseWheel, FInputMouseWheel{ .Delta = -120 } );
+    LUMEN_CHECK_EQ( World.GetJournal()->GetRecordCount(), 0ULL );
+
+    /**
+     * INFO: The pre-initialization button press must not latch drag state either: after a successful
+     *       initialization, a move without a fresh press still journals nothing.
+     */
+    LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, &World ) );
+    Bus.Publish( Topics::Input::MouseMove, FInputMouseMove{ .DeltaX = 10, .DeltaY = 0 } );
+    LUMEN_CHECK_EQ( World.GetJournal()->GetRecordCount(), 0ULL );
+}
+
+LUMEN_TEST( FEngineOrbitModule_Initialize, RejectsInvalidWorldDoubleInitializeAndEarlyReset )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineConfig Config;
+    Runtime::FEngineWorldModule WorldModule{ Bus };
+    Runtime::FEngineOrbitModule OrbitModule{ Bus, Config };
+    LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( OrbitModule.OnStart() );
+
+    FWorldHandle World = CreateWorld( Bus );
+
+    TExpected<Runtime::TRuntimeResult<void>, Runtime::EBusError> EarlyReset =
+        Bus.Request( Topics::Orbit::Reset, FOrbitResetRequest{} );
+    LUMEN_CHECK_HAS_VALUE( EarlyReset );
+    LUMEN_CHECK_HAS_ERROR( *EarlyReset );
+    LUMEN_CHECK_EQ( ( *EarlyReset ).Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+
+    const Runtime::TRuntimeResult<void> NullWorld = RequestInitialize( Bus, nullptr );
+    LUMEN_CHECK_HAS_ERROR( NullWorld );
+    LUMEN_CHECK_EQ( NullWorld.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+
+    FWorldHandle EmptyHandle;
+    const Runtime::TRuntimeResult<void> EmptyWorld = RequestInitialize( Bus, &EmptyHandle );
+    LUMEN_CHECK_HAS_ERROR( EmptyWorld );
+    LUMEN_CHECK_EQ( EmptyWorld.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+
+    LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, &World ) );
+
+    const Runtime::TRuntimeResult<void> SecondInitialize = RequestInitialize( Bus, &World );
+    LUMEN_CHECK_HAS_ERROR( SecondInitialize );
+    LUMEN_CHECK_EQ( SecondInitialize.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+
+    TExpected<Runtime::TRuntimeResult<void>, Runtime::EBusError> Reset =
+        Bus.Request( Topics::Orbit::Reset, FOrbitResetRequest{} );
+    LUMEN_CHECK_HAS_VALUE( Reset );
+    LUMEN_CHECK_HAS_VALUE( *Reset );
+}
+
+} // namespace Lumen

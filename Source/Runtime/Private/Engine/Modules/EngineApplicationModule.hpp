@@ -70,6 +70,9 @@ namespace Runtime
     private:
 
         FEngineApplicationModule *Owner = nullptr;
+        Int32 LastMouseX                = 0;
+        Int32 LastMouseY                = 0;
+        Bool bHasLastMousePosition      = false;
     };
 
     /**

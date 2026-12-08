@@ -6,6 +6,8 @@
 #include <Engine/EngineRuntime.hpp>
 #include <Tests/UnitTest.hpp>
 
+#include <limits>
+
 namespace Lumen
 {
 
@@ -98,6 +100,23 @@ LUMEN_TEST( FEngineRuntime_Lifecycle, RejectsRestartAfterStop )
     const auto Restarted = Engine.Start();
     LUMEN_CHECK_HAS_ERROR( Restarted );
     LUMEN_CHECK_EQ( Restarted.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+}
+
+LUMEN_TEST( FEngineRuntime_Config, RejectsInvalidMouseSensitivity )
+{
+    Runtime::FEngineConfig Negative       = MakeHeadlessConfig();
+    Negative.InputConfig.MouseSensitivity = -1.0F;
+    Runtime::FEngineRuntime NegativeEngine( Negative );
+    const Runtime::TRuntimeResult<void> NegativeStarted = NegativeEngine.Start();
+    LUMEN_CHECK_HAS_ERROR( NegativeStarted );
+    LUMEN_CHECK_EQ( NegativeStarted.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+
+    Runtime::FEngineConfig NotFinite       = MakeHeadlessConfig();
+    NotFinite.InputConfig.MouseSensitivity = std::numeric_limits<Float32>::quiet_NaN();
+    Runtime::FEngineRuntime NotFiniteEngine( NotFinite );
+    const Runtime::TRuntimeResult<void> NotFiniteStarted = NotFiniteEngine.Start();
+    LUMEN_CHECK_HAS_ERROR( NotFiniteStarted );
+    LUMEN_CHECK_EQ( NotFiniteStarted.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
 }
 
 } // namespace Lumen

@@ -21,6 +21,7 @@ namespace Runtime
 {
     class FEngineWorldModule;
     class FEngineRendererModule;
+    class FEngineOrbitModule;
     namespace Internal
     {
         struct FWorldLease;
@@ -76,6 +77,7 @@ private:
     TSharedPtr<Runtime::Internal::FWorldLease> Lease;
     friend class Runtime::FEngineWorldModule;
     friend class Runtime::FEngineRendererModule;
+    friend class Runtime::FEngineOrbitModule;
 };
 
 namespace Topics

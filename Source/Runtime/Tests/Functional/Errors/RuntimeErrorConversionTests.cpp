@@ -128,6 +128,18 @@ LUMEN_TEST( ConvertError_OrbitControllerError, MapsEveryCategory )
     LUMEN_CHECK_TRUE( Converted.Message.find( "render snapshot" ) != FString::npos );
 }
 
+LUMEN_TEST( ConvertError_WorldIngressError, MapsEveryCategory )
+{
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, EWorldIngressError::CapacityExceeded ).Code,
+                    Runtime::ERuntimeErrorCode::OutOfMemory );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, EWorldIngressError::FrameOrderViolation ).Code,
+                    Runtime::ERuntimeErrorCode::InvalidState );
+
+    const Runtime::FRuntimeError Converted =
+        ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, EWorldIngressError::CapacityExceeded );
+    LUMEN_CHECK_TRUE( Converted.Message.find( "capacity exceeded" ) != FString::npos );
+}
+
 LUMEN_TEST( ConvertError_RendererError, MovesAndCopiesTheDiagnosticMessage )
 {
     FRendererError Source{ .Code = ERendererError::QueueFull, .Message = "executor queue is full (test)" };

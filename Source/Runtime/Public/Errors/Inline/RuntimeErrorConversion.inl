@@ -118,6 +118,27 @@ inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Inter
 /* */
 
 inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    EWorldIngressError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case EWorldIngressError::CapacityExceeded:
+        return { .Stage   = ERuntimeStage::Update,
+                 .Code    = ERuntimeErrorCode::OutOfMemory,
+                 .Message = "World ingress journal append failed: journal capacity exceeded." };
+    case EWorldIngressError::FrameOrderViolation:
+        return { .Stage   = ERuntimeStage::Update,
+                 .Code    = ERuntimeErrorCode::InvalidState,
+                 .Message = "World ingress journal append failed: frame order violation." };
+    }
+    return { .Stage   = ERuntimeStage::Update,
+             .Code    = ERuntimeErrorCode::InvalidState,
+             .Message = "World ingress journal append failed: unknown ingress error." };
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                                     FRendererError &&InError ) noexcept
 {
     const FStringView CodeName = Lumen::Meta::EnumName( InError.Code );

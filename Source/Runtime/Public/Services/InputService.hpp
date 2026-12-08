@@ -71,8 +71,10 @@ struct FInputMouseDoubleClick
  */
 struct FInputMouseMove
 {
-    Int32 X = 0;
-    Int32 Y = 0;
+    Int32 X      = 0; /**< Absolute position on the X axis. */
+    Int32 Y      = 0; /**< Absolute position on the Y axis. */
+    Int32 DeltaX = 0; /**< Raw, unscaled displacement on the X axis. */
+    Int32 DeltaY = 0; /**< Raw, unscaled displacement on the Y axis. */
 };
 
 /**
@@ -81,7 +83,7 @@ struct FInputMouseMove
  */
 struct FInputMouseWheel
 {
-    Int32 Delta = 0;
+    Int32 Delta = 0; /**< Raw, unscaled wheel delta. */
 };
 
 namespace Topics
