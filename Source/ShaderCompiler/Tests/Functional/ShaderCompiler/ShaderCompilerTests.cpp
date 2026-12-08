@@ -7,7 +7,10 @@
 
 #include <Algo/Any.hpp>
 #include <Filesystem/MemoryFileSystem.hpp>
+#include <Memory/SharedPtr.hpp>
+#include <Renderer/Execution/RenderFrameBuilder.hpp>
 #include <ShaderCompiler/ShaderCompiler.hpp>
+#include <ShaderCompiler/ShaderProgramLibrary.hpp>
 
 namespace Lumen
 {
@@ -540,6 +543,201 @@ LUMEN_TEST( ShaderCompiler, MalformedIncludeRecordsWarning )
                InDiagnostic.Message.find( "Malformed #include" ) != FString::npos;
     } );
     LUMEN_CHECK( HasWarning );
+}
+
+namespace
+{
+
+    /**
+     * @class FCapturingShaderHost
+     * @brief Fake feature host recording the descriptions the program assembler builds.
+     */
+    class FCapturingShaderHost final : public IRenderFeatureHost
+    {
+    public:
+
+        [[nodiscard]] const FRenderHostCapabilities &GetCapabilities () const noexcept override
+        {
+            return Capabilities;
+        }
+
+        [[nodiscard]] TRenderExtensionExpected<FRenderShaderRef>
+        CreateShader ( const FRenderShaderDesc &InDesc ) noexcept override
+        {
+            static_cast<void>( InDesc );
+            ++ShaderCount;
+            return MakeShared<IRenderOpaqueObject>();
+        }
+
+        [[nodiscard]] TRenderExtensionExpected<FRenderSamplerRef>
+        CreateSampler ( const FRenderSamplerDesc &InDesc ) noexcept override
+        {
+            static_cast<void>( InDesc );
+            return MakeShared<IRenderOpaqueObject>();
+        }
+
+        [[nodiscard]] TRenderExtensionExpected<FRenderBindingLayoutRef>
+        CreateBindingLayout ( const FRenderBindingLayoutDesc &InDesc ) noexcept override
+        {
+            LastBindingLayoutDesc = InDesc;
+            return MakeShared<IRenderOpaqueObject>();
+        }
+
+        [[nodiscard]] TRenderExtensionExpected<FRenderPipelineLayoutRef>
+        CreatePipelineLayout ( const FRenderPipelineLayoutDesc &InDesc ) noexcept override
+        {
+            LastPipelineLayoutDesc = InDesc;
+            return MakeShared<IRenderOpaqueObject>();
+        }
+
+        [[nodiscard]] TRenderExtensionExpected<FRenderPipelineRef>
+        CreateGraphicsPipeline ( const FRenderGraphicsPipelineDesc &InDesc ) noexcept override
+        {
+            static_cast<void>( InDesc );
+            ++PipelineCount;
+            return MakeShared<IRenderOpaqueObject>();
+        }
+
+        [[nodiscard]] TRenderExtensionExpected<FRenderTextureRef>
+        CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept override
+        {
+            static_cast<void>( InDesc );
+            return MakeShared<IRenderOpaqueObject>();
+        }
+
+        [[nodiscard]] TRenderExtensionExpected<FRenderTextureViewRef>
+        CreateTextureView ( const FRenderTextureRef &InTexture ) noexcept override
+        {
+            static_cast<void>( InTexture );
+            return MakeShared<IRenderOpaqueObject>();
+        }
+
+        [[nodiscard]] TRenderExtensionExpected<FRenderBindingSetRef>
+        CreateBindingSet ( const FRenderBindingLayoutRef &InLayout ) noexcept override
+        {
+            static_cast<void>( InLayout );
+            ++BindingSetCount;
+            return MakeShared<IRenderOpaqueObject>();
+        }
+
+        [[nodiscard]] FRenderExtensionExpected WriteBindingSet ( const FRenderBindingSetRef &InSet,
+                                                                 TSpan<const FRenderBindingWrite> InWrites ) noexcept override
+        {
+            static_cast<void>( InSet );
+            static_cast<void>( InWrites );
+            return {};
+        }
+
+        [[nodiscard]] TUniquePtr<IRenderFrameBuilder>
+        CreateFrameBuilder ( const FRenderFrameCapacities &InCapacities ) noexcept override
+        {
+            static_cast<void>( InCapacities );
+            return {};
+        }
+
+        FRenderHostCapabilities Capabilities;
+        FRenderBindingLayoutDesc LastBindingLayoutDesc;
+        FRenderPipelineLayoutDesc LastPipelineLayoutDesc;
+        UInt32 ShaderCount     = 0U;
+        UInt32 PipelineCount   = 0U;
+        UInt32 BindingSetCount = 0U;
+    };
+
+    [[nodiscard]] FShaderProgramDesc MakeLibraryProgram ( const FString &InName ) noexcept
+    {
+        FShaderProgramDesc Program;
+        Program.Name             = InName;
+        Program.VertexSourceFile = "Library.vert";
+        Program.PixelSourceFile  = "Library.frag";
+        Program.EntryPoint       = "main";
+        return Program;
+    }
+
+} // namespace
+
+LUMEN_TEST( ShaderProgramLibrary, CreatesBindingSetFromReflectedSampler )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Library.vert",
+                         FString( "#version 460 core\n"
+                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                  "{\n"
+                                  "    mat4 View;\n"
+                                  "    mat4 Projection;\n"
+                                  "    mat4 World;\n"
+                                  "} Constants;\n"
+                                  "layout( location = 0 ) in vec3 InPosition;\n"
+                                  "void main() { gl_Position = Constants.Projection * Constants.View * Constants.World *\n"
+                                  "                                  vec4( InPosition, 1.0 ); }\n" ) );
+    FileSystem->AddFile( "Library.frag",
+                         FString( "#version 460 core\n"
+                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                  "{\n"
+                                  "    mat4 View;\n"
+                                  "    mat4 Projection;\n"
+                                  "    mat4 World;\n"
+                                  "} Constants;\n"
+                                  "layout( binding = 0 ) uniform sampler2D Source;\n"
+                                  "layout( location = 0 ) out vec4 OutColor;\n"
+                                  "void main() { OutColor = texture( Source, vec2( 0.0 ) ) + Constants.World[ 0 ]; }\n" ) );
+
+    FCapturingShaderHost Host;
+    FShaderProgramLibrary Library;
+    const FRenderExtensionExpected Initialized =
+        Library.Initialize( Host, TVector<FShaderProgramDesc>{ MakeLibraryProgram( "LibraryTest" ) }, MakeConfig( FileSystem ) );
+    LUMEN_CHECK_HAS_VALUE( Initialized );
+
+    LUMEN_CHECK_EQ( Host.ShaderCount, 2U );
+    LUMEN_CHECK_EQ( Host.PipelineCount, 1U );
+    LUMEN_CHECK_EQ( Host.BindingSetCount, 1U );
+    LUMEN_CHECK_EQ( Host.LastBindingLayoutDesc.Entries.size(), 1ULL );
+    LUMEN_CHECK_EQ( Host.LastBindingLayoutDesc.Entries.front().Slot, 0U );
+    LUMEN_CHECK_EQ( Host.LastBindingLayoutDesc.Entries.front().Type, ERenderBindingType::CombinedTextureSampler );
+    LUMEN_CHECK_EQ( Host.LastBindingLayoutDesc.Entries.front().Stages, ERenderShaderStage::Pixel );
+    LUMEN_CHECK_EQ( Host.LastPipelineLayoutDesc.BindingLayouts.size(), 1ULL );
+    LUMEN_CHECK_EQ( Host.LastPipelineLayoutDesc.InlineConstants.front().Size, 192U );
+
+    LUMEN_CHECK_TRUE( Library.FindPipeline( "LibraryTest" ).HasValue() );
+    LUMEN_CHECK_TRUE( Library.FindBindingLayout( "LibraryTest" ).HasValue() );
+    LUMEN_CHECK_TRUE( Library.FindBindingSet( "LibraryTest" ).HasValue() );
+    const TOptional<FShaderCompileOutputRef> CompiledPixel =
+        Library.FindCompiledShader( "LibraryTest", ERenderShaderStage::Pixel );
+    LUMEN_CHECK_TRUE( CompiledPixel.HasValue() );
+    if ( CompiledPixel )
+    {
+        LUMEN_CHECK_EQ( ( *CompiledPixel )->ResourceTable.InlineConstantBytes, 192U );
+    }
+}
+
+LUMEN_TEST( ShaderProgramLibrary, SamplerLessProgramDeclaresNoBindingSet )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Library.vert",
+                         FString( "#version 460 core\n"
+                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                  "{\n"
+                                  "    mat4 View;\n"
+                                  "    mat4 Projection;\n"
+                                  "    mat4 World;\n"
+                                  "} Constants;\n"
+                                  "void main() { gl_Position = Constants.World * vec4( 0.0, 0.0, 0.0, 1.0 ); }\n" ) );
+    FileSystem->AddFile( "Library.frag", FString( "#version 460 core\n"
+                                                  "layout( location = 0 ) out vec4 OutColor;\n"
+                                                  "void main() { OutColor = vec4( 1.0 ); }\n" ) );
+
+    FCapturingShaderHost Host;
+    FShaderProgramLibrary Library;
+    const FRenderExtensionExpected Initialized =
+        Library.Initialize( Host, TVector<FShaderProgramDesc>{ MakeLibraryProgram( "PlainTest" ) }, MakeConfig( FileSystem ) );
+    LUMEN_CHECK_HAS_VALUE( Initialized );
+
+    LUMEN_CHECK_TRUE( Host.LastBindingLayoutDesc.Entries.empty() );
+    LUMEN_CHECK_EQ( Host.BindingSetCount, 0U );
+    LUMEN_CHECK_TRUE( Host.LastPipelineLayoutDesc.BindingLayouts.empty() );
+
+    LUMEN_CHECK_TRUE( Library.FindPipeline( "PlainTest" ).HasValue() );
+    LUMEN_CHECK_FALSE( Library.FindBindingLayout( "PlainTest" ).HasValue() );
+    LUMEN_CHECK_FALSE( Library.FindBindingSet( "PlainTest" ).HasValue() );
 }
 
 } // namespace Lumen

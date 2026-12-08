@@ -21,6 +21,9 @@ class FShaderProgramLibraryState;
 /**
  * @struct FShaderProgramDesc
  * @brief Declarative description of one named vertex/pixel program.
+ * @details Only the uniform block named UniformBlock0 is reflected, and its std140 size becomes
+ *          the pipeline's inline-constant block; samplers are discovered through
+ *          layout(binding = N) declarations and merged by slot across both stages.
  */
 struct SHADERCOMPILER_EXPORT FShaderProgramDesc final
 {
@@ -46,9 +49,14 @@ public:
 
 public:
 
-    /** @brief Compiles every declared program and creates its neutral GPU resources. */
+    /**
+     * @brief Compiles every declared program and creates its neutral GPU resources.
+     * @details InConfig replaces the compiler services (filesystem, backend, cache); the default
+     *          config resolves sources through the process filesystem.
+     */
     [[nodiscard]] FRenderExtensionExpected Initialize ( IRenderFeatureHost &InHost,
-                                                        const TVector<FShaderProgramDesc> &InPrograms ) noexcept;
+                                                        const TVector<FShaderProgramDesc> &InPrograms,
+                                                        const FShaderCompilerConfig &InConfig = {} ) noexcept;
 
     [[nodiscard]] TOptional<FRenderPipelineRef> FindPipeline ( FStringView InProgramName ) const noexcept;
     [[nodiscard]] TOptional<FRenderShaderRef> FindShader ( FStringView InProgramName, ERenderShaderStage InStage ) const noexcept;
@@ -56,6 +64,12 @@ public:
                                                                           ERenderShaderStage InStage ) const noexcept;
     /** @brief Returns the binding layout assembled for one named program. */
     [[nodiscard]] TOptional<FRenderBindingLayoutRef> FindBindingLayout ( FStringView InProgramName ) const noexcept;
+    /**
+     * @brief Returns the binding set created for one named program, if it declares sampler bindings.
+     * @details A program without sampler bindings has no binding set: its pipeline layout declares
+     *          none, and recording passes the empty optional instead.
+     */
+    [[nodiscard]] TOptional<FRenderBindingSetRef> FindBindingSet ( FStringView InProgramName ) const noexcept;
 
 private:
 

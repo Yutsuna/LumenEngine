@@ -19,10 +19,9 @@ struct FAssembledProgram final
     FRenderShaderRef VertexShader;
     FRenderShaderRef PixelShader;
     FRenderBindingLayoutRef BindingLayout;
+    FRenderBindingSetRef BindingSet;
     FRenderPipelineRef Pipeline;
-    UInt32 SlotCount     = 0U;
     UInt32 ConstantBytes = 0U;
-    UInt64 LayoutKey     = 0ULL;
 };
 
 /**

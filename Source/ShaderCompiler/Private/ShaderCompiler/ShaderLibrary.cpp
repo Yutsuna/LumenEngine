@@ -48,14 +48,15 @@ Lumen::FShaderProgramLibrary::~FShaderProgramLibrary () noexcept = default;
 
 /* */
 
-Lumen::FRenderExtensionExpected
-Lumen::FShaderProgramLibrary::Initialize ( IRenderFeatureHost &InHost, const TVector<FShaderProgramDesc> &InPrograms ) noexcept
+Lumen::FRenderExtensionExpected Lumen::FShaderProgramLibrary::Initialize ( IRenderFeatureHost &InHost,
+                                                                           const TVector<FShaderProgramDesc> &InPrograms,
+                                                                           const FShaderCompilerConfig &InConfig ) noexcept
 {
     /**
      * INFO: Build into a state so a failure cannot leave a half-initialized library behind.
      */
     FShaderProgramLibraryState Pending;
-    Pending.Compiler = MakeUnique<FShaderCompiler>();
+    Pending.Compiler = MakeUnique<FShaderCompiler>( InConfig );
 
     for ( const FShaderProgramDesc &Program : InPrograms )
     {
@@ -99,10 +100,10 @@ Lumen::FShaderProgramLibrary::Initialize ( IRenderFeatureHost &InHost, const TVe
         Entry.VertexShader   = Assembled.VertexShader;
         Entry.PixelShader    = Assembled.PixelShader;
         Entry.BindingLayout  = Assembled.BindingLayout;
+        Entry.BindingSet     = Assembled.BindingSet;
         Entry.CompiledVertex = Vertex;
         Entry.CompiledPixel  = Pixel;
         Pending.Programs.insert_or_assign( Program.Name, std::move( Entry ) );
-        Pending.Layouts.insert_or_assign( Assembled.LayoutKey, Assembled.BindingLayout );
     }
 
     *State = std::move( Pending );
@@ -161,9 +162,29 @@ Lumen::TOptional<Lumen::FRenderBindingLayoutRef>
 Lumen::FShaderProgramLibrary::FindBindingLayout ( const FStringView InProgramName ) const noexcept
 {
     return FindProgram( InProgramName )
-        .Transform( [] ( const FProgramEntry *InEntry ) noexcept
+        .AndThen( [] ( const FProgramEntry *InEntry ) noexcept -> TOptional<FRenderBindingLayoutRef>
     {
-        return InEntry->BindingLayout;
+        if ( not InEntry->BindingLayout ) [[unlikely]]
+        {
+            return {};
+        }
+        return TOptional<FRenderBindingLayoutRef>( InEntry->BindingLayout );
+    } );
+}
+
+/* */
+
+Lumen::TOptional<Lumen::FRenderBindingSetRef>
+Lumen::FShaderProgramLibrary::FindBindingSet ( const FStringView InProgramName ) const noexcept
+{
+    return FindProgram( InProgramName )
+        .AndThen( [] ( const FProgramEntry *InEntry ) noexcept -> TOptional<FRenderBindingSetRef>
+    {
+        if ( not InEntry->BindingSet ) [[unlikely]]
+        {
+            return {};
+        }
+        return TOptional<FRenderBindingSetRef>( InEntry->BindingSet );
     } );
 }
 

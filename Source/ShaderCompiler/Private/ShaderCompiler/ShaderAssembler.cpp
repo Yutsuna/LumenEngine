@@ -5,8 +5,6 @@
 
 #include <Algo/ForEach.hpp>
 #include <Algo/Sort.hpp>
-#include <String/StringUtils.hpp>
-#include <Templates/Hash.hpp>
 
 #include <ShaderCompiler/ShaderProgramAssembler.hpp>
 
@@ -73,24 +71,19 @@ void SortMergedBindings ( Lumen::TMap<Lumen::UInt32, FMergedBinding> &InOutMerge
 
 /* */
 
-void PopulateBindingLayout ( const Lumen::FRenderBindingLayoutDesc &InLayoutDesc, Lumen::FString &OutLayoutSignature )
-{
-    Lumen::Algo::ForEach( InLayoutDesc.Entries, [&OutLayoutSignature] ( const Lumen::FRenderBindingLayoutDesc::FEntry &InEntry )
-    {
-        OutLayoutSignature += Lumen::ToString( static_cast<Lumen::UInt64>( InEntry.Slot ) );
-        OutLayoutSignature += ':';
-        OutLayoutSignature += Lumen::ToString( static_cast<Lumen::UInt64>( InEntry.Stages ) );
-        OutLayoutSignature += ';';
-    } );
-}
-
-/* */
-
 void PopulatePipelineLayout ( const Lumen::UInt32 ConstantBytes,
                               const Lumen::FRenderBindingLayoutRef &BindingLayout,
+                              const Lumen::Bool bHasBindings,
                               Lumen::FRenderPipelineLayoutDesc &OutLayoutDesc )
 {
-    OutLayoutDesc.BindingLayouts.push_back( BindingLayout );
+    /**
+     * INFO: A sampler-less program declares no binding set at all, so its pipeline layout stays
+     *       bindable with the empty optional of IRenderCompiledFrame::RecordPass.
+     */
+    if ( bHasBindings )
+    {
+        OutLayoutDesc.BindingLayouts.push_back( BindingLayout );
+    }
     if ( ConstantBytes > 0U )
     {
         OutLayoutDesc.InlineConstants.push_back(
@@ -158,22 +151,42 @@ Lumen::FRenderExtensionExpected Lumen::FShaderProgramAssembler::Assemble ( const
     const UInt32 SlotCount = static_cast<UInt32>( Sorted.size() );
 
     FRenderBindingLayoutDesc LayoutDesc;
+    LayoutDesc.Entries.reserve( Sorted.size() );
+    Lumen::Algo::ForEach( Sorted, [&LayoutDesc] ( const FMergedBinding &InBinding )
+    {
+        /**
+         * INFO: Reflection only discovers samplers, so every entry is a combined texture/sampler;
+         *       the stage flags record which stages declared the slot.
+         */
+        LayoutDesc.Entries.push_back(
+            FRenderBindingLayoutDesc::FEntry{ .Slot   = InBinding.Slot,
+                                              .Type   = ERenderBindingType::CombinedTextureSampler,
+                                              .Stages = InBinding.bVertex and InBinding.bPixel ? ERenderShaderStage::AllGraphics
+                                                        : InBinding.bVertex                    ? ERenderShaderStage::Vertex
+                                                                                               : ERenderShaderStage::Pixel } );
+    } );
 
     /**
-     * INFO: Populate the binding layout descriptor from the sorted bindings.
+     * INFO: A sampler-less program creates neither a binding layout nor a binding set, so no
+     *       layout is ever exposed that its pipeline does not declare.
      */
-
-    FString LayoutSignature;
-    PopulateBindingLayout( LayoutDesc, LayoutSignature );
-
-    LUMEN_EXPECT( BindingLayout, InHost.CreateBindingLayout( LayoutDesc ) );
+    const Bool bHasBindings = SlotCount > 0U;
+    FRenderBindingLayoutRef BindingLayout;
+    FRenderBindingSetRef BindingSet;
+    if ( bHasBindings )
+    {
+        LUMEN_EXPECT( CreatedLayout, InHost.CreateBindingLayout( LayoutDesc ) );
+        BindingLayout = CreatedLayout;
+        LUMEN_EXPECT( CreatedBindingSet, InHost.CreateBindingSet( BindingLayout ) );
+        BindingSet = CreatedBindingSet;
+    }
 
     /**
      * INFO: Populate the pipeline layout descriptor.
      */
 
     FRenderPipelineLayoutDesc PipelineLayoutDesc;
-    PopulatePipelineLayout( ConstantBytes, BindingLayout, PipelineLayoutDesc );
+    PopulatePipelineLayout( ConstantBytes, BindingLayout, bHasBindings, PipelineLayoutDesc );
     LUMEN_EXPECT( PipelineLayout, InHost.CreatePipelineLayout( PipelineLayoutDesc ) );
 
     /**
@@ -195,9 +208,8 @@ Lumen::FRenderExtensionExpected Lumen::FShaderProgramAssembler::Assemble ( const
     OutAssembled.VertexShader  = VertexShader;
     OutAssembled.PixelShader   = PixelShader;
     OutAssembled.BindingLayout = BindingLayout;
+    OutAssembled.BindingSet    = BindingSet;
     OutAssembled.Pipeline      = Pipeline;
-    OutAssembled.SlotCount     = SlotCount;
     OutAssembled.ConstantBytes = ConstantBytes;
-    OutAssembled.LayoutKey     = FHash::StringHash( LayoutSignature );
     return {};
 }
