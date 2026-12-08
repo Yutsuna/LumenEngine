@@ -7,6 +7,8 @@
 #include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
 
+#include <String/StringUtils.hpp>
+
 #include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Commands/RHIDrawArguments.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
@@ -30,10 +32,12 @@
 Lumen::TExpected<Lumen::FRenderForwardPass, Lumen::FRendererError>
 Lumen::FRenderForwardPass::Create ( RHI::IRHIDevice &InDevice, const FRenderShaderSet &InShaders ) noexcept
 {
-    if ( InShaders.InlineConstantBytes < 192U ) [[unlikely]]
+    if ( InShaders.InlineConstantBytes < FRenderShaderSet::ForwardPassInlineConstantBytes ) [[unlikely]]
     {
-        return RendererFailure( ERendererError::InvalidDesc,
-                                "Shader set must provide at least 192 inline-constant bytes (view, projection and world)." );
+        FString Message = "Shader set must provide at least ";
+        Message += ToString( static_cast<UInt64>( FRenderShaderSet::ForwardPassInlineConstantBytes ) );
+        Message += " inline-constant bytes (view, projection and world).";
+        return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
     }
 
     const TSpan<const Byte> VertexBytecode = { InShaders.VertexBytecode.data(), InShaders.VertexBytecode.size() };

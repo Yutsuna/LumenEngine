@@ -40,8 +40,8 @@ namespace
     {
         return FRenderShaderSet{ .VertexBytecode   = { Byte{ 1U } },
                                  .PixelBytecode    = { Byte{ 1U } },
-                                 .VertexEntryPoint = "Main",
-                                 .PixelEntryPoint  = "Main",
+                                 .VertexEntryPoint = "main",
+                                 .PixelEntryPoint  = "main",
                                  .Format           = ERenderShaderFormat::Null };
     }
 
