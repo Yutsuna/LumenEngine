@@ -464,4 +464,82 @@ LUMEN_TEST( ShaderCompiler, RequiresExactBindingLayoutKey )
     }
 }
 
+LUMEN_TEST( ShaderCompiler, ConvertErrorPreservesDiagnosticsAndMapsCode )
+{
+    FShaderCompileError Error;
+    Error.Code    = EShaderIssueCode::IncludeNotFound;
+    Error.Message = FString( "Shader #include was not found: Missing.glsl" );
+    Error.Diagnostics.push_back( MakeShaderDiagnostic( EShaderDiagnosticSeverity::Error, EShaderIssueCode::IncludeNotFound,
+                                                       Error.Message, "Main.frag", 7U ) );
+    Error.Diagnostics.push_back(
+        MakeShaderDiagnostic( EShaderDiagnosticSeverity::Info, EShaderIssueCode::None, "Included from here.", "Root.frag", 3U ) );
+
+    const FRenderExtensionError Converted = ConvertError( Internal::TErrorTag<FRenderExtensionError>{}, std::move( Error ) );
+    LUMEN_CHECK_EQ( Converted.Code, ERenderExtensionErrorCode::InvalidDesc );
+    LUMEN_CHECK( Converted.Message.find( "Missing.glsl" ) != FString::npos );
+    LUMEN_CHECK( Converted.Message.find( "Main.frag:7" ) != FString::npos );
+    LUMEN_CHECK( Converted.Message.find( "Root.frag:3" ) != FString::npos );
+    LUMEN_CHECK( Converted.Message.find( "Included from here." ) != FString::npos );
+}
+
+LUMEN_TEST( ShaderCompiler, ConvertErrorMapsRemainingCategories )
+{
+    const FShaderCompileError Unsupported = MakeShaderError( EShaderIssueCode::UnsupportedFormat, "backend" );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<FRenderExtensionError>{}, FShaderCompileError( Unsupported ) ).Code,
+                    ERenderExtensionErrorCode::CapabilityUnsupported );
+
+    const FShaderCompileError Invalid = MakeShaderError( EShaderIssueCode::InvalidInput, "backend" );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<FRenderExtensionError>{}, FShaderCompileError( Invalid ) ).Code,
+                    ERenderExtensionErrorCode::InvalidDesc );
+
+    const FShaderCompileError Reflection = MakeShaderError( EShaderIssueCode::ReflectionFailed, "backend" );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<FRenderExtensionError>{}, FShaderCompileError( Reflection ) ).Code,
+                    ERenderExtensionErrorCode::CreationFailed );
+}
+
+LUMEN_TEST( ShaderCompiler, MissingIncludeDiagnosticsSurviveConversion )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Main.frag", FString( "#version 460 core\n#include \"Missing.glsl\"\nvoid main() {}\n" ) );
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "Main.frag" ) );
+    LUMEN_CHECK( not Result );
+    if ( Result ) [[unlikely]]
+    {
+        return;
+    }
+
+    FShaderCompileError Error = std::move( Result ).Error();
+    LUMEN_CHECK_EQ( Error.Code, EShaderIssueCode::IncludeNotFound );
+    LUMEN_CHECK( not Error.Diagnostics.empty() );
+
+    const FRenderExtensionError Converted = ConvertError( Internal::TErrorTag<FRenderExtensionError>{}, std::move( Error ) );
+    LUMEN_CHECK_EQ( Converted.Code, ERenderExtensionErrorCode::InvalidDesc );
+    LUMEN_CHECK( Converted.Message.find( "Missing.glsl" ) != FString::npos );
+    LUMEN_CHECK( Converted.Message.find( "Main.frag:2" ) != FString::npos );
+}
+
+LUMEN_TEST( ShaderCompiler, MalformedIncludeRecordsWarning )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Main.frag", FString( "#version 460 core\n#include Common.glsl\nvoid main() {}\n" ) );
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "Main.frag" ) );
+    LUMEN_CHECK( Result );
+    if ( not Result ) [[unlikely]]
+    {
+        return;
+    }
+
+    const Bool HasWarning = Algo::AnyOf( ( *Result )->Diagnostics, [] ( const FShaderDiagnostic &InDiagnostic ) noexcept -> Bool
+    {
+        return InDiagnostic.Code == EShaderIssueCode::PreprocessorError and
+               InDiagnostic.Severity == EShaderDiagnosticSeverity::Warning and InDiagnostic.Line == 2U and
+               InDiagnostic.Message.find( "Malformed #include" ) != FString::npos;
+    } );
+    LUMEN_CHECK( HasWarning );
+}
+
 } // namespace Lumen

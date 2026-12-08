@@ -116,6 +116,13 @@ Lumen::FShaderIncludeExpander::Expand ( const FStringView InSource, const UInt32
                     LUMEN_TRY_EXPECT_ERROR( ExpandInclude( *IncludeName, InSourceId, Line.Line, InDepth ) );
                     continue;
                 }
+
+                /**
+                 * INFO: A malformed include is not expanded; record it instead of dropping it silently.
+                 */
+                Output.Diagnostics.push_back( MakeShaderDiagnostic(
+                    EShaderDiagnosticSeverity::Warning, EShaderIssueCode::PreprocessorError,
+                    "Malformed #include directive; the line is left for the GLSL driver.", Stack[FrameIndex].Path, Line.Line ) );
             }
 
             /**

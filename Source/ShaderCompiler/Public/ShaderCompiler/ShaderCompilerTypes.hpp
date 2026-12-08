@@ -200,8 +200,6 @@ struct SHADERCOMPILER_EXPORT FShaderCompileError final
 
 /**
  * @brief Converts a compile failure into the neutral Renderer extension error.
- * @details Non-template ADL overload used by `LUMEN_EXPECT` when a shader compile result
- *          is propagated out of a feature returning `FRenderExtensionExpected`.
  */
 SHADERCOMPILER_EXPORT FRenderExtensionError ConvertError ( Internal::TErrorTag<FRenderExtensionError>,
                                                            FShaderCompileError &&InError ) noexcept;
