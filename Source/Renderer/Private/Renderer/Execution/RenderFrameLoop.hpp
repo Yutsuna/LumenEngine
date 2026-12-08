@@ -60,9 +60,6 @@ private:
     /** @brief Captures the full diagnostic of the failing phase for the promoted error channel. */
     void SetError ( FRendererError InError ) noexcept;
 
-    /** @brief Derives the per-frame clear color from the consumed snapshot sequence. */
-    [[nodiscard]] static RHI::FRHIColorClearValue ComputeClearColor ( const FRenderSnapshotView &InView ) noexcept;
-
     /** @brief Waits without blocking for the previous submission; false when this frame enqueues, drops or fails. */
     [[nodiscard]] Bool WaitForPreviousFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
 

@@ -3,6 +3,8 @@
  * @brief Implements the per-frame orchestration.
  */
 
+#include <Logging/Logger.hpp>
+#include <Meta/Reflection.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Device/RHIDeviceStatus.hpp>
 #include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
@@ -11,6 +13,13 @@
 #include <Rendering/RenderSnapshotStream.hpp>
 #include <Rendering/RenderSnapshotView.hpp>
 #include <utility>
+
+namespace
+{
+
+LUMEN_LOG_DEFINE_CATEGORY( LogRenderFrameLoop, "RenderFrameLoop" );
+
+} // namespace
 
 /**
  * Public
@@ -88,12 +97,17 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
         const RHI::FRHIExpected Waited = Channel.WaitPrevious( 1.0F );
         if ( not Waited ) [[unlikely]]
         {
+            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Resize to {}x{} aborted: waiting for the previous frame failed ({}): {}",
+                               Extent.Width, Extent.Height, Lumen::Meta::EnumName( Waited.Error().Code ),
+                               Waited.Error().Message );
             SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
             InOutStatus.Result = ERenderFrameResult::RHIError;
             return;
         }
         if ( not CompletePrevious( InOutStatus ) )
         {
+            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Resize to {}x{} aborted: completing the previous frame failed (status {}).",
+                               Extent.Width, Extent.Height, Lumen::Meta::EnumName( InOutStatus.Result ) );
             return;
         }
     }
@@ -105,6 +119,8 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
         TExpected<void, FRendererError> PresenterResized = Resources.Presenter->Resize( Extent );
         if ( not PresenterResized ) [[unlikely]]
         {
+            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Presenter resize to {}x{} failed ({}): {}", Extent.Width, Extent.Height,
+                               Lumen::Meta::EnumName( PresenterResized.Error().Code ), PresenterResized.Error().Message );
             InOutStatus.Result = ToFrameResult( PresenterResized.Error().Code );
             SetError( std::move( PresenterResized ).Error() );
             return;
@@ -113,6 +129,8 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
     TExpected<void, FRendererError> TargetResized = Resources.Target.Resize( Device, Extent );
     if ( not TargetResized ) [[unlikely]]
     {
+        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Render target resize to {}x{} failed ({}): {}", Extent.Width, Extent.Height,
+                           Lumen::Meta::EnumName( TargetResized.Error().Code ), TargetResized.Error().Message );
         InOutStatus.Result = ToFrameResult( TargetResized.Error().Code );
         SetError( std::move( TargetResized ).Error() );
         return;
@@ -124,7 +142,9 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
         if ( not FeatureResized ) [[unlikely]]
         {
             FRendererError Error = ConvertError( Internal::TErrorTag<FRendererError>{}, FeatureResized.Error() );
-            InOutStatus.Result   = ToFrameResult( Error.Code );
+            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Feature resize to {}x{} failed ({}): {}", InExtent.Width, InExtent.Height,
+                               Lumen::Meta::EnumName( Error.Code ), Error.Message );
+            InOutStatus.Result = ToFrameResult( Error.Code );
             SetError( std::move( Error ) );
         }
     }
@@ -182,18 +202,6 @@ Lumen::TOptional<Lumen::FRendererError> Lumen::FRenderFrameLoop::TakeLastError (
     TOptional<FRendererError> Error = std::move( LastError );
     LastError.Reset();
     return Error;
-}
-
-/* */
-
-Lumen::RHI::FRHIColorClearValue Lumen::FRenderFrameLoop::ComputeClearColor ( const Lumen::FRenderSnapshotView &InView ) noexcept
-{
-    /**
-     * INFO: Cycle the clear intensity with the snapshot sequence so consumed frames stay distinguishable.
-     */
-
-    const Lumen::Float32 Intensity = static_cast<Lumen::Float32>( InView.Header.SnapshotSequence % 256ULL ) / 255.0F;
-    return Lumen::RHI::FRHIColorClearValue{ .Color = { Intensity, Intensity, Intensity, 1.0F } };
 }
 
 /* */
@@ -292,6 +300,8 @@ Lumen::Bool Lumen::FRenderFrameLoop::AcquirePresenterImage ( FRenderFrameStatus 
         const TExpected<void, FRendererError> Acquired = Resources.Presenter->Acquire();
         if ( not Acquired ) [[unlikely]]
         {
+            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Swapchain acquire failed ({}): {}",
+                               Lumen::Meta::EnumName( Acquired.Error().Code ), Acquired.Error().Message );
             InOutStatus.Result = ToFrameResult( Acquired.Error().Code );
             SetError( std::move( Acquired ).Error() );
             return false;
@@ -310,6 +320,8 @@ Lumen::FRenderFrameInput Lumen::FRenderFrameLoop::MakeFrameInput ( const FRender
 {
     /**
      * INFO: Presenting frames draw into the acquired image; headless frames draw into the offscreen target.
+     *       The clear is a fixed opaque black: the default path must present a stable background,
+     *       never a per-frame diagnostic ramp.
      */
 
     return FRenderFrameInput{
@@ -317,7 +329,7 @@ Lumen::FRenderFrameInput Lumen::FRenderFrameLoop::MakeFrameInput ( const FRender
         .Texture  = Resources.Presenter ? Resources.Presenter->GetAcquiredTexture() : Resources.Target.GetTexture(),
         .View     = Resources.Presenter ? Resources.Presenter->GetAcquiredView() : Resources.Target.GetView(),
         .Extent   = Resources.Target.GetExtent(),
-        .Clear    = ComputeClearColor( InView ),
+        .Clear    = RHI::FRHIColorClearValue{ .Color = { 0.0F, 0.0F, 0.0F, 1.0F } },
     };
 }
 
@@ -502,6 +514,8 @@ void Lumen::FRenderFrameLoop::PresentAcquired ( FRenderFrameStatus &InOutStatus 
     const TExpected<void, FRendererError> Presented = Resources.Presenter->Present( Resources.Channel.GetQueue() );
     if ( not Presented ) [[unlikely]]
     {
+        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Swapchain present failed ({}): {}",
+                           Lumen::Meta::EnumName( Presented.Error().Code ), Presented.Error().Message );
         InOutStatus.Result = ToFrameResult( Presented.Error().Code );
         SetError( std::move( Presented ).Error() );
         return;

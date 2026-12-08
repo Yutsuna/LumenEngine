@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Maths/Matrix.hpp>
 #include <Memory/Span.hpp>
 
 #include <RHI/Commands/RHIRenderingDesc.hpp>
@@ -24,10 +25,12 @@ class FRendererAssets;
 
 namespace RHI
 {
+
     class IRHIDevice;
     class IRHICommandList;
     class IRHIPipelineLayout;
     class IRHIShader;
+
 } // namespace RHI
 
 /**
@@ -41,6 +44,8 @@ public:
     /** @brief Creates the shaders, pipeline layout and graphics pipeline from the shader set. */
     [[nodiscard]] static TExpected<FRenderForwardPass, FRendererError> Create ( RHI::IRHIDevice &InDevice,
                                                                                 const FRenderShaderSet &InShaders ) noexcept;
+
+public:
 
     FRenderForwardPass ( const FRenderForwardPass & )           = delete;
     FRenderForwardPass &operator=( const FRenderForwardPass & ) = delete;
@@ -84,6 +89,10 @@ private:
     [[nodiscard]] static RHI::FRHIExpected WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
                                                                         RHI::IRHICommandList &InCommandList ) noexcept;
 
+    /** @brief Writes one proxy's world matrix over the third inline-constant slot. */
+    [[nodiscard]] static RHI::FRHIExpected WriteWorldInlineConstants ( const Maths::FMat4x4f &InWorld,
+                                                                       RHI::IRHICommandList &InCommandList ) noexcept;
+
     /** @brief Records the before-pass barriers, then opens the rendering scope with pipeline and camera constants bound. */
     [[nodiscard]] TExpected<void, FRendererError> BeginPass ( RHI::IRHICommandList &InCommandList,
                                                               const FRenderFrameInput &InFrame,
@@ -91,6 +100,7 @@ private:
 
     /** @brief Records draws for every visible proxy backed by a geometry asset; returns the draw count. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordVisibleProxies ( RHI::IRHICommandList &InCommandList,
+                                                                           const FRenderFrameInput &InFrame,
                                                                            const FRendererAssets &InAssets ) const noexcept;
 
     /** @brief Closes the rendering scope, then records the after-pass barriers. */
