@@ -83,9 +83,9 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
          *       texture stays black. Re-attaching by current name makes the hit correct by construction;
          *       an FBO still incomplete afterwards is evicted and recreated below.
          */
-        const GLuint HitFramebuffer = Found->Framebuffer;
-        const UInt32 HitColorCount  = GetColorCount( InDesc );
-        GLuint AttachedFramebuffer  = 0U;
+        const GLuint HitFramebuffer         = Found->Framebuffer;
+        const UInt32 HitColorCount          = GetColorCount( InDesc );
+        GLuint AttachedFramebuffer          = 0U;
         const FGLDispatchTable &HitDispatch = Context->GetDispatch();
         LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( [&] () noexcept
         {

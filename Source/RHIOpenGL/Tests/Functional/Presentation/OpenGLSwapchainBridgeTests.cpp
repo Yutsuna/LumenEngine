@@ -164,7 +164,8 @@ namespace
             ( *Device )->CreateReadbackAllocator( 32ULL * 32ULL * 4ULL );
         LUMEN_CHECK_TRUE( ReadbackAllocator.HasValue() );
         const TExpected<FRHIAllocation, FRHIError> Allocation =
-            ( *ReadbackAllocator )->Allocate( { .Size = 32ULL * 32ULL * 4ULL, .Alignment = 16ULL, .MemoryClass = ERHIMemoryClass::Readback } );
+            ( *ReadbackAllocator )
+                ->Allocate( { .Size = 32ULL * 32ULL * 4ULL, .Alignment = 16ULL, .MemoryClass = ERHIMemoryClass::Readback } );
         LUMEN_CHECK_TRUE( Allocation.HasValue() );
         const TExpected<TSharedRef<IRHIBuffer>, FRHIError> Buffer = ( *ReadbackAllocator )->GetBuffer( *Allocation );
         LUMEN_CHECK_TRUE( Buffer.HasValue() );
@@ -188,7 +189,7 @@ namespace
         UInt64 CompletionValue = 0ULL;
         for ( USize CaseIndex = 0ULL; CaseIndex < sizeof( Cases ) / sizeof( Cases[0] ); ++CaseIndex )
         {
-            const FClearCase &Case = Cases[CaseIndex];
+            const FClearCase &Case                                 = Cases[CaseIndex];
             const TExpected<FRHIAcquiredImage, FRHIError> Acquired = ( *Swapchain )->AcquireNextImage();
             LUMEN_CHECK_TRUE( Acquired.HasValue() );
             if ( not Acquired )
@@ -197,7 +198,7 @@ namespace
             }
 
             FRHITextureViewDesc ViewDesc;
-            ViewDesc.Texture = Acquired->Image;
+            ViewDesc.Texture                                             = Acquired->Image;
             const TExpected<TSharedRef<IRHITextureView>, FRHIError> View = ( *Device )->CreateTextureView( ViewDesc );
             LUMEN_CHECK_TRUE( View.HasValue() );
 
@@ -213,9 +214,10 @@ namespace
             Rendering.ColorAttachments.push_back( Attachment );
             LUMEN_CHECK_TRUE( List->BeginRendering( Rendering ).HasValue() );
             LUMEN_CHECK_TRUE( List->EndRendering().HasValue() );
-            const FRHIBufferTextureCopy CopyDesc{ .BufferOffset  = 0ULL,
-                                                  .RowPitch      = static_cast<UInt64>( Case.Extent.Width ) * 4ULL,
-                                                  .SlicePitch    = static_cast<UInt64>( Case.Extent.Width ) * Case.Extent.Height * 4ULL,
+            const FRHIBufferTextureCopy CopyDesc{ .BufferOffset = 0ULL,
+                                                  .RowPitch     = static_cast<UInt64>( Case.Extent.Width ) * 4ULL,
+                                                  .SlicePitch =
+                                                      static_cast<UInt64>( Case.Extent.Width ) * Case.Extent.Height * 4ULL,
                                                   .TextureOffset = {},
                                                   .Extent        = Case.Extent,
                                                   .Mip           = 0U,
@@ -238,8 +240,10 @@ namespace
                 const USize CenterPixel =
                     ( static_cast<USize>( Case.Extent.Height / 2U ) * Case.Extent.Width + Case.Extent.Width / 2U ) * 4ULL;
                 LUMEN_CHECK_EQ( static_cast<Int32>( Mapped->MappedData[CenterPixel] ), static_cast<Int32>( Case.ExpectedR ) );
-                LUMEN_CHECK_EQ( static_cast<Int32>( Mapped->MappedData[CenterPixel + 1ULL] ), static_cast<Int32>( Case.ExpectedG ) );
-                LUMEN_CHECK_EQ( static_cast<Int32>( Mapped->MappedData[CenterPixel + 2ULL] ), static_cast<Int32>( Case.ExpectedB ) );
+                LUMEN_CHECK_EQ( static_cast<Int32>( Mapped->MappedData[CenterPixel + 1ULL] ),
+                                static_cast<Int32>( Case.ExpectedG ) );
+                LUMEN_CHECK_EQ( static_cast<Int32>( Mapped->MappedData[CenterPixel + 2ULL] ),
+                                static_cast<Int32>( Case.ExpectedB ) );
             }
 
             LUMEN_CHECK_TRUE( ( *Swapchain )->Present( *Queue, *Acquired, nullptr ).HasValue() );
