@@ -64,6 +64,19 @@ public:
     template <typename ActorType, typename... Args>
     [[nodiscard]] TExpected<TSharedRef<ActorType>, EActorSpawnError> TrySpawnActor ( Args &&...InArgs ) noexcept;
 
+    /**
+     * @brief Spawns an actor, registers it in the spatial registry and applies the initial transform.
+     * @details One control-time call (outside actor phases) replaces the spawn/register/update
+     *          recipe. On failure — the spawned actor is not Active after its BeginPlay, or the
+     *          spatial registration is rejected by capacity — the actor is torn down again
+     *          (regular destroy first, forced teardown when destroy is refused, with the
+     *          destroy refusal logged terminally) and SpatialRegistrationFailed is returned:
+     *          no live actor is ever left unregistered by a failed call.
+     */
+    template <typename ActorType, typename... Args>
+    [[nodiscard]] TExpected<TSharedRef<ActorType>, EActorSpawnError>
+    TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept;
+
     /** @brief Legacy deferred spawn adapter; new code should consume TrySpawnActorDeferred. */
     template <typename ActorType, typename... Args> [[nodiscard]] FActorRef SpawnActorDeferred ( Args &&...InArgs );
 
@@ -298,6 +311,7 @@ private:
     [[nodiscard]] TExpected<void, EActorSpawnError> InsertSpawnedActor ( const TSharedPtr<AActor> &InActor ) noexcept;
     [[nodiscard]] Bool QueueDeferredCommand ( ActorID InTarget, FDeferredCommandPayload &&InPayload ) noexcept;
     [[nodiscard]] TExpected<void, EActorDestroyError> DestroyActorImpl ( ActorID InId ) noexcept;
+    void TeardownActor ( const TSharedPtr<AActor> &InActor ) noexcept;
     [[nodiscard]] TExpected<void, ESceneHierarchyError>
     ApplyHierarchyRegister ( ActorID InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept;
     [[nodiscard]] TExpected<void, ESceneHierarchyError> ApplyHierarchyAttach ( ActorID InActorId, ActorID InParentId ) noexcept;

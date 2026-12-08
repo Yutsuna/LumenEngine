@@ -10,6 +10,7 @@
 #include <Actor/ActorMessage.hpp>
 #include <Actor/ActorRegistry.hpp>
 #include <Actor/ActorTypes.hpp>
+#include <Maths/Matrix.hpp>
 #include <Tests/UnitTest.hpp>
 #include <World/World.hpp>
 
@@ -172,6 +173,53 @@ LUMEN_TEST( FWorld_Capacity, PendingSpawnsAreRetiredWhenWorldIsDestroyed )
     LUMEN_CHECK_HAS_ERROR( Sent );
     LUMEN_CHECK_EQ( Sent.Error(), EActorSendError::StaleActor );
     LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::StaleActor ) - Before, 1ULL );
+}
+
+LUMEN_TEST( FWorld_Capacity, SpatialSpawnRegistersAndAppliesInitialTransform )
+{
+    FWorldDesc Desc;
+    Desc.WorkerCount = 1U;
+    Desc.MaxActors   = 4ULL;
+
+    FWorld World( Desc );
+
+    const Maths::FMat4x4f Initial = Maths::FMat4x4f::Translate( Maths::FVec3f( 1.0F, 2.0F, 3.0F ) );
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned = World.TrySpawnSpatialActor<FNoopActor>( Initial );
+    LUMEN_CHECK_HAS_VALUE( Spawned );
+
+    const FSpatialCommittedView Committed = World.GetSpatialRegistry().GetCommittedView();
+    LUMEN_CHECK_EQ( Committed.EntityIDs.size(), 1ULL );
+    LUMEN_CHECK_EQ( Committed.EntityIDs.front(), ( *Spawned )->GetId() );
+    LUMEN_CHECK_TRUE( Committed.Transforms.front() == Initial );
+}
+
+LUMEN_TEST( FWorld_Capacity, SpatialSpawnRollsBackWhenRegistryIsFull )
+{
+    FWorldDesc Desc;
+    Desc.WorkerCount = 1U;
+    Desc.MaxActors   = 1ULL;
+
+    FWorld World( Desc );
+
+    /**
+     * INFO: Fill the world's spatial registry (capacity follows MaxActors) with a foreign ID so
+     *       the registration step of the spatial spawn recipe is the one that fails.
+     */
+    const TExpected<void, ESpatialRegistryError> Filled =
+        World.GetSpatialRegistry().TryRegisterSpatialEntity( 0x0000'0000'0BAD'0001ULL );
+    LUMEN_CHECK_HAS_VALUE( Filled );
+
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned =
+        World.TrySpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
+    LUMEN_CHECK_HAS_ERROR( Spawned );
+    LUMEN_CHECK_EQ( Spawned.Error(), EActorSpawnError::SpatialRegistrationFailed );
+
+    /**
+     * INFO: The rolled-back actor must not leak world capacity nor a registry entry.
+     */
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Replacement = World.TrySpawnActor<FNoopActor>();
+    LUMEN_CHECK_HAS_VALUE( Replacement );
+    LUMEN_CHECK_EQ( World.GetSpatialRegistry().GetCommittedView().EntityIDs.size(), 1ULL );
 }
 
 } // namespace Lumen

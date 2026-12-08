@@ -63,6 +63,7 @@ enum class EActorSpawnError : UInt8
     WorldCapacityExceeded,
     DeferredQueueFull,
     WorldClosed,
+    SpatialRegistrationFailed,
 };
 
 /**

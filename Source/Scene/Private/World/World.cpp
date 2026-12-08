@@ -1139,7 +1139,21 @@ Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActorImp
         }
     }
 
-    Actor->MarkPendingKill();
+    TeardownActor( Actor );
+    return {};
+}
+
+/* */
+
+void Lumen::FWorld::TeardownActor ( const TSharedPtr<AActor> &InActor ) noexcept
+{
+    const ActorID InId = InActor->GetId();
+    if ( not Actors.contains( InId ) )
+    {
+        return;
+    }
+
+    InActor->MarkPendingKill();
     Registry.UnregisterSpatialEntity( InId );
     static_cast<void>( CameraRegistry.TryUnregister( InId ) );
     if ( IsPartitionEnabled() )
@@ -1152,7 +1166,7 @@ Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActorImp
         static_cast<void>( Hierarchy.Unregister( InId ) );
     }
 
-    Actors.erase( ActorIterator );
+    Actors.erase( InId );
     for ( auto ActiveIterator = ActiveActors.begin(); ActiveIterator != ActiveActors.end(); ++ActiveIterator )
     {
         if ( ( *ActiveIterator )->GetId() == InId )
@@ -1162,10 +1176,9 @@ Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActorImp
         }
     }
 
-    Actor->EndPlay();
-    Actor->Retire();
+    InActor->EndPlay();
+    InActor->Retire();
     bNeedsSorting = true;
-    return {};
 }
 
 Lumen::TExpected<void, Lumen::ESceneHierarchyError>
