@@ -20,9 +20,9 @@ Lumen::Launch::TLaunchResult<Lumen::Runtime::FEngineConfig> LaunchCommandHelp ( 
 {
     const Lumen::FString Help = Lumen::Parser::BuildCommandLineHelp( Lumen::Runtime::FEngineConfig{} );
 
-    LUMEN_LOG_DISPLAY( Lumen::Launch::LaunchLog, "Usage: {} [--Section.Field=Value ...] (bare --Section.Flag means true)\n\n",
+    LUMEN_LOG_DISPLAY( Lumen::Launch::LaunchLog, "Usage: {} [--Section.Field=Value ...] (bare --Section.Flag means true)\n",
                        Program );
-    LUMEN_LOG_DISPLAY( Lumen::Launch::LaunchLog, "{}", Help );
+    LUMEN_LOG_DISPLAY( Lumen::Launch::LaunchLog, "Parameters:\n{}", Help );
     return LaunchFailure( Lumen::Launch::ELaunchErrorCode::HelpRequested, "Command-line help printed to stdout." );
 }
 
