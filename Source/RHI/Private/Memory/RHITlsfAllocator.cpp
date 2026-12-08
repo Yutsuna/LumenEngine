@@ -27,6 +27,8 @@ Lumen::RHI::FRHITlsfAllocator::FRHITlsfAllocator ( const UInt64 InCapacity ) noe
     }
 }
 
+/* */
+
 void Lumen::RHI::FRHITlsfAllocator::GetBucket ( const UInt64 InSize, USize &OutFirst, USize &OutSecond ) noexcept
 {
     const UInt32 Bits  = InSize == 0ULL ? 0U : static_cast<UInt32>( std::bit_width( InSize ) );
@@ -34,6 +36,8 @@ void Lumen::RHI::FRHITlsfAllocator::GetBucket ( const UInt64 InSize, USize &OutF
     const UInt32 Shift = OutFirst > 4U ? static_cast<UInt32>( OutFirst - 4U ) : 0U;
     OutSecond          = static_cast<USize>( ( InSize >> Shift ) & 0xFULL );
 }
+
+/* */
 
 void Lumen::RHI::FRHITlsfAllocator::InsertFreeRange ( const FFreeRange InRange ) noexcept
 {
@@ -95,8 +99,10 @@ Lumen::RHI::FRHITlsfAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
                                    .Heap        = nullptr };
         }
     }
-    return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "TLSF allocator exhausted" ) );
+    return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "TLSF allocator exhausted" ) );
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHITlsfAllocator::Free ( const FRHIAllocation &InAllocation ) noexcept
 {
@@ -114,7 +120,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHITlsfAllocator::Free ( const FRHIAllocat
     }
     if ( not bFound )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "TLSF allocation is not active" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "TLSF allocation is not active" ) );
     }
     TVector<FFreeRange> Ranges;
 
@@ -159,6 +165,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHITlsfAllocator::Free ( const FRHIAllocat
     return {};
 }
 
+/* */
+
 void Lumen::RHI::FRHITlsfAllocator::Reset () noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
@@ -174,6 +182,8 @@ void Lumen::RHI::FRHITlsfAllocator::Reset () noexcept
     }
     Stats.Used = 0ULL;
 }
+
+/* */
 
 Lumen::RHI::FRHIAllocatorStats Lumen::RHI::FRHITlsfAllocator::GetStats () const noexcept
 {

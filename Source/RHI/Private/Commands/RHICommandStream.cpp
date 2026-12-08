@@ -44,7 +44,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICommandStream::WritePayload ( const UIn
 
     if ( not PayloadSize )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidCommand( "Command payload is too large" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidCommand( "Command payload is too large" ) );
     }
     if ( Chunks.empty() )
     {
@@ -59,7 +59,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICommandStream::WritePayload ( const UIn
 
     if ( not Required )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Command payload is too large" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Command payload is too large" ) );
     }
 
     if ( Chunks[CurrentChunk].size() > ChunkCapacity or *Required > ChunkCapacity - Chunks[CurrentChunk].size() )
@@ -92,13 +92,13 @@ Lumen::RHI::FRHICommandStream::Read ( const USize InIndex ) const noexcept
 {
     if ( InIndex >= Records.size() )
     {
-        return TUnexpected<FRHIError>( StreamError( "Command index is outside the stream" ) );
+        return MakeUnexpected<FRHIError>( StreamError( "Command index is outside the stream" ) );
     }
 
     const FRecord &Record = Records[InIndex];
     if ( Record.ChunkIndex >= Chunks.size() )
     {
-        return TUnexpected<FRHIError>( StreamError( "Command chunk is invalid" ) );
+        return MakeUnexpected<FRHIError>( StreamError( "Command chunk is invalid" ) );
     }
 
     const TVector<Byte> &Chunk = Chunks[Record.ChunkIndex];
@@ -108,7 +108,7 @@ Lumen::RHI::FRHICommandStream::Read ( const USize InIndex ) const noexcept
 
     if ( not PayloadEnd or *PayloadEnd > Chunk.size() or Record.Offset % alignof( FHeader ) != 0U )
     {
-        return TUnexpected<FRHIError>( StreamError( "Command range is truncated or misaligned" ) );
+        return MakeUnexpected<FRHIError>( StreamError( "Command range is truncated or misaligned" ) );
     }
 
     FHeader Header{};
@@ -116,7 +116,7 @@ Lumen::RHI::FRHICommandStream::Read ( const USize InIndex ) const noexcept
     std::memcpy( std::addressof( Header ), Chunk.data() + Record.Offset, sizeof( Header ) );
     if ( Header.Magic != CommandMagic or Header.Reserved != 0U or Header.PayloadSize != Record.PayloadSize )
     {
-        return TUnexpected<FRHIError>( StreamError( "Command header is corrupted" ) );
+        return MakeUnexpected<FRHIError>( StreamError( "Command header is corrupted" ) );
     }
     return FRHICommandView{ .Opcode  = Header.Opcode,
                             .Payload = TSpan<const Byte>( Chunk.data() + *End, static_cast<USize>( Header.PayloadSize ) ) };

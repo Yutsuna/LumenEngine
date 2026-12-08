@@ -10,7 +10,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHITextureDesc::Validate () const noexcept
          MipCount > Extent.GetMaxMipLevelCount() or LayerCount == 0U or ToSampleCount( SampleCount ) == 0U or
          not IsValidRHIResourceUsage( Usage ) or not IsValidRHIResourceState( InitialState ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidResource( "Invalid texture description" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Invalid texture description" ) );
     }
     return {};
 }

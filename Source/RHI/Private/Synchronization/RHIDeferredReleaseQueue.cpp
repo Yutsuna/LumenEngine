@@ -14,12 +14,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDeferredReleaseQueue::Enqueue ( const F
 {
     if ( not InRelease )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidSynchronization( "Release callback is empty" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidSynchronization( "Release callback is empty" ) );
     }
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     if ( bShutdown )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidState( ERHIErrorCondition::Synchronization, "Deferred release queue is shut down" ) );
     }
     Entries.push_back( { InRequired, std::move( InRelease ) } );

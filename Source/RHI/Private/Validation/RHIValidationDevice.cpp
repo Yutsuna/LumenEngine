@@ -91,10 +91,10 @@ Lumen::RHI::FRHIValidationDevice::CreatePlacedBuffer ( const FRHIBufferDesc &InD
 {
     if ( InAllocation.Heap == nullptr or UnwrapRHIObject( InAllocation.Heap ) != UnwrapRHIObject( InHeap.Get() ) )
     {
-        return TUnexpected<FRHIError>( State->GetReporter()
-                                           ->Reject( ERHIValidationMessageCode::InvalidDescriptor, ERHIErrorCondition::Memory,
-                                                     "Placed buffer allocation does not identify the supplied heap", this )
-                                           .Error() );
+        return MakeUnexpected<FRHIError>( State->GetReporter()
+                                              ->Reject( ERHIValidationMessageCode::InvalidDescriptor, ERHIErrorCondition::Memory,
+                                                        "Placed buffer allocation does not identify the supplied heap", this )
+                                              .Error() );
     }
     return State->ValidateObject( *InHeap, ERHIValidationObjectKind::Heap )
         .AndThen( [this, &InDesc, &InHeap, &InAllocation] () noexcept -> TExpected<TSharedRef<IRHIBuffer>, FRHIError>
@@ -128,10 +128,10 @@ Lumen::RHI::FRHIValidationDevice::CreatePlacedTexture ( const FRHITextureDesc &I
 {
     if ( InAllocation.Heap == nullptr or UnwrapRHIObject( InAllocation.Heap ) != UnwrapRHIObject( InHeap.Get() ) )
     {
-        return TUnexpected<FRHIError>( State->GetReporter()
-                                           ->Reject( ERHIValidationMessageCode::InvalidDescriptor, ERHIErrorCondition::Memory,
-                                                     "Placed texture allocation does not identify the supplied heap", this )
-                                           .Error() );
+        return MakeUnexpected<FRHIError>( State->GetReporter()
+                                              ->Reject( ERHIValidationMessageCode::InvalidDescriptor, ERHIErrorCondition::Memory,
+                                                        "Placed texture allocation does not identify the supplied heap", this )
+                                              .Error() );
     }
 
     return State->ValidateObject( *InHeap, ERHIValidationObjectKind::Heap )
@@ -154,10 +154,10 @@ Lumen::RHI::FRHIValidationDevice::CreateTextureView ( const FRHITextureViewDesc 
 {
     if ( not InDesc.Texture )
     {
-        return TUnexpected<FRHIError>( State->GetReporter()
-                                           ->Reject( ERHIValidationMessageCode::InvalidDescriptor, ERHIErrorCondition::Resource,
-                                                     "Texture view has no parent", this )
-                                           .Error() );
+        return MakeUnexpected<FRHIError>( State->GetReporter()
+                                              ->Reject( ERHIValidationMessageCode::InvalidDescriptor,
+                                                        ERHIErrorCondition::Resource, "Texture view has no parent", this )
+                                              .Error() );
     }
     return State->ValidateObject( *InDesc.Texture, ERHIValidationObjectKind::Texture )
         .AndThen( [this, &InDesc] () noexcept -> TExpected<TSharedRef<IRHITextureView>, FRHIError>
@@ -326,10 +326,10 @@ Lumen::RHI::FRHIValidationDevice::CreateCommandList ( const TSharedRef<IRHIComma
         auto *ValidationAllocator = dynamic_cast<FRHIValidationCommandAllocator *>( InAllocator.Get() );
         if ( ValidationAllocator == nullptr )
         {
-            return TUnexpected<FRHIError>( State->GetReporter()
-                                               ->Reject( ERHIValidationMessageCode::ForeignObject, ERHIErrorCondition::Command,
-                                                         "Command allocator belongs to another validation layer", this )
-                                               .Error() );
+            return MakeUnexpected<FRHIError>( State->GetReporter()
+                                                  ->Reject( ERHIValidationMessageCode::ForeignObject, ERHIErrorCondition::Command,
+                                                            "Command allocator belongs to another validation layer", this )
+                                                  .Error() );
         }
         return Underlying->CreateCommandList( UnwrapRHIShared( InAllocator ) )
             .Transform( [this, &InAllocator] ( TSharedRef<IRHICommandList> &&InList ) noexcept -> TSharedRef<IRHICommandList>

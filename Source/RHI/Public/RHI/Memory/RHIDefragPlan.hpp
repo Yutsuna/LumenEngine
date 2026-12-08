@@ -2,6 +2,7 @@
  * @file RHIDefragPlan.hpp
  * @brief Defines a validated defragmentation plan.
  */
+
 #pragma once
 
 #include <RHI/Memory/RHIAllocation.hpp>
@@ -29,6 +30,7 @@ namespace RHI
         FRHIAllocation Destination;
         FRHITimelineValue Completion = {};
     };
+
     /**
      * @struct FRHIDefragPlan
      * @brief Ordered moves and estimated reclaimed bytes.
@@ -40,6 +42,7 @@ namespace RHI
         TVector<FRHIDefragMove> Moves;
         UInt64 ReclaimedBytes                = 0ULL;
         FRHITimelineValue ObservedCompletion = {};
+
         /**
          * @brief Validates moves, sources and destinations.
          * @details Overlap is evaluated per heap: two destinations in distinct heaps never
@@ -48,6 +51,7 @@ namespace RHI
          */
         [[nodiscard]] FRHIExpected Validate () const noexcept;
     };
+
 } // namespace RHI
 
 } // namespace Lumen

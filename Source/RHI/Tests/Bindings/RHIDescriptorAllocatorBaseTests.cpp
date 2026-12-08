@@ -22,7 +22,7 @@ namespace RHI
             {
                 if ( InCapacity == 0U )
                 {
-                    return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Zero capacity" ) );
+                    return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Zero capacity" ) );
                 }
                 ++CreateCount;
                 return 42ULL;

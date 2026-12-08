@@ -61,7 +61,7 @@ Lumen::RHI::Tests::FNullSwapchain::GetImage ( const UInt32 InIndex ) const noexc
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     if ( InIndex >= Images.size() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Swapchain image index is out of range" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Swapchain image index is out of range" ) );
     }
     return Images[InIndex];
 }
@@ -74,23 +74,23 @@ Lumen::RHI::Tests::FNullSwapchain::AcquireNextImage () noexcept
     {
         const ERHIErrorCode Code =
             Device->GetStatus() == ERHIDeviceStatus::Lost ? ERHIErrorCode::DeviceLost : ERHIErrorCode::DeviceClosed;
-        return TUnexpected<FRHIError>( FRHIError( Code, ERHIErrorCondition::Device, "Swapchain device is unavailable" ) );
+        return MakeUnexpected<FRHIError>( FRHIError( Code, ERHIErrorCondition::Device, "Swapchain device is unavailable" ) );
     }
     if ( FaultPlan )
     {
         if ( const TOptional<FRHIError> Error = FaultPlan->ShouldFail( "AcquireNextImage" ) )
         {
-            return TUnexpected<FRHIError>( *Error );
+            return MakeUnexpected<FRHIError>( *Error );
         }
     }
     if ( bOutOfDate )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfDate( ERHIErrorCondition::Presentation, "Null swapchain is out of date" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfDate( ERHIErrorCondition::Presentation, "Null swapchain is out of date" ) );
     }
     const UInt32 ImageCount = static_cast<UInt32>( Images.size() );
     if ( ImageCount == 0U )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Presentation, "Swapchain has no initialized images" ) );
     }
     UInt32 Selected = ImageCount;
@@ -105,7 +105,7 @@ Lumen::RHI::Tests::FNullSwapchain::AcquireNextImage () noexcept
     }
     if ( Selected == ImageCount )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Presentation, "Every swapchain image is acquired" ) );
     }
     if ( PresentSemaphores[Selected]->GetValue() != 0ULL )
@@ -113,13 +113,13 @@ Lumen::RHI::Tests::FNullSwapchain::AcquireNextImage () noexcept
         const FRHIExpected Reclaimed = PresentSemaphores[Selected]->Wait( 1ULL, 0.0 );
         if ( not Reclaimed )
         {
-            return TUnexpected<FRHIError>( Reclaimed.Error() );
+            return MakeUnexpected<FRHIError>( Reclaimed.Error() );
         }
     }
     const FRHIExpected Signaled = AcquireSemaphores[Selected]->Signal( 1ULL );
     if ( not Signaled )
     {
-        return TUnexpected<FRHIError>( Signaled.Error() );
+        return MakeUnexpected<FRHIError>( Signaled.Error() );
     }
     Acquired[Selected] = true;
     Cursor             = ( Selected + 1U ) % ImageCount;
@@ -142,36 +142,36 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullSwapchain::Present ( IRHIQueue 
     {
         const ERHIErrorCode Code =
             Device->GetStatus() == ERHIDeviceStatus::Lost ? ERHIErrorCode::DeviceLost : ERHIErrorCode::DeviceClosed;
-        return TUnexpected<FRHIError>( FRHIError( Code, ERHIErrorCondition::Device, "Swapchain device is unavailable" ) );
+        return MakeUnexpected<FRHIError>( FRHIError( Code, ERHIErrorCondition::Device, "Swapchain device is unavailable" ) );
     }
     if ( FaultPlan )
     {
         if ( const TOptional<FRHIError> Error = FaultPlan->ShouldFail( "Present" ) )
         {
-            return TUnexpected<FRHIError>( *Error );
+            return MakeUnexpected<FRHIError>( *Error );
         }
     }
     if ( bOutOfDate )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfDate( ERHIErrorCondition::Presentation, "Null swapchain is out of date" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfDate( ERHIErrorCondition::Presentation, "Null swapchain is out of date" ) );
     }
     if ( InQueue.GetType() != ERHIQueueType::Graphics or InImage.ImageIndex >= Images.size() or not InImage.Image or
          not InImage.AcquireSemaphore or not InImage.PresentSemaphore )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Invalid presentation queue or acquired image" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Invalid presentation queue or acquired image" ) );
     }
     const UInt32 Index = InImage.ImageIndex;
     if ( not Acquired[Index] or InImage.Image != Images[Index] or InImage.AcquireSemaphore != AcquireSemaphores[Index] or
          InImage.PresentSemaphore != PresentSemaphores[Index] )
     {
-        return TUnexpected<FRHIError>( FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Presentation,
-                                                  "Acquired image token is stale or already presented" ) );
+        return MakeUnexpected<FRHIError>( FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Presentation,
+                                                     "Acquired image token is stale or already presented" ) );
     }
     if ( InRenderComplete != nullptr )
     {
         if ( InRenderComplete->GetDesc().Type != ERHISemaphoreType::Binary )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Render-complete semaphore must be binary" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Render-complete semaphore must be binary" ) );
         }
         const FRHIExpected Waited = InRenderComplete->Wait( 1ULL, 0.0 );
         if ( not Waited )
@@ -204,21 +204,21 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullSwapchain::Resize ( const FRHIE
     {
         const ERHIErrorCode Code =
             Device->GetStatus() == ERHIDeviceStatus::Lost ? ERHIErrorCode::DeviceLost : ERHIErrorCode::DeviceClosed;
-        return TUnexpected<FRHIError>( FRHIError( Code, ERHIErrorCondition::Device, "Swapchain device is unavailable" ) );
+        return MakeUnexpected<FRHIError>( FRHIError( Code, ERHIErrorCondition::Device, "Swapchain device is unavailable" ) );
     }
     if ( FaultPlan )
     {
         if ( const TOptional<FRHIError> Error = FaultPlan->ShouldFail( "Resize" ) )
         {
-            return TUnexpected<FRHIError>( *Error );
+            return MakeUnexpected<FRHIError>( *Error );
         }
     }
     for ( const Bool bAcquired : Acquired )
     {
         if ( bAcquired )
         {
-            return TUnexpected<FRHIError>( FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Presentation,
-                                                      "Cannot resize while an image is acquired" ) );
+            return MakeUnexpected<FRHIError>( FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Presentation,
+                                                         "Cannot resize while an image is acquired" ) );
         }
     }
     FRHISwapchainDesc NewDesc     = Desc;
@@ -277,19 +277,19 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullSwapchain::RebuildImages () noe
         const TExpected<TSharedRef<IRHITexture>, FRHIError> Texture = Device->CreateTexture( TextureDesc );
         if ( not Texture )
         {
-            return TUnexpected<FRHIError>( Texture.Error() );
+            return MakeUnexpected<FRHIError>( Texture.Error() );
         }
         FRHISemaphoreDesc SemaphoreDesc;
         SemaphoreDesc.Type                                            = ERHISemaphoreType::Binary;
         const TExpected<TSharedRef<IRHISemaphore>, FRHIError> Acquire = Device->CreateSemaphore( SemaphoreDesc );
         if ( not Acquire )
         {
-            return TUnexpected<FRHIError>( Acquire.Error() );
+            return MakeUnexpected<FRHIError>( Acquire.Error() );
         }
         const TExpected<TSharedRef<IRHISemaphore>, FRHIError> Present = Device->CreateSemaphore( SemaphoreDesc );
         if ( not Present )
         {
-            return TUnexpected<FRHIError>( Present.Error() );
+            return MakeUnexpected<FRHIError>( Present.Error() );
         }
         NewImages.push_back( *Texture );
         NewAcquireSemaphores.push_back( *Acquire );

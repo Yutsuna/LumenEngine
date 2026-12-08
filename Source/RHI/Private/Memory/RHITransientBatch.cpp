@@ -5,10 +5,16 @@
 
 #include <RHI/Memory/RHITransientBatch.hpp>
 
+/**
+ * Public
+ */
+
 Lumen::Bool Lumen::RHI::FRHITransientDesc::Validate () const noexcept
 {
     return Lifetime.IsValid() and Requirements.ToAllocationDesc().HasValue();
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHITransientBatch::Validate () const noexcept
 {
@@ -16,7 +22,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHITransientBatch::Validate () const noexc
     {
         if ( not Request.Validate() )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid transient request" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid transient request" ) );
         }
     }
     return {};

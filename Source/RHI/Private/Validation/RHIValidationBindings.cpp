@@ -237,7 +237,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::Write ( const TSp
         }
         catch ( ... )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Failed to unwrap binding resource" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Failed to unwrap binding resource" ) );
         }
     }
     return Underlying->Write( Unwrapped );

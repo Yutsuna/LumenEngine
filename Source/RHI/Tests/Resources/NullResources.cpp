@@ -35,14 +35,14 @@ Lumen::RHI::Tests::FNullBuffer::Map ( const UInt64 InOffset, const UInt64 InSize
 {
     if ( not IsRHICpuAccessible( Desc.MemoryClass ) or InOffset > Desc.Size or InSize > Desc.Size - InOffset )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidResource( "Invalid Null buffer mapping" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Invalid Null buffer mapping" ) );
     }
     if ( Heap )
     {
         const TOptional<UInt64> HeapOffset = RHICheckedAdd( Allocation.Offset, InOffset );
         if ( not HeapOffset )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidResource( "Placed Null buffer mapping overflows" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Placed Null buffer mapping overflows" ) );
         }
         return Heap->Map( *HeapOffset, InSize );
     }

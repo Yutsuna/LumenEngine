@@ -2,6 +2,7 @@
  * @file IRHIAllocator.hpp
  * @brief Declares the address allocator SPI.
  */
+
 #pragma once
 
 #include <RHI/Memory/RHIAllocation.hpp>

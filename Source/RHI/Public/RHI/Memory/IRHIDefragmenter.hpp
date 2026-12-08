@@ -2,6 +2,7 @@
  * @file IRHIDefragmenter.hpp
  * @brief Declares defragmentation planning and execution.
  */
+
 #pragma once
 
 #include <Memory/Span.hpp>
@@ -29,9 +30,11 @@ namespace RHI
          */
         [[nodiscard]] virtual TExpected<FRHIDefragPlan, FRHIError>
         BuildPlan ( TSpan<const FRHIAllocation> InAllocations ) noexcept = 0;
+
         /** @brief Schedules a previously validated plan. */
         [[nodiscard]] virtual FRHIExpected Execute ( const FRHIDefragPlan &InPlan ) noexcept = 0;
     };
+
 } // namespace RHI
 
 } // namespace Lumen

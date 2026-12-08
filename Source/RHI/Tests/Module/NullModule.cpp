@@ -34,7 +34,7 @@ Lumen::RHI::Tests::FNullModule::CreateDevice ( const FRHIDeviceDesc &InDesc ) no
         .OrElse(
             [] ( const FRHIError &InError ) noexcept -> FRHIExpected
     {
-        return TUnexpected<FRHIError>( InError );
+        return MakeUnexpected<FRHIError>( InError );
     } )
         .AndThen( [this] () noexcept -> TExpected<TSharedRef<IRHIDevice>, FRHIError>
     {

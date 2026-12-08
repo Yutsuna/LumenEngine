@@ -2,6 +2,7 @@
  * @file RHIAllocation.hpp
  * @brief Defines a placed memory range.
  */
+
 #pragma once
 
 #include <RHI/Memory/RHIMemoryClass.hpp>
@@ -15,6 +16,7 @@ namespace RHI
 {
 
     class IRHIHeap;
+
     /**
      * @struct FRHIAllocation
      * @brief Non-owning description of an allocated heap range.
@@ -27,14 +29,15 @@ namespace RHI
         UInt64 Alignment            = 1ULL;
         ERHIMemoryClass MemoryClass = ERHIMemoryClass::DeviceLocal;
         IRHIHeap *Heap              = nullptr;
+
         /** @return True for a nonempty identified range. */
-        [[nodiscard]] constexpr Bool IsValid () const noexcept
-        {
-            return Id.IsValid() and Size > 0ULL;
-        }
+        [[nodiscard]] constexpr Bool IsValid () const noexcept;
+
         /** @return True when the half-open range lies inside this allocation. */
         [[nodiscard]] Bool Contains ( UInt64 InOffset, UInt64 InSize ) const noexcept;
     };
 } // namespace RHI
 
 } // namespace Lumen
+
+#include "Inline/RHIAllocation.inl"

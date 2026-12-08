@@ -2,6 +2,7 @@
  * @file RHIReadbackAllocator.hpp
  * @brief Declares the mapped readback ring implementation.
  */
+
 #pragma once
 
 #include <RHI/Memory/IRHIReadbackAllocator.hpp>
@@ -28,6 +29,8 @@ namespace RHI
 
         /** @brief Creates a ring over the complete readback buffer. */
         FRHIReadbackAllocator ( TSharedRef<IRHIBuffer> InBuffer, FRHIObjectId InId ) noexcept;
+
+    public:
 
         /** @brief Allocates a contiguous region of the readback buffer. */
         TExpected<FRHIAllocation, FRHIError> Allocate ( const FRHIAllocationDesc &InDesc ) noexcept override;

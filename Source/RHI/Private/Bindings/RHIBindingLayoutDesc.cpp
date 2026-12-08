@@ -18,18 +18,20 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBindingLayoutDesc::Validate () const no
     {
         if ( Entries[First].Count == 0U or Entries[First].Stages == ERHIShaderStage::None )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid binding entry" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid binding entry" ) );
         }
         for ( USize Second = First + 1U; Second < Entries.size(); ++Second )
         {
             if ( Entries[First].Slot == Entries[Second].Slot )
             {
-                return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Duplicate binding slot" ) );
+                return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Duplicate binding slot" ) );
             }
         }
     }
     return {};
 }
+
+/* */
 
 Lumen::UInt64 Lumen::RHI::FRHIBindingLayoutDesc::GetHash () const noexcept
 {

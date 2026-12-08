@@ -40,7 +40,12 @@ Lumen::RHI::FRHIBufferPool::FRHIBufferPool ( IRHIDevice &InDevice, const FRHIObj
     /* */
 }
 
+/* */
+
 LUMEN_RHI_OBJECT_FORWARDERS( RHI, FRHIBufferPool )
+
+/* */
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIBufferPool::Acquire ( const FRHIBufferDesc &InDesc ) noexcept
 {
@@ -49,6 +54,7 @@ Lumen::RHI::FRHIBufferPool::Acquire ( const FRHIBufferDesc &InDesc ) noexcept
     for ( USize Index = 0U; Index < Released.size(); ++Index )
     {
         const FEntry &Entry = Released[Index];
+
         if ( IsRHICompletionReached( CurrentCompleted, Entry.Completion ) and
              AreBufferDescsCompatible( Entry.Buffer->GetDesc(), InDesc ) )
         {
@@ -60,12 +66,16 @@ Lumen::RHI::FRHIBufferPool::Acquire ( const FRHIBufferDesc &InDesc ) noexcept
     return Device->CreateBuffer( InDesc );
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBufferPool::Release ( TSharedRef<IRHIBuffer> InBuffer,
                                                                const FRHITimelineValue InCompletion ) noexcept
 {
-    Released.push_back( FEntry{ .Buffer = std::move( InBuffer ), .Completion = InCompletion } );
+    Released.push_back( { .Buffer = std::move( InBuffer ), .Completion = InCompletion } );
     return {};
 }
+
+/* */
 
 void Lumen::RHI::FRHIBufferPool::AdvanceCompleted ( const FRHITimelineValue InCompleted ) noexcept
 {
@@ -74,6 +84,8 @@ void Lumen::RHI::FRHIBufferPool::AdvanceCompleted ( const FRHITimelineValue InCo
         CurrentCompleted = InCompleted;
     }
 }
+
+/* */
 
 Lumen::USize Lumen::RHI::FRHIBufferPool::GetPendingCount () const noexcept
 {

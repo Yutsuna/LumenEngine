@@ -18,6 +18,8 @@ Lumen::RHI::FRHIRingAllocator::FRHIRingAllocator ( const UInt64 InCapacity ) noe
     Stats.Capacity = InCapacity;
 }
 
+/* */
+
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIRingAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
@@ -63,8 +65,11 @@ Lumen::RHI::FRHIRingAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
         }
         Start = 0ULL;
     }
-    return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Ring has no completed contiguous range" ) );
+    return MakeUnexpected<FRHIError>(
+        MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Ring has no completed contiguous range" ) );
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRingAllocator::Free ( const FRHIAllocation &InAllocation ) noexcept
 {
@@ -79,8 +84,10 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRingAllocator::Free ( const FRHIAllocat
             return {};
         }
     }
-    return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Ring allocation is not active" ) );
+    return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Ring allocation is not active" ) );
 }
+
+/* */
 
 void Lumen::RHI::FRHIRingAllocator::Reset () noexcept
 {
@@ -89,6 +96,8 @@ void Lumen::RHI::FRHIRingAllocator::Reset () noexcept
     Cursor     = 0ULL;
     Stats.Used = 0ULL;
 }
+
+/* */
 
 Lumen::RHI::FRHIAllocatorStats Lumen::RHI::FRHIRingAllocator::GetStats () const noexcept
 {

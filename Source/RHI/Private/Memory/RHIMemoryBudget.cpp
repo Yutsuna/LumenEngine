@@ -5,10 +5,16 @@
 
 #include <RHI/Memory/RHIMemoryBudget.hpp>
 
+/**
+ * Public
+ */
+
 Lumen::RHI::FRHIMemoryBudget::FRHIMemoryBudget ( const UInt64 InCapacity ) noexcept : Capacity( InCapacity ), Used( 0ULL )
 {
     /* */
 }
+
+/* */
 
 Lumen::Bool Lumen::RHI::FRHIMemoryBudget::TryReserve ( const UInt64 InSize ) noexcept
 {
@@ -27,6 +33,8 @@ Lumen::Bool Lumen::RHI::FRHIMemoryBudget::TryReserve ( const UInt64 InSize ) noe
     }
 }
 
+/* */
+
 void Lumen::RHI::FRHIMemoryBudget::Release ( const UInt64 InSize ) noexcept
 {
     UInt64 Current = Used.load( std::memory_order_relaxed );
@@ -36,6 +44,8 @@ void Lumen::RHI::FRHIMemoryBudget::Release ( const UInt64 InSize ) noexcept
         /* */
     }
 }
+
+/* */
 
 Lumen::UInt64 Lumen::RHI::FRHIMemoryBudget::GetUsed () const noexcept
 {

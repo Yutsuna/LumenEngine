@@ -13,7 +13,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRenderingAttachment::Validate ( const B
     const TSharedPtr<IRHITexture> Texture = View ? View->GetTexture() : TSharedPtr<IRHITexture>{};
     if ( not Texture or LoadOp > ERHIRenderingLoadOp::DontCare or StoreOp > ERHIRenderingStoreOp::DontCare )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid rendering attachment" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid rendering attachment" ) );
     }
     ERHIFormat Format = View->GetDesc().Format;
     if ( Format == ERHIFormat::Unknown )
@@ -27,7 +27,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRenderingAttachment::Validate ( const B
                                             : std::holds_alternative<FRHIColorClearValue>( ClearValue );
     if ( not bAspectValid or not bClearValid )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Attachment format or clear type is invalid" ) );
     }
     return {};
@@ -37,7 +37,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRenderingDesc::Validate () const noexce
 {
     if ( not Area.IsValid() or ( ColorAttachments.empty() and not DepthStencilAttachment.View ) )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Rendering area or attachments are empty" ) );
     }
 
@@ -60,7 +60,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRenderingDesc::Validate () const noexce
     if ( ViewDesc.Range.BaseMip >= TextureDesc.MipCount or ViewDesc.Range.BaseMip >= TextureDesc.Extent.GetMaxMipLevelCount() or
          not ViewDesc.Range.IsContainedIn( TextureDesc.MipCount, TextureDesc.LayerCount ) )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Attachment mip level is outside the texture mip chain" ) );
     }
 
@@ -71,7 +71,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRenderingDesc::Validate () const noexce
     if ( Area.Position.X < 0 or Area.Position.Y < 0 or static_cast<UInt64>( Area.Position.X ) + Area.Size.Width > Width or
          static_cast<UInt64>( Area.Position.Y ) + Area.Size.Height > Height )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Rendering area exceeds attachment extent" ) );
     }
 
@@ -79,7 +79,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRenderingDesc::Validate () const noexce
     {
         if ( Attachment.View->GetTexture()->GetDesc().SampleCount != Texture->GetDesc().SampleCount )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Attachment sample counts differ" ) );
         }
     }
@@ -87,7 +87,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRenderingDesc::Validate () const noexce
     if ( DepthStencilAttachment.View and
          DepthStencilAttachment.View->GetTexture()->GetDesc().SampleCount != Texture->GetDesc().SampleCount )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Attachment sample counts differ" ) );
+        return MakeUnexpected<FRHIError>(
+            MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Attachment sample counts differ" ) );
     }
     return {};
 }

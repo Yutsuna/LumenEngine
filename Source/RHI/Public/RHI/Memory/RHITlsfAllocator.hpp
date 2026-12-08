@@ -2,6 +2,7 @@
  * @file RHITlsfAllocator.hpp
  * @brief Declares a two-level segregated free-list allocator.
  */
+
 #pragma once
 
 #include <HAL/PlatformMutex.hpp>

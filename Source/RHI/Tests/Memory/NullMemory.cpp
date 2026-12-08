@@ -36,7 +36,7 @@ Lumen::RHI::Tests::FNullHeap::Map ( const UInt64 InOffset, const UInt64 InSize )
 {
     if ( not IsRHICpuAccessible( Desc.MemoryClass ) or InOffset > Desc.Size or InSize > Desc.Size - InOffset )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Null heap mapping is outside or not CPU visible" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Null heap mapping is outside or not CPU visible" ) );
     }
     return TSpan<Byte>( Storage.Get() + static_cast<USize>( InOffset ), static_cast<USize>( InSize ) );
 }

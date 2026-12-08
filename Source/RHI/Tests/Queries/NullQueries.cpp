@@ -40,14 +40,14 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueryPool::ReadResults ( const 
     {
         if ( TOptional<FRHIError> Error = FaultPlan->ShouldFail( "ReadResults" ) )
         {
-            return TUnexpected<FRHIError>( *Error );
+            return MakeUnexpected<FRHIError>( *Error );
         }
     }
     const UInt32 ValueCount = GetRHIQueryValueCount( Desc.Type ).ValueOr( 0U );
     if ( InFirstQuery > Desc.Count or InQueryCount > Desc.Count - InFirstQuery or
          InDestination.size() < static_cast<USize>( InQueryCount ) * ValueCount )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidQuery( "Query readback range or destination is invalid" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidQuery( "Query readback range or destination is invalid" ) );
     }
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     for ( UInt32 QueryOffset = 0U; QueryOffset < InQueryCount; ++QueryOffset )
@@ -55,7 +55,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueryPool::ReadResults ( const 
         const FEntry &Entry = Entries[InFirstQuery + QueryOffset];
         if ( not Entry.bAvailable or not IsRHICompletionReached( InCompleted, Entry.Availability ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Query, "Requested query result is unavailable" ) );
         }
         for ( UInt32 ValueIndex = 0U; ValueIndex < ValueCount; ++ValueIndex )
@@ -70,17 +70,17 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueryPool::Begin ( const UInt32
 {
     if ( TOptional<FRHIError> Error = CheckFault( "BeginQuery" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     if ( InIndex >= Entries.size() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidQuery( "Query index is out of range" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidQuery( "Query index is out of range" ) );
     }
     FEntry &Entry = Entries[InIndex];
     if ( Entry.bActive )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Query, "Query is already active" ) );
     }
     Entry         = {};
@@ -92,17 +92,17 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueryPool::End ( const UInt32 I
 {
     if ( TOptional<FRHIError> Error = CheckFault( "EndQuery" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     if ( InIndex >= Entries.size() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidQuery( "Query index is out of range" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidQuery( "Query index is out of range" ) );
     }
     FEntry &Entry = Entries[InIndex];
     if ( not Entry.bActive )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Query, "Query is not active" ) );
     }
     const UInt32 ValueCount = GetRHIQueryValueCount( Desc.Type ).ValueOr( 0U );
@@ -136,7 +136,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueryPool::SetQueryValue ( cons
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     if ( InIndex >= Entries.size() or Entries[InIndex].bActive )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidQuery( "Cannot set an invalid or active query result" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidQuery( "Cannot set an invalid or active query result" ) );
     }
     FEntry &Entry      = Entries[InIndex];
     Entry.Values[0]    = InValue;

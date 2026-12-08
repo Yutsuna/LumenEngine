@@ -12,14 +12,14 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIGraphicsPipelineDesc::Validate () const
          not DepthStencil.Validate() or not Rasterizer.Validate() or not Multisample.Validate() or
          Topology > ERHIPrimitiveTopology::PatchList or ( static_cast<UInt32>( DynamicStates ) & ~0x1FU ) != 0U )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid graphics pipeline" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid graphics pipeline" ) );
     }
     for ( const ERHIFormat Format : ColorFormats )
     {
         const TOptional<FRHIFormatInfo> Info = TryGetRHIFormatInfo( Format );
         if ( not Info or not Info->HasColor() )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid color attachment format" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid color attachment format" ) );
         }
     }
     if ( DepthStencilFormat != ERHIFormat::Unknown )
@@ -27,7 +27,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIGraphicsPipelineDesc::Validate () const
         const TOptional<FRHIFormatInfo> Info = TryGetRHIFormatInfo( DepthStencilFormat );
         if ( not Info or ( not Info->HasDepth() and not Info->HasStencil() ) )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid depth-stencil attachment format" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid depth-stencil attachment format" ) );
         }
     }
     return {};

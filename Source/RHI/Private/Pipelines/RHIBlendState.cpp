@@ -14,7 +14,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBlendState::Validate () const noexcept
              Attachment.SourceAlpha > ERHIBlendFactor::InverseDestinationColor or
              Attachment.DestinationAlpha > ERHIBlendFactor::InverseDestinationColor )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid blend attachment" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid blend attachment" ) );
         }
     }
     return {};

@@ -71,6 +71,7 @@ namespace RHI
 
         mutable HAL::FPlatformRecursiveSharedMutex Mutex;
     };
+
 } // namespace RHI
 
 } // namespace Lumen

@@ -8,7 +8,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIAdapterInfo::Validate () const noexcept
 {
     if ( AdapterId == 0ULL or Name.empty() or BackendName.empty() or QueueFamilies.empty() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidDevice( "Adapter requires identity and at least one queue family" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidDevice( "Adapter requires identity and at least one queue family" ) );
     }
 
     LUMEN_EXPECT( ValidateCapabilities, Capabilities.Validate() );
@@ -18,7 +18,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIAdapterInfo::Validate () const noexcept
     {
         if ( Family.Count == 0U or Family.Type >= ERHIQueueType::Count )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid adapter queue family" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid adapter queue family" ) );
         }
     }
     return {};

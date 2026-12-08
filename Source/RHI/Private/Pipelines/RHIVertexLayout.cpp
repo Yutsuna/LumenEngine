@@ -10,7 +10,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIVertexLayout::Validate () const noexcep
     {
         if ( Attributes[First].Format == ERHIFormat::Unknown or Attributes[First].Format >= ERHIFormat::Count )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Unknown vertex format" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Unknown vertex format" ) );
         }
         Bool bHasBuffer = false;
         for ( const auto &Buffer : Buffers )
@@ -19,13 +19,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIVertexLayout::Validate () const noexcep
         }
         if ( not bHasBuffer )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex attribute has no buffer" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex attribute has no buffer" ) );
         }
         for ( USize Second = First + 1U; Second < Attributes.size(); ++Second )
         {
             if ( Attributes[First].Location == Attributes[Second].Location )
             {
-                return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Duplicate vertex location" ) );
+                return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Duplicate vertex location" ) );
             }
         }
     }
@@ -33,13 +33,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIVertexLayout::Validate () const noexcep
     {
         if ( Buffers[First].Stride == 0U )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex buffer stride is zero" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex buffer stride is zero" ) );
         }
         for ( USize Second = First + 1U; Second < Buffers.size(); ++Second )
         {
             if ( Buffers[First].Slot == Buffers[Second].Slot )
             {
-                return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Duplicate vertex buffer slot" ) );
+                return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Duplicate vertex buffer slot" ) );
             }
         }
     }

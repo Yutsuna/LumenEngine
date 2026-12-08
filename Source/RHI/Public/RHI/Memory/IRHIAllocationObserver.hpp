@@ -26,10 +26,15 @@ namespace RHI
     public:
 
         virtual ~IRHIAllocationObserver () noexcept = default;
+
+    public:
+
         /** @brief Called after a successful allocation. */
         virtual void OnAllocationCreated ( const FRHIAllocation &InAllocation ) noexcept = 0;
+
         /** @brief Called after a successful release. */
         virtual void OnAllocationReleased ( const FRHIAllocation &InAllocation ) noexcept = 0;
+
         /** @brief Called after a defragmentation move has been executed. */
         virtual void OnAllocationMoved ( const FRHIAllocation &InBefore, const FRHIAllocation &InAfter ) noexcept = 0;
     };
@@ -47,69 +52,25 @@ namespace RHI
     public:
 
         /** @brief Adds an observer unless it is already registered. */
-        void Register ( IRHIAllocationObserver &InObserver ) noexcept
-        {
-            if ( Algo::AnyOf( Observers, [&InObserver] ( const IRHIAllocationObserver *Observer ) noexcept -> Bool
-            {
-                return Observer == &InObserver;
-            } ) )
-            {
-                return;
-            }
-            Observers.push_back( &InObserver );
-        }
+        void Register ( IRHIAllocationObserver &InObserver ) noexcept;
 
         /** @brief Removes an observer; unknown observers are ignored. */
-        void Unregister ( IRHIAllocationObserver &InObserver ) noexcept
-        {
-            for ( USize Index = 0U; Index < Observers.size(); ++Index )
-            {
-                if ( Observers[Index] == &InObserver )
-                {
-                    Observers.erase( Observers.begin() + static_cast<ISize>( Index ) );
-                    return;
-                }
-            }
-        }
+        void Unregister ( IRHIAllocationObserver &InObserver ) noexcept;
 
         /** @brief Delivers a creation notification to every registered observer. */
-        void NotifyCreated ( const FRHIAllocation &InAllocation ) noexcept
-        {
-            for ( IRHIAllocationObserver *Observer : Observers )
-            {
-                Observer->OnAllocationCreated( InAllocation );
-            }
-        }
+        void NotifyCreated ( const FRHIAllocation &InAllocation ) noexcept;
 
         /** @brief Delivers a release notification to every registered observer. */
-        void NotifyReleased ( const FRHIAllocation &InAllocation ) noexcept
-        {
-            for ( IRHIAllocationObserver *Observer : Observers )
-            {
-                Observer->OnAllocationReleased( InAllocation );
-            }
-        }
+        void NotifyReleased ( const FRHIAllocation &InAllocation ) noexcept;
 
         /** @brief Delivers a move notification to every registered observer. */
-        void NotifyMoved ( const FRHIAllocation &InBefore, const FRHIAllocation &InAfter ) noexcept
-        {
-            for ( IRHIAllocationObserver *Observer : Observers )
-            {
-                Observer->OnAllocationMoved( InBefore, InAfter );
-            }
-        }
+        void NotifyMoved ( const FRHIAllocation &InBefore, const FRHIAllocation &InAfter ) noexcept;
 
         /** @return Number of currently registered observers. */
-        [[nodiscard]] USize GetCount () const noexcept
-        {
-            return Observers.size();
-        }
+        [[nodiscard]] USize GetCount () const noexcept;
 
         /** @brief Drops every registration; intended for shutdown and test isolation. */
-        void Clear () noexcept
-        {
-            Observers.clear();
-        }
+        void Clear () noexcept;
 
     private:
 
@@ -119,12 +80,10 @@ namespace RHI
     /**
      * @return Registry shared by the allocation facade and the defragmenter.
      */
-    [[nodiscard]] inline FRHIAllocationObserverRegistry &GetRHIAllocationObserverRegistry () noexcept
-    {
-        static FRHIAllocationObserverRegistry Registry;
-        return Registry;
-    }
+    FRHIAllocationObserverRegistry &GetRHIAllocationObserverRegistry () noexcept;
 
 } // namespace RHI
 
 } // namespace Lumen
+
+#include "Inline/IRHIAllocationObserver.inl"

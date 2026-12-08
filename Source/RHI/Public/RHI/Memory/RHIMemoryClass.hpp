@@ -11,6 +11,7 @@ namespace Lumen
 
 namespace RHI
 {
+
     /**
      * @enum ERHIMemoryClass
      * @brief Device, upload, and readback memory categories.
@@ -19,13 +20,14 @@ namespace RHI
     {
         DeviceLocal,
         Upload,
-        Readback
+        Readback,
     };
+
     /** @return True when CPU mapping is defined for this class. */
-    [[nodiscard]] constexpr Bool IsRHICpuAccessible ( const ERHIMemoryClass InClass ) noexcept
-    {
-        return InClass == ERHIMemoryClass::Upload or InClass == ERHIMemoryClass::Readback;
-    }
+    [[nodiscard]] constexpr Bool IsRHICpuAccessible ( const ERHIMemoryClass InClass ) noexcept;
+
 } // namespace RHI
 
 } // namespace Lumen
+
+#include "Inline/RHIMemoryClass.inl"

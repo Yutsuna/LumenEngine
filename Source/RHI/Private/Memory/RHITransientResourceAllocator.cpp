@@ -44,18 +44,25 @@ Lumen::RHI::FRHITransientResourceAllocator::FRHITransientResourceAllocator ( con
     /* */
 }
 
+/* */
+
 LUMEN_RHI_OBJECT_FORWARDERS( RHI, FRHITransientResourceAllocator )
+
+/* */
+
 void Lumen::RHI::FRHITransientResourceAllocator::BeginBatch () noexcept
 {
     bInBatch = true;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TVector<Lumen::RHI::FRHITransientAllocation>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHITransientResourceAllocator::Allocate ( const FRHITransientBatch &InBatch ) noexcept
 {
     if ( not bInBatch )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidState( ERHIErrorCondition::Memory, "Transient batch is not active" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidState( ERHIErrorCondition::Memory, "Transient batch is not active" ) );
     }
 
     LUMEN_EXPECT( _, InBatch.Validate() );
@@ -95,6 +102,8 @@ Lumen::RHI::FRHITransientResourceAllocator::Allocate ( const FRHITransientBatch 
     }
     return Results;
 }
+
+/* */
 
 void Lumen::RHI::FRHITransientResourceAllocator::EndBatch () noexcept
 {

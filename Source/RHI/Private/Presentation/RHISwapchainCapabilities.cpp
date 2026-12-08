@@ -13,7 +13,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISwapchainCapabilities::Validate () cons
          MinImageCount == 0U or MaxImageCount < MinImageCount or MaxExtent.Width < MinExtent.Width or
          MaxExtent.Height < MinExtent.Height or MaxExtent.Depth < MinExtent.Depth )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Invalid swapchain capability ranges" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Invalid swapchain capability ranges" ) );
     }
     return {};
 }

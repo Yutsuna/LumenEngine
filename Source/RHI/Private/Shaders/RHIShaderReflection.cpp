@@ -10,13 +10,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIShaderReflection::Validate () const noe
     {
         if ( Bindings[First].Count == 0U or Bindings[First].Kind > ERHIShaderBindingKind::CombinedTextureSampler )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidShader( "Reflected binding count is zero" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidShader( "Reflected binding count is zero" ) );
         }
         for ( USize Second = First + 1U; Second < Bindings.size(); ++Second )
         {
             if ( Bindings[First].Slot == Bindings[Second].Slot )
             {
-                return TUnexpected<FRHIError>( MakeRHIInvalidShader( "Duplicate reflected binding slot" ) );
+                return MakeUnexpected<FRHIError>( MakeRHIInvalidShader( "Duplicate reflected binding slot" ) );
             }
         }
     }

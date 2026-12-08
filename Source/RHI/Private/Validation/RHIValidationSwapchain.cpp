@@ -66,13 +66,13 @@ Lumen::RHI::FRHIValidationSwapchain::GetImage ( const UInt32 InIndex ) const noe
     {
         if ( State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Presentation ) )
         {
-            return TUnexpected<FRHIError>( State->GetReporter()
-                                               ->Reject( ERHIValidationMessageCode::InvalidPresentation,
-                                                         ERHIErrorCondition::Presentation,
-                                                         "Swapchain image index is out of range", this )
-                                               .Error() );
+            return MakeUnexpected<FRHIError>( State->GetReporter()
+                                                  ->Reject( ERHIValidationMessageCode::InvalidPresentation,
+                                                            ERHIErrorCondition::Presentation,
+                                                            "Swapchain image index is out of range", this )
+                                                  .Error() );
         }
-        return TUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Swapchain image index is out of range" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Swapchain image index is out of range" ) );
     }
     return Images[InIndex];
 }
@@ -88,10 +88,11 @@ Lumen::RHI::FRHIValidationSwapchain::AcquireNextImage () noexcept
     }
     if ( bValidate and bAllAcquired )
     {
-        return TUnexpected<FRHIError>( State->GetReporter()
-                                           ->Reject( ERHIValidationMessageCode::InvalidPresentation,
-                                                     ERHIErrorCondition::Presentation, "Every swapchain image is acquired", this )
-                                           .Error() );
+        return MakeUnexpected<FRHIError>( State->GetReporter()
+                                              ->Reject( ERHIValidationMessageCode::InvalidPresentation,
+                                                        ERHIErrorCondition::Presentation, "Every swapchain image is acquired",
+                                                        this )
+                                              .Error() );
     }
     return Underlying->AcquireNextImage().AndThen(
         [this, bValidate] ( FRHIAcquiredImage InImage ) noexcept -> TExpected<FRHIAcquiredImage, FRHIError>
@@ -100,13 +101,13 @@ Lumen::RHI::FRHIValidationSwapchain::AcquireNextImage () noexcept
         {
             if ( bValidate )
             {
-                return TUnexpected<FRHIError>( State->GetReporter()
-                                                   ->Reject( ERHIValidationMessageCode::InvalidPresentation,
-                                                             ERHIErrorCondition::Presentation,
-                                                             "Backend returned an invalid image index", this )
-                                                   .Error() );
+                return MakeUnexpected<FRHIError>( State->GetReporter()
+                                                      ->Reject( ERHIValidationMessageCode::InvalidPresentation,
+                                                                ERHIErrorCondition::Presentation,
+                                                                "Backend returned an invalid image index", this )
+                                                      .Error() );
             }
-            return TUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Backend returned an invalid image index" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Backend returned an invalid image index" ) );
         }
         Acquired[InImage.ImageIndex] = true;
         InImage.Image                = Images[InImage.ImageIndex];

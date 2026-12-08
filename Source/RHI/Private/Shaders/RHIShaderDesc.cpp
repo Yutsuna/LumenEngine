@@ -10,7 +10,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIShaderDesc::Validate () const noexcept
     if ( StageBits == 0U or ( StageBits & ( StageBits - 1U ) ) != 0U or EntryPoint.empty() or
          not IsKnownRHIShaderFormat( Format ) or not Reflection.Validate() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidShader( "Invalid shader description" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidShader( "Invalid shader description" ) );
     }
     return {};
 }

@@ -2,6 +2,7 @@
  * @file RHIUploadAllocator.hpp
  * @brief Declares the mapped upload ring implementation.
  */
+
 #pragma once
 
 #include <RHI/Memory/IRHIUploadAllocator.hpp>
@@ -40,6 +41,7 @@ namespace RHI
         FRHIRingAllocator Ring;
         USize Capacity = 0U;
     };
+
 } // namespace RHI
 
 } // namespace Lumen

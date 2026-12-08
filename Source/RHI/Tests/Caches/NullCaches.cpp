@@ -168,7 +168,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullPipelineCache::Initialize () no
          InitialData[1] != static_cast<Byte>( 'R' ) or InitialData[2] != static_cast<Byte>( 'P' ) or
          InitialData[3] != static_cast<Byte>( 'C' ) )
     {
-        return TUnexpected<FRHIError>( CorruptedCacheError() );
+        return MakeUnexpected<FRHIError>( CorruptedCacheError() );
     }
     USize Offset      = 4U;
     UInt32 Version    = 0U;
@@ -179,7 +179,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullPipelineCache::Initialize () no
          not ReadU32( InitialData, Offset, EntryCount ) or not ReadU32( InitialData, Offset, Reserved ) or
          Version != PipelineCacheVersion or Backend != Desc.BackendVersion or Reserved != 0U or EntryCount > Desc.MaxEntries )
     {
-        return TUnexpected<FRHIError>( CorruptedCacheError() );
+        return MakeUnexpected<FRHIError>( CorruptedCacheError() );
     }
     TVector<FRHIPipelineCacheKey> Restored;
     UInt64 TotalBytes = 0ULL;
@@ -188,19 +188,19 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullPipelineCache::Initialize () no
         FRHIPipelineCacheKey Key;
         if ( not ReadKey( InitialData, Offset, Key ) or Key.BackendCacheSchemaVersion != Desc.BackendVersion )
         {
-            return TUnexpected<FRHIError>( CorruptedCacheError() );
+            return MakeUnexpected<FRHIError>( CorruptedCacheError() );
         }
         const UInt64 KeyBytes = GetKeyBytes( Key );
         if ( TotalBytes > Desc.MaxBytes or KeyBytes > Desc.MaxBytes - TotalBytes )
         {
-            return TUnexpected<FRHIError>( CorruptedCacheError() );
+            return MakeUnexpected<FRHIError>( CorruptedCacheError() );
         }
         TotalBytes += KeyBytes;
         Restored.push_back( std::move( Key ) );
     }
     if ( Offset != InitialData.size() )
     {
-        return TUnexpected<FRHIError>( CorruptedCacheError() );
+        return MakeUnexpected<FRHIError>( CorruptedCacheError() );
     }
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     Entries.clear();
@@ -213,7 +213,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullPipelineCache::Initialize () no
             Entries.emplace( Key, std::move( Entry ) );
         if ( not Inserted.second )
         {
-            return TUnexpected<FRHIError>( CorruptedCacheError() );
+            return MakeUnexpected<FRHIError>( CorruptedCacheError() );
         }
         Stats.OnInsert( Inserted.first->second.Bytes );
     }
@@ -248,12 +248,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullPipelineCache::Insert ( const F
     {
         if ( const TOptional<FRHIError> Error = FaultPlan->ShouldFail( "PipelineCacheInsert" ); Error.HasValue() )
         {
-            return TUnexpected<FRHIError>( *Error );
+            return MakeUnexpected<FRHIError>( *Error );
         }
     }
     if ( InKey.BackendCacheSchemaVersion != Desc.BackendVersion or not( InKey.Compatibility == InPipeline->GetCompatibility() ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidCache( "Pipeline cache key or schema does not match the cache entry" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidCache( "Pipeline cache key or schema does not match the cache entry" ) );
     }
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     const TMap<FRHIPipelineCacheKey, FEntry, FNullPipelineCacheKeyHasher>::iterator Existing = Entries.find( InKey );
@@ -265,7 +265,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullPipelineCache::Insert ( const F
     const UInt64 KeyBytes = GetKeyBytes( InKey );
     if ( not MakeRoom( KeyBytes ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Cache, "Pipeline cache capacity is exhausted" ) );
+        return MakeUnexpected<FRHIError>(
+            MakeRHIOutOfMemory( ERHIErrorCondition::Cache, "Pipeline cache capacity is exhausted" ) );
     }
     ++Sequence;
     FEntry Entry{ .Pipeline = InPipeline, .Bytes = KeyBytes, .LastUsed = Sequence };
@@ -304,7 +305,7 @@ Lumen::RHI::Tests::FNullPipelineCache::Serialize () const noexcept
     {
         if ( const TOptional<FRHIError> Error = FaultPlan->ShouldFail( "PipelineCacheSerialize" ); Error.HasValue() )
         {
-            return TUnexpected<FRHIError>( *Error );
+            return MakeUnexpected<FRHIError>( *Error );
         }
     }
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );

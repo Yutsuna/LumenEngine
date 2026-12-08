@@ -87,7 +87,7 @@ Lumen::RHI::EncodeRHIShaderPackage ( const FRHIShaderPackage &InPackage ) noexce
     const TOptional<UInt32> Count = RHICheckedCast<UInt32>( InPackage.GetEntries().size() );
     if ( not Count )
     {
-        return TUnexpected<FRHIError>( CodecError() );
+        return MakeUnexpected<FRHIError>( CodecError() );
     }
     WriteValue( Result, *Count );
 
@@ -99,7 +99,7 @@ Lumen::RHI::EncodeRHIShaderPackage ( const FRHIShaderPackage &InPackage ) noexce
 
         if ( not ByteCount or not EntryCount or not BindingCount )
         {
-            return TUnexpected<FRHIError>( CodecError() );
+            return MakeUnexpected<FRHIError>( CodecError() );
         }
         WriteValue( Result, Entry.Stage );
         WriteValue( Result, Entry.Format );
@@ -134,7 +134,7 @@ Lumen::RHI::DecodeRHIShaderPackage ( const TSpan<const Byte> InBytes ) noexcept
     if ( not ReadValue( InBytes, Offset, Magic ) or Magic != 0x4948524CU or not ReadValue( InBytes, Offset, Version ) or
          Version != 1U or not ReadValue( InBytes, Offset, Count ) )
     {
-        return TUnexpected<FRHIError>( CodecError() );
+        return MakeUnexpected<FRHIError>( CodecError() );
     }
     FRHIShaderPackage Package;
     for ( UInt32 EntryIndex = 0U; EntryIndex < Count; ++EntryIndex )
@@ -145,12 +145,12 @@ Lumen::RHI::DecodeRHIShaderPackage ( const TSpan<const Byte> InBytes ) noexcept
              not ReadValue( InBytes, Offset, Size ) or not ReadBytes( InBytes, Offset, Entry.Bytecode, Size ) or
              not ReadValue( InBytes, Offset, Size ) )
         {
-            return TUnexpected<FRHIError>( CodecError() );
+            return MakeUnexpected<FRHIError>( CodecError() );
         }
         TVector<Byte> Text;
         if ( not ReadBytes( InBytes, Offset, Text, Size ) )
         {
-            return TUnexpected<FRHIError>( CodecError() );
+            return MakeUnexpected<FRHIError>( CodecError() );
         }
         Entry.EntryPoint.assign( reinterpret_cast<const AnsiChar *>( Text.data() ), Text.size() );
         UInt32 BindingCount = 0U;
@@ -158,14 +158,14 @@ Lumen::RHI::DecodeRHIShaderPackage ( const TSpan<const Byte> InBytes ) noexcept
              not ReadValue( InBytes, Offset, Entry.Reflection.InlineConstantBytes ) or
              not ReadValue( InBytes, Offset, BindingCount ) )
         {
-            return TUnexpected<FRHIError>( CodecError() );
+            return MakeUnexpected<FRHIError>( CodecError() );
         }
         for ( UInt32 BindingIndex = 0U; BindingIndex < BindingCount; ++BindingIndex )
         {
             FRHIShaderBindingReflection Binding;
             if ( not ReadValue( InBytes, Offset, Binding ) )
             {
-                return TUnexpected<FRHIError>( CodecError() );
+                return MakeUnexpected<FRHIError>( CodecError() );
             }
             Entry.Reflection.Bindings.push_back( Binding );
         }
@@ -173,22 +173,22 @@ Lumen::RHI::DecodeRHIShaderPackage ( const TSpan<const Byte> InBytes ) noexcept
     }
     if ( InBytes.size() - Offset != sizeof( UInt64 ) )
     {
-        return TUnexpected<FRHIError>( CodecError() );
+        return MakeUnexpected<FRHIError>( CodecError() );
     }
     const USize PayloadSize = Offset;
     UInt64 StoredChecksum   = 0U;
     if ( not ReadValue( InBytes, Offset, StoredChecksum ) )
     {
-        return TUnexpected<FRHIError>( CodecError() );
+        return MakeUnexpected<FRHIError>( CodecError() );
     }
     const UInt64 ComputedChecksum = RHIHashBytes( TSpan<const Byte>( InBytes.data(), PayloadSize ) );
     if ( ComputedChecksum != StoredChecksum )
     {
-        return TUnexpected<FRHIError>( CodecError() );
+        return MakeUnexpected<FRHIError>( CodecError() );
     }
     if ( Offset != InBytes.size() )
     {
-        return TUnexpected<FRHIError>( CodecError() );
+        return MakeUnexpected<FRHIError>( CodecError() );
     }
     return Package;
 }

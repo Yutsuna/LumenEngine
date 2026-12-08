@@ -19,7 +19,11 @@ Lumen::RHI::FRHIReadbackAllocator::FRHIReadbackAllocator ( TSharedRef<IRHIBuffer
     /* */
 }
 
+/* */
+
 LUMEN_RHI_OBJECT_FORWARDERS( RHI, FRHIReadbackAllocator )
+
+/* */
 
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIReadbackAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
@@ -32,27 +36,31 @@ Lumen::RHI::FRHIReadbackAllocator::Allocate ( const FRHIAllocationDesc &InDesc )
     return Result;
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected
 Lumen::RHI::FRHIReadbackAllocator::ValidateAllocation ( const FRHIAllocation &InAllocation ) const noexcept
 {
     if ( not InAllocation.IsValid() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback allocation is invalid" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback allocation is invalid" ) );
     }
     if ( InAllocation.MemoryClass != ERHIMemoryClass::Readback )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback mapping requires a Readback memory class" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback mapping requires a Readback memory class" ) );
     }
     if ( not IssuedIds.contains( InAllocation.Id.GetValue() ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback allocation was not issued by this allocator" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback allocation was not issued by this allocator" ) );
     }
     if ( InAllocation.Offset > Capacity or InAllocation.Size > Capacity - static_cast<USize>( InAllocation.Offset ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback range exceeds storage" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback range exceeds storage" ) );
     }
     return {};
 }
+
+/* */
 
 Lumen::TExpected<Lumen::RHI::FRHIReadbackAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIReadbackAllocator::Map ( const FRHIAllocation &InAllocation ) noexcept
@@ -66,6 +74,8 @@ Lumen::RHI::FRHIReadbackAllocator::Map ( const FRHIAllocation &InAllocation ) no
     } );
 }
 
+/* */
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIReadbackAllocator::GetBuffer ( const FRHIAllocation &InAllocation ) noexcept
 {
@@ -73,6 +83,8 @@ Lumen::RHI::FRHIReadbackAllocator::GetBuffer ( const FRHIAllocation &InAllocatio
 
     return Buffer;
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIReadbackAllocator::Free ( const FRHIAllocation &InAllocation ) noexcept
 {

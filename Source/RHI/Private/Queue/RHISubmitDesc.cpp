@@ -8,13 +8,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISubmitDesc::Validate () const noexcept
 {
     if ( not Completion.IsValid() or ( CommandLists.empty() and Signals.empty() ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidQueue( "Submission has no work or completion value" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Submission has no work or completion value" ) );
     }
     for ( const auto &List : CommandLists )
     {
         if ( List->GetState() != ERHICommandListState::Executable )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidState( ERHIErrorCondition::Queue, "Only executable command lists can be submitted" ) );
         }
     }
@@ -26,13 +26,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISubmitDesc::Validate () const noexcept
              ( Signal.Semaphore->GetDesc().Type == ERHISemaphoreType::Timeline and
                Signal.Value <= Signal.Semaphore->GetValue() ) )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid semaphore signal" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid semaphore signal" ) );
         }
         for ( USize Second = First + 1U; Second < Signals.size(); ++Second )
         {
             if ( Signals[Second].Semaphore.Get() == Signal.Semaphore.Get() )
             {
-                return TUnexpected<FRHIError>( MakeRHIInvalidQueue( "Duplicate semaphore signal" ) );
+                return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Duplicate semaphore signal" ) );
             }
         }
     }
@@ -40,7 +40,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISubmitDesc::Validate () const noexcept
     {
         if ( not Wait.Semaphore or ( Wait.Semaphore->GetDesc().Type == ERHISemaphoreType::Binary and Wait.Value != 1ULL ) )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid semaphore wait" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Invalid semaphore wait" ) );
         }
     }
     return {};

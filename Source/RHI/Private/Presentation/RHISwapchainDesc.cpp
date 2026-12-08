@@ -18,7 +18,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISwapchainDesc::Validate () const noexce
              not IsValidRHIResourceUsage( ImageUsage ) or not HasAnyFlags( ImageUsage, ERHIResourceUsage::RenderTarget ) or
              HasAnyFlags( ImageUsage, ERHIResourceUsage::DepthStencil ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidPresentation( "Invalid swapchain format, extent, image count, or usage" ) );
         }
         return {};
@@ -42,7 +42,7 @@ Lumen::RHI::FRHISwapchainDesc::Validate ( const FRHISwapchainCapabilities &InCap
              Extent.Width > InCapabilities.MaxExtent.Width or Extent.Height > InCapabilities.MaxExtent.Height or
              Extent.Depth > InCapabilities.MaxExtent.Depth )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIUnsupported( ERHIErrorCondition::Presentation, "Requested swapchain configuration is not supported" ) );
         }
         return {};

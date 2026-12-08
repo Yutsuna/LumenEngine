@@ -29,7 +29,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBufferTransition::Validate () const noe
 {
     if ( not Buffer or not IsValidRHIResourceTransition( Before, After ) or not AreQueuesValid( SourceQueue, DestinationQueue ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid buffer transition" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid buffer transition" ) );
     }
     return {};
 }
@@ -39,7 +39,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHITextureTransition::Validate () const no
     if ( not Texture or not Range.IsContainedIn( Texture->GetDesc().MipCount, Texture->GetDesc().LayerCount ) or
          not IsValidRHIResourceTransition( Before, After ) or not AreQueuesValid( SourceQueue, DestinationQueue ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid texture transition" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid texture transition" ) );
     }
     return {};
 }
@@ -55,6 +55,6 @@ Lumen::RHI::FRHIExpected Lumen::RHI::ValidateRHITransition ( const FRHITransitio
     }
     catch ( ... )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid transition" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid transition" ) );
     }
 }

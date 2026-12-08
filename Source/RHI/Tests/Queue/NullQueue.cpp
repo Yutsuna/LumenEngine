@@ -39,13 +39,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueue::Submit ( const FRHISubmi
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     if ( bLost )
     {
-        return TUnexpected<FRHIError>( MakeRHIDeviceLost( ERHIErrorCondition::Queue, "Null queue is lost" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIDeviceLost( ERHIErrorCondition::Queue, "Null queue is lost" ) );
     }
     if ( FaultPlan )
     {
         if ( const TOptional<FRHIError> Error = FaultPlan->ShouldFail( "Submit" ) )
         {
-            return TUnexpected<FRHIError>( *Error );
+            return MakeUnexpected<FRHIError>( *Error );
         }
     }
     FRHIExpected Valid = InDesc.Validate();
@@ -55,21 +55,21 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueue::Submit ( const FRHISubmi
     }
     if ( InDesc.Completion <= Completed )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Queue, "Queue completion values must increase" ) );
     }
     for ( const auto &List : InDesc.CommandLists )
     {
         if ( List->GetQueueType() != Type )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidQueue( "Command list queue type mismatch" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Command list queue type mismatch" ) );
         }
     }
     for ( const auto &Wait : InDesc.Waits )
     {
         if ( Wait.Semaphore->GetValue() < Wait.Value )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Queue, "Null submission wait is not signaled" ) );
         }
     }
@@ -79,7 +79,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueue::Submit ( const FRHISubmi
         if ( ( SemaphoreDesc.Type == ERHISemaphoreType::Binary and Signal.Value != 1ULL ) or
              ( SemaphoreDesc.Type == ERHISemaphoreType::Timeline and Signal.Value < Signal.Semaphore->GetValue() ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidState( ERHIErrorCondition::Synchronization, "Null submission signal would be rejected" ) );
         }
     }
@@ -129,7 +129,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueue::WaitIdle () noexcept
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     if ( bLost )
     {
-        return TUnexpected<FRHIError>( MakeRHIDeviceLost( ERHIErrorCondition::Queue, "Null queue is lost" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIDeviceLost( ERHIErrorCondition::Queue, "Null queue is lost" ) );
     }
     return {};
 }
@@ -139,7 +139,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueue::Wait ( const FRHITimelin
 {
     if ( InTimeoutSeconds < 0.0 )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidQueue( "Negative queue timeout" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidQueue( "Negative queue timeout" ) );
     }
     HAL::TUniqueLock<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     const TFunction<Bool()> Reached = [this, InValue]
@@ -148,11 +148,11 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullQueue::Wait ( const FRHITimelin
     };
     if ( not Condition.WaitFor( Lock, InTimeoutSeconds, Reached ) )
     {
-        return TUnexpected<FRHIError>( MakeRHITimeout( ERHIErrorCondition::Queue, "Queue wait timed out" ) );
+        return MakeUnexpected<FRHIError>( MakeRHITimeout( ERHIErrorCondition::Queue, "Queue wait timed out" ) );
     }
     if ( bLost )
     {
-        return TUnexpected<FRHIError>( MakeRHIDeviceLost( ERHIErrorCondition::Queue, "Null queue is lost" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIDeviceLost( ERHIErrorCondition::Queue, "Null queue is lost" ) );
     }
     return {};
 }

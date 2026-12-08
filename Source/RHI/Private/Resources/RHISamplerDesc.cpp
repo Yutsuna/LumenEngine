@@ -7,7 +7,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISamplerDesc::Validate () const noexcept
 {
     if ( MinLod < 0.0F or MaxLod < MinLod or MaxAnisotropy == 0U )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidResource( "Invalid sampler LOD or anisotropy" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Invalid sampler LOD or anisotropy" ) );
     }
     return {};
 }

@@ -5,11 +5,15 @@
 
 #include <RHI/Memory/RHIHeapDesc.hpp>
 
+/**
+ * Public
+ */
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIHeapDesc::Validate () const noexcept
 {
     if ( Size == 0ULL )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Heap size must be nonzero" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Heap size must be nonzero" ) );
     }
     return {};
 }

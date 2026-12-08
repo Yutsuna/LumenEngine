@@ -2,6 +2,7 @@
  * @file RHITransientAllocation.hpp
  * @brief Defines the result of transient placement.
  */
+
 #pragma once
 
 #include <RHI/Memory/RHIAllocation.hpp>

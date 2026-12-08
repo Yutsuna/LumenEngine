@@ -9,6 +9,7 @@
 #include <RHI/Resources/RHIBufferDesc.hpp>
 #include <RHI/Types/RHIObjectForward.hpp>
 #include <RHI/Types/RHITimeline.hpp>
+
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -30,6 +31,8 @@ namespace RHI
         /** @brief Uses InDevice for creation and InId for identity. */
         FRHIBufferPool ( IRHIDevice &InDevice, FRHIObjectId InId ) noexcept;
 
+    public:
+
         TExpected<TSharedRef<IRHIBuffer>, FRHIError> Acquire ( const FRHIBufferDesc &InDesc ) noexcept override;
 
         FRHIExpected Release ( TSharedRef<IRHIBuffer> InBuffer, FRHITimelineValue InCompletion ) noexcept override;
@@ -48,6 +51,7 @@ namespace RHI
             TSharedRef<IRHIBuffer> Buffer;
             FRHITimelineValue Completion;
         };
+
         IRHIDevice *Device;
         TVector<FEntry> Released;
         FRHITimelineValue CurrentCompleted;

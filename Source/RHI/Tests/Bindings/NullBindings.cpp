@@ -42,7 +42,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullBindingSet::Write ( const TSpan
     {
         if ( not Write.Validate() )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid binding write" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid binding write" ) );
         }
         const FRHIBindingLayoutEntry *Entry = nullptr;
         for ( const FRHIBindingLayoutEntry &Candidate : Layout->GetDesc().Entries )
@@ -55,11 +55,11 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullBindingSet::Write ( const TSpan
         }
         if ( Entry == nullptr )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding slot is absent from layout" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding slot is absent from layout" ) );
         }
         if ( Write.ArrayElement >= Entry->Count )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding array element exceeds the layout count" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding array element exceeds the layout count" ) );
         }
         const Bool Valid = std::visit( [Entry] ( const auto &Payload )
         {
@@ -113,7 +113,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullBindingSet::Write ( const TSpan
         }, Write.Resource );
         if ( not Valid )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding resource does not match its layout entry" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding resource does not match its layout entry" ) );
         }
     }
     Writes.assign( InWrites.begin(), InWrites.end() );
@@ -139,7 +139,7 @@ Lumen::RHI::Tests::FNullDescriptorPoolBackend::CreatePool ( const UInt32 InCapac
 {
     if ( InCapacity == 0U )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Null pool capacity is zero" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Null pool capacity is zero" ) );
     }
     return NextPool++;
 }

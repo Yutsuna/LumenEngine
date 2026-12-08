@@ -5,6 +5,10 @@
 
 #include <RHI/Memory/RHIAllocatorStats.hpp>
 
+/**
+ * Public
+ */
+
 void Lumen::RHI::FRHIAllocatorStats::OnAllocate ( const UInt64 InSize ) noexcept
 {
     Used += InSize;
@@ -12,11 +16,15 @@ void Lumen::RHI::FRHIAllocatorStats::OnAllocate ( const UInt64 InSize ) noexcept
     ++AllocationCount;
 }
 
+/* */
+
 void Lumen::RHI::FRHIAllocatorStats::OnFree ( const UInt64 InSize ) noexcept
 {
     Used = InSize <= Used ? Used - InSize : 0ULL;
     ++FreeCount;
 }
+
+/* */
 
 Lumen::Float64 Lumen::RHI::FRHIAllocatorStats::GetUtilization () const noexcept
 {

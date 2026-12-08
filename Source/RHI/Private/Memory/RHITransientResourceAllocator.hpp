@@ -2,6 +2,7 @@
  * @file RHITransientResourceAllocator.hpp
  * @brief Declares the transient batch allocator implementation.
  */
+
 #pragma once
 
 #include <RHI/Memory/IRHITransientResourceAllocator.hpp>

@@ -13,7 +13,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDescriptorAllocatorDesc::Validate () co
 {
     if ( InitialCapacity == 0U or MaximumCapacity < InitialCapacity )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid descriptor capacities" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid descriptor capacities" ) );
     }
     return {};
 }

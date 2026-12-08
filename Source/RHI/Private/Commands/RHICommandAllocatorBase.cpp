@@ -29,7 +29,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICommandAllocatorBase::Reset ( const FRH
         if ( List->GetState() == ERHICommandListState::Pending and
              not IsRHICompletionReached( InCompleted, List->GetCompletion() ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidState( ERHIErrorCondition::Command, "Cannot recycle pending command lists" ) );
         }
     }

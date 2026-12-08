@@ -6,11 +6,17 @@
 #include <HAL/LockGuard.hpp>
 #include <RHI/Caches/RHICacheStats.hpp>
 
+/**
+ * Public
+ */
+
 Lumen::Float64 Lumen::RHI::FRHICacheStats::GetHitRate () const noexcept
 {
     const UInt64 Lookups = Hits + Misses;
     return Lookups == 0ULL ? 0.0 : static_cast<Float64>( Hits ) / static_cast<Float64>( Lookups );
 }
+
+/* */
 
 void Lumen::RHI::FRHICacheStatsTracker::OnLookup ( const Bool bHit ) noexcept
 {
@@ -25,6 +31,8 @@ void Lumen::RHI::FRHICacheStatsTracker::OnLookup ( const Bool bHit ) noexcept
     }
 }
 
+/* */
+
 void Lumen::RHI::FRHICacheStatsTracker::OnInsert ( const UInt64 InBytes ) noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
@@ -32,6 +40,8 @@ void Lumen::RHI::FRHICacheStatsTracker::OnInsert ( const UInt64 InBytes ) noexce
     ++Stats.EntryCount;
     Stats.Bytes += InBytes;
 }
+
+/* */
 
 void Lumen::RHI::FRHICacheStatsTracker::OnEvict ( const UInt64 InBytes ) noexcept
 {
@@ -41,6 +51,8 @@ void Lumen::RHI::FRHICacheStatsTracker::OnEvict ( const UInt64 InBytes ) noexcep
     Stats.Bytes      = InBytes <= Stats.Bytes ? Stats.Bytes - InBytes : 0ULL;
 }
 
+/* */
+
 void Lumen::RHI::FRHICacheStatsTracker::OnRemove ( const UInt64 InBytes ) noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
@@ -48,11 +60,15 @@ void Lumen::RHI::FRHICacheStatsTracker::OnRemove ( const UInt64 InBytes ) noexce
     Stats.Bytes      = InBytes <= Stats.Bytes ? Stats.Bytes - InBytes : 0ULL;
 }
 
+/* */
+
 void Lumen::RHI::FRHICacheStatsTracker::Reset () noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     Stats = {};
 }
+
+/* */
 
 Lumen::RHI::FRHICacheStats Lumen::RHI::FRHICacheStatsTracker::Snapshot () const noexcept
 {

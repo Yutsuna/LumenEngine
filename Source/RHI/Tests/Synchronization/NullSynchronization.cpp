@@ -41,14 +41,14 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullSemaphore::Signal ( const UInt6
     if ( SignalFaultCount > 0U )
     {
         --SignalFaultCount;
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Synchronization, "Semaphore signal fault injected" ) );
     }
     if ( ( Desc.Type == ERHISemaphoreType::Binary and InValue != 1ULL ) or
          ( Desc.Type == ERHISemaphoreType::Timeline and InValue < Value ) )
     {
-        return TUnexpected<FRHIError>( FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Synchronization,
-                                                  "Semaphore signal would regress or is not binary" ) );
+        return MakeUnexpected<FRHIError>( FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Synchronization,
+                                                     "Semaphore signal would regress or is not binary" ) );
     }
     Value = InValue;
     Condition.NotifyAll();
@@ -59,7 +59,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullSemaphore::Wait ( const UInt64 
 {
     if ( InTimeoutSeconds < 0.0 or ( Desc.Type == ERHISemaphoreType::Binary and InValue != 1ULL ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidSynchronization( "Invalid semaphore wait" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidSynchronization( "Invalid semaphore wait" ) );
     }
     HAL::TUniqueLock<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     const TFunction<Bool()> Reached = [this, InValue]
@@ -68,7 +68,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullSemaphore::Wait ( const UInt64 
     };
     if ( not Condition.WaitFor( Lock, InTimeoutSeconds, Reached ) )
     {
-        return TUnexpected<FRHIError>( MakeRHITimeout( ERHIErrorCondition::Synchronization, "Semaphore wait timed out" ) );
+        return MakeUnexpected<FRHIError>( MakeRHITimeout( ERHIErrorCondition::Synchronization, "Semaphore wait timed out" ) );
     }
     if ( Desc.Type == ERHISemaphoreType::Binary )
     {

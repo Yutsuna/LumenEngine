@@ -14,7 +14,7 @@ Lumen::TExpected<Lumen::RHI::FRHICopyFootprint, Lumen::RHI::FRHIError> Lumen::RH
     const TOptional<FRHIFormatInfo> Info = TryGetRHIFormatInfo( InFormat );
     if ( not Info or InFormat == ERHIFormat::Unknown or not InExtent.IsValid() or not RHIIsPowerOfTwo( InRowAlignment ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidArgument(
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument(
             ERHIErrorCondition::Resource, "Copy footprint requires a known format, extent, and valid alignment" ) );
     }
 
@@ -22,14 +22,14 @@ Lumen::TExpected<Lumen::RHI::FRHICopyFootprint, Lumen::RHI::FRHIError> Lumen::RH
     const TOptional<UInt32> BlocksY = RHICheckedDivideCeil( InExtent.Height, static_cast<UInt32>( Info->BlockHeight ) );
     if ( not BlocksX or not BlocksY )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy block count overflow" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy block count overflow" ) );
     }
 
     const TOptional<UInt64> TightPitch =
         RHICheckedMultiply( static_cast<UInt64>( *BlocksX ), static_cast<UInt64>( Info->BytesPerBlock ) );
     if ( not TightPitch )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy row pitch overflow" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy row pitch overflow" ) );
     }
     const TOptional<UInt64> RowPitch = RHIAlignUp( *TightPitch, InRowAlignment );
     const TOptional<UInt64> SlicePitch =
@@ -38,7 +38,7 @@ Lumen::TExpected<Lumen::RHI::FRHICopyFootprint, Lumen::RHI::FRHIError> Lumen::RH
         SlicePitch ? RHICheckedMultiply( *SlicePitch, static_cast<UInt64>( InExtent.Depth ) ) : TOptional<UInt64>{};
     if ( not RowPitch or not SlicePitch or not TotalSize )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy footprint size overflow" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy footprint size overflow" ) );
     }
 
     return FRHICopyFootprint{

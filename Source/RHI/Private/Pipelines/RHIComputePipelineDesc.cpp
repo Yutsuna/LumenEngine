@@ -8,7 +8,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIComputePipelineDesc::Validate () const 
 {
     if ( not Shader or not Layout or Shader->GetDesc().Stage != ERHIShaderStage::Compute )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Compute pipeline requires compute shader and layout" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Compute pipeline requires compute shader and layout" ) );
     }
     return {};
 }

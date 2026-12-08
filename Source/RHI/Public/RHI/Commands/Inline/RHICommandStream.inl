@@ -33,7 +33,7 @@ Lumen::RHI::FRHICommandStream::ReadPayload ( const USize InIndex, const UInt32 I
     {
         if ( InView.Opcode != InExpectedOpcode or InView.Payload.size() != sizeof( PayloadType ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHICorrupted( ERHIErrorCondition::Command, "Command payload type or opcode mismatch" ) );
         }
 

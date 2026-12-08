@@ -12,7 +12,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDepthStencilState::Validate () const no
          Back.FailOp > ERHIStencilOp::DecrementWrap or Back.DepthFailOp > ERHIStencilOp::DecrementWrap or
          Back.PassOp > ERHIStencilOp::DecrementWrap )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid depth-stencil state" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid depth-stencil state" ) );
     }
     return {};
 }

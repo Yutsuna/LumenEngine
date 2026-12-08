@@ -2,6 +2,7 @@
  * @file RHIObjectPool.inl
  * @brief Implements the fixed-capacity object pool.
  */
+
 #pragma once
 
 #include <RHI/Memory/RHIObjectPool.hpp>
@@ -9,12 +10,18 @@
 #include <memory>
 #include <utility>
 
+/**
+ * Public
+ */
+
 template <typename ObjectType>
 Lumen::RHI::TRHIObjectPool<ObjectType>::TRHIObjectPool ( const UInt32 InCapacity ) noexcept
     : Objects( MakeUnique<FSlot[]>( InCapacity ) ), Slots( InCapacity )
 {
     /* */
 }
+
+/* */
 
 template <typename ObjectType>
 template <typename... ArgumentTypes>
@@ -27,6 +34,8 @@ Lumen::TOptional<ObjectType *> Lumen::RHI::TRHIObjectPool<ObjectType>::Create ( 
         return std::construct_at( reinterpret_cast<ObjectType *>( Slot.Storage ), std::forward<ArgumentTypes>( InArguments )... );
     } );
 }
+
+/* */
 
 template <typename ObjectType> void Lumen::RHI::TRHIObjectPool<ObjectType>::Destroy ( ObjectType *InObject ) noexcept
 {
