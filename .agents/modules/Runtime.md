@@ -1,7 +1,7 @@
 # Module: Runtime
 
 - **Type:** shared library (`Source/Runtime/meson.build`).
-- **Depends:** Core, Scene, Renderer and AppCore. It has no Launch dependency;
+- **Depends:** Core, Scene, Renderer, ShaderCompiler and AppCore. It has no Launch dependency;
   Launch parses and passes `FEngineConfig`, keeping the dependency graph
   `Launch -> Runtime` acyclic without translating configuration types.
 - **Status:** built.
@@ -29,7 +29,8 @@
 - `Errors/RuntimeError.hpp` — structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
 - `Errors/RuntimeErrorConversion.hpp` — exhaustive `ConvertError` overloads into `FRuntimeError`
-  (`EBusError`, `EActorSpawnError`, `ESpatialRegistryError`, `EOrbitControllerError`, `FRendererError`;
+  (`EBusError`, `EActorSpawnError`, `ESpatialRegistryError`, `EOrbitControllerError`, `EWorldIngressError`,
+  `FRendererError`, `FShaderCompileError`;
   renderer messages moved, enum codes mapped with per-code messages), `FEngineModule::CallService`
   bus flattening (transport failures prefixed with the topic name) and `LUMEN_LOG_DISCARD` terminal
   logging for void handlers (enum errors logged by reflected name via `Meta::EnumName`).

@@ -32,6 +32,19 @@ assembler consumes `IRenderFeatureHost`.
   `ERenderBindingType`) — there is no duplicate enum or glue translation.
 - `FShaderCompiler` is synchronous and PIMPL-based. `FShaderProgramLibrary` is
   also PIMPL-based and owns the `FShaderCompiler` instance.
+- `FShaderProgramLoader` is the same mold for CPU-side loading: PIMPL, owns one
+  `FShaderCompiler` (cache lives with the loader), configured once with
+  `FShaderProgramLoaderConfig` (compiler services, shared environment, ordered
+  `SearchRoots`). The description's `TargetFormat` is ignored by the loader
+  (pipeline creation only). `LoadShaderSet` is generic (any `UniformBlock0` size);
+  `LoadForwardPassShaderSet` additionally enforces the renderer's
+  `FRenderShaderSet::ForwardPassInlineConstantBytes` threshold — the constant and
+  the contract live in Renderer, the loader only consumes them. Source files
+  resolve by `<Name>.vert/.frag` convention under the roots (explicit file fields
+  win), roots also append to each input's include directories, and loaded sets
+  register by name (`FindShaderSet` / `FindDependencies`, deduplicated) only on
+  full success. Owner-thread only: the compiler cache is thread-safe, the
+  registry is not.
 - The preprocessor expands `#include` only; `#if`, functional macros and token
   pasting stay in the GLSL driver. Defines are injected as a sorted `#define`
   prelude after `#version`. A commented-out `#include` is ignored.
@@ -102,6 +115,10 @@ assembler consumes `IRenderFeatureHost`.
 
 ## Tests and benchmarks
 
+- `Tests/Functional/ShaderCompiler/ShaderProgramLoaderTests.cpp` covers the loader
+  contract on an in-memory filesystem: name convention, explicit-file override, root
+  order, cross-root includes, environment merge, duplicate/empty/missing failures,
+  generic-vs-forward-pass block acceptance, and cache hits shared across loads.
 - `Tests/Functional/ShaderCompiler/ShaderCompilerTests.cpp` uses an in-memory
   filesystem (17 tests) plus 2 program-library tests (fake capturing host:
   reflected sampler creates layout+set with exact entries, sampler-less program

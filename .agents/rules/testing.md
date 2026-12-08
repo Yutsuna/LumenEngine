@@ -53,9 +53,16 @@ meson test -C Build --suite Scene            # one module
 ./Build/Source/Meson/Tests/SceneTests Filter # direct; argv[1] filters suites/tests
 ```
 
-Binaries land under `Build/Source/Meson/Tests/`. New test files need
-`meson setup Build --reconfigure` on an existing tree (fresh trees are
-configured without it — `rules/build.md:76-82`).
+- **Launch proof (learned the hard way):** before calling a feature that ships a runnable
+  binary done, launch the built executable once from a working directory unrelated to the
+  binary's directory (repo root, or a temp dir) and check its startup logs. Test harnesses
+  run binaries with a chosen cwd (source root by default; see `TestWorkdir`), which masks
+  exe-relative resource bugs — e.g. shaders copied beside the binary but resolved from
+  the cwd. A green suite with a convenient cwd proves nothing about real launches.
+
+Binaries land under `Build/Source/Meson/Tests/`. New test files need a reconfigure of
+the existing tree via the `BuildMeson` scripts (`rules/build.md` — never a hand-run
+`meson setup --reconfigure` as the routine refresh).
 
 ## Benchmarks
 

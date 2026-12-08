@@ -87,6 +87,8 @@ defines no such variable breaks collection.
 | `ExtraTestDependencies` | `Tests:65` | Appends deps after the module's test dep (linked into the test binary) | `[]` | none in-tree — extension point |
 | `TestBuildDepends` | `Tests:68-78` → `depends:` at `:98` | Build-only target names passed to `test(depends:)`: built before the test runs, never linked | `[]` | none in-tree — extension point (for fixtures loaded by path at runtime) |
 | `TestEnvironment` | `Tests:66` → `env:` at `:97` | `KEY=VALUE` strings for `test()` | `[]` | `RHIVulkan:22-24`, `RHIOpenGL:53-55` (`LSAN_OPTIONS=suppressions=` + `meson.current_source_dir() / 'lsan.supp'`) |
+| `ResourceFiles` | `Private:120-126` (`depends:` on every target); `Tests:81-86` | `files()` objects copied flat (by filename) beside the module target and the test binary via `fs.copyfile`; module targets and test targets depend on the copies, so targeted builds produce them | `[]` | `Examples/TriangleGame:16` (loose GLSL shaders loaded by name at runtime) |
+| `TestWorkdir` | `Tests:88-108` → `workdir:` at `:108` | `test()` working directory override; default is the project source root for every suite (binaries locate `ResourceFiles` copies from their own directory, never from the cwd) | source root | none in-tree — extension point |
 | `ExtraBenchmarkSources` | `Benchmarks:41` | Adds sources to discovered benchmark sources | `[]` | `Renderer:18` |
 | `ExtraBenchmarkIncludeDirectories` | `Benchmarks:63` | Adds include dirs to the benchmark target | `[]` | `Renderer:20` |
 | `ExtraBenchmarkDependencies` | `Benchmarks:70` | Appends deps after the chosen module/test dep | `[]` | none in-tree — extension point |

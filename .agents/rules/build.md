@@ -81,6 +81,11 @@ single tree or need different flags. On a **fresh, unconfigured** tree, drop
 `--reconfigure` (it errors there — `commands/build-debug.md:24-25`); configure
 once, then use the script for later reconfigures.
 
+**Hard rule (learned the hard way):** never hand-run `meson setup <tree> --reconfigure`
+as the routine refresh, and never wrap it in ad-hoc one-off commands — reconfiguring
+is the scripts' job, from an activated environment. A manual reconfigure is only for
+intentionally touching one tree with different flags.
+
 ## Toolchain (do not assume defaults)
 
 - Compiler **GCC 16**, C++ **26**, C **23**, `-freflection` passed

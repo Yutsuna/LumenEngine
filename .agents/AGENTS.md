@@ -71,6 +71,12 @@ backend.
   globally installed compilers or build tools. The root `.gitignore` covers
   `Build/` and `Build-Release/` only; a locally created `Build-TSAN/` must be
   ignored separately or removed before committing.
+- Reconfigure build trees **only** via `Scripts/Windows/BuildMeson.ps1` /
+  `Scripts/Linux/BuildMeson.bash` from an activated environment — never hand-run
+  `meson setup <tree> --reconfigure` as the routine refresh (`rules/build.md`).
+- Before declaring a feature done, **launch its built executable from an unrelated
+  working directory** and check the startup logs — a green test suite whose cwd
+  happens to suit the binary proves nothing about real launches (`rules/testing.md`).
 - Prefer the Lumen Core library over `std` (threads, locks, stop tokens,
   condition variables, containers, algorithms…). Use `std` only when Core has
   no equivalent yet — see `rules/core-first.md`.
