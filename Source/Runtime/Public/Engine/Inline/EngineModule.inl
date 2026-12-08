@@ -7,6 +7,8 @@
 
 #include <Engine/EngineModule.hpp>
 
+#include <Concepts/IsVoid.hpp>
+#include <Errors/RuntimeErrorConversion.hpp>
 #include <Templates/Invoke.hpp>
 
 /**
@@ -119,4 +121,45 @@ Lumen::TExpected<TReply, Lumen::Runtime::EBusError>
 Lumen::Runtime::FEngineModule::Request ( const TBusRequestTopic<TRequest, TReply> &InTopic, const TRequest &InRequest ) noexcept
 {
     return Bus->Request( InTopic, InRequest );
+}
+
+/* */
+
+template <typename TRequest, typename TReplyValue, typename EReply>
+Lumen::Runtime::TRuntimeResult<TReplyValue>
+Lumen::Runtime::FEngineModule::CallService ( const TBusRequestTopic<TRequest, Lumen::TExpected<TReplyValue, EReply>> &InTopic,
+                                             const TRequest &InRequest ) noexcept
+{
+    TExpected<TExpected<TReplyValue, EReply>, EBusError> Transport = Request( InTopic, InRequest );
+    if ( not Transport ) [[unlikely]]
+    {
+        FRuntimeError Converted = ConvertError( Lumen::Internal::TErrorTag<FRuntimeError>{}, Transport.Error() );
+
+        /**
+         * INFO: Transport failures carry no topic context of their own; name the
+         *       requested service so a wiring gap is diagnosable from the message alone.
+         */
+        FString Message{ InTopic.Name.data(), InTopic.Name.size() };
+        Message += ": ";
+        Message += Converted.Message;
+        Converted.Message = std::move( Message );
+        return MakeUnexpected<FRuntimeError>( std::move( Converted ) );
+    }
+
+    /**
+     * INFO: The transport reply is flattened into `FRuntimeError` via `ConvertError`.
+     */
+
+    TExpected<TReplyValue, EReply> Reply = std::move( *Transport );
+
+    LUMEN_EXPECT( InnerValue, std::move( Reply ) );
+
+    if constexpr ( Lumen::Concepts::CIsVoid<TReplyValue> )
+    {
+        return {};
+    }
+    else
+    {
+        return std::move( InnerValue );
+    }
 }

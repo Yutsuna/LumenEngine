@@ -1,0 +1,177 @@
+/**
+ * @file RuntimeErrorConversion.inl
+ * @brief Inline implementation of the `FRuntimeError` cross-layer conversions.
+ */
+
+#pragma once
+
+#include <Concepts/ConvertibleTo.hpp>
+#include <Errors/RuntimeErrorConversion.hpp>
+
+/**
+ * Public
+ */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    EBusError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case EBusError::NoResponder:
+        return {
+            .Stage = ERuntimeStage::Init, .Code = ERuntimeErrorCode::WiringError, .Message = "Bus request has no responder." };
+    case EBusError::PayloadMismatch:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::WiringError,
+                 .Message = "Bus request payload does not match the topic contract." };
+    }
+    return { .Stage = ERuntimeStage::Init, .Code = ERuntimeErrorCode::WiringError, .Message = "Unknown bus transport error." };
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    EActorSpawnError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case EActorSpawnError::RegistryExhausted:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::OutOfMemory,
+                 .Message = "Actor spawn failed: registry exhausted." };
+    case EActorSpawnError::RegistrationFailed:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::ServiceUnavailable,
+                 .Message = "Actor spawn failed: actor registration failed." };
+    case EActorSpawnError::WorldCapacityExceeded:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::OutOfMemory,
+                 .Message = "Actor spawn failed: world capacity exceeded." };
+    case EActorSpawnError::DeferredQueueFull:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::ServiceUnavailable,
+                 .Message = "Actor spawn failed: deferred destruction queue full." };
+    case EActorSpawnError::WorldClosed:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::InvalidState,
+                 .Message = "Actor spawn failed: world is closed." };
+    }
+    return { .Stage   = ERuntimeStage::Init,
+             .Code    = ERuntimeErrorCode::ServiceUnavailable,
+             .Message = "Actor spawn failed: unknown spawn error." };
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    ESpatialRegistryError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case ESpatialRegistryError::CapacityExceeded:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::OutOfMemory,
+                 .Message = "Spatial registration failed: registry capacity exceeded." };
+    }
+    return { .Stage   = ERuntimeStage::Init,
+             .Code    = ERuntimeErrorCode::OutOfMemory,
+             .Message = "Spatial registration failed: unknown registry error." };
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    EOrbitControllerError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case EOrbitControllerError::InvalidAspectRatio:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::InvalidState,
+                 .Message = "Orbit camera initialization failed: invalid aspect ratio." };
+    case EOrbitControllerError::SpawnFailed:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::ServiceUnavailable,
+                 .Message = "Orbit camera initialization failed: camera spawn failed." };
+    case EOrbitControllerError::TransformRegistrationFailed:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::ServiceUnavailable,
+                 .Message = "Orbit camera initialization failed: transform registration failed." };
+    case EOrbitControllerError::CameraRegistrationFailed:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::ServiceUnavailable,
+                 .Message = "Orbit camera initialization failed: camera registration failed." };
+    case EOrbitControllerError::SnapshotFailed:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::ServiceUnavailable,
+                 .Message = "Orbit camera initialization failed: render snapshot publication failed." };
+    }
+    return { .Stage   = ERuntimeStage::Init,
+             .Code    = ERuntimeErrorCode::ServiceUnavailable,
+             .Message = "Orbit camera initialization failed: unknown orbit error." };
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    FRendererError &&InError ) noexcept
+{
+    const FStringView CodeName = Lumen::Meta::EnumName( InError.Code );
+
+    FString Message;
+    Message.append( CodeName.data(), CodeName.size() );
+    Message += ": ";
+    Message += InError.Message;
+    return { .Stage = ERuntimeStage::Init, .Code = ERuntimeErrorCode::ServiceUnavailable, .Message = std::move( Message ) };
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    const FRendererError &InError ) noexcept
+{
+    const FStringView CodeName = Lumen::Meta::EnumName( InError.Code );
+
+    FString Message;
+    Message.append( CodeName.data(), CodeName.size() );
+    Message += ": ";
+    Message += InError.Message;
+    return { .Stage = ERuntimeStage::Init, .Code = ERuntimeErrorCode::ServiceUnavailable, .Message = std::move( Message ) };
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    Lumen::Runtime::FRuntimeError &&InError ) noexcept
+{
+    return std::move( InError );
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    const Lumen::Runtime::FRuntimeError &InError ) noexcept
+{
+    return InError;
+}
+
+/* */
+
+template <typename TErrorType>
+inline Lumen::FStringView Lumen::Runtime::DescribeDiscardedError ( const TErrorType &InError ) noexcept
+{
+    if constexpr ( std::is_enum_v<TErrorType> )
+    {
+        return Lumen::Meta::EnumName( InError );
+    }
+    else if constexpr ( requires {
+                            { InError.Message } -> Lumen::Concepts::CConvertibleTo<Lumen::FStringView>;
+                        } )
+    {
+        return InError.Message;
+    }
+    else
+    {
+        return "<unprintable error>";
+    }
+}

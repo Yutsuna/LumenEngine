@@ -1,0 +1,84 @@
+/**
+ * @file RuntimeErrorConversion.hpp
+ * @brief Cross-layer `ConvertError` overloads into `FRuntimeError`, plus the terminal discard log.
+ */
+
+#pragma once
+
+#include <Core/CoreDefinitions.hpp>
+
+#include <Actor/ActorLifecycle.hpp>
+#include <Camera/OrbitController.hpp>
+#include <Engine/EngineBus.hpp>
+#include <Errors/RuntimeError.hpp>
+#include <Meta/Reflection.hpp>
+#include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <String/String.hpp>
+#include <String/StringView.hpp>
+#include <World/WorldSpatialRegistry.hpp>
+
+namespace Lumen
+{
+
+namespace Runtime
+{
+
+    /** @brief Converts a bus transport failure: both enumerators map to `WiringError` with distinct messages. */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               EBusError InError ) noexcept;
+
+    /** @brief Converts an actor spawn failure; capacity enumerators map to `OutOfMemory`. */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               EActorSpawnError InError ) noexcept;
+
+    /** @brief Converts a spatial registration failure. */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               ESpatialRegistryError InError ) noexcept;
+
+    /** @brief Converts an orbit camera initialization failure. */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               EOrbitControllerError InError ) noexcept;
+
+    /** @brief Converts a renderer facade failure, moving its diagnostic message (rvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               FRendererError &&InError ) noexcept;
+
+    /** @brief Converts a renderer facade failure, copying its diagnostic message (lvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               const FRendererError &InError ) noexcept;
+
+    /** @brief Identity conversion for service replies already carrying `FRuntimeError` (rvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               FRuntimeError &&InError ) noexcept;
+
+    /** @brief Identity conversion for service replies already carrying `FRuntimeError` (lvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               const FRuntimeError &InError ) noexcept;
+
+    /**
+     * @brief Describes a discarded error for `LUMEN_LOG_DISCARD`, without allocating: enumerator
+     *        name for enums, a view of the carried `Message` for structured errors (their `Code`
+     *        stays on the value when propagated instead), a placeholder otherwise. Formatting the
+     *        view happens inside the logger, within its documented failure containment.
+     */
+    template <typename TErrorType> [[nodiscard]] FStringView DescribeDiscardedError ( const TErrorType &InError ) noexcept;
+
+} // namespace Runtime
+
+} // namespace Lumen
+
+/**
+ * @brief Logs a discarded result exactly once at its terminal site (void handlers with no error channel).
+ */
+#define LUMEN_LOG_DISCARD( Category, Result, Context )                                                                           \
+    do                                                                                                                           \
+    {                                                                                                                            \
+        decltype( ( Result ) ) &&LumenDiscardResultPriv = ( Result );                                                            \
+        if ( not LumenDiscardResultPriv ) [[unlikely]]                                                                           \
+        {                                                                                                                        \
+            LUMEN_LOG_ERROR( Category, "{}: {}.", Context,                                                                       \
+                             ::Lumen::Runtime::DescribeDiscardedError( LumenDiscardResultPriv.Error() ) );                       \
+        }                                                                                                                        \
+    } while ( false )
+
+#include "Inline/RuntimeErrorConversion.inl"

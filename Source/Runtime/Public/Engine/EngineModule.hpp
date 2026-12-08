@@ -75,6 +75,14 @@ namespace Runtime
         [[nodiscard]] TExpected<TReply, EBusError> Request ( const TBusRequestTopic<TRequest, TReply> &InTopic,
                                                              const TRequest &InRequest ) noexcept;
 
+        /**
+         * @brief Requests a service reply, flattening transport and service errors into `FRuntimeError`.
+         */
+        template <typename TRequest, typename TReplyValue, typename EReply>
+        [[nodiscard]] TRuntimeResult<TReplyValue>
+        CallService ( const TBusRequestTopic<TRequest, TExpected<TReplyValue, EReply>> &InTopic,
+                      const TRequest &InRequest ) noexcept;
+
     protected:
 
         FEngineBus *Bus = nullptr;
