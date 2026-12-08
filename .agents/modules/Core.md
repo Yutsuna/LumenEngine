@@ -98,7 +98,7 @@ Maths is part of Core (`Public/Maths/`), not a separate module.
 
 | Area / header | Provides | Use when |
 | --- | --- | --- |
-| `Maths/Vec.hpp`, `Maths/Matrix.hpp`, `Maths/Vertex.hpp` | `TVec<Type, Dimension>` (aliases `FVec2f`…`FVec4f`, `FVec2d`…, `FVec2i`…, `FVec2u`…), matrix and vertex math types | vector/matrix math |
+| `Maths/Vec.hpp`, `Maths/Matrix.hpp`, `Maths/Vertex.hpp` | `TVec<Type, Dimension>` (aliases `FVec2f`…`FVec4f`, `FVec2d`…, `FVec2i`…, `FVec2u`…), matrix and vertex math types, `Maths::AsBytes` (contiguous `TSpan<const Byte>` view over a trivially copyable, padding-free matrix; borrowing, for constant uploads) | vector/matrix math |
 | `Maths/SIMD/SIMD.hpp`, `SIMD/SIMDTypes.hpp`, `SIMD/Backend/` (`SIMDSSE`, `SIMDNeon`) | SIMD abstraction with per-architecture backends | hot math paths — wire vectorized ops through `SIMD.hpp`, never call intrinsics at call sites |
 | `Maths/Macros.hpp` | `Concepts::CIsFloatingPoint`; constants `Pi<Type>`, `TwoPi<Type>`, `HalfPi<Type>`, `DegToRad<Type>`, `RadToDeg<Type>`, `Epsilon<Type>`; `IsEqual` (`Float32`/`Float64` overloads); `Max`/`Min`/`Clamp`/`Abs`/`Sin`/`Cos`/`Tan`/`Exp` — `constexpr`, `noexcept`, implementations in `Inline/Macros.inl` | scalar math helpers and angle constants |
 

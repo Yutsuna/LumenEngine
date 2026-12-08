@@ -44,6 +44,15 @@
   `RenderFrameResources`, each constructed through a static `Create` with a
   paired `.cpp`. `FRendererAssets` keeps control-time registration
   (`RegisterGeometry`, `UploadPending`) and proxy synchronization.
+- `IRenderCompiledFrame::RecordPass` takes `const TOptional<FRenderBindingSetRef>&`: an empty
+  optional binds nothing and is valid only when the pipeline layout declares no binding set. The
+  compiled-frame adapter enforces this from `FRenderPipelineObject::BindingLayoutCount` (captured
+  from the pipeline layout at creation) and fails the record instead of drawing with a stale or
+  absent set.
+- `FRenderer::RegisterGeometry` is control-time, before `Start`: span data is copied into
+  pending storage (bounded by the pre-start pending capacity, 64 by default) and uploaded at
+  `Start`; registering after start is rejected. Runtime queueing through the
+  `Renderer.RegisterGeometry` topic follows the same sequencing before `OpenSession`.
 - `Frame/RenderAssetTypes.hpp` (public) keeps only `ERenderAssetError` and
   `FRenderGeometryAssetDesc`; `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.

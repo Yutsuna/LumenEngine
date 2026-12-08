@@ -13,7 +13,7 @@
   capacity descriptor, fallible `TryPush` and saturation metrics; no `new`/
   `delete` on any message path), `FMailBoxDesc`, `EActorMailboxError`,
   `DefaultMailboxCapacity` (32 slots),
-  `FMessage` (`ActorMessage.hpp`), `FActorRef` and `ActorID`
+  `FMessage` (`ActorMessage.hpp`, `GetPayload` plus size-checked `TryGetPayload<T>`), `FActorRef` and `ActorID`
   (`ActorTypes.hpp`), `Internal::FActorRegistry` (`ActorRegistry.hpp`),
   `EActorLifecycle`/`EActorTickPhase` and structured send,
   spawn and destroy errors (`ActorLifecycle.hpp`), `FActorEmitContext`
@@ -191,11 +191,24 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   drops are not logged per occurrence: they are recorded in the dead-letter
   ring (`FActorRegistry::ReadDeadLetters` / `GetDeadLetterCount`) and in
   replication `GetStats()` counters, which are queryable diagnostics.
+- `FMessage::TryGetPayload<T>()` (`Public/Actor/Inline/ActorMessage.inl`) returns a payload only
+  when `PayloadSize == sizeof(T)` — an exact-size check delegating to `GetPayload`, with
+  `FMessage::Type` remaining the payload-type discriminator. `ACameraActor` (and client actors
+  such as `FTriangleActor`) log a warning and leave prior state untouched on a missing payload
+  instead of reading the zeroed buffer. Scene terminal logs spell enum errors with
+  `Lumen::Meta::EnumName` (failure branches only).
 - The reader side is latest-only: exactly one thread calls
   `SwapRenderSnapshotReadBuffers()`; a view stays immutable until that swap,
   intermediate publications are counted by `GetDroppedSnapshotCount()`, and
   removals remain visible because every snapshot is complete rather than
   delta-encoded.
+- Snapshot queries are single-sourced on `FRenderSnapshotView`
+  (`FindActiveCamera` — lowest active proxy ID wins, `FindMesh` — first visible
+  mesh with an asset ID in snapshot order, bounds-checked `GetTransform`, and
+  `ComputeMvp` = `Projection * View * World` with the extractor-guaranteed
+  transform index as a documented precondition; see
+  `Public/Rendering/Inline/RenderSnapshotView.inl`). The built-in forward pass
+  and client features consume these helpers instead of re-walking the spans.
 - Evidence: 7 integration tests and 2 rendering contract files, including
   two isolated worlds, deletion across skipped publications, a held view
   surviving two later publications, capacity+1 rejection, canonical order

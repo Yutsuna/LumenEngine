@@ -28,6 +28,11 @@
   scheduler.
 - `Errors/RuntimeError.hpp` — structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
+- `Errors/RuntimeErrorConversion.hpp` — exhaustive `ConvertError` overloads into `FRuntimeError`
+  (`EBusError`, `EActorSpawnError`, `ESpatialRegistryError`, `EOrbitControllerError`, `FRendererError`;
+  renderer messages moved, enum codes mapped with per-code messages), `FEngineModule::CallService`
+  bus flattening (transport failures prefixed with the topic name) and `LUMEN_LOG_DISCARD` terminal
+  logging for void handlers (enum errors logged by reflected name via `Meta::EnumName`).
 - `Engine/EngineBus.hpp` — typed multicast topics, optional/latest retention,
   synchronous single-responder requests, required-wiring validation and RAII
   `FSubscription` lifetime. All service topics live under `Lumen::Topics`.
@@ -37,7 +42,11 @@
 - `Services/WorldService.hpp` — move-only `FWorldHandle`, bounded ingress
   posting, creation request and `EWorldTickError` events.
 - `Services/RendererService.hpp` — move-only `FRenderSession`,
-  `FRenderFrameStatus` events and session/`FRenderExtent3D` resize requests.
+  `FRenderFrameStatus` events, session/`FRenderExtent3D` resize requests and the
+  `Renderer.RegisterGeometry` request: geometry queued (copied) before `OpenSession` is
+  registered on the renderer at open and rejected with `ERendererError::InvalidState` while
+  a session is active. `FRenderSessionDesc` carries the session `Shaders` and proxy/asset
+  capacities (defaults 256/64) forwarded to `FRendererDesc`.
 - `Services/NativeWindowEventsService.hpp` — native creation requests carry
   `FGenericWindowDescription` directly; resize events carry the window pointer.
 
@@ -70,6 +79,9 @@ backend objects remain behind Renderer.
 
 ## Tests
 
+- `Tests/Functional/Errors/RuntimeErrorConversionTests.cpp` — conversion exhaustiveness,
+  `LUMEN_EXPECT` propagation into `FRuntimeError`, `CallService` success/inner/transport paths
+  and discard descriptions.
 - `Tests/Functional/Engine/EngineBusTests.cpp` — retention, required wiring,
   duplicate responders, request replies, void requests, unsubscribe and detach.
 - `Tests/Functional/Engine/EngineRuntimeTests.cpp` — headless phase order,
