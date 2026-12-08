@@ -257,10 +257,10 @@ namespace
     {
         FString ErrorText = "LValueError";
 
-        const TUnexpected<FString> DeducedUnexp   = MakeUnexpected( ErrorText );
-        const TUnexpected<FString> ExplicitUnexp  = MakeUnexpected<FString>( ErrorText );
-        const FString              ConstErrorText = "ConstError";
-        const TUnexpected<FString> ConstUnexp     = MakeUnexpected<FString>( ConstErrorText );
+        const TUnexpected<FString> DeducedUnexp  = MakeUnexpected( ErrorText );
+        const TUnexpected<FString> ExplicitUnexp = MakeUnexpected<FString>( ErrorText );
+        const FString ConstErrorText             = "ConstError";
+        const TUnexpected<FString> ConstUnexp    = MakeUnexpected<FString>( ConstErrorText );
 
         static_assert( std::same_as<decltype( DeducedUnexp ), const TUnexpected<FString>> );
         LUMEN_CHECK_EQ( DeducedUnexp.Error(), "LValueError" );
@@ -272,7 +272,7 @@ namespace
 
     LUMEN_TEST( MakeUnexpected, ExplicitRValueMoves )
     {
-        FString ErrorText              = "MovedError";
+        FString ErrorText                = "MovedError";
         const TUnexpected<FString> Unexp = MakeUnexpected<FString>( std::move( ErrorText ) );
 
         LUMEN_CHECK_EQ( Unexp.Error(), "MovedError" );
