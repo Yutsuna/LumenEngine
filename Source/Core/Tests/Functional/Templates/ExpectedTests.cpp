@@ -137,7 +137,7 @@ namespace
 
     TExpected<void, EExpectedTestError> ExpectVoid ( const TExpected<void, EExpectedTestError> &InExpected )
     {
-        LUMEN_EXPECT( _, InExpected );
+        LUMEN_TRY_EXPECT_ERROR( InExpected );
         return {};
     }
 
