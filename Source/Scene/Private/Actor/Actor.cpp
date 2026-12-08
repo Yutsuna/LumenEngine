@@ -6,6 +6,7 @@
 #include <Actor/Actor.hpp>
 #include <Actor/ActorRegistry.hpp>
 #include <Actor/ActorTypes.hpp>
+#include <Logging/Logger.hpp>
 #include <World/WorldTypes.hpp>
 
 namespace
@@ -18,6 +19,10 @@ thread_local Lumen::FActorEmitContext *GCurrentEmitContext = nullptr;
 Lumen::AActor::AActor ( const ActorID InId ) noexcept : Id( InId )
 {
     bRegistered = Internal::FActorRegistry::Register( this );
+    if ( not bRegistered ) [[unlikely]]
+    {
+        LUMEN_LOG_ERROR( LogActor, "AActor construction: registry registration failed." );
+    }
 }
 
 Lumen::AActor::~AActor () noexcept

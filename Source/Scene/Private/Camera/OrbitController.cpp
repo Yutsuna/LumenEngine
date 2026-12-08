@@ -5,6 +5,8 @@
 
 #include <Camera/OrbitController.hpp>
 
+#include <Camera/CameraTypes.hpp>
+#include <Logging/Logger.hpp>
 #include <Maths/Macros.hpp>
 
 Lumen::FOrbitCameraState
@@ -75,24 +77,35 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
     auto SpawnedCamera = World->TrySpawnActor<ACameraActor>( World->GetSpatialRegistry(), World->GetCameraRegistry() );
     if ( not SpawnedCamera )
     {
+        LUMEN_LOG_WARNING( LogCamera, "FOrbitController::Initialize: camera spawn failed (error {}).",
+                           static_cast<UInt32>( SpawnedCamera.Error() ) );
         return MakeUnexpected( EOrbitControllerError::SpawnFailed );
     }
     CameraActor = ( *SpawnedCamera ).Get();
     Camera      = CameraActor->GetId();
-    if ( not World->GetSpatialRegistry().TryRegisterSpatialEntity( Camera ) )
+    if ( const auto Registered = World->GetSpatialRegistry().TryRegisterSpatialEntity( Camera ); not Registered )
     {
+        LUMEN_LOG_WARNING( LogCamera, "FOrbitController::Initialize: spatial registration failed (error {}).",
+                           static_cast<UInt32>( Registered.Error() ) );
         return MakeUnexpected( EOrbitControllerError::TransformRegistrationFailed );
     }
-    if ( not World->TryAddCameraComponent( Camera, CameraDesc ) )
+    if ( const TExpected<void, ECameraComponentError> Added = World->TryAddCameraComponent( Camera, CameraDesc ); not Added )
     {
+        LUMEN_LOG_WARNING( LogCamera, "FOrbitController::Initialize: camera component registration failed (error {}).",
+                           static_cast<UInt32>( Added.Error() ) );
         return MakeUnexpected( EOrbitControllerError::CameraRegistrationFailed );
     }
 
     const FCameraLookAtPayload InitialLookAt{ .Eye = Basis.Position, .Target = State.Target, .Up = Basis.Up };
     CameraActor->Receive(
         FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetLookAt ), InvalidActorID, InitialLookAt ) );
-    if ( not World->PublishRenderSnapshot() )
+    if ( const TExpected<FRenderSnapshotHeader, FRenderSnapshotError> Snapshot = World->PublishRenderSnapshot(); not Snapshot )
     {
+        const FRenderSnapshotError &Error = Snapshot.Error();
+        LUMEN_LOG_WARNING(
+            LogCamera,
+            "FOrbitController::Initialize: snapshot publication failed (code {}, record {}, required {}, capacity {}).",
+            static_cast<UInt32>( Error.Code ), static_cast<UInt32>( Error.RecordType ), Error.RequiredCount, Error.Capacity );
         return MakeUnexpected( EOrbitControllerError::SnapshotFailed );
     }
     return {};

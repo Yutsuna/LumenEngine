@@ -5,6 +5,8 @@
 
 #include <Camera/CameraActor.hpp>
 
+#include <Camera/CameraTypes.hpp>
+#include <Logging/Logger.hpp>
 #include <Maths/Macros.hpp>
 #include <Messages/EngineMessageTypes.hpp>
 #include <Templates/Unexpected.hpp>
@@ -63,15 +65,29 @@ void Lumen::ACameraActor::Receive ( const FMessage &InMessage ) noexcept
         const Float32 FovRadians          = Params.FieldOfViewDegrees * Maths::DegToRad<Float32>;
         const Maths::FMat4x4f Projection =
             Maths::FMat4x4f::Perspective( FovRadians, Params.AspectRatio, Params.NearPlane, Params.FarPlane );
-        static_cast<void>( Cameras->TrySetProjection( GetId(), Projection ) );
-        static_cast<void>( Cameras->TrySetClipping( GetId(), Params.NearPlane, Params.FarPlane, FRenderViewport{} ) );
+        if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetProjection( GetId(), Projection ); not Result )
+        {
+            LUMEN_LOG_WARNING( LogCamera, "ACameraActor: projection update rejected (error {}).",
+                               static_cast<UInt32>( Result.Error() ) );
+        }
+        if ( const TExpected<void, ECameraComponentError> Result =
+                 Cameras->TrySetClipping( GetId(), Params.NearPlane, Params.FarPlane, FRenderViewport{} );
+             not Result )
+        {
+            LUMEN_LOG_WARNING( LogCamera, "ACameraActor: clipping update rejected (error {}).",
+                               static_cast<UInt32>( Result.Error() ) );
+        }
         break;
     }
     case EEngineMessage::CameraSetActive:
     {
         const FCameraActivePayload Active = InMessage.GetPayload<FCameraActivePayload>();
         const ERenderCameraFlags Flags    = Active.bActive ? ERenderCameraFlags::Active : ERenderCameraFlags::None;
-        static_cast<void>( Cameras->TrySetFlags( GetId(), Flags ) );
+        if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetFlags( GetId(), Flags ); not Result )
+        {
+            LUMEN_LOG_WARNING( LogCamera, "ACameraActor: flags update rejected (error {}).",
+                               static_cast<UInt32>( Result.Error() ) );
+        }
         break;
     }
     default:
@@ -87,5 +103,9 @@ void Lumen::ACameraActor::PublishPose ( const Maths::FMat4x4f &InWorldTransform 
     const Maths::FMat4x4f View  = Maths::FMat4x4f::LookAt( Eye, Eye + Forward, Up );
 
     Registry->UpdateTransform( GetId(), InWorldTransform );
-    static_cast<void>( Cameras->TrySetView( GetId(), View ) );
+    if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetView( GetId(), View ); not Result )
+    {
+        LUMEN_LOG_WARNING( LogCamera, "ACameraActor: view publication rejected (error {}).",
+                           static_cast<UInt32>( Result.Error() ) );
+    }
 }

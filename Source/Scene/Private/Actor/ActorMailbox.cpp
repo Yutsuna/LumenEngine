@@ -163,9 +163,22 @@ Lumen::TExpected<void, Lumen::EActorMailboxError> Lumen::FMailBox::Initialize ( 
 
     if ( Queue.IsValid() )
     {
+        USize DroppedCount                     = 0ULL;
+        Thread::EMPSCQueueError LastDrainError = Thread::EMPSCQueueError::QueueFull;
         while ( const TOptional<FMessage> Item = Queue->Pop() )
         {
-            static_cast<void>( NewQueue->Push( *Item ) );
+            if ( const TExpected<void, Thread::EMPSCQueueError> Pushed = NewQueue->Push( *Item ); not Pushed )
+            {
+                LastDrainError = Pushed.Error();
+                ++DroppedCount;
+            }
+        }
+        if ( DroppedCount > 0ULL )
+        {
+            SaturationCount.fetch_add( DroppedCount, std::memory_order_relaxed );
+            LUMEN_LOG_WARNING( LogActor,
+                               "FMailBox::Initialize: dropped {} message(s) while draining the previous queue (error {}).",
+                               DroppedCount, static_cast<UInt32>( LastDrainError ) );
         }
     }
 

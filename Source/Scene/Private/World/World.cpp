@@ -16,8 +16,11 @@
 #include <Actor/Actor.hpp>
 #include <Actor/ActorRegistry.hpp>
 
+#include <Logging/Logger.hpp>
 #include <Meta/Overloaded.hpp>
 #include <Templates/Optional.hpp>
+
+LUMEN_LOG_DEFINE_CATEGORY( LogWorld, "World" );
 
 namespace
 {
@@ -125,16 +128,26 @@ Lumen::FWorld::FWorld ( const FWorldDesc &InDesc ) noexcept
     /** INFO: Hierarchy is opt-in; a failed reservation leaves it disabled and never terminates the world. */
     if ( Desc.HierarchyCapacity > 0ULL )
     {
-        static_cast<void>( Hierarchy.Initialize( Desc.HierarchyCapacity ) );
+        if ( const TExpected<void, ESceneHierarchyError> Result = Hierarchy.Initialize( Desc.HierarchyCapacity ); not Result )
+        {
+            LUMEN_LOG_WARNING( LogWorld, "FWorld: hierarchy initialization failed (error {}); hierarchy stays disabled.",
+                               static_cast<UInt32>( Result.Error() ) );
+        }
     }
 
     /** INFO: Partitioning is opt-in; a failed or partial reservation leaves the world unpartitioned. */
     if ( Desc.PartitionConfig.MaxCells > 0ULL )
     {
-        TUniquePtr<FWorldPartition> Reserved = MakeUnique<FWorldPartition>();
-        if ( Reserved->Initialize( Desc.PartitionConfig ) )
+        TUniquePtr<FWorldPartition> Reserved                    = MakeUnique<FWorldPartition>();
+        const TExpected<void, EWorldPartitionError> Initialized = Reserved->Initialize( Desc.PartitionConfig );
+        if ( Initialized )
         {
             Partition = std::move( Reserved );
+        }
+        else
+        {
+            LUMEN_LOG_WARNING( LogWorld, "FWorld: partition initialization failed (error {}); world stays unpartitioned.",
+                               static_cast<UInt32>( Initialized.Error() ) );
         }
     }
 }
@@ -148,7 +161,10 @@ Lumen::FWorld::~FWorld () noexcept
 
 void Lumen::FWorld::Broadcast ( const FMessage &InMessage ) noexcept
 {
-    static_cast<void>( TryBroadcast( InMessage ) );
+    if ( const TExpected<void, EActorSendError> Result = TryBroadcast( InMessage ); not Result ) [[unlikely]]
+    {
+        LUMEN_LOG_ERROR( LogWorld, "FWorld::Broadcast rejected the message (error {}).", static_cast<UInt32>( Result.Error() ) );
+    }
 }
 
 Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FWorld::TryBroadcast ( const FMessage &InMessage ) noexcept
@@ -192,7 +208,10 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FWorld::TryBroadcast ( con
 
 void Lumen::FWorld::DestroyActor ( const ActorID InId ) noexcept
 {
-    static_cast<void>( TryDestroyActor( InId ) );
+    if ( const TExpected<void, EActorDestroyError> Result = TryDestroyActor( InId ); not Result ) [[unlikely]]
+    {
+        LUMEN_LOG_ERROR( LogWorld, "FWorld::DestroyActor failed (error {}).", static_cast<UInt32>( Result.Error() ) );
+    }
 }
 
 Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::TryDestroyActor ( const ActorID InId ) noexcept
@@ -220,7 +239,10 @@ Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::TryDestroyActor
 
 void Lumen::FWorld::Tick ( const Float64 InDeltaTime ) noexcept
 {
-    static_cast<void>( TryTick( InDeltaTime ) );
+    if ( const TExpected<FWorldTickResult, EWorldTickError> Result = TryTick( InDeltaTime ); not Result ) [[unlikely]]
+    {
+        LUMEN_LOG_ERROR( LogWorld, "FWorld::Tick failed (error {}).", static_cast<UInt32>( Result.Error() ) );
+    }
 }
 
 Lumen::TExpected<Lumen::FWorldTickResult, Lumen::EWorldTickError> Lumen::FWorld::TryTick ( const Float64 InDeltaTime ) noexcept
@@ -362,7 +384,7 @@ Lumen::FWorld::TryFixedTick ( const Float64 InDeltaTime ) noexcept
     }
 
     ++FrameIndex;
-    ApplyDeferredCommands();
+    const Bool bDeferredCapacityExceeded = ApplyDeferredCommands();
     ApplyIngressJournal();
     SortActorsIfNeeded();
     TickReplication();
@@ -386,6 +408,10 @@ Lumen::FWorld::TryFixedTick ( const Float64 InDeltaTime ) noexcept
         static_cast<void>( PublishRenderSnapshot() );
     }
 
+    if ( bDeferredCapacityExceeded )
+    {
+        return MakeUnexpected( EWorldTickError::WorldCapacityExceeded );
+    }
     return Result;
 }
 
@@ -630,7 +656,15 @@ void Lumen::FWorld::TickReplication () noexcept
     const FReplicationSourceView View{
         .Actors = TSpan<const FReplicationActorSourceRecord>( ReplicationSourceScratch.data(), ReplicationSourceScratch.size() ),
         .FrameIndex = FrameIndex };
-    static_cast<void>( Replication->Tick( FrameIndex, View ) );
+    const TExpected<FReplicationTickResult, EReplicationError> TickResult = Replication->Tick( FrameIndex, View );
+    if ( not TickResult ) [[unlikely]]
+    {
+        LastReplicationError.Emplace( TickResult.Error() );
+    }
+    else if ( const TOptional<EReplicationError> SystemError = Replication->GetLastError(); SystemError.HasValue() )
+    {
+        LastReplicationError = SystemError;
+    }
 }
 
 void Lumen::FWorld::SetIngressJournal ( const FWorldIngressJournal *InJournal ) noexcept
@@ -697,7 +731,11 @@ void Lumen::FWorld::ApplyIngressJournal () noexcept
             }
             break;
         case EWorldIngressKind::Destroy:
-            static_cast<void>( TryDestroyActor( Record.Target ) );
+            if ( const TExpected<void, EActorDestroyError> Result = TryDestroyActor( Record.Target ); not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: ingress destroy failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
             break;
         }
 
@@ -999,6 +1037,11 @@ Lumen::FRenderSnapshotView Lumen::FWorld::GetRenderSnapshot () const noexcept
 Lumen::TOptional<Lumen::FRenderSnapshotError> Lumen::FWorld::GetLastRenderError () const noexcept
 {
     return bHasRenderError ? TOptional<FRenderSnapshotError>( LastRenderError ) : TOptional<FRenderSnapshotError>{};
+}
+
+Lumen::TOptional<Lumen::EReplicationError> Lumen::FWorld::GetLastReplicationError () const noexcept
+{
+    return LastReplicationError;
 }
 
 Lumen::UInt64 Lumen::FWorld::GetRenderPublishCount () const noexcept
@@ -1370,42 +1413,88 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
         std::visit( Meta::FOverloaded{ [this, &bWorldCapacityExceeded] ( FDeferredSpawnCommand &InSpawn ) noexcept
         {
             TExpected<void, EActorSpawnError> Inserted = InsertSpawnedActor( InSpawn.Actor );
-            if ( not Inserted and Inserted.Error() == EActorSpawnError::WorldCapacityExceeded )
+            if ( not Inserted )
             {
-                bWorldCapacityExceeded = true;
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred spawn rejected (error {}).",
+                                   static_cast<UInt32>( Inserted.Error() ) );
+                if ( Inserted.Error() == EActorSpawnError::WorldCapacityExceeded )
+                {
+                    bWorldCapacityExceeded = true;
+                }
             }
         },
                                        [this] ( FDeferredDestroyCommand &InDestroy ) noexcept
         {
-            static_cast<void>( DestroyActorImpl( InDestroy.Target ) );
+            if ( const TExpected<void, EActorDestroyError> Result = DestroyActorImpl( InDestroy.Target ); not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred destroy failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredBroadcastCommand &InBroadcast ) noexcept
         {
-            static_cast<void>( TryBroadcast( InBroadcast.Message ) );
+            if ( const TExpected<void, EActorSendError> Result = TryBroadcast( InBroadcast.Message ); not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred broadcast failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredHierarchyRegisterCommand &InRegister ) noexcept
         {
-            static_cast<void>( ApplyHierarchyRegister( InRegister.ActorId, InRegister.Local ) );
+            if ( const TExpected<void, ESceneHierarchyError> Result =
+                     ApplyHierarchyRegister( InRegister.ActorId, InRegister.Local );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy register failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredHierarchyAttachCommand &InAttach ) noexcept
         {
-            static_cast<void>( ApplyHierarchyAttach( InAttach.ActorId, InAttach.ParentId ) );
+            if ( const TExpected<void, ESceneHierarchyError> Result = ApplyHierarchyAttach( InAttach.ActorId, InAttach.ParentId );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy attach failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredHierarchyDetachCommand &InDetach ) noexcept
         {
-            static_cast<void>( ApplyHierarchyDetach( InDetach.ActorId ) );
+            if ( const TExpected<void, ESceneHierarchyError> Result = ApplyHierarchyDetach( InDetach.ActorId ); not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy detach failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredHierarchyLocalTransformCommand &InTransform ) noexcept
         {
-            static_cast<void>( ApplyHierarchyLocalTransform( InTransform.ActorId, InTransform.Local ) );
+            if ( const TExpected<void, ESceneHierarchyError> Result =
+                     ApplyHierarchyLocalTransform( InTransform.ActorId, InTransform.Local );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy local transform failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
         },
                                        [this, &Command] ( FDeferredPartitionLoadCommand &InLoad ) noexcept
         {
-            static_cast<void>( ApplyPartitionLoadCell( InLoad.CellId, Command.SenderSequence ) );
+            if ( const TExpected<void, EWorldPartitionError> Result =
+                     ApplyPartitionLoadCell( InLoad.CellId, Command.SenderSequence );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred partition load failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
         },
                                        [this, &Command] ( FDeferredPartitionUnloadCommand &InUnload ) noexcept
         {
-            static_cast<void>( ApplyPartitionUnloadCell( InUnload.CellId, Command.SenderSequence ) );
+            if ( const TExpected<void, EWorldPartitionError> Result =
+                     ApplyPartitionUnloadCell( InUnload.CellId, Command.SenderSequence );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred partition unload failed (error {}).",
+                                   static_cast<UInt32>( Result.Error() ) );
+            }
         } },
                     Command.Payload );
     }

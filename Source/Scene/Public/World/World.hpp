@@ -74,19 +74,19 @@ public:
     template <typename ActorType, typename... Args>
     [[nodiscard]] TExpected<FActorRef, EActorSpawnError> TrySpawnActorDeferred ( Args &&...InArgs ) noexcept;
 
-    /** @brief Legacy destroy adapter. */
+    /** @brief Legacy destroy adapter; logs the structured failure instead of returning it. */
     void DestroyActor ( ActorID InId ) noexcept;
 
     /** @brief Requests logical destruction, deferring it when called from an actor task. */
     [[nodiscard]] TExpected<void, EActorDestroyError> TryDestroyActor ( ActorID InId ) noexcept;
 
-    /** @brief Legacy broadcast adapter. */
+    /** @brief Legacy broadcast adapter; logs the structured failure instead of returning it. */
     void Broadcast ( const FMessage &InMessage ) noexcept;
 
     /** @brief Broadcasts now or through one bounded canonical deferred command. */
     [[nodiscard]] TExpected<void, EActorSendError> TryBroadcast ( const FMessage &InMessage ) noexcept;
 
-    /** @brief Legacy tick adapter that discards the structured result. */
+    /** @brief Legacy tick adapter; logs the structured failure instead of returning it. */
     void Tick ( Float64 InDeltaTime ) noexcept;
 
     /** @brief Runs fixed steps, PreUpdate, Update, PostUpdate, then merges actor outboxes. */
@@ -209,6 +209,9 @@ public:
 
     /** @return The last rejected publication, if any; a later success clears it. */
     [[nodiscard]] TOptional<FRenderSnapshotError> GetLastRenderError () const noexcept;
+
+    /** @return The last replication failure recorded by the replication tick, if any. */
+    [[nodiscard]] TOptional<EReplicationError> GetLastReplicationError () const noexcept;
 
     /** @return Number of successful publications performed by this world. */
     [[nodiscard]] UInt64 GetRenderPublishCount () const noexcept;
@@ -341,6 +344,7 @@ private:
     TVector<FRenderCameraRecord> RenderCameras;
     TVector<FRenderLightRecord> RenderLights;
     FRenderSnapshotError LastRenderError;
+    TOptional<EReplicationError> LastReplicationError;
     UInt64 WorldId            = 0ULL;
     UInt64 RenderPublishCount = 0ULL;
     Bool bHasRenderError      = false;
