@@ -23,17 +23,21 @@ class FShaderProgramLibraryState;
  * @brief Declarative description of one named vertex/pixel program.
  * @details Only the uniform block named UniformBlock0 is reflected, and its std140 size becomes
  *          the pipeline's inline-constant block; samplers are discovered through
- *          layout(binding = N) declarations and merged by slot across both stages.
+ *          layout(binding = N) declarations and merged by slot across both stages. Empty
+ *          source files mean the `<Name>.vert` / `<Name>.frag` convention, resolved by
+ *          FShaderProgramLoader under its search roots; FShaderProgramLibrary requires
+ *          explicit files. VirtualIncludes overlay the loader-configured environment, per program.
  */
 struct SHADERCOMPILER_EXPORT FShaderProgramDesc final
 {
-    FString Name;
-    FString VertexSourceFile;
-    FString PixelSourceFile;
-    FString EntryPoint         = "main";
-    ERenderFormat TargetFormat = ERenderFormat::RGBA8Unorm;
-    TVector<FString> IncludeDirectories;
-    TMap<FString, FString> Defines;
+    FString Name                           = FString();
+    FString VertexSourceFile               = FString();
+    FString PixelSourceFile                = FString();
+    FString EntryPoint                     = "main";
+    ERenderFormat TargetFormat             = ERenderFormat::RGBA8Unorm;
+    TVector<FString> IncludeDirectories    = TVector<FString>();
+    TMap<FString, FString> Defines         = TMap<FString, FString>();
+    TMap<FString, FString> VirtualIncludes = TMap<FString, FString>();
 };
 
 /**
@@ -58,12 +62,18 @@ public:
                                                         const TVector<FShaderProgramDesc> &InPrograms,
                                                         const FShaderCompilerConfig &InConfig = {} ) noexcept;
 
+    /** @brief Returns the pipeline for one named program, if it was compiled successfully. */
     [[nodiscard]] TOptional<FRenderPipelineRef> FindPipeline ( FStringView InProgramName ) const noexcept;
+
+    /** @brief Returns the shader for one named program and stage, if it was compiled successfully. */
     [[nodiscard]] TOptional<FRenderShaderRef> FindShader ( FStringView InProgramName, ERenderShaderStage InStage ) const noexcept;
+
+    /** @brief Returns the compiled shader output for one named program and stage, if it was compiled successfully. */
     [[nodiscard]] TOptional<FShaderCompileOutputRef> FindCompiledShader ( FStringView InProgramName,
                                                                           ERenderShaderStage InStage ) const noexcept;
     /** @brief Returns the binding layout assembled for one named program. */
     [[nodiscard]] TOptional<FRenderBindingLayoutRef> FindBindingLayout ( FStringView InProgramName ) const noexcept;
+
     /**
      * @brief Returns the binding set created for one named program, if it declares sampler bindings.
      * @details A program without sampler bindings has no binding set: its pipeline layout declares

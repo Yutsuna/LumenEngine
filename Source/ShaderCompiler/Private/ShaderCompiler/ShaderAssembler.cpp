@@ -158,12 +158,24 @@ Lumen::FRenderExtensionExpected Lumen::FShaderProgramAssembler::Assemble ( const
          * INFO: Reflection only discovers samplers, so every entry is a combined texture/sampler;
          *       the stage flags record which stages declared the slot.
          */
-        LayoutDesc.Entries.push_back(
-            FRenderBindingLayoutDesc::FEntry{ .Slot   = InBinding.Slot,
-                                              .Type   = ERenderBindingType::CombinedTextureSampler,
-                                              .Stages = InBinding.bVertex and InBinding.bPixel ? ERenderShaderStage::AllGraphics
-                                                        : InBinding.bVertex                    ? ERenderShaderStage::Vertex
-                                                                                               : ERenderShaderStage::Pixel } );
+
+        ERenderShaderStage Stages = ERenderShaderStage::Pixel;
+        if ( InBinding.bVertex and InBinding.bPixel )
+        {
+            Stages = ERenderShaderStage::AllGraphics;
+        }
+        else if ( InBinding.bVertex )
+        {
+            Stages = ERenderShaderStage::Vertex;
+        }
+
+        FRenderBindingLayoutDesc::FEntry LayoutEntry{
+            .Slot   = InBinding.Slot,
+            .Type   = ERenderBindingType::CombinedTextureSampler,
+            .Stages = Stages,
+        };
+
+        LayoutDesc.Entries.push_back( LayoutEntry );
     } );
 
     /**

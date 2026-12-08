@@ -6,32 +6,9 @@
 #include <Templates/Optional.hpp>
 
 #include <ShaderCompiler/ShaderProgramAssembler.hpp>
+#include <ShaderCompiler/ShaderProgramInput.hpp>
 #include <ShaderCompiler/ShaderProgramState.hpp>
 #include <format>
-
-/**
- * Private
- */
-
-namespace
-{
-
-/** @brief Builds one compile input from a declarative program description. */
-Lumen::FShaderCompileInput MakeInput ( const Lumen::FShaderProgramDesc &InProgram,
-                                       const Lumen::FStringView InSourceFile,
-                                       const Lumen::ERenderShaderStage InStage ) noexcept
-{
-    Lumen::FShaderCompileInput Input;
-    Input.VirtualSourceFile       = Lumen::FString( InSourceFile );
-    Input.Stage                   = InStage;
-    Input.EntryPoint              = InProgram.EntryPoint;
-    Input.Flags                   = Lumen::EShaderCompileFlags::LineDirectives;
-    Input.IncludeDirectories      = InProgram.IncludeDirectories;
-    Input.Environment.Definitions = InProgram.Defines;
-    return Input;
-}
-
-} // namespace
 
 /**
  * Public
@@ -79,10 +56,10 @@ Lumen::FRenderExtensionExpected Lumen::FShaderProgramLibrary::Initialize ( IRend
          * INFO: Compile the vertex and pixel shaders for the program.
          */
 
-        LUMEN_EXPECT( Vertex,
-                      Pending.Compiler->Compile( MakeInput( Program, Program.VertexSourceFile, ERenderShaderStage::Vertex ) ) );
-        LUMEN_EXPECT( Pixel,
-                      Pending.Compiler->Compile( MakeInput( Program, Program.PixelSourceFile, ERenderShaderStage::Pixel ) ) );
+        LUMEN_EXPECT( Vertex, Pending.Compiler->Compile(
+                                  MakeShaderCompileInput( Program, Program.VertexSourceFile, ERenderShaderStage::Vertex ) ) );
+        LUMEN_EXPECT( Pixel, Pending.Compiler->Compile(
+                                 MakeShaderCompileInput( Program, Program.PixelSourceFile, ERenderShaderStage::Pixel ) ) );
 
         /**
          * INFO: Assemble the program from the compiled shaders.
