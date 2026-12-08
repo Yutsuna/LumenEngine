@@ -85,6 +85,17 @@ assembler consumes `IRenderFeatureHost`.
   signature, and exposes `FindBindingLayout(ProgramName)` so clients cannot
   obtain a layout divergent from the assembled pipeline. `FindSampler` is
   intentionally absent.
+- Error reporting contract: no ShaderCompiler failure is silently dropped.
+  Fallible APIs return `TExpected<…, FShaderCompileError>` (or
+  `FRenderExtensionExpected` at the program-library boundary) and every site
+  propagates through the `LUMEN_*` macros; there are no bare discards and no
+  empty messages. The module has no production consumer yet, so the terminal
+  log belongs to the future caller (same contract as Core Filesystem).
+  `ConvertError` to `FRenderExtensionError` is lossless: the issue code maps
+  exhaustively onto the closest extension category and the located
+  diagnostics are folded into the message, which C9 then forwards to
+  `FRendererError`. Warnings of a successful compile are not logged per
+  occurrence: they are recorded in `FShaderCompileOutput::Diagnostics`.
 
 ## Tests and benchmarks
 
