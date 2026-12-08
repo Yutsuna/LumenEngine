@@ -7,16 +7,16 @@
 
 #include <Concepts/IsVoid.hpp>
 #include <Engine/EngineBus.hpp>
+#include <Templates/Hash.hpp>
 #include <Templates/Invoke.hpp>
 
 /**
  * Internal
  */
 
-template <typename TPayload> const void *Lumen::Runtime::Internal::GetBusTypeToken () noexcept
+template <typename TPayload> Lumen::UInt64 Lumen::Runtime::Internal::GetBusTypeToken () noexcept
 {
-    static const UInt8 Token = 0U;
-    return &Token;
+    return FHash::TypeHash<TPayload>();
 }
 
 /**
@@ -255,8 +255,8 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Respond ( const TBusRequestTopi
                                                            TCallback &&InHandler,
                                                            const FStringView InOwner ) noexcept
 {
-    const void *RequestToken = Internal::GetBusTypeToken<TRequest>();
-    const void *ReplyToken   = Internal::GetBusTypeToken<TReply>();
+    const UInt64 RequestToken = Internal::GetBusTypeToken<TRequest>();
+    const UInt64 ReplyToken   = Internal::GetBusTypeToken<TReply>();
 
     if ( Internal::FBusRequest *Existing = FindRequest( InTopic.Name ) )
     {
@@ -341,7 +341,7 @@ template <typename TPayload>
 Lumen::Runtime::Internal::TBusTopicState<TPayload> *
 Lumen::Runtime::FEngineBus::EnsureTopic ( const TBusTopic<TPayload> &InTopic ) noexcept
 {
-    const void *Token = Internal::GetBusTypeToken<TPayload>();
+    const UInt64 Token = Internal::GetBusTypeToken<TPayload>();
 
     if ( Internal::FBusTopic *Existing = FindTopic( InTopic.Name ) )
     {

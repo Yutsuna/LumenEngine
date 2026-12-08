@@ -109,9 +109,13 @@ namespace Runtime
     {
 
         /**
-         * @return A unique token for the given bus topic type.
+         * @return A token for the given bus topic type.
+         * @details The token is a pure function of the type (FHash::TypeHash), never the
+         *          address of a function-local static: this header is instantiated in every
+         *          module and in the game executable, and each binary would own a distinct
+         *          static — the tokens would never compare equal across a DLL boundary.
          */
-        template <typename TPayload> [[nodiscard]] const void *GetBusTypeToken () noexcept;
+        template <typename TPayload> [[nodiscard]] UInt64 GetBusTypeToken () noexcept;
 
         /**
          * @struct FBusTopic
@@ -121,7 +125,7 @@ namespace Runtime
         {
             virtual ~FBusTopic () noexcept = default;
 
-            const void *TypeToken        = nullptr;
+            UInt64 TypeToken             = 0ULL;
             EBusTopicRetention Retention = EBusTopicRetention::None;
             Bool bPayloadMismatch        = false;
             TVector<FStringView> Advertisers;
@@ -150,8 +154,8 @@ namespace Runtime
 
         public:
 
-            const void *RequestToken = nullptr;
-            const void *ReplyToken   = nullptr;
+            UInt64 RequestToken = 0ULL;
+            UInt64 ReplyToken   = 0ULL;
             FStringView Owner;
             TVector<FStringView> ExtraResponders;
             Bool bPayloadMismatch = false;
