@@ -5,6 +5,7 @@
 
 #include <RHI/Bindings/RHIDescriptorAllocatorBase.hpp>
 
+#include <Algo/Find.hpp>
 #include <Algo/ForEach.hpp>
 #include <HAL/LockGuard.hpp>
 
@@ -95,21 +96,15 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDescriptorAllocatorBase::Free ( const F
         return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid descriptor range" ) );
     }
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    Bool bActive = false;
-
-    for ( USize Index = 0U; Index < Active.size(); ++Index )
+    const auto It = Algo::FindIf( Active.begin(), Active.end(), [&InAllocation] ( const auto &InActive ) noexcept -> Bool
     {
-        if ( Active[Index].Offset == InAllocation.Offset and Active[Index].Count == InAllocation.Count )
-        {
-            Active.erase( Active.begin() + static_cast<ISize>( Index ) );
-            bActive = true;
-            break;
-        }
-    }
-    if ( not bActive )
+        return InActive.Offset == InAllocation.Offset and InActive.Count == InAllocation.Count;
+    } );
+    if ( It == Active.end() )
     {
         return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Descriptor range is not active" ) );
     }
+    Active.erase( It );
     for ( FPool &Pool : Pools )
     {
         if ( InAllocation.Offset < Pool.BaseOffset )
