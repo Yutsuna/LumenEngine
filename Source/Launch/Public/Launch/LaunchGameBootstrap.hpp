@@ -83,5 +83,5 @@ namespace Launch
 #define LUMEN_LAUNCH_DETAIL_CONCAT( Left, Right ) LUMEN_LAUNCH_DETAIL_CONCAT_( Left, Right )
 
 #define LUMEN_REGISTER_GAME_BOOTSTRAP( GameModuleType )                                                                          \
-    static inline const ::Lumen::Launch::TGameBootstrapRegistrar<GameModuleType>                                                 \
-        LUMEN_LAUNCH_DETAIL_CONCAT( Lumen_GameBootstrapRegistrar_, __LINE__ )
+    static inline const ::Lumen::Launch::TGameBootstrapRegistrar<GameModuleType> LUMEN_LAUNCH_DETAIL_CONCAT(                     \
+        Lumen_GameBootstrapRegistrar_, __LINE__ )
