@@ -87,7 +87,14 @@ LUMEN_TEST( FRenderAssetRegistry, RegistersTriangleAndQuadWithExpectedBuffers )
     const TArray<Maths::FVec3f, 4> QuadPositions = MakeQuadPositions();
     const TArray<UInt32, 6> QuadIndices{ 0U, 1U, 2U, 0U, 2U, 3U };
 
-    LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, MakeDesc( 1ULL, TrianglePositions, TriangleIndices ) ) );
+    const TArray<Maths::FVec3f, 3> TriangleColors{ Maths::FVec3f{ 1.0F, 0.0F, 0.0F }, Maths::FVec3f{ 0.0F, 1.0F, 0.0F },
+                                                   Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
+    const FRenderGeometryAssetDesc TriangleDesc{
+        .Id        = FRenderAssetId( 1ULL ),
+        .Positions = TSpan<const Maths::FVec3f>( TrianglePositions.data(), TrianglePositions.size() ),
+        .Colors    = TSpan<const Maths::FVec3f>( TriangleColors.data(), TriangleColors.size() ),
+        .Indices   = TSpan<const UInt32>( TriangleIndices.data(), TriangleIndices.size() ) };
+    LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, TriangleDesc ) );
     LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, MakeDesc( 2ULL, QuadPositions, QuadIndices ) ) );
     LUMEN_CHECK_EQ( Registry.GetSize(), 2ULL );
     LUMEN_CHECK_EQ( Registry.GetCapacity(), 4ULL );
@@ -106,7 +113,7 @@ LUMEN_TEST( FRenderAssetRegistry, RegistersTriangleAndQuadWithExpectedBuffers )
 
     const RHI::FRHIBufferDesc &TriangleVertexDesc = Triangle.VertexBuffer->GetDesc();
     const RHI::FRHIBufferDesc &TriangleIndexDesc  = Triangle.IndexBuffer->GetDesc();
-    LUMEN_CHECK_EQ( TriangleVertexDesc.Size, static_cast<UInt64>( 3ULL * sizeof( Maths::FVec3f ) ) );
+    LUMEN_CHECK_EQ( TriangleVertexDesc.Size, static_cast<UInt64>( 3ULL * sizeof( FRenderGeometryVertex ) ) );
     LUMEN_CHECK_EQ( TriangleIndexDesc.Size, static_cast<UInt64>( 3ULL * sizeof( UInt32 ) ) );
     LUMEN_CHECK_TRUE( HasAllUsage( TriangleVertexDesc.Usage, RHI::ERHIResourceUsage::VertexBuffer |
                                                                  RHI::ERHIResourceUsage::CopySource |
@@ -116,7 +123,7 @@ LUMEN_TEST( FRenderAssetRegistry, RegistersTriangleAndQuadWithExpectedBuffers )
                                                                 RHI::ERHIResourceUsage::CopyDestination ) );
     LUMEN_CHECK( TriangleVertexDesc.MemoryClass == RHI::ERHIMemoryClass::DeviceLocal );
     LUMEN_CHECK( TriangleIndexDesc.MemoryClass == RHI::ERHIMemoryClass::DeviceLocal );
-    LUMEN_CHECK_EQ( Quad.VertexBuffer->GetDesc().Size, static_cast<UInt64>( 4ULL * sizeof( Maths::FVec3f ) ) );
+    LUMEN_CHECK_EQ( Quad.VertexBuffer->GetDesc().Size, static_cast<UInt64>( 4ULL * sizeof( FRenderGeometryVertex ) ) );
     LUMEN_CHECK_EQ( Quad.IndexBuffer->GetDesc().Size, static_cast<UInt64>( 6ULL * sizeof( UInt32 ) ) );
 
     LUMEN_CHECK( Registry.Find( FRenderAssetId( 1ULL ) ) == &Triangle );
@@ -172,6 +179,15 @@ LUMEN_TEST( FRenderAssetRegistry, RejectsDuplicateAndMalformedDescriptors )
     const TArray<UInt32, 3> OutOfRangeIndices{ 0U, 1U, 3U };
     LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 9ULL, Positions, OutOfRangeIndices ) ).Error().Code ==
                  RHI::ERHIErrorCode::InvalidArgument );
+
+    const TArray<Maths::FVec3f, 2> MismatchedColors{ Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F } };
+    const FRenderGeometryAssetDesc MismatchedDesc{
+        .Id        = FRenderAssetId( 10ULL ),
+        .Positions = TSpan<const Maths::FVec3f>( Positions.data(), Positions.size() ),
+        .Colors    = TSpan<const Maths::FVec3f>( MismatchedColors.data(), MismatchedColors.size() ),
+        .Indices   = TSpan<const UInt32>( TriangleIndices.data(), TriangleIndices.size() ),
+    };
+    LUMEN_CHECK( Registry.Register( **Device, **Queue, MismatchedDesc ).Error().Code == RHI::ERHIErrorCode::InvalidArgument );
     LUMEN_CHECK_EQ( Registry.GetSize(), 1ULL );
     LUMEN_CHECK( Registry.Find( FRenderAssetId( 9ULL ) ) == nullptr );
 }

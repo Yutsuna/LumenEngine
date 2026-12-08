@@ -20,6 +20,7 @@
 #include <Rendering/RenderSnapshotStream.hpp>
 #include <Rendering/SceneExtractor.hpp>
 
+#include <Templates/Array.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <array>
@@ -51,6 +52,16 @@ namespace
             Maths::FVec3f{ 0.5F, -0.5F, 0.0F },
             Maths::FVec3f{ 0.5F, 0.5F, 0.0F },
             Maths::FVec3f{ -0.5F, 0.5F, 0.0F },
+        };
+    }
+
+    [[nodiscard]] TArray<Maths::FVec3f, 4U> MakeQuadColors () noexcept
+    {
+        return {
+            Maths::FVec3f{ 1.0F, 0.0F, 0.0F },
+            Maths::FVec3f{ 0.0F, 1.0F, 0.0F },
+            Maths::FVec3f{ 0.0F, 0.0F, 1.0F },
+            Maths::FVec3f{ 1.0F, 1.0F, 1.0F },
         };
     }
 
@@ -121,9 +132,11 @@ namespace
                                               FRenderSnapshotStream &InStream,
                                               const TSharedPtr<RHI::IRHISwapchain> &InSwapchain = {} )
     {
-        const auto Vertices = MakeQuadVertices();
-        const auto Indices  = MakeQuadIndices();
-        LUMEN_CHECK_HAS_VALUE( InRenderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Indices = Indices } ) );
+        const auto Vertices                    = MakeQuadVertices();
+        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
+        const auto Indices                     = MakeQuadIndices();
+        LUMEN_CHECK_HAS_VALUE(
+            InRenderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
         const FRendererDesc Desc{
             .SnapshotStream  = &InStream,
             .Extent          = { 64U, 64U, 1U },

@@ -7,6 +7,7 @@
 #include <Renderer/Execution/Renderer.hpp>
 
 #include <HAL/PlatformTime.hpp>
+#include <Thread/Thread.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
@@ -43,6 +44,16 @@ namespace
         {
             ++RecordCount;
             static_cast<void>( InContext );
+            if ( bBlockFirstRecord and not bRecordBlocked )
+            {
+                bRecordBlocked = true;
+                bRecordStarted.store( true, std::memory_order_release );
+                const Float64 DeadlineSeconds = HAL::FPlatformTime::Seconds() + 10.0;
+                while ( not bReleaseRecord.load( std::memory_order_acquire ) and HAL::FPlatformTime::Seconds() < DeadlineSeconds )
+                {
+                    FThread::Yield();
+                }
+            }
             if ( bFailRecord )
             {
                 return MakeUnexpected( FRenderExtensionError{ ERenderExtensionErrorCode::RecordFailed,
@@ -58,6 +69,25 @@ namespace
             InOutStatus.ExtensionFrameCount = CommitCount;
         }
 
+        void ReleaseRecord () noexcept
+        {
+            bReleaseRecord.store( true, std::memory_order_release );
+        }
+
+        void WaitRecordStarted () noexcept
+        {
+            const Float64 DeadlineSeconds = HAL::FPlatformTime::Seconds() + 10.0;
+            while ( not bRecordStarted.load( std::memory_order_acquire ) and HAL::FPlatformTime::Seconds() < DeadlineSeconds )
+            {
+                FThread::Yield();
+            }
+        }
+
+        [[nodiscard]] Bool RecordWasStarted () const noexcept
+        {
+            return bRecordStarted.load( std::memory_order_acquire );
+        }
+
         FRenderExtent3D Extent{};
         UInt64 InitializeCount = 0ULL;
         UInt64 ResizeCount     = 0ULL;
@@ -65,6 +95,13 @@ namespace
         UInt64 CommitCount     = 0ULL;
         UInt64 LastTimeline    = 0ULL;
         Bool bFailRecord       = false;
+        Bool bBlockFirstRecord = false;
+
+    private:
+
+        Bool bRecordBlocked = false;
+        TAtomic<Bool> bRecordStarted{ false };
+        TAtomic<Bool> bReleaseRecord{ false };
     };
 
     [[nodiscard]] Bool PublishFrame ( FSceneExtractor &InExtractor ) noexcept
@@ -178,6 +215,58 @@ namespace
 
         LUMEN_CHECK_EQ( Extension->RecordCount, 1ULL );
         LUMEN_CHECK_EQ( Extension->CommitCount, 0ULL );
+    }
+
+    /**
+     * INFO: Regression for resize storms (e.g. a maximize animation burst): intermediate extents queued
+     *       while the render thread is busy must coalesce onto the latest extent, so exactly one rebuild
+     *       happens at the final size instead of one per queued command.
+     */
+    LUMEN_INTEGRATION_TEST( FFrameExtension_Null, CoalescesRapidResizesToLatestExtent )
+    {
+        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
+        LUMEN_CHECK_HAS_VALUE( Device );
+        if ( not Device )
+        {
+            return;
+        }
+
+        FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_TRUE( PublishFrame( Extractor ) );
+        TSharedPtr<FFrameExtensionProbe> Extension = MakeShared<FFrameExtensionProbe>();
+        Extension->bBlockFirstRecord               = true;
+        FRenderer Renderer;
+        const FRendererDesc Desc{ .SnapshotStream  = &Stream,
+                                  .Extent          = { 64U, 64U, 1U },
+                                  .NativeWindow    = {},
+                                  .Backend         = ERendererBackend::Null,
+                                  .CommandCapacity = 16ULL,
+                                  .Shaders         = {},
+                                  .ProxyCapacity   = 1ULL,
+                                  .AssetCapacity   = 1ULL,
+                                  .Readback        = {},
+                                  .Feature         = StaticCastSharedPtr<IRenderFeature>( Extension ) };
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+
+        /** INFO: Occupy the render thread inside the first Record, then queue a resize burst behind it. */
+        RequestFrame( Renderer );
+        Extension->WaitRecordStarted();
+        LUMEN_CHECK_TRUE( Extension->RecordWasStarted() );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { 32U, 16U, 1U } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { 48U, 24U, 1U } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { 16U, 8U, 1U } ) );
+        RequestFrame( Renderer );
+        Extension->ReleaseRecord();
+
+        Renderer.RequestStop();
+        Renderer.Join();
+
+        LUMEN_CHECK_EQ( Extension->ResizeCount, 1ULL );
+        LUMEN_CHECK_EQ( Extension->Extent.Width, 16U );
+        LUMEN_CHECK_EQ( Extension->Extent.Height, 8U );
+        LUMEN_CHECK_EQ( Extension->RecordCount, 2ULL );
+        LUMEN_CHECK_EQ( Extension->CommitCount, 2ULL );
     }
 
 } // namespace
