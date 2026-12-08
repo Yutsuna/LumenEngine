@@ -37,7 +37,8 @@ Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) no
      */
 
     if ( not InDesc.Id.IsValid() or InDesc.Positions.size() < 3ULL or InDesc.Indices.size() < 3ULL or
-         ( InDesc.Indices.size() % 3ULL ) != 0ULL )
+         ( InDesc.Indices.size() % 3ULL ) != 0ULL or
+         ( not InDesc.Colors.empty() and InDesc.Colors.size() != InDesc.Positions.size() ) )
     {
         return false;
     }
@@ -64,6 +65,8 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
                       const Lumen::UInt32 InVertexCount,
                       const Lumen::UInt32 InIndexCount ) noexcept
 {
+    LUMEN_ASSERT( InVertexBytes == static_cast<Lumen::UInt64>( InVertexCount ) * sizeof( Lumen::FRenderGeometryVertex ) );
+
     const Lumen::UInt64 TotalBytes = InVertexBytes + InIndexBytes;
     LUMEN_EXPECT( UploadAllocator, InDevice.CreateUploadAllocator( TotalBytes ) );
     LUMEN_EXPECT( Staging, UploadAllocator->Allocate( Lumen::RHI::FRHIAllocationDesc{
@@ -71,7 +74,20 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
 
     Lumen::FScopedUploadRange UploadRange( UploadAllocator, std::move( Staging ) );
     const Lumen::RHI::FRHIUploadAllocation &Allocation = UploadRange.GetAllocation();
-    std::memcpy( Allocation.MappedData.data(), InDesc.Positions.data(), static_cast<Lumen::USize>( InVertexBytes ) );
+
+    /**
+     * INFO: Interleave positions and colors into the uploaded vertex layout; a colorless
+     *       descriptor uploads one white color per position.
+     */
+
+    Lumen::FRenderGeometryVertex *Vertices = reinterpret_cast<Lumen::FRenderGeometryVertex *>( Allocation.MappedData.data() );
+    for ( Lumen::USize Index = 0ULL; Index < InDesc.Positions.size(); ++Index )
+    {
+        Vertices[Index] = Lumen::FRenderGeometryVertex{
+            .Position = InDesc.Positions[Index],
+            .Color    = InDesc.Colors.empty() ? Lumen::Maths::FVec3f{ 1.0F } : InDesc.Colors[Index],
+        };
+    }
     std::memcpy( Allocation.MappedData.data() + static_cast<Lumen::USize>( InVertexBytes ), InDesc.Indices.data(),
                  static_cast<Lumen::USize>( InIndexBytes ) );
 
@@ -150,18 +166,19 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
     {
         return MakeUnexpected( RHI::MakeRHIInvalidArgument(
             RHI::ERHIErrorCondition::Resource,
-            "Geometry must be non-empty triangles referencing existing positions, with a valid asset id." ) );
+            "Geometry must be non-empty triangles referencing existing positions, with a valid asset id and "
+            "matching optional colors." ) );
     }
 
-    const TOptional<UInt64> PositionBytes =
-        RHI::RHICheckedMultiply( static_cast<UInt64>( *VertexCount ), static_cast<UInt64>( sizeof( Maths::FVec3f ) ) );
+    const TOptional<UInt64> VertexBytes =
+        RHI::RHICheckedMultiply( static_cast<UInt64>( *VertexCount ), static_cast<UInt64>( sizeof( FRenderGeometryVertex ) ) );
     const TOptional<UInt64> IndexBytes =
         RHI::RHICheckedMultiply( static_cast<UInt64>( *IndexCount ), static_cast<UInt64>( sizeof( UInt32 ) ) );
-    if ( not PositionBytes or not IndexBytes )
+    if ( not VertexBytes or not IndexBytes )
     {
         return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
     }
-    if ( not RHI::RHICheckedAdd( *PositionBytes, *IndexBytes ) )
+    if ( not RHI::RHICheckedAdd( *VertexBytes, *IndexBytes ) )
     {
         return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
     }
@@ -179,7 +196,7 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
     }
 
     TExpected<FRenderGeometryAsset, RHI::FRHIError> Created =
-        CreateGeometryAsset( InDevice, InQueue, InDesc, *PositionBytes, *IndexBytes, *VertexCount, *IndexCount );
+        CreateGeometryAsset( InDevice, InQueue, InDesc, *VertexBytes, *IndexBytes, *VertexCount, *IndexCount );
     LUMEN_EXPECT( Asset, std::move( Created ) );
 
     Assets.insert( Assets.begin() + static_cast<ISize>( DuplicateIndex ), std::move( Asset ) );
