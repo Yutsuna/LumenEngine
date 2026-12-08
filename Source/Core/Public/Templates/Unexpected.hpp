@@ -79,12 +79,26 @@ template <class ErrorType> TUnexpected( ErrorType ) noexcept -> TUnexpected<Erro
 template <typename Type> inline constexpr Bool IsUnexpectedV                              = false;
 template <typename ErrorType> inline constexpr Bool IsUnexpectedV<TUnexpected<ErrorType>> = true;
 
-/** @brief Helper function to create a TUnexpected */
-template <class ErrorType>
-[[nodiscard]] constexpr TUnexpected<std::decay_t<ErrorType>>
-MakeUnexpected ( ErrorType &&InError ) noexcept( std::is_nothrow_constructible_v<std::decay_t<ErrorType>, ErrorType> )
+namespace Internal
 {
-    return TUnexpected<std::decay_t<ErrorType>>( std::forward<ErrorType>( InError ) );
+
+/** @brief Stored error type for MakeUnexpected: the explicit ErrorType when given, otherwise the decayed argument type. */
+template <class ErrorType, class ArgumentType>
+using UnexpectedStoredErrorType = std::conditional_t<std::is_same_v<ErrorType, void>, std::decay_t<ArgumentType>,
+                                                     std::decay_t<ErrorType>>;
+
+} // namespace Internal
+
+/**
+ * @brief Helper function to create a TUnexpected
+ */
+template <class ErrorType = void, class ArgumentType = ErrorType>
+[[nodiscard]] constexpr TUnexpected<Internal::UnexpectedStoredErrorType<ErrorType, ArgumentType>>
+MakeUnexpected ( ArgumentType &&InError ) noexcept(
+    std::is_nothrow_constructible_v<Internal::UnexpectedStoredErrorType<ErrorType, ArgumentType>, ArgumentType> )
+{
+    return TUnexpected<Internal::UnexpectedStoredErrorType<ErrorType, ArgumentType>>(
+        std::forward<ArgumentType>( InError ) );
 }
 
 } // namespace Lumen

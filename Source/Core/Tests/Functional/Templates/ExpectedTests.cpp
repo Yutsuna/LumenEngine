@@ -253,6 +253,40 @@ namespace
         LUMEN_CHECK_EQ( Exp.Error(), EExpectedTestError::ErrorB );
     }
 
+    LUMEN_TEST( MakeUnexpected, DeducedAndExplicitLValueCopy )
+    {
+        FString ErrorText = "LValueError";
+
+        const TUnexpected<FString> DeducedUnexp   = MakeUnexpected( ErrorText );
+        const TUnexpected<FString> ExplicitUnexp  = MakeUnexpected<FString>( ErrorText );
+        const FString              ConstErrorText = "ConstError";
+        const TUnexpected<FString> ConstUnexp     = MakeUnexpected<FString>( ConstErrorText );
+
+        static_assert( std::same_as<decltype( DeducedUnexp ), const TUnexpected<FString>> );
+        LUMEN_CHECK_EQ( DeducedUnexp.Error(), "LValueError" );
+        LUMEN_CHECK_EQ( ExplicitUnexp.Error(), "LValueError" );
+        LUMEN_CHECK_EQ( ConstUnexp.Error(), "ConstError" );
+        LUMEN_CHECK_EQ( ErrorText, "LValueError" );
+        LUMEN_CHECK_EQ( ConstErrorText, "ConstError" );
+    }
+
+    LUMEN_TEST( MakeUnexpected, ExplicitRValueMoves )
+    {
+        FString ErrorText              = "MovedError";
+        const TUnexpected<FString> Unexp = MakeUnexpected<FString>( std::move( ErrorText ) );
+
+        LUMEN_CHECK_EQ( Unexp.Error(), "MovedError" );
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        LUMEN_CHECK_TRUE( ErrorText.empty() );
+    }
+
+    LUMEN_TEST( MakeUnexpected, ExplicitBracedInitList )
+    {
+        const TUnexpected<FSourceError> Unexp = MakeUnexpected<FSourceError>( { .Code = 42 } );
+
+        LUMEN_CHECK_EQ( Unexp.Error().Code, 42 );
+    }
+
     LUMEN_TEST( Expected_Copy, Value )
     {
         constexpr TExpected<Int32, EExpectedTestError> Original( 42 );
