@@ -65,9 +65,10 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass (
     RHI::FRHIRenderingDesc RenderingDesc;
     RenderingDesc.Area = RHI::FRHIRect2D{ 0, 0, InTargetExtent.Width, InTargetExtent.Height };
     RHI::FRHIRenderingAttachment Attachment;
-    Attachment.View    = TargetViewObject->View;
-    Attachment.LoadOp  = RHI::ERHIRenderingLoadOp::DontCare;
-    Attachment.StoreOp = RHI::ERHIRenderingStoreOp::Store;
+    Attachment.View       = TargetViewObject->View;
+    Attachment.LoadOp     = RHI::ERHIRenderingLoadOp::Clear;
+    Attachment.StoreOp    = RHI::ERHIRenderingStoreOp::Store;
+    Attachment.ClearValue = RHI::FRHIColorClearValue{ .Color = { 0.0F, 0.0F, 0.0F, 1.0F } };
     RenderingDesc.ColorAttachments.push_back( Attachment );
     if ( not CommandList.BeginRendering( RenderingDesc ).HasValue() ) [[unlikely]]
     {
