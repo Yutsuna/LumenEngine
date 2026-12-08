@@ -464,6 +464,24 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
         Payload.ColorViews[Index]   = ( *View )->GetView();
         Payload.ColorFormats[Index] = Mapping->InternalFormat;
         Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( Attachment.View ) );
+
+        /**
+         * INFO: Forward the clear request into the payload: dropping it here would render
+         *       on top of the previous frame contents without any error being returned.
+         *       The payload carries one shared clear color, so the last clearing
+         *       attachment wins.
+         */
+        if ( Attachment.LoadOp == RHI::ERHIRenderingLoadOp::Clear )
+        {
+            if ( const RHI::FRHIColorClearValue *ClearValue = std::get_if<RHI::FRHIColorClearValue>( &Attachment.ClearValue ) )
+            {
+                Payload.bClearColor = true;
+                for ( UInt32 ComponentIndex = 0U; ComponentIndex < 4U; ++ComponentIndex )
+                {
+                    Payload.ClearColor[ComponentIndex] = ClearValue->Color[ComponentIndex];
+                }
+            }
+        }
     }
     if ( Payload.bHasDepthStencil )
     {
@@ -482,6 +500,16 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
         Payload.DepthView   = ( *View )->GetView();
         Payload.DepthFormat = Mapping->InternalFormat;
         Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( InDesc.DepthStencilAttachment.View ) );
+    }
+    if ( InDesc.DepthStencilAttachment.LoadOp == RHI::ERHIRenderingLoadOp::Clear )
+    {
+        if ( const RHI::FRHIDepthStencilClearValue *ClearValue =
+                 std::get_if<RHI::FRHIDepthStencilClearValue>( &InDesc.DepthStencilAttachment.ClearValue ) )
+        {
+            Payload.bClearDepthStencil = true;
+            Payload.ClearDepth         = ClearValue->Depth;
+            Payload.ClearStencil       = static_cast<Int32>( ClearValue->Stencil );
+        }
     }
     LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::BeginRendering ), Payload ) );
     State = RHI::ERHICommandListState::Rendering;
