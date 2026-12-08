@@ -78,8 +78,8 @@ private:
     friend class Runtime::FEngineRendererModule;
 };
 
-using FOpenSessionResult = TExpected<FRenderSession, ERendererError>;
-using FResizeResult      = TExpected<void, ERendererError>;
+using FOpenSessionResult = TExpected<FRenderSession, FRendererError>;
+using FResizeResult      = TExpected<void, FRendererError>;
 
 namespace Topics
 {

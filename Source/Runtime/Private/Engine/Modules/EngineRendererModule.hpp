@@ -42,7 +42,7 @@ namespace Runtime
         [[nodiscard]] FOpenSessionResult OnOpenSession ( const FRenderSessionDesc &InDesc ) noexcept;
         [[nodiscard]] FResizeResult OnRequestResize ( const FRenderExtent3D &InExtent ) noexcept;
         [[nodiscard]] FResizeResult FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept;
-        void FlushPendingFrame ( Internal::FRenderSessionState &InState ) noexcept;
+        void FlushPendingFrame ( Internal::FRenderSessionState &InState ) const noexcept;
         void PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept;
         void CloseSession ( Internal::FRenderSessionState &InState ) noexcept;
 

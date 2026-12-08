@@ -27,6 +27,8 @@ namespace Runtime
             TOptional<UInt64> PendingFrame;
             TOptional<FRenderExtent3D> PendingResize;
             TOptional<UInt64> LastRequestedFrame;
+            /** @brief Signature of the last frame failure already logged, for deduplication. */
+            TOptional<FRendererError> LastLoggedFrameError;
         };
     } // namespace Internal
 

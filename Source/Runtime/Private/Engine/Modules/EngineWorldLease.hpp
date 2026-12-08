@@ -30,6 +30,11 @@ namespace Runtime
             FWorldIngressJournal Journal;
             FEngineWorldModule *Owner = nullptr;
             UInt64 LastCompletedFrame = 0ULL;
+
+            /** INFO: Last failure signatures already logged by the world module; reset on recovery where detectable. */
+            TOptional<EWorldTickError> LastLoggedTickError;
+            TOptional<FRenderSnapshotError> LastLoggedRenderError;
+            TOptional<EReplicationError> LastLoggedReplicationError;
         };
 
     } // namespace Internal

@@ -22,6 +22,10 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
 
 [[nodiscard]] Lumen::FRenderExtent3D MakeExtent ( const Lumen::UInt32 InWidth, const Lumen::UInt32 InHeight ) noexcept
 {
+    /**
+     * INFO: 2D extents always use a depth of 1.
+     */
+
     return {
         .Width  = InWidth,
         .Height = InHeight,
@@ -38,6 +42,10 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
 Lumen::Runtime::FEngineRendererModule::FEngineRendererModule ( FEngineBus &InBus, const FEngineConfig &InConfig ) noexcept
     : FEngineModule( InBus, "Renderer" ), Config( InConfig )
 {
+    /**
+     * INFO: Seed the render extent from the configured window size.
+     */
+
     Extent = MakeExtent( Config.RenderingConfig.WindowWidth, Config.RenderingConfig.WindowHeight );
 }
 
@@ -52,10 +60,22 @@ Lumen::Runtime::FEngineRendererModule::~FEngineRendererModule () noexcept
 
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnStartImpl () noexcept
 {
+    /**
+     * INFO: Advertise renderer status to the bus.
+     */
+
     Advertise( Topics::Renderer::Status );
+
+    /**
+     * INFO: Respond to session open and resize requests.
+     */
 
     Respond( Topics::Renderer::OpenSession, this, &FEngineRendererModule::OnOpenSession );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
+
+    /**
+     * INFO: Track window state (optional: absent in headless runs) and dispatch per-frame work.
+     */
 
     Subscribe<&FEngineRendererModule::OnWindowState>( Topics::Window::State, this, EBusTopicNeed::Optional );
     Subscribe<&FEngineRendererModule::OnTickPreRender>( Topics::Frame::PreRender, this );
@@ -67,6 +87,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
 
 void Lumen::Runtime::FEngineRendererModule::OnStopImpl () noexcept
 {
+    /**
+     * INFO: Close the active session, if any, so the renderer thread joins cleanly.
+     */
+
     if ( ActiveSession.IsValid() )
     {
         CloseSession( *ActiveSession );
@@ -78,21 +102,35 @@ void Lumen::Runtime::FEngineRendererModule::OnStopImpl () noexcept
 void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTick &InTick ) noexcept
 {
     static_cast<void>( InTick );
+
+    /**
+     * INFO: Skip dispatch when no session is open.
+     */
+
     if ( not ActiveSession.IsValid() )
     {
         return;
     }
+
     Internal::FRenderSessionState &Session = *ActiveSession;
+
+    /**
+     * INFO: Flush a pending resize first, so the frame renders at the current extent.
+     */
 
     if ( Session.PendingResize.HasValue() )
     {
         const FResizeResult Resized = FlushPendingResize( Session );
-        if ( not Resized and Resized.Error() != ERendererError::QueueFull )
+        if ( not Resized and Resized.Error().Code != ERendererError::QueueFull )
         {
-            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected with error {}.",
-                               static_cast<UInt32>( Resized.Error() ) );
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
+                               static_cast<UInt32>( Resized.Error().Code ), Resized.Error().Message );
         }
     }
+
+    /**
+     * INFO: Queue the latest frame, then publish any status change.
+     */
 
     FlushPendingFrame( Session );
     PublishStatusIfChanged( Session );
@@ -104,17 +142,29 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 {
     NativeWindow.Emplace( InHandles );
 
+    /**
+     * INFO: Ignore zero-sized extents (e.g. minimized window); the native window is never resized from here.
+     */
+
     if ( InHandles.Width > 0U and InHandles.Height > 0U )
     {
+        /**
+         * INFO: Update the extent from the native window size.
+         */
+
         Extent = MakeExtent( InHandles.Width, InHandles.Height );
+
+        /**
+         * INFO: Forward the new extent to the active session, if any.
+         */
 
         if ( ActiveSession.IsValid() )
         {
             const FResizeResult Resized = OnRequestResize( Extent );
-            if ( not Resized and Resized.Error() != ERendererError::QueueFull )
+            if ( not Resized and Resized.Error().Code != ERendererError::QueueFull )
             {
-                LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected with error {}.",
-                                   static_cast<UInt32>( Resized.Error() ) );
+                LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
+                                   static_cast<UInt32>( Resized.Error().Code ), Resized.Error().Message );
             }
         }
     }
@@ -124,19 +174,35 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FRenderSessionDesc &InDesc ) noexcept
 {
+    /**
+     * INFO: Only one render session may be open at a time.
+     */
+
     if ( ActiveSession.IsValid() )
     {
-        return MakeUnexpected( ERendererError::AlreadyRunning );
+        return RendererFailure( ERendererError::AlreadyRunning, "A render session is already open." );
     }
+
+    /**
+     * INFO: A valid world lease and extent are required to open a session.
+     */
 
     if ( InDesc.World == nullptr or not InDesc.World->IsValid() or not Extent.IsValid() )
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc, "Render session requires a valid world lease and extent." );
     }
+
+    /**
+     * INFO: Create the session state and take the world lease.
+     */
 
     TSharedRef<Internal::FRenderSessionState> State = MakeShared<Internal::FRenderSessionState>();
     State->Owner                                    = this;
     State->World                                    = InDesc.World->GetLease();
+
+    /**
+     * INFO: Size readback only for headless rendering (no native window).
+     */
 
     const Bool bReadback = InDesc.Readback == ERenderReadbackPolicy::WhenHeadless and not NativeWindow.HasValue();
     const FRendererDesc RendererDesc{
@@ -154,12 +220,21 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             },
         .Feature = InDesc.Feature,
     };
-    const TExpected<void, ERendererError> Started = State->Renderer.Start( RendererDesc );
+
+    /**
+     * INFO: Start the renderer; roll back the session state on failure.
+     */
+
+    const TExpected<void, FRendererError> Started = State->Renderer.Start( RendererDesc );
     if ( not Started )
     {
         CloseSession( *State );
         return MakeUnexpected( Started.Error() );
     }
+
+    /**
+     * INFO: Mark the session active and hand out its handle.
+     */
 
     ActiveSession = State;
     return FRenderSession( State );
@@ -169,13 +244,26 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 
 Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::OnRequestResize ( const FRenderExtent3D &InExtent ) noexcept
 {
+    /**
+     * INFO: Reject invalid extents (e.g. a minimized, zero-sized window).
+     */
+
     if ( not InExtent.IsValid() )
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc, "Invalid render extent." );
     }
+
+    /**
+     * INFO: Always cache the extent, even without a session, for the next open.
+     */
+
     Extent = InExtent;
     if ( ActiveSession.IsValid() )
     {
+        /**
+         * INFO: Stash the resize as pending and try to flush it immediately.
+         */
+
         ActiveSession->PendingResize.Emplace( Extent );
         return FlushPendingResize( *ActiveSession );
     }
@@ -186,8 +274,17 @@ Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::OnRequestResize ( co
 
 Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept
 {
+    /**
+     * INFO: Forward the pending resize to the renderer.
+     */
+
     const FResizeResult Result = InState.Renderer.RequestResize( *InState.PendingResize );
-    if ( Result or Result.Error() != ERendererError::QueueFull )
+
+    /**
+     * INFO: Keep the resize pending on QueueFull (retry next tick); drop it otherwise.
+     */
+
+    if ( Result or Result.Error().Code != ERendererError::QueueFull )
     {
         InState.PendingResize.Reset();
     }
@@ -196,8 +293,13 @@ Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::FlushPendingResize (
 
 /* */
 
-void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame ( Internal::FRenderSessionState &InState ) noexcept
+void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame /**<NOLINT(readability-convert-member-functions-to-static) */
+    ( Internal::FRenderSessionState &InState ) const noexcept
 {
+    /**
+     * INFO: Request frame 0 first, then only frames completed since the last request.
+     */
+
     if ( not InState.LastRequestedFrame.HasValue() )
     {
         InState.PendingFrame.Emplace( 0ULL );
@@ -213,18 +315,19 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame ( Internal::FRende
     }
 
     /**
-     * INFO: Queue the pending frame for rendering.
+     * INFO: Queue the pending frame; keep it for retry only on QueueFull.
      */
 
-    const TExpected<void, ERendererError> Queued = InState.Renderer.RequestRender( *InState.PendingFrame );
+    const TExpected<void, FRendererError> Queued = InState.Renderer.RequestRender( *InState.PendingFrame );
     if ( Queued )
     {
         InState.LastRequestedFrame.Emplace( *InState.PendingFrame );
         InState.PendingFrame.Reset();
     }
-    else if ( Queued.Error() != ERendererError::QueueFull )
+    else if ( Queued.Error().Code != ERendererError::QueueFull )
     {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected with error {}.", static_cast<UInt32>( Queued.Error() ) );
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}", static_cast<UInt32>( Queued.Error().Code ),
+                           Queued.Error().Message );
         InState.PendingFrame.Reset();
     }
 }
@@ -234,35 +337,95 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame ( Internal::FRende
 void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept
 {
     /**
-     * INFO: Swap the status buffers and publish the updated status if it has changed.
+     * INFO: Swap status buffers so GetStatus reads the render thread's latest snapshot.
      */
 
     const FRenderFrameStatus Previous = InState.Renderer.GetStatus();
     InState.Renderer.SwapStatusBuffers();
     const FRenderFrameStatus &Current = InState.Renderer.GetStatus();
 
+    /**
+     * INFO: Publish only on change, to avoid redundant bus traffic.
+     */
+
     if ( Current != Previous )
     {
         Publish( Topics::Renderer::Status, Current );
     }
+
+    /**
+     * INFO: Log each distinct frame failure once; reset the guard on recovery.
+     */
+
+    const Bool bFrameFailed =
+        Current.Result == ERenderFrameResult::DeviceLost or Current.Result == ERenderFrameResult::DeviceClosed or
+        Current.Result == ERenderFrameResult::RHIError or Current.Result == ERenderFrameResult::GraphError or
+        Current.Result == ERenderFrameResult::CapacityExceeded or Current.Result == ERenderFrameResult::SwapchainOutOfDate or
+        Current.Result == ERenderFrameResult::InvalidState;
+
+    if ( not bFrameFailed )
+    {
+        InState.LastLoggedFrameError.Reset();
+        return;
+    }
+    const TOptional<FRendererError> &Error = InState.Renderer.GetLastError();
+    if ( not Error or ( InState.LastLoggedFrameError and *InState.LastLoggedFrameError == *Error ) )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Device/RHI failures log as errors; other frame failures as warnings.
+     */
+
+    if ( Current.Result == ERenderFrameResult::DeviceLost or Current.Result == ERenderFrameResult::DeviceClosed or
+         Current.Result == ERenderFrameResult::RHIError )
+    {
+        LUMEN_LOG_ERROR( LogRuntimeRenderer, "Render frame failed ({}): {}", static_cast<UInt32>( Error->Code ), Error->Message );
+    }
+    else
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render frame failed ({}): {}", static_cast<UInt32>( Error->Code ),
+                           Error->Message );
+    }
+    InState.LastLoggedFrameError.Emplace( *Error );
 }
 
 /* */
 
 void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSessionState &InState ) noexcept
 {
+    /**
+     * INFO: Only the owning module may close this session.
+     */
+
     if ( InState.Owner != this )
     {
         return;
     }
+
+    /**
+     * INFO: Stop the renderer and join its thread before releasing the world lease.
+     */
+
     const Float64 StartedSeconds = HAL::FPlatformTime::Seconds();
     InState.Renderer.RequestStop();
     InState.Renderer.Join();
     const Float64 JoinSeconds = HAL::FPlatformTime::Seconds() - StartedSeconds;
+
+    /**
+     * INFO: Warn when the join exceeds the shutdown budget.
+     */
+
     if ( JoinSeconds > JoinWarningSeconds )
     {
         LUMEN_LOG_WARNING( LogRuntimeRenderer, "Renderer shutdown join took {:.3f} ms.", JoinSeconds * 1000.0 );
     }
+
+    /**
+     * INFO: Release the world lease and clear the active session, if still current.
+     */
+
     InState.World.Reset();
     InState.Owner = nullptr;
     if ( ActiveSession.Get() == &InState )

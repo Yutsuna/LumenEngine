@@ -6,6 +6,10 @@
 #include <Engine/Modules/EngineWorldLease.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 
+#include <Logging/Logger.hpp>
+
+LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeWorld, "RuntimeWorld" );
+
 /**
  * Public
  */
@@ -83,17 +87,56 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
 
         /**
          * INFO: Tries to tick the world, publishes an error if it fails.
+         *       The module also logs each distinct failure once: TickFailed may
+         *       have no subscriber when no game module is composed.
          */
 
         const TExpected<FWorldTickResult, EWorldTickError> Result = Lease->World.TryTick( InTick.DeltaSeconds );
         if ( not Result )
         {
             Publish( Topics::World::TickFailed, Result.Error() );
-            continue;
+            if ( not Lease->LastLoggedTickError or *Lease->LastLoggedTickError != Result.Error() )
+            {
+                LUMEN_LOG_ERROR( LogRuntimeWorld, "World tick failed (error {}).", static_cast<UInt32>( Result.Error() ) );
+                Lease->LastLoggedTickError.Emplace( Result.Error() );
+            }
+        }
+        else
+        {
+            Lease->LastLoggedTickError.Reset();
+            Lease->LastCompletedFrame = Result->FrameIndex;
+            Lease->Journal.Clear();
         }
 
-        Lease->LastCompletedFrame = Result->FrameIndex;
-        Lease->Journal.Clear();
+        /**
+         * INFO: Snapshot publication failures never mask the tick result, so
+         *       they are observed here through the world's last-error channel.
+         */
+
+        if ( const TOptional<FRenderSnapshotError> RenderError = Lease->World.GetLastRenderError(); RenderError.HasValue() )
+        {
+            if ( not Lease->LastLoggedRenderError or *Lease->LastLoggedRenderError != *RenderError )
+            {
+                LUMEN_LOG_WARNING( LogRuntimeWorld,
+                                   "World render snapshot rejected (code {}, record {}, required {}, capacity {}).",
+                                   static_cast<UInt32>( RenderError->Code ), static_cast<UInt32>( RenderError->RecordType ),
+                                   RenderError->RequiredCount, RenderError->Capacity );
+                Lease->LastLoggedRenderError.Emplace( *RenderError );
+            }
+        }
+        else
+        {
+            Lease->LastLoggedRenderError.Reset();
+        }
+
+        if ( const TOptional<EReplicationError> ReplicationError = Lease->World.GetLastReplicationError();
+             ReplicationError.HasValue() and
+             ( not Lease->LastLoggedReplicationError or *Lease->LastLoggedReplicationError != *ReplicationError ) )
+        {
+            LUMEN_LOG_WARNING( LogRuntimeWorld, "World replication failed (error {}).",
+                               static_cast<UInt32>( *ReplicationError ) );
+            Lease->LastLoggedReplicationError.Emplace( *ReplicationError );
+        }
     }
 }
 
