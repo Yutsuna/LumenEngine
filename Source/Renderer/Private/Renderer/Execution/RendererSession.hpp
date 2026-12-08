@@ -32,9 +32,9 @@ struct FRendererSession final : IRenderCommandHandler
 
 public:
 
-    [[nodiscard]] TExpected<void, ERendererError> Start ( const FRendererDesc &InDesc ) noexcept;
-    [[nodiscard]] TExpected<void, ERendererError> RequestRender ( UInt64 InFrameIndex ) noexcept;
-    [[nodiscard]] TExpected<void, ERendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> Start ( const FRendererDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestRender ( UInt64 InFrameIndex ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
 
 public:
 
@@ -47,9 +47,10 @@ public:
 
     [[nodiscard]] Bool IsRunning () const noexcept;
     [[nodiscard]] const FString &GetDeviceName () const noexcept;
-    [[nodiscard]] TExpected<void, ERendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
     [[nodiscard]] TOptional<TSpan<const Byte>> GetReadbackData () const noexcept;
     [[nodiscard]] const FRenderFrameStatus &GetStatus () const noexcept;
+    [[nodiscard]] const TOptional<FRendererError> &GetLastError () const noexcept;
 
 private:
 

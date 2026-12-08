@@ -7,6 +7,7 @@
 #include <Renderer/Backend/RenderCompilerAdapter.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
 #include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 
 #include <Algo/ForEach.hpp>
 
@@ -53,10 +54,7 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass (
      * INFO: Record pre-pass transitions.
      */
 
-    if ( not RecordTransitions( CommandList, ERenderTransitionRecordPoint::BeforePass, InPassOrdinal ) )
-    {
-        return MakeUnexpected( RecordError( "Failed to record pre-pass transitions." ) );
-    }
+    LUMEN_TRY_EXPECT_ERROR( RecordTransitions( CommandList, ERenderTransitionRecordPoint::BeforePass, InPassOrdinal ) );
 
     /**
      * INFO: Begin rendering.
@@ -70,9 +68,10 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass (
     Attachment.StoreOp    = RHI::ERHIRenderingStoreOp::Store;
     Attachment.ClearValue = RHI::FRHIColorClearValue{ .Color = { 0.0F, 0.0F, 0.0F, 1.0F } };
     RenderingDesc.ColorAttachments.push_back( Attachment );
-    if ( not CommandList.BeginRendering( RenderingDesc ).HasValue() ) [[unlikely]]
+    const RHI::FRHIExpected BeginResult = CommandList.BeginRendering( RenderingDesc );
+    if ( not BeginResult ) [[unlikely]]
     {
-        return MakeUnexpected( RecordError( "Failed to begin rendering." ) );
+        return MakeUnexpected( RecordError( BeginResult.Error() ) );
     }
 
     /**
@@ -83,11 +82,12 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass (
     LUMEN_EXPECT( SetResult, Adapter->BindSet( 0U, InBindingSet ) );
     LUMEN_EXPECT( ConstantsResult, Adapter->SetConstants( ERenderShaderStage::Pixel, 0U, InConstants ) );
     LUMEN_EXPECT( DrawResult, Adapter->Draw( 3U ) );
-    if ( not CommandList.EndRendering().HasValue() or
-         not RecordTransitions( CommandList, ERenderTransitionRecordPoint::AfterPass, InPassOrdinal ) ) [[unlikely]]
+    const RHI::FRHIExpected EndResult = CommandList.EndRendering();
+    if ( not EndResult ) [[unlikely]]
     {
-        return MakeUnexpected( RecordError( "Failed to end rendering or record post-pass transitions." ) );
+        return MakeUnexpected( RecordError( EndResult.Error() ) );
     }
+    LUMEN_TRY_EXPECT_ERROR( RecordTransitions( CommandList, ERenderTransitionRecordPoint::AfterPass, InPassOrdinal ) );
 
     /**
      * INFO: Queue texture state transitions.
@@ -108,9 +108,8 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass (
  * Private
  */
 
-Lumen::Bool Lumen::FRenderCompiledFrameAdapter::RecordTransitions ( RHI::IRHICommandList &InCommandList,
-                                                                    const ERenderTransitionRecordPoint InPoint,
-                                                                    const UInt32 InPassOrdinal ) noexcept
+Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordTransitions (
+    RHI::IRHICommandList &InCommandList, const ERenderTransitionRecordPoint InPoint, const UInt32 InPassOrdinal ) noexcept
 {
     for ( USize Index = 0U; Index < Transitions.size(); ++Index )
     {
@@ -129,10 +128,12 @@ Lumen::Bool Lumen::FRenderCompiledFrameAdapter::RecordTransitions ( RHI::IRHICom
          * INFO: Resolve the transition and apply it to the command list.
          */
 
-        const TExpected<RHI::FRHITransition, FRenderError> Resolved = Context.ResolveTransition( Index );
+        TExpected<RHI::FRHITransition, FRenderError> Resolved = Context.ResolveTransition( Index );
         if ( not Resolved )
         {
-            return false;
+            return MakeUnexpected(
+                FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::RecordFailed,
+                                       .Message = RenderErrorConversionDetail::RenderErrorMessage( Resolved.Error() ) } );
         }
 
         /**
@@ -140,10 +141,11 @@ Lumen::Bool Lumen::FRenderCompiledFrameAdapter::RecordTransitions ( RHI::IRHICom
          */
 
         const RHI::FRHITransition &Values = *Resolved;
-        if ( not InCommandList.Transition( TSpan<const RHI::FRHITransition>( &Values, 1U ) ) )
+        RHI::FRHIExpected Transitioned    = InCommandList.Transition( TSpan<const RHI::FRHITransition>( &Values, 1U ) );
+        if ( not Transitioned )
         {
-            return false;
+            return MakeUnexpected( RecordError( std::move( Transitioned ).Error() ) );
         }
     }
-    return true;
+    return {};
 }

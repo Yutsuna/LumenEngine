@@ -11,6 +11,7 @@
 #include <Memory/Span.hpp>
 #include <RHI/Commands/RHIDrawArguments.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
+#include <RHI/Types/RHIError.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Vector.hpp>
 
@@ -64,11 +65,11 @@ public:
      * @param InDevice Portable device used as the sole factory for RHI objects.
      * @param InQueue Queue that executes the staging copies.
      * @param InDesc Borrowed CPU data, validated before any RHI work starts.
-     * @return InvalidDesc for a malformed or duplicate descriptor,
-     *         CapacityExceeded when the registry is full, or RHIError when any
-     *         device, allocator, command or queue operation fails.
+     * @return The underlying `FRHIError` unchanged: invalid-argument for a malformed or
+     *         duplicate descriptor, out-of-memory when the registry is full, or the exact
+     *         device/allocator/command/queue failure. Callers convert once at their boundary.
      */
-    [[nodiscard]] TExpected<void, ERenderAssetError>
+    [[nodiscard]] TExpected<void, RHI::FRHIError>
     Register ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue, const FRenderGeometryAssetDesc &InDesc ) noexcept;
 
     /** @return The asset with the given id, or null when it is not registered. */

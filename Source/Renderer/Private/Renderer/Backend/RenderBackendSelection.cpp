@@ -5,7 +5,7 @@
 
 #include <Renderer/Backend/RenderBackendSelection.hpp>
 
-#include <Logging/Logger.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Templates/Unexpected.hpp>
 
 #include <RHI/Device/IRHIDevice.hpp>
@@ -15,24 +15,26 @@
 #include <RHIOpenGL/RHIOpenGLModule.hpp>
 #include <RHIOpenGL/RHIOpenGLSurfaceBridge.hpp>
 
+/**
+ * Private
+ */
+
 namespace
 {
 
-LUMEN_LOG_DEFINE_CATEGORY( LogRenderBackend, "RenderBackend" );
-
-[[nodiscard]] Lumen::TOptional<Lumen::RHIOpenGL::EOpenGLNativeWindowSystem>
+Lumen::TOptional<Lumen::RHIOpenGL::EOpenGLNativeWindowSystem>
 ToOpenGLWindowSystem ( const Lumen::ENativeWindowSystem InWindowSystem ) noexcept
 {
-    using EOpenGLNativeWindowSystem = Lumen::RHIOpenGL::EOpenGLNativeWindowSystem;
+    using EGLWindowSystem = Lumen::RHIOpenGL::EOpenGLNativeWindowSystem;
 
     switch ( InWindowSystem )
     {
     case Lumen::ENativeWindowSystem::Win32:
-        return Lumen::TOptional<EOpenGLNativeWindowSystem>( EOpenGLNativeWindowSystem::Win32 );
+        return Lumen::TOptional<EGLWindowSystem>( EGLWindowSystem::Win32 );
     case Lumen::ENativeWindowSystem::X11:
-        return Lumen::TOptional<EOpenGLNativeWindowSystem>( EOpenGLNativeWindowSystem::X11 );
+        return Lumen::TOptional<EGLWindowSystem>( EGLWindowSystem::X11 );
     case Lumen::ENativeWindowSystem::Wayland:
-        return Lumen::TOptional<EOpenGLNativeWindowSystem>( EOpenGLNativeWindowSystem::Wayland );
+        return Lumen::TOptional<EGLWindowSystem>( EGLWindowSystem::Wayland );
     case Lumen::ENativeWindowSystem::Unknown:
     default:
         return {};
@@ -41,7 +43,11 @@ ToOpenGLWindowSystem ( const Lumen::ENativeWindowSystem InWindowSystem ) noexcep
 
 } // namespace
 
-Lumen::TExpected<Lumen::FSelectedRenderBackend, Lumen::ERendererError>
+/**
+ * Public
+ */
+
+Lumen::TExpected<Lumen::FSelectedRenderBackend, Lumen::FRendererError>
 Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
                              const RHI::FRHIExtent3D &InExtent,
                              TOptional<TSharedRef<RHI::IRHIDevice>> InInjectedDevice ) noexcept
@@ -59,17 +65,18 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
 
     if ( InDesc.Backend != ERendererBackend::Auto and InDesc.Backend != ERendererBackend::OpenGL )
     {
-        return MakeUnexpected( ERendererError::CapabilityUnsupported );
+        return RendererFailure( ERendererError::CapabilityUnsupported, "Only the OpenGL backend (or Auto) is supported." );
     }
 
     TOptional<RHIOpenGL::FOpenGLNativeWindowDesc> NativeWindow;
     if ( InDesc.NativeWindow.HasValue() )
     {
         const FNativeWindowHandles &Handles = *InDesc.NativeWindow;
-        const auto WindowSystem             = ToOpenGLWindowSystem( Handles.WindowSystem );
+        const TOptional WindowSystem        = ToOpenGLWindowSystem( Handles.WindowSystem );
         if ( not WindowSystem or Handles.NativeWindow == 0U )
         {
-            return MakeUnexpected( ERendererError::InvalidDesc );
+            return RendererFailure( ERendererError::InvalidDesc,
+                                    "Native window handles are incomplete or the window system is unsupported." );
         }
         NativeWindow.Emplace( RHIOpenGL::FOpenGLNativeWindowDesc{
             .WindowSystem           = *WindowSystem,
@@ -80,23 +87,22 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
         } );
     }
 
-    const auto ModuleResult =
+    TExpected ModuleResult =
         NativeWindow ? RHIOpenGL::CreateRHIOpenGLModule( *NativeWindow ) : RHIOpenGL::CreateRHIOpenGLModule();
     if ( not ModuleResult ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LogRenderBackend, "Backend module creation failed: {}", ModuleResult.Error().Message );
-        return MakeUnexpected( ERendererError::RHICreationFailed );
+        return Internal::PropagateError( std::move( ModuleResult ).Error().WithContext( "CreateRHIOpenGLModule" ) );
     }
     Selected.Module = *ModuleResult;
 
-    auto Adapters = Selected.Module->EnumerateAdapters();
-    if ( not Adapters or Adapters->empty() ) [[unlikely]]
+    TExpected Adapters = Selected.Module->EnumerateAdapters();
+    if ( not Adapters ) [[unlikely]]
     {
-        if ( not Adapters )
-        {
-            LUMEN_LOG_ERROR( LogRenderBackend, "Adapter enumeration failed: {}", Adapters.Error().Message );
-        }
-        return MakeUnexpected( ERendererError::RHICreationFailed );
+        return Internal::PropagateError( std::move( Adapters ).Error().WithContext( "EnumerateAdapters" ) );
+    }
+    if ( Adapters->empty() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::RHICreationFailed, "Adapter enumeration returned no adapters." );
     }
 
     const RHI::FRHIAdapterInfo *Chosen = nullptr;
@@ -119,21 +125,19 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
     {
         DeviceDesc.RequiredCapabilities.Features |= RHI::ERHICapabilityFlags::Presentation;
     }
-    auto DeviceResult = Selected.Module->CreateDevice( DeviceDesc );
+    TExpected DeviceResult = Selected.Module->CreateDevice( DeviceDesc );
     if ( not DeviceResult ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LogRenderBackend, "Device creation failed: {}", DeviceResult.Error().Message );
-        return MakeUnexpected( ERendererError::RHICreationFailed );
+        return Internal::PropagateError( std::move( DeviceResult ).Error().WithContext( "CreateDevice" ) );
     }
     Selected.Device.Emplace( *DeviceResult );
 
     if ( InDesc.NativeWindow.HasValue() )
     {
-        auto BridgeResult = RHIOpenGL::CreateRHIOpenGLSurfaceBridge( *NativeWindow );
+        TExpected BridgeResult = RHIOpenGL::CreateRHIOpenGLSurfaceBridge( *NativeWindow );
         if ( not BridgeResult ) [[unlikely]]
         {
-            LUMEN_LOG_ERROR( LogRenderBackend, "Surface creation failed: {}", BridgeResult.Error().Message );
-            return MakeUnexpected( ERendererError::RHICreationFailed );
+            return Internal::PropagateError( std::move( BridgeResult ).Error().WithContext( "CreateRHIOpenGLSurfaceBridge" ) );
         }
 
         RHI::FRHISwapchainDesc SwapchainDesc;
@@ -145,14 +149,13 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
             .Bridge           = *BridgeResult,
             .InitialExtent    = InExtent,
         };
-        SwapchainDesc.Format     = RHI::ERHIFormat::RGBA8Unorm;
-        SwapchainDesc.Extent     = InExtent;
-        SwapchainDesc.ImageCount = 3U;
-        auto SwapchainResult     = ( *Selected.Device )->CreateSwapchain( SwapchainDesc );
+        SwapchainDesc.Format      = RHI::ERHIFormat::RGBA8Unorm;
+        SwapchainDesc.Extent      = InExtent;
+        SwapchainDesc.ImageCount  = 3U;
+        TExpected SwapchainResult = ( *Selected.Device )->CreateSwapchain( SwapchainDesc );
         if ( not SwapchainResult ) [[unlikely]]
         {
-            LUMEN_LOG_ERROR( LogRenderBackend, "Swapchain creation failed: {}", SwapchainResult.Error().Message );
-            return MakeUnexpected( ERendererError::RHICreationFailed );
+            return Internal::PropagateError( std::move( SwapchainResult ).Error().WithContext( "CreateSwapchain" ) );
         }
         Selected.Swapchain = *SwapchainResult;
     }

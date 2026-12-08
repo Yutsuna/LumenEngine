@@ -45,12 +45,12 @@ public:
 public:
 
     /** @brief Returns the cached plan for the target, compiling it once on first use. */
-    [[nodiscard]] TExpected<const FPlan *, ERendererError> GetOrResolve ( const TSharedRef<RHI::IRHITexture> &InTarget ) noexcept;
+    [[nodiscard]] TExpected<const FPlan *, FRendererError> GetOrResolve ( const TSharedRef<RHI::IRHITexture> &InTarget ) noexcept;
 
 private:
 
     [[nodiscard]] const FPlan *Find ( RHI::IRHITexture *InKey ) const noexcept;
-    [[nodiscard]] TExpected<const FPlan *, ERendererError> Resolve ( const TSharedRef<RHI::IRHITexture> &InTarget ) noexcept;
+    [[nodiscard]] TExpected<const FPlan *, FRendererError> Resolve ( const TSharedRef<RHI::IRHITexture> &InTarget ) noexcept;
 
     [[nodiscard]] TExpected<FRenderResourceHandle, FRenderError>
     ImportTargetResource ( const TSharedRef<RHI::IRHITexture> &InTarget ) noexcept;
@@ -59,7 +59,7 @@ private:
 
     [[nodiscard]] TExpected<FCompiledRenderGraph, FRenderError> CompileBarrierGraph () noexcept;
 
-    [[nodiscard]] TExpected<const FPlan *, ERendererError> StoreResolvedPlan ( const TSharedRef<RHI::IRHITexture> &InTarget,
+    [[nodiscard]] TExpected<const FPlan *, FRendererError> StoreResolvedPlan ( const TSharedRef<RHI::IRHITexture> &InTarget,
                                                                                FCompiledRenderGraph &&InCompiled ) noexcept;
 
 private:
@@ -70,8 +70,8 @@ private:
 };
 
 /** @brief Records the plan's barriers at one point relative to the pass. */
-[[nodiscard]] Bool RecordBarriers ( const FRenderBarrierCache::FPlan &InPlan,
-                                    ERenderTransitionRecordPoint InPoint,
-                                    RHI::IRHICommandList &InCommandList ) noexcept;
+[[nodiscard]] TExpected<void, RHI::FRHIError> RecordBarriers ( const FRenderBarrierCache::FPlan &InPlan,
+                                                               ERenderTransitionRecordPoint InPoint,
+                                                               RHI::IRHICommandList &InCommandList ) noexcept;
 
 } // namespace Lumen

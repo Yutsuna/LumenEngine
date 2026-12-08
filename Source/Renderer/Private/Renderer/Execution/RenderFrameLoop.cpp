@@ -3,21 +3,14 @@
  * @brief Implements the per-frame orchestration.
  */
 
-#include <Logging/Logger.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Device/RHIDeviceStatus.hpp>
 #include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderFrameLoop.hpp>
 #include <Rendering/RenderSnapshotStream.hpp>
 #include <Rendering/RenderSnapshotView.hpp>
 #include <utility>
-
-namespace
-{
-
-LUMEN_LOG_DEFINE_CATEGORY( LogRenderer, "Renderer" );
-
-} // namespace
 
 /**
  * Public
@@ -38,6 +31,7 @@ Lumen::FRenderFrameLoop::FRenderFrameLoop ( FRenderFrameResources &InResources,
 
 void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRenderFrameStatus &InOutStatus ) noexcept
 {
+    LastError.Reset();
     InOutStatus.LastRequestedFrame = InFrame.FrameIndex;
 
     /**
@@ -47,6 +41,8 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
     const RHI::ERHIDeviceStatus DeviceStatus = Device.GetStatus();
     if ( DeviceStatus != RHI::ERHIDeviceStatus::Ready ) [[unlikely]]
     {
+        SetError( { .Code    = ERendererError::RHIError,
+                    .Message = DeviceStatus == RHI::ERHIDeviceStatus::Lost ? "RHI device is lost." : "RHI device is closed." } );
         InOutStatus.Result =
             DeviceStatus == RHI::ERHIDeviceStatus::Lost ? ERenderFrameResult::DeviceLost : ERenderFrameResult::DeviceClosed;
         return;
@@ -80,6 +76,7 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
 
 void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderFrameStatus &InOutStatus ) noexcept
 {
+    LastError.Reset();
     const RHI::FRHIExtent3D Extent{ InExtent.Width, InExtent.Height, InExtent.Depth };
     if ( Extent == Resources.Target.GetExtent() )
     {
@@ -88,8 +85,10 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
     FRenderFrameChannel &Channel = Resources.Channel;
     if ( Channel.HasSubmitted() )
     {
-        if ( not Channel.WaitPrevious( 1.0F ) ) [[unlikely]]
+        const RHI::FRHIExpected Waited = Channel.WaitPrevious( 1.0F );
+        if ( not Waited ) [[unlikely]]
         {
+            SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
             InOutStatus.Result = ERenderFrameResult::RHIError;
             return;
         }
@@ -101,20 +100,33 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
     /**
      * INFO: Both resizes use the NEW extent; the swapchain and the offscreen target stay in sync.
      */
-    if ( Resources.Presenter and not Resources.Presenter->Resize( Extent ).HasValue() ) [[unlikely]]
+    if ( Resources.Presenter )
     {
-        InOutStatus.Result = ERenderFrameResult::RHIError;
-        return;
+        TExpected<void, FRendererError> PresenterResized = Resources.Presenter->Resize( Extent );
+        if ( not PresenterResized ) [[unlikely]]
+        {
+            InOutStatus.Result = ToFrameResult( PresenterResized.Error().Code );
+            SetError( std::move( PresenterResized ).Error() );
+            return;
+        }
     }
-    if ( not Resources.Target.Resize( Device, Extent ).HasValue() ) [[unlikely]]
+    TExpected<void, FRendererError> TargetResized = Resources.Target.Resize( Device, Extent );
+    if ( not TargetResized ) [[unlikely]]
     {
-        InOutStatus.Result = ERenderFrameResult::RHIError;
+        InOutStatus.Result = ToFrameResult( TargetResized.Error().Code );
+        SetError( std::move( TargetResized ).Error() );
         return;
     }
     InOutStatus.Extent = InExtent;
-    if ( Feature and not Feature->Resize( InExtent ).HasValue() ) [[unlikely]]
+    if ( Feature )
     {
-        InOutStatus.Result = ERenderFrameResult::RHIError;
+        FRenderExtensionExpected FeatureResized = Feature->Resize( InExtent );
+        if ( not FeatureResized ) [[unlikely]]
+        {
+            FRendererError Error = ConvertError( Internal::TErrorTag<FRendererError>{}, FeatureResized.Error() );
+            InOutStatus.Result   = ToFrameResult( Error.Code );
+            SetError( std::move( Error ) );
+        }
     }
 }
 
@@ -122,6 +134,7 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
 
 void Lumen::FRenderFrameLoop::Shutdown ( FRenderFrameStatus &InOutStatus ) noexcept
 {
+    LastError.Reset();
     if ( Resources.Channel.HasSubmitted() and Resources.Channel.WaitPrevious( 1.0F ) )
     {
         MapReadback( InOutStatus );
@@ -157,6 +170,22 @@ Lumen::ERenderFrameResult Lumen::FRenderFrameLoop::ToFrameResult ( const Lumen::
 
 /* */
 
+void Lumen::FRenderFrameLoop::SetError ( FRendererError InError ) noexcept
+{
+    LastError.Emplace( std::move( InError ) );
+}
+
+/* */
+
+Lumen::TOptional<Lumen::FRendererError> Lumen::FRenderFrameLoop::TakeLastError () noexcept
+{
+    TOptional<FRendererError> Error = std::move( LastError );
+    LastError.Reset();
+    return Error;
+}
+
+/* */
+
 Lumen::RHI::FRHIColorClearValue Lumen::FRenderFrameLoop::ComputeClearColor ( const Lumen::FRenderSnapshotView &InView ) noexcept
 {
     /**
@@ -178,10 +207,17 @@ Lumen::Bool Lumen::FRenderFrameLoop::WaitForPreviousFrame ( FRenderFrameStatus &
     FRenderFrameChannel &Channel = Resources.Channel;
     if ( Channel.HasSubmitted() )
     {
-        if ( not Channel.WaitPrevious( 0.0F ) )
+        const RHI::FRHIExpected Waited = Channel.WaitPrevious( 0.0F );
+        if ( not Waited )
         {
-            InOutStatus.Result = Resources.Presenter and Resources.Presenter->HasAcquired() ? ERenderFrameResult::Enqueued
-                                                                                            : ERenderFrameResult::Dropped;
+            if ( Waited.Error().Code == RHI::ERHIErrorCode::Timeout )
+            {
+                InOutStatus.Result = Resources.Presenter and Resources.Presenter->HasAcquired() ? ERenderFrameResult::Enqueued
+                                                                                                : ERenderFrameResult::Dropped;
+                return false;
+            }
+            SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
+            InOutStatus.Result = ERenderFrameResult::RHIError;
             return false;
         }
         InOutStatus.LastCompletedTimeline = Channel.GetPreviousValue();
@@ -231,9 +267,11 @@ Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &In
 
     if ( Resources.ForwardPass )
     {
-        if ( not Assets.SyncProxies( InView ).HasValue() ) [[unlikely]]
+        TExpected<void, FRendererError> Synced = Assets.SyncProxies( InView );
+        if ( not Synced ) [[unlikely]]
         {
-            InOutStatus.Result = ERenderFrameResult::CapacityExceeded;
+            InOutStatus.Result = ToFrameResult( Synced.Error().Code );
+            SetError( std::move( Synced ).Error() );
             return false;
         }
         InOutStatus.ProxyCount = static_cast<UInt64>( Assets.GetSize() );
@@ -251,10 +289,11 @@ Lumen::Bool Lumen::FRenderFrameLoop::AcquirePresenterImage ( FRenderFrameStatus 
 
     if ( Resources.Presenter )
     {
-        const TExpected<void, ERendererError> Acquired = Resources.Presenter->Acquire();
+        const TExpected<void, FRendererError> Acquired = Resources.Presenter->Acquire();
         if ( not Acquired ) [[unlikely]]
         {
-            InOutStatus.Result = ToFrameResult( Acquired.Error() );
+            InOutStatus.Result = ToFrameResult( Acquired.Error().Code );
+            SetError( std::move( Acquired ).Error() );
             return false;
         }
         if ( Resources.Presenter->IsSuboptimal() )
@@ -298,9 +337,11 @@ Lumen::Bool Lumen::FRenderFrameLoop::CompletePrevious ( FRenderFrameStatus &InOu
     {
         return false;
     }
-    if ( not Resources.Channel.ResetAllocator().HasValue() ) [[unlikely]]
+    TExpected<void, FRendererError> Reset = Resources.Channel.ResetAllocator();
+    if ( not Reset ) [[unlikely]]
     {
-        InOutStatus.Result = ERenderFrameResult::RHIError;
+        InOutStatus.Result = ToFrameResult( Reset.Error().Code );
+        SetError( std::move( Reset ).Error() );
         return false;
     }
     return true;
@@ -311,8 +352,10 @@ Lumen::Bool Lumen::FRenderFrameLoop::CompletePrevious ( FRenderFrameStatus &InOu
 Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept
 {
     RHI::IRHICommandList &CommandList = Resources.Channel.GetCommandList();
-    if ( not CommandList.Begin().HasValue() ) [[unlikely]]
+    const RHI::FRHIExpected Begun     = CommandList.Begin();
+    if ( not Begun ) [[unlikely]]
     {
+        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Begun.Error() ) );
         InOutStatus.Result = ERenderFrameResult::RHIError;
         return false;
     }
@@ -322,16 +365,19 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFr
     }
     if ( Resources.Readback )
     {
-        const TExpected<void, ERendererError> Copied =
+        const TExpected<void, FRendererError> Copied =
             Resources.Readback->RecordCopy( CommandList, InFrame.Texture, InFrame.Extent );
         if ( not Copied ) [[unlikely]]
         {
-            InOutStatus.Result = ToFrameResult( Copied.Error() );
+            InOutStatus.Result = ToFrameResult( Copied.Error().Code );
+            SetError( std::move( Copied ).Error() );
             return false;
         }
     }
-    if ( not CommandList.End().HasValue() ) [[unlikely]]
+    const RHI::FRHIExpected Ended = CommandList.End();
+    if ( not Ended ) [[unlikely]]
     {
+        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Ended.Error() ) );
         InOutStatus.Result = ERenderFrameResult::RHIError;
         return false;
     }
@@ -345,18 +391,28 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordDefault ( const FRenderFrameInput &In
     RHI::IRHICommandList &CommandList = Resources.Channel.GetCommandList();
     if ( Resources.ForwardPass )
     {
-        const TExpected<UInt32, ERendererError> Draws = Resources.ForwardPass->Record( CommandList, InFrame, Assets );
+        const TExpected<UInt32, FRendererError> Draws = Resources.ForwardPass->Record( CommandList, InFrame, Assets );
         if ( not Draws ) [[unlikely]]
         {
-            InOutStatus.Result = ToFrameResult( Draws.Error() );
+            InOutStatus.Result = ToFrameResult( Draws.Error().Code );
+            SetError( std::move( Draws ).Error() );
             return false;
         }
         InOutStatus.DrawCallCount += *Draws;
         return true;
     }
     SetRenderingTarget( ClearDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
-    if ( not CommandList.BeginRendering( ClearDesc ).HasValue() or not CommandList.EndRendering().HasValue() ) [[unlikely]]
+    const RHI::FRHIExpected ClearBegun = CommandList.BeginRendering( ClearDesc );
+    if ( not ClearBegun ) [[unlikely]]
     {
+        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, ClearBegun.Error() ) );
+        InOutStatus.Result = ERenderFrameResult::RHIError;
+        return false;
+    }
+    const RHI::FRHIExpected ClearEnded = CommandList.EndRendering();
+    if ( not ClearEnded ) [[unlikely]]
+    {
+        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, ClearEnded.Error() ) );
         InOutStatus.Result = ERenderFrameResult::RHIError;
         return false;
     }
@@ -381,8 +437,9 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFeature ( const FRenderFrameInput &In
     const FRenderExtensionExpected Recorded = Feature->Record( Context );
     if ( not Recorded ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LogRenderer, "Frame extension record failed: {}", Recorded.Error().Message );
-        InOutStatus.Result = ERenderFrameResult::RHIError;
+        FRendererError Error = ConvertError( Internal::TErrorTag<FRendererError>{}, Recorded.Error() );
+        InOutStatus.Result   = ToFrameResult( Error.Code );
+        SetError( std::move( Error ) );
         return false;
     }
     return true;
@@ -399,10 +456,11 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
         AcquireSemaphore = Resources.Presenter->GetAcquireSemaphore();
         PresentSemaphore = Resources.Presenter->GetRenderComplete();
     }
-    const TExpected<UInt64, ERendererError> Value = Resources.Channel.Submit( AcquireSemaphore, PresentSemaphore );
+    const TExpected<UInt64, FRendererError> Value = Resources.Channel.Submit( AcquireSemaphore, PresentSemaphore );
     if ( not Value ) [[unlikely]]
     {
-        InOutStatus.Result = ERenderFrameResult::RHIError;
+        InOutStatus.Result = ToFrameResult( Value.Error().Code );
+        SetError( std::move( Value ).Error() );
         return false;
     }
     InOutStatus.LastSubmittedTimeline = *Value;
@@ -411,10 +469,17 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
         Feature->Commit( *Value, InOutStatus );
         Host.CommitStates();
     }
-    if ( not Resources.Channel.IsComplete( *Value ) )
+    const RHI::FRHIExpected Completion = Resources.Channel.IsComplete( *Value );
+    if ( not Completion )
     {
-        InOutStatus.Result = ERenderFrameResult::Enqueued;
-        return true;
+        if ( Completion.Error().Code == RHI::ERHIErrorCode::Timeout )
+        {
+            InOutStatus.Result = ERenderFrameResult::Enqueued;
+            return true;
+        }
+        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Completion.Error() ) );
+        InOutStatus.Result = ERenderFrameResult::RHIError;
+        return false;
     }
     InOutStatus.LastCompletedTimeline = *Value;
     if ( InOutStatus.Result != ERenderFrameResult::SwapchainSuboptimal )
@@ -434,10 +499,11 @@ void Lumen::FRenderFrameLoop::PresentAcquired ( FRenderFrameStatus &InOutStatus 
     {
         return;
     }
-    const TExpected<void, ERendererError> Presented = Resources.Presenter->Present( Resources.Channel.GetQueue() );
+    const TExpected<void, FRendererError> Presented = Resources.Presenter->Present( Resources.Channel.GetQueue() );
     if ( not Presented ) [[unlikely]]
     {
-        InOutStatus.Result = ToFrameResult( Presented.Error() );
+        InOutStatus.Result = ToFrameResult( Presented.Error().Code );
+        SetError( std::move( Presented ).Error() );
         return;
     }
     ++InOutStatus.PresentCount;
@@ -452,8 +518,14 @@ void Lumen::FRenderFrameLoop::PresentAcquired ( FRenderFrameStatus &InOutStatus 
 
 void Lumen::FRenderFrameLoop::MapReadback ( FRenderFrameStatus &InOutStatus ) noexcept
 {
-    if ( not Resources.Readback or not Resources.Readback->Map().HasValue() )
+    if ( not Resources.Readback )
     {
+        return;
+    }
+    TExpected<void, FRendererError> Mapped = Resources.Readback->Map();
+    if ( not Mapped )
+    {
+        SetError( std::move( Mapped ).Error() );
         return;
     }
     /**

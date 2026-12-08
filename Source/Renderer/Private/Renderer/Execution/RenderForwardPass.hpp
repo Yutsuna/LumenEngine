@@ -39,7 +39,7 @@ class FRenderForwardPass final
 public:
 
     /** @brief Creates the shaders, pipeline layout and graphics pipeline from the shader set. */
-    [[nodiscard]] static TExpected<FRenderForwardPass, ERendererError> Create ( RHI::IRHIDevice &InDevice,
+    [[nodiscard]] static TExpected<FRenderForwardPass, FRendererError> Create ( RHI::IRHIDevice &InDevice,
                                                                                 const FRenderShaderSet &InShaders ) noexcept;
 
     FRenderForwardPass ( const FRenderForwardPass & )           = delete;
@@ -51,7 +51,7 @@ public:
 public:
 
     /** @brief Records barriers, the rendering scope and the visible proxies; returns the draw count. */
-    [[nodiscard]] TExpected<UInt32, ERendererError>
+    [[nodiscard]] TExpected<UInt32, FRendererError>
     Record ( RHI::IRHICommandList &InCommandList, const FRenderFrameInput &InFrame, const FRendererAssets &InAssets ) noexcept;
 
 private:
@@ -62,7 +62,7 @@ private:
     [[nodiscard]] static RHI::ERHIShaderFormat ToRHIShaderFormat ( ERenderShaderFormat InFormat ) noexcept;
 
     /** @brief Creates one shader stage from the shader set bytecode and entry point. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIShader>, ERendererError>
+    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIShader>, FRendererError>
     CreateShader ( RHI::IRHIDevice &InDevice,
                    RHI::ERHIShaderStage InStage,
                    const FString &InEntryPoint,
@@ -70,11 +70,11 @@ private:
                    const FRenderShaderSet &InShaders ) noexcept;
 
     /** @brief Creates the pipeline layout exposing the shared inline-constant range. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipelineLayout>, ERendererError>
+    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipelineLayout>, FRendererError>
     CreatePipelineLayout ( RHI::IRHIDevice &InDevice, UInt32 InInlineConstantBytes ) noexcept;
 
     /** @brief Creates the fixed forward graphics pipeline over the created layout. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipeline>, ERendererError>
+    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipeline>, FRendererError>
     CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
                              const TSharedRef<RHI::IRHIShader> &InVertexShader,
                              const TSharedRef<RHI::IRHIShader> &InPixelShader,
@@ -84,20 +84,20 @@ private:
     [[nodiscard]] static const FRenderCameraRecord *SelectActiveCamera ( const FRenderSnapshotView &InView ) noexcept;
 
     /** @brief Writes the active camera view/projection matrices as inline constants. */
-    [[nodiscard]] static Bool WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
-                                                           RHI::IRHICommandList &InCommandList ) noexcept;
+    [[nodiscard]] static RHI::FRHIExpected WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
+                                                                        RHI::IRHICommandList &InCommandList ) noexcept;
 
     /** @brief Records the before-pass barriers, then opens the rendering scope with pipeline and camera constants bound. */
-    [[nodiscard]] TExpected<void, ERendererError> BeginPass ( RHI::IRHICommandList &InCommandList,
+    [[nodiscard]] TExpected<void, FRendererError> BeginPass ( RHI::IRHICommandList &InCommandList,
                                                               const FRenderFrameInput &InFrame,
                                                               const FRenderBarrierCache::FPlan &InPlan ) noexcept;
 
     /** @brief Records draws for every visible proxy backed by a geometry asset; returns the draw count. */
-    [[nodiscard]] TExpected<UInt32, ERendererError> RecordVisibleProxies ( RHI::IRHICommandList &InCommandList,
+    [[nodiscard]] TExpected<UInt32, FRendererError> RecordVisibleProxies ( RHI::IRHICommandList &InCommandList,
                                                                            const FRendererAssets &InAssets ) const noexcept;
 
     /** @brief Closes the rendering scope, then records the after-pass barriers. */
-    [[nodiscard]] TExpected<void, ERendererError> EndPass ( RHI::IRHICommandList &InCommandList,
+    [[nodiscard]] TExpected<void, FRendererError> EndPass ( RHI::IRHICommandList &InCommandList,
                                                             const FRenderBarrierCache::FPlan &InPlan ) const noexcept;
 
 private:

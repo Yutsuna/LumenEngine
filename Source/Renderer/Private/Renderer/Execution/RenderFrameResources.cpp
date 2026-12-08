@@ -10,7 +10,7 @@
  * Public
  */
 
-Lumen::TExpected<Lumen::FRenderFrameResources, Lumen::ERendererError>
+Lumen::TExpected<Lumen::FRenderFrameResources, Lumen::FRendererError>
 Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
                                     const FRendererDesc &InDesc,
                                     const RHI::FRHIExtent3D &InExtent,
@@ -88,7 +88,7 @@ Lumen::Bool Lumen::FRenderFrameResources::IsForwardPassEnabled ( const FRenderSh
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError>
+Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRenderFrameResources::CreatePresenterIfNeeded ( TOptional<FRenderPresenter> &OutPresenter,
                                                         RHI::IRHIDevice &InDevice,
                                                         const TSharedPtr<RHI::IRHISwapchain> &InSwapchain,
@@ -111,7 +111,7 @@ Lumen::FRenderFrameResources::CreatePresenterIfNeeded ( TOptional<FRenderPresent
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError>
+Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRenderFrameResources::CreateForwardPassIfNeeded ( TOptional<FRenderForwardPass> &OutForwardPass,
                                                           RHI::IRHIDevice &InDevice,
                                                           const FRenderShaderSet &InShaders,
@@ -133,7 +133,7 @@ Lumen::FRenderFrameResources::CreateForwardPassIfNeeded ( TOptional<FRenderForwa
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderFrameResources::CreateReadbackIfNeeded (
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameResources::CreateReadbackIfNeeded (
     TOptional<FRenderReadback> &OutReadback, RHI::IRHIDevice &InDevice, const UInt64 InCapacity, const Bool bInReadback ) noexcept
 {
     /**

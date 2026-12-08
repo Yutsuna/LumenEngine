@@ -42,7 +42,7 @@ namespace
     {
         auto Result = InRenderer.RequestRender( InFrameIndex );
         USize Spins = 0ULL;
-        while ( not Result and Result.Error() == ERendererError::QueueFull and Spins < 500000ULL )
+        while ( not Result and Result.Error().Code == ERendererError::QueueFull and Spins < 500000ULL )
         {
             ++Spins;
             FThread::Yield();

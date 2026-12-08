@@ -44,9 +44,9 @@ public:
 private:
 
     /** @brief Records the transitions for the given pass using the given command list. */
-    [[nodiscard]] Bool RecordTransitions ( RHI::IRHICommandList &InCommandList,
-                                           ERenderTransitionRecordPoint InPoint,
-                                           UInt32 InPassOrdinal ) noexcept;
+    [[nodiscard]] FRenderExtensionExpected RecordTransitions ( RHI::IRHICommandList &InCommandList,
+                                                               ERenderTransitionRecordPoint InPoint,
+                                                               UInt32 InPassOrdinal ) noexcept;
 
 private:
 

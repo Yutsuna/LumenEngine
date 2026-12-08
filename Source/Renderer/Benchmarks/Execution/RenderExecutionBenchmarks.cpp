@@ -109,7 +109,7 @@ namespace
             static_cast<void>( World.TryTick( 1.0 / 60.0 ) );
             auto Result = Renderer.RequestRender( FrameIndex );
             USize Spins = 0ULL;
-            while ( not Result and Result.Error() == ERendererError::QueueFull and Spins < 100000ULL )
+            while ( not Result and Result.Error().Code == ERendererError::QueueFull and Spins < 100000ULL )
             {
                 ++Spins;
                 FThread::Yield();

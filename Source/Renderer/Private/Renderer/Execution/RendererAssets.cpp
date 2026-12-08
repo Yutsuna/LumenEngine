@@ -3,6 +3,7 @@
  * @brief Implements geometry registration and proxy synchronization.
  */
 
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
 
@@ -29,13 +30,14 @@ void Lumen::FRendererAssets::Reset ( const USize InProxyCapacity, const USize In
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError>
+Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRendererAssets::RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
 {
     if ( not InDesc.Id.IsValid() or InDesc.Positions.size() < 3U or InDesc.Indices.size() < 3U or
          PendingGeometry.size() >= AssetCapacity )
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Geometry registration requires a valid id, at least 3 positions/indices and pending capacity." );
     }
 
     /**
@@ -52,7 +54,7 @@ Lumen::FRendererAssets::RegisterGeometry ( const FRenderGeometryAssetDesc &InDes
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererAssets::UploadPending ( RHI::IRHIDevice &InDevice,
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPending ( RHI::IRHIDevice &InDevice,
                                                                                       RHI::IRHIQueue &InQueue ) noexcept
 {
     for ( const FPendingGeometry &Geometry : PendingGeometry )
@@ -74,27 +76,17 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererAssets::UploadPend
          * INFO: Registering the geometry asset.
          */
 
-        const TExpected<void, ERenderAssetError> AssetResult = Assets.Register( InDevice, InQueue, Desc );
-        if ( not AssetResult ) [[unlikely]]
-        {
-            return MakeUnexpected( ERendererError::GeometryFailed );
-        }
+        LUMEN_TRY_EXPECT_ERROR( Assets.Register( InDevice, InQueue, Desc ) );
     }
     return {};
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererAssets::SyncProxies ( const FRenderSnapshotView &InView ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::SyncProxies ( const FRenderSnapshotView &InView ) noexcept
 {
     FRenderProxyStats Stats;
-    const TExpected<void, ERenderProxyError> SyncResult =
-        Proxies.Sync( InView.Meshes, InView.Transforms, InView.Header.SnapshotSequence, Stats );
-
-    if ( not SyncResult ) [[unlikely]]
-    {
-        return MakeUnexpected( ERendererError::CapacityExceeded );
-    }
+    LUMEN_TRY_EXPECT_ERROR( Proxies.Sync( InView.Meshes, InView.Transforms, InView.Header.SnapshotSequence, Stats ) );
 
     return {};
 }

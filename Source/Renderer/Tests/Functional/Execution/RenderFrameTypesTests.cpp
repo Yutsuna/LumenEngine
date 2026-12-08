@@ -3,11 +3,26 @@
  * @brief Tests for render executor value contracts.
  */
 
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
 {
+
+namespace
+{
+
+    /** @brief Exercises cross-layer propagation: an out-of-date RHI failure must reach the facade unchanged in kind. */
+    [[nodiscard]] TExpected<void, FRendererError> FailThroughMacro () noexcept
+    {
+        const RHI::FRHIExpected Failed =
+            MakeUnexpected( RHI::MakeRHIOutOfDate( RHI::ERHIErrorCondition::Presentation, "swapchain is out of date" ) );
+        LUMEN_TRY_EXPECT_ERROR( Failed );
+        return {};
+    }
+
+} // namespace
 
 LUMEN_TEST( FRenderCommand, MakeRenderCarriesFrameIdentity )
 {
@@ -40,6 +55,100 @@ LUMEN_TEST( FRenderFrameStatus, DefaultsToIdleWithoutInFlightWork )
     LUMEN_CHECK_EQ( Status.LastSubmittedTimeline, 0ULL );
     LUMEN_CHECK_EQ( Status.DroppedSnapshotCount, 0ULL );
     LUMEN_CHECK_EQ( Status.RejectedCommandCount, 0ULL );
+}
+
+LUMEN_TEST( FRendererError, RendererFailureCarriesCodeAndMessage )
+{
+    const TUnexpected<FRendererError> Failure = RendererFailure( ERendererError::InvalidDesc, "bad desc" );
+
+    LUMEN_CHECK_EQ( Failure.Error().Code, ERendererError::InvalidDesc );
+    LUMEN_CHECK( Failure.Error().Message == FString( "bad desc" ) );
+}
+
+LUMEN_TEST( ConvertError, FRHIErrorKeepsMessageConditionAndNativeCode )
+{
+    const RHI::FRHIError Source{ RHI::ERHIErrorCode::BackendFailure, RHI::ERHIErrorCondition::Device, "device exploded",
+                                 TOptional<Int64>( 42LL ) };
+    const FRendererError Converted = ConvertError( Internal::TErrorTag<FRendererError>{}, Source );
+
+    LUMEN_CHECK_EQ( Converted.Code, ERendererError::RHIError );
+    LUMEN_CHECK( Converted.Message.find( "device exploded" ) != FString::npos );
+    LUMEN_CHECK( Converted.Message.find( "[condition=" ) != FString::npos );
+    LUMEN_CHECK( Converted.Message.find( "[native=42]" ) != FString::npos );
+}
+
+LUMEN_TEST( ConvertError, FRHIErrorCodeMappingIsExplicit )
+{
+    const auto CodeOf = [] ( const RHI::ERHIErrorCode InCode ) noexcept
+    {
+        return ConvertError( Internal::TErrorTag<FRendererError>{}, RHI::FRHIError{ InCode, RHI::ERHIErrorCondition::None, "x" } )
+            .Code;
+    };
+
+    LUMEN_CHECK_EQ( CodeOf( RHI::ERHIErrorCode::InvalidArgument ), ERendererError::InvalidDesc );
+    LUMEN_CHECK_EQ( CodeOf( RHI::ERHIErrorCode::ValidationFailed ), ERendererError::InvalidDesc );
+    LUMEN_CHECK_EQ( CodeOf( RHI::ERHIErrorCode::Unsupported ), ERendererError::CapabilityUnsupported );
+    LUMEN_CHECK_EQ( CodeOf( RHI::ERHIErrorCode::OutOfMemory ), ERendererError::CapacityExceeded );
+    LUMEN_CHECK_EQ( CodeOf( RHI::ERHIErrorCode::OutOfDate ), ERendererError::SwapchainOutOfDate );
+    LUMEN_CHECK_EQ( CodeOf( RHI::ERHIErrorCode::DeviceLost ), ERendererError::RHIError );
+    LUMEN_CHECK_EQ( CodeOf( RHI::ERHIErrorCode::Timeout ), ERendererError::RHIError );
+    LUMEN_CHECK_EQ( CodeOf( RHI::ERHIErrorCode::InternalFailure ), ERendererError::RHIError );
+}
+
+LUMEN_TEST( ConvertError, FRenderErrorKeepsCodeNameAndCoordinates )
+{
+    const FRenderError Source{
+        .Code = ERenderErrorCode::ResourceCulled, .PassOrdinal = 2U, .ResourceIndex = 3U, .RelatedPassOrdinal = 5U };
+    const FRendererError Converted = ConvertError( Internal::TErrorTag<FRendererError>{}, Source );
+
+    LUMEN_CHECK_EQ( Converted.Code, ERendererError::GraphFailed );
+    LUMEN_CHECK( Converted.Message.find( "ResourceCulled" ) != FString::npos );
+    LUMEN_CHECK( Converted.Message.find( "resource=3" ) != FString::npos );
+    LUMEN_CHECK( Converted.Message.find( "pass=2" ) != FString::npos );
+}
+
+LUMEN_TEST( ConvertError, RegistryAndExecutorCodesMapWithoutCollapsing )
+{
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<FRendererError>{}, ERenderProxyError::InvalidDesc ).Code,
+                    ERendererError::InvalidDesc );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<FRendererError>{}, ERenderProxyError::CapacityExceeded ).Code,
+                    ERendererError::CapacityExceeded );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<FRendererError>{}, ERenderExecutorError::AlreadyRunning ).Code,
+                    ERendererError::AlreadyRunning );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<FRendererError>{}, ERenderExecutorError::QueueFull ).Code,
+                    ERendererError::QueueFull );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<FRendererError>{}, ERenderExecutorError::ThreadCreationFailed ).Code,
+                    ERendererError::ExecutorFailed );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<ERenderExecutorError>{}, Thread::EMPSCQueueError::InvalidCapacity ),
+                    ERenderExecutorError::InvalidCapacity );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<ERenderExecutorError>{}, Thread::EMPSCQueueError::AlreadyInitialized ),
+                    ERenderExecutorError::InvalidCapacity );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<ERenderExecutorError>{}, Thread::EMPSCQueueError::NotInitialized ),
+                    ERenderExecutorError::NotRunning );
+    LUMEN_CHECK_EQ( ConvertError( Internal::TErrorTag<ERenderExecutorError>{}, Thread::EMPSCQueueError::OutOfMemory ),
+                    ERenderExecutorError::QueueCreationFailed );
+}
+
+LUMEN_TEST( ConvertError, ExtensionBoundaryPreservesMessage )
+{
+    const RHI::FRHIError Source{ RHI::ERHIErrorCode::InvalidArgument, RHI::ERHIErrorCondition::Shader, "bad shader" };
+    const FRenderExtensionError Extension = ConvertError( Internal::TErrorTag<FRenderExtensionError>{}, Source );
+
+    LUMEN_CHECK_EQ( Extension.Code, ERenderExtensionErrorCode::InvalidDesc );
+    LUMEN_CHECK( Extension.Message.find( "bad shader" ) != FString::npos );
+
+    const FRendererError Back = ConvertError( Internal::TErrorTag<FRendererError>{}, Extension );
+    LUMEN_CHECK_EQ( Back.Code, ERendererError::InvalidDesc );
+    LUMEN_CHECK( Back.Message.find( "bad shader" ) != FString::npos );
+}
+
+LUMEN_TEST( FRendererError, MacroPropagationPreservesRHIOutOfDate )
+{
+    const TExpected<void, FRendererError> Result = FailThroughMacro();
+
+    LUMEN_CHECK_HAS_ERROR( Result );
+    LUMEN_CHECK_EQ( Result.Error().Code, ERendererError::SwapchainOutOfDate );
+    LUMEN_CHECK( Result.Error().Message.find( "out of date" ) != FString::npos );
 }
 
 } // namespace Lumen

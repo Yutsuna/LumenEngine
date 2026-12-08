@@ -14,6 +14,7 @@
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Templates/ConditionVariable.hpp>
 #include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
 #include <Thread/Thread.hpp>
 #include <Thread/TripleBuffer.hpp>
 
@@ -97,6 +98,14 @@ public:
     void SwapStatusBuffers () noexcept;
     /** @brief Reads the currently promoted, immutable status snapshot. */
     [[nodiscard]] const FRenderFrameStatus &GetStatus () const noexcept;
+    /**
+     * @brief Publishes the latest frame diagnostic (render thread → promoted snapshot channel).
+     * @details Written by the handler after a command completes; promoted together with the
+     *          status by `SwapStatusBuffers()`. Empty means no failure in the last command.
+     */
+    void SetLastError ( TOptional<FRendererError> InError ) noexcept;
+    /** @return The currently promoted frame diagnostic; valid until the next promotion. */
+    [[nodiscard]] const TOptional<FRendererError> &GetLastError () const noexcept;
 
 private:
 
@@ -125,6 +134,7 @@ private:
     HAL::FPlatformMutex StatusMutex;
     FRenderFrameStatus WorkingStatus{};
     Thread::TTripleBuffer<FRenderFrameStatus> StatusBuffer;
+    Thread::TTripleBuffer<TOptional<FRendererError>> LastErrorBuffer;
 };
 
 } // namespace Lumen

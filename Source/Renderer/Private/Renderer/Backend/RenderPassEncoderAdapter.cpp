@@ -54,7 +54,7 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetPipeline ( 
     }
 
     const RHI::FRHIExpected Result = CommandList.SetPipeline( Object->Pipeline );
-    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error().Message ) );
+    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }
 
 /* */
@@ -69,7 +69,7 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::BindSet ( cons
     }
 
     const RHI::FRHIExpected Result = CommandList.SetBindingSet( InSlot, Object->Set );
-    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error().Message ) );
+    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }
 
 /* */
@@ -79,7 +79,7 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetConstants (
                                                                                  const TSpan<const Byte> InConstants ) noexcept
 {
     const RHI::FRHIExpected Result = CommandList.SetInlineConstants( ToRHIShaderStage( InStage ), InOffset, InConstants );
-    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error().Message ) );
+    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }
 
 /* */
@@ -87,5 +87,5 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetConstants (
 Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::Draw ( const UInt32 InVertexCount ) noexcept
 {
     const RHI::FRHIExpected Result = CommandList.Draw( { .VertexCount = InVertexCount } );
-    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error().Message ) );
+    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }

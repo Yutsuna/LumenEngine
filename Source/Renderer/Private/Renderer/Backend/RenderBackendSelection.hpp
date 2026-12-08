@@ -38,7 +38,7 @@ struct FSelectedRenderBackend final
  * @param InExtent Concrete RHI extent derived from the neutral extent.
  * @param InInjectedDevice Optional device supplied by the internal test hook.
  */
-[[nodiscard]] TExpected<FSelectedRenderBackend, ERendererError>
+[[nodiscard]] TExpected<FSelectedRenderBackend, FRendererError>
 SelectRenderBackend ( const FRendererDesc &InDesc,
                       const RHI::FRHIExtent3D &InExtent,
                       TOptional<TSharedRef<RHI::IRHIDevice>> InInjectedDevice = {} ) noexcept;

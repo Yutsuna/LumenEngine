@@ -6,6 +6,7 @@
 #include <RHI/Commands/IRHICommandList.hpp>
 
 #include <Renderer/Execution/RenderBarrierCache.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Graph/CompiledRenderGraph.hpp>
 #include <Renderer/Graph/RenderGraphContext.hpp>
 
@@ -26,7 +27,7 @@ Lumen::FRenderBarrierCache::FRenderBarrierCache () noexcept
 
 /* */
 
-Lumen::TExpected<const Lumen::FRenderBarrierCache::FPlan *, Lumen::ERendererError>
+Lumen::TExpected<const Lumen::FRenderBarrierCache::FPlan *, Lumen::FRendererError>
 Lumen::FRenderBarrierCache::GetOrResolve ( const TSharedRef<RHI::IRHITexture> &InTarget ) noexcept
 {
     if ( const FPlan *Cached = Find( InTarget.Get() ) )
@@ -38,9 +39,9 @@ Lumen::FRenderBarrierCache::GetOrResolve ( const TSharedRef<RHI::IRHITexture> &I
 
 /* */
 
-Lumen::Bool Lumen::RecordBarriers ( const FRenderBarrierCache::FPlan &InPlan,
-                                    const ERenderTransitionRecordPoint InPoint,
-                                    RHI::IRHICommandList &InCommandList ) noexcept
+Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RecordBarriers ( const FRenderBarrierCache::FPlan &InPlan,
+                                                                      const ERenderTransitionRecordPoint InPoint,
+                                                                      RHI::IRHICommandList &InCommandList ) noexcept
 {
     for ( USize Index = 0U; Index < InPlan.TransitionCount; ++Index )
     {
@@ -57,13 +58,11 @@ Lumen::Bool Lumen::RecordBarriers ( const FRenderBarrierCache::FPlan &InPlan,
          * INFO: Apply the transition using the command list.
          */
 
-        if ( not InCommandList.Transition( TSpan<const RHI::FRHITransition>( &InPlan.Transitions.at( Index ), 1U ) ) )
-        {
-            return false;
-        }
+        LUMEN_TRY_EXPECT_ERROR(
+            InCommandList.Transition( TSpan<const RHI::FRHITransition>( &InPlan.Transitions.at( Index ), 1U ) ) );
     }
 
-    return true;
+    return {};
 }
 
 /**
@@ -80,7 +79,7 @@ const Lumen::FRenderBarrierCache::FPlan *Lumen::FRenderBarrierCache::Find ( RHI:
 
 /* */
 
-Lumen::TExpected<const Lumen::FRenderBarrierCache::FPlan *, Lumen::ERendererError>
+Lumen::TExpected<const Lumen::FRenderBarrierCache::FPlan *, Lumen::FRendererError>
 Lumen::FRenderBarrierCache::Resolve ( const TSharedRef<RHI::IRHITexture> &InTarget ) noexcept
 {
     GraphBuilder.Reset();
@@ -89,37 +88,25 @@ Lumen::FRenderBarrierCache::Resolve ( const TSharedRef<RHI::IRHITexture> &InTarg
      * INFO: Importing the target resource and declaring the target write pass.
      */
 
-    const TExpected<FRenderResourceHandle, FRenderError> Resource = ImportTargetResource( InTarget );
-    if ( not Resource ) [[unlikely]]
-    {
-        return MakeUnexpected( ERendererError::GraphFailed );
-    }
+    LUMEN_EXPECT( Resource, ImportTargetResource( InTarget ) );
 
     /**
      * INFO: Declaring the target write pass.
      */
 
-    const TExpected<FRenderPassHandle, FRenderError> Pass = DeclareTargetWritePass( *Resource );
-    if ( not Pass ) [[unlikely]]
-    {
-        return MakeUnexpected( ERendererError::GraphFailed );
-    }
+    LUMEN_EXPECT( Pass, DeclareTargetWritePass( Resource ) );
 
     /**
      * INFO: Compiling the barrier graph.
      */
 
-    TExpected<FCompiledRenderGraph, FRenderError> Compiled = CompileBarrierGraph();
-    if ( not Compiled ) [[unlikely]]
-    {
-        return MakeUnexpected( ERendererError::GraphFailed );
-    }
+    LUMEN_EXPECT( Compiled, CompileBarrierGraph() );
 
     /**
      * INFO: Storing the resolved plan.
      */
 
-    return StoreResolvedPlan( InTarget, std::move( *Compiled ) );
+    return StoreResolvedPlan( InTarget, std::move( Compiled ) );
 }
 
 /* */
@@ -173,7 +160,7 @@ Lumen::TExpected<Lumen::FCompiledRenderGraph, Lumen::FRenderError> Lumen::FRende
 
 /* */
 
-Lumen::TExpected<const Lumen::FRenderBarrierCache::FPlan *, Lumen::ERendererError>
+Lumen::TExpected<const Lumen::FRenderBarrierCache::FPlan *, Lumen::FRendererError>
 Lumen::FRenderBarrierCache::StoreResolvedPlan ( const TSharedRef<RHI::IRHITexture> &InTarget,
                                                 FCompiledRenderGraph &&InCompiled ) noexcept
 {
@@ -181,7 +168,8 @@ Lumen::FRenderBarrierCache::StoreResolvedPlan ( const TSharedRef<RHI::IRHITextur
     const TSpan<const FRenderTransition> Transitions = InCompiled.GetTransitions();
     if ( Transitions.size() > Slot.Transitions.size() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::GraphFailed );
+        return RendererFailure( ERendererError::GraphFailed,
+                                "Compiled barrier graph exceeds the cached plan transition capacity." );
     }
 
     const USize TransitionCount = Transitions.size();
@@ -205,13 +193,9 @@ Lumen::FRenderBarrierCache::StoreResolvedPlan ( const TSharedRef<RHI::IRHITextur
     FRenderGraphContext Context( std::move( InCompiled ) );
     for ( USize Index = 0U; Index < TransitionCount; ++Index )
     {
-        const TExpected<RHI::FRHITransition, FRenderError> Resolved = Context.ResolveTransition( Index );
-        if ( not Resolved ) [[unlikely]]
-        {
-            return MakeUnexpected( ERendererError::RHIError );
-        }
+        LUMEN_EXPECT( Resolved, Context.ResolveTransition( Index ) );
 
-        ResolvedTransitions.at( Index ) = *Resolved;
+        ResolvedTransitions.at( Index ) = Resolved;
     }
 
     /**

@@ -6,44 +6,21 @@
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Types/RHICapabilities.hpp>
 
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RendererSession.hpp>
 #include <Rendering/RenderSnapshotStream.hpp>
 
 #include <Templates/Unexpected.hpp>
 
 /**
- * Private
- */
-
-namespace
-{
-
-/** @brief Converts an executor failure into the facade's error set. */
-[[nodiscard]] Lumen::ERendererError ToRendererError ( const Lumen::ERenderExecutorError InError ) noexcept
-{
-    switch ( InError )
-    {
-    case Lumen::ERenderExecutorError::QueueFull:
-        return Lumen::ERendererError::QueueFull;
-    case Lumen::ERenderExecutorError::NotRunning:
-    case Lumen::ERenderExecutorError::AlreadyRunning:
-        return Lumen::ERendererError::NotRunning;
-    default:
-        return Lumen::ERendererError::ExecutorFailed;
-    }
-}
-
-} // namespace
-
-/**
  * Public
  */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( const FRendererDesc &InDesc ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( const FRendererDesc &InDesc ) noexcept
 {
     if ( Executor.IsRunning() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::AlreadyRunning );
+        return RendererFailure( ERendererError::AlreadyRunning, "Renderer is already running." );
     }
 
     /**
@@ -53,7 +30,8 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( c
     if ( InDesc.SnapshotStream == nullptr or not InDesc.Extent.IsValid() or InDesc.CommandCapacity == 0ULL or
          InDesc.ProxyCapacity == 0ULL or InDesc.AssetCapacity == 0ULL ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Renderer desc requires a snapshot stream, a valid extent and non-zero capacities." );
     }
 
     /**
@@ -70,7 +48,7 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( c
     Backend = std::move( Selected );
     if ( not( *Backend.Device )->GetCapabilities().Supports( RHI::ERHICapabilityFlags::DynamicRendering ) ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::CapabilityUnsupported );
+        return RendererFailure( ERendererError::CapabilityUnsupported, "Device does not support dynamic rendering." );
     }
 
     /**
@@ -97,9 +75,9 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( c
     LUMEN_TRY_EXPECT_ERROR( Assets.UploadPending( *Device, Resources->Channel.GetQueue() ) );
     Resources->Channel.SyncTimeline();
 
-    if ( InDesc.Feature and not InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ).HasValue() ) [[unlikely]]
+    if ( InDesc.Feature )
     {
-        return MakeUnexpected( ERendererError::RHICreationFailed );
+        LUMEN_TRY_EXPECT_ERROR( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
     }
     Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device );
 
@@ -109,20 +87,17 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( c
 
     const TExpected<void, ERenderExecutorError> Started =
         Executor.Start( FRenderExecutorDesc{ .CommandCapacity = InDesc.CommandCapacity, .InitialExtent = InDesc.Extent }, *this );
-    if ( not Started ) [[unlikely]]
-    {
-        return MakeUnexpected( ToRendererError( Started.Error() ) );
-    }
+    LUMEN_TRY_EXPECT_ERROR( Started );
     return {};
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::RequestRender ( const UInt64 InFrameIndex ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::RequestRender ( const UInt64 InFrameIndex ) noexcept
 {
     if ( not Executor.IsRunning() or SnapshotStream == nullptr ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::NotRunning );
+        return RendererFailure( ERendererError::NotRunning, "Renderer is not running." );
     }
 
     const FRenderFrameRequest Request{
@@ -131,31 +106,25 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::RequestRe
     };
 
     const TExpected<void, ERenderExecutorError> Result = Executor.Enqueue( FRenderCommand::MakeRender( Request ) );
-    if ( not Result ) [[unlikely]]
-    {
-        return MakeUnexpected( ToRendererError( Result.Error() ) );
-    }
+    LUMEN_TRY_EXPECT_ERROR( Result );
     return {};
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::RequestResize ( const FRenderExtent3D &InExtent ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::RequestResize ( const FRenderExtent3D &InExtent ) noexcept
 {
     if ( not InExtent.IsValid() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc, "Invalid extent." );
     }
     if ( not Executor.IsRunning() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::NotRunning );
+        return RendererFailure( ERendererError::NotRunning, "Renderer is not running." );
     }
 
     const TExpected<void, ERenderExecutorError> Result = Executor.Enqueue( FRenderCommand::MakeResize( InExtent ) );
-    if ( not Result ) [[unlikely]]
-    {
-        return MakeUnexpected( ToRendererError( Result.Error() ) );
-    }
+    LUMEN_TRY_EXPECT_ERROR( Result );
     return {};
 }
 
@@ -206,6 +175,11 @@ void Lumen::FRendererSession::HandleRenderCommand ( const FRenderCommand &InComm
         InOutStatus.Result = ERenderFrameResult::InvalidState;
         break;
     }
+
+    if ( Loop )
+    {
+        Executor.SetLastError( Loop->TakeLastError() );
+    }
 }
 
 /* */
@@ -224,12 +198,12 @@ const Lumen::FString &Lumen::FRendererSession::GetDeviceName () const noexcept
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError>
+Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRendererSession::RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
 {
     if ( Executor.IsRunning() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc, "Geometry must be registered before the renderer starts." );
     }
     return Assets.RegisterGeometry( InDesc );
 }
@@ -246,6 +220,13 @@ Lumen::TOptional<Lumen::TSpan<const Lumen::Byte>> Lumen::FRendererSession::GetRe
 const Lumen::FRenderFrameStatus &Lumen::FRendererSession::GetStatus () const noexcept
 {
     return Executor.GetStatus();
+}
+
+/* */
+
+const Lumen::TOptional<Lumen::FRendererError> &Lumen::FRendererSession::GetLastError () const noexcept
+{
+    return Executor.GetLastError();
 }
 
 /**

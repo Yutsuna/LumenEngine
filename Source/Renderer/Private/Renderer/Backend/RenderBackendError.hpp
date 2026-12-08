@@ -1,25 +1,26 @@
 /**
  * @file RenderBackendError.hpp
- * @brief Defines the render backend error types.
+ * @brief Defines the render backend error helpers.
  */
 
 #pragma once
 
 #include <Renderer/Execution/RendererError.hpp>
+
+#include <RHI/Types/RHIError.hpp>
 #include <String/StringView.hpp>
 
 namespace Lumen
 {
 
-/**
- * @brief Creates a feature error with the given message.
- */
-FRenderExtensionError FeatureError ( const FStringView InMessage ) noexcept;
-
-/**
- * @brief Creates a record error with the given message.
- */
+/** @brief Creates a record-phase extension error from a local diagnostic message. */
 FRenderExtensionError RecordError ( const FStringView InMessage ) noexcept;
+
+/** @brief Wraps an RHI record failure as a `RecordFailed` extension error, preserving its message and context. */
+FRenderExtensionError RecordError ( RHI::FRHIError &&InError ) noexcept;
+
+/** @brief Wraps an RHI record failure as a `RecordFailed` extension error, preserving its message and context. */
+FRenderExtensionError RecordError ( const RHI::FRHIError &InError ) noexcept;
 
 } // namespace Lumen
 

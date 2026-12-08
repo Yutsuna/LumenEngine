@@ -149,29 +149,29 @@ LUMEN_TEST( FRenderAssetRegistry, RejectsDuplicateAndMalformedDescriptors )
     const TArray<UInt32, 6> QuadIndices{ 0U, 1U, 2U, 0U, 2U, 3U };
     const auto Duplicate = Registry.Register( **Device, **Queue, MakeDesc( 5ULL, QuadPositions, QuadIndices ) );
     LUMEN_CHECK_HAS_ERROR( Duplicate );
-    LUMEN_CHECK( Duplicate.Error() == ERenderAssetError::InvalidDesc );
+    LUMEN_CHECK( Duplicate.Error().Code == RHI::ERHIErrorCode::InvalidArgument );
     LUMEN_CHECK_EQ( Registry.GetSize(), 1ULL );
     LUMEN_CHECK( Registry.Find( FRenderAssetId( 5ULL ) ) == Original );
     LUMEN_CHECK_EQ( Original->VertexCount, 3U );
 
     const TArray<Maths::FVec3f, 2> TooFewPositions{ Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 1.0F } };
     const TArray<UInt32, 3> TriangleIndices{ 0U, 1U, 2U };
-    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 0ULL, Positions, TriangleIndices ) ).Error() ==
-                 ERenderAssetError::InvalidDesc );
-    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 6ULL, TooFewPositions, TriangleIndices ) ).Error() ==
-                 ERenderAssetError::InvalidDesc );
+    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 0ULL, Positions, TriangleIndices ) ).Error().Code ==
+                 RHI::ERHIErrorCode::InvalidArgument );
+    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 6ULL, TooFewPositions, TriangleIndices ) ).Error().Code ==
+                 RHI::ERHIErrorCode::InvalidArgument );
 
     const TArray<UInt32, 2> TooFewIndices{ 0U, 1U };
-    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 7ULL, Positions, TooFewIndices ) ).Error() ==
-                 ERenderAssetError::InvalidDesc );
+    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 7ULL, Positions, TooFewIndices ) ).Error().Code ==
+                 RHI::ERHIErrorCode::InvalidArgument );
 
     const TArray<UInt32, 4> NotMultipleOfThree{ 0U, 1U, 2U, 0U };
-    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 8ULL, QuadPositions, NotMultipleOfThree ) ).Error() ==
-                 ERenderAssetError::InvalidDesc );
+    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 8ULL, QuadPositions, NotMultipleOfThree ) ).Error().Code ==
+                 RHI::ERHIErrorCode::InvalidArgument );
 
     const TArray<UInt32, 3> OutOfRangeIndices{ 0U, 1U, 3U };
-    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 9ULL, Positions, OutOfRangeIndices ) ).Error() ==
-                 ERenderAssetError::InvalidDesc );
+    LUMEN_CHECK( Registry.Register( **Device, **Queue, MakeDesc( 9ULL, Positions, OutOfRangeIndices ) ).Error().Code ==
+                 RHI::ERHIErrorCode::InvalidArgument );
     LUMEN_CHECK_EQ( Registry.GetSize(), 1ULL );
     LUMEN_CHECK( Registry.Find( FRenderAssetId( 9ULL ) ) == nullptr );
 }
@@ -197,14 +197,14 @@ LUMEN_TEST( FRenderAssetRegistry, CapacityOverflowAndZeroCapacityRejectBeforeCre
     LUMEN_CHECK_HAS_VALUE( Full.Register( **Device, **Queue, MakeDesc( 1ULL, Positions, Indices ) ) );
     const auto Overflow = Full.Register( **Device, **Queue, MakeDesc( 2ULL, Positions, Indices ) );
     LUMEN_CHECK_HAS_ERROR( Overflow );
-    LUMEN_CHECK( Overflow.Error() == ERenderAssetError::CapacityExceeded );
+    LUMEN_CHECK( Overflow.Error().Code == RHI::ERHIErrorCode::OutOfMemory );
     LUMEN_CHECK_EQ( Full.GetSize(), 1ULL );
     LUMEN_CHECK( Full.Find( FRenderAssetId( 2ULL ) ) == nullptr );
 
     FRenderAssetRegistry Empty( 0ULL );
     const auto Rejected = Empty.Register( **Device, **Queue, MakeDesc( 1ULL, Positions, Indices ) );
     LUMEN_CHECK_HAS_ERROR( Rejected );
-    LUMEN_CHECK( Rejected.Error() == ERenderAssetError::CapacityExceeded );
+    LUMEN_CHECK( Rejected.Error().Code == RHI::ERHIErrorCode::OutOfMemory );
     LUMEN_CHECK_EQ( Empty.GetSize(), 0ULL );
     LUMEN_CHECK_EQ( Empty.GetCapacity(), 0ULL );
 }

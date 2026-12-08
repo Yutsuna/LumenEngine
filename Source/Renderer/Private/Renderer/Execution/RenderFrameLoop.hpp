@@ -12,6 +12,7 @@
 #include <Renderer/Execution/RenderFrameResources.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
+#include <Templates/Optional.hpp>
 
 namespace Lumen
 {
@@ -48,10 +49,16 @@ public:
     void Resize ( const FRenderExtent3D &InExtent, FRenderFrameStatus &InOutStatus ) noexcept;
     void Shutdown ( FRenderFrameStatus &InOutStatus ) noexcept;
 
+    /** @brief Returns (and clears) the diagnostic captured by the last failed phase, if any. Render-thread only. */
+    [[nodiscard]] TOptional<FRendererError> TakeLastError () noexcept;
+
 private:
 
     /** @brief Maps a component failure to the single observable frame result. */
     [[nodiscard]] static ERenderFrameResult ToFrameResult ( ERendererError InError ) noexcept;
+
+    /** @brief Captures the full diagnostic of the failing phase for the promoted error channel. */
+    void SetError ( FRendererError InError ) noexcept;
 
     /** @brief Derives the per-frame clear color from the consumed snapshot sequence. */
     [[nodiscard]] static RHI::FRHIColorClearValue ComputeClearColor ( const FRenderSnapshotView &InView ) noexcept;
@@ -95,6 +102,9 @@ private:
 
     /** @brief Reused clear-only rendering description when no forward pass exists. */
     RHI::FRHIRenderingDesc ClearDesc{};
+
+    /** @brief Diagnostic of the last failed phase; the status enum alone cannot carry it. */
+    TOptional<FRendererError> LastError;
 };
 
 } // namespace Lumen

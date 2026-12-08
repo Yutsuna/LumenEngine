@@ -8,6 +8,11 @@
 #include <Concepts/TriviallyCopyable.hpp>
 #include <Core/CoreTypes.hpp>
 
+#include <String/String.hpp>
+#include <Templates/Unexpected.hpp>
+
+#include <utility>
+
 namespace Lumen
 {
 
@@ -116,6 +121,28 @@ enum class ERendererError : UInt8
     SwapchainOutOfDate, // Presentation surface must be recreated.
     GraphFailed,        // Frame graph declaration or compilation rejected.
 };
+
+/**
+ * @struct FRendererError
+ * @brief Structured facade failure: stable category plus the original diagnostic message.
+ * @details Internal layers keep their structured errors (FRHIError, FRenderError, …) and convert
+ *          exactly once into this type at the facade boundary (see the `ConvertError` overloads
+ *          used by `LUMEN_EXPECT`). Compare `Code` for category checks; `Message` carries the
+ *          operation context and the origin diagnostic.
+ */
+struct FRendererError final
+{
+    ERendererError Code = ERendererError::RHIError;
+    FString Message;
+
+    friend bool operator==( const FRendererError &, const FRendererError & ) = default;
+};
+
+/** @brief Creates a facade failure at its point of origin (validation, state checks). */
+[[nodiscard]] inline TUnexpected<FRendererError> RendererFailure ( const ERendererError InCode, FString InMessage ) noexcept
+{
+    return MakeUnexpected<FRendererError>( { .Code = InCode, .Message = std::move( InMessage ) } );
+}
 
 /**
  * @enum ERenderFrameResult

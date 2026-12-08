@@ -6,7 +6,7 @@
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/RHITextureViewDesc.hpp>
 #include <RHI/Synchronization/RHISemaphoreDesc.hpp>
-#include <Renderer/Execution/RenderExecutionError.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderPresenter.hpp>
 #include <utility>
 
@@ -14,7 +14,7 @@
  * Public
  */
 
-Lumen::TExpected<Lumen::FRenderPresenter, Lumen::ERendererError> Lumen::FRenderPresenter::Create (
+Lumen::TExpected<Lumen::FRenderPresenter, Lumen::FRendererError> Lumen::FRenderPresenter::Create (
     RHI::IRHIDevice &InDevice, TSharedPtr<RHI::IRHISwapchain> InSwapchain, const RHI::FRHIExtent3D &InExtent ) noexcept
 {
 
@@ -23,20 +23,15 @@ Lumen::TExpected<Lumen::FRenderPresenter, Lumen::ERendererError> Lumen::FRenderP
      */
 
     const RHI::FRHISemaphoreDesc SemaphoreDesc = { .Type = RHI::ERHISemaphoreType::Binary, .DebugName = {} };
-    const TExpected SemaphoreResult            = InDevice.CreateSemaphore( SemaphoreDesc );
-
-    if ( not SemaphoreResult ) [[unlikely]]
-    {
-        return RenderCreationFailed();
-    }
+    LUMEN_EXPECT( Semaphore, InDevice.CreateSemaphore( SemaphoreDesc ) );
 
     LUMEN_EXPECT( Views, CreateViews( InDevice, InSwapchain ) );
-    return FRenderPresenter( InDevice, std::move( InSwapchain ), *SemaphoreResult, std::move( Views ), InExtent );
+    return FRenderPresenter( InDevice, std::move( InSwapchain ), Semaphore, std::move( Views ), InExtent );
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderPresenter::Acquire () noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPresenter::Acquire () noexcept
 {
     TExpected Result = Swapchain->AcquireNextImage();
     if ( not Result and Result.Error().Code == RHI::ERHIErrorCode::OutOfDate )
@@ -45,17 +40,13 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderPresenter::Acquire (
          * INFO: One recreation attempt; a second OutOfDate is reported to the caller.
          */
 
-        if ( not Resize( Extent ).HasValue() ) [[unlikely]]
-        {
-            return RenderRHIError();
-        }
+        LUMEN_TRY_EXPECT_ERROR( Resize( Extent ) );
         Result = Swapchain->AcquireNextImage();
     }
 
     if ( not Result ) [[unlikely]]
     {
-        return MakeUnexpected( Result.Error().Code == RHI::ERHIErrorCode::OutOfDate ? ERendererError::SwapchainOutOfDate
-                                                                                    : ERendererError::RHIError );
+        return MakeUnexpected( ConvertError( Internal::TErrorTag<FRendererError>{}, std::move( Result ).Error() ) );
     }
 
     /**
@@ -65,24 +56,20 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderPresenter::Acquire (
     Acquired = *Result;
     if ( Acquired.ImageIndex >= Views.size() ) [[unlikely]]
     {
-        return RenderRHIError();
+        return RendererFailure( ERendererError::RHIError, "Acquired swapchain image index is outside the view list." );
     }
 
     /**
      * INFO: Acquire the image from the swapchain and update state.
      */
 
-    const TExpected ImageResult = Swapchain->GetImage( Acquired.ImageIndex );
-    if ( not ImageResult ) [[unlikely]]
-    {
-        return RenderRHIError();
-    }
+    LUMEN_EXPECT( Image, Swapchain->GetImage( Acquired.ImageIndex ) );
 
     /**
      * INFO: Emplace the acquired image into the texture and update state.
      */
 
-    AcquiredTexture.Emplace( *ImageResult );
+    AcquiredTexture.Emplace( Image );
     bHasAcquired = true;
     bSuboptimal  = Acquired.bSuboptimal;
     return {};
@@ -90,7 +77,7 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderPresenter::Acquire (
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderPresenter::Present ( RHI::IRHIQueue &InQueue ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPresenter::Present ( RHI::IRHIQueue &InQueue ) noexcept
 {
     if ( not bHasAcquired )
     {
@@ -105,22 +92,15 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderPresenter::Present (
     bHasAcquired                      = false;
     AcquiredTexture.Reset();
 
-    if ( not Presented ) [[unlikely]]
-    {
-        return MakeUnexpected( Presented.Error().Code == RHI::ERHIErrorCode::OutOfDate ? ERendererError::SwapchainOutOfDate
-                                                                                       : ERendererError::RHIError );
-    }
+    LUMEN_TRY_EXPECT_ERROR( Presented );
     return {};
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderPresenter::Resize ( const RHI::FRHIExtent3D &InExtent ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPresenter::Resize ( const RHI::FRHIExtent3D &InExtent ) noexcept
 {
-    if ( not Swapchain->Resize( InExtent ).HasValue() ) [[unlikely]]
-    {
-        return RenderRHIError();
-    }
+    LUMEN_TRY_EXPECT_ERROR( Swapchain->Resize( InExtent ) );
 
     /**
      * INFO: Resize the swapchain and update state.
@@ -191,7 +171,7 @@ Lumen::FRenderPresenter::FRenderPresenter ( RHI::IRHIDevice &InDevice,
 
 /* */
 
-Lumen::TExpected<Lumen::TVector<Lumen::TSharedRef<Lumen::RHI::IRHITextureView>>, Lumen::ERendererError>
+Lumen::TExpected<Lumen::TVector<Lumen::TSharedRef<Lumen::RHI::IRHITextureView>>, Lumen::FRendererError>
 Lumen::FRenderPresenter::CreateViews ( RHI::IRHIDevice &InDevice, const TSharedPtr<RHI::IRHISwapchain> &InSwapchain ) noexcept
 {
 
@@ -210,30 +190,21 @@ Lumen::FRenderPresenter::CreateViews ( RHI::IRHIDevice &InDevice, const TSharedP
         /**
          * INFO: Get valid image
          */
-        const TExpected ImageResult = InSwapchain->GetImage( ImageIndex );
-        if ( not ImageResult ) [[unlikely]]
-        {
-            return RenderCreationFailed();
-        }
+        LUMEN_EXPECT( Image, InSwapchain->GetImage( ImageIndex ) );
 
         /**
          * INFO: Create texture view for the image.
          */
 
         RHI::FRHITextureViewDesc ViewDesc;
-        ViewDesc.Texture           = *ImageResult;
-        const TExpected ViewResult = InDevice.CreateTextureView( ViewDesc );
-
-        if ( not ViewResult ) [[unlikely]]
-        {
-            return RenderCreationFailed();
-        }
+        ViewDesc.Texture = Image;
+        LUMEN_EXPECT( View, InDevice.CreateTextureView( ViewDesc ) );
 
         /**
          * INFO: Add the view to the list.
          */
 
-        Views.push_back( *ViewResult );
+        Views.push_back( View );
     }
 
     return Views;

@@ -35,7 +35,7 @@ class FRenderReadback final
 public:
 
     /** @brief Creates the readback allocator and one allocation covering InCapacity bytes. */
-    [[nodiscard]] static TExpected<FRenderReadback, ERendererError> Create ( RHI::IRHIDevice &InDevice,
+    [[nodiscard]] static TExpected<FRenderReadback, FRendererError> Create ( RHI::IRHIDevice &InDevice,
                                                                              UInt64 InCapacity ) noexcept;
 
     FRenderReadback ( const FRenderReadback & )           = delete;
@@ -47,11 +47,11 @@ public:
 public:
 
     /** @brief Records the copy; CapacityExceeded when the frame outgrew the allocation. */
-    [[nodiscard]] TExpected<void, ERendererError> RecordCopy ( RHI::IRHICommandList &InCommandList,
+    [[nodiscard]] TExpected<void, FRendererError> RecordCopy ( RHI::IRHICommandList &InCommandList,
                                                                const TSharedRef<RHI::IRHITexture> &InTexture,
                                                                const RHI::FRHIExtent3D &InExtent ) noexcept;
     /** @brief Maps the completed range; the span is valid until the next consumed frame reuses it. */
-    [[nodiscard]] TExpected<void, ERendererError> Map () noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> Map () noexcept;
     [[nodiscard]] TOptional<TSpan<const Byte>> GetData () const noexcept;
 
 private:

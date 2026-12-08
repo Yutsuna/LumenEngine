@@ -7,7 +7,7 @@
 #include <RHI/Commands/RHICopyDescs.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/IRHITexture.hpp>
-#include <Renderer/Execution/RenderExecutionError.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderReadback.hpp>
 #include <utility>
 
@@ -15,19 +15,14 @@
  * Public
  */
 
-Lumen::TExpected<Lumen::FRenderReadback, Lumen::ERendererError>
+Lumen::TExpected<Lumen::FRenderReadback, Lumen::FRendererError>
 Lumen::FRenderReadback::Create ( RHI::IRHIDevice &InDevice, const UInt64 InCapacity ) noexcept
 {
     /**
      * INFO: Creates the readback allocator and validates the capacity.
      */
 
-    const TExpected<TSharedRef<RHI::IRHIReadbackAllocator>, RHI::FRHIError> AllocatorResult =
-        InDevice.CreateReadbackAllocator( InCapacity );
-    if ( not AllocatorResult ) [[unlikely]]
-    {
-        return RenderCreationFailed();
-    }
+    LUMEN_EXPECT( Allocator, InDevice.CreateReadbackAllocator( InCapacity ) );
 
     /**
      * INFO: Allocates the readback buffer using the device's readback allocator.
@@ -38,22 +33,18 @@ Lumen::FRenderReadback::Create ( RHI::IRHIDevice &InDevice, const UInt64 InCapac
         .Alignment   = 16ULL,
         .MemoryClass = RHI::ERHIMemoryClass::Readback,
     };
-    const TExpected<RHI::FRHIAllocation, RHI::FRHIError> AllocationResult = ( *AllocatorResult )->Allocate( AllocationDesc );
+    LUMEN_EXPECT( Allocation, Allocator->Allocate( AllocationDesc ) );
 
     /**
      * INFO: Validates the allocation result and returns the readback buffer.
      */
 
-    if ( not AllocationResult ) [[unlikely]]
-    {
-        return RenderCreationFailed();
-    }
-    return FRenderReadback( *AllocatorResult, *AllocationResult, InCapacity );
+    return FRenderReadback( Allocator, Allocation, InCapacity );
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderReadback::RecordCopy ( RHI::IRHICommandList &InCommandList,
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderReadback::RecordCopy ( RHI::IRHICommandList &InCommandList,
                                                                                    const TSharedRef<RHI::IRHITexture> &InTexture,
                                                                                    const RHI::FRHIExtent3D &InExtent ) noexcept
 {
@@ -64,42 +55,35 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderReadback::RecordCopy
     const UInt64 FrameBytes = static_cast<UInt64>( InExtent.Width ) * static_cast<UInt64>( InExtent.Height ) * 4ULL;
     if ( FrameBytes > Capacity ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::CapacityExceeded );
+        return RendererFailure( ERendererError::CapacityExceeded, "Frame size exceeds the readback capacity." );
     }
 
     /**
      * INFO: Retrieves the buffer from the allocator.
      */
 
-    TExpected<TSharedRef<RHI::IRHIBuffer>, RHI::FRHIError> BufferResult = Allocator->GetBuffer( Allocation );
+    LUMEN_EXPECT( Buffer, Allocator->GetBuffer( Allocation ) );
 
-    if ( not BufferResult or not InCommandList.CopyTextureToBuffer( InTexture, *BufferResult,
-                                                                    { .BufferOffset = 0ULL,
-                                                                      .RowPitch   = static_cast<UInt64>( InExtent.Width ) * 4ULL,
-                                                                      .SlicePitch = FrameBytes,
-                                                                      .TextureOffset = {},
-                                                                      .Extent        = InExtent,
-                                                                      .Mip           = 0U,
-                                                                      .Layer         = 0U,
-                                                                      .Aspect = RHI::ERHIFormatAspect::Color } ) ) [[unlikely]]
-    {
-        return RenderRHIError();
-    }
+    LUMEN_TRY_EXPECT_ERROR( InCommandList.CopyTextureToBuffer( InTexture, Buffer,
+                                                               { .BufferOffset  = 0ULL,
+                                                                 .RowPitch      = static_cast<UInt64>( InExtent.Width ) * 4ULL,
+                                                                 .SlicePitch    = FrameBytes,
+                                                                 .TextureOffset = {},
+                                                                 .Extent        = InExtent,
+                                                                 .Mip           = 0U,
+                                                                 .Layer         = 0U,
+                                                                 .Aspect        = RHI::ERHIFormatAspect::Color } ) );
 
     return {};
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderReadback::Map () noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderReadback::Map () noexcept
 {
-    const TExpected<RHI::FRHIReadbackAllocation, RHI::FRHIError> Mapped = Allocator->Map( Allocation );
-    if ( not Mapped ) [[unlikely]]
-    {
-        return RenderRHIError();
-    }
+    LUMEN_EXPECT( Mapped, Allocator->Map( Allocation ) );
 
-    Data.Emplace( Mapped->MappedData );
+    Data.Emplace( Mapped.MappedData );
     return {};
 }
 

@@ -17,7 +17,7 @@
 #include <RHI/Types/RHIShaderFormat.hpp>
 #include <RHI/Types/RHIShaderStage.hpp>
 
-#include <Renderer/Execution/RenderExecutionError.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderForwardPass.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
 
@@ -25,12 +25,12 @@
  * Public
  */
 
-Lumen::TExpected<Lumen::FRenderForwardPass, Lumen::ERendererError>
+Lumen::TExpected<Lumen::FRenderForwardPass, Lumen::FRendererError>
 Lumen::FRenderForwardPass::Create ( RHI::IRHIDevice &InDevice, const FRenderShaderSet &InShaders ) noexcept
 {
     if ( InShaders.InlineConstantBytes < 128U ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc, "Shader set must provide at least 128 inline-constant bytes." );
     }
 
     const TSpan<const Byte> VertexBytecode = { InShaders.VertexBytecode.data(), InShaders.VertexBytecode.size() };
@@ -61,7 +61,7 @@ Lumen::FRenderForwardPass::Create ( RHI::IRHIDevice &InDevice, const FRenderShad
 
 /* */
 
-Lumen::TExpected<Lumen::UInt32, Lumen::ERendererError> Lumen::FRenderForwardPass::Record (
+Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass::Record (
     RHI::IRHICommandList &InCommandList, const FRenderFrameInput &InFrame, const FRendererAssets &InAssets ) noexcept
 {
     /**
@@ -103,7 +103,7 @@ Lumen::RHI::ERHIShaderFormat Lumen::FRenderForwardPass::ToRHIShaderFormat ( cons
 
 /* */
 
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIShader>, Lumen::ERendererError>
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIShader>, Lumen::FRendererError>
 Lumen::FRenderForwardPass::CreateShader ( RHI::IRHIDevice &InDevice,
                                           const RHI::ERHIShaderStage InStage,
                                           const FString &InEntryPoint,
@@ -130,17 +130,13 @@ Lumen::FRenderForwardPass::CreateShader ( RHI::IRHIDevice &InDevice,
      * INFO: Ask the device to create the stage shader from the assembled description.
      */
 
-    const auto Result = InDevice.CreateShader( Desc );
-    if ( not Result ) [[unlikely]]
-    {
-        return RenderCreationFailed();
-    }
-    return *Result;
+    LUMEN_EXPECT( Shader, InDevice.CreateShader( Desc ) );
+    return Shader;
 }
 
 /* */
 
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout>, Lumen::ERendererError>
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout>, Lumen::FRendererError>
 Lumen::FRenderForwardPass::CreatePipelineLayout ( RHI::IRHIDevice &InDevice, const UInt32 InInlineConstantBytes ) noexcept
 {
     /**
@@ -151,17 +147,13 @@ Lumen::FRenderForwardPass::CreatePipelineLayout ( RHI::IRHIDevice &InDevice, con
     LayoutDesc.InlineConstants.push_back(
         { .Offset = 0U, .Size = InInlineConstantBytes, .Stages = RHI::ERHIShaderStage::AllGraphics } );
 
-    const auto LayoutResult = InDevice.CreatePipelineLayout( LayoutDesc );
-    if ( not LayoutResult ) [[unlikely]]
-    {
-        return RenderCreationFailed();
-    }
-    return *LayoutResult;
+    LUMEN_EXPECT( Layout, InDevice.CreatePipelineLayout( LayoutDesc ) );
+    return Layout;
 }
 
 /* */
 
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipeline>, Lumen::ERendererError>
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipeline>, Lumen::FRendererError>
 Lumen::FRenderForwardPass::CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
                                                     const TSharedRef<RHI::IRHIShader> &InVertexShader,
                                                     const TSharedRef<RHI::IRHIShader> &InPixelShader,
@@ -182,12 +174,8 @@ Lumen::FRenderForwardPass::CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
     PipelineDesc.Topology = RHI::ERHIPrimitiveTopology::TriangleList;
     PipelineDesc.ColorFormats.push_back( RHI::ERHIFormat::RGBA8Unorm );
 
-    const auto PipelineResult = InDevice.CreateGraphicsPipeline( PipelineDesc );
-    if ( not PipelineResult ) [[unlikely]]
-    {
-        return RenderCreationFailed();
-    }
-    return *PipelineResult;
+    LUMEN_EXPECT( CreatedPipeline, InDevice.CreateGraphicsPipeline( PipelineDesc ) );
+    return CreatedPipeline;
 }
 
 /* */
@@ -225,8 +213,8 @@ const Lumen::FRenderCameraRecord *Lumen::FRenderForwardPass::SelectActiveCamera 
 
 /* */
 
-Lumen::Bool Lumen::FRenderForwardPass::WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
-                                                                    RHI::IRHICommandList &InCommandList ) noexcept
+Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
+                                                                                 RHI::IRHICommandList &InCommandList ) noexcept
 {
     namespace Maths = Lumen::Maths;
     static_assert( sizeof( Maths::FMat4x4f ) == 64U, "The forward pass inline-constant layout requires 64-byte matrices." );
@@ -247,41 +235,34 @@ Lumen::Bool Lumen::FRenderForwardPass::WriteCameraInlineConstants ( const FRende
     std::memcpy( Constants.data(), &ViewMatrix, sizeof( ViewMatrix ) );
     std::memcpy( Constants.data() + sizeof( ViewMatrix ), &Projection, sizeof( Projection ) );
 
-    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, Constants ).HasValue();
+    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, Constants );
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderForwardPass::BeginPass (
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::BeginPass (
     RHI::IRHICommandList &InCommandList, const FRenderFrameInput &InFrame, const FRenderBarrierCache::FPlan &InPlan ) noexcept
 {
     /**
      * INFO: Record the target barriers scheduled before the pass.
      */
 
-    if ( not RecordBarriers( InPlan, ERenderTransitionRecordPoint::BeforePass, InCommandList ) ) [[unlikely]]
-    {
-        return RenderRHIError();
-    }
+    LUMEN_TRY_EXPECT_ERROR( RecordBarriers( InPlan, ERenderTransitionRecordPoint::BeforePass, InCommandList ) );
 
     /**
      * INFO: Open the rendering scope, then bind the pipeline and camera constants inside it.
      */
 
     SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
-    const RHI::FRHIExpected Begin         = InCommandList.BeginRendering( RenderingDesc );
-    const RHI::FRHIExpected PipelineBound = Begin ? InCommandList.SetPipeline( Pipeline ) : Begin;
-    if ( not PipelineBound or not WriteCameraInlineConstants( SelectActiveCamera( InFrame.Snapshot ), InCommandList ) )
-        [[unlikely]]
-    {
-        return RenderRHIError();
-    }
+    LUMEN_TRY_EXPECT_ERROR( InCommandList.BeginRendering( RenderingDesc ) );
+    LUMEN_TRY_EXPECT_ERROR( InCommandList.SetPipeline( Pipeline ) );
+    LUMEN_TRY_EXPECT_ERROR( WriteCameraInlineConstants( SelectActiveCamera( InFrame.Snapshot ), InCommandList ) );
     return {};
 }
 
 /* */
 
-Lumen::TExpected<Lumen::UInt32, Lumen::ERendererError> Lumen::FRenderForwardPass::RecordVisibleProxies /**< NOLINT */
+Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass::RecordVisibleProxies /**< NOLINT */
     ( RHI::IRHICommandList &InCommandList, const FRendererAssets &InAssets ) const noexcept
 {
     /**
@@ -315,15 +296,9 @@ Lumen::TExpected<Lumen::UInt32, Lumen::ERendererError> Lumen::FRenderForwardPass
          * INFO: Bind the geometry buffers and issue an indexed draw for the asset.
          */
 
-        const RHI::FRHIExpected BoundVertex = InCommandList.SetVertexBuffer( 0U, Asset->VertexBuffer, 0U );
-        const RHI::FRHIExpected BoundIndex =
-            BoundVertex ? InCommandList.SetIndexBuffer( Asset->IndexBuffer, 0U, Asset->IndexFormat ) : BoundVertex;
-        const RHI::FRHIExpected Drawn =
-            BoundIndex ? InCommandList.DrawIndexed( { .IndexCount = Asset->IndexCount } ) : BoundIndex;
-        if ( not Drawn ) [[unlikely]]
-        {
-            return RenderRHIError();
-        }
+        LUMEN_TRY_EXPECT_ERROR( InCommandList.SetVertexBuffer( 0U, Asset->VertexBuffer, 0U ) );
+        LUMEN_TRY_EXPECT_ERROR( InCommandList.SetIndexBuffer( Asset->IndexBuffer, 0U, Asset->IndexFormat ) );
+        LUMEN_TRY_EXPECT_ERROR( InCommandList.DrawIndexed( { .IndexCount = Asset->IndexCount } ) );
         ++DrawCount;
     }
     return DrawCount;
@@ -331,17 +306,14 @@ Lumen::TExpected<Lumen::UInt32, Lumen::ERendererError> Lumen::FRenderForwardPass
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderForwardPass::EndPass /**< NOLINT */
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::EndPass /**< NOLINT */
     ( RHI::IRHICommandList &InCommandList, const FRenderBarrierCache::FPlan &InPlan ) const noexcept
 {
     /**
      * INFO: Close the rendering scope, then record the after-pass barriers.
      */
 
-    if ( not InCommandList.EndRendering() or
-         not RecordBarriers( InPlan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) ) [[unlikely]]
-    {
-        return RenderRHIError();
-    }
+    LUMEN_TRY_EXPECT_ERROR( InCommandList.EndRendering() );
+    LUMEN_TRY_EXPECT_ERROR( RecordBarriers( InPlan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) );
     return {};
 }

@@ -43,9 +43,9 @@ public:
 
     void Reset ( USize InProxyCapacity, USize InAssetCapacity ) noexcept;
 
-    [[nodiscard]] TExpected<void, ERendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
-    [[nodiscard]] TExpected<void, ERendererError> UploadPending ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue ) noexcept;
-    [[nodiscard]] TExpected<void, ERendererError> SyncProxies ( const FRenderSnapshotView &InView ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> UploadPending ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> SyncProxies ( const FRenderSnapshotView &InView ) noexcept;
 
     [[nodiscard]] TSpan<const FRenderProxyEntry> GetEntries () const noexcept;
     [[nodiscard]] USize GetSize () const noexcept;
