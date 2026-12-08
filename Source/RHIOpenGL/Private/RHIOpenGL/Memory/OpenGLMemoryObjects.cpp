@@ -276,8 +276,7 @@ Lumen::RHIOpenGL::FOpenGLTransientResourceAllocator::Allocate ( const RHI::FRHIT
                                         .MemoryClass = RHI::ERHIMemoryClass::DeviceLocal,
                                         .Heap        = nullptr };
         Allocation.MemoryClass = Request.Requirements.PreferredMemoryClass.ValueOr( Allocation.MemoryClass );
-        Result.push_back(
-            RHI::FRHITransientAllocation{ .Allocation = Allocation, .ResourceId = {}, .Lifetime = Request.Lifetime } );
+        Result.push_back( RHI::FRHITransientAllocation{ .Allocation = Allocation, .Lifetime = Request.Lifetime } );
     }
     return Result;
 }
