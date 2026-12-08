@@ -1,13 +1,6 @@
 #{
 # Examples/meson.build
-# Example Lumen Game Module
+# Source the game example
 #}
 
-ModuleDefinition = {
-    'Name'     : 'LumenGame',
-    'Type'     : 'Executable',
-    'SourceDir': meson.current_source_dir(),
-    'Private'  : 'Private',
-    'Public'   : 'Public',
-    'Depends'  : [ 'Core', 'Launch' ]
-}
+subdir('TriangleGame')
