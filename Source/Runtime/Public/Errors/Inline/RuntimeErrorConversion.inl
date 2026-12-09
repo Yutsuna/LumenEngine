@@ -59,6 +59,14 @@ inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Inter
         return { .Stage   = ERuntimeStage::Init,
                  .Code    = ERuntimeErrorCode::OutOfMemory,
                  .Message = "Actor spawn failed: spatial registry capacity exceeded." };
+    case EActorSpawnError::InvalidSpawnDesc:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::InvalidState,
+                 .Message = "Actor spawn failed: spawn descriptor rejected." };
+    case EActorSpawnError::MeshCapacityExceeded:
+        return { .Stage   = ERuntimeStage::Init,
+                 .Code    = ERuntimeErrorCode::OutOfMemory,
+                 .Message = "Actor spawn failed: mesh attachment capacity exceeded." };
     }
     return { .Stage   = ERuntimeStage::Init,
              .Code    = ERuntimeErrorCode::ServiceUnavailable,
