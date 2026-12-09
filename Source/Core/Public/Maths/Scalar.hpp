@@ -1,5 +1,5 @@
 /**
- * @file Macros.hpp
+ * @file Scalar.hpp
  * @brief Common macros for Lumen MathsCore module
  */
 
@@ -34,9 +34,15 @@ namespace Maths
     [[nodiscard]] LUMEN_FORCE_INLINE Bool IsEqual ( Float32 Fa, Float32 Fb, const Float32 Tolerance = Epsilon<Float32> ) noexcept;
     [[nodiscard]] LUMEN_FORCE_INLINE Bool IsEqual ( Float64 Fa, Float64 Fb, const Float64 Tolerance = Epsilon<Float64> ) noexcept;
 
+    /** @brief Whether Value is neither NaN nor infinite. */
+    template <Lumen::Concepts::CIsFloatingPoint Type> [[nodiscard]] constexpr Bool IsFinite ( Type Value ) noexcept;
+
     template <typename Type> constexpr Type Max ( Type A, Type B ) noexcept;
     template <typename Type> constexpr Type Min ( Type A, Type B ) noexcept;
     template <typename Type> constexpr Type Clamp ( Type V, Type Lo, Type Hi ) noexcept;
+
+    /** @brief Wraps an angle in radians onto the canonical interval [-Pi, Pi). Non-finite inputs yield NaN. */
+    template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type WrapAngle ( Type Value ) noexcept;
 
     template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Abs ( Type V ) noexcept;
     template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Sin ( Type V ) noexcept;

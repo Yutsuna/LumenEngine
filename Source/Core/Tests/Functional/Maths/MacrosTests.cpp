@@ -69,17 +69,27 @@ namespace
     concept CHasTan = requires( Type Value ) { Maths::Tan( Value ); };
     template <typename Type>
     concept CHasExp = requires( Type Value ) { Maths::Exp( Value ); };
+    template <typename Type>
+    concept CHasIsFinite = requires( Type Value ) { Maths::IsFinite( Value ); };
+    template <typename Type>
+    concept CHasWrapAngle = requires( Type Value ) { Maths::WrapAngle( Value ); };
 
     static_assert( !CHasAbs<Int32> );
     static_assert( !CHasSin<Int32> );
     static_assert( !CHasCos<Int32> );
     static_assert( !CHasTan<Int32> );
     static_assert( !CHasExp<Int32> );
+    static_assert( !CHasIsFinite<Int32> );
+    static_assert( !CHasWrapAngle<Int32> );
     static_assert( CHasAbs<Float32> );
     static_assert( CHasSin<Float32> );
     static_assert( CHasCos<Float32> );
     static_assert( CHasTan<Float32> );
     static_assert( CHasExp<Float32> );
+    static_assert( CHasIsFinite<Float32> );
+    static_assert( CHasWrapAngle<Float32> );
+    static_assert( CHasIsFinite<Float64> );
+    static_assert( CHasWrapAngle<Float64> );
 
     /** Min/Max/Clamp stay unconstrained and work for integral types too. */
     static_assert( requires { Maths::Max( 1, 2 ); } );
@@ -98,6 +108,10 @@ namespace
     static_assert( noexcept( Maths::Cos( 1.0 ) ) );
     static_assert( noexcept( Maths::Tan( 1.0 ) ) );
     static_assert( noexcept( Maths::Exp( 1.0 ) ) );
+    static_assert( noexcept( Maths::IsFinite( 1.0F ) ) );
+    static_assert( noexcept( Maths::IsFinite( 1.0 ) ) );
+    static_assert( noexcept( Maths::WrapAngle( 1.0F ) ) );
+    static_assert( noexcept( Maths::WrapAngle( 1.0 ) ) );
 
     static_assert( Maths::Pi<Float32> == std::numbers::pi_v<Float32> );
     static_assert( Maths::Pi<Float64> == std::numbers::pi_v<Float64> );
@@ -359,6 +373,118 @@ namespace
             const Float64 Input = static_cast<Float64>( Index ) * 0.125;
             LUMEN_CHECK_EQ( Maths::Abs( Maths::Abs( Input ) ), Maths::Abs( Input ) );
             LUMEN_CHECK_TRUE( Maths::Abs( Input ) >= 0.0 );
+        }
+    }
+
+    /**
+     * IsFinite
+     */
+
+    LUMEN_TEST( Macros_IsFinite, OrdinaryValuesAreFinite )
+    {
+        LUMEN_CHECK_TRUE( Maths::IsFinite( 0.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( -0.0 ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( 1.5F ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( -273.15 ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( std::numeric_limits<Float32>::max() ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( std::numeric_limits<Float32>::lowest() ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( std::numeric_limits<Float64>::max() ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( std::numeric_limits<Float64>::lowest() ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( std::numeric_limits<Float64>::denorm_min() ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( std::numeric_limits<Float64>::epsilon() ) );
+    }
+
+    LUMEN_TEST( Macros_IsFinite, NanAndInfinityAreNotFinite )
+    {
+        LUMEN_CHECK_FALSE( Maths::IsFinite( std::numeric_limits<Float32>::quiet_NaN() ) );
+        LUMEN_CHECK_FALSE( Maths::IsFinite( std::numeric_limits<Float64>::quiet_NaN() ) );
+        LUMEN_CHECK_FALSE( Maths::IsFinite( -std::numeric_limits<Float64>::quiet_NaN() ) );
+        LUMEN_CHECK_FALSE( Maths::IsFinite( std::numeric_limits<Float32>::infinity() ) );
+        LUMEN_CHECK_FALSE( Maths::IsFinite( -std::numeric_limits<Float32>::infinity() ) );
+        LUMEN_CHECK_FALSE( Maths::IsFinite( std::numeric_limits<Float64>::infinity() ) );
+        LUMEN_CHECK_FALSE( Maths::IsFinite( -std::numeric_limits<Float64>::infinity() ) );
+    }
+
+    LUMEN_TEST( Macros_IsFinite, Constexpr )
+    {
+        static_assert( Maths::IsFinite( 0.0 ) );
+        static_assert( Maths::IsFinite( -1.25F ) );
+        static_assert( Maths::IsFinite( std::numeric_limits<Float64>::max() ) );
+        static_assert( not Maths::IsFinite( std::numeric_limits<Float64>::infinity() ) );
+        static_assert( not Maths::IsFinite( std::numeric_limits<Float64>::quiet_NaN() ) );
+    }
+
+    /**
+     * WrapAngle
+     */
+
+    LUMEN_TEST( Macros_WrapAngle, CanonicalInterval )
+    {
+        constexpr Float64 Pi    = Maths::Pi<Float64>;
+        constexpr Float64 TwoPi = Maths::TwoPi<Float64>;
+
+        LUMEN_CHECK_EQ( Maths::WrapAngle( 0.0 ), 0.0 );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( -0.0 ), 0.0 );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( Pi ), -Pi );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( -Pi ), -Pi );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( TwoPi ), 0.0 );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( -TwoPi ), 0.0 );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( Pi / 2.0 ), Pi / 2.0 );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( -Pi / 2.0 ), -Pi / 2.0 );
+        CheckNear( Maths::WrapAngle( 3.0 * Pi ), -Pi, 1e-15 );
+        CheckNear( Maths::WrapAngle( -3.0 * Pi ), -Pi, 1e-15 );
+        CheckNear( Maths::WrapAngle( 1.5 * Pi ), -Pi / 2.0, 1e-15 );
+        CheckNear( Maths::WrapAngle( -1.5 * Pi ), Pi / 2.0, 1e-15 );
+        CheckNear( Maths::WrapAngle( 4.0 * Pi ), 0.0, 1e-15 );
+    }
+
+    LUMEN_TEST( Macros_WrapAngle, AlreadyWrappedValuesAreUnchanged )
+    {
+        constexpr Float64 Pi = Maths::Pi<Float64>;
+        /**
+         * INFO: Index stops at 99: 100 * (Pi / 100) may round to just past Pi.
+         */
+        for ( Int32 Index = -99; Index <= 99; ++Index )
+        {
+            const Float64 Input = static_cast<Float64>( Index ) * ( Pi / 100.0 );
+            LUMEN_CHECK_EQ( Maths::WrapAngle( Input ), Input );
+        }
+        LUMEN_CHECK_EQ( Maths::WrapAngle( Maths::Pi<Float32> ), -Maths::Pi<Float32> );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( Maths::TwoPi<Float32> ), 0.0F );
+    }
+
+    LUMEN_TEST( Macros_WrapAngle, PeriodicityAndTrigPreservation )
+    {
+        constexpr Float64 Pi    = Maths::Pi<Float64>;
+        constexpr Float64 TwoPi = Maths::TwoPi<Float64>;
+        for ( const Float64 Angle : { 0.3, -1.2, 2.9, -3.0, 7.5 } )
+        {
+            const Float64 Wrapped = Maths::WrapAngle( Angle );
+            LUMEN_CHECK_TRUE( Wrapped >= -Pi and Wrapped < Pi );
+            CheckNear( Maths::WrapAngle( Angle + 6.0 * TwoPi ), Wrapped, 1e-12 );
+            CheckNear( Maths::WrapAngle( Angle - 6.0 * TwoPi ), Wrapped, 1e-12 );
+            CheckNear( Maths::Sin( Wrapped ), Maths::Sin( Angle ), 1e-12 );
+            CheckNear( Maths::Cos( Wrapped ), Maths::Cos( Angle ), 1e-12 );
+        }
+    }
+
+    LUMEN_TEST( Macros_WrapAngle, SpecialValues )
+    {
+        LUMEN_CHECK_TRUE( std::isnan( Maths::WrapAngle( std::numeric_limits<Float64>::quiet_NaN() ) ) );
+        LUMEN_CHECK_TRUE( std::isnan( Maths::WrapAngle( std::numeric_limits<Float32>::quiet_NaN() ) ) );
+        LUMEN_CHECK_TRUE( std::isnan( Maths::WrapAngle( std::numeric_limits<Float64>::infinity() ) ) );
+        LUMEN_CHECK_TRUE( std::isnan( Maths::WrapAngle( -std::numeric_limits<Float64>::infinity() ) ) );
+    }
+
+    LUMEN_TEST( Macros_WrapAngle, HugeFiniteValuesStayInRange )
+    {
+        constexpr Float64 Pi = Maths::Pi<Float64>;
+        for ( const Float64 Input : { 1e15, -1e15, 1e300, -1e300, std::numeric_limits<Float64>::max() } )
+        {
+            const Float64 Wrapped = Maths::WrapAngle( Input );
+            LUMEN_CHECK_TRUE( Maths::IsFinite( Wrapped ) );
+            LUMEN_CHECK_TRUE( Wrapped >= -Pi and Wrapped < Pi );
+            LUMEN_CHECK_EQ( Maths::WrapAngle( Wrapped ), Wrapped );
         }
     }
 

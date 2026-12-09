@@ -1,5 +1,5 @@
 /**
- * @file Macros.inl
+ * @file Scalar.inl
  * @brief Inline implementations of macros.
  */
 
@@ -56,6 +56,30 @@ template <typename Type> constexpr Type Lumen::Maths::Clamp ( const Type V, cons
 
 /* */
 
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Lumen::Bool Lumen::Maths::IsFinite ( const Type Value ) noexcept
+{
+    return ( Value >= std::numeric_limits<Type>::lowest() ) and ( Value <= std::numeric_limits<Type>::max() );
+}
+
+/* */
+
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::WrapAngle ( const Type Value ) noexcept
+{
+    const Type Wrapped = static_cast<Type>( std::fmod( Value, TwoPi<Type> ) );
+
+    if ( Wrapped >= Pi<Type> )
+    {
+        return Wrapped - TwoPi<Type>;
+    }
+    if ( Wrapped < -Pi<Type> )
+    {
+        return Wrapped + TwoPi<Type>;
+    }
+    return Wrapped;
+}
+
+/* */
+
 namespace Lumen::Maths::Internal
 {
 
@@ -78,12 +102,12 @@ constexpr Float64 ReduceHalfPi ( const Float64 V, Int32 &Quadrant ) noexcept /**
     }
 
     const Float64 K = V * TwoOverPi;
-    const auto N    = static_cast<Int64>( K >= 0.0 ? K + 0.5 : K - 0.5 ); // round to nearest
+    const Int64 N   = static_cast<Int64>( K >= 0.0 ? K + 0.5 : K - 0.5 ); /**< Round to nearest */
 
     /** NOTE: => correct modulo 4 for negatives */
     Quadrant = static_cast<Int32>( static_cast<UInt64>( N ) & 3ULL );
 
-    const auto Nf = static_cast<Float64>( N );
+    const Float64 Nf = static_cast<Float64>( N );
     return ( V - ( Nf * PiO2Hi ) ) - ( Nf * PiO2Lo );
 }
 
