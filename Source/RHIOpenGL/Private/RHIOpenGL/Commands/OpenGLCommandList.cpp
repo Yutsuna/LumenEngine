@@ -951,7 +951,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetStencilReferen
     LUMEN_TRY( RequireRecording( true ) );
     LUMEN_TRY( RequireDynamicState( RHI::ERHIDynamicState::StencilReference ) );
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetStencilReference ),
-                                          FOpenGLUIntPayload{ .Value = InReference } ) );
+                             FOpenGLUIntPayload{ .Value = InReference } ) );
     return {};
 }
 

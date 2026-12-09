@@ -347,8 +347,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( R
         const GLint Width                = static_cast<GLint>( Desc.Extent.Width );
         const GLint Height               = static_cast<GLint>( Desc.Extent.Height );
         RHI::FRHIExpected Result{};
-        LUMEN_TRY(
-            Context->GetExecutor()->ExecuteOnGLThread( [this, &Dispatch, Texture, Width, Height, &Result] () noexcept
+        LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( [this, &Dispatch, Texture, Width, Height, &Result] () noexcept
         {
             ( void )Dispatch.GetError();
             if ( PresentationFramebuffer == 0U )

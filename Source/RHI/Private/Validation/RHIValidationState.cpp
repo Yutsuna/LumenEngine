@@ -204,7 +204,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateBufferIn ( TMa
     FEntry &Entry = *FoundEntry;
 
     LUMEN_TRY( ValidateTransition( Buffer, Entry, InTransition.Before, InTransition.After, InTransition.SourceQueue,
-                                                InTransition.DestinationQueue, InRecordingQueue ) );
+                                   InTransition.DestinationQueue, InRecordingQueue ) );
 
     if ( InTransition.Before != ERHIResourceState::Undefined and Entry.States.front() != InTransition.Before )
     {
@@ -245,7 +245,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateTextureIn ( TM
     FEntry &Entry = *FoundEntry;
 
     LUMEN_TRY( ValidateTransition( Texture, Entry, InTransition.Before, InTransition.After, InTransition.SourceQueue,
-                                                InTransition.DestinationQueue, InRecordingQueue ) );
+                                   InTransition.DestinationQueue, InRecordingQueue ) );
 
     const USize Stride = static_cast<USize>( Desc.LayerCount );
     for ( UInt32 Mip = InTransition.Range.BaseMip; Mip < InTransition.Range.BaseMip + InTransition.Range.MipCount; ++Mip )

@@ -245,8 +245,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::BeginRendering (
     Unwrapped.DepthStencilAttachment = InDesc.DepthStencilAttachment;
     if ( Unwrapped.DepthStencilAttachment.View )
     {
-        LUMEN_TRY(
-            State->ValidateObject( *Unwrapped.DepthStencilAttachment.View, ERHIValidationObjectKind::TextureView ) );
+        LUMEN_TRY( State->ValidateObject( *Unwrapped.DepthStencilAttachment.View, ERHIValidationObjectKind::TextureView ) );
         Unwrapped.DepthStencilAttachment.View = UnwrapRHIShared( Unwrapped.DepthStencilAttachment.View );
     }
     return Underlying->BeginRendering( Unwrapped );
