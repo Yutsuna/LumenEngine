@@ -11,6 +11,7 @@
 #include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
 
+#include <Actor/ActorProtocol.hpp>
 #include <Actor/ActorTypes.hpp>
 
 namespace Lumen
@@ -49,7 +50,9 @@ namespace EEngineMessage
         /** Sent when a material resource has been updated (hot-reload). Payload: FMaterialUpdatedPayload */
         MaterialUpdated,
 
-        /** Replaces the full camera world transform. Payload: FCameraPosePayload */
+        /** Replaces the full camera world transform. Payload: FCameraPosePayload.
+         *  NOTE: Legacy numeric identities retained until the Phase 10 cleanup; camera payloads
+         *        now carry their own message schemas and are sent through the typed FMessage::Make<T>. */
         CameraSetPose,
 
         /** Aims a camera from an eye point. Payload: FCameraLookAtPayload */
@@ -64,82 +67,126 @@ namespace EEngineMessage
 
 } // namespace EEngineMessage
 
-/** @brief Payload for EEngineMessage::TransformUpdate */
+/**
+ * @struct FTransformPayload
+ * @brief Payload for EEngineMessage::TransformUpdate
+ */
 struct SCENE_EXPORT FTransformPayload final
 {
     Maths::FMat4x4f NewTransform = Maths::FMat4x4f::Identity();
 };
 
-/** @brief Payload for EEngineMessage::Tick */
+/**
+ * @struct FTickPayload
+ * @brief Payload for EEngineMessage::Tick
+ */
 struct SCENE_EXPORT FTickPayload final
 {
     Float64 DeltaTime = 0.0;
 };
 
-/** @brief Payload for EEngineMessage::InputAxis */
+/**
+ * @struct FInputAxisPayload
+ * @brief Payload for EEngineMessage::InputAxis
+ */
 struct SCENE_EXPORT FInputAxisPayload final
 {
     UInt32 AxisId = 0;
     Float32 Value = 0.0F;
 };
 
-/** @brief Payload for EEngineMessage::InputAction */
+/**
+ * @struct FInputActionPayload
+ * @brief Payload for EEngineMessage::InputAction
+ */
 struct SCENE_EXPORT FInputActionPayload final
 {
     UInt32 ActionId = 0;
 };
 
-/** @brief Payload for EEngineMessage::MeshUpdated */
+/**
+ * @struct FMeshUpdatedPayload
+ * @brief Payload for EEngineMessage::MeshUpdated
+ */
 struct SCENE_EXPORT FMeshUpdatedPayload final
 {
     UInt64 ResourceId = 0ULL;
 };
 
-/** @brief Payload for EEngineMessage::MaterialUpdated */
+/**
+ * @struct FMaterialUpdatedPayload
+ * @brief Payload for EEngineMessage::MaterialUpdated
+ */
 struct SCENE_EXPORT FMaterialUpdatedPayload final
 {
     UInt64 ResourceId = 0ULL;
 };
 
-/** @brief Payload for EEngineMessage::SubmitDraw */
+/**
+ * @struct FSubmitDrawPayload
+ * @brief Payload for EEngineMessage::SubmitDraw
+ */
 struct SCENE_EXPORT FSubmitDrawPayload final
 {
     ActorID Id = 0ULL;
 };
 
-/** @brief Payload for EEngineMessage::SetCameraTarget */
+/**
+ * @struct FSetCameraTargetPayload
+ * @brief Payload for EEngineMessage::SetCameraTarget
+ */
 struct SCENE_EXPORT FSetCameraTargetPayload final
 {
     ActorID TargetId           = 0;
     Maths::FVec3f TargetOffset = { 0.0F, 0.0F, 0.0F };
 };
 
-/** @brief Payload for EEngineMessage::CameraSetPose; Camera-to-World, never View. */
+/**
+ * @struct FCameraPosePayload
+ * @brief Payload for EEngineMessage::CameraSetPose; Camera-to-World, never View.
+ */
 struct SCENE_EXPORT FCameraPosePayload final
 {
+    LUMEN_ACTOR_MESSAGE( "Lumen.Camera.SetPose", 1 )
+
     Maths::FMat4x4f WorldTransform = Maths::FMat4x4f::Identity();
 };
 
-/** @brief Payload for EEngineMessage::CameraSetLookAt. */
+/**
+ * @struct FCameraLookAtPayload
+ * @brief Payload for EEngineMessage::CameraSetLookAt.
+ */
 struct SCENE_EXPORT FCameraLookAtPayload final
 {
+    LUMEN_ACTOR_MESSAGE( "Lumen.Camera.SetLookAt", 1 )
+
     Maths::FVec3f Eye    = { 0.0F, 0.0F, 0.0F };
     Maths::FVec3f Target = { 0.0F, 0.0F, 0.0F };
     Maths::FVec3f Up     = { 0.0F, 1.0F, 0.0F };
 };
 
-/** @brief Payload for EEngineMessage::CameraSetParams. */
+/**
+ * @struct FCameraParamsPayload
+ * @brief Payload for EEngineMessage::CameraSetParams.
+ */
 struct SCENE_EXPORT FCameraParamsPayload final
 {
+    LUMEN_ACTOR_MESSAGE( "Lumen.Camera.SetParams", 1 )
+
     Float32 FieldOfViewDegrees = 60.0F;
     Float32 AspectRatio        = 1.0F;
     Float32 NearPlane          = 0.1F;
     Float32 FarPlane           = 1000.0F;
 };
 
-/** @brief Payload for EEngineMessage::CameraSetActive. */
+/**
+ * @struct FCameraActivePayload
+ * @brief Payload for EEngineMessage::CameraSetActive.
+ */
 struct SCENE_EXPORT FCameraActivePayload final
 {
+    LUMEN_ACTOR_MESSAGE( "Lumen.Camera.SetActive", 1 )
+
     Bool bActive = true;
 };
 
