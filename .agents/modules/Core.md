@@ -53,7 +53,7 @@ locks, the HAL, the algorithms and the math types.
 | `Algo/Any.hpp` | `Algo::AnyOf` | any element matches a predicate, without `std::any_of` |
 | `Algo/Equal.hpp` | `Algo::Equal` (with optional binary predicate) | comparing two ranges, without `std::equal` |
 | `Algo/Range.hpp` (`RangeTraits.hpp` compatibility header) | `Algo::Begin`/`End`/`IterMove`; `Concepts::CRange`, `CInputRange`, `CRandomAccessRange`, `CCommonRange`, `CBorrowedRange`; range type traits (`Algo::Internal`) | range access and introspection without `std::ranges`; `EnableBorrowedRangeV` marks non-owning views |
-| `Templates/Hash.hpp` | `FHash::TypeHash<T>()`, `FHash::BytesHash`, `FHash::StringHash`, `FHash::HashCombine` | compile-time type hashing and FNV-1a content hashing |
+| `Templates/Hash.hpp` | `FHash::TypeHash<T>()`, `FHash::BytesHash`, `FHash::StringHash` (constant-expression usable), `FHash::HashCombine` | compile-time type hashing and FNV-1a content hashing |
 | `Templates/Invoke.hpp` | `Invoke`, `TInvokeResult`/`TInvokeResultT`, `TIsInvocable`/`TIsInvocableV`, `CIsInvocable` (in `Lumen`) | invoking callables/member pointers without `std::invoke` |
 | `Templates/AtomicBitset.hpp` | `FAtomicBitset` (`Resize`/`ClearAll`/`GetNumBits`, `Set`/`Clear`/`Test`/`ForEachSetBitAndClear`) | concurrent dirty tracking / flag sets |
 | `Core/EnumFlags.hpp`, `Core/NonCopyable.hpp`, `Core/NonMovable.hpp` | `LUMEN_ENUM_FLAGS`, `FNonCopyable`, `FNonMovable` | bitmask enums, reuse control |

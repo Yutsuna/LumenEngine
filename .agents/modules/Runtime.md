@@ -52,7 +52,12 @@
   to a handle for descriptors. Owner reset/provider stop immediately gates control operations (`WorldClosed`)
   without destroying retained storage or joining world workers in a public handle. Empty handles report
   `InvalidHandle`; the last completed frame remains readable after closure. Owner and handle forward the legacy
-  `Get`, `GetJournal`, bounded `Post` and `TrySpawnSpatialActor` adapters until Phase 10.
+  `Get`, `GetJournal`, bounded `Post` (now `const`) and `TrySpawnSpatialActor` adapters until Phase 10.
+  `TActorRef<TActorType>` is the typed weak address (copied lease + generational id): `Post` journals a listed
+  message for the next tick (success = journaled, never gameplay-accepted; a stale ref dead-letters at the
+  tick), `Tell` logs transport rejections terminally, and `IsValid()` reports transport validity only.
+  `FWorldOwner::Spawn<T>` is the interim typed spawn (spatial types registered with an identity transform)
+  until the descriptive `FSpawnDesc` spawn of Phase 7.
 - `Services/RendererService.hpp` — copyable `FRenderSession` leases. Releasing a handle only decrements
   its atomic public-lease count; the last release requests provider closure and never joins on the caller.
   The provider drains at `Frame.PreRender`, before a subsequent `OpenSession`, and at provider stop; it alone

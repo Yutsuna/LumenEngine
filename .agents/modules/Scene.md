@@ -13,16 +13,25 @@
   capacity descriptor, fallible `TryPush` and saturation metrics; no `new`/
   `delete` on any message path), `FMailBoxDesc`, `EActorMailboxError`,
   `DefaultMailboxCapacity` (32 slots),
-  `FMessage` (`ActorMessage.hpp`, `GetPayload` plus size-checked `TryGetPayload<T>`), `FActorRef` and `ActorID`
+  `FMessage` (`ActorMessage.hpp`, 128 bytes with a 64-bit schema identity and a 96-byte payload;
+  `GetPayload` plus identity-and-size-checked `TryGetPayload<T>`, typed `Make<T>`/`MakeEvent<T>`),
+  `ActorProtocol.hpp` (message/event schemas by stable name, `TMessageList`/`TEventList`, the runtime
+  `FMessageSchemaRegistry` manifest validator and bounded once-only dispatch diagnostics),
+  `TypedActor.hpp` (`TActor<TDerived>` CRTP dispatch generating the `MessageId -> thunk` table, final
+  `Receive()`/`GetTypeID()` and Float64-to-Float32 tick bridges), `FActorRef` and `ActorID`
   (`ActorTypes.hpp`), `Internal::FActorRegistry` (`ActorRegistry.hpp`),
   `EActorLifecycle`/`EActorTickPhase` and structured send,
   spawn and destroy errors (`ActorLifecycle.hpp`), `FActorEmitContext`
-  (`ActorEmitContext.hpp`, bounded per-actor outbox).
+  (`ActorEmitContext.hpp`, bounded per-actor outbox plus a bounded pending-event outbox drained by the
+  world at the phase fence — events emitted from `OnSpawn` survive until that first drain).
 - `World/` — `FWorld` (world/phases, `bInParallelPhase` parallel phasing,
   spatial dirty tracking, fallible `TryTick`/`TryFixedTick`/`TrySpawnActor`/
-  `TrySpawnSpatialActor` (spawn + spatial registration + initial transform, rollback
-  destroy then forced `TeardownActor` on failure)/`TryDestroyActor`/`TryBroadcast`,
-  `SetIngressJournal`), `FWorldDesc`/
+  `TrySpawnSpatialActor` (atomic order: construction with world-built `FActorContext`, insertion,
+  spatial registration, initial transform commit, then activation — `OnSpawn` observes a fully registered
+  actor; every failure after insertion rolls back through `TeardownActor`)/`TryDestroyActor`/`TryBroadcast`,
+  `SetIngressJournal`; tick deltas are validated finite and Float32-representable before any frame
+  advances (`EWorldTickError::InvalidDeltaTime`); actor events drained at any fence accumulate for the
+  whole tick and are readable via `GetPendingEvents()` until the next tick), `FWorldDesc`/
   `FWorldFrameContext`/`FWorldTickResult` (`WorldTypes.hpp`),
   `FWorldIngressJournal`/`FWorldIngressRecord`/`EWorldIngressKind`/
   `EWorldIngressError` (`WorldIngressJournal.hpp`, bounded sequenced log of
@@ -32,7 +41,8 @@
   `FSpatialSnapshotView`, `FSpatialCommittedView` (owner-only committed-ID/
   transform view used by extraction), `ESpatialRegistryError`, `ESpatialComponentType`
   in `WorldSpatialRegistry.hpp`), `FWorldRenderContent` (`WorldRenderContent.hpp`,
-  authored non-actor render records).
+  authored non-actor render records), `SpatialActor.hpp` (`FActorContext` injected by the world at spawn
+  and `TSpatialActor<T>` with deduplicated `SetTransform`, usable from parallel phases).
 - `Rendering/` — `FSceneExtractor`/`FSceneExtractionInput` (`SceneExtractor.hpp`),
   `FRenderSnapshotStream`, `FRenderSnapshotStorage`, `FRenderSnapshotView`
   and `FRenderSnapshotCapacities`/`FRenderSnapshotHeader`/
@@ -60,15 +70,18 @@
 - `Camera/` — `CameraTypes.hpp` (`FCameraComponent`, `FCameraComponentDesc`,
   `ECameraComponentError`), `CameraRegistry.hpp` (`FCameraComponentRegistry`,
   the bounded, pre-reserved camera component column indexed by `ActorID`),
-  `CameraActor.hpp` (`ACameraActor`, thin `SetPose`/`SetLookAt`/`SetParams`/
-  `SetActive` message adapter) and `OrbitController.hpp` (`FOrbitController`,
+  `CameraActor.hpp` (`ACameraActor`, typed `TSpatialActor` handling the four camera payload handlers;
+  spatial registry from the spawn context, camera registry as explicit spawn argument) and
+  `OrbitController.hpp` (`FOrbitController`,
   orbit state/spawn/projection/resize policy).
 - `Actor/Inline/`, `World/Inline/`, `WorldPartition/Inline/`,
   `Replication/Inline/` — `.inl` implementations.
 
 Tests in `Source/Scene/Tests/Functional/{Actor,World,Rendering,Hierarchy,Replication,WorldPartition,Camera}`
 (mailbox/fence/push, bounded mailbox capacity/saturation/fence/1M-allocation-free
-push-pop, actor message/ref/registry dead-letter, world phases, spatial registry,
+push-pop, actor message/ref/registry dead-letter, message schemas/registry/manifest, typed-actor
+dispatch/rejection/logging-once/event drain, invalid tick deltas, world phases, spatial registry,
+spatial-actor spawn order/context injection/transform deduplication,
 lifecycle hooks, bounded capacities, ingress journal capacity/sequence/
 concurrent producers/frame-targeted application, snapshot canonical order,
 latest-only publication, held-view stability and capacity errors, camera
@@ -193,11 +206,11 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   drops are not logged per occurrence: they are recorded in the dead-letter
   ring (`FActorRegistry::ReadDeadLetters` / `GetDeadLetterCount`) and in
   replication `GetStats()` counters, which are queryable diagnostics.
-- `FMessage::TryGetPayload<T>()` (`Public/Actor/Inline/ActorMessage.inl`) returns a payload only
-  when `PayloadSize == sizeof(T)` — an exact-size check delegating to `GetPayload`, with
-  `FMessage::Type` remaining the payload-type discriminator. `ACameraActor` (and client actors
-  such as `FTriangleActor`) log a warning and leave prior state untouched on a missing payload
-  instead of reading the zeroed buffer. Scene terminal logs spell enum errors with
+- `FMessage::TryGetPayload<T>()` (`Public/Actor/Inline/ActorMessage.inl`) returns a payload only when the
+  schema identity matches (`Type == T::MessageSchema.Id`, the payload type must carry a schema) **and**
+  `PayloadSize == sizeof(T)`; a same-size payload under a foreign identity is rejected, never reinterpreted.
+  Typed actors never see a rejected payload: `TActor` logs it once per (actor type, message) and leaves
+  prior state untouched instead of reading the zeroed buffer. Scene terminal logs spell enum errors with
   `Lumen::Meta::EnumName` (failure branches only).
 - The reader side is latest-only: exactly one thread calls
   `SwapRenderSnapshotReadBuffers()`; a view stays immutable until that swap,
