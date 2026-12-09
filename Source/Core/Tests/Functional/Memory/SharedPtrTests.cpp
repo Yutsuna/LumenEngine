@@ -518,6 +518,30 @@ namespace
         LUMEN_CHECK_EQ( SecondState.Destroyed, 0 );
     }
 
+    LUMEN_TEST( SharedPtr_ReferenceCount, TracksCopiesMovesAndEmptyPointers )
+    {
+        TSharedPtr<FSharedLifetimeObject> Empty;
+        LUMEN_CHECK_EQ( Empty.GetSharedReferenceCount(), 0ULL );
+
+        FSharedState State;
+        TSharedPtr<FSharedLifetimeObject> First = MakeShared<FSharedLifetimeObject>( State );
+        LUMEN_CHECK_EQ( First.GetSharedReferenceCount(), 1ULL );
+
+        {
+            TSharedPtr<FSharedLifetimeObject> Second = First;
+            LUMEN_CHECK_EQ( First.GetSharedReferenceCount(), 2ULL );
+            LUMEN_CHECK_EQ( Second.GetSharedReferenceCount(), 2ULL );
+
+            const TSharedPtr<FSharedLifetimeObject> Third = std::move( Second );
+            LUMEN_CHECK_EQ( First.GetSharedReferenceCount(), 2ULL );
+            LUMEN_CHECK_EQ( Third.GetSharedReferenceCount(), 2ULL );
+        }
+
+        LUMEN_CHECK_EQ( First.GetSharedReferenceCount(), 1ULL );
+        First.Reset();
+        LUMEN_CHECK_EQ( First.GetSharedReferenceCount(), 0ULL );
+    }
+
     LUMEN_TEST( SharedPtr_Lifetime, CopyAssignmentReplacesManagedObject )
     {
         FSharedState FirstState;

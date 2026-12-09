@@ -244,6 +244,8 @@ public:
     Type *operator->() const noexcept;
     [[nodiscard]] Type *Get () const noexcept;
     [[nodiscard]] Bool IsValid () const noexcept;
+    /** @brief Returns the current number of shared references, or zero when empty. */
+    [[nodiscard]] UInt64 GetSharedReferenceCount () const noexcept;
     explicit operator Bool () const noexcept;
 
     /** @brief Resets the pointer to null. */

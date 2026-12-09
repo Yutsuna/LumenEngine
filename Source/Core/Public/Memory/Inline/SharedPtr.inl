@@ -124,6 +124,11 @@ template <typename Type> Bool TSharedPtr<Type>::IsValid () const noexcept
     return Object != nullptr;
 }
 
+template <typename Type> UInt64 TSharedPtr<Type>::GetSharedReferenceCount () const noexcept
+{
+    return Controller != nullptr ? Controller->SharedCount.load( std::memory_order_relaxed ) : 0ULL;
+}
+
 template <typename Type> TSharedPtr<Type>::operator Bool () const noexcept
 {
     return IsValid();
