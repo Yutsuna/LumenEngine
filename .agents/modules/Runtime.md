@@ -41,21 +41,25 @@
   `X/Y` plus raw, unscaled `DeltaX/DeltaY` from the previous move published by the same provider
   (zero on the first move); the application provider owns the position history.
 - `Services/OrbitService.hpp` — engine orbit camera requests: `Orbit.Initialize`
-  (`FOrbitInitializeDesc`: handle borrowed synchronously, lease retained by the provider on success,
+  (`FOrbitInitializeDesc`: world lease copied by value and retained by the provider on success,
   exactly one attempt per run) and `Orbit.Reset` (typed empty payload).
 - `Services/WindowService.hpp` — retained `FNativeWindowHandles` and title
   command. The topic is optional for headless subscribers. `Topics::Window::Extent`
   (`FRenderExtent3D`, `Latest`) carries the drawable size by value for clients; both window
   providers build it through the shared `MakeWindowExtent` helper (2D, depth 1).
-- `Services/WorldService.hpp` — move-only `FWorldHandle`, bounded ingress
-  posting, creation request and `EWorldTickError` events. The handle forwards
-  `TrySpawnSpatialActor` (lease retained for the call; invalid handle = `WorldClosed`).
-- `Services/RendererService.hpp` — move-only `FRenderSession`,
-  `FRenderFrameStatus` events, session/`FRenderExtent3D` resize requests and the
-  `Renderer.RegisterGeometry` request: geometry queued (copied, optional colors included)
-  before `OpenSession` is registered on the renderer at open and rejected with
-  `ERendererError::InvalidState` while a session is active. `FRenderSessionDesc` carries the
-  session `Shaders` and proxy/asset capacities (defaults 256/64) forwarded to `FRendererDesc`.
+- `Services/WorldService.hpp` — move-only `FWorldOwner` controlling logical closure and copyable
+  `FWorldHandle` leases retaining storage. `World.Create` returns the owner; the owner converts implicitly
+  to a handle for descriptors. Owner reset/provider stop immediately gates control operations (`WorldClosed`)
+  without destroying retained storage or joining world workers in a public handle. Empty handles report
+  `InvalidHandle`; the last completed frame remains readable after closure. Owner and handle forward the legacy
+  `Get`, `GetJournal`, bounded `Post` and `TrySpawnSpatialActor` adapters until Phase 10.
+- `Services/RendererService.hpp` — copyable `FRenderSession` leases. Releasing a handle only decrements
+  its atomic public-lease count; the last release requests provider closure and never joins on the caller.
+  The provider drains at `Frame.PreRender`, before a subsequent `OpenSession`, and at provider stop; it alone
+  joins the renderer before releasing the world lease. `FRenderSessionDesc::World` is a world handle by value.
+  The service also publishes `FRenderFrameStatus`, resizes sessions and queues copied geometry before open
+  (rejected with `ERendererError::InvalidState` while a session is active). Session `Shaders` and proxy/asset
+  capacities (defaults 256/64) forward to `FRendererDesc`.
 - `Services/NativeWindowEventsService.hpp` — native creation requests carry
   `FGenericWindowDescription` directly; resize events carry the window pointer.
 
@@ -66,22 +70,24 @@
   creates native windows directly from their AppCore description.
 - `FEngineWindowModule` owns the native window, publishes its shared native
   handles, applies titles and unsubscribes before native destruction.
-- `FEngineWorldModule` calls `FWorld::TryTick` once per world in creation order,
-  stores the resulting frame index and clears ingress only after success.
-  Provider destruction invalidates handles while renderer leases may retain
-  snapshot storage. `FWorld` lives directly in its shared lease.
+- `FEngineWorldModule` calls `FWorld::TryTick` once per active world in creation order,
+  stores the resulting frame index and clears ingress only after success. Closed worlds are skipped and retired;
+  storage with external leases drains on a later update once the provider holds the last reference, so worker
+  shutdown normally stays on the game thread. Provider stop closes every lease and clears both lists. If an
+  external lease outlives the provider itself, its final release necessarily destroys storage on the releasing
+  thread because no provider drain remains. `FWorld` lives directly in its shared lease.
 - `FEngineOrbitModule` owns the orbit controller: optional `Input.*`/`Window.Extent` subscriptions,
   drag deltas scaled consumer-side by `FInputConfig::MouseSensitivity` (validated finite and
   non-negative at `Start`; wheel steps stay unscaled), aspect seeded from the latest extent (1:1
   before the first) and committed only after a successful resize journal append. It retains a copy
   of the world lease after a successful `Orbit.Initialize` and stops forwarding once the owner
-  releases the handle (`Lease->Owner == nullptr`).
+  requests logical closure (`bCloseRequested`).
 - `FEngineRendererModule` owns one active render session. It forwards shared
-  native handles and the configured backend directly to `FRendererDesc`,
-  retries pending render/resize requests on `QueueFull`, publishes promoted
-  status and joins the render worker before releasing the world lease. A join
-  longer than 100 ms emits a warning. `FRenderer` lives directly in the shared
-  session state.
+  native handles and the configured backend directly to `FRendererDesc`, retries pending render/resize requests
+  on `QueueFull` and publishes promoted status. Closure is drained at the head of `Frame.PreRender`, before
+  `OpenSession` when a close is pending, and at provider stop. These provider paths alone call
+  `RequestStop()`/`Join()` before releasing the world lease; public session destructors never do. A join longer
+  than 100 ms emits a warning. `FRenderer` lives directly in the shared session state.
 
 - `Internal::FEngineRuntimeLoop` owns the ordered frame publication, fixed-step
   alpha accumulation, frame-rate pacing and OS exit-signal polling. `FEngineRuntime`
@@ -100,11 +106,13 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Engine/EngineBusTests.cpp` — retention, required wiring,
   duplicate responders, request replies, void requests, unsubscribe and detach.
 - `Tests/Functional/Engine/EngineRuntimeTests.cpp` — headless phase order,
-  `MaxFrames`, exit-topic termination and clean shutdown.
-- `Tests/Functional/World/WorldServiceTests.cpp` — stable world scheduling,
-  journal clearing and handle invalidation.
+  `MaxFrames`, exit-topic termination and clean shutdown with external world/session leases.
+- `Tests/Functional/World/WorldServiceTests.cpp` — stable world scheduling, journal clearing,
+  owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain.
+- `Tests/Functional/Renderer/RendererServiceTests.cpp` — geometry/capacity plumbing, session copies,
+  deferred closure on pre-render/reopen, worker release and world storage retained by a session.
 - `Tests/Functional/Orbit/OrbitServiceTests.cpp` — orbit provider: sensitivity scaling (bitwise
   equivalence), drag gating, unscaled wheel, extent resize/guard, pre-init extent seeding and
-  input no-ops, reset-after-drag, initialize/reset rejections.
+  input no-ops, reset-after-drag, initialize/reset rejections and owner-closure forwarding gates.
 - `Tests/Functional/Engine/EngineApplicationModuleTests.cpp` — provider mouse history: first move
   reports a zero delta, subsequent moves report raw per-move deltas.
