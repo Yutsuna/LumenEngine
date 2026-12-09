@@ -45,6 +45,12 @@ assembler consumes `IRenderFeatureHost`.
   register by name (`FindShaderSet` / `FindDependencies`, deduplicated) only on
   full success. Owner-thread only: the compiler cache is thread-safe, the
   registry is not.
+- The engine forward header `<Lumen/Forward.glsl>` belongs to the `Shaders`
+  module, not to this one: consumers either add `Source/Shaders/Public` to the
+  loader search roots (in-repo) or register the packaged `Forward.glsl` text
+  under that virtual name (installed games). See `modules/Shaders.md`;
+  `ForwardShaderContractTests.cpp` pins the header against the real example
+  program.
 - The preprocessor expands `#include` only; `#if`, functional macros and token
   pasting stay in the GLSL driver. Defines are injected as a sorted `#define`
   prelude after `#version`. A commented-out `#include` is ignored.
@@ -119,6 +125,11 @@ assembler consumes `IRenderFeatureHost`.
   contract on an in-memory filesystem: name convention, explicit-file override, root
   order, cross-root includes, environment merge, duplicate/empty/missing failures,
   generic-vs-forward-pass block acceptance, and cache hits shared across loads.
+- `Tests/Functional/ShaderCompiler/ForwardShaderContractTests.cpp` pins the
+  `Shaders` module's real `Lumen/Forward.glsl` and the `Examples` triangle
+  program: virtual-include and search-root resolution, reflected offsets
+  0/64/128, the double-inclusion reflection rejection, and the missing-header
+  error code.
 - `Tests/Functional/ShaderCompiler/ShaderCompilerTests.cpp` uses an in-memory
   filesystem (17 tests) plus 2 program-library tests (fake capturing host:
   reflected sampler creates layout+set with exact entries, sampler-less program
