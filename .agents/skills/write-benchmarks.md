@@ -18,6 +18,12 @@ description: Author and run Lumen benchmarks with LUMEN_BENCHMARK macros correct
    - `LUMEN_BENCHMARK_RANGE( Suite, Name, Min, Max )`,
    - `LUMEN_MACRO_BENCHMARK( Suite, Name )` — macro kind: heavy whole-stage
      code (asset load, level build, a full frame…), one iteration per sample.
+   - `LUMEN_MACRO_BENCHMARK_ARGS( Suite, Name, Args... )` — macro kind with
+     arguments. Prefer it over Micro when the body constructs/destroys a
+     heavy object (fresh `FWorld`, renderer…) per iteration with
+     `PauseTiming` around the setup: Micro calibration multiplies that
+     untimed wall cost by up to ~1e6 iterations and looks like a hang
+     (`FWorld.SpawnActors` took 190 s as Micro, 0.4 s as macro).
 3. Style: follow `rules/coding-style.md` (PascalCase, no single-letter
    variable names, `namespace Lumen`, note the benchmark loop "do not
    optimize away" pitfalls).
