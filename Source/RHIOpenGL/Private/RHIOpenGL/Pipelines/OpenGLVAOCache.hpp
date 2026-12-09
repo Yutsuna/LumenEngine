@@ -37,7 +37,8 @@ namespace RHIOpenGL
         ~FOpenGLVAOCache () noexcept;
 
         /** @return A valid VAO for InLayout, created on the GL Executor on a miss. */
-        [[nodiscard]] TExpected<GLuint, RHI::FRHIError> GetOrCreate ( const RHI::FRHIVertexLayout &InLayout ) noexcept;
+        [[nodiscard]] TExpected<GLuint, RHI::FRHIError> GetOrCreate ( const RHI::FRHIVertexLayout &InLayout,
+                                                                      UInt64 InLayoutHash ) noexcept;
 
     private:
 

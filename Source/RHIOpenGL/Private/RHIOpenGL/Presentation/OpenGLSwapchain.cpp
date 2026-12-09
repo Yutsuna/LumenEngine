@@ -30,7 +30,6 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::Create ( TSharedRef<FOpenGLDeviceContext> In
                                              const RHI::FRHIObjectId InId ) noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( InContext->GetUnavailableError( "Swapchain::Create" ) );
-    LUMEN_EXPECT( Validated, InDesc.Validate() );
     LUMEN_EXPECT( Negotiated, InDesc.Validate( InCapabilities ) );
     if ( InDesc.PresentMode == RHI::ERHIPresentMode::Mailbox )
     {

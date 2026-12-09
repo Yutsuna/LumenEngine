@@ -145,7 +145,8 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
     Pipeline->Compatibility.ColorFormats       = InDesc.ColorFormats;
     Pipeline->Compatibility.DepthStencilFormat = InDesc.DepthStencilFormat;
     Pipeline->Compatibility.SampleCount        = InDesc.Multisample.Count;
-    Pipeline->Compatibility.VertexLayoutHash   = InDesc.VertexLayout.GetHash();
+    const UInt64 VertexLayoutHash              = InDesc.VertexLayout.GetHash();
+    Pipeline->Compatibility.VertexLayoutHash   = VertexLayoutHash;
 
     FOpenGLShader *NativeVertexShader = *VertexShader;
     FOpenGLShader *NativePixelShader  = *PixelShader;
@@ -196,7 +197,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
         return TUnexpected( RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Pipeline, Message ) );
     }
 
-    const TExpected<GLuint, RHI::FRHIError> VertexArray = Pipeline->VAOCache.GetOrCreate( InDesc.VertexLayout );
+    const TExpected<GLuint, RHI::FRHIError> VertexArray = Pipeline->VAOCache.GetOrCreate( InDesc.VertexLayout, VertexLayoutHash );
     if ( not VertexArray )
     {
         ( void )Pipeline->Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, NativeProgram] () noexcept

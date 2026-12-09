@@ -72,11 +72,6 @@ Lumen::RHIOpenGL::FOpenGLModule::FOpenGLModule ( const FOpenGLNativeWindowDesc &
     /* */
 }
 
-Lumen::RHI::FRHIApiVersion Lumen::RHIOpenGL::FOpenGLModule::GetApiVersion () const noexcept
-{
-    return { .Major = 1U, .Minor = 1U, .Patch = 0U };
-}
-
 Lumen::TExpected<Lumen::TVector<Lumen::RHI::FRHIAdapterInfo>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLModule::EnumerateAdapters () const noexcept
 {
@@ -97,7 +92,6 @@ Lumen::RHIOpenGL::FOpenGLModule::EnumerateAdapters () const noexcept
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIDevice>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLModule::CreateDevice ( const RHI::FRHIDeviceDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Adapters, EnumerateAdapters() );
     LUMEN_EXPECT( Adapter, SelectOpenGLAdapter( Adapters, InDesc.AdapterId ) );
     LUMEN_EXPECT( CapabilityGate, RHI::CheckRHICapabilityGate( *Adapter, InDesc ) );

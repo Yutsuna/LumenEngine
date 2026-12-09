@@ -84,11 +84,11 @@ Lumen::RHIOpenGL::FOpenGLVAOCache::~FOpenGLVAOCache () noexcept
 }
 
 Lumen::TExpected<Lumen::RHIOpenGL::GLuint, Lumen::RHI::FRHIError>
-Lumen::RHIOpenGL::FOpenGLVAOCache::GetOrCreate ( const RHI::FRHIVertexLayout &InLayout ) noexcept
+Lumen::RHIOpenGL::FOpenGLVAOCache::GetOrCreate ( const RHI::FRHIVertexLayout &InLayout, const UInt64 InLayoutHash ) noexcept
 {
     LUMEN_TRY_EXPECT_ERROR( InLayout.Validate() );
 
-    const UInt64 LayoutHash                          = InLayout.GetHash();
+    const UInt64 LayoutHash                          = InLayoutHash;
     const TMap<UInt64, GLuint>::const_iterator Found = VAOs.find( LayoutHash );
     if ( Found != VAOs.end() )
     {
