@@ -76,6 +76,12 @@ namespace Runtime
     };
 
     /**
+     * @brief Event topic: a published fact or state projection, optionally retained (Latest).
+     * @details Migration spelling of TBusTopic; both names denote the same type during the pivot.
+     */
+    template <typename TPayload> using TBusEventTopic = TBusTopic<TPayload>;
+
+    /**
      * @struct TBusRequestTopic
      * @brief Typed key of a channel with exactly one responder and a synchronous reply.
      */
@@ -213,14 +219,14 @@ namespace Topics
 {
     namespace Frame
     {
-        inline constexpr Runtime::TBusTopic<Runtime::FBusFrameTick> Input{ .Name = "Frame.Input" };
-        inline constexpr Runtime::TBusTopic<Runtime::FBusFrameTick> Update{ .Name = "Frame.Update" };
-        inline constexpr Runtime::TBusTopic<Runtime::FBusFrameTick> PreRender{ .Name = "Frame.PreRender" };
+        inline constexpr Runtime::TBusEventTopic<Runtime::FBusFrameTick> Input{ .Name = "Frame.Input" };
+        inline constexpr Runtime::TBusEventTopic<Runtime::FBusFrameTick> Update{ .Name = "Frame.Update" };
+        inline constexpr Runtime::TBusEventTopic<Runtime::FBusFrameTick> PreRender{ .Name = "Frame.PreRender" };
     } // namespace Frame
 
     namespace Engine
     {
-        inline constexpr Runtime::TBusTopic<Runtime::FBusExitRequested> ExitRequested{ .Name = "Engine.ExitRequested" };
+        inline constexpr Runtime::TBusEventTopic<Runtime::FBusExitRequested> ExitRequested{ .Name = "Engine.ExitRequested" };
     } // namespace Engine
 } // namespace Topics
 
@@ -237,18 +243,18 @@ namespace Runtime
         FEngineBus () noexcept;
         ~FEngineBus () noexcept;
 
-        template <typename TPayload> void Advertise ( const TBusTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
-        template <typename TPayload> void Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
-        template <typename TPayload> void Withdraw ( const TBusTopic<TPayload> &InTopic ) noexcept;
+        template <typename TPayload> void Advertise ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
+        template <typename TPayload> void Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
+        template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
         template <typename TPayload>
-        [[nodiscard]] FSubscription Subscribe ( const TBusTopic<TPayload> &InTopic,
+        [[nodiscard]] FSubscription Subscribe ( const TBusEventTopic<TPayload> &InTopic,
                                                 const TDelegateCallback<const TPayload &> &InCallback,
                                                 FStringView InOwner,
                                                 EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
 
         template <auto InFunction, typename TPayload, typename TContext>
-        [[nodiscard]] FSubscription Subscribe ( const TBusTopic<TPayload> &InTopic,
+        [[nodiscard]] FSubscription Subscribe ( const TBusEventTopic<TPayload> &InTopic,
                                                 TContext *InContext,
                                                 FStringView InOwner,
                                                 EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
@@ -267,7 +273,7 @@ namespace Runtime
     private:
 
         template <typename TPayload>
-        Internal::TBusTopicState<TPayload> *EnsureTopic ( const TBusTopic<TPayload> &InTopic ) noexcept;
+        Internal::TBusTopicState<TPayload> *EnsureTopic ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
         Internal::FBusTopic *FindTopic ( FStringView InName ) noexcept;
         const Internal::FBusTopic *FindTopic ( FStringView InName ) const noexcept;

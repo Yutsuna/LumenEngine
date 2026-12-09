@@ -131,7 +131,7 @@ Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback
  */
 
 template <typename TPayload>
-void Lumen::Runtime::FEngineBus::Advertise ( const TBusTopic<TPayload> &InTopic, FStringView InOwner ) noexcept
+void Lumen::Runtime::FEngineBus::Advertise ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept
 {
     if ( Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic ) ) [[likely]]
     {
@@ -142,7 +142,7 @@ void Lumen::Runtime::FEngineBus::Advertise ( const TBusTopic<TPayload> &InTopic,
 /* */
 
 template <typename TPayload>
-void Lumen::Runtime::FEngineBus::Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+void Lumen::Runtime::FEngineBus::Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
 {
     DebugCheckAdvertised( InTopic.Name );
     Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic );
@@ -171,7 +171,7 @@ void Lumen::Runtime::FEngineBus::Publish ( const TBusTopic<TPayload> &InTopic, c
 
 /* */
 
-template <typename TPayload> void Lumen::Runtime::FEngineBus::Withdraw ( const TBusTopic<TPayload> &InTopic ) noexcept
+template <typename TPayload> void Lumen::Runtime::FEngineBus::Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept
 {
     if ( Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic ) )
     {
@@ -182,7 +182,7 @@ template <typename TPayload> void Lumen::Runtime::FEngineBus::Withdraw ( const T
 /* */
 
 template <typename TPayload>
-Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusTopic<TPayload> &InTopic,
+Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusEventTopic<TPayload> &InTopic,
                                                              const TDelegateCallback<const TPayload &> &InCallback,
                                                              FStringView InOwner,
                                                              const EBusTopicNeed InNeed ) noexcept
@@ -217,7 +217,7 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusTopic<TPa
 /* */
 
 template <auto InFunction, typename TPayload, typename TContext>
-Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusTopic<TPayload> &InTopic,
+Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusEventTopic<TPayload> &InTopic,
                                                              TContext *InContext,
                                                              FStringView InOwner,
                                                              const EBusTopicNeed InNeed ) noexcept
@@ -339,7 +339,7 @@ Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &
 
 template <typename TPayload>
 Lumen::Runtime::Internal::TBusTopicState<TPayload> *
-Lumen::Runtime::FEngineBus::EnsureTopic ( const TBusTopic<TPayload> &InTopic ) noexcept
+Lumen::Runtime::FEngineBus::EnsureTopic ( const TBusEventTopic<TPayload> &InTopic ) noexcept
 {
     const UInt64 Token = Internal::GetBusTypeToken<TPayload>();
 

@@ -40,11 +40,11 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineOrbitModule::OnStart
 
     Respond( Topics::Orbit::Initialize, this, &FEngineOrbitModule::OnInitialize );
     Respond( Topics::Orbit::Reset, this, &FEngineOrbitModule::OnReset );
-    Subscribe<&FEngineOrbitModule::OnMouseDown>( Topics::Input::MouseDown, this, EBusTopicNeed::Optional );
-    Subscribe<&FEngineOrbitModule::OnMouseUp>( Topics::Input::MouseUp, this, EBusTopicNeed::Optional );
-    Subscribe<&FEngineOrbitModule::OnMouseMove>( Topics::Input::MouseMove, this, EBusTopicNeed::Optional );
-    Subscribe<&FEngineOrbitModule::OnMouseWheel>( Topics::Input::MouseWheel, this, EBusTopicNeed::Optional );
-    Subscribe<&FEngineOrbitModule::OnWindowExtent>( Topics::Window::Extent, this, EBusTopicNeed::Optional );
+    Subscribe( Topics::Input::MouseDown, this, &FEngineOrbitModule::OnMouseDown, EBusTopicNeed::Optional );
+    Subscribe( Topics::Input::MouseUp, this, &FEngineOrbitModule::OnMouseUp, EBusTopicNeed::Optional );
+    Subscribe( Topics::Input::MouseMove, this, &FEngineOrbitModule::OnMouseMove, EBusTopicNeed::Optional );
+    Subscribe( Topics::Input::MouseWheel, this, &FEngineOrbitModule::OnMouseWheel, EBusTopicNeed::Optional );
+    Subscribe( Topics::Window::Extent, this, &FEngineOrbitModule::OnWindowExtent, EBusTopicNeed::Optional );
     return {};
 }
 

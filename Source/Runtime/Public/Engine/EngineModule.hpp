@@ -19,6 +19,26 @@ namespace Lumen
 namespace Runtime
 {
 
+    namespace Internal
+    {
+
+        /**
+         * @struct FModuleBinding
+         * @brief Type-erased subscription binding owned by FEngineModule; destroyed on stop, after disconnect.
+         */
+        struct FModuleBinding
+        {
+            virtual ~FModuleBinding () noexcept = default;
+        };
+
+        /**
+         * @struct TModuleBinding
+         * @brief {Self, Method} pair erased to a raw context for the bus delegate; owned by the subscribing module.
+         */
+        template <typename TPayload, typename TSelf> struct TModuleBinding;
+
+    } // namespace Internal
+
     /**
      * @class FEngineModule
      * @brief Tracks every provider registration and detaches it on stop or destruction.
@@ -51,12 +71,18 @@ namespace Runtime
     protected:
 
         /** @brief Advertises a topic on the bus. */
-        template <typename TPayload> void Advertise ( const TBusTopic<TPayload> &InTopic ) noexcept;
+        template <typename TPayload> void Advertise ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
-        /** @brief Subscribes to a topic on the bus. */
-        template <auto InMethod, typename TPayload, typename TSelf>
-        void
-        Subscribe ( const TBusTopic<TPayload> &InTopic, TSelf *InSelf, EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
+        /**
+         * @brief Subscribes to an event topic, with the same shape as Respond: Subscribe( Topic, this, &FModule::OnPayload[,
+         * Need] ).
+         * @details The {self, method} binding is owned by this module and destroyed on stop, after disconnect.
+         */
+        template <typename TPayload, typename TSelf>
+        void Subscribe ( const TBusEventTopic<TPayload> &InTopic,
+                         TSelf *InSelf,
+                         void ( TSelf::*InMethod )( const TPayload &InPayload ) noexcept,
+                         EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
 
         /** @brief Responds to a request on the bus. */
         template <typename TRequest, typename TReply, typename TSelf>
@@ -65,10 +91,10 @@ namespace Runtime
                        TReply ( TSelf::*InMethod )( const TRequest &InRequest ) ) noexcept;
 
         /** @brief Publishes a value on a topic on the bus. */
-        template <typename TPayload> void Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
+        template <typename TPayload> void Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
 
         /** @brief Withdraws a topic from the bus. */
-        template <typename TPayload> void Withdraw ( const TBusTopic<TPayload> &InTopic ) noexcept;
+        template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
         /** @brief Requests a reply from a topic on the bus. */
         template <typename TRequest, typename TReply>
@@ -91,6 +117,7 @@ namespace Runtime
     private:
 
         TVector<FSubscription> Subscriptions;
+        TVector<TUniquePtr<Internal::FModuleBinding>> Bindings;
         Bool bStarted = false;
         Bool bStopped = false;
     };

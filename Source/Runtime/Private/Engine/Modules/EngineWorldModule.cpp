@@ -41,7 +41,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnStart
 {
     Advertise( Topics::World::TickFailed );
     Respond( Topics::World::Create, this, &FEngineWorldModule::OnCreateWorld );
-    Subscribe<&FEngineWorldModule::OnTickUpdate>( Topics::Frame::Update, this );
+    Subscribe( Topics::Frame::Update, this, &FEngineWorldModule::OnTickUpdate );
 
     return {};
 }

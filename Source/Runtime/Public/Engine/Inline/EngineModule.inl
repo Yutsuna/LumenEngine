@@ -12,6 +12,38 @@
 #include <Templates/Invoke.hpp>
 
 /**
+ * Internal
+ */
+
+template <typename TPayload, typename TSelf>
+struct Lumen::Runtime::Internal::TModuleBinding final : Lumen::Runtime::Internal::FModuleBinding
+{
+    TSelf *Self                                          = nullptr;
+    void ( TSelf::*Method )( const TPayload & ) noexcept = nullptr;
+
+    TModuleBinding ( TSelf *const InSelf, void ( TSelf::*const InMethod )( const TPayload & ) noexcept ) noexcept
+        : Self( InSelf ), Method( InMethod )
+    {
+        /* */
+    }
+
+    /* */
+
+    static void Invoke ( void *const InErasedBinding, const TPayload &InPayload ) noexcept
+    {
+        auto *Binding = static_cast<TModuleBinding *>( InErasedBinding );
+
+        /**
+         * INFO: Copied before the call: the handler may stop its module, destroying this binding
+         *       mid-invocation; the locals stay valid and nothing is read from the binding afterwards.
+         */
+        TSelf *const Self                                          = Binding->Self;
+        void ( TSelf::*const Method )( const TPayload & ) noexcept = Binding->Method;
+        ::Lumen::Invoke( Method, Self, InPayload );
+    }
+};
+
+/**
  * Public
  */
 
@@ -63,6 +95,11 @@ inline void Lumen::Runtime::FEngineModule::OnStop () noexcept
     bStopped = true;
     OnStopImpl();
     Subscriptions.clear();
+
+    /**
+     * INFO: Bindings are destroyed only after disconnect, so no delegate entry can reference them anymore.
+     */
+    Bindings.clear();
     if ( Bus != nullptr )
     {
         Bus->Detach( Name );
@@ -71,19 +108,51 @@ inline void Lumen::Runtime::FEngineModule::OnStop () noexcept
 
 /* */
 
-template <typename TPayload> void Lumen::Runtime::FEngineModule::Advertise ( const TBusTopic<TPayload> &InTopic ) noexcept
+template <typename TPayload> void Lumen::Runtime::FEngineModule::Advertise ( const TBusEventTopic<TPayload> &InTopic ) noexcept
 {
     Bus->Advertise( InTopic, Name );
 }
 
 /* */
 
-template <auto InMethod, typename TPayload, typename TSelf>
-void Lumen::Runtime::FEngineModule::Subscribe ( const TBusTopic<TPayload> &InTopic,
-                                                TSelf *InSelf,
+template <typename TPayload, typename TSelf>
+void Lumen::Runtime::FEngineModule::Subscribe ( const TBusEventTopic<TPayload> &InTopic,
+                                                TSelf *const InSelf,
+                                                void ( TSelf::*const InMethod )( const TPayload & ) noexcept,
                                                 const EBusTopicNeed InNeed ) noexcept
 {
-    Subscriptions.emplace_back( Bus->Subscribe<InMethod>( InTopic, InSelf, Name, InNeed ) );
+    LUMEN_ASSERT( InSelf != nullptr and InMethod != nullptr );
+    if ( InSelf == nullptr or InMethod == nullptr or bStopped ) [[unlikely]]
+    {
+        return;
+    }
+
+    /**
+     * INFO: The binding outlives the retained-value replay inside Bus->Subscribe (local owner, then stored below)
+     *       and every later publication, until OnStop disconnects the subscription and clears Bindings.
+     */
+    using FBinding             = Lumen::Runtime::Internal::TModuleBinding<TPayload, TSelf>;
+    auto Binding               = MakeUnique<FBinding>( InSelf, InMethod );
+    FBinding *Erased           = Binding.Get();
+    FSubscription Subscription = Bus->Subscribe( InTopic,
+                                                 TDelegateCallback<const TPayload &>{
+                                                     .Context  = Erased,
+                                                     .Function = &FBinding::Invoke,
+                                                 },
+                                                 Name, InNeed );
+
+    /**
+     * INFO: The retained replay may have stopped this module reentrantly; a stopped module is already detached
+     *       (a later OnStop is a no-op), so the new subscription must be disconnected and discarded, not stored.
+     *       Disconnect first, then let the local binding die.
+     */
+    if ( bStopped ) [[unlikely]]
+    {
+        Subscription.Reset();
+        return;
+    }
+    Subscriptions.emplace_back( std::move( Subscription ) );
+    Bindings.emplace_back( std::move( Binding ) );
 }
 
 /* */
@@ -102,14 +171,14 @@ void Lumen::Runtime::FEngineModule::Respond ( const TBusRequestTopic<TRequest, T
 /* */
 
 template <typename TPayload>
-void Lumen::Runtime::FEngineModule::Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+void Lumen::Runtime::FEngineModule::Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
 {
     Bus->Publish( InTopic, InValue );
 }
 
 /* */
 
-template <typename TPayload> void Lumen::Runtime::FEngineModule::Withdraw ( const TBusTopic<TPayload> &InTopic ) noexcept
+template <typename TPayload> void Lumen::Runtime::FEngineModule::Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept
 {
     Bus->Withdraw( InTopic );
 }

@@ -66,8 +66,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
      * INFO: Track window state (optional: absent in headless runs) and dispatch per-frame work.
      */
 
-    Subscribe<&FEngineRendererModule::OnWindowState>( Topics::Window::State, this, EBusTopicNeed::Optional );
-    Subscribe<&FEngineRendererModule::OnTickPreRender>( Topics::Frame::PreRender, this );
+    Subscribe( Topics::Window::State, this, &FEngineRendererModule::OnWindowState, EBusTopicNeed::Optional );
+    Subscribe( Topics::Frame::PreRender, this, &FEngineRendererModule::OnTickPreRender );
 
     return {};
 }

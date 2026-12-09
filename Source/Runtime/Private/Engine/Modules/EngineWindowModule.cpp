@@ -56,7 +56,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStar
     Advertise( Topics::Window::State );
     Advertise( Topics::Window::Extent );
     Respond( Topics::Window::SetTitle, this, &FEngineWindowModule::OnSetTitle );
-    Subscribe<&FEngineWindowModule::OnNativeWindowResized>( Topics::NativeWindow::Resized, this );
+    Subscribe( Topics::NativeWindow::Resized, this, &FEngineWindowModule::OnNativeWindowResized );
 
     /**
      * INFO: Creates a shared reference to the window description and sets its properties from the engine config.

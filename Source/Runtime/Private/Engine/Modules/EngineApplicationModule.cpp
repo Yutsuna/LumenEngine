@@ -176,7 +176,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::O
      * INFO: Subscribe to Frame Input events from the bus.
      */
 
-    Subscribe<&FEngineApplicationModule::OnTickInput>( Topics::Frame::Input, this );
+    Subscribe( Topics::Frame::Input, this, &FEngineApplicationModule::OnTickInput );
 
 #if defined( LUMEN_PLATFORM_LINUX )
     Application = FLinuxApplication::MakeLinuxApplication();
