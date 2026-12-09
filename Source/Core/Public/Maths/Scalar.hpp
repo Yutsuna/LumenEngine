@@ -48,4 +48,4 @@ namespace Maths
 
 } // namespace Lumen
 
-#include "Inline/Macros.inl"
+#include "Inline/Scalar.inl"

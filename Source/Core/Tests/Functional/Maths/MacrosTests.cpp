@@ -3,7 +3,7 @@
  * @brief Exhaustive functional tests for Maths macros, constants and scalar helpers.
  */
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <cmath>

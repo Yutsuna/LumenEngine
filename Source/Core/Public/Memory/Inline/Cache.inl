@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Memory/Cache.hpp>
 #include <Templates/Hash.hpp>
 

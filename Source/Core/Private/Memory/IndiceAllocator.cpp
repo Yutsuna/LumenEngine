@@ -7,7 +7,7 @@
 
 #include <Algo/Find.hpp>
 
-#include <Maths/Inline/Macros.inl>
+#include <Maths/Scalar.hpp>
 
 #include <HAL/LockGuard.hpp>
 #include <HAL/PlatformMutex.hpp>

@@ -6,7 +6,7 @@
 #pragma once
 
 #include <Concepts/SameAs.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 #include <cmath>
 

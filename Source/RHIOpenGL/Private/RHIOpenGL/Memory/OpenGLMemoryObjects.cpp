@@ -24,7 +24,7 @@
 #include <RHI/Utilities/RHIAlignment.hpp>
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Templates/Map.hpp>
 
 #include <RHIOpenGL/Memory/OpenGLHeap.hpp>

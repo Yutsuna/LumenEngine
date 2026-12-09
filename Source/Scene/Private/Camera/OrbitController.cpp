@@ -8,7 +8,7 @@
 #include <Actor/ActorLifecycle.hpp>
 #include <Camera/CameraTypes.hpp>
 #include <Logging/Logger.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Meta/Reflection.hpp>
 
 /**

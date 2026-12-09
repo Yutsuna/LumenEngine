@@ -8,7 +8,7 @@
 #include <Algo/Any.hpp>
 #include <Algo/Sort.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 #include <RHI/Device/RHIBackendCast.hpp>
 #include <RHI/Types/RHIError.hpp>

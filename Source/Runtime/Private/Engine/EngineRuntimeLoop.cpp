@@ -8,7 +8,7 @@
 #include <HAL/PlatformSignal.hpp>
 #include <HAL/PlatformTime.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Thread/Thread.hpp>
 
 /**

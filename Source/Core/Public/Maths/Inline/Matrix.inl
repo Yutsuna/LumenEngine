@@ -6,7 +6,7 @@
 #pragma once
 
 #include <Concepts/TriviallyCopyable.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Maths/Matrix.hpp>
 #include <Maths/SIMD/SIMD.hpp>
 

@@ -7,7 +7,7 @@
 #include <Core/CoreTypes.hpp>
 
 #include <AllocationTracking.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 #include <cstdlib>
 #include <new>

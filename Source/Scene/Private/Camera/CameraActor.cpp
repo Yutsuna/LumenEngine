@@ -7,7 +7,7 @@
 
 #include <Camera/CameraTypes.hpp>
 #include <Logging/Logger.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Messages/EngineMessageTypes.hpp>
 #include <Meta/Reflection.hpp>
 #include <Templates/Optional.hpp>

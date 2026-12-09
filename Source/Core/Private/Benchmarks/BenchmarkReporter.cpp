@@ -9,7 +9,7 @@
 #include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
 #include <Logging/Logger.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Parser/ParserJSON.hpp>
 
 #include <format>

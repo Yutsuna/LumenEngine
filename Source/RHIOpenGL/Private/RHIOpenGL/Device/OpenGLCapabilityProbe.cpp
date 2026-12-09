@@ -16,7 +16,7 @@
 #include <String/StringView.hpp>
 #include <Templates/Optional.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 /**
  * Private

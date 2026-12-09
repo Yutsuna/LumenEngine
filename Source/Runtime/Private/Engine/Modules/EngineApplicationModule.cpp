@@ -8,7 +8,7 @@
 #include <Core/CoreDefinitions.hpp>
 #include <Generic/GenericApplication.hpp>
 #include <Generic/GenericWindow.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Services/InputService.hpp>
 
 #include <limits>

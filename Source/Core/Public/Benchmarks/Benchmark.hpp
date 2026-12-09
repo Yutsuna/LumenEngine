@@ -10,7 +10,7 @@
 #include <Benchmarks/BenchmarkState.hpp>
 #include <Benchmarks/BenchmarkTypes.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Templates/Vector.hpp>
 
 #include <source_location>

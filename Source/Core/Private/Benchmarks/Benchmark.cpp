@@ -8,7 +8,7 @@
 #include <Algo/Sort.hpp>
 #include <Benchmarks/BenchmarkReporter.hpp>
 #include <HAL/PlatformTime.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 #include <exception>
 #include <format>

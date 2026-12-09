@@ -11,7 +11,7 @@
 #include <Filesystem/IFileSystem.hpp>
 #include <Filesystem/Path.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 #include <Memory/UniquePtr.hpp>
 #include <Templates/Function.hpp>

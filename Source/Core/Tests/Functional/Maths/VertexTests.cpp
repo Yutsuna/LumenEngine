@@ -5,7 +5,7 @@
 
 #include <Concepts/TriviallyCopyable.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
 #include <Maths/Vertex.hpp>

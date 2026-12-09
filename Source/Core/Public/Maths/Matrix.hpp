@@ -8,7 +8,7 @@
 #include <Core/CoreTypes.hpp>
 
 #include <CoreExport.hpp>
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Maths/Vec.hpp>
 #include <Memory/Span.hpp>
 
