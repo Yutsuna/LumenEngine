@@ -69,7 +69,7 @@ the existing tree via the `BuildMeson` scripts (`rules/build.md` — never a han
 - `Source/<Module>/Benchmarks/**`, macro-driven
   (`Source/Core/Public/Benchmarks/Benchmark.hpp`):
   `LUMEN_BENCHMARK`, `LUMEN_BENCHMARK_ARGS`, `LUMEN_BENCHMARK_RANGE`,
-  `LUMEN_MACRO_BENCHMARK`.
+  `LUMEN_MACRO_BENCHMARK`, `LUMEN_MACRO_BENCHMARK_ARGS`.
 - Default `main` from `Scripts/Meson/BenchRunner.cpp` (override with a local
   `Main.cpp` or `BenchmarkMain.cpp`); second argv = optional JSON report path.
 

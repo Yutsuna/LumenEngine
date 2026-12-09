@@ -495,7 +495,7 @@ Config.Features12.pNext = &Config.Features13;
 Chain of validation calls (`RHI/Private/Device/RHIBackendSupport.cpp`):
 
 ```cpp
-LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );                 // discard a void result: propagate, never bind it
+LUMEN_TRY( InDesc.Validate() );                 // discard a void result: propagate, never bind it
 LUMEN_EXPECT( CapabilityValidation, InDesc.RequiredCapabilities.Validate() );
 LUMEN_EXPECT( ShaderFormatsCheck, ValidateShaderFormats( InAdapter, InDesc.RequiredCapabilities ) );
 return {};
@@ -505,11 +505,11 @@ On failure it returns `Internal::PropagateResultError( Expr )` — the result's
 own error, converted to the enclosing error type; on success `Var` is an
 `auto&&` bound to the unwrapped value (for `TExpected<void, E>` an opaque
 placeholder — bind it only if you need it; to discard a void result, use
-`LUMEN_TRY_EXPECT_ERROR` in §3.5 instead of binding a throwaway name). Branch
+`LUMEN_TRY` in §3.5 instead of binding a throwaway name). Branch
 is marked `[[unlikely]]`; it is the same branch manual code needs, not an
 extra one.
 
-## 3.5 Propagate without unwrapping → `LUMEN_TRY_EXPECT_ERROR( Expr )`
+## 3.5 Propagate without unwrapping → `LUMEN_TRY( Expr )`
 
 Before / after (`RHI/Private/Commands/RHIRenderingDesc.cpp`):
 
@@ -521,8 +521,8 @@ auto Depth = DepthStencilAttachment.Validate( true );
 if ( not Depth ) { return MakeUnexpected( std::move( Depth ).Error() ); }
 
 // after
-LUMEN_TRY_EXPECT_ERROR( Attachment.Validate( false ) );
-LUMEN_TRY_EXPECT_ERROR( DepthStencilAttachment.Validate( true ) );
+LUMEN_TRY( Attachment.Validate( false ) );
+LUMEN_TRY( DepthStencilAttachment.Validate( true ) );
 ```
 
 `do { … } while( false )` block; no locals leak; use for void-valued

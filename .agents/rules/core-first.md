@@ -196,7 +196,7 @@ the result and marks the failure branch `[[unlikely]]`.
 | Macro | Only valid in a function returning | Success path | Failure path |
 | --- | --- | --- | --- |
 | `LUMEN_EXPECT( Var, Expr )` | `TExpected<T, E>` | binds `Var` to the payload, preserving value category (`void` payload → unused stand-in) | `return PropagateResultError( Expr )`: the result's own error, converted to `E` |
-| `LUMEN_TRY_EXPECT_ERROR( Expr )` | `TExpected<T, E>` | nothing, execution continues | same as `LUMEN_EXPECT`, payload discarded |
+| `LUMEN_TRY( Expr )` | `TExpected<T, E>` | nothing, execution continues | same as `LUMEN_EXPECT`, payload discarded |
 | `LUMEN_EXPECT_AS( Var, Expr, Error )` | `TExpected<T, E>` | binds `Var` | `return PropagateError( Error )`: explicit error, not the result's |
 | `LUMEN_OPTIONAL( Var, Expr )` | `TOptional<T>` | binds `Var` | `return {}`: empty optional |
 | `LUMEN_OPTIONAL_AS( Var, Expr, Error )` | `TExpected<T, E>` | binds `Var` | `return PropagateError( Error )`: absence becomes a structured error |
@@ -216,7 +216,7 @@ TExpected<Int32, ERenderError> Double ( const TExpected<Int32, ERenderError> &In
 // Expected<void>: validation step whose payload has no meaning.
 TExpected<void, ERenderError> Validate ( const FDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     return {};
 }
 
@@ -246,7 +246,7 @@ TExpected<void, FError> Submit ( FContext &InContext ) noexcept
 // No locals leak into the enclosing scope, and the macro can be repeated.
 TExpected<void, E> Apply ( const TExpected<void, E> &InStep ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InStep );
+    LUMEN_TRY( InStep );
     return {};
 }
 ```
@@ -284,7 +284,7 @@ the namespace of either error type so ADL finds it, e.g.
   with `LUMEN_EXPECT`/`LUMEN_OPTIONAL` leaks that name and its `*Priv`
   temporary into the enclosing scope, keeps the temporary alive until the end
   of the scope, and cannot be repeated under the same name. Use
-  `LUMEN_TRY_EXPECT_ERROR` / `LUMEN_TRY_OPTIONAL` instead — identical failure
+  `LUMEN_TRY` / `LUMEN_TRY_OPTIONAL` instead — identical failure
   path, payload never unpacked, no locals leak. (The `*_AS` macros have no
   `TRY_` form, so a throwaway binding remains legitimate there when the
   payload is genuinely discarded under a custom error.)
@@ -301,7 +301,7 @@ the namespace of either error type so ADL finds it, e.g.
   `Renderer/Private/Renderer/Execution/RenderErrorConversion.hpp` — `FRHIError`,
   `FRenderError`, `ERenderProxyError`, `ERenderExecutorError` and
   `FRenderExtensionError` into `FRendererError`, exhaustive switches, message
-  moved) and propagate with `LUMEN_TRY_EXPECT_ERROR`. Helpers that take no
+  moved) and propagate with `LUMEN_TRY`. Helpers that take no
   error argument (`RenderCreationFailed()`-style) institutionalize the loss —
   delete them.
 - **Empty diagnostic messages**: `RendererFailure( Code, "" )` (or any
