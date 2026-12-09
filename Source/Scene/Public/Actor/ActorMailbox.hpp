@@ -138,7 +138,7 @@ public:
 private:
 
     /** @brief Sentinel stored in Boundary when no tick fence is active. */
-    static constexpr USize NoBoundary = ~USize( 0ULL );
+    static constexpr USize NoBoundary = ~static_cast<USize>( 0ULL );
 
     [[nodiscard]] TExpected<void, EActorMailboxError> Initialize ( USize InCapacity ) noexcept;
 

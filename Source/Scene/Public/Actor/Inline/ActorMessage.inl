@@ -14,10 +14,42 @@
  * FMessage
  */
 
+template <Lumen::Concepts::CActorMessage TPayloadType>
+    requires( Lumen::Concepts::CTriviallyCopyablePayload<TPayloadType> and
+              sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
+              alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
+Lumen::FMessage Lumen::FMessage::Make ( const ActorID InSender, const TPayloadType &InPayload ) noexcept
+{
+    FMessage Msg;
+    Msg.Type        = TPayloadType::MessageSchema.Id;
+    Msg.Sender      = InSender;
+    Msg.PayloadSize = static_cast<UInt16>( sizeof( TPayloadType ) );
+    std::memcpy( Msg.PayloadData, &InPayload, sizeof( TPayloadType ) );
+    return Msg;
+}
+
+/* */
+
+template <Lumen::Concepts::CActorEvent TPayloadType>
+    requires( Lumen::Concepts::CTriviallyCopyablePayload<TPayloadType> and
+              sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
+              alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
+Lumen::FMessage Lumen::FMessage::MakeEvent ( const ActorID InSender, const TPayloadType &InPayload ) noexcept
+{
+    FMessage Msg;
+    Msg.Type        = TPayloadType::EventName.Id;
+    Msg.Sender      = InSender;
+    Msg.PayloadSize = static_cast<UInt16>( sizeof( TPayloadType ) );
+    std::memcpy( Msg.PayloadData, &InPayload, sizeof( TPayloadType ) );
+    return Msg;
+}
+
+/* */
+
 template <Lumen::Concepts::CTriviallyCopyablePayload TPayloadType>
     requires( sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
               alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-Lumen::FMessage Lumen::FMessage::Make ( const UInt32 InType, const ActorID InSender, const TPayloadType &InPayload ) noexcept
+Lumen::FMessage Lumen::FMessage::Make ( const FMessageId InType, const ActorID InSender, const TPayloadType &InPayload ) noexcept
 {
     FMessage Msg;
     Msg.Type        = InType;
@@ -27,10 +59,12 @@ Lumen::FMessage Lumen::FMessage::Make ( const UInt32 InType, const ActorID InSen
     return Msg;
 }
 
+/* */
+
 template <Lumen::Concepts::CTriviallyCopyablePayload TPayloadType>
     requires( sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
               alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-[[nodiscard]] TPayloadType Lumen::FMessage::GetPayload () const noexcept
+TPayloadType Lumen::FMessage::GetPayload () const noexcept
 {
 #if defined( __cpp_lib_start_lifetime_as ) && __cpp_lib_start_lifetime_as >= 202207L
     return *std::start_lifetime_as<TPayloadType>( PayloadData );
@@ -41,12 +75,15 @@ template <Lumen::Concepts::CTriviallyCopyablePayload TPayloadType>
 #endif
 }
 
-template <Lumen::Concepts::CTriviallyCopyablePayload TPayloadType>
-    requires( sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
+/* */
+
+template <Lumen::Concepts::CActorMessage TPayloadType>
+    requires( Lumen::Concepts::CTriviallyCopyablePayload<TPayloadType> and
+              sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
               alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-[[nodiscard]] Lumen::TOptional<TPayloadType> Lumen::FMessage::TryGetPayload () const noexcept
+Lumen::TOptional<TPayloadType> Lumen::FMessage::TryGetPayload () const noexcept
 {
-    if ( PayloadSize != sizeof( TPayloadType ) )
+    if ( Type != TPayloadType::MessageSchema.Id or PayloadSize != sizeof( TPayloadType ) )
     {
         return {};
     }

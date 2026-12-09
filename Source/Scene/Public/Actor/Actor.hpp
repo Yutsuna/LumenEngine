@@ -81,6 +81,9 @@ protected:
     /** @brief Provides access to the mailbox for subclasses (e.g. for Reserve()). */
     [[nodiscard]] FMailBox &GetMailbox () noexcept;
 
+    /** @brief Provides access to the emission outbox for typed subclasses (event emission). */
+    [[nodiscard]] FActorEmitContext &GetEmitContext () noexcept;
+
 private:
 
     void BeginPlay () noexcept;

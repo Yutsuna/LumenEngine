@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Actor/ActorProtocol.hpp>
 #include <Actor/ActorTypes.hpp>
 #include <SceneExport.hpp>
 
@@ -16,14 +17,15 @@ namespace Lumen
 
 /**
  * @struct FDeadLetterRecord
- * @brief Bounded diagnostic metadata for a message that was not delivered. */
+ * @brief Bounded diagnostic metadata for a message that was not delivered.
+ */
 struct SCENE_EXPORT FDeadLetterRecord
 {
     ActorID Target         = 0ULL;
     ActorID Sender         = 0ULL;
     UInt64 FrameIndex      = 0ULL;
     UInt64 SenderSequence  = 0ULL;
-    UInt32 Type            = 0U;
+    FMessageId Type        = InvalidMessageId;
     EActorSendError Reason = EActorSendError::InvalidActor;
 };
 

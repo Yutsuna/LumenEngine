@@ -18,7 +18,8 @@ namespace Lumen
 
 /**
  * @struct FActorEmission
- * @brief Message plus its deterministic routing key. */
+ * @brief Message plus its deterministic routing key.
+ */
 struct SCENE_EXPORT FActorEmission
 {
     ActorID Target        = 0ULL;
@@ -29,7 +30,8 @@ struct SCENE_EXPORT FActorEmission
 
 /**
  * @class FActorEmitContext
- * @brief Actor-confined outbox merged only after a world phase fence. */
+ * @brief Actor-confined outbox merged only after a world phase fence.
+ */
 class SCENE_EXPORT FActorEmitContext final
 {
 public:
@@ -45,6 +47,12 @@ public:
     /** @brief Returns the emissions waiting for the serial world commit. */
     [[nodiscard]] TSpan<const FActorEmission> GetEmissions () const noexcept;
 
+    /** @brief Appends one actor event to the pending event outbox without growing the reserved storage.*/
+    [[nodiscard]] TExpected<void, EActorSendError> EmitEvent ( const FMessage &InMessage ) noexcept;
+
+    /** @brief Returns the events waiting for the serial world drain. */
+    [[nodiscard]] TSpan<const FMessage> GetPendingEvents () const noexcept;
+
     /** @brief Returns the frame associated with this outbox. */
     [[nodiscard]] UInt64 GetFrameIndex () const noexcept;
 
@@ -52,10 +60,12 @@ private:
 
     void Begin ( ActorID InSender, UInt64 InFrameIndex ) noexcept;
     [[nodiscard]] UInt64 AllocateCommandSequence () noexcept;
+    void ClearPendingEvents () noexcept;
 
 private:
 
     TVector<FActorEmission> Emissions;
+    TVector<FMessage> PendingEvents;
     ActorID Sender             = 0ULL;
     UInt64 FrameIndex          = 0ULL;
     UInt64 NextSenderSequence  = 0ULL;
