@@ -7,6 +7,8 @@
 #include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
 
+#include <cstddef>
+
 #include <String/StringUtils.hpp>
 
 #include <RHI/Commands/IRHICommandList.hpp>
@@ -203,9 +205,6 @@ Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteCameraInlineConstants (
                                                                                  RHI::IRHICommandList &InCommandList ) noexcept
 {
     namespace Maths = Lumen::Maths;
-    static_assert( sizeof( Maths::FMat4x4f ) == 64U, "The forward pass inline-constant layout requires 64-byte matrices." );
-
-    Lumen::TArray<Lumen::Byte, 128U> Constants{};
 
     /**
      * INFO: Fall back to identity matrices when no camera is active.
@@ -215,13 +214,14 @@ Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteCameraInlineConstants (
     const Maths::FMat4x4f Projection = InCamera != nullptr ? InCamera->Projection : Maths::FMat4x4f::Identity();
 
     /**
-     * INFO: Pack view then projection into the first 128 bytes of the inline-constant block.
+     * INFO: Pack view then projection into the bytes preceding World; the layout offsets are
+     *       pinned by FForwardInlineConstants, never restated as magic numbers here.
      */
 
-    std::memcpy( Constants.data(), &ViewMatrix, sizeof( ViewMatrix ) );
-    std::memcpy( Constants.data() + sizeof( ViewMatrix ), &Projection, sizeof( Projection ) );
-
-    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, Constants );
+    const FForwardInlineConstants Constants{ ViewMatrix, Projection, Maths::FMat4x4f::Identity() };
+    const TSpan<const Byte> CameraBytes{ reinterpret_cast<const Byte *>( &Constants ),
+                                         static_cast<USize>( offsetof( FForwardInlineConstants, World ) ) };
+    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, CameraBytes );
 }
 
 /* */
@@ -234,7 +234,9 @@ Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteWorldInlineConstants ( 
      *       64 bytes and leaves the pass-level view/projection untouched.
      */
 
-    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 128U, Maths::AsBytes( InWorld ) );
+    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics,
+                                             static_cast<UInt32>( offsetof( FForwardInlineConstants, World ) ),
+                                             Maths::AsBytes( InWorld ) );
 }
 
 /* */

@@ -9,9 +9,13 @@
 
 #include <Core/CoreTypes.hpp>
 
+#include <Maths/Matrix.hpp>
+
 #include <String/String.hpp>
 
 #include <Templates/Vector.hpp>
+
+#include <cstddef>
 
 namespace Lumen
 {
@@ -28,22 +32,40 @@ enum class ERenderShaderFormat : UInt8
 };
 
 /**
+ * @struct FForwardInlineConstants
+ * @brief Byte layout of the forward pass inline-constant block (`LumenForward` in GLSL).
+ * @details The single C++ source of the contracted offsets: View at 0, Projection at 64 and
+ *          the per-proxy World at 128, each one GLSL std140 `mat4` stored as the bytes of a
+ *          Maths::FMat4x4f. The static assertions pin the layout so the GLSL declaration in
+ *          `Lumen/Forward.glsl` cannot silently drift from what the pass writes.
+ */
+struct RENDERER_EXPORT FForwardInlineConstants final
+{
+    Maths::FMat4x4f View;
+    Maths::FMat4x4f Projection;
+    Maths::FMat4x4f World;
+};
+
+static_assert( sizeof( FForwardInlineConstants ) == 192U );
+static_assert( offsetof( FForwardInlineConstants, View ) == 0U );
+static_assert( offsetof( FForwardInlineConstants, Projection ) == 64U );
+static_assert( offsetof( FForwardInlineConstants, World ) == 128U );
+
+/**
  * @struct FRenderShaderSet
  * @brief Portable shader bytes for the opaque forward pass; no backend object is carried.
  * @details Empty bytecode disables the forward pass and keeps the clear-only slice.
- *          The inline constant block starts with three 64-byte matrices: View at offset 0,
- *          Projection at offset 64 and the per-proxy World at offset 128, each stored as the
- *          bytes of a Maths::FMat4x4f, matching one GLSL std140 mat4. InlineConstantBytes
- *          sizes the whole block and must cover at least ForwardPassInlineConstantBytes;
- *          the forward pass writes the camera pair once per pass and the world matrix
- *          before every proxy draw, and never writes beyond those bytes. Clients loading
- *          shader files should go through ShaderCompiler's FShaderProgramLoader
+ *          InlineConstantBytes sizes the whole block and must cover at least
+ *          ForwardPassInlineConstantBytes (the FForwardInlineConstants layout); the forward
+ *          pass writes the camera pair once per pass and the world matrix before every
+ *          proxy draw, and never writes beyond those bytes. Clients loading shader files
+ *          should go through ShaderCompiler's FShaderProgramLoader
  *          (LoadForwardPassShaderSet) instead of assembling this set by hand.
  */
 struct RENDERER_EXPORT FRenderShaderSet final
 {
     /** @brief Inline-constant bytes the forward pass always writes: View, Projection and World. */
-    static constexpr UInt32 ForwardPassInlineConstantBytes = 192U;
+    static constexpr UInt32 ForwardPassInlineConstantBytes = static_cast<UInt32>( sizeof( FForwardInlineConstants ) );
 
     TVector<Byte> VertexBytecode;
     TVector<Byte> PixelBytecode;
