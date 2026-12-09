@@ -335,6 +335,60 @@ namespace
         Renderer.Join();
     }
 
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, UndersizedInlineConstantsRejectStart )
+    {
+        /**
+         * INFO: Characterization (Phase 0 of the Game SDK pivot): a shader set
+         *       whose inline-constant block cannot hold View/Projection/World
+         *       (192 bytes) is rejected at start with InvalidDesc. The pivot
+         *       keeps this single-block contract and only strengthens the
+         *       validation around it (plan §6.3).
+         */
+
+        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+        const auto DeviceResult                           = Factory.CreateDevice( false );
+        LUMEN_CHECK_HAS_VALUE( DeviceResult );
+        if ( not DeviceResult )
+        {
+            return;
+        }
+
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
+
+        FRenderer Renderer;
+        const auto Vertices                    = MakeQuadVertices();
+        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
+        const auto Indices                     = MakeQuadIndices();
+        LUMEN_CHECK_HAS_VALUE(
+            Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+
+        FRenderShaderSet UndersizedShaders    = MakeNullShaders();
+        UndersizedShaders.InlineConstantBytes = 128U;
+
+        const FRendererDesc Desc{
+            .SnapshotStream  = &Stream,
+            .Extent          = { 64U, 64U, 1U },
+            .NativeWindow    = {},
+            .Backend         = ERendererBackend::Null,
+            .CommandCapacity = 64ULL,
+            .Shaders         = UndersizedShaders,
+            .ProxyCapacity   = 32ULL,
+            .AssetCapacity   = 8ULL,
+            .Readback        = {},
+            .Feature         = {},
+        };
+        /**
+         * INFO: A failed check throws, and ~FRenderer stops/joins on unwinding, so no cleanup branch is needed here.
+         */
+        const auto Started = StartWithTestDevice( Renderer, *DeviceResult, Desc );
+        LUMEN_CHECK_HAS_ERROR( Started );
+        LUMEN_CHECK_EQ( Started.Error().Code, ERendererError::InvalidDesc );
+        LUMEN_CHECK_TRUE( Started.Error().Message.find( "192" ) != FString::npos );
+    }
+
 } // namespace
 
 } // namespace Lumen

@@ -5,7 +5,10 @@
 
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Tests/UnitTest.hpp>
+
+#include <Maths/Matrix.hpp>
 
 namespace Lumen
 {
@@ -18,7 +21,7 @@ namespace
     {
         const RHI::FRHIExpected Failed =
             MakeUnexpected( RHI::MakeRHIOutOfDate( RHI::ERHIErrorCondition::Presentation, "swapchain is out of date" ) );
-        LUMEN_TRY_EXPECT_ERROR( Failed );
+        LUMEN_TRY( Failed );
         return {};
     }
 
@@ -149,6 +152,25 @@ LUMEN_TEST( FRendererError, MacroPropagationPreservesRHIOutOfDate )
     LUMEN_CHECK_HAS_ERROR( Result );
     LUMEN_CHECK_EQ( Result.Error().Code, ERendererError::SwapchainOutOfDate );
     LUMEN_CHECK( Result.Error().Message.find( "out of date" ) != FString::npos );
+}
+
+LUMEN_TEST( FRenderShaderSet, DefaultInlineConstantBlockSpansThreeMatrices )
+{
+    /**
+     * INFO: Characterization (Phase 0 of the Game SDK pivot): the forward
+     *       pass writes one inline block — View @0, Projection @64, World
+     *       @128 (RenderForwardPass.cpp, pinned shader-side by the
+     *       ShaderCompiler forward contract tests). The total stays at
+     *       exactly 192 bytes in the pivot (§6.3): no split Frame/Object
+     *       UBOs. A shader set below this size is rejected at pass creation.
+     */
+
+    static_assert( sizeof( Maths::FMat4x4f ) == 64U );
+    static_assert( FRenderShaderSet::ForwardPassInlineConstantBytes == 192U );
+    static_assert( 3U * sizeof( Maths::FMat4x4f ) == FRenderShaderSet::ForwardPassInlineConstantBytes );
+
+    const FRenderShaderSet Shaders;
+    LUMEN_CHECK_EQ( Shaders.InlineConstantBytes, FRenderShaderSet::ForwardPassInlineConstantBytes );
 }
 
 } // namespace Lumen
