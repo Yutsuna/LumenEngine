@@ -17,13 +17,19 @@ namespace Topics
     namespace Triangle
     {
 
-        /** @brief Command topic: any module may drive the triangle spin. Failure is transport-only, like Window.SetTitle. */
-        inline constexpr Runtime::TBusRequestTopic<TriangleGame::FTriangleSpinPayload, void> SetSpin{
+        /**
+         * @brief Command topic: any module may drive the triangle spin, routed to the actor mailbox.
+         * @details Delivery is asynchronous and no outcome is returned: acceptance is observable through
+         *       SpinChanged, and a rejected payload is logged by the engine at dispatch. Several
+         *       sources are allowed; the last command wins.
+         */
+        inline constexpr Runtime::TBusCommandTopic<TriangleGame::FSetSpin> SetSpin{
             .Name = "Triangle.SetSpin",
         };
 
-        /** @brief Last accepted spin command; late subscribers receive the current value. */
-        inline constexpr Runtime::TBusTopic<TriangleGame::FTriangleSpinPayload> SpinChanged{
+        /** @brief Projection chosen by the actor: the spin it currently applies. Latest: late subscribers
+         *         receive the current value. */
+        inline constexpr Runtime::TBusEventTopic<TriangleGame::FSpinChanged> SpinChanged{
             .Name      = "Triangle.SpinChanged",
             .Retention = Runtime::EBusTopicRetention::Latest,
         };

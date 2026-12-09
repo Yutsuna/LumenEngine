@@ -210,9 +210,14 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     Subscribe( Topics::World::TickFailed, this, &FTriangleGameModule::OnTickFailed );
     Subscribe( Topics::Renderer::Status, this, &FTriangleGameModule::OnRenderStatus, Runtime::EBusTopicNeed::Optional );
 
-    Advertise( Topics::Triangle::SpinChanged );
-    Respond( Topics::Triangle::SetSpin, this, &FTriangleGameModule::OnSetSpin );
-    Publish( Topics::Triangle::SpinChanged, FTriangleSpinPayload{} );
+    /**
+     * INFO: Game service surface: the command topic is declared and routed straight into the
+     *       actor mailbox; the actor's own SpinChanged projection is relayed after each tick.
+     *       The module publishes nothing itself — the initial state arrives from OnSpawn.
+     */
+    Advertise( Topics::Triangle::SetSpin );
+    Route( Topics::Triangle::SetSpin, TriangleRef );
+    Relay( TriangleRef, Topics::Triangle::SpinChanged );
 
     LUMEN_LOG_DISPLAY( TriangleLog, "Triangle ready: arrows/WASD spin, mouse orbits, wheel zooms, R resets, Escape quits." );
     return {};
@@ -298,7 +303,7 @@ void Lumen::TriangleGame::FTriangleGameModule::OnTickFailed ( const EWorldTickEr
      *       the game policy here is only to request exit.
      */
 
-    Publish( Topics::Engine::ExitRequested, Runtime::FBusExitRequested{} );
+    Send( Topics::Engine::ExitRequested, Runtime::FBusExitRequested{} );
 }
 
 /* */
@@ -314,19 +319,16 @@ void Lumen::TriangleGame::FTriangleGameModule::OnRenderStatus ( const FRenderFra
 
 /* */
 
-void Lumen::TriangleGame::FTriangleGameModule::OnSetSpin ( const FTriangleSpinPayload &InSpin ) noexcept
-{
-    ApplySpin( InSpin );
-}
-
-/* */
-
 void Lumen::TriangleGame::FTriangleGameModule::PostSpin () noexcept
 {
-    ApplySpin( FTriangleSpinPayload{
-        .YawVelocity   = ( bRight ? SpinSpeed : 0.0F ) - ( bLeft ? SpinSpeed : 0.0F ),
-        .PitchVelocity = ( bUp ? SpinSpeed : 0.0F ) - ( bDown ? SpinSpeed : 0.0F ),
-    } );
+    /**
+     * INFO: Keyboard state becomes the normalised actor command on the game's own command
+     *       topic; Route journals it and the actor alone decides acceptance (SpinChanged).
+     */
+    Send( Topics::Triangle::SetSpin, FSetSpin{
+                                         .Yaw   = ( bRight ? 1.0F : 0.0F ) - ( bLeft ? 1.0F : 0.0F ),
+                                         .Pitch = ( bUp ? 1.0F : 0.0F ) - ( bDown ? 1.0F : 0.0F ),
+                                     } );
 }
 
 /* */
@@ -341,24 +343,6 @@ void Lumen::TriangleGame::FTriangleGameModule::ResetTriangle () noexcept
      * INFO: Reset re-poses the triangle only; the commanded spin is untouched (a held key keeps spinning).
      */
     TriangleRef.Tell( FResetPose{} );
-}
-
-/* */
-
-void Lumen::TriangleGame::FTriangleGameModule::ApplySpin ( const FTriangleSpinPayload &InSpin ) noexcept
-{
-    /**
-     * INFO: Interim adapter (Phase 3): convert the bus payload velocities to the actor's normalised command,
-     *       post through the typed reference, and republish the retained spin on transport success. The actor
-     *       event relay replaces this publication in Phase 4.
-     */
-    const TExpected<void, EWorldPostError> Posted =
-        TriangleRef.Post( FSetSpin{ .Yaw = InSpin.YawVelocity / SpinSpeed, .Pitch = InSpin.PitchVelocity / SpinSpeed } );
-    LUMEN_LOG_DISCARD( TriangleLog, Posted, "World.Post rejected" );
-    if ( Posted )
-    {
-        Publish( Topics::Triangle::SpinChanged, InSpin );
-    }
 }
 
 /* */

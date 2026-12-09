@@ -14,8 +14,8 @@
 void Lumen::TriangleGame::ATriangleActor::OnSpawn () noexcept
 {
     /**
-     * INFO: Initial state. The world drains this event at the first fence; the bus relay (Phase 4) will
-     *       replay it to late subscribers.
+     * INFO: Initial state. The world drains this event at the first fence and the bus relay
+     *       publishes it after the tick; late relays replay it from the per-actor cache.
      */
     Emit( FSpinChanged{} );
 }

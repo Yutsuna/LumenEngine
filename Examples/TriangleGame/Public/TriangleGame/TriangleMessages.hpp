@@ -57,18 +57,6 @@ namespace TriangleGame
         Float32 PitchVelocity = 0.0F;
     };
 
-    /**
-     * @struct FTriangleSpinPayload
-     * @brief Bus DTO of the game service surface (topics), in angular velocities.
-     * @details NOTE: Interim adapter: the module converts this bus payload to and from the normalised actor
-     *          command until the command topic and relay replace it (Phases 4 and 9).
-     */
-    struct FTriangleSpinPayload final
-    {
-        Float32 YawVelocity   = 0.0F;
-        Float32 PitchVelocity = 0.0F;
-    };
-
 } // namespace TriangleGame
 
 } // namespace Lumen

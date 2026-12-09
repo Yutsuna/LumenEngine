@@ -49,15 +49,11 @@ namespace TriangleGame
         void OnKeyUp ( const FInputKeyUp &InEvent ) noexcept;
         void OnTickFailed ( const EWorldTickError &InError ) noexcept;
         void OnRenderStatus ( const FRenderFrameStatus &InStatus ) noexcept;
-        void OnSetSpin ( const FTriangleSpinPayload &InSpin ) noexcept;
 
         void PostSpin () noexcept;
         void ResetTriangle () noexcept;
-        void ApplySpin ( const FTriangleSpinPayload &InSpin ) noexcept;
 
     private:
-
-        static constexpr Float32 SpinSpeed = 1.6F;
 
         FWorldOwner World;
         FRenderSession Session;
