@@ -123,13 +123,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
      */
 
     FWorldDesc Desc;
-    Desc.MaxActors        = 16ULL;
-    Desc.RenderCapacities = {
-        .TransformCapacity = 8ULL,
-        .MeshCapacity      = 8ULL,
-        .CameraCapacity    = 4ULL,
-        .LightCapacity     = 8ULL,
-    };
+    Desc.MaxActors = 16ULL;
 
     LUMEN_EXPECT( CreatedWorld, CallService( Topics::World::Create, Desc ) );
     World = std::move( CreatedWorld );
@@ -156,21 +150,12 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
      * INFO: Orbit camera.
      */
 
-    const FOrbitCameraState OrbitState = {
-        .Distance = 4.0F,
-        .Target   = Maths::FVec3f( 0.0F, 0.0F, 0.0F ),
+    const FOrbitDesc OrbitDesc{
+        .World        = World,
+        .InitialState = { .Distance = 4.0F, .Target = Maths::FVec3f( 0.0F, 0.0F, 0.0F ) },
     };
 
-    const FOrbitControllerDesc OrbitControllerDesc = {
-        .InitialState = OrbitState,
-    };
-
-    const FOrbitInitializeDesc OrbitDesc{
-        .World      = World,
-        .Controller = OrbitControllerDesc,
-    };
-
-    LUMEN_TRY( CallService( Topics::Orbit::Initialize, OrbitDesc ) );
+    LUMEN_EXPECT_INTO( Orbit, CallService( Topics::Orbit::Create, OrbitDesc ) );
 
     /**
      * INFO: Shaders, then render session (geometry was created above).
@@ -179,12 +164,9 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     LUMEN_EXPECT( TriangleShaders, ShaderLoader.LoadForwardPassShaderSet( "Triangle" ) );
 
     const FRenderSessionDesc SessionDesc{
-        .World         = World,
-        .Feature       = {},
-        .Shaders       = *TriangleShaders,
-        .ProxyCapacity = 8ULL,
-        .AssetCapacity = 8ULL,
-        .Readback      = ERenderReadbackPolicy::WhenHeadless,
+        .World   = World,
+        .Feature = {},
+        .Shaders = *TriangleShaders,
     };
 
     LUMEN_EXPECT( CreatedSession, CallService( Topics::Renderer::OpenSession, SessionDesc ) );
@@ -201,7 +183,11 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
 
     Subscribe( Topics::Input::KeyDown, this, &FTriangleGameModule::OnKeyDown, Runtime::EBusTopicNeed::Optional );
     Subscribe( Topics::Input::KeyUp, this, &FTriangleGameModule::OnKeyUp, Runtime::EBusTopicNeed::Optional );
-    Subscribe( Topics::World::TickFailed, this, &FTriangleGameModule::OnTickFailed );
+
+    /**
+     * INFO: Tick failure policy lives in the world descriptor (fail-fast by default): the world
+     *       provider publishes TickFailed, logs it once, and requests exit itself.
+     */
 
     /**
      * INFO: Game service surface: the command topic is declared and routed straight into the
@@ -212,7 +198,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     Route( Topics::Triangle::SetSpin, TriangleRef );
     Relay( TriangleRef, Topics::Triangle::SpinChanged );
 
-    LUMEN_LOG_DISPLAY( TriangleLog, "Triangle ready: arrows/WASD spin, mouse orbits, wheel zooms, R resets, Escape quits." );
+    LUMEN_LOG_DISPLAY( TriangleLog, "Triangle ready." );
     return {};
 }
 
@@ -289,18 +275,6 @@ void Lumen::TriangleGame::FTriangleGameModule::OnKeyUp ( const FInputKeyUp &InEv
 
 /* */
 
-void Lumen::TriangleGame::FTriangleGameModule::OnTickFailed ( const EWorldTickError & ) noexcept
-{
-    /**
-     * INFO: The world module already logs each distinct tick failure once;
-     *       the game policy here is only to request exit.
-     */
-
-    Send( Topics::Engine::ExitRequested, Runtime::FBusExitRequested{} );
-}
-
-/* */
-
 void Lumen::TriangleGame::FTriangleGameModule::PostSpin () noexcept
 {
     /**
@@ -319,7 +293,7 @@ void Lumen::TriangleGame::FTriangleGameModule::ResetTriangle () noexcept
 {
     bLeft = bRight = bUp = bDown = false;
 
-    LUMEN_LOG_DISCARD( TriangleLog, CallService( Topics::Orbit::Reset, FOrbitResetRequest{} ), "Orbit reset rejected" );
+    Send( Topics::Orbit::Reset, FOrbitResetRequest{ .Target = Orbit } );
 
     /**
      * INFO: Reset re-poses the triangle only; the commanded spin is untouched (a held key keeps spinning).

@@ -12,6 +12,7 @@
 #include <Engine/EngineModule.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Services/InputService.hpp>
+#include <Services/OrbitService.hpp>
 #include <Services/RendererService.hpp>
 #include <Services/WorldService.hpp>
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
@@ -47,7 +48,6 @@ namespace TriangleGame
 
         void OnKeyDown ( const FInputKeyDown &InEvent ) noexcept;
         void OnKeyUp ( const FInputKeyUp &InEvent ) noexcept;
-        void OnTickFailed ( const EWorldTickError &InError ) noexcept;
 
         void PostSpin () noexcept;
         void ResetTriangle () noexcept;
@@ -55,6 +55,7 @@ namespace TriangleGame
     private:
 
         FWorldOwner World;
+        FOrbitHandle Orbit;
         FRenderSession Session;
         FShaderProgramLoader ShaderLoader;
         ActorID Triangle = InvalidActorID;
