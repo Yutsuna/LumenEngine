@@ -488,4 +488,25 @@ LUMEN_TEST( FMessage_TryGetPayload, RejectsMismatchedPayloadSize )
     LUMEN_CHECK_FALSE( TextPayload.HasValue() );
 }
 
+LUMEN_TEST( FMessage_TryGetPayload, ReturnsPayloadForSameSizeUnderAnotherType )
+{
+    /**
+     * INFO: Characterization (Phase 0 of the Game SDK pivot): TryGetPayload
+     *       currently discriminates by PayloadSize only, never by Message.Type.
+     *       A same-size payload read under a foreign type therefore succeeds
+     *       and reinterprets the inline buffer. The typed-actor protocol
+     *       (plan §4.2) must flip this: TryGetPayload<T> will also require
+     *       Message.Id == T::MessageSchema.Id.
+     */
+
+    static_assert( sizeof( FBooleanPayload ) == sizeof( FTextPayload ) );
+
+    const FMessage Msg = FMessage::Make( 9U, 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
+
+    const TOptional<FTextPayload> ForeignPayload = Msg.TryGetPayload<FTextPayload>();
+
+    LUMEN_CHECK_TRUE( ForeignPayload.HasValue() );
+    LUMEN_CHECK_EQ( ForeignPayload->Prefix[0], static_cast<Byte>( 1U ) );
+}
+
 } // namespace Lumen

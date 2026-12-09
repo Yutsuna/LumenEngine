@@ -482,7 +482,7 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryAssignActo
      * INFO: Validate every non-label failure before the authority allocates a persistent ID. Replication has no
      *       unbind API, so a later cell/capacity/journal rejection would leak an irreversible binding.
      */
-    LUMEN_TRY_EXPECT_ERROR( Partition->CanAssignActor( InActorId, InCellId ) );
+    LUMEN_TRY( Partition->CanAssignActor( InActorId, InCellId ) );
 
     FPersistentActorId Label = InPersistentId;
     if ( IsReplicationEnabled() )
@@ -1227,7 +1227,7 @@ Lumen::FWorld::ApplyPartitionLoadCell ( const FWorldCellId InCellId, const UInt6
     {
         return MakeUnexpected( EWorldPartitionError::NotInitialized );
     }
-    LUMEN_TRY_EXPECT_ERROR( Partition->TryLoadCell( InCellId, FrameIndex, InSenderSequence ) );
+    LUMEN_TRY( Partition->TryLoadCell( InCellId, FrameIndex, InSenderSequence ) );
     SetCellActorRouting( InCellId, true );
     return {};
 }
@@ -1239,7 +1239,7 @@ Lumen::FWorld::ApplyPartitionUnloadCell ( const FWorldCellId InCellId, const UIn
     {
         return MakeUnexpected( EWorldPartitionError::NotInitialized );
     }
-    LUMEN_TRY_EXPECT_ERROR( Partition->TryUnloadCell( InCellId, FrameIndex, InSenderSequence ) );
+    LUMEN_TRY( Partition->TryUnloadCell( InCellId, FrameIndex, InSenderSequence ) );
     DetachExternalChildrenOfCell( InCellId );
     SetCellActorRouting( InCellId, false );
     return {};

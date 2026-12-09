@@ -47,14 +47,12 @@ ValidateCapacity ( const Lumen::ERenderSnapshotRecordType InRecordType,
 [[nodiscard]] Lumen::TExpected<void, Lumen::FRenderSnapshotError>
 ValidateInput ( const Lumen::FSceneExtractionInput &InInput, const Lumen::FRenderSnapshotCapacities &InCapacities ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( ValidateCapacity( Lumen::ERenderSnapshotRecordType::Transform, InInput.Transforms.size(),
-                                              InCapacities.TransformCapacity ) );
-    LUMEN_TRY_EXPECT_ERROR(
-        ValidateCapacity( Lumen::ERenderSnapshotRecordType::Mesh, InInput.Meshes.size(), InCapacities.MeshCapacity ) );
-    LUMEN_TRY_EXPECT_ERROR(
+    LUMEN_TRY( ValidateCapacity( Lumen::ERenderSnapshotRecordType::Transform, InInput.Transforms.size(),
+                                 InCapacities.TransformCapacity ) );
+    LUMEN_TRY( ValidateCapacity( Lumen::ERenderSnapshotRecordType::Mesh, InInput.Meshes.size(), InCapacities.MeshCapacity ) );
+    LUMEN_TRY(
         ValidateCapacity( Lumen::ERenderSnapshotRecordType::Camera, InInput.Cameras.size(), InCapacities.CameraCapacity ) );
-    LUMEN_TRY_EXPECT_ERROR(
-        ValidateCapacity( Lumen::ERenderSnapshotRecordType::Light, InInput.Lights.size(), InCapacities.LightCapacity ) );
+    LUMEN_TRY( ValidateCapacity( Lumen::ERenderSnapshotRecordType::Light, InInput.Lights.size(), InCapacities.LightCapacity ) );
 
     for ( Lumen::USize MeshIndex = 0ULL; MeshIndex < InInput.Meshes.size(); ++MeshIndex )
     {
@@ -128,7 +126,7 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError>
 Lumen::FSceneExtractor::Publish ( const FSceneExtractionInput &InInput ) noexcept
 {
     LUMEN_ASSERT( Stream != nullptr );
-    LUMEN_TRY_EXPECT_ERROR( ValidateInput( InInput, Stream->Capacities ) );
+    LUMEN_TRY( ValidateInput( InInput, Stream->Capacities ) );
 
     const FRenderSnapshotHeader Header{
         .WorldId          = InInput.WorldId,

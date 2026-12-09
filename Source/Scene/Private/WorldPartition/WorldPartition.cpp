@@ -14,7 +14,7 @@ Lumen::FWorldPartition::~FWorldPartition () noexcept = default;
 Lumen::TExpected<void, Lumen::EWorldPartitionError>
 Lumen::FWorldPartition::Initialize ( const FWorldPartitionConfig &InConfig ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InConfig.Validate() );
+    LUMEN_TRY( InConfig.Validate() );
     if ( bInitialized )
     {
         return MakeUnexpected( EWorldPartitionError::AlreadyInitialized );
@@ -95,7 +95,7 @@ Lumen::FWorldPartition::CanUnassignActor ( const ActorID InActorId ) const noexc
 Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryAssignActor (
     const ActorID InActorId, const FWorldCellId InCellId, const FPersistentActorId InPersistentId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CanAssignActor( InActorId, InCellId ) );
+    LUMEN_TRY( CanAssignActor( InActorId, InCellId ) );
     if ( not InPersistentId.IsValid() )
     {
         return MakeUnexpected( EWorldPartitionError::InvalidPersistentId );
@@ -132,7 +132,7 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryA
 
 Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryUnassignActor ( const ActorID InActorId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CanUnassignActor( InActorId ) );
+    LUMEN_TRY( CanUnassignActor( InActorId ) );
     const auto ActorFound = ActorIndex.find( InActorId );
     /** INFO: Redundant guard: CanUnassignActor validated membership, but the optimiser cannot prove iterator validity. */
     if ( ActorFound == ActorIndex.end() )

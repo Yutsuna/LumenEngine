@@ -222,4 +222,35 @@ LUMEN_TEST( FWorld_Capacity, SpatialSpawnRollsBackWhenRegistryIsFull )
     LUMEN_CHECK_EQ( World.GetSpatialRegistry().GetCommittedView().EntityIDs.size(), 1ULL );
 }
 
+LUMEN_TEST( FWorld_Capacity, DefaultRenderCapacitiesPublishOnlyAnEmptyScene )
+{
+    /**
+     * INFO: Characterization (Phase 0 of the Game SDK pivot): an all-zero
+     *       RenderCapacities (the FWorldDesc{} default) disables extraction
+     *       implicitly — publishing an empty scene succeeds, but the first
+     *       visible entity is a structured CapacityExceeded on Transform
+     *       with Capacity 0. Derived capacities (plan §8.5) will flip the
+     *       default: Rendering engaged with zeros derives from MaxActors.
+     */
+
+    FWorld EmptyWorld;
+    LUMEN_CHECK_HAS_VALUE( EmptyWorld.PublishRenderSnapshot() );
+
+    FWorldDesc Desc;
+    Desc.WorkerCount = 1U;
+    Desc.MaxActors   = 4ULL;
+
+    FWorld World( Desc );
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned =
+        World.TrySpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
+    LUMEN_CHECK_HAS_VALUE( Spawned );
+
+    const TExpected<FRenderSnapshotHeader, FRenderSnapshotError> Published = World.PublishRenderSnapshot();
+    LUMEN_CHECK_HAS_ERROR( Published );
+    LUMEN_CHECK_EQ( Published.Error().Code, ERenderSnapshotErrorCode::CapacityExceeded );
+    LUMEN_CHECK_EQ( Published.Error().RecordType, ERenderSnapshotRecordType::Transform );
+    LUMEN_CHECK_EQ( Published.Error().RequiredCount, 1ULL );
+    LUMEN_CHECK_EQ( Published.Error().Capacity, 0ULL );
+}
+
 } // namespace Lumen
