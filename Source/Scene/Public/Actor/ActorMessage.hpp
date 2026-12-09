@@ -96,6 +96,16 @@ struct alignas( 64 ) SCENE_EXPORT FMessage
                   sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
                   alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
     [[nodiscard]] TOptional<TPayloadType> TryGetPayload () const noexcept;
+
+    /**
+     * @brief Gets the payload when the message carries this exact event schema identity and payload size.
+     * @return The payload copy, or an empty optional when identity or size do not match.
+     */
+    template <Concepts::CActorEvent TPayloadType>
+        requires( Concepts::CTriviallyCopyablePayload<TPayloadType> and
+                  sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
+                  alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
+    [[nodiscard]] TOptional<TPayloadType> TryGetEvent () const noexcept;
 };
 
 static_assert( sizeof( FMessage ) == 128, "FMessage should be exactly 128 bytes." );

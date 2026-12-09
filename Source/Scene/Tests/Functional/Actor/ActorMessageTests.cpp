@@ -28,6 +28,26 @@ namespace
         Int32 Value = 0;
     };
 
+    /** @brief Minimal event used for TryGetEvent round trips. */
+    struct FChangedProbeEvent
+    {
+        LUMEN_ACTOR_EVENT( "Tests.ChangedProbeEvent" )
+
+        Int32 Total     = 0;
+        UInt32 Sequence = 0U;
+    };
+
+    /** @brief Same-size foreign event, rejected by schema identity rather than size. */
+    struct FBooleanProbeEvent
+    {
+        LUMEN_ACTOR_EVENT( "Tests.BooleanProbeEvent" )
+
+        Bool bFlag  = false;
+        Int32 Value = 0;
+    };
+
+    /* */
+
     /** @brief Padding free payload, guaranteeing a bitexact memory image. */
     struct FTextPayload
     {
@@ -511,6 +531,81 @@ LUMEN_TEST( FMessage_TryGetPayload, RejectsPayloadForSameSizeUnderAnotherType )
 
     LUMEN_CHECK_TRUE( OwnPayload.HasValue() );
     LUMEN_CHECK_EQ( OwnPayload->Value, 42 );
+}
+
+/**
+ * TryGetEvent (Phase 4, increment 1)
+ */
+
+LUMEN_TEST( FMessage_TryGetEvent, ReturnsEventForExactSchema )
+{
+    const FMessage Msg = FMessage::MakeEvent<FChangedProbeEvent>( 5ULL, FChangedProbeEvent{ .Total = 42, .Sequence = 3U } );
+
+    const TOptional<FChangedProbeEvent> Event = Msg.TryGetEvent<FChangedProbeEvent>();
+
+    LUMEN_CHECK_TRUE( Event.HasValue() );
+    LUMEN_CHECK_EQ( Event->Total, 42 );
+    LUMEN_CHECK_EQ( Event->Sequence, 3U );
+}
+
+LUMEN_TEST( FMessage_TryGetEvent, RejectsHeaderOnlyMessage )
+{
+    const FMessage Msg = FMessage::Make( 9U, 5ULL );
+
+    const TOptional<FChangedProbeEvent> Event = Msg.TryGetEvent<FChangedProbeEvent>();
+
+    /**
+     * INFO: A header-only message carries no payload: TryGetEvent stays empty instead of
+     *       surfacing the zeroed buffer as a plausible event.
+     */
+    LUMEN_CHECK_FALSE( Event.HasValue() );
+}
+
+LUMEN_TEST( FMessage_TryGetEvent, RejectsEventForSameSizeUnderAnotherEvent )
+{
+    /**
+     * INFO: TryGetEvent discriminates by event schema identity AND size, mirroring
+     *       TryGetPayload: same-size foreign events (and actor messages, whose schema
+     *       identity lives in the same 64-bit space) are rejected, never reinterpreted.
+     *       Relay thunks rely on this to skip forged or misrouted drain entries.
+     */
+
+    static_assert( sizeof( FChangedProbeEvent ) == sizeof( FBooleanProbeEvent ) );
+    static_assert( sizeof( FChangedProbeEvent ) == sizeof( FBooleanPayload ) );
+
+    const FMessage Msg = FMessage::MakeEvent<FChangedProbeEvent>( 5ULL, FChangedProbeEvent{ .Total = 7, .Sequence = 1U } );
+
+    LUMEN_CHECK_FALSE( Msg.TryGetEvent<FBooleanProbeEvent>().HasValue() );
+    LUMEN_CHECK_TRUE( Msg.TryGetEvent<FChangedProbeEvent>().HasValue() );
+
+    const FMessage MessageMsg = FMessage::Make<FBooleanPayload>( 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
+
+    LUMEN_CHECK_FALSE( MessageMsg.TryGetEvent<FChangedProbeEvent>().HasValue() );
+    LUMEN_CHECK_FALSE( MessageMsg.TryGetEvent<FBooleanProbeEvent>().HasValue() );
+    LUMEN_CHECK_TRUE( MessageMsg.TryGetPayload<FBooleanPayload>().HasValue() );
+}
+
+LUMEN_TEST( FMessage_TryGetEvent, RejectsMismatchedPayloadSize )
+{
+    /**
+     * INFO: Forged header with the exact event identity but a wrong recorded size (pattern of
+     *       TActor_Dispatch.RejectsInvalidAndForgedPayloadsBeforeHandle): only the PayloadSize
+     *       branch of TryGetEvent can reject this message, pinning that half of the check.
+     */
+    FMessage Forged;
+    Forged.Type        = FChangedProbeEvent::EventName.Id;
+    Forged.Sender      = 5ULL;
+    Forged.PayloadSize = 3U;
+
+    LUMEN_CHECK_FALSE( Forged.TryGetEvent<FChangedProbeEvent>().HasValue() );
+    LUMEN_CHECK_FALSE( Forged.TryGetEvent<FBooleanProbeEvent>().HasValue() );
+
+    /**
+     * INFO: The same forged size under a foreign identity stays rejected as well.
+     */
+    Forged.Type = FBooleanProbeEvent::EventName.Id;
+
+    LUMEN_CHECK_FALSE( Forged.TryGetEvent<FBooleanProbeEvent>().HasValue() );
 }
 
 } // namespace Lumen

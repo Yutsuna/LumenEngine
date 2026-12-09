@@ -89,3 +89,18 @@ Lumen::TOptional<TPayloadType> Lumen::FMessage::TryGetPayload () const noexcept
     }
     return TOptional<TPayloadType>( GetPayload<TPayloadType>() );
 }
+
+/* */
+
+template <Lumen::Concepts::CActorEvent TPayloadType>
+    requires( Lumen::Concepts::CTriviallyCopyablePayload<TPayloadType> and
+              sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
+              alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
+Lumen::TOptional<TPayloadType> Lumen::FMessage::TryGetEvent () const noexcept
+{
+    if ( Type != TPayloadType::EventName.Id or PayloadSize != sizeof( TPayloadType ) )
+    {
+        return {};
+    }
+    return TOptional<TPayloadType>( GetPayload<TPayloadType>() );
+}
