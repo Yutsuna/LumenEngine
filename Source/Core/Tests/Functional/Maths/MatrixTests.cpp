@@ -3,8 +3,8 @@
  * @brief Exhaustive functional tests for Maths::TMatrix and TransformAABB.
  */
 
-#include <Maths/Scalar.hpp>
 #include <Maths/Matrix.hpp>
+#include <Maths/Scalar.hpp>
 #include <Maths/Vec.hpp>
 #include <Tests/UnitTest.hpp>
 
