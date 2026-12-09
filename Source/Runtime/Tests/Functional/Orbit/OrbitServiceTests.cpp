@@ -332,6 +332,18 @@ LUMEN_TEST( FEngineOrbitModule_Initialize, RejectsInvalidWorldDoubleInitializeAn
     LUMEN_CHECK_HAS_ERROR( EmptyWorld );
     LUMEN_CHECK_EQ( EmptyWorld.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
 
+    /**
+     * INFO: A handle whose owner already requested closure retains its storage but is closed: the
+     *       initialization must reject it (never dereference its gated accessors), and the rejection
+     *       must not consume the single initialization attempt, so the valid init below still works.
+     */
+    FWorldOwner ClosedOwner = CreateWorld( Bus );
+    FWorldHandle ClosedHandle = ClosedOwner;
+    ClosedOwner.Reset();
+    const Runtime::TRuntimeResult<void> ClosedWorld = RequestInitialize( Bus, ClosedHandle );
+    LUMEN_CHECK_HAS_ERROR( ClosedWorld );
+    LUMEN_CHECK_EQ( ClosedWorld.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+
     LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, World ) );
 
     const Runtime::TRuntimeResult<void> SecondInitialize = RequestInitialize( Bus, World );
