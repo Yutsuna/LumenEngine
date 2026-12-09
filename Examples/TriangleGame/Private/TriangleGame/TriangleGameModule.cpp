@@ -136,9 +136,13 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
      * INFO: Spawn Gameplay actor + spatial registration.
      */
 
-    LUMEN_EXPECT( Spawned,
-                  World.TrySpawnSpatialActor<ATriangleActor>( Maths::FMat4x4f::Identity(), World.Get()->GetSpatialRegistry() ) );
-    Triangle = Spawned->GetId();
+    /**
+     * INFO: Interim typed spawn (Phase 3 adapter): the world injects the spatial context and registers the
+     *       actor spatially with an identity transform; the descriptive FSpawnDesc form arrives in Phase 7.
+     */
+    LUMEN_EXPECT( SpawnedRef, World.Spawn<ATriangleActor>() );
+    TriangleRef = SpawnedRef;
+    Triangle    = TriangleRef.GetId();
 
     /**
      * INFO: Authored content. ProxyId selects the committed transform;
@@ -332,30 +336,28 @@ void Lumen::TriangleGame::FTriangleGameModule::ResetTriangle () noexcept
     bLeft = bRight = bUp = bDown = false;
 
     LUMEN_LOG_DISCARD( TriangleLog, CallService( Topics::Orbit::Reset, FOrbitResetRequest{} ), "Orbit reset rejected" );
-    PostToTriangle( FMessage::Make( ETriangleMessage::ResetSpin, InvalidActorID ), FTriangleSpinPayload{} );
+
+    /**
+     * INFO: Reset re-poses the triangle only; the commanded spin is untouched (a held key keeps spinning).
+     */
+    TriangleRef.Tell( FResetPose{} );
 }
 
 /* */
 
 void Lumen::TriangleGame::FTriangleGameModule::ApplySpin ( const FTriangleSpinPayload &InSpin ) noexcept
 {
-    PostToTriangle( FMessage::Make( ETriangleMessage::SetSpin, InvalidActorID, InSpin ), InSpin );
-}
-
-/* */
-
-void Lumen::TriangleGame::FTriangleGameModule::PostToTriangle ( const FMessage &InMessage,
-                                                                const FTriangleSpinPayload &InRetainedSpin ) noexcept
-{
     /**
-     * INFO: Posts to the world, republishing the retained spin on success.
+     * INFO: Interim adapter (Phase 3): convert the bus payload velocities to the actor's normalised command,
+     *       post through the typed reference, and republish the retained spin on transport success. The actor
+     *       event relay replaces this publication in Phase 4.
      */
-
-    const TExpected<void, EWorldPostError> Posted = World.Post( Triangle, InMessage );
+    const TExpected<void, EWorldPostError> Posted =
+        TriangleRef.Post( FSetSpin{ .Yaw = InSpin.YawVelocity / SpinSpeed, .Pitch = InSpin.PitchVelocity / SpinSpeed } );
     LUMEN_LOG_DISCARD( TriangleLog, Posted, "World.Post rejected" );
     if ( Posted )
     {
-        Publish( Topics::Triangle::SpinChanged, InRetainedSpin );
+        Publish( Topics::Triangle::SpinChanged, InSpin );
     }
 }
 

@@ -1,14 +1,13 @@
 /**
  * @file TriangleActor.hpp
- * @brief Gameplay actor: integrates spin and publishes its transform through the injected registry.
+ * @brief Gameplay actor: owns the triangle orientation. Deterministic and journal-replayable.
  */
 
 #pragma once
 
-#include <Actor/Actor.hpp>
-#include <Actor/ActorMessage.hpp>
-#include <Maths/Matrix.hpp>
-#include <World/WorldSpatialRegistry.hpp>
+#include <World/SpatialActor.hpp>
+
+#include <TriangleGame/TriangleMessages.hpp>
 
 namespace Lumen
 {
@@ -18,33 +17,40 @@ namespace TriangleGame
 
     /**
      * @class ATriangleActor
-     * @brief Owns the triangle orientation; deterministic, journal-replayable, bus-agnostic.
-     * @details Same injection pattern as ACameraActor: the registry is the only render boundary.
+     * @brief Integrates the spin and publishes its pose. Knows neither the bus, nor the input, nor the renderer.
+     * @details The engine generates Receive() from Messages and validates payloads before Handle(). The spatial
+     *          registry arrives through the world-built context; this actor never sees it.
      */
-    class ATriangleActor final : public AActor
+    class ATriangleActor final : public TSpatialActor<ATriangleActor>
     {
     public:
 
-        ATriangleActor ( ActorID InId, FSpatialRegistry &InRegistry ) noexcept;
+        using Messages = TMessageList<FSetSpin, FResetPose>;
+        using Events   = TEventList<FSpinChanged>;
 
-        void Receive ( const FMessage &InMessage ) noexcept override;
-        void OnTick ( Float64 InDeltaTime ) noexcept override;
+        using TSpatialActor::OnFixedTick;
+        using TSpatialActor::OnTick;
+        using TSpatialActor::TSpatialActor;
 
-        LUMEN_ACTOR_BODY( ATriangleActor )
+        void OnSpawn () noexcept;
+        void OnTick ( Float32 InDelta ) noexcept;
+
+        void Handle ( const FSetSpin &InCommand ) noexcept;
+        void Handle ( const FResetPose &InCommand ) noexcept;
 
     private:
 
-        void PublishTransform () noexcept;
+        void PublishPose () noexcept;
 
     private:
 
-        static constexpr Float32 MaxPitch = 1.45F;
+        static constexpr Float32 SpinSpeed = 1.6F;  /**< rad/s at full input. */
+        static constexpr Float32 MaxPitch  = 1.45F; /**< rad, just under 90 degrees. */
 
-        FSpatialRegistry *Registry = nullptr;
-        Float32 Yaw                = 0.0F;
-        Float32 Pitch              = 0.0F;
-        Float32 YawVelocity        = 0.0F;
-        Float32 PitchVelocity      = 0.0F;
+        Float32 Yaw           = 0.0F;
+        Float32 Pitch         = 0.0F;
+        Float32 YawVelocity   = 0.0F;
+        Float32 PitchVelocity = 0.0F;
     };
 
 } // namespace TriangleGame

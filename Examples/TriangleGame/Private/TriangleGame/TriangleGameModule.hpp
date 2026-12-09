@@ -16,6 +16,7 @@
 #include <Services/WorldService.hpp>
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
 
+#include <TriangleGame/TriangleActor.hpp>
 #include <TriangleGame/TriangleMessages.hpp>
 
 namespace Lumen
@@ -53,7 +54,6 @@ namespace TriangleGame
         void PostSpin () noexcept;
         void ResetTriangle () noexcept;
         void ApplySpin ( const FTriangleSpinPayload &InSpin ) noexcept;
-        void PostToTriangle ( const FMessage &InMessage, const FTriangleSpinPayload &InRetainedSpin ) noexcept;
 
     private:
 
@@ -63,6 +63,7 @@ namespace TriangleGame
         FRenderSession Session;
         FShaderProgramLoader ShaderLoader;
         ActorID Triangle = InvalidActorID;
+        TActorRef<ATriangleActor> TriangleRef;
 
         Bool bLeft      = false;
         Bool bRight     = false;

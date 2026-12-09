@@ -1,129 +1,80 @@
 /**
  * @file TriangleActor.cpp
- * @brief Spin integration and transform publication.
+ * @brief Spin integration and pose publication.
  */
 
 #include <TriangleGame/TriangleActor.hpp>
-#include <TriangleGame/TriangleMessages.hpp>
 
-#include <Logging/Logger.hpp>
-#include <Templates/Optional.hpp>
-#include <TriangleGame/TriangleGameModule.hpp>
+#include <Maths/Scalar.hpp>
 
 /**
  * Public
  */
 
-Lumen::TriangleGame::ATriangleActor::ATriangleActor ( ActorID InId, FSpatialRegistry &InRegistry ) noexcept
-    : AActor( InId ), Registry( &InRegistry )
+void Lumen::TriangleGame::ATriangleActor::OnSpawn () noexcept
 {
-    /* */
+    /**
+     * INFO: Initial state. The world drains this event at the first fence; the bus relay (Phase 4) will
+     *       replay it to late subscribers.
+     */
+    Emit( FSpinChanged{} );
 }
 
 /* */
 
-void Lumen::TriangleGame::ATriangleActor::Receive ( const FMessage &InMessage ) noexcept
+void Lumen::TriangleGame::ATriangleActor::OnTick ( const Float32 InDelta ) noexcept
 {
-    switch ( InMessage.Type )
+    /**
+     * INFO: An idle actor costs nothing: no matrix, no publication.
+     */
+    if ( YawVelocity == 0.0F and PitchVelocity == 0.0F )
     {
-
-        /**
-         * INFO: On SetSpin
-         */
-
-    case ETriangleMessage::SetSpin:
-    {
-
-        /**
-         * INFO: Check if the payload is valid
-         */
-
-        const TOptional<FTriangleSpinPayload> Payload = InMessage.TryGetPayload<FTriangleSpinPayload>();
-        if ( not Payload )
-        {
-            LUMEN_LOG_WARNING( TriangleLog, "ATriangleActor: SetSpin message carries no FTriangleSpinPayload." );
-            break;
-        }
-
-        /**
-         * INFO: Ensure the payload values are finite
-         */
-
-        if ( not std::isfinite( Payload->YawVelocity ) or not std::isfinite( Payload->PitchVelocity ) )
-        {
-            LUMEN_LOG_WARNING( TriangleLog, "ATriangleActor: refusing non-finite spin velocities." );
-            break;
-        }
-
-        /**
-         * INFO: Set the spin velocities
-         */
-
-        YawVelocity   = Payload->YawVelocity;
-        PitchVelocity = Payload->PitchVelocity;
-        break;
+        return;
     }
 
-        /**
-         * INFO: On ResetSpin
-         */
-
-    case ETriangleMessage::ResetSpin:
-    {
-        /**
-         * INFO: Reset the spin velocities
-         */
-
-        Yaw = Pitch = YawVelocity = PitchVelocity = 0.0F;
-        PublishTransform();
-        break;
-    }
-    default:
-        break;
-    }
+    Yaw   = Maths::WrapAngle( Yaw + YawVelocity * InDelta );
+    Pitch = Maths::Clamp( Pitch + PitchVelocity * InDelta, -MaxPitch, MaxPitch );
+    PublishPose();
 }
 
 /* */
 
-void Lumen::TriangleGame::ATriangleActor::OnTick ( Float64 InDeltaTime ) noexcept
+void Lumen::TriangleGame::ATriangleActor::Handle ( const FSetSpin &InCommand ) noexcept
 {
-    const Float32 Delta         = static_cast<Float32>( InDeltaTime );
-    const Float32 PreviousYaw   = Yaw;
-    const Float32 PreviousPitch = Pitch;
-
-    Yaw += YawVelocity * Delta;
-    Pitch += PitchVelocity * Delta;
+    const Float32 NewYawVelocity   = InCommand.Yaw * SpinSpeed;
+    const Float32 NewPitchVelocity = InCommand.Pitch * SpinSpeed;
 
     /**
-     * INFO: Gameplay policy lives here, not in the input glue.
+     * INFO: Exact comparison is intentional: velocities come from quantised input, and the check
+     *       only avoids emitting an event that says nothing new.
      */
-
-    if ( Pitch < -MaxPitch )
+    if ( NewYawVelocity == YawVelocity and NewPitchVelocity == PitchVelocity )
     {
-        Pitch = -MaxPitch;
-    }
-    else if ( Pitch > MaxPitch )
-    {
-        Pitch = MaxPitch;
+        return;
     }
 
-    /**
-     * INFO: Publishes only when integration changed the angles: an idle actor
-     *       must not pay an atomic update plus dirty marking every tick for
-     *       the same transform.
-     */
+    YawVelocity   = NewYawVelocity;
+    PitchVelocity = NewPitchVelocity;
+    Emit( FSpinChanged{ .YawVelocity = YawVelocity, .PitchVelocity = PitchVelocity } );
+}
 
-    if ( Yaw != PreviousYaw or Pitch != PreviousPitch )
-    {
-        PublishTransform();
-    }
+/* */
+
+void Lumen::TriangleGame::ATriangleActor::Handle ( const FResetPose & ) noexcept
+{
+    Yaw   = 0.0F;
+    Pitch = 0.0F;
+    PublishPose();
 }
 
 /**
  * Private
  */
 
-void Lumen::TriangleGame::ATriangleActor::PublishTransform () noexcept
+void Lumen::TriangleGame::ATriangleActor::PublishPose () noexcept
 {
-    Registry->UpdateTransform( GetId(), Maths::FMat4x4f::RotateY( Yaw ) * Maths::FMat4x4f::RotateX( Pitch ) );
+    /**
+     * INFO: SetTransform drops identical matrices, so republishing an unchanged pose is free.
+     */
+    SetTransform( Maths::FMat4x4f::RotateY( Yaw ) * Maths::FMat4x4f::RotateX( Pitch ) );
 }
