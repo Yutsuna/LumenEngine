@@ -46,7 +46,7 @@ Lumen::RHIOpenGL::FOpenGLDeviceContext::Create ( const RHI::FRHIAdapterInfo &InA
 
     FOpenGLNativeLimits NativeLimits;
     const FGLDispatchTable &Dispatch = Context->GetDispatch();
-    LUMEN_TRY_EXPECT_ERROR( Context->ExecuteOnGLThread( [&Dispatch, &NativeLimits] () noexcept
+    LUMEN_TRY( Context->ExecuteOnGLThread( [&Dispatch, &NativeLimits] () noexcept
     {
         Dispatch.GetIntegerv( GlMaxUniformBufferBindings, &NativeLimits.MaxUniformBufferBindings );
         Dispatch.GetIntegerv( GlMaxShaderStorageBufferBindings, &NativeLimits.MaxShaderStorageBufferBindings );

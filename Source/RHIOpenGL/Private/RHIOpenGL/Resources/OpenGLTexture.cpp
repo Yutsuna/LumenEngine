@@ -24,12 +24,12 @@ Lumen::RHIOpenGL::FOpenGLTexture::Create ( TSharedRef<FOpenGLDeviceContext> InCo
                                            const RHI::FRHITextureDesc &InDesc,
                                            const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
-    LUMEN_TRY_EXPECT_ERROR( ValidateLimits( *InContext, InDesc ) );
+    LUMEN_TRY( InDesc.Validate() );
+    LUMEN_TRY( ValidateLimits( *InContext, InDesc ) );
 
     TSharedRef<FOpenGLTexture> Texture =
         MakeShared<FOpenGLTexture>( static_cast<TSharedRef<FOpenGLDeviceContext> &&>( InContext ), InDesc, InId );
-    LUMEN_TRY_EXPECT_ERROR( Texture->AllocateStorage() );
+    LUMEN_TRY( Texture->AllocateStorage() );
     return Texture;
 }
 
@@ -40,8 +40,8 @@ Lumen::RHIOpenGL::FOpenGLTexture::CreatePlaced ( TSharedRef<FOpenGLDeviceContext
                                                  const RHI::FRHIAllocation &InAllocation,
                                                  const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
-    LUMEN_TRY_EXPECT_ERROR( ValidateLimits( *InContext, InDesc ) );
+    LUMEN_TRY( InDesc.Validate() );
+    LUMEN_TRY( ValidateLimits( *InContext, InDesc ) );
     if ( not InAllocation.IsValid() or InAllocation.Heap != InHeap.Get() )
     {
         return TUnexpected( RHI::MakeRHIInvalidMemory( "Placed texture allocation does not identify the supplied heap." ) );
@@ -75,7 +75,7 @@ Lumen::RHIOpenGL::FOpenGLTexture::CreatePlaced ( TSharedRef<FOpenGLDeviceContext
 
     TSharedRef<FOpenGLTexture> Texture =
         MakeShared<FOpenGLTexture>( static_cast<TSharedRef<FOpenGLDeviceContext> &&>( InContext ), InDesc, InId );
-    LUMEN_TRY_EXPECT_ERROR( Texture->AllocateStorage() );
+    LUMEN_TRY( Texture->AllocateStorage() );
     Texture->ParentHeap      = TOptional<TSharedRef<RHI::IRHIHeap>>( static_cast<TSharedRef<RHI::IRHIHeap> &&>( InHeap ) );
     Texture->PlacementOffset = InAllocation.Offset;
     return Texture;

@@ -50,7 +50,7 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLDescriptorAllocator>
 Lumen::RHIOpenGL::FOpenGLDescriptorAllocator::Create ( const RHI::FRHIDescriptorAllocatorDesc &InDesc,
                                                        const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     TSharedRef<FOpenGLDescriptorPoolBackend> Backend = GetSharedBackend();
     return MakeShared<FOpenGLDescriptorAllocator>( InDesc, *Backend,
                                                    static_cast<TSharedRef<FOpenGLDescriptorPoolBackend> &&>( Backend ), InId );

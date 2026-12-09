@@ -642,7 +642,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
 
     case EOpenGLCommandOpcode::EndDebugRegion:
     {
-        LUMEN_TRY_EXPECT_ERROR( InStream.Read( InIndex ) );
+        LUMEN_TRY( InStream.Read( InIndex ) );
         if ( InState.DebugGroupDepth != 0U and InState.Dispatch.DebugMessagePopGroup != nullptr )
         {
             InState.Dispatch.DebugMessagePopGroup();
@@ -694,7 +694,7 @@ Lumen::RHIOpenGL::FOpenGLCommandExecutor::Create ( TSharedRef<FOpenGLDeviceConte
             }
         }
     } );
-    LUMEN_TRY_EXPECT_ERROR( Created );
+    LUMEN_TRY( Created );
     if ( Buffer == 0U or VertexArray == 0U )
     {
         if ( Buffer != 0U or VertexArray != 0U )
@@ -796,7 +796,7 @@ Lumen::RHIOpenGL::FOpenGLCommandExecutor::Execute ( const RHI::FRHICommandStream
             }
         }
     } );
-    LUMEN_TRY_EXPECT_ERROR( Posted );
-    LUMEN_TRY_EXPECT_ERROR( ReplayResult );
+    LUMEN_TRY( Posted );
+    LUMEN_TRY( ReplayResult );
     return {};
 }

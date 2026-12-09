@@ -30,7 +30,7 @@ LUMEN_RHI_OBJECT_FORWARDERS( RHIOpenGL, FOpenGLCommandAllocator );
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandAllocator::Reset ( const RHI::FRHITimelineValue InCompleted ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RHI::FRHICommandAllocatorBase::Reset( InCompleted ) );
+    LUMEN_TRY( RHI::FRHICommandAllocatorBase::Reset( InCompleted ) );
     Algo::ForEach( Lists, [InCompleted] ( FOpenGLCommandList *List )
     {
         ( void )List->MarkCompleted( InCompleted );

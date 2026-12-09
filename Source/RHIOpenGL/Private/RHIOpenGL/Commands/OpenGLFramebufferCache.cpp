@@ -87,7 +87,7 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
         const UInt32 HitColorCount          = GetColorCount( InDesc );
         GLuint AttachedFramebuffer          = 0U;
         const FGLDispatchTable &HitDispatch = Context->GetDispatch();
-        LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( [&] () noexcept
+        LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( [&] () noexcept
         {
             for ( UInt32 Index = 0U; Index < HitColorCount and Index < MaxOpenGLCommandColorAttachments; ++Index )
             {
@@ -109,7 +109,7 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
             return AttachedFramebuffer;
         }
         Entries.erase( Entries.begin() + ( Found - Entries.data() ) );
-        LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( [&HitDispatch, HitFramebuffer] () noexcept
+        LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( [&HitDispatch, HitFramebuffer] () noexcept
         {
             HitDispatch.DeleteFramebuffers( 1, &HitFramebuffer );
         } ) );
@@ -149,7 +149,7 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
             NativeFramebuffer = 0U;
         }
     } );
-    LUMEN_TRY_EXPECT_ERROR( Created );
+    LUMEN_TRY( Created );
     if ( NativeFramebuffer == 0U )
     {
         return TUnexpected(
@@ -169,7 +169,7 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
     {
         const GLuint EvictedFramebuffer = Entries.front().Framebuffer;
         Entries.erase( Entries.begin() );
-        LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, EvictedFramebuffer] () noexcept
+        LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, EvictedFramebuffer] () noexcept
         {
             Dispatch.DeleteFramebuffers( 1, &EvictedFramebuffer );
         } ) );

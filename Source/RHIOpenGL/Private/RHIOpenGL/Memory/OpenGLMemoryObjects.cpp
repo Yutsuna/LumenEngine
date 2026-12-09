@@ -110,7 +110,7 @@ LUMEN_RHI_OBJECT_FORWARDERS( RHIOpenGL, FOpenGLBufferPool );
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLBufferPool::Acquire ( const RHI::FRHIBufferDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     const HAL::TLockGuard Lock( Mutex );
     const auto Found = Algo::FindIf( Available.begin(), Available.end(),
                                      [&InDesc] ( const TSharedRef<RHI::IRHIBuffer> &InBuffer ) noexcept -> Bool
@@ -206,7 +206,7 @@ void Lumen::RHIOpenGL::FOpenGLTransientResourceAllocator::BeginBatch () noexcept
 Lumen::TExpected<Lumen::TVector<Lumen::RHI::FRHITransientAllocation>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLTransientResourceAllocator::Allocate ( const RHI::FRHITransientBatch &InBatch ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InBatch.Validate() );
+    LUMEN_TRY( InBatch.Validate() );
     const HAL::TLockGuard Lock( Mutex );
     if ( not bInBatch )
     {
@@ -377,14 +377,14 @@ Lumen::RHIOpenGL::FOpenGLDefragmenter::BuildPlan ( const TSpan<const RHI::FRHIAl
         }
     }
 
-    LUMEN_TRY_EXPECT_ERROR( Plan.Validate() );
+    LUMEN_TRY( Plan.Validate() );
     return Plan;
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLDefragmenter::Execute ( const RHI::FRHIDefragPlan &InPlan ) noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "Defragmenter::Execute" ) );
-    LUMEN_TRY_EXPECT_ERROR( InPlan.Validate() );
+    LUMEN_TRY( InPlan.Validate() );
 
     TVector<FOpenGLDefragCopy> Copies;
     Copies.reserve( InPlan.Moves.size() );
@@ -469,7 +469,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLDefragmenter::Execute ( const 
         }
     };
 
-    LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->ExecuteOnGLThread( PostedFunc ) );
+    LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( PostedFunc ) );
     if ( not bScratchReady )
     {
         return TUnexpected( RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Memory,

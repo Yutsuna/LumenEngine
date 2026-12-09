@@ -98,7 +98,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
                                                     const RHI::FRHIGraphicsPipelineDesc &InDesc,
                                                     const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     const RHI::FRHILimits &Limits = InContext->GetLimits();
     if ( InDesc.ColorFormats.size() > static_cast<USize>( Limits.MaxColorAttachments ) )
     {
@@ -128,7 +128,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
     const FGLDispatchTable &Dispatch = InContext->GetDispatch();
     GLint MaxGLSamples               = 0;
 
-    LUMEN_TRY_EXPECT_ERROR( InContext->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &MaxGLSamples] () noexcept
+    LUMEN_TRY( InContext->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &MaxGLSamples] () noexcept
     {
         Dispatch.GetIntegerv( GlMaxSamples, &MaxGLSamples );
     } ) );
@@ -182,7 +182,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
             BindReflectedBlocks( Dispatch, NativeProgram, NativePixelShader->GetDesc().Reflection );
         }
     } );
-    LUMEN_TRY_EXPECT_ERROR( Linked );
+    LUMEN_TRY( Linked );
     if ( NativeError != GlNoError or NativeProgram == 0U or LinkStatus == 0 )
     {
         const FString Message =
@@ -204,7 +204,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
         {
             Dispatch.DeleteProgram( NativeProgram );
         } );
-        LUMEN_TRY_EXPECT_ERROR( VertexArray );
+        LUMEN_TRY( VertexArray );
     }
 
     Pipeline->Program     = NativeProgram;

@@ -21,7 +21,7 @@ Lumen::RHIOpenGL::FOpenGLSemaphore::Create ( TSharedRef<FOpenGLDeviceContext> In
                                              const RHI::FRHISemaphoreDesc &InDesc,
                                              const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     LUMEN_TRY_OPTIONAL_ERROR( InContext->GetUnavailableError( "Semaphore::Create" ) );
     if ( not InContext->GetCapabilities().Supports( RHI::ERHICapabilityFlags::TimelineSemaphores ) and
          InDesc.Type == RHI::ERHISemaphoreType::Timeline )

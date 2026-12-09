@@ -74,7 +74,7 @@ Lumen::RHIOpenGL::FOpenGLSampler::Create ( TSharedRef<FOpenGLDeviceContext> InCo
                                            const RHI::FRHISamplerDesc &InDesc,
                                            const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     if ( InDesc.MaxAnisotropy > 1U and
          not InContext->GetCapabilities().Supports( RHI::ERHICapabilityFlags::AnisotropicFiltering ) )
     {
@@ -112,7 +112,7 @@ Lumen::RHIOpenGL::FOpenGLSampler::Create ( TSharedRef<FOpenGLDeviceContext> InCo
         }
         NativeError = Dispatch.GetError();
     } );
-    LUMEN_TRY_EXPECT_ERROR( Created );
+    LUMEN_TRY( Created );
     if ( NativeError != GlNoError or NativeSampler == 0U )
     {
         if ( NativeSampler != 0U )

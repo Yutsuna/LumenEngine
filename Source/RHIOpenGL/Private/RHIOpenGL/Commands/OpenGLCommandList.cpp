@@ -224,7 +224,7 @@ Lumen::RHIOpenGL::FOpenGLCommandList::GetQueryPools () const noexcept
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Begin () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RHI::RHITransitionCommandList( State, RHI::ERHICommandListState::Recording ) );
+    LUMEN_TRY( RHI::RHITransitionCommandList( State, RHI::ERHICommandListState::Recording ) );
     Stream.Clear();
     QueryPools.clear();
     bHasPipeline       = false;
@@ -247,7 +247,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::End () noexcept
         return TUnexpected(
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "A query or debug region is still open." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( RHI::RHITransitionCommandList( State, RHI::ERHICommandListState::Executable ) );
+    LUMEN_TRY( RHI::RHITransitionCommandList( State, RHI::ERHICommandListState::Executable ) );
     return {};
 }
 
@@ -301,11 +301,11 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::MarkCompleted ( c
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::Transition ( const TSpan<const RHI::FRHITransition> InTransitions ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( false ) );
+    LUMEN_TRY( RequireRecording( false ) );
     GLbitfield BarrierBits = 0U;
     for ( const RHI::FRHITransition &Transition : InTransitions )
     {
-        LUMEN_TRY_EXPECT_ERROR( RHI::ValidateRHITransition( Transition ) );
+        LUMEN_TRY( RHI::ValidateRHITransition( Transition ) );
         const auto *BufferTransition = std::get_if<RHI::FRHIBufferTransition>( &Transition );
         /** INFO: Framebuffer writes and subsequent texture reads are already ordered by OpenGL; only incoherent image writes
          *        need a real barrier. Unconditional framebuffer barriers drain llvmpipe after every graphics pass. */
@@ -326,7 +326,7 @@ Lumen::RHIOpenGL::FOpenGLCommandList::Transition ( const TSpan<const RHI::FRHITr
         }
     }
     const FOpenGLTransitionPayload Payload{ .BarrierBits = BarrierBits };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::Transition ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::Transition ), Payload ) );
     return {};
 }
 
@@ -334,9 +334,9 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyBuffer ( TSha
                                                                             TSharedRef<RHI::IRHIBuffer> InDestination,
                                                                             const RHI::FRHIBufferCopy &InCopy ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     const Bool bSameBuffer = InSource.Get() == InDestination.Get();
-    LUMEN_TRY_EXPECT_ERROR( InCopy.Validate( InSource->GetDesc().Size, InDestination->GetDesc().Size, bSameBuffer ) );
+    LUMEN_TRY( InCopy.Validate( InSource->GetDesc().Size, InDestination->GetDesc().Size, bSameBuffer ) );
     if ( not HasAnyFlags( InSource->GetDesc().Usage, RHI::ERHIResourceUsage::CopySource ) or
          not HasAnyFlags( InDestination->GetDesc().Usage, RHI::ERHIResourceUsage::CopyDestination ) )
     {
@@ -355,7 +355,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyBuffer ( TSha
                                            .SourceOffset      = InCopy.SourceOffset + ( *Source )->GetGLBufferOffset(),
                                            .DestinationOffset = InCopy.DestinationOffset + ( *Destination )->GetGLBufferOffset(),
                                            .Size              = InCopy.Size };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::CopyBuffer ), Record ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::CopyBuffer ), Record ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InSource ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InDestination ) );
     return {};
@@ -365,10 +365,10 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyTexture ( TSh
                                                                              TSharedRef<RHI::IRHITexture> InDestination,
                                                                              const RHI::FRHITextureCopy &InCopy ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     const RHI::ERHIFormat Format =
         InSource->GetDesc().Format != RHI::ERHIFormat::Unknown ? InSource->GetDesc().Format : InDestination->GetDesc().Format;
-    LUMEN_TRY_EXPECT_ERROR( InCopy.Validate( Format ) );
+    LUMEN_TRY( InCopy.Validate( Format ) );
     if ( not HasAnyFlags( InSource->GetDesc().Usage, RHI::ERHIResourceUsage::CopySource ) or
          not HasAnyFlags( InDestination->GetDesc().Usage, RHI::ERHIResourceUsage::CopyDestination ) )
     {
@@ -399,7 +399,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyTexture ( TSh
         .Height            = InCopy.Extent.Height,
         .Depth             = InCopy.Extent.Depth,
     };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::CopyTexture ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::CopyTexture ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InSource ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InDestination ) );
     return {};
@@ -431,8 +431,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
         return TUnexpected(
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Rendering is not available on this queue." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( false ) );
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( RequireRecording( false ) );
+    LUMEN_TRY( InDesc.Validate() );
     if ( InDesc.ColorAttachments.size() > 8U )
     {
         return TUnexpected( RHI::MakeRHIInvalidLimit( "Rendering attachment count exceeds the OpenGL FBO cache capacity." ) );
@@ -511,22 +511,22 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
             Payload.ClearStencil       = static_cast<Int32>( ClearValue->Stencil );
         }
     }
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::BeginRendering ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::BeginRendering ), Payload ) );
     State = RHI::ERHICommandListState::Rendering;
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndRendering () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRendering() );
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::EndRendering ), FOpenGLEmptyPayload{} ) );
+    LUMEN_TRY( RequireRendering() );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::EndRendering ), FOpenGLEmptyPayload{} ) );
     State = RHI::ERHICommandListState::Recording;
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSharedRef<RHI::IRHIPipeline> InPipeline ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     GLuint Program     = 0U;
     GLuint VertexArray = 0U;
     Bool bCompute      = false;
@@ -558,7 +558,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSh
         return TUnexpected(
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Pipeline, "Compute pipelines are not available on this queue." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR(
+    LUMEN_TRY(
         Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetPipeline ),
                       FOpenGLSetPipelinePayload{ .Program = Program, .VertexArray = VertexArray, .bIsCompute = bCompute } ) );
     bHasPipeline      = true;
@@ -570,7 +570,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSh
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( UInt32 InIndex,
                                                                                TSharedRef<RHI::IRHIBindingSet> InSet ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( not bHasPipeline or BoundLayout == nullptr )
     {
         return TUnexpected(
@@ -696,7 +696,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( U
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( SamplerWrite->Sampler ) );
         }
     }
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetBindingSet ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetBindingSet ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InSet ) );
     return {};
 }
@@ -705,13 +705,13 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetInlineConstant
                                                                                     const UInt32 InOffset,
                                                                                     const TSpan<const Byte> InValues ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( not bHasPipeline )
     {
         return TUnexpected(
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "SetInlineConstants requires a bound pipeline." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( RHI::ValidateRHIInlineConstantWrite( InStages, InOffset, InValues.size() ) );
+    LUMEN_TRY( RHI::ValidateRHIInlineConstantWrite( InStages, InOffset, InValues.size() ) );
     if ( InOffset + InValues.size() > Context->GetLimits().MaxInlineConstantBytes or InValues.size() > 256U )
     {
         return TUnexpected( RHI::MakeRHIInvalidLimit( "Inline constant write exceeds the layout range." ) );
@@ -723,7 +723,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetInlineConstant
     {
         Payload.Values[Index] = InValues[Index];
     }
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetInlineConstants ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetInlineConstants ), Payload ) );
     return {};
 }
 
@@ -731,7 +731,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetVertexBuffer (
                                                                                  TSharedRef<RHI::IRHIBuffer> InBuffer,
                                                                                  const UInt64 InOffset ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( InSlot >= Context->GetLimits().MaxVertexBuffers )
     {
         return TUnexpected( RHI::MakeRHIInvalidLimit( "Vertex buffer slot exceeds the device limit." ) );
@@ -756,7 +756,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetVertexBuffer (
                                               .Offset = InOffset + ( *Native )->GetGLBufferOffset(),
                                               .Slot   = InSlot,
                                               .Stride = *Stride };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetVertexBuffer ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetVertexBuffer ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InBuffer ) );
     return {};
 }
@@ -765,7 +765,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetIndexBuffer ( 
                                                                                 const UInt64 InOffset,
                                                                                 const RHI::ERHIIndexFormat InFormat ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( not HasAnyFlags( InBuffer->GetDesc().Usage, RHI::ERHIResourceUsage::IndexBuffer ) )
     {
         return TUnexpected( RHI::MakeRHIInvalidResource( "Index buffer has incompatible usage." ) );
@@ -779,7 +779,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetIndexBuffer ( 
     const GLenum IndexType = InFormat == RHI::ERHIIndexFormat::Index16 ? GlUnsignedShort : GlUnsignedInt;
     const FOpenGLIndexBufferPayload Payload{
         .Buffer = ( *Native )->GetGLBuffer(), .Offset = InOffset + ( *Native )->GetGLBufferOffset(), .IndexType = IndexType };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetIndexBuffer ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetIndexBuffer ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InBuffer ) );
     bHasIndexBuffer = true;
     BoundIndexType  = IndexType;
@@ -792,23 +792,23 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Draw ( const RHI:
     {
         return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Draw is not available on this queue." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( RequireRendering() );
-    LUMEN_TRY_EXPECT_ERROR( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
-    LUMEN_TRY_EXPECT_ERROR( InArguments.Validate() );
+    LUMEN_TRY( RequireRendering() );
+    LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
+    LUMEN_TRY( InArguments.Validate() );
     const FOpenGLDrawPayload Payload{ .VertexCount   = InArguments.VertexCount,
                                       .InstanceCount = InArguments.InstanceCount,
                                       .FirstVertex   = InArguments.FirstVertex,
                                       .FirstInstance = InArguments.FirstInstance };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::Draw ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::Draw ), Payload ) );
     return {};
 }
 
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::DrawIndexed ( const RHI::FRHIDrawIndexedArguments &InArguments ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRendering() );
-    LUMEN_TRY_EXPECT_ERROR( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
-    LUMEN_TRY_EXPECT_ERROR( InArguments.Validate() );
+    LUMEN_TRY( RequireRendering() );
+    LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
+    LUMEN_TRY( InArguments.Validate() );
     if ( not bHasIndexBuffer )
     {
         return TUnexpected(
@@ -820,7 +820,7 @@ Lumen::RHIOpenGL::FOpenGLCommandList::DrawIndexed ( const RHI::FRHIDrawIndexedAr
                                              .VertexOffset  = InArguments.VertexOffset,
                                              .FirstInstance = InArguments.FirstInstance,
                                              .IndexType     = BoundIndexType };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DrawIndexed ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DrawIndexed ), Payload ) );
     return {};
 }
 
@@ -831,13 +831,13 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::DrawIndirect ( TS
     {
         return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Indirect draws are unavailable." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
-    LUMEN_TRY_EXPECT_ERROR( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
+    LUMEN_TRY( RequireRecording( true ) );
+    LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
     if ( not HasAnyFlags( InArguments->GetDesc().Usage, RHI::ERHIResourceUsage::IndirectArgument ) )
     {
         return TUnexpected( RHI::MakeRHIInvalidResource( "Indirect arguments buffer has the wrong usage." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate( InArguments->GetDesc().Size, 16U ) );
+    LUMEN_TRY( InDesc.Validate( InArguments->GetDesc().Size, 16U ) );
     const TOptional<FOpenGLBuffer *> Native =
         RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InArguments ).Get() );
     if ( not Native )
@@ -850,19 +850,19 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::DrawIndirect ( TS
                                           .Stride    = InDesc.Stride,
                                           .bIndexed  = false,
                                           .IndexType = GlUnsignedInt };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DrawIndirect ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DrawIndirect ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InArguments ) );
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Dispatch ( const RHI::FRHIDispatchArguments &InArguments ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( false ) );
-    LUMEN_TRY_EXPECT_ERROR( RequirePipeline( RHI::ERHIPipelineType::Compute ) );
-    LUMEN_TRY_EXPECT_ERROR( InArguments.Validate( Context->GetLimits().MaxComputeWorkgroupSize ) );
+    LUMEN_TRY( RequireRecording( false ) );
+    LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Compute ) );
+    LUMEN_TRY( InArguments.Validate( Context->GetLimits().MaxComputeWorkgroupSize ) );
     const FOpenGLDispatchPayload Payload{
         .X = InArguments.GroupCountX, .Y = InArguments.GroupCountY, .Z = InArguments.GroupCountZ };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::Dispatch ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::Dispatch ), Payload ) );
     return {};
 }
 
@@ -874,13 +874,13 @@ Lumen::RHIOpenGL::FOpenGLCommandList::DispatchIndirect ( TSharedRef<RHI::IRHIBuf
     {
         return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Indirect dispatch is unavailable." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( false ) );
-    LUMEN_TRY_EXPECT_ERROR( RequirePipeline( RHI::ERHIPipelineType::Compute ) );
+    LUMEN_TRY( RequireRecording( false ) );
+    LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Compute ) );
     if ( not HasAnyFlags( InArguments->GetDesc().Usage, RHI::ERHIResourceUsage::IndirectArgument ) )
     {
         return TUnexpected( RHI::MakeRHIInvalidResource( "Indirect arguments buffer has the wrong usage." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate( InArguments->GetDesc().Size, sizeof( RHI::FRHIDispatchArguments ) ) );
+    LUMEN_TRY( InDesc.Validate( InArguments->GetDesc().Size, sizeof( RHI::FRHIDispatchArguments ) ) );
     const TOptional<FOpenGLBuffer *> Buffer =
         RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InArguments ).Get() );
     if ( not Buffer )
@@ -892,14 +892,14 @@ Lumen::RHIOpenGL::FOpenGLCommandList::DispatchIndirect ( TSharedRef<RHI::IRHIBuf
                                           .Count    = InDesc.Count,
                                           .Stride   = InDesc.Stride,
                                           .bIndexed = false };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DispatchIndirect ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DispatchIndirect ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InArguments ) );
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetViewport ( const RHI::FRHIViewport &InViewport ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( not InViewport.IsValid() )
     {
         return TUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Viewport is invalid." ) );
@@ -910,47 +910,47 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetViewport ( con
                                           .Height   = InViewport.Height,
                                           .MinDepth = InViewport.MinDepth,
                                           .MaxDepth = InViewport.MaxDepth };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetViewport ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetViewport ), Payload ) );
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetScissor ( const RHI::FRHIRect2D &InScissor ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( not InScissor.IsValid() )
     {
         return TUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Scissor extent is empty." ) );
     }
     const FOpenGLScissorPayload Payload{
         .X = InScissor.Position.X, .Y = InScissor.Position.Y, .Width = InScissor.Size.Width, .Height = InScissor.Size.Height };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetScissor ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetScissor ), Payload ) );
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBlendConstants ( const Float32 ( &InConstants )[4] ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
-    LUMEN_TRY_EXPECT_ERROR( RequireDynamicState( RHI::ERHIDynamicState::BlendConstants ) );
+    LUMEN_TRY( RequireRecording( true ) );
+    LUMEN_TRY( RequireDynamicState( RHI::ERHIDynamicState::BlendConstants ) );
     const FOpenGLFloat4Payload Payload{ .Values = { InConstants[0], InConstants[1], InConstants[2], InConstants[3] } };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetBlendConstants ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetBlendConstants ), Payload ) );
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetDepthBias ( const Float32 InConstant,
                                                                               const Float32 InSlope ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
-    LUMEN_TRY_EXPECT_ERROR( RequireDynamicState( RHI::ERHIDynamicState::DepthBias ) );
+    LUMEN_TRY( RequireRecording( true ) );
+    LUMEN_TRY( RequireDynamicState( RHI::ERHIDynamicState::DepthBias ) );
     const FOpenGLDepthBiasPayload Payload{ .Constant = InConstant, .Slope = InSlope };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetDepthBias ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetDepthBias ), Payload ) );
     return {};
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetStencilReference ( const UInt32 InReference ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
-    LUMEN_TRY_EXPECT_ERROR( RequireDynamicState( RHI::ERHIDynamicState::StencilReference ) );
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetStencilReference ),
+    LUMEN_TRY( RequireRecording( true ) );
+    LUMEN_TRY( RequireDynamicState( RHI::ERHIDynamicState::StencilReference ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetStencilReference ),
                                           FOpenGLUIntPayload{ .Value = InReference } ) );
     return {};
 }
@@ -958,7 +958,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetStencilReferen
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginQuery ( TSharedRef<RHI::IRHIQueryPool> InPool,
                                                                             const UInt32 InIndex ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( ActiveQueryPool != nullptr )
     {
         return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Query, "A query is already active." ) );
@@ -968,14 +968,14 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginQuery ( TSha
     {
         return TUnexpected( RHI::MakeRHIInvalidResource( "Query pool is not owned by this queue." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( ( *Pool )->Begin( InIndex ) );
+    LUMEN_TRY( ( *Pool )->Begin( InIndex ) );
     const FOpenGLQueryPayload Payload{ .Pool       = *Pool,
                                        .Query      = ( *Pool )->GetQuery( InIndex ),
                                        .Index      = InIndex,
                                        .PoolIndex  = RegisterQueryPool( QueryPools, InPool ),
                                        .Generation = ( *Pool )->GetGeneration( InIndex ),
                                        .Target     = ( *Pool )->GetNativeTarget() };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::BeginQuery ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::BeginQuery ), Payload ) );
     ActiveQueryPool  = InPool.Get();
     ActiveQueryIndex = InIndex;
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InPool ) );
@@ -985,7 +985,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginQuery ( TSha
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndQuery ( TSharedRef<RHI::IRHIQueryPool> InPool,
                                                                           const UInt32 InIndex ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( ActiveQueryPool != InPool.Get() or ActiveQueryIndex != InIndex )
     {
         return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Query, "No matching query is active." ) );
@@ -995,14 +995,14 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndQuery ( TShare
     {
         return TUnexpected( RHI::MakeRHIInvalidResource( "Query pool is not an OpenGL pool." ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( ( *Pool )->End( InIndex ) );
+    LUMEN_TRY( ( *Pool )->End( InIndex ) );
     const FOpenGLQueryPayload Payload{ .Pool       = *Pool,
                                        .Query      = ( *Pool )->GetQuery( InIndex ),
                                        .Index      = InIndex,
                                        .PoolIndex  = RegisterQueryPool( QueryPools, InPool ),
                                        .Generation = ( *Pool )->GetGeneration( InIndex ),
                                        .Target     = ( *Pool )->GetNativeTarget() };
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::EndQuery ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::EndQuery ), Payload ) );
     ActiveQueryPool  = nullptr;
     ActiveQueryIndex = 0U;
     return {};
@@ -1010,7 +1010,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndQuery ( TShare
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginDebugRegion ( const FStringView InName ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( InName.empty() )
     {
         return InvalidCommand( "Debug region name is empty." );
@@ -1033,7 +1033,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginDebugRegion 
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndDebugRegion () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( DebugDepth == 0U )
     {
         return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "No debug region is open." ) );
@@ -1121,13 +1121,13 @@ Lumen::RHIOpenGL::FOpenGLCommandList::RecordBufferTextureTransfer ( RHI::IRHIBuf
                                                                     const RHI::FRHIBufferTextureCopy &InCopy,
                                                                     const Bool bFromBuffer ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( RequireRecording( true ) );
+    LUMEN_TRY( RequireRecording( true ) );
     if ( InBuffer == nullptr or InTexture == nullptr )
     {
         return TUnexpected( RHI::MakeRHIInvalidResource( "Buffer/texture copy requires valid resources." ) );
     }
     const RHI::ERHIFormat Format = InTexture->GetDesc().Format;
-    LUMEN_TRY_EXPECT_ERROR( InCopy.Validate( Format ) );
+    LUMEN_TRY( InCopy.Validate( Format ) );
     const RHI::FRHIFormatInfo &FormatInfo = RHI::GetRHIFormatInfo( Format );
     if ( FormatInfo.bIsCompressed or FormatInfo.BlockWidth == 0U or FormatInfo.BytesPerBlock == 0U )
     {
@@ -1189,7 +1189,7 @@ Lumen::RHIOpenGL::FOpenGLCommandList::RecordBufferTextureTransfer ( RHI::IRHIBuf
     };
     const EOpenGLCommandOpcode Opcode =
         bFromBuffer ? EOpenGLCommandOpcode::CopyBufferToTexture : EOpenGLCommandOpcode::CopyTextureToBuffer;
-    LUMEN_TRY_EXPECT_ERROR( Stream.Write( static_cast<UInt32>( Opcode ), Payload ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( Opcode ), Payload ) );
     Stream.Retain( static_cast<TSharedPtr<RHI::IRHIObject> &&>( InBufferRef ) );
     Stream.Retain( static_cast<TSharedPtr<RHI::IRHIObject> &&>( InTextureRef ) );
     return {};

@@ -347,7 +347,7 @@ Lumen::RHIOpenGL::FWGLPlatformContext::SwapBuffers ( const WGLSurface InSurface,
     {
         return WglFailure( "WGL native presentation entry points are unavailable." );
     }
-    LUMEN_TRY_EXPECT_ERROR( MakeSurfaceCurrent( InSurface ) );
+    LUMEN_TRY( MakeSurfaceCurrent( InSurface ) );
 
     /* Adaptive vsync (negative interval) needs WGL_EXT_swap_control_tear; otherwise fall back to plain vsync. */
     const Int32 Interval = ( InSwapInterval < 0 and not bSwapControlTear ) ? -InSwapInterval : InSwapInterval;
@@ -406,8 +406,8 @@ Lumen::RHIOpenGL::FWGLPlatformContext::InitializeInternal ( const Bool bEnableDe
         return WglFailure( "opengl32.dll is missing a required WGL entry point." );
     }
 
-    LUMEN_TRY_EXPECT_ERROR( CreateHelperWindow() );
-    LUMEN_TRY_EXPECT_ERROR( CreateOpenGLContext( bEnableDebug ) );
+    LUMEN_TRY( CreateHelperWindow() );
+    LUMEN_TRY( CreateOpenGLContext( bEnableDebug ) );
     return {};
 }
 

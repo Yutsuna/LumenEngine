@@ -27,7 +27,7 @@ Lumen::RHIOpenGL::FOpenGLPipelineLayout::Create ( TSharedRef<FOpenGLDeviceContex
                                                   const RHI::FRHIPipelineLayoutDesc &InDesc,
                                                   const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     const RHI::FRHILimits &Limits = InContext->GetLimits();
     if ( InDesc.BindingLayouts.size() > static_cast<USize>( Limits.MaxBindingSets ) )

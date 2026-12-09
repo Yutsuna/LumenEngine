@@ -153,9 +153,9 @@ void WriteKey ( Lumen::TVector<Lumen::Byte> &InData, const Lumen::RHI::FRHIPipel
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLPipelineCache>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLPipelineCache::Create ( const RHI::FRHIPipelineCacheDesc &InDesc, const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     TSharedRef<FOpenGLPipelineCache> Cache = MakeShared<FOpenGLPipelineCache>( InDesc, InId );
-    LUMEN_TRY_EXPECT_ERROR( Cache->Initialize() );
+    LUMEN_TRY( Cache->Initialize() );
     return Cache;
 }
 
@@ -178,7 +178,7 @@ Lumen::RHIOpenGL::FOpenGLPipelineCache::FKeyHasher::operator()( const RHI::FRHIP
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLPipelineCache::Initialize () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( Desc.Validate() );
+    LUMEN_TRY( Desc.Validate() );
 
     const TSpan<const Byte> InitialData = Desc.InitialData;
     Desc.InitialData                    = {};

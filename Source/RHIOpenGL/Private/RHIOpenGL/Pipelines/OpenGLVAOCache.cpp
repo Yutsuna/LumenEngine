@@ -86,7 +86,7 @@ Lumen::RHIOpenGL::FOpenGLVAOCache::~FOpenGLVAOCache () noexcept
 Lumen::TExpected<Lumen::RHIOpenGL::GLuint, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLVAOCache::GetOrCreate ( const RHI::FRHIVertexLayout &InLayout, const UInt64 InLayoutHash ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InLayout.Validate() );
+    LUMEN_TRY( InLayout.Validate() );
 
     const UInt64 LayoutHash = InLayout.GetHash();
     if ( LayoutHash != InLayoutHash )
@@ -158,7 +158,7 @@ Lumen::RHIOpenGL::FOpenGLVAOCache::GetOrCreate ( const RHI::FRHIVertexLayout &In
         } );
         NativeError = Dispatch.GetError();
     } );
-    LUMEN_TRY_EXPECT_ERROR( Created );
+    LUMEN_TRY( Created );
     if ( NativeError != GlNoError or NativeVAO == 0U )
     {
         if ( NativeVAO != 0U )
