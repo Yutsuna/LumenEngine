@@ -81,21 +81,21 @@ Lumen::Runtime::FEngineOrbitModule::OnInitialize ( const FOrbitInitializeDesc &I
     }
 
     /**
-     * INFO: The handle is borrowed for this synchronous request; the world and journal pointers it
-     *       hands out are only dereferenced here, and the lease copy below keeps them valid afterwards.
+     * INFO: The descriptor owns a lease copy. Its world and journal pointers are only dereferenced
+     *       here; the provider's own lease keeps them valid after the synchronous request returns.
      *       A valid handle guarantees both pointers are non-null, so no second check is needed.
      */
-    if ( InDesc.World == nullptr or not InDesc.World->IsValid() ) [[unlikely]]
+    if ( not InDesc.World.IsValid() ) [[unlikely]]
     {
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
                                "Orbit initialization requires a valid world handle." );
     }
     bInitializeAttempted          = true;
-    FWorld *World                 = InDesc.World->Get();
-    FWorldIngressJournal *Journal = InDesc.World->GetJournal();
+    FWorld *World                 = InDesc.World.Get();
+    FWorldIngressJournal *Journal = InDesc.World.GetJournal();
 
     LUMEN_TRY( Orbit.Initialize( *World, *Journal, Aspect, InDesc.Controller ) );
-    WorldLease   = InDesc.World->GetLease();
+    WorldLease   = InDesc.World.GetLease();
     bInitialized = true;
     return {};
 }
@@ -122,11 +122,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineOrbitModule::OnReset
 Lumen::Bool Lumen::Runtime::FEngineOrbitModule::HasLiveWorld () const noexcept
 {
     /**
-     * INFO: The owner releasing its handle unschedules the world and nulls the lease owner; the retained
-     *       lease copy keeps the storage valid, but journal appends would go nowhere, so a released
-     *       world is treated as uninitialized by every forwarding handler.
+     * INFO: Owner closure unschedules the world. The retained lease keeps its storage valid, but
+     *       journal appends would go nowhere, so every forwarding handler treats it as closed.
      */
-    return WorldLease.IsValid() and WorldLease->Owner != nullptr;
+    return WorldLease.IsValid() and not WorldLease->IsCloseRequested();
 }
 
 /* */

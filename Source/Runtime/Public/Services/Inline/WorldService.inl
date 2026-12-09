@@ -1,6 +1,6 @@
 /**
  * @file WorldService.inl
- * @brief Template forwarding of the spatial spawn recipe on FWorldHandle.
+ * @brief Template forwarding of the spatial spawn recipe on world owners and handles.
  */
 
 #pragma once
@@ -16,7 +16,7 @@ Lumen::FWorldHandle::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTran
 
     /**
      * INFO: Retain the lease for the call duration: the spawn runs the actor's BeginPlay, and a
-     *       reentrant Reset of this handle must not destroy the world mid-forward.
+     *       reentrant owner reset must not destroy the world mid-forward.
      */
     const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = GetLease();
     FWorld *const World                                            = Get();
@@ -25,4 +25,13 @@ Lumen::FWorldHandle::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTran
         return MakeUnexpected( EActorSpawnError::WorldClosed );
     }
     return World->TrySpawnSpatialActor<ActorType>( InInitialTransform, std::forward<Args>( InArgs )... );
+}
+
+/* */
+
+template <typename ActorType, typename... Args>
+Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError>
+Lumen::FWorldOwner::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept
+{
+    return FWorldHandle( Lease ).TrySpawnSpatialActor<ActorType>( InInitialTransform, std::forward<Args>( InArgs )... );
 }

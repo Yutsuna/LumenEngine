@@ -1,6 +1,6 @@
 /**
  * @file EngineWorldModule.cpp
- * @brief World creation, stable scheduling and lease invalidation.
+ * @brief World creation, stable scheduling, logical closure and deferred storage drain.
  */
 
 #include <Engine/Modules/EngineWorldLease.hpp>
@@ -19,6 +19,20 @@ Lumen::Runtime::Internal::FWorldLease::FWorldLease ( const FWorldDesc &InDesc ) 
 {
     Journal.Reserve( FWorldIngressJournal::DefaultCapacity );
     World.SetIngressJournal( &Journal );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FWorldLease::RequestClose () noexcept
+{
+    bCloseRequested.store( true, std::memory_order_release );
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::Internal::FWorldLease::IsCloseRequested () const noexcept
+{
+    return bCloseRequested.load( std::memory_order_acquire );
 }
 
 /* */
@@ -52,25 +66,30 @@ void Lumen::Runtime::FEngineWorldModule::OnStopImpl () noexcept
 {
     for ( TSharedPtr<Internal::FWorldLease> &Lease : Worlds )
     {
-        if ( Lease.IsValid() )
-        {
-            Lease->Owner = nullptr;
-        }
+        Lease->RequestClose();
+    }
+    for ( TSharedPtr<Internal::FWorldLease> &Lease : RetiredWorlds )
+    {
+        Lease->RequestClose();
     }
 
     Worlds.clear();
+    RetiredWorlds.clear();
+
+    /**
+     * INFO: Once the provider is gone there is no game-thread drain left. An external lease that
+     *       outlives the provider therefore releases the final storage on its releasing thread.
+     */
 }
 
 /* */
 
-Lumen::Runtime::TRuntimeResult<Lumen::FWorldHandle>
+Lumen::Runtime::TRuntimeResult<Lumen::FWorldOwner>
 Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FWorldDesc &InDesc ) noexcept
 {
     TSharedRef<Internal::FWorldLease> Lease = MakeShared<Internal::FWorldLease>( InDesc );
-    Lease->Owner                            = this;
-
     Worlds.emplace_back( Lease );
-    return FWorldHandle( Lease );
+    return FWorldOwner( Lease );
 }
 
 /* */
@@ -78,11 +97,12 @@ Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FWorldDesc &InDesc ) n
 void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InTick ) noexcept
 {
 
-    for ( TSharedPtr<Internal::FWorldLease> &Lease : Worlds )
+    for ( USize Index = 0ULL; Index < Worlds.size(); )
     {
-
-        if ( not Lease.IsValid() )
+        TSharedPtr<Internal::FWorldLease> &Lease = Worlds[Index];
+        if ( Lease->IsCloseRequested() )
         {
+            RetireWorld( Index );
             continue;
         }
 
@@ -138,22 +158,40 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
                                Lumen::Meta::EnumName( *ReplicationError ) );
             Lease->LastLoggedReplicationError.Emplace( *ReplicationError );
         }
+
+        ++Index;
     }
+
+    DrainRetiredWorlds();
 }
 
 /* */
 
-void Lumen::Runtime::FEngineWorldModule::ReleaseWorld ( Internal::FWorldLease &InLease ) noexcept
+void Lumen::Runtime::FEngineWorldModule::RetireWorld ( const USize InIndex ) noexcept
 {
-    for ( USize Index = 0ULL; Index < Worlds.size(); ++Index )
-    {
+    TSharedPtr<Internal::FWorldLease> &Lease = Worlds[InIndex];
+    LUMEN_ASSERT( Lease.IsValid() and Lease->IsCloseRequested() );
 
-        if ( Worlds[Index].Get() == &InLease )
+    if ( Lease.GetSharedReferenceCount() > 1ULL )
+    {
+        RetiredWorlds.emplace_back( std::move( Lease ) );
+    }
+    Worlds.erase( Worlds.begin() + static_cast<ISize>( InIndex ) );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineWorldModule::DrainRetiredWorlds () noexcept
+{
+    for ( USize Index = 0ULL; Index < RetiredWorlds.size(); )
+    {
+        if ( RetiredWorlds[Index].GetSharedReferenceCount() == 1ULL )
         {
-            Worlds.erase( Worlds.begin() + static_cast<ISize>( Index ) );
-            break;
+            RetiredWorlds.erase( RetiredWorlds.begin() + static_cast<ISize>( Index ) );
+        }
+        else
+        {
+            ++Index;
         }
     }
-
-    InLease.Owner = nullptr;
 }

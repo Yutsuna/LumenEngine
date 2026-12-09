@@ -34,19 +34,20 @@ namespace
                                          FOrbitCameraState{ .Distance = 4.0F, .Target = Maths::FVec3f( 0.0F, 0.0F, 0.0F ) } };
     }
 
-    [[nodiscard]] FWorldHandle CreateWorld ( Runtime::FEngineBus &InBus )
+    [[nodiscard]] FWorldOwner CreateWorld ( Runtime::FEngineBus &InBus )
     {
-        TExpected<Runtime::TRuntimeResult<FWorldHandle>, Runtime::EBusError> Created =
+        TExpected<Runtime::TRuntimeResult<FWorldOwner>, Runtime::EBusError> Created =
             InBus.Request( Topics::World::Create, MakeWorldDesc() );
         LUMEN_CHECK_HAS_VALUE( Created );
         LUMEN_CHECK_HAS_VALUE( *Created );
         return std::move( **Created );
     }
 
-    [[nodiscard]] Runtime::TRuntimeResult<void> RequestInitialize ( Runtime::FEngineBus &InBus, const FWorldHandle *InWorld )
+    [[nodiscard]] Runtime::TRuntimeResult<void> RequestInitialize ( Runtime::FEngineBus &InBus, FWorldHandle InWorld )
     {
-        TExpected<Runtime::TRuntimeResult<void>, Runtime::EBusError> Reply = InBus.Request(
-            Topics::Orbit::Initialize, FOrbitInitializeDesc{ .World = InWorld, .Controller = MakeControllerDesc() } );
+        TExpected<Runtime::TRuntimeResult<void>, Runtime::EBusError> Reply =
+            InBus.Request( Topics::Orbit::Initialize,
+                           FOrbitInitializeDesc{ .World = std::move( InWorld ), .Controller = MakeControllerDesc() } );
         LUMEN_CHECK_HAS_VALUE( Reply );
         return *Reply;
     }
@@ -59,7 +60,7 @@ namespace
     /**
      * @struct FOrbitFixture
      * @brief One bus with the world and orbit providers and an orbit-initialized world.
-     * @details Member declaration order is destruction order in reverse: the handle releases its
+     * @details Member declaration order is destruction order in reverse: the owner closes its
      *          world while both providers are still alive, then the providers detach from the bus.
      */
     struct FOrbitFixture final
@@ -68,7 +69,7 @@ namespace
         Runtime::FEngineConfig Config;
         Runtime::FEngineWorldModule WorldModule{ Bus };
         Runtime::FEngineOrbitModule OrbitModule{ Bus, Config };
-        FWorldHandle World;
+        FWorldOwner World;
 
         explicit FOrbitFixture ( const Float32 InSensitivity )
         {
@@ -83,7 +84,7 @@ namespace
             Bus.Advertise( Topics::Frame::Update, "Test" );
 
             World = CreateWorld( Bus );
-            LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, &World ) );
+            LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, World ) );
         }
 
         void Tick () noexcept
@@ -150,9 +151,9 @@ namespace
         LUMEN_CHECK_HAS_VALUE( OrbitModule.OnStart() );
         Bus.Advertise( Topics::Window::Extent, "Test" );
 
-        FWorldHandle World = CreateWorld( Bus );
+        FWorldOwner World = CreateWorld( Bus );
         Bus.Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 200U, .Height = 100U, .Depth = 1U } );
-        LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, &World ) );
+        LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, World ) );
 
         TVector<FRenderCameraRecord> Records;
         World.Get()->GetCameraRegistry().CollectRecords( Records );
@@ -290,7 +291,7 @@ LUMEN_TEST( FEngineOrbitModule_Input, IgnoresInputBeforeInitialize )
     Bus.Advertise( Topics::Input::MouseMove, "Test" );
     Bus.Advertise( Topics::Input::MouseWheel, "Test" );
 
-    FWorldHandle World = CreateWorld( Bus );
+    FWorldOwner World = CreateWorld( Bus );
     Bus.Publish( Topics::Input::MouseDown, FInputMouseDown{ .Button = EMouseButton::Left } );
     Bus.Publish( Topics::Input::MouseMove, FInputMouseMove{ .DeltaX = 10, .DeltaY = 0 } );
     Bus.Publish( Topics::Input::MouseWheel, FInputMouseWheel{ .Delta = -120 } );
@@ -300,7 +301,7 @@ LUMEN_TEST( FEngineOrbitModule_Input, IgnoresInputBeforeInitialize )
      * INFO: The pre-initialization button press must not latch drag state either: after a successful
      *       initialization, a move without a fresh press still journals nothing.
      */
-    LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, &World ) );
+    LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, World ) );
     Bus.Publish( Topics::Input::MouseMove, FInputMouseMove{ .DeltaX = 10, .DeltaY = 0 } );
     LUMEN_CHECK_EQ( World.GetJournal()->GetRecordCount(), 0ULL );
 }
@@ -314,7 +315,7 @@ LUMEN_TEST( FEngineOrbitModule_Initialize, RejectsInvalidWorldDoubleInitializeAn
     LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
     LUMEN_CHECK_HAS_VALUE( OrbitModule.OnStart() );
 
-    FWorldHandle World = CreateWorld( Bus );
+    FWorldOwner World = CreateWorld( Bus );
 
     TExpected<Runtime::TRuntimeResult<void>, Runtime::EBusError> EarlyReset =
         Bus.Request( Topics::Orbit::Reset, FOrbitResetRequest{} );
@@ -322,18 +323,18 @@ LUMEN_TEST( FEngineOrbitModule_Initialize, RejectsInvalidWorldDoubleInitializeAn
     LUMEN_CHECK_HAS_ERROR( *EarlyReset );
     LUMEN_CHECK_EQ( ( *EarlyReset ).Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
 
-    const Runtime::TRuntimeResult<void> NullWorld = RequestInitialize( Bus, nullptr );
+    const Runtime::TRuntimeResult<void> NullWorld = RequestInitialize( Bus, FWorldHandle{} );
     LUMEN_CHECK_HAS_ERROR( NullWorld );
     LUMEN_CHECK_EQ( NullWorld.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
 
     FWorldHandle EmptyHandle;
-    const Runtime::TRuntimeResult<void> EmptyWorld = RequestInitialize( Bus, &EmptyHandle );
+    const Runtime::TRuntimeResult<void> EmptyWorld = RequestInitialize( Bus, EmptyHandle );
     LUMEN_CHECK_HAS_ERROR( EmptyWorld );
     LUMEN_CHECK_EQ( EmptyWorld.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
 
-    LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, &World ) );
+    LUMEN_CHECK_HAS_VALUE( RequestInitialize( Bus, World ) );
 
-    const Runtime::TRuntimeResult<void> SecondInitialize = RequestInitialize( Bus, &World );
+    const Runtime::TRuntimeResult<void> SecondInitialize = RequestInitialize( Bus, World );
     LUMEN_CHECK_HAS_ERROR( SecondInitialize );
     LUMEN_CHECK_EQ( SecondInitialize.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
 
@@ -341,6 +342,23 @@ LUMEN_TEST( FEngineOrbitModule_Initialize, RejectsInvalidWorldDoubleInitializeAn
         Bus.Request( Topics::Orbit::Reset, FOrbitResetRequest{} );
     LUMEN_CHECK_HAS_VALUE( Reset );
     LUMEN_CHECK_HAS_VALUE( *Reset );
+}
+
+LUMEN_TEST( FEngineOrbitModule_WorldLifetime, OwnerClosureStopsForwardingAndReset )
+{
+    FOrbitFixture Fixture{ 1.0F };
+    Fixture.World.Reset();
+
+    Fixture.PublishButton( true, EMouseButton::Left );
+    Fixture.PublishMove( 10, -5 );
+    Fixture.PublishButton( false, EMouseButton::Left );
+    Fixture.Bus.Publish( Topics::Input::MouseWheel, FInputMouseWheel{ .Delta = -120 } );
+    Fixture.Bus.Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 200U, .Height = 100U, .Depth = 1U } );
+
+    auto Reset = Fixture.Bus.Request( Topics::Orbit::Reset, FOrbitResetRequest{} );
+    LUMEN_CHECK_HAS_VALUE( Reset );
+    LUMEN_CHECK_HAS_ERROR( *Reset );
+    LUMEN_CHECK_EQ( ( *Reset ).Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
 }
 
 } // namespace Lumen

@@ -1,6 +1,6 @@
 /**
  * @file EngineWorldModule.hpp
- * @brief World provider and stable-order simulation scheduler.
+ * @brief World provider, stable-order simulation scheduler and deferred world-storage drain.
  */
 
 #pragma once
@@ -29,14 +29,15 @@ namespace Runtime
 
     private:
 
-        [[nodiscard]] TRuntimeResult<FWorldHandle> OnCreateWorld ( const FWorldDesc &InDesc ) noexcept;
+        [[nodiscard]] TRuntimeResult<FWorldOwner> OnCreateWorld ( const FWorldDesc &InDesc ) noexcept;
         void OnTickUpdate ( const FBusFrameTick &InTick ) noexcept;
-        void ReleaseWorld ( Internal::FWorldLease &InLease ) noexcept;
+        void RetireWorld ( USize InIndex ) noexcept;
+        void DrainRetiredWorlds () noexcept;
 
     private:
 
         TVector<TSharedPtr<Internal::FWorldLease>> Worlds;
-        friend class Lumen::FWorldHandle;
+        TVector<TSharedPtr<Internal::FWorldLease>> RetiredWorlds;
     };
 
 } // namespace Runtime

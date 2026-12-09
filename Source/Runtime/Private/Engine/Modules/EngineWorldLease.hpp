@@ -13,23 +13,24 @@ namespace Lumen
 namespace Runtime
 {
 
-    class FEngineWorldModule;
-
     namespace Internal
     {
 
         /**
          * @struct FWorldLease
-         * @brief Holds a world instance and its ingress journal.
+         * @brief Holds a world instance, its ingress journal and its atomic logical-closure state.
          */
         struct FWorldLease
         {
             explicit FWorldLease ( const FWorldDesc &InDesc ) noexcept;
 
+            void RequestClose () noexcept;
+            [[nodiscard]] Bool IsCloseRequested () const noexcept;
+
             FWorld World;
             FWorldIngressJournal Journal;
-            FEngineWorldModule *Owner = nullptr;
             UInt64 LastCompletedFrame = 0ULL;
+            TAtomic<Bool> bCloseRequested{ false };
 
             /** INFO: Last failure signatures already logged by the world module; reset on recovery where detectable. */
             TOptional<EWorldTickError> LastLoggedTickError;

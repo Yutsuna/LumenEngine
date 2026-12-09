@@ -100,6 +100,11 @@ void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTic
     {
         return;
     }
+    if ( ActiveSession->IsCloseRequested() )
+    {
+        CloseSession( *ActiveSession );
+        return;
+    }
 
     Internal::FRenderSessionState &Session = *ActiveSession;
 
@@ -173,6 +178,11 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FRenderSessionDesc &InDesc ) noexcept
 {
+    if ( ActiveSession.IsValid() and ActiveSession->IsCloseRequested() )
+    {
+        CloseSession( *ActiveSession );
+    }
+
     /**
      * INFO: Only one render session may be open at a time.
      */
@@ -186,7 +196,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
      * INFO: A valid world lease and extent are required to open a session.
      */
 
-    if ( InDesc.World == nullptr or not InDesc.World->IsValid() or not Extent.IsValid() )
+    if ( not InDesc.World.IsValid() or not Extent.IsValid() )
     {
         return RendererFailure( ERendererError::InvalidDesc, "Render session requires a valid world lease and extent." );
     }
@@ -197,7 +207,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 
     TSharedRef<Internal::FRenderSessionState> State = MakeShared<Internal::FRenderSessionState>();
     State->Owner                                    = this;
-    State->World                                    = InDesc.World->GetLease();
+    State->World                                    = InDesc.World.GetLease();
 
     /**
      * INFO: Size readback only for headless rendering (no native window).
@@ -475,6 +485,7 @@ void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSess
     {
         return;
     }
+    InState.RequestClose();
 
     /**
      * INFO: Stop the renderer and join its thread before releasing the world lease.

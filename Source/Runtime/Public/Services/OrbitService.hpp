@@ -16,15 +16,15 @@ namespace Lumen
 /**
  * @struct FOrbitInitializeDesc
  * @brief Inputs for initializing the engine-owned orbit camera.
- * @details `World` is borrowed for the duration of the synchronous request only; on success the orbit
- *          provider retains a copy of the world's lease, while ownership of the handle stays with the
- *          caller. `Controller` is the game-authored orbit policy (initial state, projection planes);
+ * @details `World` is a copied lease; on success the orbit provider retains its storage independently of the
+ *          caller's descriptor. Logical closure remains owned by FWorldOwner. `Controller` is the game-authored
+ *          orbit policy (initial state, projection planes);
  *          the aspect ratio is not part of it: the provider initializes from the latest
  *          `Window.Extent` (1:1 until the first extent arrives) and re-applies it on extent changes.
  */
 struct FOrbitInitializeDesc final
 {
-    const FWorldHandle *World = nullptr;
+    FWorldHandle World;
     FOrbitControllerDesc Controller;
 };
 

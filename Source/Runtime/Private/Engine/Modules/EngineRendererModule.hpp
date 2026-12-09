@@ -73,7 +73,6 @@ namespace Runtime
         FRenderExtent3D Extent;
         TSharedPtr<Internal::FRenderSessionState> ActiveSession;
         TVector<FPendingGeometry> PendingGeometries;
-        friend class Lumen::FRenderSession;
     };
 
 } // namespace Runtime

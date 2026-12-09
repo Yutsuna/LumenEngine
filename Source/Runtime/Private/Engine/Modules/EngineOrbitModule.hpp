@@ -39,7 +39,7 @@ namespace Runtime
      *          after a failed attempt a retry is rejected instead of risking a duplicate camera.
      *          On a successful initialization it retains a copy of the world lease, mirroring the
      *          renderer session, so the controller's world and journal pointers stay valid until this
-     *          provider stops; if the owner releases its handle meanwhile, forwarding stops.
+     *          provider stops; if the owner closes the world meanwhile, forwarding stops.
      */
     class FEngineOrbitModule final : public FEngineModule
     {

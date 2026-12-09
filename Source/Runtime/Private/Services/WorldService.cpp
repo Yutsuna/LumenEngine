@@ -1,12 +1,11 @@
 /**
  * @file WorldService.cpp
- * @brief RAII implementation of the World service handle.
+ * @brief Lifecycle and shared-lease implementation of the World service handles.
  */
 
 #include <Services/WorldService.hpp>
 
 #include <Engine/Modules/EngineWorldLease.hpp>
-#include <Engine/Modules/EngineWorldModule.hpp>
 
 /**
  * Public
@@ -19,38 +18,8 @@ Lumen::FWorldHandle::FWorldHandle ( TSharedPtr<Runtime::Internal::FWorldLease> I
 
 /* */
 
-Lumen::FWorldHandle::FWorldHandle ( FWorldHandle &&InOther ) noexcept : Lease( std::move( InOther.Lease ) )
-{
-    /* */
-}
-
-/* */
-
-Lumen::FWorldHandle &Lumen::FWorldHandle::operator=( FWorldHandle &&InOther ) noexcept
-{
-    if ( this != &InOther )
-    {
-        Reset();
-        Lease = std::move( InOther.Lease );
-    }
-    return *this;
-}
-
-/* */
-
-Lumen::FWorldHandle::~FWorldHandle () noexcept
-{
-    Reset();
-}
-
-/* */
-
 void Lumen::FWorldHandle::Reset () noexcept
 {
-    if ( Lease.IsValid() and Lease->Owner != nullptr )
-    {
-        Lease->Owner->ReleaseWorld( *Lease );
-    }
     Lease.Reset();
 }
 
@@ -58,7 +27,7 @@ void Lumen::FWorldHandle::Reset () noexcept
 
 Lumen::Bool Lumen::FWorldHandle::IsValid () const noexcept
 {
-    return Lease.IsValid() and Lease->Owner != nullptr;
+    return Lease.IsValid() and not Lease->IsCloseRequested();
 }
 
 /* */
@@ -87,9 +56,13 @@ Lumen::FWorldIngressJournal *Lumen::FWorldHandle::GetJournal () const noexcept
 Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldHandle::Post ( const ActorID InTarget,
                                                                            const FMessage &InMessage ) noexcept
 {
-    if ( not IsValid() )
+    if ( not Lease.IsValid() )
     {
         return MakeUnexpected( EWorldPostError::InvalidHandle );
+    }
+    if ( Lease->IsCloseRequested() ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldPostError::WorldClosed );
     }
 
     const UInt64 FrameIndex = Lease->World.GetFrameIndex() + 1ULL;
@@ -109,4 +82,91 @@ Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldHandle::Post ( const
 const Lumen::TSharedPtr<Lumen::Runtime::Internal::FWorldLease> &Lumen::FWorldHandle::GetLease () const noexcept
 {
     return Lease;
+}
+
+/* */
+
+Lumen::FWorldOwner::FWorldOwner ( TSharedPtr<Runtime::Internal::FWorldLease> InLease ) noexcept : Lease( std::move( InLease ) )
+{
+    /* */
+}
+
+/* */
+
+Lumen::FWorldOwner::FWorldOwner ( FWorldOwner &&InOther ) noexcept : Lease( std::move( InOther.Lease ) )
+{
+    /* */
+}
+
+/* */
+
+Lumen::FWorldOwner &Lumen::FWorldOwner::operator=( FWorldOwner &&InOther ) noexcept
+{
+    if ( this != &InOther )
+    {
+        Reset();
+        Lease = std::move( InOther.Lease );
+    }
+    return *this;
+}
+
+/* */
+
+Lumen::FWorldOwner::~FWorldOwner () noexcept
+{
+    Reset();
+}
+
+/* */
+
+void Lumen::FWorldOwner::Reset () noexcept
+{
+    if ( Lease.IsValid() )
+    {
+        Lease->RequestClose();
+    }
+    Lease.Reset();
+}
+
+/* */
+
+Lumen::Bool Lumen::FWorldOwner::IsValid () const noexcept
+{
+    return Lease.IsValid() and not Lease->IsCloseRequested();
+}
+
+/* */
+
+Lumen::FWorld *Lumen::FWorldOwner::Get () const noexcept
+{
+    return IsValid() ? &Lease->World : nullptr;
+}
+
+/* */
+
+Lumen::UInt64 Lumen::FWorldOwner::GetLastCompletedFrame () const noexcept
+{
+    return Lease.IsValid() ? Lease->LastCompletedFrame : 0ULL;
+}
+
+/* */
+
+Lumen::FWorldIngressJournal *Lumen::FWorldOwner::GetJournal () const noexcept
+{
+    return IsValid() ? &Lease->Journal : nullptr;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldOwner::Post ( const ActorID InTarget,
+                                                                          const FMessage &InMessage ) noexcept
+{
+    return FWorldHandle( Lease ).Post( InTarget, InMessage );
+}
+
+/* */
+
+Lumen::FWorldOwner::operator Lumen::FWorldHandle () const noexcept
+{
+    return FWorldHandle( Lease );
 }

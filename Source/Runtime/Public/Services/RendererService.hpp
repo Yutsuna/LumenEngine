@@ -1,6 +1,6 @@
 /**
  * @file RendererService.hpp
- * @brief Renderer frame status and move-only render sessions.
+ * @brief Renderer frame status and copyable render-session leases.
  */
 
 #pragma once
@@ -9,7 +9,6 @@
 #include <RuntimeExport.hpp>
 #include <Services/WorldService.hpp>
 
-#include <Core/NonCopyable.hpp>
 #include <Memory/SharedPtr.hpp>
 #include <Templates/Expected.hpp>
 
@@ -49,7 +48,7 @@ enum class ERenderReadbackPolicy : UInt8
  */
 struct RUNTIME_EXPORT FRenderSessionDesc
 {
-    const FWorldHandle *World = nullptr;
+    FWorldHandle World;
     TSharedPtr<IRenderFeature> Feature;
     FRenderShaderSet Shaders;
     USize ProxyCapacity            = 256ULL;
@@ -59,14 +58,16 @@ struct RUNTIME_EXPORT FRenderSessionDesc
 
 /**
  * @class FRenderSession
- * @brief Move-only session handle; reset joins the render thread before releasing its world lease.
+ * @brief Copyable session lease; the last release asks the provider to close without joining on the caller.
  */
-class RUNTIME_EXPORT FRenderSession final : public FNonCopyable
+class RUNTIME_EXPORT FRenderSession final
 {
 public:
 
     FRenderSession () noexcept = default;
+    FRenderSession ( const FRenderSession &InOther ) noexcept;
     FRenderSession ( FRenderSession &&InOther ) noexcept;
+    FRenderSession &operator=( const FRenderSession &InOther ) noexcept;
     FRenderSession &operator=( FRenderSession &&InOther ) noexcept;
     ~FRenderSession () noexcept;
 
