@@ -26,7 +26,7 @@ namespace RHI
         Unknown,
         Discrete,
         Integrated,
-        Software
+        Software,
     };
 
     /**

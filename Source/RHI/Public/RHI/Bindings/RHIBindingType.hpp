@@ -25,7 +25,7 @@ namespace RHI
         Texture,
         StorageTexture,
         Sampler,
-        CombinedTextureSampler
+        CombinedTextureSampler,
     };
 
 } // namespace RHI

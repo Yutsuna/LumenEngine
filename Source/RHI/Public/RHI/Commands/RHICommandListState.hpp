@@ -25,7 +25,7 @@ namespace RHI
         Recording,
         Rendering,
         Executable,
-        Pending
+        Pending,
     };
 
     /** @return True when the lifecycle transition is legal. */

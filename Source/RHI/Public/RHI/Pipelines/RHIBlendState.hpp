@@ -26,7 +26,7 @@ namespace RHI
         SourceAlpha,
         InverseSourceAlpha,
         DestinationColor,
-        InverseDestinationColor
+        InverseDestinationColor,
     };
     /**
      * @enum ERHIBlendOp
@@ -38,7 +38,7 @@ namespace RHI
         Subtract,
         ReverseSubtract,
         Min,
-        Max
+        Max,
     };
     /**
      * @struct FRHIBlendAttachmentState
@@ -62,6 +62,7 @@ namespace RHI
     struct RHI_EXPORT FRHIBlendState
     {
         TVector<FRHIBlendAttachmentState> Attachments;
+
         /** @return Success when each attachment has a valid mask and enum values. */
         [[nodiscard]] FRHIExpected Validate () const noexcept;
     };

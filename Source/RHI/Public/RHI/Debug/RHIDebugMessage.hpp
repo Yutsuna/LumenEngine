@@ -8,8 +8,10 @@
 #include <RHI/Types/RHIQueueType.hpp>
 #include <RHI/Types/RHITimeline.hpp>
 #include <RHIExport.hpp>
+
 #include <String/String.hpp>
 #include <String/StringView.hpp>
+
 #include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
 
@@ -29,7 +31,7 @@ namespace RHI
         Warning,
         Error,
         Fatal,
-        Count
+        Count,
     };
 
     /**
@@ -45,7 +47,7 @@ namespace RHI
         Synchronization,
         Presentation,
         Pipeline,
-        Count
+        Count,
     };
 
     /**
@@ -71,8 +73,10 @@ namespace RHI
 
         /** @brief Appends a valid object identifier to the diagnostic context. */
         void AddObject ( FRHIObjectId InId ) noexcept;
+
         /** @brief Associates the message with a queue submission timeline value. */
         void SetSubmissionContext ( ERHIQueueType InQueue, FRHITimelineValue InSubmission ) noexcept;
+
         /** @return True when this message has at least InSeverity. */
         [[nodiscard]] Bool IsAtLeast ( ERHIDebugSeverity InSeverity ) const noexcept;
     };

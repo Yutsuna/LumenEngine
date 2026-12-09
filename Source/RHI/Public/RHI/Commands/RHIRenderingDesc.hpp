@@ -22,7 +22,7 @@ namespace RHI
     {
         Load,
         Clear,
-        DontCare
+        DontCare,
     };
     /**
      * @enum ERHIRenderingStoreOp
@@ -31,7 +31,7 @@ namespace RHI
     enum class ERHIRenderingStoreOp : UInt8
     {
         Store,
-        DontCare
+        DontCare,
     };
     struct RHI_EXPORT FRHIRenderingAttachment
     {

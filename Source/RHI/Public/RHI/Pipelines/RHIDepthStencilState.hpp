@@ -28,7 +28,7 @@ namespace RHI
         DecrementClamp,
         Invert,
         IncrementWrap,
-        DecrementWrap
+        DecrementWrap,
     };
 
     /**
@@ -55,6 +55,7 @@ namespace RHI
         ERHICompareFunction DepthCompare = ERHICompareFunction::LessEqual;
         FRHIStencilState Front;
         FRHIStencilState Back;
+
         /** @return Success for defined enum values. */
         [[nodiscard]] FRHIExpected Validate () const noexcept;
     };
