@@ -4,6 +4,7 @@
  */
 
 #include <Engine/EngineBus.hpp>
+#include <Engine/EngineModule.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
@@ -38,6 +39,67 @@ namespace
             Value = InValue;
         }
     };
+
+    /** @brief Module probe exercising the uniform Subscribe(Topic, this, &Method) form. */
+    class FSubscribeProbe final : public Runtime::FEngineModule
+    {
+    public:
+
+        explicit FSubscribeProbe ( Runtime::FEngineBus &InBus ) noexcept : FEngineModule( InBus, "SubscribeProbe" )
+        {
+            /* */
+        }
+
+        void SubscribeToValue () noexcept
+        {
+            Subscribe( ValueTopic, this, &FSubscribeProbe::OnValue, Runtime::EBusTopicNeed::Optional );
+        }
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
+        {
+            return {};
+        }
+
+        Int32 Value = 0;
+
+    private:
+
+        void OnValue ( const Int32 &InValue ) noexcept
+        {
+            Value = InValue;
+        }
+    };
+
+    /** @brief Probe whose handler stops its own module during the retained-value replay. */
+    class FStoppingProbe final : public Runtime::FEngineModule
+    {
+    public:
+
+        explicit FStoppingProbe ( Runtime::FEngineBus &InBus ) noexcept : FEngineModule( InBus, "StoppingProbe" )
+        {
+            /* */
+        }
+
+        void SubscribeToValue () noexcept
+        {
+            Subscribe( ValueTopic, this, &FStoppingProbe::OnValue, Runtime::EBusTopicNeed::Optional );
+        }
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
+        {
+            return {};
+        }
+
+        Int32 Value = 0;
+
+    private:
+
+        void OnValue ( const Int32 &InValue ) noexcept
+        {
+            Value = InValue;
+            OnStop();
+        }
+    };
 } // namespace
 
 LUMEN_TEST( FEngineBus_Latest, ReplaysAndWithdrawsRetainedValue )
@@ -57,6 +119,63 @@ LUMEN_TEST( FEngineBus_Latest, ReplaysAndWithdrawsRetainedValue )
     FReceiver LateReceiver;
     FSubscription LateSubscription = Bus.Subscribe<&FReceiver::Receive>( ValueTopic, &LateReceiver, "LateConsumer" );
     LUMEN_CHECK_EQ( LateReceiver.Value, 0 );
+}
+
+LUMEN_TEST( FEngineModule_Subscribe, DeliversLikeBusSubscribe )
+{
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( ValueTopic, "Producer" );
+
+    FSubscribeProbe Probe( Bus );
+    Probe.SubscribeToValue();
+
+    FReceiver Receiver;
+    FSubscription Subscription = Bus.Subscribe<&FReceiver::Receive>( ValueTopic, &Receiver, "Consumer" );
+
+    Bus.Publish( ValueTopic, 7 );
+    LUMEN_CHECK_EQ( Probe.Value, 7 );
+    LUMEN_CHECK_EQ( Receiver.Value, 7 );
+}
+
+LUMEN_TEST( FEngineModule_Subscribe, ReplaysRetainedValue )
+{
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( ValueTopic, "Producer" );
+    Bus.Publish( ValueTopic, 42 );
+
+    FSubscribeProbe Probe( Bus );
+    Probe.SubscribeToValue();
+    LUMEN_CHECK_EQ( Probe.Value, 42 );
+}
+
+LUMEN_TEST( FEngineModule_Subscribe, DiscardsSubscriptionWhenReplayStopsModule )
+{
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( ValueTopic, "Producer" );
+    Bus.Publish( ValueTopic, 42 );
+
+    FStoppingProbe Probe( Bus );
+    Probe.SubscribeToValue();
+    LUMEN_CHECK_EQ( Probe.Value, 42 );
+
+    Bus.Publish( ValueTopic, 9 );
+    LUMEN_CHECK_EQ( Probe.Value, 42 );
+}
+
+LUMEN_TEST( FEngineModule_Subscribe, StopsAfterModuleStop )
+{
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( ValueTopic, "Producer" );
+
+    FSubscribeProbe Probe( Bus );
+    Probe.SubscribeToValue();
+
+    Bus.Publish( ValueTopic, 7 );
+    LUMEN_CHECK_EQ( Probe.Value, 7 );
+
+    Probe.OnStop();
+    Bus.Publish( ValueTopic, 9 );
+    LUMEN_CHECK_EQ( Probe.Value, 7 );
 }
 
 LUMEN_TEST( FEngineBus_Validate, RejectsRequiredSubscriptionWithoutPublisher )
