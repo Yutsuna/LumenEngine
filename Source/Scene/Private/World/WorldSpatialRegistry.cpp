@@ -137,6 +137,14 @@ Lumen::
 
 /* */
 
+Lumen::Bool Lumen::FSpatialRegistry::HasSpatialEntity ( const ActorID InId ) const noexcept
+{
+    const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
+    return WorkingData.IDToIndex.contains( InId );
+}
+
+/* */
+
 void Lumen::FSpatialRegistry::UnregisterSpatialEntity ( const ActorID InId ) noexcept
 {
     HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );

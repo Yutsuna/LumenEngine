@@ -141,8 +141,8 @@ Lumen::FWorld::FWorld ( const FWorldDesc &InDesc ) noexcept
      */
     RenderTransforms.reserve( Desc.RenderCapacities.TransformCapacity );
     RenderMeshes.reserve( Desc.RenderCapacities.MeshCapacity );
-    RenderContent.Meshes.reserve( Desc.RenderCapacities.MeshCapacity );
-    RenderContent.Lights.reserve( Desc.RenderCapacities.LightCapacity );
+    MeshRecords.reserve( Desc.RenderCapacities.MeshCapacity );
+    LightRecords.reserve( Desc.RenderCapacities.LightCapacity );
     RenderCameras.reserve( Desc.RenderCapacities.CameraCapacity );
     RenderLights.reserve( Desc.RenderCapacities.LightCapacity );
     ReplicationSourceScratch.reserve( Desc.MaxActors );
@@ -1044,14 +1044,14 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     USize VisibleMeshCount  = 0ULL;
     const USize CameraCount = CameraRegistry.GetCount();
     USize VisibleLightCount = 0ULL;
-    for ( const FRenderMeshRecord &Mesh : RenderContent.Meshes )
+    for ( const FRenderMeshRecord &Mesh : MeshRecords )
     {
         if ( not IsRenderProxyDormant( Mesh.ProxyId ) )
         {
             ++VisibleMeshCount;
         }
     }
-    for ( const FRenderLightRecord &Light : RenderContent.Lights )
+    for ( const FRenderLightRecord &Light : LightRecords )
     {
         if ( not IsRenderProxyDormant( Light.ProxyId ) )
         {
@@ -1107,7 +1107,7 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     Algo::Sort( RenderTransforms, &SortRenderTransforms );
 
     RenderMeshes.clear();
-    for ( const FRenderMeshRecord &Mesh : RenderContent.Meshes )
+    for ( const FRenderMeshRecord &Mesh : MeshRecords )
     {
         if ( IsRenderProxyDormant( Mesh.ProxyId ) )
         {
@@ -1131,7 +1131,7 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     }
     RenderCameras.resize( VisibleCameraIndex );
     RenderLights.clear();
-    for ( const FRenderLightRecord &Light : RenderContent.Lights )
+    for ( const FRenderLightRecord &Light : LightRecords )
     {
         if ( not IsRenderProxyDormant( Light.ProxyId ) )
         {
@@ -1199,10 +1199,173 @@ Lumen::UInt64 Lumen::FWorld::GetRenderPublishCount () const noexcept
 
 /* */
 
-Lumen::FWorldRenderContent &Lumen::FWorld::GetRenderContent () noexcept
+Lumen::Bool Lumen::FWorld::HasActor ( const ActorID InActorId ) const noexcept
 {
-    return RenderContent;
+    return Actors.contains( InActorId );
 }
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorld::TryAttachMesh (
+    const ActorID InActorId, const FRenderGeometryId InGeometryId, const FRenderMaterialId InMaterialId ) noexcept
+{
+    /**
+     * INFO: Control-time authored content. The POD geometry guard is defense in depth only:
+     *       lease liveness is validated by the Runtime layer before ids reach this world.
+     */
+
+    LUMEN_ASSERT( not bInParallelPhase );
+
+    if ( bShuttingDown ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
+    }
+    if ( not Actors.contains( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::UnknownActor );
+    }
+    if ( not InGeometryId.IsValid() ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::InvalidGeometry );
+    }
+    if ( not Registry.HasSpatialEntity( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::NotSpatial );
+    }
+
+    const Bool bReplaced = Algo::ForEachUntil( MeshRecords,
+                                               [InActorId] ( const FRenderMeshRecord &InMesh ) noexcept
+    {
+        return InMesh.ProxyId.GetValue() == InActorId;
+    }, [InGeometryId, InMaterialId] ( FRenderMeshRecord &InMesh ) noexcept -> Bool
+    {
+        InMesh.GeometryId = InGeometryId;
+        InMesh.MaterialId = InMaterialId;
+        return true;
+    } );
+    if ( bReplaced )
+    {
+        return {};
+    }
+
+    if ( MeshRecords.size() >= Desc.RenderCapacities.MeshCapacity ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::CapacityExceeded );
+    }
+
+    MeshRecords.push_back( FRenderMeshRecord{ .ProxyId        = FRenderProxyId{ InActorId },
+                                              .GeometryId     = InGeometryId,
+                                              .MaterialId     = InMaterialId,
+                                              .TransformIndex = 0ULL,
+                                              .Flags          = ERenderMeshFlags::Visible } );
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorld::TryDetachMesh ( const ActorID InActorId ) noexcept
+{
+    LUMEN_ASSERT( not bInParallelPhase );
+
+    if ( not Actors.contains( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::UnknownActor );
+    }
+    RemoveMeshRecord( InActorId );
+    return {};
+}
+
+/* */
+
+Lumen::USize Lumen::FWorld::GetAttachedMeshCount () const noexcept
+{
+    return MeshRecords.size();
+}
+
+/* */
+
+Lumen::USize Lumen::FWorld::GetMeshAttachmentCapacity () const noexcept
+{
+    return Desc.RenderCapacities.MeshCapacity;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError>
+Lumen::FWorld::TryAddLightRecord ( const FRenderLightRecord &InRecord ) noexcept
+{
+    LUMEN_ASSERT( not bInParallelPhase );
+
+    if ( bShuttingDown ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
+    }
+
+    const ActorID InActorId = InRecord.ProxyId.GetValue();
+    if ( not Actors.contains( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::UnknownActor );
+    }
+
+    const Bool bReplaced = Algo::ForEachUntil( LightRecords,
+                                               [InActorId] ( const FRenderLightRecord &InLight ) noexcept
+    {
+        return InLight.ProxyId.GetValue() == InActorId;
+    }, [&InRecord] ( FRenderLightRecord &InLight ) noexcept -> Bool
+    {
+        InLight = InRecord;
+        return true;
+    } );
+    if ( bReplaced )
+    {
+        return {};
+    }
+
+    if ( LightRecords.size() >= Desc.RenderCapacities.LightCapacity ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::CapacityExceeded );
+    }
+
+    LightRecords.push_back( InRecord );
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorld::TryRemoveLightRecord ( const ActorID InActorId ) noexcept
+{
+    LUMEN_ASSERT( not bInParallelPhase );
+
+    if ( not Actors.contains( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::UnknownActor );
+    }
+    RemoveLightRecord( InActorId );
+    return {};
+}
+
+/* */
+
+Lumen::EActorSpawnError Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::EActorSpawnError> LUMEN_UNUSED InTag,
+                                              Lumen::EWorldRenderContentError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case Lumen::EWorldRenderContentError::WorldClosed:
+        return Lumen::EActorSpawnError::WorldClosed;
+    case Lumen::EWorldRenderContentError::CapacityExceeded:
+        return Lumen::EActorSpawnError::MeshCapacityExceeded;
+    case Lumen::EWorldRenderContentError::UnknownActor:
+    case Lumen::EWorldRenderContentError::NotSpatial:
+    case Lumen::EWorldRenderContentError::InvalidGeometry:
+        return Lumen::EActorSpawnError::InvalidSpawnDesc;
+    }
+    return Lumen::EActorSpawnError::InvalidSpawnDesc;
+}
+
+/**
+ * Private
+ */
 
 /* */
 
@@ -1340,6 +1503,13 @@ void Lumen::FWorld::TeardownActor ( const TSharedPtr<AActor> &InActor ) noexcept
         static_cast<void>( Hierarchy.Unregister( InId ) );
     }
 
+    /**
+     * INFO: Authored render content dies with its actor: a stale record would publish a mesh or light
+     *       whose proxy has no committed transform (rejected downstream as an out-of-range index).
+     */
+    RemoveMeshRecord( InId );
+    RemoveLightRecord( InId );
+
     Actors.erase( InId );
     for ( auto ActiveIterator = ActiveActors.begin(); ActiveIterator != ActiveActors.end(); ++ActiveIterator )
     {
@@ -1353,6 +1523,34 @@ void Lumen::FWorld::TeardownActor ( const TSharedPtr<AActor> &InActor ) noexcept
     InActor->EndPlay();
     InActor->Retire();
     bNeedsSorting = true;
+}
+
+/* */
+
+void Lumen::FWorld::RemoveMeshRecord ( const ActorID InActorId ) noexcept
+{
+    for ( USize Index = 0ULL; Index < MeshRecords.size(); ++Index )
+    {
+        if ( MeshRecords[Index].ProxyId.GetValue() == InActorId )
+        {
+            MeshRecords.erase( MeshRecords.begin() + static_cast<TVector<FRenderMeshRecord>::difference_type>( Index ) );
+            return;
+        }
+    }
+}
+
+/* */
+
+void Lumen::FWorld::RemoveLightRecord ( const ActorID InActorId ) noexcept
+{
+    for ( USize Index = 0ULL; Index < LightRecords.size(); ++Index )
+    {
+        if ( LightRecords[Index].ProxyId.GetValue() == InActorId )
+        {
+            LightRecords.erase( LightRecords.begin() + static_cast<TVector<FRenderLightRecord>::difference_type>( Index ) );
+            return;
+        }
+    }
 }
 
 /* */
