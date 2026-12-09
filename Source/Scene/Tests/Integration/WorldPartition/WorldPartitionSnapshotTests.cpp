@@ -101,14 +101,11 @@ namespace
     void AddRenderContent ( FWorld &InWorld, const ActorID InActorId )
     {
         const FRenderProxyId Proxy{ InActorId };
-        InWorld.GetRenderContent().Meshes.emplace_back( FRenderMeshRecord{
-            .ProxyId    = Proxy,
-            .GeometryId = FRenderGeometryId{ 700000ULL + InActorId },
-            .MaterialId = FRenderMaterialId{ 800000ULL + InActorId },
-        } );
+        LUMEN_CHECK_HAS_VALUE( InWorld.TryAttachMesh( InActorId, FRenderGeometryId{ 700000ULL + InActorId },
+                                                      FRenderMaterialId{ 800000ULL + InActorId } ) );
         LUMEN_CHECK_HAS_VALUE( InWorld.TryAddCameraComponent( InActorId, FCameraComponentDesc{} ) );
-        InWorld.GetRenderContent().Lights.emplace_back(
-            FRenderLightRecord{ .ProxyId = Proxy, .Position = Maths::FVec3f{ 0.0F } } );
+        LUMEN_CHECK_HAS_VALUE(
+            InWorld.TryAddLightRecord( FRenderLightRecord{ .ProxyId = Proxy, .Position = Maths::FVec3f{ 0.0F } } ) );
     }
 
     [[nodiscard]] FRenderSnapshotView PublishAndSwap ( FWorld &InWorld )

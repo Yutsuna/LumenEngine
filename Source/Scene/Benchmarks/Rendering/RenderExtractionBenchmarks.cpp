@@ -4,7 +4,9 @@
  */
 
 #include <World/World.hpp>
-#include <World/WorldRenderContent.hpp>
+
+#include <Actor/Actor.hpp>
+#include <Templates/Vector.hpp>
 
 #include <Benchmarks/Benchmark.hpp>
 #include <Benchmarks/BenchmarkOptimizer.hpp>
@@ -31,6 +33,24 @@ namespace
     };
     return Desc;
 }
+
+/** @brief Minimal actor spawned per benchmarked entity so authored meshes attach through the real path. */
+class FBenchmarkActor final : public Lumen::AActor
+{
+    LUMEN_ACTOR_BODY ( FBenchmarkActor );
+
+public:
+
+    explicit FBenchmarkActor ( const Lumen::ActorID InId ) noexcept : AActor( InId )
+    {
+        /* */
+    }
+
+    void Receive ( const Lumen::FMessage LUMEN_UNUSED &Message ) noexcept override
+    {
+        /* */
+    }
+};
 
 void RegisterRawEntities ( Lumen::FWorld &InWorld, const Lumen::USize InCount ) noexcept
 {
@@ -72,17 +92,17 @@ LUMEN_BENCHMARK_ARGS( FWorldRenderExtraction, AllDirty, 100, 1000, 10000 )
 {
     const Lumen::USize Count = static_cast<Lumen::USize>( State.GetArgument() );
     Lumen::FWorld World( MakeDesc( Count ) );
-    RegisterRawEntities( World, Count );
 
-    World.GetRenderContent().Meshes.reserve( Count );
+    Lumen::TVector<Lumen::ActorID> EntityIds;
+    EntityIds.reserve( Count );
     for ( Lumen::USize Index = 0ULL; Index < Count; ++Index )
     {
-        const Lumen::FRenderProxyId Proxy{ 1ULL + static_cast<Lumen::UInt64>( Index ) };
-        World.GetRenderContent().Meshes.emplace_back( Lumen::FRenderMeshRecord{
-            .ProxyId    = Proxy,
-            .GeometryId = Lumen::FRenderGeometryId{ Proxy.GetValue() + 100000ULL },
-            .MaterialId = Lumen::FRenderMaterialId{ Proxy.GetValue() + 200000ULL },
-        } );
+        const Lumen::TSharedRef<FBenchmarkActor> Actor = World.SpawnActor<FBenchmarkActor>();
+        const Lumen::ActorID EntityId                  = Actor->GetId();
+        static_cast<void>( World.GetSpatialRegistry().TryRegisterSpatialEntity( EntityId ) );
+        static_cast<void>( World.TryAttachMesh( EntityId, Lumen::FRenderGeometryId{ EntityId + 100000ULL },
+                                                Lumen::FRenderMaterialId{ EntityId + 200000ULL } ) );
+        EntityIds.push_back( EntityId );
     }
 
     State.SetItemsPerIteration( Count );
@@ -96,8 +116,7 @@ LUMEN_BENCHMARK_ARGS( FWorldRenderExtraction, AllDirty, 100, 1000, 10000 )
         for ( Lumen::USize Index = 0ULL; Index < Count; ++Index )
         {
             World.GetSpatialRegistry().UpdateTransform(
-                1ULL + static_cast<Lumen::ActorID>( Index ),
-                Lumen::Maths::FMat4x4f::Translate( Lumen::Maths::FVec3f{ Offset, Offset, Offset } ) );
+                EntityIds[Index], Lumen::Maths::FMat4x4f::Translate( Lumen::Maths::FVec3f{ Offset, Offset, Offset } ) );
         }
 
         const auto Result = World.PublishRenderSnapshot();

@@ -4,7 +4,6 @@
  */
 
 #include <World/World.hpp>
-#include <World/WorldRenderContent.hpp>
 
 #include <Actor/Actor.hpp>
 #include <Algo/Sort.hpp>
@@ -81,18 +80,11 @@ namespace
         TSharedRef<FExtractionActor> First  = SpawnRegistered( World, 10.0F );
         TSharedRef<FExtractionActor> Second = SpawnRegistered( World, 20.0F );
 
-        FRenderMeshRecord Mesh = {
-            .ProxyId        = FRenderProxyId{ Second->GetId() },
-            .GeometryId     = FRenderGeometryId{ 900ULL },
-            .MaterialId     = FRenderMaterialId{ 901ULL },
-            .TransformIndex = 0ULL,
-            .Flags          = ERenderMeshFlags::Visible | ERenderMeshFlags::CastsShadow,
-        };
-        World.GetRenderContent().Meshes.emplace_back( Mesh );
+        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Second->GetId(), FRenderGeometryId{ 900ULL }, FRenderMaterialId{ 901ULL } ) );
         LUMEN_CHECK_HAS_VALUE(
             World.TryAddCameraComponent( First->GetId(), FCameraComponentDesc{ .Flags = ERenderCameraFlags::Active } ) );
-        World.GetRenderContent().Lights.emplace_back(
-            FRenderLightRecord{ .ProxyId = FRenderProxyId{ Third->GetId() }, .Intensity = 3.0F, .Position = {} } );
+        LUMEN_CHECK_HAS_VALUE( World.TryAddLightRecord(
+            FRenderLightRecord{ .ProxyId = FRenderProxyId{ Third->GetId() }, .Intensity = 3.0F, .Position = {} } ) );
 
         LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.GetRenderSnapshotStream().HasPendingSnapshot() );
@@ -239,8 +231,7 @@ namespace
         TSharedRef<FExtractionActor> Third  = SpawnRegistered( World, 3.0F );
         TSharedRef<FExtractionActor> Fourth = SpawnRegistered( World, 4.0F );
 
-        World.GetRenderContent().Meshes.emplace_back( FRenderMeshRecord{
-            .ProxyId = FRenderProxyId{ Fourth->GetId() }, .GeometryId = FRenderGeometryId{ 42ULL }, .MaterialId = {} } );
+        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Fourth->GetId(), FRenderGeometryId{ 42ULL }, FRenderMaterialId{} ) );
 
         /** INFO: Warm up every scratch array and the triple-buffer slot before measuring. */
         LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );
@@ -270,6 +261,84 @@ namespace
         LUMEN_CHECK_FALSE( World.GetRenderSnapshotStream().HasPendingSnapshot() );
         LUMEN_CHECK_EQ( World.GetRenderSnapshotStream().GetLastPublishedSequence(), 0ULL );
         LUMEN_CHECK_EQ( World.GetRenderPublishCount(), 0ULL );
+    }
+
+    LUMEN_INTEGRATION_TEST( FWorldMeshAttachment, ValidationCapacityReplaceAndDetach )
+    {
+        /**
+         * INFO: Mesh capacity is pinned to one while transforms stay wide enough for three actors.
+         */
+        FWorldDesc Desc;
+        Desc.WorkerCount      = 1U;
+        Desc.MaxActors        = 8ULL;
+        Desc.WorldId          = 7006ULL;
+        Desc.RenderCapacities = FRenderSnapshotCapacities{
+            .TransformCapacity = 4ULL, .MeshCapacity = 1ULL, .CameraCapacity = 1ULL, .LightCapacity = 1ULL };
+        FWorld World( Desc );
+        TSharedRef<FExtractionActor> Spatial    = SpawnRegistered( World, 1.0F );
+        TSharedRef<FExtractionActor> Other      = SpawnRegistered( World, 2.0F );
+        TSharedRef<FExtractionActor> NonSpatial = World.SpawnActor<FExtractionActor>();
+
+        const auto UnknownResult = World.TryAttachMesh( NonSpatial->GetId(), FRenderGeometryId{ 10ULL }, {} );
+        LUMEN_CHECK_TRUE( not UnknownResult and UnknownResult.Error() == EWorldRenderContentError::NotSpatial );
+        const auto InvalidActorResult = World.TryAttachMesh( InvalidActorID, FRenderGeometryId{ 10ULL }, {} );
+        LUMEN_CHECK_TRUE( not InvalidActorResult and InvalidActorResult.Error() == EWorldRenderContentError::UnknownActor );
+        const auto InvalidGeometryResult = World.TryAttachMesh( Spatial->GetId(), FRenderGeometryId{}, {} );
+        LUMEN_CHECK_TRUE( not InvalidGeometryResult and
+                          InvalidGeometryResult.Error() == EWorldRenderContentError::InvalidGeometry );
+
+        LUMEN_CHECK_EQ( World.GetMeshAttachmentCapacity(), 1ULL );
+        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Spatial->GetId(), FRenderGeometryId{ 10ULL }, FRenderMaterialId{ 11ULL } ) );
+        LUMEN_CHECK_EQ( World.GetAttachedMeshCount(), 1ULL );
+
+        const auto Overflow = World.TryAttachMesh( Other->GetId(), FRenderGeometryId{ 20ULL }, {} );
+        LUMEN_CHECK_TRUE( not Overflow and Overflow.Error() == EWorldRenderContentError::CapacityExceeded );
+
+        /**
+         * INFO: Re-attaching the same actor replaces its record instead of accumulating a second one.
+         */
+        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Spatial->GetId(), FRenderGeometryId{ 12ULL }, FRenderMaterialId{ 13ULL } ) );
+        LUMEN_CHECK_EQ( World.GetAttachedMeshCount(), 1ULL );
+
+        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
+        const FRenderSnapshotView View = World.GetRenderSnapshot();
+        LUMEN_CHECK_EQ( View.Meshes.size(), 1ULL );
+        LUMEN_CHECK_EQ( View.Meshes[0].GeometryId.GetValue(), 12ULL );
+        LUMEN_CHECK_EQ( View.Meshes[0].MaterialId.GetValue(), 13ULL );
+
+        /**
+         * INFO: Detach is idempotent for a live actor and frees the authored slot.
+         */
+        LUMEN_CHECK_HAS_VALUE( World.TryDetachMesh( Spatial->GetId() ) );
+        LUMEN_CHECK_HAS_VALUE( World.TryDetachMesh( Spatial->GetId() ) );
+        LUMEN_CHECK_EQ( World.GetAttachedMeshCount(), 0ULL );
+        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Other->GetId(), FRenderGeometryId{ 20ULL }, {} ) );
+
+        static_cast<void>( NonSpatial );
+    }
+
+    LUMEN_INTEGRATION_TEST( FWorldMeshAttachment, DestroyRemovesAuthoredMeshAndLight )
+    {
+        FWorld World( MakeDesc( 7007ULL, 2ULL ) );
+        TSharedRef<FExtractionActor> Actor = SpawnRegistered( World, 1.0F );
+
+        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Actor->GetId(), FRenderGeometryId{ 30ULL }, {} ) );
+        LUMEN_CHECK_HAS_VALUE(
+            World.TryAddLightRecord( FRenderLightRecord{ .ProxyId = FRenderProxyId{ Actor->GetId() }, .Position = {} } ) );
+
+        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
+        LUMEN_CHECK_EQ( World.GetRenderSnapshot().Meshes.size(), 1ULL );
+        LUMEN_CHECK_EQ( World.GetRenderSnapshot().Lights.size(), 1ULL );
+
+        LUMEN_CHECK_HAS_VALUE( World.TryDestroyActor( Actor->GetId() ) );
+        LUMEN_CHECK_EQ( World.GetAttachedMeshCount(), 0ULL );
+
+        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
+        LUMEN_CHECK_EQ( World.GetRenderSnapshot().Meshes.size(), 0ULL );
+        LUMEN_CHECK_EQ( World.GetRenderSnapshot().Lights.size(), 0ULL );
     }
 
 } // namespace
