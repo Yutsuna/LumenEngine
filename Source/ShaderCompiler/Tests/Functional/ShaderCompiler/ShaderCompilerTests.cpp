@@ -11,6 +11,7 @@
 #include <Renderer/Execution/RenderFrameBuilder.hpp>
 #include <ShaderCompiler/ShaderCompiler.hpp>
 #include <ShaderCompiler/ShaderProgramLibrary.hpp>
+#include <ShaderCompiler/ShaderProgramLoader.hpp>
 
 namespace Lumen
 {
@@ -53,6 +54,56 @@ namespace
             ++Count;
             Offset = Found + InNeedle.size();
         }
+    }
+
+    FShaderCompileOutput MakeForwardVertexOutput () noexcept
+    {
+        FShaderCompileOutput Output;
+        Output.EntryPoint                        = "main";
+        Output.bHasEntryPoint                    = true;
+        Output.ResourceTable.InlineConstantBytes = 192U;
+        Output.ResourceTable.InlineBlockName     = "LumenForward";
+        Output.ResourceTable.InlineBlockInstance = "Frame";
+        Output.ResourceTable.InlineBlockBinding.Emplace( 0U );
+        Output.ParameterMap.Add( "View", FShaderParameterAllocation{
+                                             .Name = "View", .BufferIndex = 0U, .Offset = 0U, .Size = 64U, .TypeName = "mat4" } );
+        Output.ParameterMap.Add( "Projection",
+                                 FShaderParameterAllocation{
+                                     .Name = "Projection", .BufferIndex = 0U, .Offset = 64U, .Size = 64U, .TypeName = "mat4" } );
+        Output.ParameterMap.Add(
+            "World",
+            FShaderParameterAllocation{ .Name = "World", .BufferIndex = 0U, .Offset = 128U, .Size = 64U, .TypeName = "mat4" } );
+        Output.Inputs.push_back(
+            FShaderStageInterfaceAttribute{ .Location = TOptional<UInt32>( 0U ), .TypeName = "vec3", .Name = "InPosition" } );
+        Output.Inputs.push_back(
+            FShaderStageInterfaceAttribute{ .Location = TOptional<UInt32>( 1U ), .TypeName = "vec3", .Name = "InColor" } );
+        Output.Outputs.push_back(
+            FShaderStageInterfaceAttribute{ .Location = TOptional<UInt32>( 0U ), .TypeName = "vec3", .Name = "Color" } );
+        return Output;
+    }
+
+    FShaderCompileOutput MakeForwardPixelOutput () noexcept
+    {
+        FShaderCompileOutput Output;
+        Output.EntryPoint     = "main";
+        Output.bHasEntryPoint = true;
+        Output.Inputs.push_back(
+            FShaderStageInterfaceAttribute{ .Location = TOptional<UInt32>( 0U ), .TypeName = "vec3", .Name = "Color" } );
+        return Output;
+    }
+
+    void
+    CheckForwardRejected ( const FShaderCompileOutput &InVertex, const FShaderCompileOutput &InPixel, const FStringView InNeedle )
+    {
+        FShaderCompileStatus Result = ValidateForwardShaderProgram( "ForwardTest", InVertex, InPixel );
+        LUMEN_CHECK( not Result );
+        if ( Result ) [[unlikely]]
+        {
+            return;
+        }
+        const FShaderCompileError Error = std::move( Result ).Error();
+        LUMEN_CHECK_EQ( Error.Code, EShaderIssueCode::InvalidInput );
+        LUMEN_CHECK( Error.Message.find( InNeedle ) != FString::npos );
     }
 
 } // namespace
@@ -108,7 +159,7 @@ LUMEN_TEST( ShaderCompiler, ReflectsStd140UniformBlock )
 {
     auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
     FileSystem->AddFile( "Constants.frag", FString( "#version 460 core\n"
-                                                    "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                                    "layout( std140, binding = 0 ) uniform LumenForward\n"
                                                     "{\n"
                                                     "    vec4 ResolutionFrame;\n"
                                                     "    vec4 CameraPosition;\n"
@@ -337,7 +388,7 @@ LUMEN_TEST( ShaderCompiler, ReflectsMatrixAndArrayStd140Members )
 {
     auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
     FileSystem->AddFile( "Bad.frag", FString( "#version 460 core\n"
-                                              "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                              "layout( std140, binding = 0 ) uniform LumenForward\n"
                                               "{\n"
                                               "    mat2 Rotation;\n"
                                               "    float Weights[8];\n"
@@ -369,7 +420,7 @@ LUMEN_TEST( ShaderCompiler, RejectsUnknownStd140MemberType )
 {
     auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
     FileSystem->AddFile( "Unknown.frag", FString( "#version 460 core\n"
-                                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                                  "layout( std140, binding = 0 ) uniform LumenForward\n"
                                                   "{\n"
                                                   "    dvec4 Unsupported;\n"
                                                   "};\n"
@@ -414,7 +465,7 @@ LUMEN_TEST( ShaderCompiler, RejectsMalformedStd140ArrayDeclarator )
 {
     auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
     FileSystem->AddFile( "MalformedArray.frag", "#version 460 core\n"
-                                                "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                                "layout( std140, binding = 0 ) uniform LumenForward\n"
                                                 "{\n"
                                                 "    float Weights[];\n"
                                                 "};\n"
@@ -433,7 +484,7 @@ LUMEN_TEST( ShaderCompiler, RejectsOverflowingStd140ArraySize )
 {
     auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
     FileSystem->AddFile( "OverflowingArray.frag", "#version 460 core\n"
-                                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                                  "layout( std140, binding = 0 ) uniform LumenForward\n"
                                                   "{\n"
                                                   "    float Weights[268435456];\n"
                                                   "};\n"
@@ -660,7 +711,7 @@ LUMEN_TEST( ShaderProgramLibrary, CreatesBindingSetFromReflectedSampler )
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
     FileSystem->AddFile( "Library.vert",
                          FString( "#version 460 core\n"
-                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                  "layout( std140, binding = 0 ) uniform LumenForward\n"
                                   "{\n"
                                   "    mat4 View;\n"
                                   "    mat4 Projection;\n"
@@ -671,7 +722,7 @@ LUMEN_TEST( ShaderProgramLibrary, CreatesBindingSetFromReflectedSampler )
                                   "                                  vec4( InPosition, 1.0 ); }\n" ) );
     FileSystem->AddFile( "Library.frag",
                          FString( "#version 460 core\n"
-                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                  "layout( std140, binding = 0 ) uniform LumenForward\n"
                                   "{\n"
                                   "    mat4 View;\n"
                                   "    mat4 Projection;\n"
@@ -714,7 +765,7 @@ LUMEN_TEST( ShaderProgramLibrary, SamplerLessProgramDeclaresNoBindingSet )
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
     FileSystem->AddFile( "Library.vert",
                          FString( "#version 460 core\n"
-                                  "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                  "layout( std140, binding = 0 ) uniform LumenForward\n"
                                   "{\n"
                                   "    mat4 View;\n"
                                   "    mat4 Projection;\n"
@@ -738,6 +789,323 @@ LUMEN_TEST( ShaderProgramLibrary, SamplerLessProgramDeclaresNoBindingSet )
     LUMEN_CHECK_TRUE( Library.FindPipeline( "PlainTest" ).HasValue() );
     LUMEN_CHECK_FALSE( Library.FindBindingLayout( "PlainTest" ).HasValue() );
     LUMEN_CHECK_FALSE( Library.FindBindingSet( "PlainTest" ).HasValue() );
+}
+
+LUMEN_TEST( ShaderCompiler, ReflectsStageInterfaceEntryPointAndInlineBlockIdentity )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Interface.vert", FString( "#version 460 core\n"
+                                                    "layout( std140, binding = 0 ) uniform LumenForward\n"
+                                                    "{\n"
+                                                    "    mat4 View;\n"
+                                                    "    mat4 Projection;\n"
+                                                    "    mat4 World;\n"
+                                                    "} Frame;\n"
+                                                    "layout( location = 0 ) in vec3 InPosition;\n"
+                                                    "layout( location = 1 ) in vec3 InColor;\n"
+                                                    "layout( location = 0 ) out vec3 Color;\n"
+                                                    "void main() { gl_Position = Frame.World * vec4( InPosition, 1.0 ); }\n" ) );
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "Interface.vert" ) );
+    LUMEN_CHECK( Result );
+    if ( not Result ) [[unlikely]]
+    {
+        return;
+    }
+
+    LUMEN_CHECK_EQ( ( *Result )->Inputs.size(), 2U );
+    LUMEN_CHECK( ( *Result )->Inputs[0].Location and *( *Result )->Inputs[0].Location == 0U );
+    LUMEN_CHECK( ( *Result )->Inputs[0].TypeName == "vec3" );
+    LUMEN_CHECK( ( *Result )->Inputs[0].Name == "InPosition" );
+    LUMEN_CHECK( ( *Result )->Inputs[1].Location and *( *Result )->Inputs[1].Location == 1U );
+    LUMEN_CHECK_EQ( ( *Result )->Outputs.size(), 1U );
+    LUMEN_CHECK( ( *Result )->Outputs[0].Location and *( *Result )->Outputs[0].Location == 0U );
+    LUMEN_CHECK_TRUE( ( *Result )->bHasEntryPoint );
+    LUMEN_CHECK_EQ( ( *Result )->ResourceTable.InlineConstantBytes, 192U );
+    LUMEN_CHECK( ( *Result )->ResourceTable.InlineBlockName == "LumenForward" );
+    LUMEN_CHECK( ( *Result )->ResourceTable.InlineBlockInstance == "Frame" );
+    LUMEN_CHECK_TRUE( ( *Result )->ResourceTable.InlineBlockBinding.HasValue() );
+}
+
+LUMEN_TEST( ShaderCompiler, RejectsDuplicateStageInterfaceLocation )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Duplicate.vert", FString( "#version 460 core\n"
+                                                    "layout( location = 0 ) in vec3 First;\n"
+                                                    "layout( location = 0 ) in vec3 Second;\n"
+                                                    "void main() { gl_Position = vec4( First, 1.0 ); }\n" ) );
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "Duplicate.vert" ) );
+    LUMEN_CHECK( not Result );
+    if ( Result ) [[unlikely]]
+    {
+        return;
+    }
+    LUMEN_CHECK_EQ( std::move( Result ).Error().Code, EShaderIssueCode::ReflectionFailed );
+}
+
+LUMEN_TEST( ShaderForwardValidation, AcceptsValidForwardProgram )
+{
+    const FShaderCompileStatus Result =
+        ValidateForwardShaderProgram( "ForwardTest", MakeForwardVertexOutput(), MakeForwardPixelOutput() );
+    LUMEN_CHECK_HAS_VALUE( Result );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsWrongInlineBlockName )
+{
+    FShaderCompileOutput Vertex          = MakeForwardVertexOutput();
+    Vertex.ResourceTable.InlineBlockName = "SomethingElse";
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "LumenForward" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsWrongInlineBlockInstance )
+{
+    FShaderCompileOutput Vertex              = MakeForwardVertexOutput();
+    Vertex.ResourceTable.InlineBlockInstance = "Constants";
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "Frame" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsMissingInlineBlockBinding )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.ResourceTable.InlineBlockBinding.Reset();
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "binding = 0" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsMissingWorldMember )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.ParameterMap         = FShaderParameterMap{};
+    Vertex.ParameterMap.Add(
+        "View", FShaderParameterAllocation{ .Name = "View", .BufferIndex = 0U, .Offset = 0U, .Size = 64U, .TypeName = "mat4" } );
+    Vertex.ParameterMap.Add(
+        "Projection",
+        FShaderParameterAllocation{ .Name = "Projection", .BufferIndex = 0U, .Offset = 64U, .Size = 64U, .TypeName = "mat4" } );
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "World" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsShiftedProjectionMember )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.ParameterMap         = FShaderParameterMap{};
+    Vertex.ParameterMap.Add(
+        "View", FShaderParameterAllocation{ .Name = "View", .BufferIndex = 0U, .Offset = 0U, .Size = 64U, .TypeName = "mat4" } );
+    Vertex.ParameterMap.Add(
+        "Projection",
+        FShaderParameterAllocation{ .Name = "Projection", .BufferIndex = 0U, .Offset = 32U, .Size = 64U, .TypeName = "mat4" } );
+    Vertex.ParameterMap.Add( "World", FShaderParameterAllocation{
+                                          .Name = "World", .BufferIndex = 0U, .Offset = 128U, .Size = 64U, .TypeName = "mat4" } );
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "Projection" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsSplitForwardMembers )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.ParameterMap         = FShaderParameterMap{};
+    Vertex.ParameterMap.Add(
+        "View", FShaderParameterAllocation{ .Name = "View", .BufferIndex = 0U, .Offset = 0U, .Size = 64U, .TypeName = "mat4" } );
+    Vertex.ParameterMap.Add(
+        "Projection",
+        FShaderParameterAllocation{ .Name = "Projection", .BufferIndex = 0U, .Offset = 64U, .Size = 64U, .TypeName = "mat4" } );
+    Vertex.ParameterMap.Add( "World", FShaderParameterAllocation{
+                                          .Name = "World", .BufferIndex = 1U, .Offset = 128U, .Size = 64U, .TypeName = "mat4" } );
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "one `LumenForward` block" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsShiftedPixelBlockMember )
+{
+    FShaderCompileOutput Pixel = MakeForwardPixelOutput();
+    Pixel.ParameterMap.Add( "World", FShaderParameterAllocation{
+                                         .Name = "World", .BufferIndex = 0U, .Offset = 64U, .Size = 64U, .TypeName = "mat4" } );
+    CheckForwardRejected( MakeForwardVertexOutput(), Pixel, "World" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsPixelBlockWithWrongIdentity )
+{
+    FShaderCompileOutput Pixel = MakeForwardPixelOutput();
+    Pixel.ParameterMap.Add( "World", FShaderParameterAllocation{
+                                         .Name = "World", .BufferIndex = 0U, .Offset = 128U, .Size = 64U, .TypeName = "mat4" } );
+    Pixel.ResourceTable.InlineBlockName     = "LumenForward";
+    Pixel.ResourceTable.InlineBlockInstance = "WrongFrame";
+    Pixel.ResourceTable.InlineBlockBinding.Emplace( 0U );
+    CheckForwardRejected( MakeForwardVertexOutput(), Pixel, "Frame" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsMissingColorAttribute )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.Inputs               = {
+        FShaderStageInterfaceAttribute{ .Location = TOptional<UInt32>( 0U ), .TypeName = "vec3", .Name = "InPosition" } };
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "location 0 and location 1" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsWrongColorAttributeType )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.Inputs[1].TypeName   = "vec4";
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "forward interface" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsExtraVertexAttribute )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.Inputs.push_back(
+        FShaderStageInterfaceAttribute{ .Location = TOptional<UInt32>( 2U ), .TypeName = "vec3", .Name = "InNormal" } );
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "forward interface" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsUnmatchedFragmentInput )
+{
+    FShaderCompileOutput Pixel = MakeForwardPixelOutput();
+    Pixel.Inputs.push_back(
+        FShaderStageInterfaceAttribute{ .Location = TOptional<UInt32>( 1U ), .TypeName = "vec3", .Name = "ExtraIn" } );
+    CheckForwardRejected( MakeForwardVertexOutput(), Pixel, "ExtraIn" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsVaryingTypeMismatch )
+{
+    FShaderCompileOutput Pixel = MakeForwardPixelOutput();
+    Pixel.Inputs[0].TypeName   = "vec4";
+    CheckForwardRejected( MakeForwardVertexOutput(), Pixel, "does not match" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsMissingVertexEntryPoint )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.bHasEntryPoint       = false;
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "main" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsNonMainPixelEntryPoint )
+{
+    FShaderCompileOutput Pixel = MakeForwardPixelOutput();
+    Pixel.EntryPoint           = "ShadeMain";
+    CheckForwardRejected( MakeForwardVertexOutput(), Pixel, "main" );
+}
+
+LUMEN_TEST( ShaderCompiler, MissingEntryPointAndUnlocatedInputAreNotRecorded )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Plain.vert", FString( "#version 460 core\n"
+                                                "in vec3 InPosition;\n" ) );
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "Plain.vert" ) );
+    LUMEN_CHECK( Result );
+    if ( not Result ) [[unlikely]]
+    {
+        return;
+    }
+    LUMEN_CHECK_FALSE( ( *Result )->bHasEntryPoint );
+    LUMEN_CHECK_TRUE( ( *Result )->Inputs.empty() );
+}
+
+LUMEN_TEST( ShaderCompiler, ReflectsMacroNamedInterfaceLocation )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "MacroLocation.vert", FString( "#version 460 core\n"
+                                                        "#define MY_LOCATION 1\n"
+                                                        "layout( location = MY_LOCATION ) in vec3 InNormal;\n"
+                                                        "void main() { gl_Position = vec4( InNormal, 1.0 ); }\n" ) );
+
+    /**
+     * INFO: The engine header names its attribute locations with object-like defines and the
+     *       preprocessor does not expand layout qualifiers, so reflection resolves them here.
+     */
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "MacroLocation.vert" ) );
+    LUMEN_CHECK( Result );
+    if ( not Result ) [[unlikely]]
+    {
+        return;
+    }
+    LUMEN_CHECK_EQ( ( *Result )->Inputs.size(), 1U );
+    LUMEN_CHECK( ( *Result )->Inputs[0].Location and *( *Result )->Inputs[0].Location == 1U );
+}
+
+LUMEN_TEST( ShaderCompiler, ReflectsInterpolationQualifiedInterfaceTypes )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Flat.vert", FString( "#version 460 core\n"
+                                               "layout( location = 0 ) out flat vec3 Color;\n"
+                                               "layout( location = 1 ) out noperspective vec3 Plain;\n"
+                                               "void main() { gl_Position = vec4( 1.0 ); }\n" ) );
+
+    /**
+     * INFO: Interpolation qualifiers precede the type; reflection must skip them instead
+     *       of recording `flat` as the type name and `vec3` as the declarator name.
+     */
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "Flat.vert" ) );
+    LUMEN_CHECK( Result );
+    if ( not Result ) [[unlikely]]
+    {
+        return;
+    }
+    LUMEN_CHECK_EQ( ( *Result )->Outputs.size(), 2U );
+    LUMEN_CHECK( ( *Result )->Outputs[0].TypeName == "vec3" );
+    LUMEN_CHECK( ( *Result )->Outputs[0].Name == "Color" );
+    LUMEN_CHECK( ( *Result )->Outputs[1].TypeName == "vec3" );
+    LUMEN_CHECK( ( *Result )->Outputs[1].Name == "Plain" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsUnlocatedAttribute )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.Inputs.push_back(
+        FShaderStageInterfaceAttribute{ .Location = TOptional<UInt32>{}, .TypeName = "vec3", .Name = "InExtra" } );
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "forward interface" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsPairedUnlocatedVaryings )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    FShaderCompileOutput Pixel  = MakeForwardPixelOutput();
+    Vertex.Outputs[0].Location.Reset();
+    Pixel.Inputs[0].Location.Reset();
+    CheckForwardRejected( Vertex, Pixel, "must declare a location" );
+}
+
+LUMEN_TEST( ShaderForwardValidation, RejectsMembersOutsideForwardBlock )
+{
+    FShaderCompileOutput Vertex = MakeForwardVertexOutput();
+    Vertex.ParameterMap         = FShaderParameterMap{};
+    Vertex.ParameterMap.Add(
+        "View", FShaderParameterAllocation{ .Name = "View", .BufferIndex = 1U, .Offset = 0U, .Size = 64U, .TypeName = "mat4" } );
+    Vertex.ParameterMap.Add(
+        "Projection",
+        FShaderParameterAllocation{ .Name = "Projection", .BufferIndex = 1U, .Offset = 64U, .Size = 64U, .TypeName = "mat4" } );
+    Vertex.ParameterMap.Add( "World", FShaderParameterAllocation{
+                                          .Name = "World", .BufferIndex = 1U, .Offset = 128U, .Size = 64U, .TypeName = "mat4" } );
+    CheckForwardRejected( Vertex, MakeForwardPixelOutput(), "must be members of" );
+}
+
+LUMEN_TEST( ShaderCompiler, ReflectsUnlocatedLayoutInterfaceWithoutLocation )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Unlocated.vert", FString( "#version 460 core\n"
+                                                    "layout( flat ) out vec3 Color;\n"
+                                                    "void main() { gl_Position = vec4( 1.0 ); }\n" ) );
+
+    /**
+     * INFO: A layout qualifier without a location is legal GLSL (the driver assigns the
+     *       slot), so generic compilation records it unlocated instead of failing; only
+     *       the forward validator rejects it.
+     */
+
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( MakeInput( "Unlocated.vert" ) );
+    LUMEN_CHECK( Result );
+    if ( not Result ) [[unlikely]]
+    {
+        return;
+    }
+    LUMEN_CHECK_EQ( ( *Result )->Outputs.size(), 1U );
+    LUMEN_CHECK_FALSE( ( *Result )->Outputs[0].Location.HasValue() );
 }
 
 } // namespace Lumen

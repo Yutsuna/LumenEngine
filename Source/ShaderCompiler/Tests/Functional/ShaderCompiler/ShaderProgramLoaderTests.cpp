@@ -37,7 +37,7 @@ namespace
     /* */
 
     /**
-     * INFO: Vertex source whose UniformBlock0 holds InMatrices mat4 members (64 bytes each);
+     * INFO: Vertex source whose LumenForward holds InMatrices mat4 members (64 bytes each);
      *       zero matrices omits the block entirely.
      */
 
@@ -46,7 +46,7 @@ namespace
         FString Source = "#version 460 core\n";
         if ( InMatrices > 0U )
         {
-            Source += "layout( std140, binding = 0 ) uniform UniformBlock0\n{\n";
+            Source += "layout( std140, binding = 0 ) uniform LumenForward\n{\n";
             for ( UInt32 Index = 0U; Index < InMatrices; ++Index )
             {
                 Source += "    mat4 Mat";
@@ -67,7 +67,7 @@ namespace
         FString Source = "#version 460 core\n";
         if ( InMatrices > 0U )
         {
-            Source += "layout( std140, binding = 0 ) uniform UniformBlock0\n{\n";
+            Source += "layout( std140, binding = 0 ) uniform LumenForward\n{\n";
             for ( UInt32 Index = 0U; Index < InMatrices; ++Index )
             {
                 Source += "    mat4 Mat";
@@ -100,6 +100,65 @@ namespace
 
     /* */
 
+    /**
+     * INFO: Vertex source satisfying the forward interface: contracted members in one
+     *       LumenForward block instanced as Frame, locations 0/1 attributes and the
+     *       location 0 varying; matrices past the third are appended after World.
+     */
+
+    [[nodiscard]] FString MakeForwardVertexSource ( const UInt32 InMatrices ) noexcept
+    {
+        FString Source = "#version 460 core\n";
+        Source += "layout( std140, binding = 0 ) uniform LumenForward\n{\n";
+        for ( UInt32 Index = 0U; Index < InMatrices; ++Index )
+        {
+            Source += "    mat4 ";
+            if ( Index == 0U )
+            {
+                Source += "View";
+            }
+            else if ( Index == 1U )
+            {
+                Source += "Projection";
+            }
+            else if ( Index == 2U )
+            {
+                Source += "World";
+            }
+            else
+            {
+                Source += "Extra";
+                Source += ToString( static_cast<UInt64>( Index ) );
+            }
+            Source += ";\n";
+        }
+        Source += "} Frame;\n";
+        Source += "layout( location = 0 ) in vec3 InPosition;\n";
+        Source += "layout( location = 1 ) in vec3 InColor;\n";
+        Source += "layout( location = 0 ) out vec3 Color;\n";
+        Source += "void main() { gl_Position = Frame.World * vec4( InPosition, 1.0 ); }\n";
+        return Source;
+    }
+
+    /* */
+
+    void AddForwardProgramFiles ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem,
+                                  const FStringView InDirectory,
+                                  const FStringView InProgramName,
+                                  const UInt32 InMatrices ) noexcept
+    {
+        FString VertexPath = FString( InDirectory );
+        VertexPath += InProgramName;
+        VertexPath += ".vert";
+        FString PixelPath = FString( InDirectory );
+        PixelPath += InProgramName;
+        PixelPath += ".frag";
+        InFileSystem->AddFile( VertexPath, MakeForwardVertexSource( InMatrices ) );
+        InFileSystem->AddFile( PixelPath, MakePixelSource( InMatrices ) );
+    }
+
+    /* */
+
     [[nodiscard]] FString VertexText ( const FRenderShaderSet &InSet ) noexcept
     {
         return FString( reinterpret_cast<const AnsiChar *>( InSet.VertexBytecode.data() ), InSet.VertexBytecode.size() );
@@ -125,7 +184,7 @@ namespace
 LUMEN_TEST( ShaderProgramLoader, LoadsByNameConvention )
 {
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
-    AddProgramFiles( FileSystem, "Shaders/", "Triangle", 3U );
+    AddForwardProgramFiles( FileSystem, "Shaders/", "Triangle", 3U );
 
     FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, { "Shaders" } ) );
     const FShaderSetResult Loaded = Loader.LoadForwardPassShaderSet( "Triangle" );
@@ -231,7 +290,7 @@ LUMEN_TEST( ShaderProgramLoader, CrossRootIncludeAndDeduplicatedDependencies )
 LUMEN_TEST( ShaderProgramLoader, EnvironmentMergesConfigUnderProgram )
 {
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
-    AddProgramFiles( FileSystem, "Shaders/", "Env", 3U );
+    AddForwardProgramFiles( FileSystem, "Shaders/", "Env", 3U );
 
     FShaderProgramLoaderConfig Config = MakeLoaderConfig( FileSystem, { "Shaders" } );
     Config.Environment.SetDefine( "SHARED_DEFINE", "from-config" );
@@ -283,7 +342,7 @@ LUMEN_TEST( ShaderProgramLoader, VirtualIncludeFromProgramLoads )
 LUMEN_TEST( ShaderProgramLoader, DuplicateAndEmptyNamesRejected )
 {
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
-    AddProgramFiles( FileSystem, "Shaders/", "Triangle", 3U );
+    AddForwardProgramFiles( FileSystem, "Shaders/", "Triangle", 3U );
 
     FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, { "Shaders" } ) );
     const FShaderSetResult Loaded = Loader.LoadForwardPassShaderSet( "Triangle" );
@@ -368,7 +427,7 @@ LUMEN_TEST( ShaderProgramLoader, GenericAcceptsSmallBlockForwardPassRejects )
     const FShaderCompileError Error = std::move( Forward ).Error();
     LUMEN_CHECK_EQ( Error.Code, EShaderIssueCode::InvalidInput );
     LUMEN_CHECK( Error.Message.find( "SmallForward" ) != FString::npos );
-    LUMEN_CHECK( Error.Message.find( "64" ) != FString::npos );
+    LUMEN_CHECK( Error.Message.find( "Frame" ) != FString::npos );
     LUMEN_CHECK_FALSE( Loader.FindShaderSet( "SmallForward" ).HasValue() );
 }
 
@@ -395,7 +454,7 @@ LUMEN_TEST( ShaderProgramLoader, NoBlockGenericZeroForwardRejects )
 LUMEN_TEST( ShaderProgramLoader, OversizedBlockAcceptedByForwardPass )
 {
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
-    AddProgramFiles( FileSystem, "Shaders/", "Wide", 4U );
+    AddForwardProgramFiles( FileSystem, "Shaders/", "Wide", 4U );
 
     FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, { "Shaders" } ) );
     const FShaderSetResult Loaded = Loader.LoadForwardPassShaderSet( "Wide" );
@@ -439,7 +498,7 @@ LUMEN_TEST( ShaderProgramLoader, CompileFailureIsTransactional )
 {
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
     FileSystem->AddFile( "Shaders/Broken.vert", FString( "#version 460 core\n"
-                                                         "layout( std140, binding = 0 ) uniform UniformBlock0\n"
+                                                         "layout( std140, binding = 0 ) uniform LumenForward\n"
                                                          "{\n"
                                                          "    dvec4 Unsupported;\n"
                                                          "};\n"
@@ -468,7 +527,12 @@ LUMEN_TEST( ShaderProgramLoader, CustomEntryPointPropagated )
     Desc.Name       = "Custom";
     Desc.EntryPoint = "CustomMain";
 
-    const FShaderSetResult Loaded = Loader.LoadForwardPassShaderSet( Desc );
+    /**
+     * INFO: The forward contract pins the `main` entry point, so propagation of a custom
+     *       entry point is exercised on the generic load instead.
+     */
+
+    const FShaderSetResult Loaded = Loader.LoadShaderSet( Desc );
     LUMEN_CHECK( Loaded );
     if ( not Loaded ) [[unlikely]]
     {
@@ -481,7 +545,7 @@ LUMEN_TEST( ShaderProgramLoader, CustomEntryPointPropagated )
 LUMEN_TEST( ShaderProgramLoader, CacheSharedAcrossLoads )
 {
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
-    AddProgramFiles( FileSystem, "Shaders/", "Shared", 3U );
+    AddForwardProgramFiles( FileSystem, "Shaders/", "Shared", 3U );
 
     FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, { "Shaders" } ) );
     const FShaderSetResult First = Loader.LoadForwardPassShaderSet( FShaderProgramDesc{ .Name               = "First",
@@ -510,6 +574,35 @@ LUMEN_TEST( ShaderProgramLoader, CacheSharedAcrossLoads )
     }
     LUMEN_CHECK_EQ( Loader.GetStats().CacheHits, 2U );
     LUMEN_CHECK_FALSE( *First == *Second );
+}
+
+LUMEN_TEST( ShaderProgramLoader, ForwardRejectsMissingColorAttribute )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    FileSystem->AddFile( "Shaders/NoColor.vert",
+                         FString( "#version 460 core\n"
+                                  "layout( std140, binding = 0 ) uniform LumenForward\n"
+                                  "{\n"
+                                  "    mat4 View;\n"
+                                  "    mat4 Projection;\n"
+                                  "    mat4 World;\n"
+                                  "} Frame;\n"
+                                  "layout( location = 0 ) in vec3 InPosition;\n"
+                                  "void main() { gl_Position = Frame.World * vec4( InPosition, 1.0 ); }\n" ) );
+    FileSystem->AddFile( "Shaders/NoColor.frag", MakePixelSource( 3U ) );
+
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, { "Shaders" } ) );
+    const FShaderSetResult Loaded = Loader.LoadForwardPassShaderSet( "NoColor" );
+    LUMEN_CHECK_FALSE( Loaded.HasValue() );
+    if ( Loaded ) [[unlikely]]
+    {
+        return;
+    }
+    const FShaderCompileError Error = std::move( Loaded ).Error();
+    LUMEN_CHECK_EQ( Error.Code, EShaderIssueCode::InvalidInput );
+    LUMEN_CHECK( Error.Message.find( "NoColor" ) != FString::npos );
+    LUMEN_CHECK( Error.Message.find( "location 0 and location 1" ) != FString::npos );
+    LUMEN_CHECK_FALSE( Loader.FindShaderSet( "NoColor" ).HasValue() );
 }
 
 } // namespace Lumen
