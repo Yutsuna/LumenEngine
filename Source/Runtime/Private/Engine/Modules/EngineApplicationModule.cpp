@@ -32,7 +32,7 @@ Lumen::Runtime::FEngineMessageHandler::FEngineMessageHandler ( FEngineApplicatio
 
 void Lumen::Runtime::FEngineMessageHandler::OnRequestExit () noexcept
 {
-    Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
+    Owner->Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
 }
 
 /* */
@@ -56,7 +56,7 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey,
 {
     if ( InKey == EKeys::Escape )
     {
-        Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
+        Owner->Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
     }
     Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }

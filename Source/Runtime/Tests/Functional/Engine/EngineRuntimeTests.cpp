@@ -39,7 +39,7 @@ namespace
 
         void OnUpdate ( const Runtime::FBusFrameTick & ) noexcept
         {
-            Bus->Publish( Topics::Engine::ExitRequested, Runtime::FBusExitRequested{} );
+            Bus->Send( Topics::Engine::ExitRequested, Runtime::FBusExitRequested{} );
         }
     };
 

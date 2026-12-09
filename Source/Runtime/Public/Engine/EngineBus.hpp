@@ -8,10 +8,12 @@
 #include <Core/CoreTypes.hpp>
 #include <Core/NonCopyable.hpp>
 
+#include <Memory/Span.hpp>
 #include <Memory/UniquePtr.hpp>
 
 #include <String/String.hpp>
 #include <String/StringView.hpp>
+#include <Templates/Hash.hpp>
 
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
@@ -21,6 +23,10 @@
 
 namespace Lumen
 {
+
+struct FMessage;
+
+template <typename TActorType> class TActorRef;
 
 namespace Runtime
 {
@@ -93,6 +99,19 @@ namespace Runtime
     };
 
     /**
+     * @struct TBusCommandTopic
+     * @brief Typed key of a fire-and-forget intention channel: no reply, no retention.
+     * @details Send delivers synchronously on the game thread; acceptance is observed through
+     *          events, never through a return value. There is deliberately no retention field:
+     *          asking for Latest on a command does not compile.
+     */
+    template <typename TPayload> struct TBusCommandTopic
+    {
+        using FPayload = TPayload;
+        FStringView Name;
+    };
+
+    /**
      * @struct FBusFrameTick
      * @brief Payload of every frame phase topic.
      */
@@ -104,7 +123,7 @@ namespace Runtime
 
     /**
      * @struct FBusExitRequested
-     * @brief Published when a service requests termination of the Runtime loop.
+     * @brief Sent when a service requests termination of the Runtime loop.
      */
     struct FBusExitRequested
     {
@@ -123,6 +142,10 @@ namespace Runtime
          */
         template <typename TPayload> [[nodiscard]] UInt64 GetBusTypeToken () noexcept;
 
+        /** @brief Trampoline from an erased delegate callback to a typed member function pointer. */
+        template <auto InFunction, typename TPayload, typename TContext>
+        void InvokeBusFunction ( void *InContext, const TPayload &InPayload ) noexcept;
+
         /**
          * @struct FBusTopic
          * @brief Represents a bus topic with a type token and retention policy.
@@ -136,6 +159,12 @@ namespace Runtime
             Bool bPayloadMismatch        = false;
             TVector<FStringView> Advertisers;
             TVector<FStringView> RequiredOwners;
+
+            /**
+             * INFO: Command drop accounting; unused on event topics, which retain or ignore silently.
+             */
+            UInt64 DroppedCommandCount = 0ULL;
+            Bool bNoSubscriberLogged   = false;
         };
 
         /**
@@ -144,8 +173,68 @@ namespace Runtime
          */
         template <typename TPayload> struct TBusTopicState final : FBusTopic
         {
+            using FPayload = TPayload;
+
             TMulticastDelegate<const TPayload &> Subscribers{ 8ULL };
             TOptional<TPayload> Retained;
+        };
+
+        /**
+         * @struct TBusCommandTopicState
+         * @brief Represents the state of a command topic, including its subscribers.
+         */
+        template <typename TPayload> struct TBusCommandTopicState final : FBusTopic
+        {
+            using FPayload = TPayload;
+
+            TMulticastDelegate<const TPayload &> Subscribers{ 8ULL };
+        };
+
+        /**
+         * @struct FRelayBinding
+         * @brief Type-erased relay publisher: converts one drained actor event and publishes it on its topic.
+         */
+        struct FRelayBinding
+        {
+            virtual ~FRelayBinding () noexcept                                   = default;
+            virtual void PublishEvent ( const FMessage &InEvent ) const noexcept = 0;
+        };
+
+        /**
+         * @struct FRelayEntry
+         * @brief One registered actor-event to event-topic bridge, owned by the bus until owner detach.
+         * @details Actor and event identities are plain 64-bit values here: ActorID is a generational
+         *          UInt64 and FMessageId a UInt64, so the bus needs no Scene types for its registry.
+         *          The entry is tombstoned (bDetached), never erased, while a dispatch is running.
+         */
+        struct FRelayEntry
+        {
+            FString Owner;
+            FString TopicName;
+            UInt64 WorldId               = 0ULL;
+            UInt64 ActorId               = 0ULL;
+            UInt64 EventId               = 0ULL;
+            EBusTopicRetention Retention = EBusTopicRetention::None;
+            Bool bDetached               = false;
+            TUniquePtr<FRelayBinding> Binding;
+        };
+
+        /**
+         * @struct TRelayBinding
+         * @brief Relay binding owning one event topic; defined in EngineBus.inl.
+         */
+        template <typename TEvent> struct TRelayBinding;
+
+        /**
+         * @struct FActorEventCacheKey
+         * @brief Slot/event identity of one Latest-cache entry (the slot is recycled across generations).
+         */
+        struct FActorEventCacheKey
+        {
+            UInt32 SlotIndex = 0U;
+            UInt64 EventId   = 0ULL;
+
+            Bool operator==( const FActorEventCacheKey & ) const noexcept = default;
         };
 
         /**
@@ -226,7 +315,7 @@ namespace Topics
 
     namespace Engine
     {
-        inline constexpr Runtime::TBusEventTopic<Runtime::FBusExitRequested> ExitRequested{ .Name = "Engine.ExitRequested" };
+        inline constexpr Runtime::TBusCommandTopic<Runtime::FBusExitRequested> ExitRequested{ .Name = "Engine.ExitRequested" };
     } // namespace Engine
 } // namespace Topics
 
@@ -244,8 +333,41 @@ namespace Runtime
         ~FEngineBus () noexcept;
 
         template <typename TPayload> void Advertise ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
+        template <typename TPayload> void Advertise ( const TBusCommandTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
         template <typename TPayload> void Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
+        template <typename TPayload> void Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
         template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
+
+        /** @return The number of commands dropped for want of a subscriber on this topic (0 when unknown). */
+        [[nodiscard]] UInt64 GetDroppedCommandCount ( FStringView InName ) const noexcept;
+
+        /**
+         * @brief Bridges one actor's events to an event topic, published after the world tick.
+         * @details Compile error if TActorType does not list TEvent in its Events. Registering
+         *          advertises the topic and activates that world's Latest cache; for a Latest
+         *          topic the cached last event is replayed synchronously in the caller's stack.
+         */
+        template <typename TActorType, typename TEvent>
+        void Relay ( const TActorRef<TActorType> &InActor, const TBusEventTopic<TEvent> &InTopic, FStringView InOwner ) noexcept;
+
+        /**
+         * @brief Feeds one world's drained actor events to the Latest caches and the registered relays.
+         * @details Called by the world provider on the game thread after a successful tick (and
+         *          after the ingress journal clear). Game-thread affinity is contractual in every
+         *          build configuration, exactly as for every bus publication: concurrent dispatch
+         *          from worker threads is unsupported. Not reentrant: a nested call drops its drain
+         *          with a terminal log instead of corrupting the running dispatch.
+         */
+        void DispatchActorEvents ( UInt64 InWorldId, TSpan<const FMessage> InEvents ) noexcept;
+
+        /** @brief Registers the bounded Latest-event cache of one world (provider control operation). */
+        void RegisterActorEventCache ( UInt64 InWorldId, USize InCapacity ) noexcept;
+
+        /** @brief Drops the Latest-event cache of one retired or closed world. */
+        void UnregisterActorEventCache ( UInt64 InWorldId ) noexcept;
+
+        /** @brief Removes every relay entry of one world (tombstoned while a dispatch is running). */
+        void PurgeRelaysForWorld ( UInt64 InWorldId ) noexcept;
 
         template <typename TPayload>
         [[nodiscard]] FSubscription Subscribe ( const TBusEventTopic<TPayload> &InTopic,
@@ -255,6 +377,18 @@ namespace Runtime
 
         template <auto InFunction, typename TPayload, typename TContext>
         [[nodiscard]] FSubscription Subscribe ( const TBusEventTopic<TPayload> &InTopic,
+                                                TContext *InContext,
+                                                FStringView InOwner,
+                                                EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
+
+        template <typename TPayload>
+        [[nodiscard]] FSubscription Subscribe ( const TBusCommandTopic<TPayload> &InTopic,
+                                                const TDelegateCallback<const TPayload &> &InCallback,
+                                                FStringView InOwner,
+                                                EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
+
+        template <auto InFunction, typename TPayload, typename TContext>
+        [[nodiscard]] FSubscription Subscribe ( const TBusCommandTopic<TPayload> &InTopic,
                                                 TContext *InContext,
                                                 FStringView InOwner,
                                                 EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
@@ -275,12 +409,54 @@ namespace Runtime
         template <typename TPayload>
         Internal::TBusTopicState<TPayload> *EnsureTopic ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
+        template <typename TPayload>
+        Internal::TBusCommandTopicState<TPayload> *EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic ) noexcept;
+
         Internal::FBusTopic *FindTopic ( FStringView InName ) noexcept;
         const Internal::FBusTopic *FindTopic ( FStringView InName ) const noexcept;
         void InsertTopic ( FStringView InName, TUniquePtr<Internal::FBusTopic> InTopic ) noexcept;
+        Internal::FBusTopic *FindCommand ( FStringView InName ) noexcept;
+        const Internal::FBusTopic *FindCommand ( FStringView InName ) const noexcept;
+        void InsertCommand ( FStringView InName, TUniquePtr<Internal::FBusTopic> InTopic ) noexcept;
         Internal::FBusRequest *FindRequest ( FStringView InName ) noexcept;
         void InsertRequest ( FStringView InName, TUniquePtr<Internal::FBusRequest> InRequest ) noexcept;
         void DebugCheckAdvertised ( FStringView InTopicName ) const noexcept;
+
+        /**
+         * @brief Logs a dropped command with no subscriber at most once until a subscriber arrives.
+         * @details The drop counter lives on the topic state so the loss stays observable
+         *          (GetDroppedCommandCount) even though the terminal log fires only once.
+         */
+        void LogCommandDropOnce ( Internal::FBusTopic &InTopic, FStringView InName ) noexcept;
+        void AddAdvertiser ( Internal::FBusTopic &InTopic, FStringView InOwner ) noexcept;
+        [[nodiscard]] TExpected<void, FBusWiringError> ValidateTopicState ( const Internal::FBusTopic &InTopic,
+                                                                            const FString &InName,
+                                                                            FStringView InKindLabel,
+                                                                            FStringView InRequiredKindLabel ) const noexcept;
+
+        template <typename TState, typename TFind, typename TInsert>
+        [[nodiscard]] TState *
+        EnsureChannel ( FStringView InName, EBusTopicRetention InRetention, TFind &&InFind, TInsert &&InInsert ) noexcept;
+
+        template <typename TPayload>
+        [[nodiscard]] const TPayload *GetReplayValue ( const Internal::TBusTopicState<TPayload> *InTopicState ) const noexcept;
+
+        template <typename TState>
+        [[nodiscard]] FSubscription SubscribeToState ( TState *InTopicState,
+                                                       const TDelegateCallback<const typename TState::FPayload &> &InCallback,
+                                                       FStringView InOwner,
+                                                       EBusTopicNeed InNeed,
+                                                       const typename TState::FPayload *InReplayValue ) noexcept;
+
+        [[nodiscard]] Bool
+        HasRelay ( UInt64 InWorldId, UInt64 InActorId, UInt64 InEventId, FStringView InTopicName ) const noexcept;
+        Bool InsertRelay ( Internal::FRelayEntry &&InEntry ) noexcept;
+        [[nodiscard]] TOptional<FMessage> FindCachedEvent ( UInt64 InWorldId, UInt64 InActorId, UInt64 InEventId ) const noexcept;
+        void LogInvalidRelay ( FStringView InOwner ) noexcept;
+        void LogDuplicateRelay ( FStringView InOwner, FStringView InTopicName ) noexcept;
+        void CompactDetachedRelays () noexcept;
+        void BeginRelayPublication () noexcept;
+        void EndRelayPublication () noexcept;
 
     private:
 
@@ -291,5 +467,15 @@ namespace Runtime
 } // namespace Runtime
 
 } // namespace Lumen
+
+namespace std
+{
+
+template <> struct hash<Lumen::Runtime::Internal::FActorEventCacheKey>
+{
+    [[nodiscard]] Lumen::USize operator()( const Lumen::Runtime::Internal::FActorEventCacheKey &InKey ) const noexcept;
+};
+
+} // namespace std
 
 #include "Inline/EngineBus.inl"

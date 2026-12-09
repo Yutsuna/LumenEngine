@@ -9,6 +9,7 @@
 
 #include <Concepts/IsVoid.hpp>
 #include <Errors/RuntimeErrorConversion.hpp>
+#include <Services/WorldService.hpp>
 #include <Templates/Invoke.hpp>
 
 /**
@@ -18,6 +19,8 @@
 template <typename TPayload, typename TSelf>
 struct Lumen::Runtime::Internal::TModuleBinding final : Lumen::Runtime::Internal::FModuleBinding
 {
+    using FPayload = TPayload;
+
     TSelf *Self                                          = nullptr;
     void ( TSelf::*Method )( const TPayload & ) noexcept = nullptr;
 
@@ -40,6 +43,38 @@ struct Lumen::Runtime::Internal::TModuleBinding final : Lumen::Runtime::Internal
         TSelf *const Self                                          = Binding->Self;
         void ( TSelf::*const Method )( const TPayload & ) noexcept = Binding->Method;
         ::Lumen::Invoke( Method, Self, InPayload );
+    }
+};
+
+/* */
+
+/**
+ * @struct TRouteBinding
+ * @brief Owned {actor ref} pair erased to a raw context for command routing; destroyed on stop, after disconnect.
+ */
+template <typename TActorType, typename TMessage>
+struct Lumen::Runtime::Internal::TRouteBinding final : Lumen::Runtime::Internal::FModuleBinding
+{
+    using FPayload = TMessage;
+
+    Lumen::TActorRef<TActorType> Actor;
+
+    explicit TRouteBinding ( Lumen::TActorRef<TActorType> InActor ) noexcept : Actor( std::move( InActor ) )
+    {
+        /* */
+    }
+
+    /* */
+
+    static void Invoke ( void *const InErasedBinding, const TMessage &InPayload ) noexcept
+    {
+        auto *Binding = static_cast<TRouteBinding *>( InErasedBinding );
+
+        /**
+         * INFO: Tell only journals (mutex append, optional terminal log): no user callback runs
+         *       inside it, so the binding cannot be destroyed mid-invocation by the payload path.
+         */
+        Binding->Actor.Tell( InPayload );
     }
 };
 
@@ -108,9 +143,59 @@ inline void Lumen::Runtime::FEngineModule::OnStop () noexcept
 
 /* */
 
+inline void Lumen::Runtime::FEngineModule::TrackBinding ( FSubscription InSubscription,
+                                                          TUniquePtr<Internal::FModuleBinding> InBinding ) noexcept
+{
+    /**
+     * INFO: The retained replay may have stopped this module reentrantly; a stopped module is already detached
+     *       (a later OnStop is a no-op), so the new subscription must be disconnected and discarded, not stored.
+     *       Disconnect first, then let the binding parameter die.
+     */
+    if ( bStopped ) [[unlikely]]
+    {
+        InSubscription.Reset();
+        return;
+    }
+    Subscriptions.emplace_back( std::move( InSubscription ) );
+    Bindings.emplace_back( std::move( InBinding ) );
+}
+
+/* */
+
+template <typename TBinding, typename TTopic>
+void Lumen::Runtime::FEngineModule::SubscribeBound ( TUniquePtr<TBinding> InBinding,
+                                                     void ( *InInvoke )( void *, const typename TBinding::FPayload & ) noexcept,
+                                                     const TTopic &InTopic,
+                                                     const EBusTopicNeed InNeed ) noexcept
+{
+    TBinding *const Erased     = InBinding.Get();
+    FSubscription Subscription = Bus->Subscribe(
+        InTopic, TDelegateCallback<const typename TBinding::FPayload &>{ .Context = Erased, .Function = InInvoke }, Name,
+        InNeed );
+    TrackBinding( std::move( Subscription ), std::move( InBinding ) );
+}
+
+/* */
+
 template <typename TPayload> void Lumen::Runtime::FEngineModule::Advertise ( const TBusEventTopic<TPayload> &InTopic ) noexcept
 {
     Bus->Advertise( InTopic, Name );
+}
+
+/* */
+
+template <typename TPayload> void Lumen::Runtime::FEngineModule::Advertise ( const TBusCommandTopic<TPayload> &InTopic ) noexcept
+{
+    Bus->Advertise( InTopic, Name );
+}
+
+/* */
+
+template <typename TPayload>
+void Lumen::Runtime::FEngineModule::Advertise ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InInitialValue ) noexcept
+{
+    Advertise( InTopic );
+    Publish( InTopic, InInitialValue );
 }
 
 /* */
@@ -127,32 +212,61 @@ void Lumen::Runtime::FEngineModule::Subscribe ( const TBusEventTopic<TPayload> &
         return;
     }
 
-    /**
-     * INFO: The binding outlives the retained-value replay inside Bus->Subscribe (local owner, then stored below)
-     *       and every later publication, until OnStop disconnects the subscription and clears Bindings.
-     */
-    using FBinding             = Lumen::Runtime::Internal::TModuleBinding<TPayload, TSelf>;
-    auto Binding               = MakeUnique<FBinding>( InSelf, InMethod );
-    FBinding *Erased           = Binding.Get();
-    FSubscription Subscription = Bus->Subscribe( InTopic,
-                                                 TDelegateCallback<const TPayload &>{
-                                                     .Context  = Erased,
-                                                     .Function = &FBinding::Invoke,
-                                                 },
-                                                 Name, InNeed );
+    using FBinding = Lumen::Runtime::Internal::TModuleBinding<TPayload, TSelf>;
+    SubscribeBound( MakeUnique<FBinding>( InSelf, InMethod ), &FBinding::Invoke, InTopic, InNeed );
+}
 
-    /**
-     * INFO: The retained replay may have stopped this module reentrantly; a stopped module is already detached
-     *       (a later OnStop is a no-op), so the new subscription must be disconnected and discarded, not stored.
-     *       Disconnect first, then let the local binding die.
-     */
-    if ( bStopped ) [[unlikely]]
+/* */
+
+template <typename TPayload, typename TSelf>
+void Lumen::Runtime::FEngineModule::Subscribe ( const TBusCommandTopic<TPayload> &InTopic,
+                                                TSelf *const InSelf,
+                                                void ( TSelf::*const InMethod )( const TPayload & ) noexcept,
+                                                const EBusTopicNeed InNeed ) noexcept
+{
+    LUMEN_ASSERT( InSelf != nullptr and InMethod != nullptr );
+    if ( InSelf == nullptr or InMethod == nullptr or bStopped ) [[unlikely]]
     {
-        Subscription.Reset();
         return;
     }
-    Subscriptions.emplace_back( std::move( Subscription ) );
-    Bindings.emplace_back( std::move( Binding ) );
+
+    using FBinding = Lumen::Runtime::Internal::TModuleBinding<TPayload, TSelf>;
+    SubscribeBound( MakeUnique<FBinding>( InSelf, InMethod ), &FBinding::Invoke, InTopic, InNeed );
+}
+
+/* */
+
+template <typename TMessage, typename TActorType>
+void Lumen::Runtime::FEngineModule::Route ( const TBusCommandTopic<TMessage> &InTopic,
+                                            const Lumen::TActorRef<TActorType> &InActor,
+                                            const EBusTopicNeed InNeed ) noexcept
+{
+    static_assert( Lumen::Concepts::CMessageListed<TActorType, TMessage>,
+                   "FEngineModule::Route: TActorType does not list TMessage in its Messages." );
+
+    if ( bStopped ) [[unlikely]]
+    {
+        return;
+    }
+
+    using FBinding = Lumen::Runtime::Internal::TRouteBinding<TActorType, TMessage>;
+    SubscribeBound( MakeUnique<FBinding>( InActor ), &FBinding::Invoke, InTopic, InNeed );
+}
+
+/* */
+
+template <typename TActorType, typename TEvent>
+void Lumen::Runtime::FEngineModule::Relay ( const Lumen::TActorRef<TActorType> &InActor,
+                                            const TBusEventTopic<TEvent> &InTopic ) noexcept
+{
+    static_assert( Lumen::Concepts::CEventListed<TActorType, TEvent>,
+                   "FEngineModule::Relay: TActorType does not list TEvent in its Events." );
+
+    if ( bStopped ) [[unlikely]]
+    {
+        return;
+    }
+    Bus->Relay( InActor, InTopic, Name );
 }
 
 /* */
@@ -173,7 +287,23 @@ void Lumen::Runtime::FEngineModule::Respond ( const TBusRequestTopic<TRequest, T
 template <typename TPayload>
 void Lumen::Runtime::FEngineModule::Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
 {
+    /**
+     * INFO: Publishing implies advertising (idempotent per owner on the bus).
+     */
+    Bus->Advertise( InTopic, Name );
     Bus->Publish( InTopic, InValue );
+}
+
+/* */
+
+template <typename TPayload>
+void Lumen::Runtime::FEngineModule::Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+{
+    /**
+     * INFO: Sending implies advertising (idempotent per owner on the bus).
+     */
+    Bus->Advertise( InTopic, Name );
+    Bus->Send( InTopic, InValue );
 }
 
 /* */

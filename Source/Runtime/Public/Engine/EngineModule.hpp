@@ -16,6 +16,8 @@
 namespace Lumen
 {
 
+template <typename TActorType> class TActorRef;
+
 namespace Runtime
 {
 
@@ -36,6 +38,12 @@ namespace Runtime
          * @brief {Self, Method} pair erased to a raw context for the bus delegate; owned by the subscribing module.
          */
         template <typename TPayload, typename TSelf> struct TModuleBinding;
+
+        /**
+         * @struct TRouteBinding
+         * @brief {Actor ref} pair erased to a raw context for command routing; owned by the routing module.
+         */
+        template <typename TActorType, typename TPayload> struct TRouteBinding;
 
     } // namespace Internal
 
@@ -73,6 +81,17 @@ namespace Runtime
         /** @brief Advertises a topic on the bus. */
         template <typename TPayload> void Advertise ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
+        /** @brief Advertises a command topic on the bus (declares the commanded surface of this module). */
+        template <typename TPayload> void Advertise ( const TBusCommandTopic<TPayload> &InTopic ) noexcept;
+
+        /**
+         * @brief Advertises a Latest event topic and publishes its initial value in one call.
+         * @details Shorthand for Advertise + Publish: late subscribers replay the initial value
+         *          like any retained publication.
+         */
+        template <typename TPayload>
+        void Advertise ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InInitialValue ) noexcept;
+
         /**
          * @brief Subscribes to an event topic, with the same shape as Respond: Subscribe( Topic, this, &FModule::OnPayload[,
          * Need] ).
@@ -84,14 +103,48 @@ namespace Runtime
                          void ( TSelf::*InMethod )( const TPayload &InPayload ) noexcept,
                          EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
 
+        /**
+         * @brief Subscribes to a command topic, with the same shape as the event Subscribe.
+         * @details The {self, method} binding is owned by this module and destroyed on stop, after disconnect.
+         */
+        template <typename TPayload, typename TSelf>
+        void Subscribe ( const TBusCommandTopic<TPayload> &InTopic,
+                         TSelf *InSelf,
+                         void ( TSelf::*InMethod )( const TPayload &InPayload ) noexcept,
+                         EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
+
+        /**
+         * @brief Routes a command topic to one typed actor mailbox: Send journals the payload
+         *        to the actor for the next tick, with no pre-validation at routing time.
+         * @details Compile error if TActorType does not list TMessage in its Messages. The
+         *          binding owns a copy of the typed reference and is destroyed on stop.
+         */
+        template <typename TMessage, typename TActorType>
+        void Route ( const TBusCommandTopic<TMessage> &InTopic,
+                     const TActorRef<TActorType> &InActor,
+                     EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
+
+        /**
+         * @brief Bridges one actor's events to an event topic, published after the world tick.
+         * @details Compile error if TActorType does not list TEvent in its Events. Registering
+         *          advertises the topic; a Latest topic replays the cached last event at once.
+         *          No publication occurs for a tick that returns an error: absence of an event
+         *          never proves the actor emitted nothing (see Topics::World::TickFailed).
+         */
+        template <typename TActorType, typename TEvent>
+        void Relay ( const TActorRef<TActorType> &InActor, const TBusEventTopic<TEvent> &InTopic ) noexcept;
+
         /** @brief Responds to a request on the bus. */
         template <typename TRequest, typename TReply, typename TSelf>
         void Respond ( const TBusRequestTopic<TRequest, TReply> &InTopic,
                        TSelf *InSelf,
                        TReply ( TSelf::*InMethod )( const TRequest &InRequest ) ) noexcept;
 
-        /** @brief Publishes a value on a topic on the bus. */
+        /** @brief Publishes a value on a topic on the bus. Publishing implicitly advertises the topic. */
         template <typename TPayload> void Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
+
+        /** @brief Sends a command on the bus. Sending implicitly advertises the topic; no result is returned. */
+        template <typename TPayload> void Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
 
         /** @brief Withdraws a topic from the bus. */
         template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
@@ -115,6 +168,24 @@ namespace Runtime
         FStringView Name;
 
     private:
+
+        /**
+         * @brief Stores a fresh subscription+binding pair, or discards both if the module was
+         *        stopped reentrantly while the subscription was being created (retained replay).
+         */
+        void TrackBinding ( FSubscription InSubscription, TUniquePtr<Internal::FModuleBinding> InBinding ) noexcept;
+
+        /**
+         * @brief Creates the erased callback from an owned binding, subscribes it, and tracks both.
+         * @details The binding outlives any retained replay inside Bus->Subscribe (owned by the
+         *          parameter until TrackBinding stores it) and every later publication, until
+         *          OnStop disconnects the subscription and clears the bindings.
+         */
+        template <typename TBinding, typename TTopic>
+        void SubscribeBound ( TUniquePtr<TBinding> InBinding,
+                              void ( *InInvoke )( void *, const typename TBinding::FPayload & ) noexcept,
+                              const TTopic &InTopic,
+                              EBusTopicNeed InNeed ) noexcept;
 
         TVector<FSubscription> Subscriptions;
         TVector<TUniquePtr<Internal::FModuleBinding>> Bindings;

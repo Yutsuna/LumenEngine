@@ -126,6 +126,9 @@ public:
     /** @return The generational actor id this reference addresses. */
     [[nodiscard]] ActorID GetId () const noexcept;
 
+    /** @return The stable world identity this reference addresses (0 when the transport is invalid). */
+    [[nodiscard]] UInt64 GetWorldId () const noexcept;
+
     explicit operator Bool () const noexcept;
 
 private:

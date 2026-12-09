@@ -15,6 +15,11 @@ namespace
     inline constexpr Runtime::TBusTopic<Int32> ValueTopic{ .Name      = "Tests.Value",
                                                            .Retention = Runtime::EBusTopicRetention::Latest };
     inline constexpr Runtime::TBusTopic<Int32> RequiredTopic{ .Name = "Tests.Required" };
+    inline constexpr Runtime::TBusCommandTopic<Int32> CommandTopic{ .Name = "Tests.Command" };
+    inline constexpr Runtime::TBusCommandTopic<Int32> RequiredCommandTopic{ .Name = "Tests.RequiredCommand" };
+    inline constexpr Runtime::TBusCommandTopic<UInt64> ForeignCommandTopic{ .Name = "Tests.Command" };
+    inline constexpr Runtime::TBusTopic<Int32> CrossKindEventTopic{ .Name = "Tests.CrossKind" };
+    inline constexpr Runtime::TBusCommandTopic<Int32> CrossKindCommandTopic{ .Name = "Tests.CrossKind" };
     inline constexpr Runtime::TBusRequestTopic<Int32, Int32> DoubleRequest{ .Name = "Tests.Double" };
     inline constexpr Runtime::TBusRequestTopic<Int32, void> NotifyRequest{ .Name = "Tests.Notify" };
 
@@ -55,18 +60,44 @@ namespace
             Subscribe( ValueTopic, this, &FSubscribeProbe::OnValue, Runtime::EBusTopicNeed::Optional );
         }
 
+        void SubscribeToCommand () noexcept
+        {
+            Subscribe( CommandTopic, this, &FSubscribeProbe::OnCommand, Runtime::EBusTopicNeed::Optional );
+        }
+
+        void SendCommand ( const Int32 &InValue ) noexcept
+        {
+            Send( CommandTopic, InValue );
+        }
+
+        void PublishValue ( const Int32 &InValue ) noexcept
+        {
+            Publish( ValueTopic, InValue );
+        }
+
+        void AdvertiseInitialValue ( const Int32 &InValue ) noexcept
+        {
+            Advertise( ValueTopic, InValue );
+        }
+
         [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
         {
             return {};
         }
 
-        Int32 Value = 0;
+        Int32 Value        = 0;
+        Int32 CommandValue = 0;
 
     private:
 
         void OnValue ( const Int32 &InValue ) noexcept
         {
             Value = InValue;
+        }
+
+        void OnCommand ( const Int32 &InValue ) noexcept
+        {
+            CommandValue = InValue;
         }
     };
 
@@ -242,6 +273,189 @@ LUMEN_TEST( FEngineBus_Validate, RejectsDuplicateResponder )
     LUMEN_CHECK_TRUE( First.IsValid() );
     LUMEN_CHECK_FALSE( Second.IsValid() );
     LUMEN_CHECK_HAS_ERROR( Bus.Validate() );
+}
+
+LUMEN_TEST( FEngineBus_Command, DeliversToSubscriber )
+{
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( CommandTopic, "Producer" );
+
+    FReceiver Receiver;
+    FSubscription Subscription = Bus.Subscribe<&FReceiver::Receive>( CommandTopic, &Receiver, "Consumer" );
+
+    Bus.Send( CommandTopic, 7 );
+
+    LUMEN_CHECK_EQ( Receiver.Value, 7 );
+    LUMEN_CHECK_EQ( Bus.GetDroppedCommandCount( CommandTopic.Name ), 0ULL );
+}
+
+LUMEN_TEST( FEngineBus_Command, SendWithoutSubscriberDropsAndCounts )
+{
+    Runtime::FEngineBus Bus;
+
+    Bus.Send( CommandTopic, 1 );
+    Bus.Send( CommandTopic, 2 );
+
+    LUMEN_CHECK_EQ( Bus.GetDroppedCommandCount( CommandTopic.Name ), 2ULL );
+
+    FReceiver Receiver;
+    FSubscription Subscription = Bus.Subscribe<&FReceiver::Receive>( CommandTopic, &Receiver, "Consumer" );
+    Bus.Send( CommandTopic, 9 );
+
+    LUMEN_CHECK_EQ( Receiver.Value, 9 );
+    LUMEN_CHECK_EQ( Bus.GetDroppedCommandCount( CommandTopic.Name ), 2ULL );
+
+    Subscription.Reset();
+    Bus.Send( CommandTopic, 3 );
+
+    LUMEN_CHECK_EQ( Receiver.Value, 9 );
+    LUMEN_CHECK_EQ( Bus.GetDroppedCommandCount( CommandTopic.Name ), 3ULL );
+    LUMEN_CHECK_EQ( Bus.GetDroppedCommandCount( "Tests.Unknown" ), 0ULL );
+}
+
+LUMEN_TEST( FEngineBus_Validate, RejectsRequiredCommandSubscriptionWithoutPublisher )
+{
+    Runtime::FEngineBus Bus;
+
+    FReceiver Receiver;
+    FSubscription Subscription = Bus.Subscribe<&FReceiver::Receive>( RequiredCommandTopic, &Receiver, "Consumer" );
+
+    const auto Rejected = Bus.Validate();
+    LUMEN_CHECK_HAS_ERROR( Rejected );
+    LUMEN_CHECK_FALSE( Rejected.Error().Message.empty() );
+
+    Bus.Advertise( RequiredCommandTopic, "Producer" );
+
+    LUMEN_CHECK_HAS_VALUE( Bus.Validate() );
+}
+
+LUMEN_TEST( FEngineBus_Validate, DetachRemovesCommandRequiredOwner )
+{
+    Runtime::FEngineBus Bus;
+
+    FReceiver Receiver;
+    FSubscription Subscription = Bus.Subscribe<&FReceiver::Receive>( RequiredCommandTopic, &Receiver, "Consumer" );
+
+    Bus.Detach( "Consumer" );
+
+    LUMEN_CHECK_HAS_VALUE( Bus.Validate() );
+}
+
+LUMEN_TEST( FEngineBus_Validate, RejectsCommandPayloadMismatch )
+{
+    Runtime::FEngineBus Bus;
+
+    FReceiver Receiver;
+    FSubscription Subscription = Bus.Subscribe<&FReceiver::Receive>( CommandTopic, &Receiver, "Consumer" );
+
+    /**
+     * INFO: Sending under a foreign payload type flags the mismatch on the existing command
+     *       state; Validate then reports it instead of silently splitting the channel.
+     */
+    Bus.Send( ForeignCommandTopic, 7ULL );
+
+    const auto Validated = Bus.Validate();
+    LUMEN_CHECK_HAS_ERROR( Validated );
+    LUMEN_CHECK_FALSE( Validated.Error().Message.empty() );
+}
+
+LUMEN_TEST( FEngineBus_Validate, RejectsCrossKindNameCollision )
+{
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( CrossKindEventTopic, "Producer" );
+
+    FReceiver Receiver;
+    FSubscription Subscription =
+        Bus.Subscribe<&FReceiver::Receive>( CrossKindCommandTopic, &Receiver, "Consumer", Runtime::EBusTopicNeed::Optional );
+
+    /**
+     * INFO: One name identifies exactly one channel: an event topic and a command topic
+     *       sharing a name is a wiring error even when each side is internally consistent.
+     */
+    const auto Validated = Bus.Validate();
+    LUMEN_CHECK_HAS_ERROR( Validated );
+    LUMEN_CHECK_FALSE( Validated.Error().Message.empty() );
+}
+
+LUMEN_TEST( FEngineModule_Command, SendDeliversToBusSubscriber )
+{
+    Runtime::FEngineBus Bus;
+
+    FReceiver Receiver;
+    FSubscription Subscription =
+        Bus.Subscribe<&FReceiver::Receive>( CommandTopic, &Receiver, "Consumer", Runtime::EBusTopicNeed::Optional );
+
+    FSubscribeProbe Probe( Bus );
+    Probe.SendCommand( 11 );
+
+    LUMEN_CHECK_EQ( Receiver.Value, 11 );
+}
+
+LUMEN_TEST( FEngineModule_Command, SubscribeReceivesBusSend )
+{
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( CommandTopic, "Producer" );
+
+    FSubscribeProbe Probe( Bus );
+    Probe.SubscribeToCommand();
+
+    Bus.Send( CommandTopic, 13 );
+
+    LUMEN_CHECK_EQ( Probe.CommandValue, 13 );
+}
+
+LUMEN_TEST( FEngineModule_Command, StopsAfterModuleStop )
+{
+    Runtime::FEngineBus Bus;
+
+    FSubscribeProbe Probe( Bus );
+    Probe.SubscribeToCommand();
+
+    Bus.Send( CommandTopic, 7 );
+    LUMEN_CHECK_EQ( Probe.CommandValue, 7 );
+
+    Probe.OnStop();
+    Bus.Send( CommandTopic, 9 );
+
+    LUMEN_CHECK_EQ( Probe.CommandValue, 7 );
+    LUMEN_CHECK_EQ( Bus.GetDroppedCommandCount( CommandTopic.Name ), 1ULL );
+}
+
+LUMEN_TEST( FEngineModule_Publish, ImpliesAdvertiseForRequiredSubscriber )
+{
+    Runtime::FEngineBus Bus;
+
+    FReceiver Receiver;
+    FSubscription Subscription = Bus.Subscribe<&FReceiver::Receive>( ValueTopic, &Receiver, "Consumer" );
+
+    LUMEN_CHECK_HAS_ERROR( Bus.Validate() );
+
+    FSubscribeProbe Probe( Bus );
+    Probe.PublishValue( 42 );
+
+    LUMEN_CHECK_EQ( Receiver.Value, 42 );
+    LUMEN_CHECK_HAS_VALUE( Bus.Validate() );
+
+    /**
+     * INFO: Repeated publishes by the same owner advertise idempotently; Validate stays green.
+     */
+    Probe.PublishValue( 43 );
+
+    LUMEN_CHECK_EQ( Receiver.Value, 43 );
+    LUMEN_CHECK_HAS_VALUE( Bus.Validate() );
+}
+
+LUMEN_TEST( FEngineModule_Advertise, InitialValueReplaysToLateSubscriber )
+{
+    Runtime::FEngineBus Bus;
+
+    FSubscribeProbe Probe( Bus );
+    Probe.AdvertiseInitialValue( 42 );
+
+    FReceiver Receiver;
+    FSubscription Subscription = Bus.Subscribe<&FReceiver::Receive>( ValueTopic, &Receiver, "Consumer" );
+
+    LUMEN_CHECK_EQ( Receiver.Value, 42 );
 }
 
 } // namespace Lumen

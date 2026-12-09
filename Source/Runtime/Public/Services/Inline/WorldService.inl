@@ -137,6 +137,18 @@ template <typename TActorType> Lumen::ActorID Lumen::TActorRef<TActorType>::GetI
 
 /* */
 
+template <typename TActorType> Lumen::UInt64 Lumen::TActorRef<TActorType>::GetWorldId () const noexcept
+{
+    /**
+     * INFO: Single capture, single test: Get() already gates on IsValid, and re-testing here
+     *       would open a TOCTOU window against a concurrent RequestClose.
+     */
+    FWorld *const WorldPtr = World.Get();
+    return WorldPtr ? WorldPtr->GetWorldId() : 0ULL;
+}
+
+/* */
+
 template <typename TActorType> Lumen::TActorRef<TActorType>::operator Bool () const noexcept
 {
     return IsValid();

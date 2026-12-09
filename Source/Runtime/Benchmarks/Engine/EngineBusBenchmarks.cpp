@@ -8,12 +8,17 @@
 #include <Benchmarks/Benchmark.hpp>
 #include <Benchmarks/BenchmarkOptimizer.hpp>
 
+#include <Actor/ActorMessage.hpp>
+#include <Actor/ActorTypes.hpp>
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineRuntimeLoop.hpp>
+#include <Engine/Modules/EngineWorldModule.hpp>
 
 #include <HAL/PlatformTime.hpp>
 #include <Logging/Logger.hpp>
 #include <Services/MulticastDelegate.hpp>
+#include <Services/WorldService.hpp>
+#include <World/SpatialActor.hpp>
 
 #include <String/String.hpp>
 #include <Templates/Vector.hpp>
@@ -45,6 +50,44 @@ namespace
             Sink += InTick.DeltaSeconds + InTick.Alpha;
         }
     };
+
+    /** @brief Relayed event used by the actor-event dispatch benchmarks. */
+    struct FBenchChangedEvent final
+    {
+        LUMEN_ACTOR_EVENT( "Bench.Changed" )
+
+        Lumen::UInt64 Value = 0ULL;
+    };
+
+    inline constexpr Lumen::Runtime::TBusEventTopic<FBenchChangedEvent> BenchChangedTopic{
+        .Name      = "Bench.Changed",
+        .Retention = Lumen::Runtime::EBusTopicRetention::Latest,
+    };
+
+    /** @brief Minimal typed actor giving the dispatch benchmarks a real relay target. */
+    class FBenchRelayActor final : public Lumen::TSpatialActor<FBenchRelayActor>
+    {
+    public:
+
+        using Messages = Lumen::TMessageList<>;
+        using Events   = Lumen::TEventList<FBenchChangedEvent>;
+
+        using TSpatialActor::TSpatialActor;
+    };
+
+    /** @brief Builds one drained-event batch of distinct-slot forged events (bench input). */
+    [[nodiscard]] Lumen::TVector<Lumen::FMessage> MakeBenchEvents ( const Lumen::USize InCount ) noexcept
+    {
+        Lumen::TVector<Lumen::FMessage> Events;
+        Events.reserve( InCount );
+        for ( Lumen::USize Index = 0ULL; Index < InCount; ++Index )
+        {
+            const Lumen::UInt32 Slot = static_cast<Lumen::UInt32>( Index + 1ULL );
+            Events.push_back( Lumen::FMessage::MakeEvent<FBenchChangedEvent>( Lumen::MakeActorId( Slot, 1U ),
+                                                                              FBenchChangedEvent{ .Value = Slot } ) );
+        }
+        return Events;
+    }
 
     /**
      * @brief Builds a topic name whose least significant digits come first, so two
@@ -281,6 +324,103 @@ namespace
         }
 
         static_cast<void>( Responder );
+    }
+
+    /**
+     * Command delivery to one bus subscriber: same broadcast shape as Publish, no retention write.
+     */
+    LUMEN_BENCHMARK( EngineBusCommand, SendWithSubscriber )
+    {
+        Lumen::Runtime::FEngineBus Bus;
+        const Lumen::Runtime::TBusCommandTopic<Lumen::Int32> Topic{ .Name = "Bench.Command" };
+        Bus.Advertise( Topic, "Bench" );
+
+        FIntReceiver Receiver;
+        const Lumen::FSubscription Subscription = Bus.Subscribe<&FIntReceiver::Receive>( Topic, &Receiver, "Bench" );
+        const Lumen::Int32 Value                = 42;
+
+        State.SetItemsPerIteration( 1ULL );
+
+        for ( auto _ : State )
+        {
+            Bus.Send( Topic, Value );
+        }
+
+        Lumen::Benchmarks::DoNotOptimize( Receiver.Sink );
+        static_cast<void>( Subscription );
+    }
+
+    /**
+     * Actor-event dispatch with a registered but never-activated world cache and no relay:
+     * the permanent cost for worlds that are never relayed (early-out path of D4-5').
+     */
+    LUMEN_BENCHMARK_ARGS( EngineBusDispatch, CacheInactive, 1, 64 )
+    {
+        const Lumen::USize EventCount = static_cast<Lumen::USize>( State.GetArgument() );
+        Lumen::Runtime::FEngineBus Bus;
+        Bus.RegisterActorEventCache( 42ULL, 4096ULL );
+        const Lumen::TVector<Lumen::FMessage> Events = MakeBenchEvents( EventCount );
+        const Lumen::TSpan<const Lumen::FMessage> Span( Events.data(), Events.size() );
+
+        State.SetItemsPerIteration( static_cast<Lumen::UInt64>( EventCount ) );
+
+        for ( auto _ : State )
+        {
+            Bus.DispatchActorEvents( 42ULL, Span );
+        }
+    }
+
+    /**
+     * Actor-event dispatch with the Latest cache fed (one relay registered, forged senders
+     * matching no relay): steady-state per-event cache upsert cost after the first pass
+     * filled the cells, i.e. Find + in-place cell update per event.
+     */
+    LUMEN_BENCHMARK_ARGS( EngineBusDispatch, CacheFed, 1, 64 )
+    {
+        const Lumen::USize EventCount = static_cast<Lumen::USize>( State.GetArgument() );
+
+        Lumen::Runtime::FEngineBus Bus;
+        Lumen::Runtime::FEngineWorldModule WorldModule( Bus );
+        if ( not WorldModule.OnStart() )
+        {
+            State.SetItemsPerIteration( 1ULL );
+            for ( auto _ : State )
+            {
+                Lumen::Benchmarks::DoNotOptimize( EventCount );
+            }
+            return;
+        }
+        Bus.Advertise( Lumen::Topics::Frame::Update, "Bench" );
+
+        auto Created = Bus.Request( Lumen::Topics::World::Create, Lumen::FWorldDesc{ .MaxActors = 64ULL } );
+        Lumen::FWorldOwner Owner;
+        if ( Created )
+        {
+            Owner = std::move( **Created );
+        }
+        const auto Spawned = Owner.Spawn<FBenchRelayActor>();
+        if ( not Spawned )
+        {
+            State.SetItemsPerIteration( 1ULL );
+            for ( auto _ : State )
+            {
+                Lumen::Benchmarks::DoNotOptimize( EventCount );
+            }
+            return;
+        }
+
+        Bus.Relay( *Spawned, BenchChangedTopic, "Bench" );
+
+        const Lumen::UInt64 WorldId                  = Owner.Get()->GetWorldId();
+        const Lumen::TVector<Lumen::FMessage> Events = MakeBenchEvents( EventCount );
+        const Lumen::TSpan<const Lumen::FMessage> Span( Events.data(), Events.size() );
+
+        State.SetItemsPerIteration( static_cast<Lumen::UInt64>( EventCount ) );
+
+        for ( auto _ : State )
+        {
+            Bus.DispatchActorEvents( WorldId, Span );
+        }
     }
 
     /**
