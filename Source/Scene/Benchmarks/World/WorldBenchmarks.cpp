@@ -127,15 +127,20 @@ void PopulateWorldWithSceneActors ( Lumen::FWorld &World, const Lumen::USize Act
 }
 
 /**
- * Micro
+ * Macro
  */
 
 /**
- * Micro: SpawnActor of Argument actors into a fresh world; world construction
+ * Macro: SpawnActor of Argument actors into a fresh world; world construction
  * and destruction are paused out, so the sample is the level-build path
  * itself (ID allocation, actor construction, world container inserts).
+ * Macro kind on purpose: the paused-out world construction/destruction is
+ * not free in wall time, and Micro calibration would multiply it by up to
+ * ~1e6 iterations (100k calibrated iterations x 10 samples at Argument=1)
+ * with no output until the size completes — it reads as an infinite loop.
+ * One iteration per sample keeps the same timed section at bounded cost.
  */
-LUMEN_BENCHMARK_RANGE( FWorld, SpawnActors, 1, MaxSpawnActors )
+LUMEN_MACRO_BENCHMARK_ARGS( FWorld, SpawnActors, 1, 8, 64, 512, MaxSpawnActors )
 {
     const Lumen::USize ActorCount = static_cast<Lumen::USize>( State.GetArgument() );
     State.SetItemsPerIteration( ActorCount );
@@ -153,10 +158,6 @@ LUMEN_BENCHMARK_RANGE( FWorld, SpawnActors, 1, MaxSpawnActors )
         State.PauseTiming();
     }
 }
-
-/**
- * Macro
- */
 
 /**
  * Macro: one full FWorld::Tick on a 100-actor scene — deferred-command sweep,
