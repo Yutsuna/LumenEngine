@@ -67,30 +67,57 @@ Lumen::RHI::FRHITransientResourceAllocator::Allocate ( const FRHITransientBatch 
 
     LUMEN_TRY_EXPECT_ERROR( InBatch.Validate() );
 
+    const USize RequestCount = InBatch.Requests.size();
+
+    /**
+     * INFO: ReusableFrom[Index] is the first request index whose placement may reuse the range placed for Index: one
+     * past the last request (possibly Index itself) whose lifetime overlaps it, or Index when no lifetime overlaps it
+     * (degenerate empty intervals overlap nothing, not even themselves). Precomputing the thresholds once keeps the
+     * placement loop O(RequestCount^2) instead of rescanning every future lifetime for every placed range.
+     */
+
+    TVector<USize> ReusableFrom;
+    ReusableFrom.reserve( RequestCount );
+    for ( USize PlacedIndex = 0U; PlacedIndex < RequestCount; ++PlacedIndex )
+    {
+        USize LastOverlappingIndex   = PlacedIndex;
+        Bool bHasOverlappingLifetime = false;
+        for ( USize FutureIndex = PlacedIndex; FutureIndex < RequestCount; ++FutureIndex )
+        {
+            if ( InBatch.Requests[PlacedIndex].Lifetime.Overlaps( InBatch.Requests[FutureIndex].Lifetime ) )
+            {
+                LastOverlappingIndex    = FutureIndex;
+                bHasOverlappingLifetime = true;
+            }
+        }
+        ReusableFrom.push_back( bHasOverlappingLifetime ? LastOverlappingIndex + 1ULL : PlacedIndex );
+    }
+
     TVector<FRHITransientAllocation> Results;
     TVector<FRHIResourceRequirements> PlacedRequirements;
-    TVector<Bool> Released;
 
-    for ( USize RequestIndex = 0U; RequestIndex < InBatch.Requests.size(); ++RequestIndex )
+
+    /**
+     * NOTE: UInt8 flags, not Bool: TVector<Bool> is the bit-packed std::vector<bool> specialization.
+     */
+
+    TVector<UInt8> Released;
+    Results.reserve( RequestCount );
+    PlacedRequirements.reserve( RequestCount );
+    Released.reserve( RequestCount );
+
+    for ( USize RequestIndex = 0U; RequestIndex < RequestCount; ++RequestIndex )
     {
 
         const FRHITransientDesc &Request = InBatch.Requests[RequestIndex];
         for ( USize Index = 0U; Index < Results.size(); ++Index )
         {
-            Bool bOverlapsRemainingRequest = Released[Index];
-
-            for ( USize FutureIndex = RequestIndex; FutureIndex < InBatch.Requests.size(); ++FutureIndex )
-            {
-                bOverlapsRemainingRequest =
-                    bOverlapsRemainingRequest or Results[Index].Lifetime.Overlaps( InBatch.Requests[FutureIndex].Lifetime );
-            }
-
-            const Bool bCanAlias =
-                not bOverlapsRemainingRequest and CanAliasTransientRange( PlacedRequirements[Index], Request.Requirements );
+            const Bool bCanAlias = Released[Index] == 0U and RequestIndex >= ReusableFrom[Index] and
+                                   CanAliasTransientRange( PlacedRequirements[Index], Request.Requirements );
             if ( bCanAlias )
             {
                 LUMEN_EXPECT( Freed, Allocator.Free( Results[Index].Allocation ) );
-                Released[Index] = true;
+                Released[Index] = 1U;
             }
         }
 
@@ -98,7 +125,7 @@ Lumen::RHI::FRHITransientResourceAllocator::Allocate ( const FRHITransientBatch 
 
         Results.push_back( FRHITransientAllocation{ .Allocation = Allocation, .Lifetime = Request.Lifetime } );
         PlacedRequirements.push_back( Request.Requirements );
-        Released.push_back( false );
+        Released.push_back( 0U );
     }
     return Results;
 }
