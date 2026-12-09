@@ -48,7 +48,6 @@ namespace TriangleGame
         void OnKeyDown ( const FInputKeyDown &InEvent ) noexcept;
         void OnKeyUp ( const FInputKeyUp &InEvent ) noexcept;
         void OnTickFailed ( const EWorldTickError &InError ) noexcept;
-        void OnRenderStatus ( const FRenderFrameStatus &InStatus ) noexcept;
 
         void PostSpin () noexcept;
         void ResetTriangle () noexcept;
@@ -57,15 +56,15 @@ namespace TriangleGame
 
         FWorldOwner World;
         FRenderSession Session;
+        FGeometryHandle TriangleGeometry;
         FShaderProgramLoader ShaderLoader;
         ActorID Triangle = InvalidActorID;
         TActorRef<ATriangleActor> TriangleRef;
 
-        Bool bLeft      = false;
-        Bool bRight     = false;
-        Bool bUp        = false;
-        Bool bDown      = false;
-        Bool bPresented = false;
+        Bool bLeft  = false;
+        Bool bRight = false;
+        Bool bUp    = false;
+        Bool bDown  = false;
     };
 
 } // namespace TriangleGame

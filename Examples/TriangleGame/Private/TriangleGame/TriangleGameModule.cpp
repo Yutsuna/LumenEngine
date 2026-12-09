@@ -27,12 +27,10 @@ namespace
 {
 
 /**
- * INFO: Authored triangle geometry. It is registered through the Renderer.RegisterGeometry
- *       topic before the session opens; the renderer copies it at registration time, so
- *       these arrays only need to outlive that one synchronous request.
+ * INFO: Authored triangle geometry. It is created through the Renderer.CreateGeometry
+ *       topic before the session opens; the engine allocates its identifier and copies
+ *       the spans at creation time, so these arrays only need to outlive that request.
  */
-
-constexpr Lumen::FRenderAssetId TriangleAssetId{ 1ULL };
 
 constexpr Lumen::Maths::FVec3f TrianglePositions[] = {
     Lumen::Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
@@ -46,10 +44,9 @@ constexpr Lumen::Maths::FVec3f TriangleColors[] = {
 };
 constexpr Lumen::UInt32 TriangleIndices[] = { 0U, 1U, 2U };
 
-inline Lumen::FRenderGeometryAssetDesc MakeTriangleGeometry () noexcept
+inline Lumen::FGeometryDesc MakeTriangleGeometry () noexcept
 {
     return {
-        .Id        = TriangleAssetId,
         .Positions = { TrianglePositions },
         .Colors    = { TriangleColors },
         .Indices   = { TriangleIndices },
@@ -150,15 +147,24 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     Triangle    = TriangleRef.GetId();
 
     /**
+     * INFO: Create the authored geometry under an engine-allocated identifier; the lease
+     *       member below keeps it alive for the whole run.
+     */
+
+    LUMEN_EXPECT( CreatedGeometry, CallService( Topics::Renderer::CreateGeometry, MakeTriangleGeometry() ) );
+    TriangleGeometry = std::move( CreatedGeometry );
+
+    /**
      * INFO: Authored content. ProxyId selects the committed transform;
-     *       the mesh record names the geometry registered below.
+     *       the mesh record names the created geometry (no material yet: the session
+     *       shader set remains the fallback until the descriptive spawn arrives).
      */
 
     FWorldRenderContent &Content = World.Get()->GetRenderContent();
     Content.Meshes.push_back( FRenderMeshRecord{
-        .ProxyId         = FRenderProxyId( Triangle ),
-        .MeshAssetId     = TriangleAssetId,
-        .MaterialAssetId = TriangleAssetId,
+        .ProxyId    = FRenderProxyId( Triangle ),
+        .GeometryId = TriangleGeometry.GetId(),
+        .MaterialId = Lumen::InvalidRenderMaterialId,
     } );
 
     /**
@@ -182,12 +188,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     LUMEN_TRY( CallService( Topics::Orbit::Initialize, OrbitDesc ) );
 
     /**
-     * INFO: Shaders, geometry, then render session.
+     * INFO: Shaders, then render session (geometry was created above).
      */
 
     LUMEN_EXPECT( TriangleShaders, ShaderLoader.LoadForwardPassShaderSet( "Triangle" ) );
-
-    LUMEN_TRY( CallService( Topics::Renderer::RegisterGeometry, MakeTriangleGeometry() ) );
 
     const FRenderSessionDesc SessionDesc{
         .World         = World,
@@ -213,7 +217,6 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     Subscribe( Topics::Input::KeyDown, this, &FTriangleGameModule::OnKeyDown, Runtime::EBusTopicNeed::Optional );
     Subscribe( Topics::Input::KeyUp, this, &FTriangleGameModule::OnKeyUp, Runtime::EBusTopicNeed::Optional );
     Subscribe( Topics::World::TickFailed, this, &FTriangleGameModule::OnTickFailed );
-    Subscribe( Topics::Renderer::Status, this, &FTriangleGameModule::OnRenderStatus, Runtime::EBusTopicNeed::Optional );
 
     /**
      * INFO: Game service surface: the command topic is declared and routed straight into the
@@ -309,17 +312,6 @@ void Lumen::TriangleGame::FTriangleGameModule::OnTickFailed ( const EWorldTickEr
      */
 
     Send( Topics::Engine::ExitRequested, Runtime::FBusExitRequested{} );
-}
-
-/* */
-
-void Lumen::TriangleGame::FTriangleGameModule::OnRenderStatus ( const FRenderFrameStatus &InStatus ) noexcept
-{
-    if ( not bPresented and InStatus.PresentCount > 0ULL )
-    {
-        bPresented = true;
-        LUMEN_LOG_DISPLAY( TriangleLog, "First frame presented at {}x{}.", InStatus.Extent.Width, InStatus.Extent.Height );
-    }
 }
 
 /* */
