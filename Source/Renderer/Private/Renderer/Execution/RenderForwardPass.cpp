@@ -7,8 +7,6 @@
 #include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
 
-#include <cstddef>
-
 #include <String/StringUtils.hpp>
 
 #include <RHI/Commands/IRHICommandList.hpp>
@@ -167,6 +165,8 @@ Lumen::RHI::ERHICullMode Lumen::FRenderForwardPass::ToRHICullMode ( const ERende
     case ERenderCullMode::Front:
         return RHI::ERHICullMode::Front;
     case ERenderCullMode::Back:
+        return RHI::ERHICullMode::Back;
+    default:
         return RHI::ERHICullMode::Back;
     }
 }
