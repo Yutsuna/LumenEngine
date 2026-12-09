@@ -51,6 +51,11 @@
   absent set.
 - `IRenderFeature::Resize`/`Commit` have default no-op bodies (`Inline/RenderFeature.inl`);
   features owning extent-sized resources must override `Resize` (documented on the hook).
+- `FForwardInlineConstants` (Public `RenderFrameContracts.hpp`) is the single C++
+  source of the forward inline layout (View/Projection/World, 192 bytes);
+  `static_assert`s pin every offset and `RenderForwardPass` writes through
+  `offsetof` instead of restating magic numbers. ShaderCompiler's
+  `ValidateForwardShaderProgram` checks the GLSL side against the same layout.
 - `FRenderer::RegisterGeometry` is control-time, before `Start`: span data is copied into
   pending storage (bounded by the pre-start pending capacity, 64 by default) and uploaded at
   `Start`; registering after start is rejected. Runtime queueing through the

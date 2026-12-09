@@ -36,10 +36,13 @@ assembler consumes `IRenderFeatureHost`.
   `FShaderCompiler` (cache lives with the loader), configured once with
   `FShaderProgramLoaderConfig` (compiler services, shared environment, ordered
   `SearchRoots`). The description's `TargetFormat` is ignored by the loader
-  (pipeline creation only). `LoadShaderSet` is generic (any `UniformBlock0` size);
-  `LoadForwardPassShaderSet` additionally enforces the renderer's
-  `FRenderShaderSet::ForwardPassInlineConstantBytes` threshold — the constant and
-  the contract live in Renderer, the loader only consumes them. Source files
+  (pipeline creation only). `LoadShaderSet` is generic (any `LumenForward` size);
+  `LoadForwardPassShaderSet` additionally runs `ValidateForwardShaderProgram`
+  (entry points, `LumenForward`/`Frame`/binding 0 identity, View/Projection/World
+  at offsets 0/64/128 in one block, at least the renderer's
+  `FRenderShaderSet::ForwardPassInlineConstantBytes`, attributes exactly
+  location 0/1 `vec3`, fragment inputs matched by vertex outputs) — the size
+  constant and layout live in Renderer, the loader only consumes them. Source files
   resolve by `<Name>.vert/.frag` convention under the roots (explicit file fields
   win), roots also append to each input's include directories, and loaded sets
   register by name (`FindShaderSet` / `FindDependencies`, deduplicated) only on
@@ -58,8 +61,17 @@ assembler consumes `IRenderFeatureHost`.
   `FShaderPreprocessOutput::SourceStringTable` decodes ids back to virtual
   paths when an info-log is parsed.
 - Reflection recognises `layout(binding = N) uniform [precision] sampler2D Name;`
-  and the block named `UniformBlock0` (named constant in `ShaderUniformBlock.cpp`). Its
-  std140 size (aligned to 16) becomes `FShaderResourceTable::InlineConstantBytes`.
+  and the block named `LumenForward` (named constant in `ShaderUniformBlock.cpp`). Its
+  std140 size (aligned to 16) becomes `FShaderResourceTable::InlineConstantBytes`, and
+  its instance identifier and layout binding are recorded next to the size
+  (`InlineBlockName`/`InlineBlockInstance`/`InlineBlockBinding`).
+- Stage-interface reflection records located `layout(location = N) in|out`
+  declarations per stage (`FShaderCompileOutput::Inputs`/`Outputs`, duplicates rejected;
+  multi-declarator and array interface declarations are rejected outright)
+  plus `bHasEntryPoint` for a `void main (` header. Unlocated varyings are not recorded.
+  Object-like `#define NAME <decimal>` values in the preprocessed source resolve
+  macro-named `binding`/`location` slots (the engine header names its attribute
+  locations that way).
   Layout keys are matched as whole identifiers, and all offset/size arithmetic is checked.
   Unsupported types/structs and malformed arrays fail with `ReflectionFailed`;
   supported scalars, vectors, `mat2/3/4` and 1-D arrays get their real std140
@@ -124,7 +136,11 @@ assembler consumes `IRenderFeatureHost`.
 - `Tests/Functional/ShaderCompiler/ShaderProgramLoaderTests.cpp` covers the loader
   contract on an in-memory filesystem: name convention, explicit-file override, root
   order, cross-root includes, environment merge, duplicate/empty/missing failures,
-  generic-vs-forward-pass block acceptance, and cache hits shared across loads.
+  generic-vs-forward-pass block acceptance, forward-interface rejection (missing
+  colour attribute), and cache hits shared across loads.
+- `ShaderCompilerTests.cpp` also covers stage-interface/entry-point reflection,
+  macro-named locations, and `ValidateForwardShaderProgram` (valid program plus one
+  precise rejection per contracted property).
 - `Tests/Functional/ShaderCompiler/ForwardShaderContractTests.cpp` pins the
   `Shaders` module's real `Lumen/Forward.glsl` and the `Examples` triangle
   program: virtual-include and search-root resolution, reflected offsets

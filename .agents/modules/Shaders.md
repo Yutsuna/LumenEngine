@@ -14,9 +14,11 @@ Owns the engine's forward-pass GLSL contract as a single include-only header,
 
 - `LUMEN_ATTRIB_POSITION 0` / `LUMEN_ATTRIB_COLOR 1` — the fixed locations the
   renderer's forward pass declares (`RenderForwardPass.cpp`).
-- One std140 block `UniformBlock0` (instance `Frame`) holding `View`,
+- One std140 block `LumenForward` (instance `Frame`, binding 0) holding `View`,
   `Projection`, `World` at byte offsets 0/64/128 — the 192 inline-constant
-  bytes the forward pass writes (`FRenderShaderSet::ForwardPassInlineConstantBytes`).
+  bytes the forward pass writes (`FForwardInlineConstants` in Renderer is the
+  C++ source of this layout). `ValidateForwardShaderProgram` in ShaderCompiler
+  enforces the name, instance, binding and member offsets at load/build time.
 
 There is deliberately no `LUMEN_ATTRIB_NORMAL`/`UV` yet: the forward pipeline
 declares exactly two attributes and `FRenderGeometryVertex` carries only
@@ -35,10 +37,12 @@ position and color, so extra defines would promise an unsupported layout.
   build ordering and the `Public/` include root, **not** runtime resolution.
 - Runtime resolution is the consumer's job, in one of two forms:
   - register the packaged `Forward.glsl` text as the virtual include
-    `Lumen/Forward.glsl` in the loader environment (installed games; the
-    `TriangleGame` example does this), or
+    `Lumen/Forward.glsl` in the loader environment (the Runtime Shader
+    provider does this from the executable directory; the `TriangleGame`
+    example's manual adapter does the same until it migrates), or
   - add `Source/Shaders/Public` to the loader search roots (in-repo tools and
-    tests, whose working directory is the project root).
+    tests, whose working directory is the project root); the build-time
+    `ShadersTests` instead receives the header path explicitly.
   A missing header fails the load with a located `IncludeNotFound` diagnostic;
   it never falls back to silent constants.
 - Scope limit: the split per-frame/per-object UBOs of the `TEMP/` proposal

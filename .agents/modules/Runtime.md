@@ -46,7 +46,10 @@
   duplicate registration ignored, detach/world-retire purge via tombstones. The world
   provider calls `DispatchActorEvents` on the game thread after a successful tick and
   after the journal clear; a failed tick publishes nothing (absence of an event never
-  proves non-emission — subscribe to `World.TickFailed` to distinguish). All service
+  proves non-emission — subscribe to `World.TickFailed` to distinguish). Synchronous
+  requests carry an explicit `FBusRequestContext` (the issuing module's name, injected
+  by `FEngineModule::Request`; empty for caller-less bus requests) threaded through the
+  erased dispatch, never stored on the bus. All service
   topics live under `Lumen::Topics`.
 - `Services/InputService.hpp` — neutral keyboard/mouse events. `FInputMouseMove` carries absolute
   `X/Y` plus raw, unscaled `DeltaX/DeltaY` from the previous move published by the same provider
@@ -79,6 +82,16 @@
   The service also publishes `FRenderFrameStatus`, resizes sessions and queues copied geometry before open
   (rejected with `ERendererError::InvalidState` while a session is active). Session `Shaders` and proxy/asset
   capacities (defaults 256/64) forward to `FRendererDesc`.
+- `Services/ShaderService.hpp` — shader program manifests (`FShaderManifest`/
+  `FShaderManifestEntry`: owner module plus logical name and module-scoped relative
+  `.vert`/`.frag` files) and the `Shader.Load` request topic. The provider scopes a
+  logical name by the caller's module (`Triangle` → `TriangleGame/Triangle`); a name
+  containing `/` is taken as fully qualified, and a caller-less unqualified name is
+  rejected precisely. The bootstrap registry (`RegisterShaderManifest` /
+  `GetShaderManifests` / `ClearShaderManifests` plus the generated-TU registrar
+  `FShaderManifestRegistrar`) is drained atomically by `FEngineRuntime::Start`
+  (a rejected batch registers nothing, leaves the registry intact and stops the
+  Runtime); `FEngineRuntime::RegisterShaderManifest` forwards one manifest explicitly.
 - `Services/NativeWindowEventsService.hpp` — native creation requests carry
   `FGenericWindowDescription` directly; resize events carry the window pointer.
 
@@ -100,6 +113,14 @@
   shutdown normally stays on the game thread. Provider stop closes every lease and clears both lists. If an
   external lease outlives the provider itself, its final release necessarily destroys storage on the releasing
   thread because no provider drain remains. `FWorld` lives directly in its shared lease.
+- `FEngineShaderModule` owns the unique `FShaderProgramLoader`: search roots default to
+  the executable resource directory (never the working directory), the packaged
+  `Forward.glsl` beside the executable is registered once at Start as the
+  `Lumen/Forward.glsl` virtual include (missing header fails Start), manifests are
+  validated transactionally (plain identifier names, relative `.vert`/`.frag` files,
+  no duplicate scoped programs), and loads are forward-interface validated and
+  idempotent (a registered set is returned shared). Its config is injectable for tests
+  (filesystem, roots, header text).
 - `FEngineOrbitModule` owns the orbit controller: optional `Input.*`/`Window.Extent` subscriptions,
   drag deltas scaled consumer-side by `FInputConfig::MouseSensitivity` (validated finite and
   non-negative at `Start`; wheel steps stay unscaled), aspect seeded from the latest extent (1:1
@@ -135,6 +156,9 @@ backend objects remain behind Renderer.
   owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain.
 - `Tests/Functional/Renderer/RendererServiceTests.cpp` — geometry/capacity plumbing, session copies,
   deferred closure on pre-render/reopen, worker release and world storage retained by a session.
+- `Tests/Functional/Shader/ShaderServiceTests.cpp` — scoped loads (caller, qualified, caller-less
+  rejection, unknown scoped key), idempotent reload, transactional manifest validation, missing
+  header at Start, registry take/drain accounting and `FEngineRuntime` forwarding.
 - `Tests/Functional/Orbit/OrbitServiceTests.cpp` — orbit provider: sensitivity scaling (bitwise
   equivalence), drag gating, unscaled wheel, extent resize/guard, pre-init extent seeding and
   input no-ops, reset-after-drag, initialize/reset rejections and owner-closure forwarding gates.
