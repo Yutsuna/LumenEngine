@@ -34,9 +34,20 @@
   renderer messages moved, enum codes mapped with per-code messages), `FEngineModule::CallService`
   bus flattening (transport failures prefixed with the topic name) and `LUMEN_LOG_DISCARD` terminal
   logging for void handlers (enum errors logged by reflected name via `Meta::EnumName`).
-- `Engine/EngineBus.hpp` — typed multicast topics, optional/latest retention,
-  synchronous single-responder requests, required-wiring validation and RAII
-  `FSubscription` lifetime. All service topics live under `Lumen::Topics`.
+- `Engine/EngineBus.hpp` — three explicit bus contracts: event topics (optional/latest
+  retention), command topics (`TBusCommandTopic`, fire-and-forget `Send`, no retention,
+  drops without a subscriber counted in `GetDroppedCommandCount` and terminally logged
+  once per drop episode) and synchronous single-responder requests. Required-wiring
+  validation also rejects payload mismatches and cross-contract name collisions;
+  `Publish`/`Send` imply idempotent advertising at module level. Actor-event relays
+  (`Relay`, Phase 4): a per-world bounded Core `TCache` of latest events keyed by
+  `(slot, event)` with sticky activation at the world's first relay, coalescing of
+  `Latest` topics per dispatch tick, full in-order publication for `None` topics,
+  duplicate registration ignored, detach/world-retire purge via tombstones. The world
+  provider calls `DispatchActorEvents` on the game thread after a successful tick and
+  after the journal clear; a failed tick publishes nothing (absence of an event never
+  proves non-emission — subscribe to `World.TickFailed` to distinguish). All service
+  topics live under `Lumen::Topics`.
 - `Services/InputService.hpp` — neutral keyboard/mouse events. `FInputMouseMove` carries absolute
   `X/Y` plus raw, unscaled `DeltaX/DeltaY` from the previous move published by the same provider
   (zero on the first move); the application provider owns the position history.
@@ -55,7 +66,10 @@
   `Get`, `GetJournal`, bounded `Post` (now `const`) and `TrySpawnSpatialActor` adapters until Phase 10.
   `TActorRef<TActorType>` is the typed weak address (copied lease + generational id): `Post` journals a listed
   message for the next tick (success = journaled, never gameplay-accepted; a stale ref dead-letters at the
-  tick), `Tell` logs transport rejections terminally, and `IsValid()` reports transport validity only.
+  tick), `Tell` logs transport rejections terminally, `IsValid()` reports transport validity only, and
+  `GetWorldId()` returns the stable world identity (0 when invalid). `FEngineModule::Route` journals a
+  command topic straight into a typed mailbox without pre-validation; `FEngineModule::Relay` bridges
+  actor events to an event topic after the tick.
   `FWorldOwner::Spawn<T>` is the interim typed spawn (spatial types registered with an identity transform)
   until the descriptive `FSpawnDesc` spawn of Phase 7.
 - `Services/RendererService.hpp` — copyable `FRenderSession` leases. Releasing a handle only decrements
@@ -76,7 +90,12 @@
 - `FEngineWindowModule` owns the native window, publishes its shared native
   handles, applies titles and unsubscribes before native destruction.
 - `FEngineWorldModule` calls `FWorld::TryTick` once per active world in creation order,
-  stores the resulting frame index and clears ingress only after success. Closed worlds are skipped and retired;
+  stores the resulting frame index and clears ingress only after success, then dispatches
+  that world's drained actor events to relays (journal clear strictly first, so commands
+  sent back by relay handlers journal for frame N+1). It registers the per-world event
+  cache at `World.Create` (capacity `clamp(MaxActors, 64, 4096)`) and unregisters it plus
+  purges the world's relays when the world retires or the provider stops. Closed worlds
+  are skipped and retired;
   storage with external leases drains on a later update once the provider holds the last reference, so worker
   shutdown normally stays on the game thread. Provider stop closes every lease and clears both lists. If an
   external lease outlives the provider itself, its final release necessarily destroys storage on the releasing

@@ -14,7 +14,8 @@
   `delete` on any message path), `FMailBoxDesc`, `EActorMailboxError`,
   `DefaultMailboxCapacity` (32 slots),
   `FMessage` (`ActorMessage.hpp`, 128 bytes with a 64-bit schema identity and a 96-byte payload;
-  `GetPayload` plus identity-and-size-checked `TryGetPayload<T>`, typed `Make<T>`/`MakeEvent<T>`),
+  `GetPayload` plus identity-and-size-checked `TryGetPayload<T>`/`TryGetEvent<T>`, typed
+  `Make<T>`/`MakeEvent<T>`),
   `ActorProtocol.hpp` (message/event schemas by stable name, `TMessageList`/`TEventList`, the runtime
   `FMessageSchemaRegistry` manifest validator and bounded once-only dispatch diagnostics),
   `TypedActor.hpp` (`TActor<TDerived>` CRTP dispatch generating the `MessageId -> thunk` table, final
@@ -209,6 +210,8 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
 - `FMessage::TryGetPayload<T>()` (`Public/Actor/Inline/ActorMessage.inl`) returns a payload only when the
   schema identity matches (`Type == T::MessageSchema.Id`, the payload type must carry a schema) **and**
   `PayloadSize == sizeof(T)`; a same-size payload under a foreign identity is rejected, never reinterpreted.
+  `TryGetEvent<T>()` is the exact event mirror (`Type == T::EventName.Id`), used by Runtime relay thunks
+  to skip forged drain entries.
   Typed actors never see a rejected payload: `TActor` logs it once per (actor type, message) and leaves
   prior state untouched instead of reading the zeroed buffer. Scene terminal logs spell enum errors with
   `Lumen::Meta::EnumName` (failure branches only).
