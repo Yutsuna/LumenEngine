@@ -19,11 +19,15 @@ void Lumen::FSpatialRegistryStorage::Reserve ( const FSpatialRegistryCapacities 
     Transforms.reserve( InCapacities.EntityCapacity );
 }
 
+/* */
+
 void Lumen::FSpatialRegistryStorage::Reset () noexcept
 {
     EntityIDs.clear();
     Transforms.clear();
 }
+
+/* */
 
 Lumen::FSpatialSnapshotView Lumen::FSpatialRegistryStorage::GetView () const noexcept
 {
@@ -35,6 +39,8 @@ Lumen::FSpatialSnapshotView Lumen::FSpatialRegistryStorage::GetView () const noe
  * FDeltaTracker
  */
 
+/* */
+
 void Lumen::FSpatialRegistry::FDeltaTracker::Resize ( const USize InNumBits )
 {
     for ( FAtomicBitset &Bitset : ComponentDirtyStates )
@@ -42,6 +48,8 @@ void Lumen::FSpatialRegistry::FDeltaTracker::Resize ( const USize InNumBits )
         Bitset.Resize( InNumBits );
     }
 }
+
+/* */
 
 void Lumen::FSpatialRegistry::FDeltaTracker::ClearAll () noexcept
 {
@@ -65,6 +73,8 @@ Lumen::FSpatialRegistry::FSpatialRegistry () noexcept
     /** Empty */
 }
 
+/* */
+
 Lumen::FSpatialRegistry::FSpatialRegistry ( const FSpatialRegistryCapacities &InCapacities ) noexcept
     : Capacities( InCapacities ), Slots{}, SnapshotBuffer( Slots )
 {
@@ -81,6 +91,8 @@ Lumen::FSpatialRegistry::FSpatialRegistry ( const FSpatialRegistryCapacities &In
     SnapshotBuffer.SwapReadBuffers();
 }
 
+/* */
+
 Lumen::FSpatialRegistry &Lumen::FSpatialRegistry::Get () noexcept
 {
     static FSpatialRegistry Instance;
@@ -88,13 +100,17 @@ Lumen::FSpatialRegistry &Lumen::FSpatialRegistry::Get () noexcept
     return Instance;
 }
 
+/* */
+
 void Lumen::FSpatialRegistry::RegisterSpatialEntity ( const ActorID InId ) noexcept
 {
     static_cast<void>( TryRegisterSpatialEntity( InId ) );
 }
 
-Lumen::TExpected<void, Lumen::ESpatialRegistryError>
-Lumen::FSpatialRegistry::TryRegisterSpatialEntity ( const ActorID InId ) noexcept
+Lumen::
+    /* */
+    TExpected<void, Lumen::ESpatialRegistryError>
+    Lumen::FSpatialRegistry::TryRegisterSpatialEntity ( const ActorID InId ) noexcept
 {
     HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
 
@@ -118,6 +134,8 @@ Lumen::FSpatialRegistry::TryRegisterSpatialEntity ( const ActorID InId ) noexcep
     ResizeTrackersAndFlagStructuralChange();
     return {};
 }
+
+/* */
 
 void Lumen::FSpatialRegistry::UnregisterSpatialEntity ( const ActorID InId ) noexcept
 {
@@ -148,18 +166,26 @@ void Lumen::FSpatialRegistry::UnregisterSpatialEntity ( const ActorID InId ) noe
     ResizeTrackersAndFlagStructuralChange();
 }
 
-void Lumen::FSpatialRegistry::UpdateTransform ( const ActorID InId, const Maths::FMat4x4f &InTransform ) noexcept
+/* */
+
+Lumen::Bool Lumen::FSpatialRegistry::UpdateTransform ( const ActorID InId, const Maths::FMat4x4f &InTransform ) noexcept
 {
     HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     const FWorkingData::FMapIterator It = WorkingData.IDToIndex.find( InId );
 
-    if ( It != WorkingData.IDToIndex.end() )
+    if ( It == WorkingData.IDToIndex.end() )
     {
-        const USize Index             = It->second;
-        WorkingData.Transforms[Index] = InTransform;
-        MarkComponentDirty( Index, ESpatialComponentType::Transform );
+        return false;
     }
+
+    const USize Index             = It->second;
+    WorkingData.Transforms[Index] = InTransform;
+    MarkComponentDirty( Index, ESpatialComponentType::Transform );
+
+    return true;
 }
+
+/* */
 
 void Lumen::FSpatialRegistry::Publish () noexcept
 {
@@ -217,6 +243,8 @@ void Lumen::FSpatialRegistry::Publish () noexcept
     LastPublishedSequence.fetch_add( 1ULL, std::memory_order_release );
 }
 
+/* */
+
 void Lumen::FSpatialRegistry::SwapReadBuffers () noexcept
 {
     if ( not SnapshotBuffer.IsDirty() )
@@ -239,10 +267,14 @@ void Lumen::FSpatialRegistry::SwapReadBuffers () noexcept
     }
 }
 
+/* */
+
 Lumen::FSpatialSnapshotView Lumen::FSpatialRegistry::GetReadSnapshot () const noexcept
 {
     return SnapshotBuffer.ReadBuffer().GetView();
 }
+
+/* */
 
 Lumen::FSpatialCommittedView Lumen::FSpatialRegistry::GetCommittedView () const noexcept
 {
@@ -251,25 +283,35 @@ Lumen::FSpatialCommittedView Lumen::FSpatialRegistry::GetCommittedView () const 
         .Transforms = TSpan<const Maths::FMat4x4f>{ WorkingData.Transforms.data(), WorkingData.Transforms.size() } };
 }
 
+/* */
+
 Lumen::FSpatialRegistryCapacities Lumen::FSpatialRegistry::GetCapacities () const noexcept
 {
     return Capacities;
 }
+
+/* */
 
 Lumen::UInt64 Lumen::FSpatialRegistry::GetLastPublishedSequence () const noexcept
 {
     return LastPublishedSequence.load( std::memory_order_acquire );
 }
 
+/* */
+
 Lumen::UInt64 Lumen::FSpatialRegistry::GetLastConsumedSequence () const noexcept
 {
     return LastConsumedSequence.load( std::memory_order_acquire );
 }
 
+/* */
+
 Lumen::UInt64 Lumen::FSpatialRegistry::GetDroppedSnapshotCount () const noexcept
 {
     return DroppedSnapshotCount.load( std::memory_order_relaxed );
 }
+
+/* */
 
 Lumen::UInt64 Lumen::FSpatialRegistry::GetDroppedRegistrationCount () const noexcept
 {
@@ -280,10 +322,14 @@ Lumen::UInt64 Lumen::FSpatialRegistry::GetDroppedRegistrationCount () const noex
  * Private
  */
 
+/* */
+
 void Lumen::FSpatialRegistry::MarkComponentDirty ( const USize InIndex, const ESpatialComponentType InComponent ) noexcept
 {
     Pending[static_cast<USize>( InComponent )].Set( InIndex );
 }
+
+/* */
 
 void Lumen::FSpatialRegistry::ResizeTrackersAndFlagStructuralChange () noexcept
 {

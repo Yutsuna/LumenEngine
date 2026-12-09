@@ -30,6 +30,7 @@
 #include <Rendering/RenderSnapshotTypes.hpp>
 #include <Rendering/RenderSnapshotView.hpp>
 #include <Rendering/SceneExtractor.hpp>
+#include <World/SpatialActor.hpp>
 #include <World/WorldIngressJournal.hpp>
 #include <World/WorldRenderContent.hpp>
 #include <World/WorldSpatialRegistry.hpp>
@@ -203,6 +204,14 @@ public:
     /** @return True when at least one render capacity was configured, enabling automatic extraction. */
     [[nodiscard]] Bool IsRenderExtractionEnabled () const noexcept;
 
+    /**
+     * @brief Returns the actor events drained during the current tick, in canonical actor order per fence.
+     * @details Events accumulate across every phase-fence merge of the tick and are cleared at the next tick
+     *          entry; the span must not be retained beyond that point. Consumers that need retention copy the
+     *          events they keep.
+     */
+    [[nodiscard]] TSpan<const FMessage> GetPendingEvents () const noexcept;
+
     /** @brief Returns the world-owned latest-only rendering snapshot stream. */
     [[nodiscard]] FRenderSnapshotStream &GetRenderSnapshotStream () noexcept;
 
@@ -308,6 +317,15 @@ private:
         FDeferredCommandPayload Payload;
     };
 
+    template <typename ActorType, typename... Args>
+    [[nodiscard]] static TSharedRef<ActorType> MakeActorForSpawn ( const FActorContext &InContext, Args &&...InArgs );
+
+    template <typename ActorType, typename... Args>
+    [[nodiscard]] TExpected<TSharedRef<ActorType>, EActorSpawnError> SpawnActorCore ( Bool bActivateImmediately,
+                                                                                      Args &&...InArgs ) noexcept;
+
+    [[nodiscard]] TExpected<void, EActorSpawnError> InsertActorOnly ( const TSharedPtr<AActor> &InActor ) noexcept;
+    static void ActivateActor ( const TSharedPtr<AActor> &InActor ) noexcept;
     [[nodiscard]] TExpected<void, EActorSpawnError> InsertSpawnedActor ( const TSharedPtr<AActor> &InActor ) noexcept;
     [[nodiscard]] Bool QueueDeferredCommand ( ActorID InTarget, FDeferredCommandPayload &&InPayload ) noexcept;
     [[nodiscard]] TExpected<void, EActorDestroyError> DestroyActorImpl ( ActorID InId ) noexcept;
@@ -375,6 +393,7 @@ private:
     TVector<AActor *> VariableActors;
     TVector<ActorID> PartitionScratch;
     TVector<FActorEmission> MergedEmissions;
+    TVector<FMessage> PendingWorldEvents;
     TVector<FWorldIngressRecord> IngressBatch;
 
     const FWorldIngressJournal *IngressJournal = nullptr;

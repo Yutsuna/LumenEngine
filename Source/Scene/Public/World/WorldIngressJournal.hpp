@@ -74,6 +74,10 @@ public:
 
     static constexpr USize DefaultCapacity = 256ULL;
 
+    /** @brief Binary layout version of the records retained by this journal (2 since FMessageType widened to 64 bits and the
+     * payload bound became 96). */
+    static constexpr UInt32 LayoutVersion = 2U;
+
     FWorldIngressJournal () noexcept;
 
     /** @brief Reserves the maximum number of retained records. Control operation. */

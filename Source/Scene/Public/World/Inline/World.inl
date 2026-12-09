@@ -10,6 +10,7 @@
 
 #include <World/World.hpp>
 
+#include <Concepts/ConstructibleFrom.hpp>
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
 
@@ -32,7 +33,26 @@ template <typename ActorType, typename... Args> Lumen::TSharedRef<ActorType> Lum
 }
 
 template <typename ActorType, typename... Args>
-Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError> Lumen::FWorld::TrySpawnActor ( Args &&...InArgs ) noexcept
+Lumen::TSharedRef<ActorType> Lumen::FWorld::MakeActorForSpawn ( const FActorContext &InContext, Args &&...InArgs )
+{
+    /**
+     * INFO: Spatial actors receive the world-built context (identity + spatial registry); legacy actors keep
+     *       their historical (ActorID, Args...) construction. The check is on the decayed call, so an actor with
+     *       a (FActorContext, ExtraArgs...) constructor is detected without touching the legacy ones.
+     */
+    if constexpr ( Concepts::CConstructibleFrom<ActorType, const FActorContext &, Args...> )
+    {
+        return MakeShared<ActorType>( InContext, std::forward<Args>( InArgs )... );
+    }
+    else
+    {
+        return MakeShared<ActorType>( InContext.Id, std::forward<Args>( InArgs )... );
+    }
+}
+
+template <typename ActorType, typename... Args>
+Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError>
+Lumen::FWorld::SpawnActorCore ( const Bool bActivateImmediately, Args &&...InArgs ) noexcept
 {
     if ( bShuttingDown )
     {
@@ -46,7 +66,8 @@ Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError> Lumen::F
     }
     const ActorID NewId = *AllocatedId;
 
-    TSharedRef<ActorType> NewActor = MakeShared<ActorType>( NewId, std::forward<Args>( InArgs )... );
+    TSharedRef<ActorType> NewActor =
+        MakeActorForSpawn<ActorType>( FActorContext{ NewId, Registry }, std::forward<Args>( InArgs )... );
     if ( not NewActor->bRegistered ) [[unlikely]]
     {
         Internal::FActorRegistry::ReleaseId( NewId );
@@ -55,12 +76,22 @@ Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError> Lumen::F
 
     NewActor->ReserveOutbox( Desc.ActorOutboxCapacity );
     TSharedPtr<AActor> StoredActor             = NewActor;
-    TExpected<void, EActorSpawnError> Inserted = InsertSpawnedActor( StoredActor );
+    TExpected<void, EActorSpawnError> Inserted = InsertActorOnly( StoredActor );
     if ( not Inserted )
     {
         return MakeUnexpected( Inserted.Error() );
     }
+    if ( bActivateImmediately )
+    {
+        ActivateActor( StoredActor );
+    }
     return NewActor;
+}
+
+template <typename ActorType, typename... Args>
+Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError> Lumen::FWorld::TrySpawnActor ( Args &&...InArgs ) noexcept
+{
+    return SpawnActorCore<ActorType>( true, std::forward<Args>( InArgs )... );
 }
 
 template <typename ActorType, typename... Args>
@@ -69,12 +100,27 @@ Lumen::FWorld::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform,
 {
     LUMEN_ASSERT( not bInParallelPhase );
 
-    LUMEN_EXPECT( Spawned, TrySpawnActor<ActorType>( std::forward<Args>( InArgs )... ) );
+    /**
+     * INFO: Atomic spatial spawn order: construct with context, insert into the world, register spatially,
+     *       commit the initial transform, and only then activate — OnSpawn may SetTransform/Emit against a
+     *       fully registered actor. Every failure after insertion rolls the whole spawn back.
+     */
+    LUMEN_EXPECT( Spawned, SpawnActorCore<ActorType>( false, std::forward<Args>( InArgs )... ) );
     const TSharedPtr<AActor> StoredActor = Spawned;
 
+    const TExpected<void, ESpatialRegistryError> Registered = Registry.TryRegisterSpatialEntity( Spawned->GetId() );
+    if ( not Registered ) [[unlikely]]
+    {
+        TeardownActor( StoredActor );
+        return MakeUnexpected( EActorSpawnError::SpatialRegistrationFailed );
+    }
+
+    Registry.UpdateTransform( Spawned->GetId(), InInitialTransform );
+    ActivateActor( StoredActor );
+
     /**
-     * INFO: A BeginPlay that leaves the actor non-Active (self-retired, or a derived BeginPlay
-     *       that skipped the base) must never be registered: its teardown path owns it.
+     * INFO: An activation that leaves the actor non-Active (self-retired in OnSpawn, or a derived hook that
+     *       skipped the base) must not survive the spawn: tear it down completely, spatial registration included.
      */
     if ( Spawned->GetLifecycle() != EActorLifecycle::Active ) [[unlikely]]
     {
@@ -82,25 +128,6 @@ Lumen::FWorld::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform,
         return MakeUnexpected( EActorSpawnError::SpatialRegistrationFailed );
     }
 
-    const TExpected<void, ESpatialRegistryError> Registered = Registry.TryRegisterSpatialEntity( Spawned->GetId() );
-    if ( not Registered ) [[unlikely]]
-    {
-        /**
-         * INFO: Roll the spawn back instead of leaving a live actor outside the spatial registry.
-         *       When regular destroy is refused (retiring actor, partition journal pressure),
-         *       log the refusal terminally and force the teardown so none survives either way.
-         */
-        const TExpected<void, EActorDestroyError> RolledBack = DestroyActorImpl( Spawned->GetId() );
-        if ( not RolledBack ) [[unlikely]]
-        {
-            LUMEN_LOG_ERROR( LogActor, "Spatial spawn rollback destroy failed with error {}; forcing teardown.",
-                             Lumen::Meta::EnumName( RolledBack.Error() ) );
-            TeardownActor( StoredActor );
-        }
-        return MakeUnexpected( EActorSpawnError::SpatialRegistrationFailed );
-    }
-
-    Registry.UpdateTransform( Spawned->GetId(), InInitialTransform );
     return Spawned;
 }
 
@@ -129,7 +156,8 @@ Lumen::TExpected<Lumen::FActorRef, Lumen::EActorSpawnError> Lumen::FWorld::TrySp
     }
     const ActorID NewId = *AllocatedId;
 
-    TSharedRef<ActorType> NewActor = MakeShared<ActorType>( NewId, std::forward<Args>( InArgs )... );
+    TSharedRef<ActorType> NewActor =
+        MakeActorForSpawn<ActorType>( FActorContext{ NewId, Registry }, std::forward<Args>( InArgs )... );
     if ( not NewActor->bRegistered ) [[unlikely]]
     {
         Internal::FActorRegistry::ReleaseId( NewId );

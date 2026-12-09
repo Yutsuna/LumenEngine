@@ -26,6 +26,7 @@ enum class EWorldTickError : UInt8
     EmissionCapacityExceeded,
     FixedStepLimitExceeded,
     WorldCapacityExceeded,
+    InvalidDeltaTime,
 };
 
 /**

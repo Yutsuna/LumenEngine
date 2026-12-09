@@ -138,8 +138,9 @@ public:
      * @brief Updates the transform of a spatial entity. (Thread-safe)
      * @param InId The ID of the entity to update.
      * @param InTransform The new transform.
+     * @return True when the entity is registered and the transform was written; false for an unknown id (no-op).
      */
-    void UpdateTransform ( ActorID InId, const Maths::FMat4x4f &InTransform ) noexcept;
+    Bool UpdateTransform ( ActorID InId, const Maths::FMat4x4f &InTransform ) noexcept;
 
     /** @brief Publishes the current state of the registry without allocating. */
     void Publish () noexcept;
