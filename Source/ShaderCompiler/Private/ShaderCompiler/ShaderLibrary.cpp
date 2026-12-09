@@ -66,7 +66,7 @@ Lumen::FRenderExtensionExpected Lumen::FShaderProgramLibrary::Initialize ( IRend
          */
 
         FAssembledProgram Assembled;
-        LUMEN_TRY_EXPECT_ERROR( FShaderProgramAssembler::Assemble( Program, *Vertex, *Pixel, InHost, Assembled ) );
+        LUMEN_TRY( FShaderProgramAssembler::Assemble( Program, *Vertex, *Pixel, InHost, Assembled ) );
 
         /**
          * INFO: Store the assembled program in the pending state.

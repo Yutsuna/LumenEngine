@@ -70,8 +70,8 @@ Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShader
      */
 
     FShaderCompileOutput Output;
-    LUMEN_TRY_EXPECT_ERROR( FShaderReflectionParser::Parse( Preprocessed.Source, Preprocessed, InInput.Stage, InInput.Flags,
-                                                            Output.ParameterMap, Output.ResourceTable, Output.Diagnostics ) );
+    LUMEN_TRY( FShaderReflectionParser::Parse( Preprocessed.Source, Preprocessed, InInput.Stage, InInput.Flags,
+                                               Output.ParameterMap, Output.ResourceTable, Output.Diagnostics ) );
 
     /**
      * INFO: Translate shader

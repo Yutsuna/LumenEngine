@@ -100,7 +100,7 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
         const USize Brace = SkipWhitespace( Source, Declaration->Offset );
         if ( Brace < Source.size() and Source[Brace] == '{' )
         {
-            LUMEN_TRY_EXPECT_ERROR( ReflectUniformBlock( Source, Brace, *Declaration, State, OutParameters, OutResources ) );
+            LUMEN_TRY( ReflectUniformBlock( Source, Brace, *Declaration, State, OutParameters, OutResources ) );
             continue;
         }
 
@@ -116,8 +116,7 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
         }
         if ( IsSamplerType( Declaration->Type ) )
         {
-            LUMEN_TRY_EXPECT_ERROR(
-                ReflectSampler( Name, *Declaration, Source, LineMap, InFlags, State, OutResources, OutDiagnostics ) );
+            LUMEN_TRY( ReflectSampler( Name, *Declaration, Source, LineMap, InFlags, State, OutResources, OutDiagnostics ) );
         }
 
         /**
@@ -281,7 +280,6 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::ReflectSampler ( con
      * INFO: Record the sampler binding, emitting a diagnostic on conflicting slots
      */
 
-    LUMEN_TRY_EXPECT_ERROR(
-        RecordShaderSamplerBinding( InName, InDeclaration.Slot, Location, InFlags, OutResources, OutDiagnostics ) );
+    LUMEN_TRY( RecordShaderSamplerBinding( InName, InDeclaration.Slot, Location, InFlags, OutResources, OutDiagnostics ) );
     return {};
 }
