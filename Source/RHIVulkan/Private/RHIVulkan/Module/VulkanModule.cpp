@@ -28,11 +28,6 @@ Lumen::RHIVulkan::FVulkanModule::Create () noexcept
  * Public
  */
 
-Lumen::RHI::FRHIApiVersion Lumen::RHIVulkan::FVulkanModule::GetApiVersion () const noexcept
-{
-    return { .Major = 1U, .Minor = 1U, .Patch = 0U };
-}
-
 Lumen::TExpected<Lumen::TVector<Lumen::RHI::FRHIAdapterInfo>, Lumen::RHI::FRHIError>
 Lumen::RHIVulkan::FVulkanModule::EnumerateAdapters () const noexcept
 {
@@ -52,7 +47,6 @@ Lumen::RHIVulkan::FVulkanModule::EnumerateAdapters () const noexcept
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIDevice>, Lumen::RHI::FRHIError>
 Lumen::RHIVulkan::FVulkanModule::CreateDevice ( const RHI::FRHIDeviceDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Instance, FVulkanInstance::Create( InDesc.bEnableDebug ) );
     LUMEN_EXPECT( Adapters, SelectVulkanAdapter( *Instance, InDesc.AdapterId ) );
 
