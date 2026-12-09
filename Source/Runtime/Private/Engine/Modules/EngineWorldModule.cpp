@@ -6,6 +6,8 @@
 #include <Engine/Modules/EngineWorldLease.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 
+#include <Algo/ForEach.hpp>
+
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
 
@@ -56,7 +58,15 @@ Lumen::Runtime::Internal::FWorldLease::FWorldLease ( const FWorldDesc &InDesc ) 
 
 void Lumen::Runtime::Internal::FWorldLease::RequestClose () noexcept
 {
+    /**
+     * INFO: The flag is published before the clear so a racing attachment rechecks it and backs out;
+     *       logical closure then releases every retained attachment handle immediately.
+     */
     bCloseRequested.store( true, std::memory_order_release );
+
+    const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
+    MeshAttachments.clear();
+    PendingDestroys.clear();
 }
 
 /* */
@@ -64,6 +74,67 @@ void Lumen::Runtime::Internal::FWorldLease::RequestClose () noexcept
 Lumen::Bool Lumen::Runtime::Internal::FWorldLease::IsCloseRequested () const noexcept
 {
     return bCloseRequested.load( std::memory_order_acquire );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FWorldLease::RetireDeadMeshAttachments () noexcept
+{
+    /**
+     * INFO: Refused rollback destroys are replayed first so their actors (and handles) retire in this
+     *       same purge; a destroy refused again stays queued for the next tick. The queue is snapshotted
+     *       under the lock and replayed unlocked: destroying runs actor teardown hooks, which may
+     *       reenter attach/detach/record on this lease and would self-deadlock a held non-recursive mutex.
+     */
+    TVector<ActorID> PendingSnapshot;
+    {
+        const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
+        PendingSnapshot = PendingDestroys;
+        PendingDestroys.clear();
+    }
+
+    TVector<ActorID> StillPending;
+    StillPending.reserve( PendingSnapshot.size() );
+    Algo::ForEach( PendingSnapshot, [this, &StillPending] ( const ActorID InActorId ) noexcept
+    {
+        if ( World.HasActor( InActorId ) and not World.TryDestroyActor( InActorId ) )
+        {
+            StillPending.push_back( InActorId );
+        }
+    } );
+    if ( not StillPending.empty() )
+    {
+        const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
+        PendingDestroys.insert( PendingDestroys.end(), StillPending.begin(), StillPending.end() );
+    }
+
+    const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
+    if ( MeshAttachments.empty() ) [[likely]]
+    {
+        return;
+    }
+
+    TVector<ActorID> DeadActors;
+    DeadActors.reserve( MeshAttachments.size() );
+    Algo::ForEach( MeshAttachments, [this, &DeadActors] ( const TMap<ActorID, FMeshAttachment>::value_type &InEntry ) noexcept
+    {
+        if ( not World.HasActor( InEntry.first ) )
+        {
+            DeadActors.push_back( InEntry.first );
+        }
+    } );
+    Algo::ForEach( DeadActors, [this] ( const ActorID InDeadActor ) noexcept
+    {
+        MeshAttachments.erase( InDeadActor );
+    } );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FWorldLease::RecordPendingDestroy ( const ActorID InActorId ) noexcept
+{
+    const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
+    PendingDestroys.push_back( InActorId );
 }
 
 /* */
@@ -175,6 +246,13 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
              */
             Bus->DispatchActorEvents( Lease->World.GetWorldId(), Lease->World.GetPendingEvents() );
         }
+
+        /**
+         * INFO: Attachment handles of destroyed actors are released here, for every live lease and
+         *       whether the tick succeeded or not. Close-requested leases never reach this point:
+         *       they are retired above and RequestClose already released their handles.
+         */
+        Lease->RetireDeadMeshAttachments();
 
         /**
          * INFO: Snapshot publication failures never mask the tick result, so
