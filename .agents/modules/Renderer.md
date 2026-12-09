@@ -43,7 +43,8 @@
   `RenderReadback`, `RenderForwardPass`, `RenderBarrierCache` and
   `RenderFrameResources`, each constructed through a static `Create` with a
   paired `.cpp`. `FRendererAssets` keeps control-time registration
-  (`RegisterGeometry`, `UploadPending`) and proxy synchronization.
+  (`RegisterGeometry`, `RegisterMaterial`, `UploadPending`), the live material
+  registry, dynamic upload/release and proxy synchronization.
 - `IRenderCompiledFrame::RecordPass` takes `const TOptional<FRenderBindingSetRef>&`: an empty
   optional binds nothing and is valid only when the pipeline layout declares no binding set. The
   compiled-frame adapter enforces this from `FRenderPipelineObject::BindingLayoutCount` (captured
@@ -56,18 +57,30 @@
   `static_assert`s pin every offset and `RenderForwardPass` writes through
   `offsetof` instead of restating magic numbers. ShaderCompiler's
   `ValidateForwardShaderProgram` checks the GLSL side against the same layout.
-- `FRenderer::RegisterGeometry` is control-time, before `Start`: span data is copied into
-  pending storage (bounded by the pre-start pending capacity, 64 by default) and uploaded at
-  `Start`; registering after start is rejected. Runtime queueing through the
-  `Renderer.RegisterGeometry` topic follows the same sequencing before `OpenSession`.
+- `FRenderer::RegisterGeometry`/`RegisterMaterial` are control-time, before `Start`: span
+  data is copied into pending storage (bounded by the session asset capacity per kind) and
+  uploaded/activated at `Start`. After `Start`, `RequestCreateGeometry/Material` and
+  `RequestReleaseGeometry/Material` queue owning payloads into an ordered session inbox
+  drained at the head of every render command (FIFO); a rejected wake-up marker (`QueueFull`)
+  never loses the item, and dynamic creation failures are drained through
+  `DrainAssetFailures()` as `FRenderAssetFailure` values. Runtime creation topics replay the
+  CPU registry into these same entry points at `OpenSession`.
 - `FRenderGeometryAssetDesc::Colors` is optional (empty = white per position, otherwise one
   color per position); uploads interleave position+color into `FRenderGeometryVertex`, the
-  single layout shared by `RenderAssetRegistry` and the built-in forward pass. The pass writes
-  View/Projection once per pass and each visible proxy's World matrix at inline-constant
-  offset 128 before its draw (`FRenderShaderSet` layout contract, 192 bytes minimum), so
-  clients draw through the built-in with no custom feature.
-- `Frame/RenderAssetTypes.hpp` (public) keeps only `ERenderAssetError` and
-  `FRenderGeometryAssetDesc`; `FRenderGeometryAsset` and
+  single layout shared by `RenderAssetRegistry` and the built-in forward pass. The pass
+  resolves geometry and material separately per proxy (missing geometry skips with a
+  log-once diagnostic; missing material falls back to the pinned session-default pipeline),
+  binds the cached pipeline per `(shared shader set identity, ERenderCullMode)` key, writes
+  View/Projection right after each bind and each visible proxy's World matrix at
+  inline-constant offset 128 before its draw (`FRenderShaderSet` layout contract, 192 bytes
+  minimum), so clients draw through the built-in with no custom feature. Cache entries are
+  evicted at asset-inbox drain when no registered material references their key (the pinned
+  default never evicts); authored culling reaches `Rasterizer.Cull` with an explicit
+  counter-clockwise front face.
+- `Frame/RenderAssetTypes.hpp` (public) keeps `ERenderAssetError`, `ERenderCullMode`,
+  `FRenderGeometryAssetDesc`, `FRenderMaterialAssetDesc`, `FRenderAssetFailure`/
+  `ERenderAssetKind` and the shared `ValidateRenderGeometry` span validator (first barrier;
+  the device registry re-validates as second barrier); `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.
 - `Graph/RenderGraph*` and `Graph/CompiledRenderGraph.*` (under
   `Renderer/Private/Renderer/`) are private. Clients implement `IRenderFeature`

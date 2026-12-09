@@ -220,9 +220,12 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   intermediate publications are counted by `GetDroppedSnapshotCount()`, and
   removals remain visible because every snapshot is complete rather than
   delta-encoded.
+- Mesh records carry distinct strong identifiers (`FRenderGeometryId`/`FRenderMaterialId`
+  in `RenderIds.hpp`): assigning one kind to the other's slot is ill-formed, and the former
+  shared asset-id type is gone.
 - Snapshot queries are single-sourced on `FRenderSnapshotView`
   (`FindActiveCamera` — lowest active proxy ID wins, `FindMesh` — first visible
-  mesh with an asset ID in snapshot order, bounds-checked `GetTransform`, and
+  mesh with a geometry ID in snapshot order, bounds-checked `GetTransform`, and
   `ComputeMvp` = `Projection * View * World` with the extractor-guaranteed
   transform index as a documented precondition; see
   `Public/Rendering/Inline/RenderSnapshotView.inl`). The built-in forward pass

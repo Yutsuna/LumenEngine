@@ -79,9 +79,16 @@
   its atomic public-lease count; the last release requests provider closure and never joins on the caller.
   The provider drains at `Frame.PreRender`, before a subsequent `OpenSession`, and at provider stop; it alone
   joins the renderer before releasing the world lease. `FRenderSessionDesc::World` is a world handle by value.
-  The service also publishes `FRenderFrameStatus`, resizes sessions and queues copied geometry before open
-  (rejected with `ERendererError::InvalidState` while a session is active). Session `Shaders` and proxy/asset
-  capacities (defaults 256/64) forward to `FRendererDesc`.
+  The service also publishes `FRenderFrameStatus`, resizes sessions and logs the first presented frame
+  itself once per session. Session `Shaders` (the pinned fallback material until the descriptive-spawn
+  phase) and proxy/asset capacities (defaults 256/64) forward to `FRendererDesc`.
+  Renderer assets are session-independent: `Renderer.CreateGeometry`/`CreateMaterial` return copyable
+  `FGeometryHandle`/`FMaterialHandle` leases over the provider CPU registry (monotonic `FRenderGeometryId`/
+  `FRenderMaterialId`, copied payloads, last release retires, provider drains at pre-render/open/close;
+  no public unregister). Materials resolve `Shader.Load` eagerly in the caller's scope (`ERendererError::
+  ShaderFailed` on failure, no identifier consumed). Live assets replay at `OpenSession` (capacity
+  overflow fails naming the asset identifier, registry retained for retry); after open, creation/release
+  queue as ordered renderer commands and dynamic failures publish on `Renderer.AssetFailed`.
 - `Services/ShaderService.hpp` — shader program manifests (`FShaderManifest`/
   `FShaderManifestEntry`: owner module plus logical name and module-scoped relative
   `.vert`/`.frag` files) and the `Shader.Load` request topic. The provider scopes a

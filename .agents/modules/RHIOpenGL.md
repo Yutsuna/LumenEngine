@@ -67,6 +67,11 @@ on failure.
 - **Namespaces:** `.hpp` files use nested `namespace Lumen { namespace RHIOpenGL
   { … } }`; `.cpp` files qualify explicitly and put file-local helpers in an
   anonymous namespace; test files open `namespace Lumen { namespace { … } }`.
+- **Rasterizer state:** graphics pipeline culling/front-face authored in the RHI descriptor
+  is carried in the `SetPipeline` stream payload and applied at replay through
+  `FOpenGLStateCache` (`GL_CULL_FACE` enable/disable + `glCullFace` + `glFrontFace`, cached so
+  rebinding the same state is free); verified at pixel level by
+  `OpenGLCullMode.AuthoredCullingChangesRasterization` in `OpenGLReadbackTests.cpp`.
 - **Honest capabilities:** advertise only what has been functionally verified —
   `AsyncCompute`, bindless resources, pipeline statistics, mesh/geometry/
   tessellation stages and Mailbox presentation are unsupported, and the only
