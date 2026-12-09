@@ -10,5 +10,5 @@ ModuleDefinition = {
     'Private'  : 'Private',
     'Public'   : 'Public',
     'Depends'  : [ 'Core', 'Scene', 'Renderer', 'ShaderCompiler', 'Runtime', 'Launch', 'Shaders' ],
-    'ResourceFiles' : files('Shaders/Triangle.vert', 'Shaders/Triangle.frag'),
+    'ShaderFiles' : files('Shaders/Triangle.vert', 'Shaders/Triangle.frag'),
 }

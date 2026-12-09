@@ -67,7 +67,11 @@ inline Lumen::FRenderGeometryAssetDesc MakeTriangleGeometry () noexcept
  *       }).
  *       <Lumen/Forward.glsl> itself is owned by the Shaders module and copied flat
  *       beside this executable; its text is registered under its canonical include
- *       name because the copy carries no Lumen/ directory.
+ *       name because the copy carries no Lumen/ directory. ShaderFiles stages the
+ *       program sources module-scoped under TriangleGame/ beside the executable, so
+ *       the search roots below name that directory explicitly while this loader stays
+ *       the temporary manual adapter; the working directory remains only as a last
+ *       resort for in-tree launches.
  */
 
 /* */
@@ -78,6 +82,7 @@ Lumen::FShaderProgramLoaderConfig MakeTriangleShaderLoaderConfig () noexcept
     const Lumen::TOptional<Lumen::Filesystem::FPath> ExecutableDirectory = Lumen::Filesystem::GetExecutableDirectory();
     if ( ExecutableDirectory )
     {
+        Config.SearchRoots.push_back( ( *ExecutableDirectory / "TriangleGame" ).ToString() );
         Config.SearchRoots.push_back( ExecutableDirectory->ToString() );
 
         /**
