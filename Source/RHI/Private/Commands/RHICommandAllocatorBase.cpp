@@ -38,13 +38,15 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICommandAllocatorBase::Reset ( const FRH
     }
     for ( IRHICommandList *List : Lists )
     {
-        if ( List->GetState() == ERHICommandListState::Pending )
+        ERHICommandListState State = List->GetState();
+        if ( State == ERHICommandListState::Pending )
         {
-            LUMEN_EXPECT( _, List->MarkCompleted( InCompleted ) );
+            LUMEN_TRY_EXPECT_ERROR( List->MarkCompleted( InCompleted ) );
+            State = ERHICommandListState::Executable;
         }
-        if ( List->GetState() != ERHICommandListState::Initial )
+        if ( State != ERHICommandListState::Initial )
         {
-            LUMEN_EXPECT( _, List->Reset() );
+            LUMEN_TRY_EXPECT_ERROR( List->Reset() );
         }
     }
     return {};

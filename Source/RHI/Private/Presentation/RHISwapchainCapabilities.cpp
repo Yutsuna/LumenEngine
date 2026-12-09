@@ -37,12 +37,3 @@ Lumen::Bool Lumen::RHI::FRHISwapchainCapabilities::Supports ( const ERHIFormat I
         return PresentMode == InPresentMode;
     } );
 }
-
-Lumen::RHI::FRHIExtent3D Lumen::RHI::FRHISwapchainCapabilities::ClampExtent ( const FRHIExtent3D &InExtent ) const noexcept
-{
-    return {
-        Maths::Clamp( InExtent.Width, MinExtent.Width, MaxExtent.Width ),
-        Maths::Clamp( InExtent.Height, MinExtent.Height, MaxExtent.Height ),
-        Maths::Clamp( InExtent.Depth, MinExtent.Depth, MaxExtent.Depth ),
-    };
-}

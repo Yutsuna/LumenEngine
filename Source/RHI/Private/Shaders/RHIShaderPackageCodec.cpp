@@ -169,7 +169,7 @@ Lumen::RHI::DecodeRHIShaderPackage ( const TSpan<const Byte> InBytes ) noexcept
             }
             Entry.Reflection.Bindings.push_back( Binding );
         }
-        LUMEN_EXPECT( _, Package.AddEntry( std::move( Entry ) ) );
+        LUMEN_TRY_EXPECT_ERROR( Package.AddEntry( std::move( Entry ) ) );
     }
     if ( InBytes.size() - Offset != sizeof( UInt64 ) )
     {

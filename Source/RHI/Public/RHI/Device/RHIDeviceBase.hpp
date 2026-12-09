@@ -69,9 +69,6 @@ namespace RHI
          */
         [[nodiscard]] ERHIDeviceStatus GetStatus () const noexcept override;
 
-        /** @return Number of currently registered live children. */
-        [[nodiscard]] USize GetTrackedObjectCount () const noexcept;
-
     protected:
 
         /** @brief Initializes negotiated values and the concrete backend tag. */

@@ -60,12 +60,6 @@ Lumen::RHI::ERHIDeviceStatus Lumen::RHI::FRHIDeviceBase::GetStatus () const noex
     return Status.load( std::memory_order_acquire );
 }
 
-Lumen::USize Lumen::RHI::FRHIDeviceBase::GetTrackedObjectCount () const noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
-    return Registry->Objects.size();
-}
-
 void Lumen::RHI::FRHIDeviceBase::SetStatus ( const ERHIDeviceStatus InStatus ) noexcept
 {
     ERHIDeviceStatus Current = Status.load( std::memory_order_acquire );

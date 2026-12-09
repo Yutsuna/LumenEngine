@@ -68,7 +68,6 @@ namespace RHI
      */
     enum class ERHIValidationObjectKind : UInt8
     {
-        Device,
         Buffer,
         Texture,
         TextureView,
@@ -144,7 +143,7 @@ namespace RHI
         struct FEntry
         {
             IRHIObject *Object            = nullptr;
-            ERHIValidationObjectKind Kind = ERHIValidationObjectKind::Device;
+            ERHIValidationObjectKind Kind = ERHIValidationObjectKind::Buffer;
             TVector<ERHIResourceState> States;
             ERHIQueueType OwnerQueue = ERHIQueueType::Graphics;
         };
@@ -156,6 +155,10 @@ namespace RHI
                                                         ERHIQueueType InSourceQueue,
                                                         ERHIQueueType InDestinationQueue,
                                                         ERHIQueueType InRecordingQueue ) const noexcept;
+        /** @return The entry for an unwrapped object, or nullptr when it is not the tracked object for its id. */
+        [[nodiscard]] static FEntry *FindEntry ( TMap<UInt64, FEntry> &InObjects, const IRHIObject *InUnwrappedObject ) noexcept;
+        [[nodiscard]] static const FEntry *FindEntry ( const TMap<UInt64, FEntry> &InObjects,
+                                                       const IRHIObject *InUnwrappedObject ) noexcept;
         /** @return Success when the object belongs to the supplied registry and has the expected category. */
         [[nodiscard]] FRHIExpected CheckObject ( const TMap<UInt64, FEntry> &InObjects,
                                                  const IRHIObject &InObject,

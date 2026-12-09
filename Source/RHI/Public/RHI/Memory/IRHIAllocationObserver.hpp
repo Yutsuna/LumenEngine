@@ -66,12 +66,6 @@ namespace RHI
         /** @brief Delivers a move notification to every registered observer. */
         void NotifyMoved ( const FRHIAllocation &InBefore, const FRHIAllocation &InAfter ) noexcept;
 
-        /** @return Number of currently registered observers. */
-        [[nodiscard]] USize GetCount () const noexcept;
-
-        /** @brief Drops every registration; intended for shutdown and test isolation. */
-        void Clear () noexcept;
-
     private:
 
         TVector<IRHIAllocationObserver *> Observers;

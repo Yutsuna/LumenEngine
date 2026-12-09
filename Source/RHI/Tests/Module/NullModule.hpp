@@ -27,7 +27,6 @@ namespace RHI
             /** @brief Creates a module with one configurable Null adapter. */
             explicit FNullModule ( FNullDeviceDesc InDesc = {} ) noexcept;
 
-            [[nodiscard]] FRHIApiVersion GetApiVersion () const noexcept override;
             [[nodiscard]] TExpected<TVector<FRHIAdapterInfo>, FRHIError> EnumerateAdapters () const noexcept override;
             [[nodiscard]] TExpected<TSharedRef<IRHIDevice>, FRHIError>
             CreateDevice ( const FRHIDeviceDesc &InDesc ) noexcept override;

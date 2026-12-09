@@ -10,8 +10,6 @@
 #include <RHI/Queries/IRHIQueryPool.hpp>
 #include <RHI/Validation/RHIValidation.hpp>
 
-#include <variant>
-
 /**
  * Public
  */
@@ -131,37 +129,44 @@ Lumen::RHI::FRHIValidationCommandList::Transition ( const TSpan<const FRHITransi
 
         for ( const FRHITransition &Transition : InTransitions )
         {
-            if ( const FRHIBufferTransition *Buffer = std::get_if<FRHIBufferTransition>( &Transition ) )
+            FRHIExpected Result{};
+            VisitTransition( Transition,
+                             [&] ( const FRHIBufferTransition &Buffer ) noexcept
             {
-                if ( not Buffer->Buffer )
+                if ( not Buffer.Buffer )
                 {
-                    return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
-                                                         ERHIErrorCondition::Resource, "Buffer transition has no resource",
-                                                         this );
+                    Result =
+                        State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
+                                                      ERHIErrorCondition::Resource, "Buffer transition has no resource", this );
+                    return;
                 }
-                LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *Buffer->Buffer ) );
-                FRHIBufferTransition Copy = *Buffer;
-                Copy.Buffer               = UnwrapRHIShared( Buffer->Buffer );
-                Unwrapped.emplace_back( Copy );
-            }
-            else if ( const FRHITextureTransition *Texture = std::get_if<FRHITextureTransition>( &Transition ) )
-            {
-                if ( not Texture->Texture )
+                Result = ValidateBuffer( *Buffer.Buffer );
+                if ( not Result )
                 {
-                    return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
-                                                         ERHIErrorCondition::Resource, "Texture transition has no resource",
-                                                         this );
+                    return;
                 }
-                LUMEN_TRY_EXPECT_ERROR( ValidateTexture( *Texture->Texture ) );
-                FRHITextureTransition Copy = *Texture;
-                Copy.Texture               = UnwrapRHIShared( Texture->Texture );
+                FRHIBufferTransition Copy = Buffer;
+                Copy.Buffer               = UnwrapRHIShared( Buffer.Buffer );
                 Unwrapped.emplace_back( Copy );
-            }
-            else
+            }, [&] ( const FRHITextureTransition &Texture ) noexcept
             {
-                return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
-                                                     ERHIErrorCondition::Resource, "Transition has no active payload", this );
-            }
+                if ( not Texture.Texture )
+                {
+                    Result =
+                        State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
+                                                      ERHIErrorCondition::Resource, "Texture transition has no resource", this );
+                    return;
+                }
+                Result = ValidateTexture( *Texture.Texture );
+                if ( not Result )
+                {
+                    return;
+                }
+                FRHITextureTransition Copy = Texture;
+                Copy.Texture               = UnwrapRHIShared( Texture.Texture );
+                Unwrapped.emplace_back( Copy );
+            } );
+            LUMEN_TRY_EXPECT_ERROR( Result );
         }
         if ( bTrackStates )
         {

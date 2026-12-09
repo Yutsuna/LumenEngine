@@ -82,13 +82,3 @@ void Lumen::RHI::FRHIDeferredReleaseQueue::Shutdown () noexcept
     }
     Drain();
 }
-Lumen::USize Lumen::RHI::FRHIDeferredReleaseQueue::GetSize () const noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    return Entries.size();
-}
-Lumen::Bool Lumen::RHI::FRHIDeferredReleaseQueue::IsShutdown () const noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    return bShutdown;
-}

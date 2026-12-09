@@ -24,19 +24,6 @@ namespace RHI
     class IRHIDevice;
 
     /**
-     * @struct FRHIApiVersion
-     * @brief Version of the public RHI contract.
-     */
-    struct FRHIApiVersion
-    {
-        UInt32 Major = 1U;
-        UInt32 Minor = 0U;
-        UInt32 Patch = 0U;
-
-        friend constexpr auto operator<=>( const FRHIApiVersion &, const FRHIApiVersion & ) = default;
-    };
-
-    /**
      * @class IRHIModule
      * @brief Backend module responsible for discovery and device creation.
      */
@@ -45,9 +32,6 @@ namespace RHI
     public:
 
         virtual ~IRHIModule () noexcept = default;
-
-        /** @return API version implemented by this module. */
-        [[nodiscard]] virtual FRHIApiVersion GetApiVersion () const noexcept = 0;
 
         /** @return All currently visible adapters, or a discovery failure. */
         [[nodiscard]] virtual TExpected<TVector<FRHIAdapterInfo>, FRHIError> EnumerateAdapters () const noexcept = 0;

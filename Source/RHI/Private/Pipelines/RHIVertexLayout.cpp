@@ -6,6 +6,7 @@
 #include <RHI/Pipelines/RHIVertexLayout.hpp>
 
 #include <Algo/Any.hpp>
+#include <Algo/ForEach.hpp>
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIVertexLayout::Validate () const noexcept
 {
     for ( USize First = 0U; First < Attributes.size(); ++First )
@@ -51,18 +52,18 @@ Lumen::UInt64 Lumen::RHI::FRHIVertexLayout::GetHash () const noexcept
 {
     /** NOTE: Hash declared fields only; struct padding is indeterminate and must not affect identity. */
     UInt64 Hash = 0ULL;
-    for ( const auto &Buffer : Buffers )
+    Algo::ForEach( Buffers, [&Hash] ( const auto &Buffer ) noexcept
     {
         Hash = RHIHashCombine( Hash, RHIHashValue( Buffer.Slot ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Buffer.Stride ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Buffer.Rate ) );
-    }
-    for ( const auto &Attribute : Attributes )
+    } );
+    Algo::ForEach( Attributes, [&Hash] ( const auto &Attribute ) noexcept
     {
         Hash = RHIHashCombine( Hash, RHIHashValue( Attribute.Location ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Attribute.BufferSlot ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Attribute.Format ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Attribute.Offset ) );
-    }
+    } );
     return Hash;
 }

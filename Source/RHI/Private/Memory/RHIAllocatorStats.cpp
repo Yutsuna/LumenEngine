@@ -13,7 +13,6 @@ void Lumen::RHI::FRHIAllocatorStats::OnAllocate ( const UInt64 InSize ) noexcept
 {
     Used += InSize;
     Peak = Used > Peak ? Used : Peak;
-    ++AllocationCount;
 }
 
 /* */
@@ -21,7 +20,6 @@ void Lumen::RHI::FRHIAllocatorStats::OnAllocate ( const UInt64 InSize ) noexcept
 void Lumen::RHI::FRHIAllocatorStats::OnFree ( const UInt64 InSize ) noexcept
 {
     Used = InSize <= Used ? Used - InSize : 0ULL;
-    ++FreeCount;
 }
 
 /* */

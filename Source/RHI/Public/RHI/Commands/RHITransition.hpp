@@ -5,6 +5,7 @@
 
 #pragma once
 #include <Memory/SharedPtr.hpp>
+#include <Meta/Overloaded.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
 #include <RHI/Resources/IRHITexture.hpp>
 #include <RHI/Resources/RHISubresourceRange.hpp>
@@ -46,6 +47,26 @@ namespace RHI
     using FRHITransition = TVariant<FRHIBufferTransition, FRHITextureTransition>;
     /** @return Success when the active barrier is valid. */
     [[nodiscard]] RHI_EXPORT FRHIExpected ValidateRHITransition ( const FRHITransition &InTransition ) noexcept;
+
+    /**
+     * @brief Dispatches a transition to the callback matching its active alternative.
+     * @param InTransition Transition to inspect.
+     * @param InBufferFn Called with the buffer transition when it is active.
+     * @param InTextureFn Called with the texture transition when it is active.
+     */
+    template <typename TBufferFn, typename TTextureFn>
+    void VisitTransition ( const FRHITransition &InTransition, TBufferFn &&InBufferFn, TTextureFn &&InTextureFn ) noexcept
+    {
+        std::visit( Meta::FOverloaded{ [&InBufferFn] ( const FRHIBufferTransition &InBuffer )
+        {
+            InBufferFn( InBuffer );
+        },
+                                       [&InTextureFn] ( const FRHITextureTransition &InTexture )
+        {
+            InTextureFn( InTexture );
+        } },
+                    InTransition );
+    }
 } // namespace RHI
 
 } // namespace Lumen

@@ -37,7 +37,7 @@ Lumen::RHI::FRHIPoolAllocator::FRHIPoolAllocator ( const UInt64 InSlotSize, cons
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIPoolAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( _, InDesc.Validate() );
+    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
 
     if ( SlotSize == 0ULL )
     {
@@ -59,12 +59,6 @@ Lumen::RHI::FRHIPoolAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
 
     /** INFO: A power-of-two SlotSize with Alignment <= SlotSize keeps every slot offset aligned. */
     const UInt64 Offset = static_cast<UInt64>( Slot->Start ) * SlotSize;
-    if ( Offset % InDesc.Alignment != 0ULL )
-    {
-        Slots->Free( *Slot );
-        return MakeUnexpected<FRHIError>(
-            MakeRHIInvalidState( ERHIErrorCondition::Memory, "Pool offset violates requested alignment" ) );
-    }
 
     Stats.OnAllocate( SlotSize );
     const FRHIAllocation Result{ .Id          = FRHIAllocationId{ NextId++ },

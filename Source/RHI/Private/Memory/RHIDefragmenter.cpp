@@ -109,7 +109,7 @@ Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAl
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDefragmenter::Execute ( const FRHIDefragPlan &InPlan ) noexcept
 {
-    LUMEN_EXPECT( _, InPlan.Validate() );
+    LUMEN_TRY_EXPECT_ERROR( InPlan.Validate() );
 
     if ( Algo::AnyOf( InPlan.Moves, [&InPlan] ( const FRHIDefragMove &InMove ) noexcept -> Bool
     {

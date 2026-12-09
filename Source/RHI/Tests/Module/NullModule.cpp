@@ -16,11 +16,6 @@ Lumen::RHI::Tests::FNullModule::FNullModule ( FNullDeviceDesc InDesc ) noexcept 
     /* */
 }
 
-Lumen::RHI::FRHIApiVersion Lumen::RHI::Tests::FNullModule::GetApiVersion () const noexcept
-{
-    return { .Major = 1U, .Minor = 1U, .Patch = 0U };
-}
-
 Lumen::TExpected<Lumen::TVector<Lumen::RHI::FRHIAdapterInfo>, Lumen::RHI::FRHIError>
 Lumen::RHI::Tests::FNullModule::EnumerateAdapters () const noexcept
 {

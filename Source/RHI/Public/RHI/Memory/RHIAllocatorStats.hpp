@@ -19,11 +19,9 @@ namespace RHI
      */
     struct RHI_EXPORT FRHIAllocatorStats
     {
-        UInt64 Capacity        = 0ULL;
-        UInt64 Used            = 0ULL;
-        UInt64 Peak            = 0ULL;
-        UInt64 AllocationCount = 0ULL;
-        UInt64 FreeCount       = 0ULL;
+        UInt64 Capacity = 0ULL;
+        UInt64 Used     = 0ULL;
+        UInt64 Peak     = 0ULL;
 
         /** @brief Updates counters after a successful allocation. */
         void OnAllocate ( UInt64 InSize ) noexcept;

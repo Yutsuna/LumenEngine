@@ -55,8 +55,8 @@ namespace RHI
         FRHIRingAllocator Ring;
         USize Capacity = 0U;
 
-        /** @brief Ids issued by this allocator; foreign or released ids must not be mappable. */
-        TMap<UInt64, FRHIAllocationId> IssuedIds;
+        /** @brief Allocations issued by this allocator; foreign or released allocations must not be mappable. */
+        TMap<UInt64, FRHIAllocation> IssuedAllocations;
     };
 } // namespace RHI
 

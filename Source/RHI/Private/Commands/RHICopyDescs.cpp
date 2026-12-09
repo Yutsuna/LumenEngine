@@ -90,9 +90,11 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBufferTextureCopy::Validate ( const ERH
             EffectiveSlicePitch = *MinimumSlicePitch;
         }
 
-        const TOptional<UInt64> TotalSize =
-            RHICheckedMultiply( EffectiveSlicePitch, static_cast<UInt64>( InFootprint.SliceCount ) );
-        const TOptional<UInt64> End = TotalSize ? RHICheckedAdd( BufferOffset, *TotalSize ) : TOptional<UInt64>{};
+        const TOptional<UInt64> End = RHICheckedMultiply( EffectiveSlicePitch, static_cast<UInt64>( InFootprint.SliceCount ) )
+                                          .AndThen( [this] ( const UInt64 InTotalSize ) noexcept
+        {
+            return RHICheckedAdd( BufferOffset, InTotalSize );
+        } );
 
         if ( EffectiveRowPitch < InFootprint.RowPitch or not MinimumSlicePitch or EffectiveSlicePitch < *MinimumSlicePitch or
              not End )

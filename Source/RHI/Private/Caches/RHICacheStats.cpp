@@ -47,8 +47,7 @@ void Lumen::RHI::FRHICacheStatsTracker::OnEvict ( const UInt64 InBytes ) noexcep
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     ++Stats.Evictions;
-    Stats.EntryCount = Stats.EntryCount == 0ULL ? 0ULL : Stats.EntryCount - 1ULL;
-    Stats.Bytes      = InBytes <= Stats.Bytes ? Stats.Bytes - InBytes : 0ULL;
+    DecrementOccupancy( InBytes );
 }
 
 /* */
@@ -56,8 +55,7 @@ void Lumen::RHI::FRHICacheStatsTracker::OnEvict ( const UInt64 InBytes ) noexcep
 void Lumen::RHI::FRHICacheStatsTracker::OnRemove ( const UInt64 InBytes ) noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    Stats.EntryCount = Stats.EntryCount == 0ULL ? 0ULL : Stats.EntryCount - 1ULL;
-    Stats.Bytes      = InBytes <= Stats.Bytes ? Stats.Bytes - InBytes : 0ULL;
+    DecrementOccupancy( InBytes );
 }
 
 /* */
@@ -74,4 +72,14 @@ Lumen::RHI::FRHICacheStats Lumen::RHI::FRHICacheStatsTracker::Snapshot () const 
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     return Stats;
+}
+
+/**
+ * Private
+ */
+
+void Lumen::RHI::FRHICacheStatsTracker::DecrementOccupancy ( const UInt64 InBytes ) noexcept
+{
+    Stats.EntryCount = Stats.EntryCount == 0ULL ? 0ULL : Stats.EntryCount - 1ULL;
+    Stats.Bytes      = InBytes <= Stats.Bytes ? Stats.Bytes - InBytes : 0ULL;
 }

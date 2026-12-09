@@ -52,17 +52,21 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICommandStream::WritePayload ( const UIn
         CurrentChunk = 0U;
     }
 
-    const TOptional<USize> AlignedOffset = RHIAlignUp( Chunks[CurrentChunk].size(), alignof( FHeader ) );
+    const USize CurrentChunkSize         = Chunks[CurrentChunk].size();
+    const TOptional<USize> AlignedOffset = RHIAlignUp( CurrentChunkSize, alignof( FHeader ) );
     const TOptional<USize> Required =
-        AlignedOffset ? RHICheckedAdd( *AlignedOffset - Chunks[CurrentChunk].size() + sizeof( FHeader ), InPayload.size() )
-                      : TOptional<USize>{};
+        AlignedOffset.AndThen( [CurrentChunkSize, &InPayload] ( const USize InAlignedOffset ) noexcept
+    {
+        return RHICheckedAdd( InAlignedOffset - CurrentChunkSize + sizeof( FHeader ), InPayload.size() );
+    } );
 
     if ( not Required )
     {
         return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Command payload is too large" ) );
     }
 
-    if ( Chunks[CurrentChunk].size() > ChunkCapacity or *Required > ChunkCapacity - Chunks[CurrentChunk].size() )
+    const Bool bSwitchChunk = CurrentChunkSize > ChunkCapacity or *Required > ChunkCapacity - CurrentChunkSize;
+    if ( bSwitchChunk )
     {
         ++CurrentChunk;
         if ( CurrentChunk == Chunks.size() )
@@ -71,9 +75,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICommandStream::WritePayload ( const UIn
         }
     }
 
-    TVector<Byte> &Chunk = Chunks[CurrentChunk];
-
-    const USize Offset = RHIAlignUp( Chunk.size(), alignof( FHeader ) ).ValueOr( Chunk.size() );
+    TVector<Byte> &Chunk                         = Chunks[CurrentChunk];
+    const TOptional<USize> SelectedAlignedOffset = bSwitchChunk ? RHIAlignUp( Chunk.size(), alignof( FHeader ) ) : AlignedOffset;
+    if ( not SelectedAlignedOffset )
+    {
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Command payload is too large" ) );
+    }
+    const USize Offset = *SelectedAlignedOffset;
     Chunk.resize( Offset + sizeof( FHeader ) + InPayload.size() );
     const FHeader Header{ .Magic = CommandMagic, .Opcode = InOpcode, .PayloadSize = *PayloadSize, .Reserved = 0U };
 
@@ -101,10 +109,12 @@ Lumen::RHI::FRHICommandStream::Read ( const USize InIndex ) const noexcept
         return MakeUnexpected<FRHIError>( StreamError( "Command chunk is invalid" ) );
     }
 
-    const TVector<Byte> &Chunk = Chunks[Record.ChunkIndex];
-    const TOptional<USize> End = RHICheckedAdd( Record.Offset, sizeof( FHeader ) );
-    const TOptional<USize> PayloadEnd =
-        End ? RHICheckedAdd( *End, static_cast<USize>( Record.PayloadSize ) ) : TOptional<USize>{};
+    const TVector<Byte> &Chunk        = Chunks[Record.ChunkIndex];
+    const TOptional<USize> PayloadEnd = RHICheckedAdd( Record.Offset, sizeof( FHeader ) )
+                                            .AndThen( [&Record] ( const USize InHeaderEnd ) noexcept
+    {
+        return RHICheckedAdd( InHeaderEnd, static_cast<USize>( Record.PayloadSize ) );
+    } );
 
     if ( not PayloadEnd or *PayloadEnd > Chunk.size() or Record.Offset % alignof( FHeader ) != 0U )
     {
@@ -119,7 +129,8 @@ Lumen::RHI::FRHICommandStream::Read ( const USize InIndex ) const noexcept
         return MakeUnexpected<FRHIError>( StreamError( "Command header is corrupted" ) );
     }
     return FRHICommandView{ .Opcode  = Header.Opcode,
-                            .Payload = TSpan<const Byte>( Chunk.data() + *End, static_cast<USize>( Header.PayloadSize ) ) };
+                            .Payload = TSpan<const Byte>( Chunk.data() + Record.Offset + sizeof( FHeader ),
+                                                          static_cast<USize>( Header.PayloadSize ) ) };
 }
 
 void Lumen::RHI::FRHICommandStream::Retain ( TSharedPtr<IRHIObject> InObject ) noexcept

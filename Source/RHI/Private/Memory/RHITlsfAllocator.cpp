@@ -56,7 +56,7 @@ void Lumen::RHI::FRHITlsfAllocator::InsertFreeRange ( const FFreeRange InRange )
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHITlsfAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( _, InDesc.Validate() );
+    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
 
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     USize First  = 0U;

@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Algo/Find.hpp>
 #include <Algo/ForEach.hpp>
 #include <RHI/Memory/IRHIAllocationObserver.hpp>
 
@@ -30,14 +31,14 @@ inline void Lumen::RHI::FRHIAllocationObserverRegistry::Register ( IRHIAllocatio
 
 inline void Lumen::RHI::FRHIAllocationObserverRegistry::Unregister ( IRHIAllocationObserver &InObserver ) noexcept
 {
-    for ( USize Index = 0U; Index < Observers.size(); ++Index )
+    const auto It = Algo::FindIf( Observers.begin(), Observers.end(),
+                                  [&InObserver] ( const IRHIAllocationObserver *Observer ) noexcept -> Bool
     {
-
-        if ( Observers.at( Index ) == &InObserver )
-        {
-            Observers.erase( Observers.begin() + static_cast<ISize>( Index ) );
-            return;
-        }
+        return Observer == &InObserver;
+    } );
+    if ( It != Observers.end() )
+    {
+        Observers.erase( It );
     }
 }
 
@@ -70,20 +71,6 @@ inline void Lumen::RHI::FRHIAllocationObserverRegistry::NotifyMoved ( const FRHI
     {
         Observer->OnAllocationMoved( InBefore, InAfter );
     } );
-}
-
-/* */
-
-inline Lumen::USize Lumen::RHI::FRHIAllocationObserverRegistry::GetCount () const noexcept
-{
-    return Observers.size();
-}
-
-/* */
-
-inline void Lumen::RHI::FRHIAllocationObserverRegistry::Clear () noexcept
-{
-    Observers.clear();
 }
 
 /**

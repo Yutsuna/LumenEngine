@@ -36,8 +36,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBufferTransition::Validate () const noe
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHITextureTransition::Validate () const noexcept
 {
-    if ( not Texture or not Range.IsContainedIn( Texture->GetDesc().MipCount, Texture->GetDesc().LayerCount ) or
-         not IsValidRHIResourceTransition( Before, After ) or not AreQueuesValid( SourceQueue, DestinationQueue ) )
+    if ( not Texture or not IsValidRHIResourceTransition( Before, After ) or not AreQueuesValid( SourceQueue, DestinationQueue ) )
+    {
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid texture transition" ) );
+    }
+    const FRHITextureDesc &Desc = Texture->GetDesc();
+    if ( not Range.IsContainedIn( Desc.MipCount, Desc.LayerCount ) )
     {
         return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid texture transition" ) );
     }

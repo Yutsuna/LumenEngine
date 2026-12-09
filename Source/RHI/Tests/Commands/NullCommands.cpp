@@ -206,21 +206,16 @@ namespace RHI
                 ERHIResourceState Before;
                 ERHIResourceState After;
             } Record{};
-            if ( const FRHIBufferTransition *Buffer = std::get_if<FRHIBufferTransition>( &Transition ) )
+            VisitTransition( Transition,
+                             [&] ( const FRHIBufferTransition &Buffer ) noexcept
             {
-                Record = { .Before = Buffer->Before, .After = Buffer->After };
-                Stream.Retain( StaticCastSharedPtr<IRHIObject>( Buffer->Buffer ) );
-            }
-            else if ( const FRHITextureTransition *Texture = std::get_if<FRHITextureTransition>( &Transition ) )
+                Record = { .Before = Buffer.Before, .After = Buffer.After };
+                Stream.Retain( StaticCastSharedPtr<IRHIObject>( Buffer.Buffer ) );
+            }, [&] ( const FRHITextureTransition &Texture ) noexcept
             {
-                Record = { .Before = Texture->Before, .After = Texture->After };
-                Stream.Retain( StaticCastSharedPtr<IRHIObject>( Texture->Texture ) );
-            }
-            else
-            {
-                return MakeUnexpected<FRHIError>(
-                    MakeRHICorrupted( ERHIErrorCondition::Command, "Transition variant has no active payload" ) );
-            }
+                Record = { .Before = Texture.Before, .After = Texture.After };
+                Stream.Retain( StaticCastSharedPtr<IRHIObject>( Texture.Texture ) );
+            } );
             const FRHIExpected Result = Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::Transition ), Record );
             if ( not Result )
             {
@@ -425,13 +420,19 @@ namespace RHI
             return Valid;
         }
 
-        const TOptional<USize> PayloadSize = RHICheckedAdd( sizeof( FRHIInlineConstantCommand ), InValues.size() );
+        struct FInlineConstantRecord
+        {
+            ERHIShaderStage Stages;
+            UInt32 Offset;
+            UInt32 Size;
+        };
+        const TOptional<USize> PayloadSize = RHICheckedAdd( sizeof( FInlineConstantRecord ), InValues.size() );
         if ( not PayloadSize )
         {
             return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Inline constants are too large" ) );
         }
-        const FRHIInlineConstantCommand Record{
+        const FInlineConstantRecord Record{
             .Stages = InStages, .Offset = InOffset, .Size = static_cast<UInt32>( InValues.size() ) };
         const Byte *RecordBytes = reinterpret_cast<const Byte *>( std::addressof( Record ) );
         TVector<Byte> Payload( RecordBytes, RecordBytes + sizeof( Record ) );

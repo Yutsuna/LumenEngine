@@ -19,11 +19,7 @@ namespace RHI
 
         LUMEN_TEST( RHIModuleConformance, EnumeratesAtLeastOneUsableAdapter )
         {
-            const TSharedRef<IRHIModule> Module = Tests::GetRHIConformanceDeviceFactory().GetModule();
-            LUMEN_CHECK_EQ( Module->GetApiVersion().Major, 1U );
-            LUMEN_CHECK_EQ( Module->GetApiVersion().Minor, 1U );
-            LUMEN_CHECK_EQ( Module->GetApiVersion().Patch, 0U );
-
+            const TSharedRef<IRHIModule> Module                           = Tests::GetRHIConformanceDeviceFactory().GetModule();
             const TExpected<TVector<FRHIAdapterInfo>, FRHIError> Adapters = Module->EnumerateAdapters();
             LUMEN_CHECK_TRUE( Adapters.HasValue() );
             LUMEN_CHECK_FALSE( Adapters->empty() );

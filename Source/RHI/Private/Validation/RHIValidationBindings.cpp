@@ -196,18 +196,15 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::ValidateWrite ( c
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::Write ( const TSpan<const FRHIBindingWrite> InWrites ) noexcept
 {
     const Bool bValidate = State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Bindings );
-    if ( bValidate )
-    {
-        for ( const FRHIBindingWrite &Write : InWrites )
-        {
-            LUMEN_TRY_EXPECT_ERROR( ValidateWrite( Write ) );
-        }
-    }
     TVector<FRHIBindingWrite> Unwrapped;
     Unwrapped.reserve( InWrites.size() );
 
     for ( FRHIBindingWrite Write : InWrites )
     {
+        if ( bValidate )
+        {
+            LUMEN_TRY_EXPECT_ERROR( ValidateWrite( Write ) );
+        }
         try
         {
             std::visit( [] ( auto &Payload )

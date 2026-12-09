@@ -11,8 +11,6 @@
 #include <Algo/Any.hpp>
 #include <RHI/Validation/RHIValidation.hpp>
 
-#include <variant>
-
 /**
  * Public
  */
@@ -30,6 +28,20 @@ Lumen::RHI::FRHIValidationState::FRHIValidationState ( TSharedPtr<FRHIValidation
 }
 
 Lumen::RHI::FRHIValidationState::~FRHIValidationState () noexcept = default;
+
+Lumen::RHI::FRHIValidationState::FEntry *
+Lumen::RHI::FRHIValidationState::FindEntry ( TMap<UInt64, FEntry> &InObjects, const IRHIObject *InUnwrappedObject ) noexcept
+{
+    const auto Found = InObjects.find( InUnwrappedObject->GetId().GetValue() );
+    return Found != InObjects.end() and Found->second.Object == InUnwrappedObject ? &Found->second : nullptr;
+}
+
+const Lumen::RHI::FRHIValidationState::FEntry *
+Lumen::RHI::FRHIValidationState::FindEntry ( const TMap<UInt64, FEntry> &InObjects, const IRHIObject *InUnwrappedObject ) noexcept
+{
+    const auto Found = InObjects.find( InUnwrappedObject->GetId().GetValue() );
+    return Found != InObjects.end() and Found->second.Object == InUnwrappedObject ? &Found->second : nullptr;
+}
 
 void Lumen::RHI::FRHIValidationState::Track ( IRHIObject &InObject, const ERHIValidationObjectKind InKind ) noexcept
 {
@@ -71,11 +83,11 @@ void Lumen::RHI::FRHIValidationState::TrackResource ( IRHIResource &InResource, 
 
 void Lumen::RHI::FRHIValidationState::Untrack ( IRHIObject &InObject ) noexcept
 {
+    const IRHIObject *Unwrapped = UnwrapRHIObject( &InObject );
     const HAL::TLockGuard<HAL::FPlatformSharedMutex> Lock( Mutex );
-    const TMap<UInt64, FEntry>::iterator Found = Objects.find( UnwrapRHIObject( &InObject )->GetId().GetValue() );
-    if ( Found != Objects.end() and Found->second.Object == UnwrapRHIObject( &InObject ) )
+    if ( FindEntry( Objects, Unwrapped ) != nullptr )
     {
-        Objects.erase( Found );
+        Objects.erase( Unwrapped->GetId().GetValue() );
     }
 }
 
@@ -90,14 +102,14 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::CheckObject ( const TM
                                                                         const IRHIObject &InObject,
                                                                         const ERHIValidationObjectKind InKind ) const noexcept
 {
-    const IRHIObject *Unwrapped                      = UnwrapRHIObject( &InObject );
-    const TMap<UInt64, FEntry>::const_iterator Found = InObjects.find( Unwrapped->GetId().GetValue() );
-    if ( Found == InObjects.end() or Found->second.Object != Unwrapped )
+    const IRHIObject *Unwrapped = UnwrapRHIObject( &InObject );
+    const FEntry *FoundEntry    = FindEntry( InObjects, Unwrapped );
+    if ( FoundEntry == nullptr )
     {
         return Reporter->Reject( ERHIValidationMessageCode::ForeignObject, ERHIErrorCondition::Resource,
                                  "Object does not belong to this validation device", &InObject );
     }
-    if ( Found->second.Kind != InKind )
+    if ( FoundEntry->Kind != InKind )
     {
         return Reporter->Reject( ERHIValidationMessageCode::UnknownObject, ERHIErrorCondition::Resource,
                                  "Object category does not match the validated operation", &InObject );
@@ -111,9 +123,7 @@ Lumen::Bool Lumen::RHI::FRHIValidationState::Contains ( const IRHIObject &InObje
 
     const HAL::TSharedLock<HAL::FPlatformSharedMutex> Lock( Mutex );
 
-    const TMap<UInt64, FEntry>::const_iterator Found = Objects.find( Unwrapped->GetId().GetValue() );
-
-    return Found != Objects.end() and Found->second.Object == Unwrapped;
+    return FindEntry( Objects, Unwrapped ) != nullptr;
 }
 
 Lumen::USize Lumen::RHI::FRHIValidationState::GetLiveObjectCount () const noexcept
@@ -127,14 +137,14 @@ Lumen::RHI::FRHIValidationState::GetResourceState ( const IRHIResource &InResour
 {
     const IRHIObject *Unwrapped = UnwrapRHIObject( &InResource );
     const HAL::TSharedLock<HAL::FPlatformSharedMutex> Lock( Mutex );
-    const TMap<UInt64, FEntry>::const_iterator Found = Objects.find( Unwrapped->GetId().GetValue() );
+    const FEntry *FoundEntry = FindEntry( Objects, Unwrapped );
 
-    if ( Found == Objects.end() or Found->second.States.empty() )
+    if ( FoundEntry == nullptr or FoundEntry->States.empty() )
     {
         return {};
     }
-    const ERHIResourceState State = Found->second.States.front();
-    if ( Algo::AnyOf( Found->second.States, [State] ( const ERHIResourceState InCandidate ) noexcept -> Bool
+    const ERHIResourceState State = FoundEntry->States.front();
+    if ( Algo::AnyOf( FoundEntry->States, [State] ( const ERHIResourceState InCandidate ) noexcept -> Bool
     {
         return InCandidate != State;
     } ) )
@@ -149,14 +159,15 @@ Lumen::TOptional<Lumen::RHI::ERHIResourceState> Lumen::RHI::FRHIValidationState:
 {
     const IRHIObject *Unwrapped = UnwrapRHIObject( &InTexture );
     const HAL::TSharedLock<HAL::FPlatformSharedMutex> Lock( Mutex );
-    const TMap<UInt64, FEntry>::const_iterator Found = Objects.find( Unwrapped->GetId().GetValue() );
-    if ( Found == Objects.end() or Found->second.Kind != ERHIValidationObjectKind::Texture or
-         InMip >= InTexture.GetDesc().MipCount or InLayer >= InTexture.GetDesc().LayerCount )
+    const FEntry *FoundEntry    = FindEntry( Objects, Unwrapped );
+    const FRHITextureDesc &Desc = InTexture.GetDesc();
+    if ( FoundEntry == nullptr or FoundEntry->Kind != ERHIValidationObjectKind::Texture or InMip >= Desc.MipCount or
+         InLayer >= Desc.LayerCount )
     {
         return {};
     }
-    const USize Index = ( static_cast<USize>( InMip ) * InTexture.GetDesc().LayerCount ) + InLayer;
-    return TOptional<ERHIResourceState>( Found->second.States[Index] );
+    const USize Index = ( static_cast<USize>( InMip ) * Desc.LayerCount ) + InLayer;
+    return TOptional<ERHIResourceState>( FoundEntry->States[Index] );
 }
 
 Lumen::RHI::FRHIExpected
@@ -198,8 +209,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateBufferIn ( TMa
     }
     IRHIBuffer &Buffer = *UnwrapRHI( InTransition.Buffer.Get() );
     LUMEN_TRY_EXPECT_ERROR( CheckObject( InObjects, Buffer, ERHIValidationObjectKind::Buffer ) );
-    const TMap<UInt64, FEntry>::iterator Found = InObjects.find( Buffer.GetId().GetValue() );
-    FEntry &Entry                              = Found->second;
+    FEntry *FoundEntry = FindEntry( InObjects, &Buffer );
+    if ( FoundEntry == nullptr )
+    {
+        return Reporter->Reject( ERHIValidationMessageCode::ForeignObject, ERHIErrorCondition::Resource,
+                                 "Object does not belong to this validation device", &Buffer );
+    }
+    FEntry &Entry = *FoundEntry;
 
     LUMEN_TRY_EXPECT_ERROR( ValidateTransition( Buffer, Entry, InTransition.Before, InTransition.After, InTransition.SourceQueue,
                                                 InTransition.DestinationQueue, InRecordingQueue ) );
@@ -228,18 +244,24 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateTextureIn ( TM
     }
     IRHITexture &Texture = *UnwrapRHI( InTransition.Texture.Get() );
     LUMEN_TRY_EXPECT_ERROR( CheckObject( InObjects, Texture, ERHIValidationObjectKind::Texture ) );
-    if ( not InTransition.Range.IsContainedIn( Texture.GetDesc().MipCount, Texture.GetDesc().LayerCount ) )
+    const FRHITextureDesc &Desc = Texture.GetDesc();
+    if ( not InTransition.Range.IsContainedIn( Desc.MipCount, Desc.LayerCount ) )
     {
         return Reporter->Reject( ERHIValidationMessageCode::InvalidResourceTransition, ERHIErrorCondition::Resource,
                                  "Texture transition range is out of bounds", &Texture );
     }
-    const TMap<UInt64, FEntry>::iterator Found = InObjects.find( Texture.GetId().GetValue() );
-    FEntry &Entry                              = Found->second;
+    FEntry *FoundEntry = FindEntry( InObjects, &Texture );
+    if ( FoundEntry == nullptr )
+    {
+        return Reporter->Reject( ERHIValidationMessageCode::ForeignObject, ERHIErrorCondition::Resource,
+                                 "Object does not belong to this validation device", &Texture );
+    }
+    FEntry &Entry = *FoundEntry;
 
     LUMEN_TRY_EXPECT_ERROR( ValidateTransition( Texture, Entry, InTransition.Before, InTransition.After, InTransition.SourceQueue,
                                                 InTransition.DestinationQueue, InRecordingQueue ) );
 
-    const USize Stride = static_cast<USize>( Texture.GetDesc().LayerCount );
+    const USize Stride = static_cast<USize>( Desc.LayerCount );
     for ( UInt32 Mip = InTransition.Range.BaseMip; Mip < InTransition.Range.BaseMip + InTransition.Range.MipCount; ++Mip )
     {
         for ( UInt32 Layer = InTransition.Range.BaseLayer; Layer < InTransition.Range.BaseLayer + InTransition.Range.LayerCount;
@@ -269,12 +291,12 @@ void Lumen::RHI::FRHIValidationState::ApplyBuffer ( TMap<UInt64, FEntry> &InObje
         return;
     }
 
-    const IRHIBuffer &Buffer                   = *UnwrapRHI( InTransition.Buffer.Get() );
-    const TMap<UInt64, FEntry>::iterator Found = InObjects.find( Buffer.GetId().GetValue() );
-    if ( Found != InObjects.end() and not Found->second.States.empty() )
+    const IRHIBuffer &Buffer = *UnwrapRHI( InTransition.Buffer.Get() );
+    FEntry *FoundEntry       = FindEntry( InObjects, &Buffer );
+    if ( FoundEntry != nullptr and not FoundEntry->States.empty() )
     {
-        Found->second.States.front() = InTransition.After;
-        Found->second.OwnerQueue     = InTransition.DestinationQueue;
+        FoundEntry->States.front() = InTransition.After;
+        FoundEntry->OwnerQueue     = InTransition.DestinationQueue;
     }
 }
 
@@ -287,14 +309,14 @@ void Lumen::RHI::FRHIValidationState::ApplyTexture ( TMap<UInt64, FEntry> &InObj
         return;
     }
 
-    const IRHITexture &Texture                 = *UnwrapRHI( InTransition.Texture.Get() );
-    const TMap<UInt64, FEntry>::iterator Found = InObjects.find( Texture.GetId().GetValue() );
-    if ( Found == InObjects.end() )
+    const IRHITexture &Texture = *UnwrapRHI( InTransition.Texture.Get() );
+    FEntry *FoundEntry         = FindEntry( InObjects, &Texture );
+    if ( FoundEntry == nullptr )
     {
         return;
     }
 
-    FEntry &Entry      = Found->second;
+    FEntry &Entry      = *FoundEntry;
     const USize Stride = static_cast<USize>( Texture.GetDesc().LayerCount );
     for ( UInt32 Mip = InTransition.Range.BaseMip; Mip < InTransition.Range.BaseMip + InTransition.Range.MipCount; ++Mip )
     {
@@ -322,19 +344,16 @@ Lumen::RHI::FRHIValidationState::ValidateTransitions ( const TSpan<const FRHITra
     }
     for ( const FRHITransition &Transition : InTransitions )
     {
-        if ( const FRHIBufferTransition *Buffer = std::get_if<FRHIBufferTransition>( &Transition ) )
+        FRHIExpected Result{};
+        VisitTransition( Transition,
+                         [&] ( const FRHIBufferTransition &Buffer ) noexcept
         {
-            LUMEN_TRY_EXPECT_ERROR( ValidateBufferIn( Speculative, *Buffer, InRecordingQueue, true ) );
-        }
-        else if ( const FRHITextureTransition *Texture = std::get_if<FRHITextureTransition>( &Transition ) )
+            Result = ValidateBufferIn( Speculative, Buffer, InRecordingQueue, true );
+        }, [&] ( const FRHITextureTransition &Texture ) noexcept
         {
-            LUMEN_TRY_EXPECT_ERROR( ValidateTextureIn( Speculative, *Texture, InRecordingQueue, true ) );
-        }
-        else
-        {
-            return Reporter->Reject( ERHIValidationMessageCode::InvalidResourceTransition, ERHIErrorCondition::Resource,
-                                     "Transition has no active payload" );
-        }
+            Result = ValidateTextureIn( Speculative, Texture, InRecordingQueue, true );
+        } );
+        LUMEN_TRY_EXPECT_ERROR( Result );
     }
     return {};
 }
@@ -344,14 +363,14 @@ void Lumen::RHI::FRHIValidationState::CommitTransitions ( const TSpan<const FRHI
     const HAL::TLockGuard<HAL::FPlatformSharedMutex> Lock( Mutex );
     for ( const FRHITransition &Transition : InTransitions )
     {
-        if ( const FRHIBufferTransition *Buffer = std::get_if<FRHIBufferTransition>( &Transition ) )
+        VisitTransition( Transition,
+                         [&] ( const FRHIBufferTransition &Buffer ) noexcept
         {
-            ApplyBuffer( Objects, *Buffer );
-        }
-        else if ( const FRHITextureTransition *Texture = std::get_if<FRHITextureTransition>( &Transition ) )
+            ApplyBuffer( Objects, Buffer );
+        }, [&] ( const FRHITextureTransition &Texture ) noexcept
         {
-            ApplyTexture( Objects, *Texture );
-        }
+            ApplyTexture( Objects, Texture );
+        } );
     }
 }
 
@@ -361,7 +380,7 @@ void Lumen::RHI::FRHIValidationState::ReportLeaks () noexcept
     {
         return;
     }
-    TVector<FEntry> Leaked;
+    TVector<IRHIObject *> Leaked;
     {
         const HAL::TLockGuard<HAL::FPlatformSharedMutex> Lock( Mutex );
         if ( bLeakReported )
@@ -369,17 +388,15 @@ void Lumen::RHI::FRHIValidationState::ReportLeaks () noexcept
             return;
         }
         bLeakReported = true;
+        Leaked.reserve( Objects.size() );
         for ( const auto &Pair : Objects )
         {
-            if ( Pair.second.Kind != ERHIValidationObjectKind::Device )
-            {
-                Leaked.push_back( Pair.second );
-            }
+            Leaked.push_back( Pair.second.Object );
         }
     }
-    for ( const FEntry &Entry : Leaked )
+    for ( IRHIObject *Object : Leaked )
     {
-        Reporter->Report( ERHIValidationMessageCode::ObjectLeak, "RHI object remains live at validation shutdown", Entry.Object,
+        Reporter->Report( ERHIValidationMessageCode::ObjectLeak, "RHI object remains live at validation shutdown", Object,
                           ERHIDebugSeverity::Warning );
     }
 }

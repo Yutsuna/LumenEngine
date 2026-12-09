@@ -36,9 +36,6 @@ namespace RHI
         /** @return Currently reserved bytes. */
         [[nodiscard]] UInt64 GetUsed () const noexcept;
 
-        /** @return Maximum bytes. */
-        [[nodiscard]] constexpr UInt64 GetCapacity () const noexcept;
-
     private:
 
         UInt64 Capacity;
@@ -47,5 +44,3 @@ namespace RHI
 } // namespace RHI
 
 } // namespace Lumen
-
-#include "Inline/RHIMemoryBudget.inl"

@@ -32,11 +32,17 @@ Lumen::TExpected<Lumen::RHI::FRHICopyFootprint, Lumen::RHI::FRHIError> Lumen::RH
         return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy row pitch overflow" ) );
     }
     const TOptional<UInt64> RowPitch = RHIAlignUp( *TightPitch, InRowAlignment );
-    const TOptional<UInt64> SlicePitch =
-        RowPitch ? RHICheckedMultiply( *RowPitch, static_cast<UInt64>( *BlocksY ) ) : TOptional<UInt64>{};
-    const TOptional<UInt64> TotalSize =
-        SlicePitch ? RHICheckedMultiply( *SlicePitch, static_cast<UInt64>( InExtent.Depth ) ) : TOptional<UInt64>{};
-    if ( not RowPitch or not SlicePitch or not TotalSize )
+    if ( not RowPitch )
+    {
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy footprint size overflow" ) );
+    }
+    const TOptional<UInt64> SlicePitch = RHICheckedMultiply( *RowPitch, static_cast<UInt64>( *BlocksY ) );
+    if ( not SlicePitch )
+    {
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy footprint size overflow" ) );
+    }
+    const TOptional<UInt64> TotalSize = RHICheckedMultiply( *SlicePitch, static_cast<UInt64>( InExtent.Depth ) );
+    if ( not TotalSize )
     {
         return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Copy footprint size overflow" ) );
     }

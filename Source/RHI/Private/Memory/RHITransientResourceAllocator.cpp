@@ -65,7 +65,7 @@ Lumen::RHI::FRHITransientResourceAllocator::Allocate ( const FRHITransientBatch 
         return MakeUnexpected<FRHIError>( MakeRHIInvalidState( ERHIErrorCondition::Memory, "Transient batch is not active" ) );
     }
 
-    LUMEN_EXPECT( _, InBatch.Validate() );
+    LUMEN_TRY_EXPECT_ERROR( InBatch.Validate() );
 
     TVector<FRHITransientAllocation> Results;
     TVector<FRHIResourceRequirements> PlacedRequirements;

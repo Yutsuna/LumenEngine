@@ -28,8 +28,6 @@ namespace RHI
 
     /** @return Number of UInt64 values produced for one query, or empty for an invalid type. */
     [[nodiscard]] RHI_EXPORT TOptional<UInt32> GetRHIQueryValueCount ( ERHIQueryType InType ) noexcept;
-    /** @return Byte size of one query result, or empty for an invalid type. */
-    [[nodiscard]] RHI_EXPORT TOptional<UInt32> GetRHIQueryResultSize ( ERHIQueryType InType ) noexcept;
 
 } // namespace RHI
 

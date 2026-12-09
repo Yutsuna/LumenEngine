@@ -60,10 +60,9 @@ namespace RHI
             }
         }
 
-        LUMEN_TEST( RHIDeviceStress, ConcurrentChildrenHaveUniqueIdsAndBalancedRegistry )
+        LUMEN_TEST( RHIDeviceStress, ConcurrentChildrenHaveUniqueIds )
         {
             Tests::FNullDevice Device;
-            const USize InitialTrackedCount = Device.GetTrackedObjectCount();
             TAtomic<UInt32> Failures{ 0U };
             TVector<UInt64> Identifiers;
             HAL::FPlatformRecursiveSharedMutex IdentifiersMutex;
@@ -100,7 +99,6 @@ namespace RHI
             {
                 LUMEN_CHECK_NOT_EQ( Identifiers[Index - 1U], Identifiers[Index] );
             }
-            LUMEN_CHECK_EQ( Device.GetTrackedObjectCount(), InitialTrackedCount );
         }
 
         LUMEN_TEST( RHIDeviceStress, ConcurrentCreationObservesDeviceLossCleanly )
