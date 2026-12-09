@@ -198,6 +198,7 @@ the result and marks the failure branch `[[unlikely]]`.
 | `LUMEN_EXPECT( Var, Expr )` | `TExpected<T, E>` | binds `Var` to the payload, preserving value category (`void` payload → unused stand-in) | `return PropagateResultError( Expr )`: the result's own error, converted to `E` |
 | `LUMEN_TRY( Expr )` | `TExpected<T, E>` | nothing, execution continues | same as `LUMEN_EXPECT`, payload discarded |
 | `LUMEN_EXPECT_AS( Var, Expr, Error )` | `TExpected<T, E>` | binds `Var` | `return PropagateError( Error )`: explicit error, not the result's |
+| `LUMEN_EXPECT_INTO( Lvalue, Expr )` | `TExpected<T, E>` | assigns the payload into the existing lvalue (moved from an rvalue result); repeatable, block-scoped | `return PropagateResultError( Expr )`; the lvalue is left untouched |
 | `LUMEN_OPTIONAL( Var, Expr )` | `TOptional<T>` | binds `Var` | `return {}`: empty optional |
 | `LUMEN_OPTIONAL_AS( Var, Expr, Error )` | `TExpected<T, E>` | binds `Var` | `return PropagateError( Error )`: absence becomes a structured error |
 | `LUMEN_TRY_OPTIONAL( Expr )` | `TOptional<T>` | nothing, execution continues | `return {}` |
