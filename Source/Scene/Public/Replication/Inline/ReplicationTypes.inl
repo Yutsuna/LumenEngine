@@ -9,55 +9,80 @@
 
 #include <Templates/Unexpected.hpp>
 
-inline constexpr Lumen::FPersistentActorId::FPersistentActorId ( const UInt64 InValue ) noexcept : Value( InValue )
+/**
+ * Public
+ */
+
+constexpr Lumen::FPersistentActorId::FPersistentActorId ( const UInt64 InValue ) noexcept : Value( InValue )
 {
+    /* */
 }
 
-inline constexpr Lumen::Bool Lumen::FPersistentActorId::IsValid () const noexcept
+/* */
+
+constexpr Lumen::Bool Lumen::FPersistentActorId::IsValid () const noexcept
 {
     return Value != 0ULL;
 }
 
-inline constexpr Lumen::UInt64 Lumen::FPersistentActorId::GetValue () const noexcept
+/* */
+
+constexpr Lumen::UInt64 Lumen::FPersistentActorId::GetValue () const noexcept
 {
     return Value;
 }
 
-inline constexpr Lumen::USize Lumen::ReplicationChannelIndex ( const EReplicationDirection InDirection,
-                                                               const EReplicationChannel InChannel ) noexcept
+/* */
+
+constexpr Lumen::USize Lumen::ReplicationChannelIndex ( const EReplicationDirection InDirection,
+                                                        const EReplicationChannel InChannel ) noexcept
 {
     return ( static_cast<USize>( InDirection ) * 2ULL ) + static_cast<USize>( InChannel );
 }
+
+/* */
 
 inline void Lumen::FDirtyPropertyMask::Mark ( const EActorReplicationProperty InProperty ) noexcept
 {
     Bits |= 1U << static_cast<UInt32>( InProperty );
 }
 
+/* */
+
 inline void Lumen::FDirtyPropertyMask::Unmark ( const EActorReplicationProperty InProperty ) noexcept
 {
     Bits &= ~( 1U << static_cast<UInt32>( InProperty ) );
 }
+
+/* */
 
 inline Lumen::Bool Lumen::FDirtyPropertyMask::Has ( const EActorReplicationProperty InProperty ) const noexcept
 {
     return ( Bits & ( 1U << static_cast<UInt32>( InProperty ) ) ) != 0U;
 }
 
+/* */
+
 inline void Lumen::FDirtyPropertyMask::Clear () noexcept
 {
     Bits = 0U;
 }
+
+/* */
 
 inline Lumen::Bool Lumen::FDirtyPropertyMask::IsEmpty () const noexcept
 {
     return Bits == 0U;
 }
 
+/* */
+
 inline Lumen::UInt32 Lumen::FDirtyPropertyMask::GetBits () const noexcept
 {
     return Bits;
 }
+
+/* */
 
 inline Lumen::TExpected<void, Lumen::EReplicationError> Lumen::FReplicationConfig::Validate () const noexcept
 {
