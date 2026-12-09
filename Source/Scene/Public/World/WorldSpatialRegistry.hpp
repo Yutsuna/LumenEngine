@@ -131,6 +131,9 @@ public:
     /** @brief Registers a spatial entity or returns a structured capacity failure. */
     [[nodiscard]] TExpected<void, ESpatialRegistryError> TryRegisterSpatialEntity ( ActorID InId ) noexcept;
 
+    /** @brief Returns whether the entity is registered in the working state (visible before the next publication). */
+    [[nodiscard]] Bool HasSpatialEntity ( ActorID InId ) const noexcept;
+
     /** @brief Unregisters a spatial entity from the registry. */
     void UnregisterSpatialEntity ( ActorID InId ) noexcept;
 

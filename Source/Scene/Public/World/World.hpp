@@ -32,7 +32,6 @@
 #include <Rendering/SceneExtractor.hpp>
 #include <World/SpatialActor.hpp>
 #include <World/WorldIngressJournal.hpp>
-#include <World/WorldRenderContent.hpp>
 #include <World/WorldSpatialRegistry.hpp>
 #include <World/WorldTypes.hpp>
 
@@ -238,11 +237,40 @@ public:
     /** @return Number of successful publications performed by this world. */
     [[nodiscard]] UInt64 GetRenderPublishCount () const noexcept;
 
+    /** @return True while the actor is present in this world (registered, not yet torn down). */
+    [[nodiscard]] Bool HasActor ( ActorID InActorId ) const noexcept;
+
     /**
-     * @brief Returns control-time authored mesh/camera/light records for future publications.
-     * @note Mutate only outside actor phases; transforms are always derived from committed spatial state.
+     * @brief Attaches authored mesh content to an existing spatial actor, replacing any previous attachment.
+     * @details Control-time only, outside actor phases. The actor must exist and be spatially registered,
+     *          the geometry id must be valid (an invalid material id selects the session fallback), and the
+     *          authored mesh storage must have a free slot within MeshCapacity. The record is removed
+     *          automatically when the actor is torn down.
      */
-    [[nodiscard]] FWorldRenderContent &GetRenderContent () noexcept;
+    [[nodiscard]] TExpected<void, EWorldRenderContentError>
+    TryAttachMesh ( ActorID InActorId, FRenderGeometryId InGeometryId, FRenderMaterialId InMaterialId ) noexcept;
+
+    /**
+     * @brief Detaches the authored mesh of an actor, if any.
+     * @details Idempotent for an existing actor without a mesh; UnknownActor only when the actor is absent.
+     */
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> TryDetachMesh ( ActorID InActorId ) noexcept;
+
+    /** @return Number of authored mesh attachments currently stored (bounded by the mesh capacity). */
+    [[nodiscard]] USize GetAttachedMeshCount () const noexcept;
+
+    /** @return Authored mesh capacity from the render capacities; zero disables attachment (extraction off). */
+    [[nodiscard]] USize GetMeshAttachmentCapacity () const noexcept;
+
+    /**
+     * @brief Authors one light record for an existing actor, replacing any previous record for that actor.
+     * @details Control-time only, outside actor phases. Bounded by LightCapacity and removed automatically
+     *          when the actor is torn down, exactly like mesh attachments.
+     */
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> TryAddLightRecord ( const FRenderLightRecord &InRecord ) noexcept;
+
+    /** @brief Removes the authored light record of an actor, if any. */
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> TryRemoveLightRecord ( ActorID InActorId ) noexcept;
 
 public:
 
@@ -350,6 +378,8 @@ private:
     RunFixedStep ( UInt64 InFixedStepIndex, Float64 InDeltaTime, FWorldTickResult &OutResult ) noexcept;
     [[nodiscard]] Bool MergeEmissions ( TSpan<AActor *const> InActors, FWorldTickResult &OutResult ) noexcept;
 
+    void RemoveMeshRecord ( ActorID InActorId ) noexcept;
+    void RemoveLightRecord ( ActorID InActorId ) noexcept;
     void ApplyIngressJournal () noexcept;
     void TickReplication () noexcept;
     Bool ApplyDeferredCommands () noexcept;
@@ -370,7 +400,11 @@ private:
     /** INFO: The extraction stream lives per world; no actor, asset or renderer ownership crosses this boundary. */
     FRenderSnapshotStream RenderSnapshotStream;
     FSceneExtractor RenderExtractor;
-    FWorldRenderContent RenderContent;
+    /**
+     * INFO: Authored content is private and bounded: meshes by MeshCapacity, lights by LightCapacity.
+     */
+    TVector<FRenderMeshRecord> MeshRecords;
+    TVector<FRenderLightRecord> LightRecords;
     TVector<FRenderTransformRecord> RenderTransforms;
     TVector<FRenderMeshRecord> RenderMeshes;
     TVector<FRenderCameraRecord> RenderCameras;
