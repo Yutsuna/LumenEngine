@@ -5,6 +5,7 @@
 
 #include <Actor/Actor.hpp>
 #include <Actor/ActorRegistry.hpp>
+#include <Actor/ActorRegistryState.hpp>
 #include <Actor/ActorTypes.hpp>
 
 #include <Templates/Array.hpp>
@@ -16,101 +17,21 @@
 
 #include <Logging/Logger.hpp>
 
+/**
+ * Private
+ */
+
 namespace
 {
 
 static_assert( Lumen::TAtomic<Lumen::UInt64>::is_always_lock_free, "TAtomic<UInt64> must be lock-free" );
 
-struct alignas( 64 ) FActorSlot
-{
-    Lumen::TAtomic<Lumen::UInt64> State   = { 0ULL };
-    Lumen::TAtomic<Lumen::AActor *> Actor = { nullptr };
-    Lumen::TAtomic<Lumen::Bool> Routable  = { false };
-    Lumen::UInt32 NextFree                = 0U;
-};
+/* */
 
-struct FActorChunk
-{
-    static constexpr Lumen::UInt32 ChunkBits = 10U;
-    static constexpr Lumen::UInt32 ChunkSize = 1U << ChunkBits;
-    static constexpr Lumen::UInt32 ChunkMask = ChunkSize - 1U;
-    static constexpr Lumen::UInt32 MaxChunks = 1U << 14U;
-    static constexpr Lumen::UInt32 MaxSlots  = ChunkSize * MaxChunks;
-
-    FActorSlot Slots[ChunkSize];
-};
-
-struct FActorRegistryState
-{
-    Lumen::HAL::FPlatformSpinLockMutex Lock;
-    Lumen::UInt32 NextSlot                                       = 1U;
-    Lumen::UInt32 FreeHead                                       = 0U;
-    Lumen::TAtomic<FActorChunk *> Chunks[FActorChunk::MaxChunks] = {};
-
-    ~FActorRegistryState () noexcept
-    {
-        for ( Lumen::UInt32 ChunkIndex = 0U; ChunkIndex < FActorChunk::MaxChunks; ++ChunkIndex )
-        {
-            if ( FActorChunk *const Chunk = Chunks[ChunkIndex].load( std::memory_order_acquire ) )
-            {
-                delete Chunk;
-                Chunks[ChunkIndex].store( nullptr, std::memory_order_relaxed );
-            }
-        }
-    }
-
-    [[nodiscard]] FActorSlot *FindSlot ( const Lumen::UInt32 InSlotIndex ) noexcept
-    {
-        const Lumen::UInt32 ChunkIndex = InSlotIndex >> FActorChunk::ChunkBits;
-
-        if ( InSlotIndex == 0U or ChunkIndex >= FActorChunk::MaxChunks ) [[unlikely]]
-        {
-            return nullptr;
-        }
-
-        FActorChunk *const Chunk = Chunks[ChunkIndex].load( std::memory_order_acquire );
-        return Chunk != nullptr ? &Chunk->Slots[InSlotIndex & FActorChunk::ChunkMask] : nullptr;
-    }
-
-    [[nodiscard]] Lumen::UInt32 AcquireSlot () noexcept
-    {
-        Lumen::HAL::TLockGuard<Lumen::HAL::FPlatformSpinLockMutex> Guard( Lock );
-
-        if ( const Lumen::UInt32 Recycled = FreeHead; Recycled != 0U )
-        {
-            FActorSlot *const RecycledSlot = FindSlot( Recycled );
-            if ( RecycledSlot == nullptr ) [[unlikely]]
-            {
-                return 0U;
-            }
-            FreeHead = RecycledSlot->NextFree;
-            return Recycled;
-        }
-
-        if ( NextSlot >= FActorChunk::MaxSlots )
-        {
-            return 0U;
-        }
-
-        const Lumen::UInt32 FreshSlot               = NextSlot;
-        Lumen::TAtomic<FActorChunk *> &ChunkPointer = Chunks[FreshSlot >> FActorChunk::ChunkBits];
-
-        if ( ChunkPointer.load( std::memory_order_relaxed ) == nullptr )
-        {
-            FActorChunk *const NewChunk = new ( std::nothrow ) FActorChunk();
-            if ( NewChunk == nullptr ) [[unlikely]]
-            {
-                return 0U;
-            }
-
-            ChunkPointer.store( NewChunk, std::memory_order_release );
-        }
-
-        ++NextSlot;
-        return FreshSlot;
-    }
-};
-
+/**
+ * @struct FDeadLetterDiagnostics
+ * @brief Holds diagnostic information about dead letters.
+ */
 struct FDeadLetterDiagnostics
 {
     Lumen::HAL::FPlatformSpinLockMutex Lock;
@@ -118,21 +39,42 @@ struct FDeadLetterDiagnostics
     Lumen::UInt64 TotalRecorded                                                                          = 0ULL;
 };
 
-[[nodiscard]] Lumen::UInt32 GenerationOf ( const FActorSlot &InSlot, const std::memory_order InOrder ) noexcept
+/* */
+
+/**
+ * @brief Returns the generation of an actor slot.
+ *
+ * @param InSlot The actor slot to get the generation of.
+ * @param InOrder The memory order to use for the load operation.
+ */
+inline Lumen::UInt32 GenerationOf ( const Lumen::FActorSlot &InSlot, const std::memory_order InOrder ) noexcept
 {
     return static_cast<Lumen::UInt32>( InSlot.State.load( InOrder ) );
 }
 
-constinit FActorRegistryState GRegistry;
+/* */
+
+constinit Lumen::FActorRegistryState GRegistry;
 constinit FDeadLetterDiagnostics GDeadLetterDiagnostics;
 constinit Lumen::TAtomic<Lumen::UInt64> GDeadLetters{ 0ULL };
 constinit Lumen::TArray<Lumen::TAtomic<Lumen::UInt64>, static_cast<Lumen::USize>( Lumen::EActorSendError::Count )>
     GDeadLettersByReason = {};
 
+/* */
+
 constexpr Lumen::UInt64 GenerationMask = 0xFFFFFFFFULL;
 constexpr Lumen::UInt64 ReaderUnit     = 1ULL << 32U;
 
-void RetireSlot ( const Lumen::ActorID InId, FActorSlot &InSlot, const Lumen::Bool bRequireUnbound ) noexcept
+/* */
+
+/**
+ * @brief Retires a slot in the actor registry.
+ *
+ * @param InId The ID of the actor to retire.
+ * @param InSlot The slot to retire.
+ * @param bRequireUnbound Whether the actor must be unbound before retiring.
+ */
+void RetireSlot ( const Lumen::ActorID InId, Lumen::FActorSlot &InSlot, const Lumen::Bool bRequireUnbound ) noexcept
 {
     if ( GenerationOf( InSlot, std::memory_order_relaxed ) != Lumen::ActorIdGeneration( InId ) )
     {
@@ -162,12 +104,16 @@ void RetireSlot ( const Lumen::ActorID InId, FActorSlot &InSlot, const Lumen::Bo
 
     InSlot.Actor.store( nullptr, std::memory_order_release );
 
-    Lumen::HAL::TLockGuard<Lumen::HAL::FPlatformSpinLockMutex> Guard( GRegistry.Lock );
+    const Lumen::HAL::TLockGuard<Lumen::HAL::FPlatformSpinLockMutex> Guard( GRegistry.Lock );
     InSlot.NextFree    = GRegistry.FreeHead;
     GRegistry.FreeHead = Lumen::ActorIdSlotIndex( InId );
 }
 
 } // namespace
+
+/**
+ * Public
+ */
 
 Lumen::TExpected<Lumen::ActorID, Lumen::EActorSpawnError> Lumen::Internal::FActorRegistry::AllocateId () noexcept
 {
@@ -182,10 +128,14 @@ Lumen::TExpected<Lumen::ActorID, Lumen::EActorSpawnError> Lumen::Internal::FActo
     return MakeActorId( SlotIndex, GenerationOf( *GRegistry.FindSlot( SlotIndex ), std::memory_order_relaxed ) );
 }
 
+/* */
+
 Lumen::UInt64 Lumen::Internal::FActorRegistry::GetDeadLetterCount () noexcept
 {
     return GDeadLetters.load( std::memory_order_relaxed );
 }
+
+/* */
 
 Lumen::UInt64 Lumen::Internal::FActorRegistry::GetDeadLetterCount ( const EActorSendError InReason ) noexcept
 {
@@ -197,32 +147,37 @@ Lumen::UInt64 Lumen::Internal::FActorRegistry::GetDeadLetterCount ( const EActor
     return GDeadLettersByReason[ReasonIndex].load( std::memory_order_relaxed );
 }
 
+/* */
+
 Lumen::USize Lumen::Internal::FActorRegistry::GetDeadLetterRecordCount () noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformSpinLockMutex> Guard( GDeadLetterDiagnostics.Lock );
+    const HAL::TLockGuard<HAL::FPlatformSpinLockMutex> Guard( GDeadLetterDiagnostics.Lock );
     return static_cast<USize>( GDeadLetterDiagnostics.TotalRecorded < DeadLetterCapacity ? GDeadLetterDiagnostics.TotalRecorded
                                                                                          : DeadLetterCapacity );
 }
 
+/* */
+
 Lumen::UInt64 Lumen::Internal::FActorRegistry::GetDroppedDeadLetterRecordCount () noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformSpinLockMutex> Guard( GDeadLetterDiagnostics.Lock );
+    const HAL::TLockGuard<HAL::FPlatformSpinLockMutex> Guard( GDeadLetterDiagnostics.Lock );
     return GDeadLetterDiagnostics.TotalRecorded > DeadLetterCapacity ? GDeadLetterDiagnostics.TotalRecorded - DeadLetterCapacity
                                                                      : 0ULL;
 }
 
+/* */
+
 Lumen::USize Lumen::Internal::FActorRegistry::ReadDeadLetters ( const TSpan<FDeadLetterRecord> OutRecords ) noexcept
 {
-    HAL::TLockGuard<HAL::FPlatformSpinLockMutex> Guard( GDeadLetterDiagnostics.Lock );
+    const HAL::TLockGuard<HAL::FPlatformSpinLockMutex> Guard( GDeadLetterDiagnostics.Lock );
 
-    const UInt64 Retained =
-        GDeadLetterDiagnostics.TotalRecorded < DeadLetterCapacity ? GDeadLetterDiagnostics.TotalRecorded : DeadLetterCapacity;
-    const UInt64 FirstAvailable = GDeadLetterDiagnostics.TotalRecorded - Retained;
-    const UInt64 FirstRequested = GDeadLetterDiagnostics.TotalRecorded > OutRecords.size()
-                                      ? GDeadLetterDiagnostics.TotalRecorded - OutRecords.size()
-                                      : 0ULL;
-    const UInt64 FirstSequence  = FirstRequested > FirstAvailable ? FirstRequested : FirstAvailable;
-    const USize CopyCount       = static_cast<USize>( GDeadLetterDiagnostics.TotalRecorded - FirstSequence );
+    const Bool bHasLessThanCapacity = GDeadLetterDiagnostics.TotalRecorded < DeadLetterCapacity;
+    const UInt64 Retained           = bHasLessThanCapacity ? GDeadLetterDiagnostics.TotalRecorded : DeadLetterCapacity;
+    const UInt64 FirstAvailable     = GDeadLetterDiagnostics.TotalRecorded - Retained;
+    const Bool bOverflow            = GDeadLetterDiagnostics.TotalRecorded > OutRecords.size();
+    const UInt64 FirstRequested     = bOverflow ? GDeadLetterDiagnostics.TotalRecorded - OutRecords.size() : 0ULL;
+    const UInt64 FirstSequence      = FirstRequested > FirstAvailable ? FirstRequested : FirstAvailable;
+    const USize CopyCount           = static_cast<USize>( GDeadLetterDiagnostics.TotalRecorded - FirstSequence );
 
     for ( USize Index = 0ULL; Index < CopyCount; ++Index )
     {
@@ -230,6 +185,8 @@ Lumen::USize Lumen::Internal::FActorRegistry::ReadDeadLetters ( const TSpan<FDea
     }
     return CopyCount;
 }
+
+/* */
 
 Lumen::Bool Lumen::Internal::FActorRegistry::Register ( AActor *const InActor ) noexcept
 {
@@ -257,6 +214,8 @@ Lumen::Bool Lumen::Internal::FActorRegistry::Register ( AActor *const InActor ) 
     return true;
 }
 
+/* */
+
 void Lumen::Internal::FActorRegistry::OpenRouting ( AActor *const InActor ) noexcept
 {
     if ( InActor == nullptr )
@@ -271,6 +230,8 @@ void Lumen::Internal::FActorRegistry::OpenRouting ( AActor *const InActor ) noex
     }
 }
 
+/* */
+
 void Lumen::Internal::FActorRegistry::CloseRouting ( AActor *const InActor ) noexcept
 {
     if ( InActor == nullptr )
@@ -284,6 +245,8 @@ void Lumen::Internal::FActorRegistry::CloseRouting ( AActor *const InActor ) noe
         Slot->Routable.store( false, std::memory_order_release );
     }
 }
+
+/* */
 
 void Lumen::Internal::FActorRegistry::Unregister ( AActor *const InActor ) noexcept
 {
@@ -303,10 +266,14 @@ void Lumen::Internal::FActorRegistry::Unregister ( AActor *const InActor ) noexc
     RetireSlot( Id, *Slot, false );
 }
 
+/* */
+
 void Lumen::Internal::FActorRegistry::EnqueueMessage ( const ActorID InId, const FMessage &InMessage ) noexcept
 {
     static_cast<void>( TryEnqueueMessage( InId, InMessage ) );
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::EActorSendError> Lumen::Internal::FActorRegistry::TryEnqueueMessage (
     const ActorID InId, const FMessage &InMessage, const UInt64 InFrameIndex, const UInt64 InSenderSequence ) noexcept
@@ -368,6 +335,8 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::Internal::FActorRegistry::
     return MakeUnexpected( Failure );
 }
 
+/* */
+
 void Lumen::Internal::FActorRegistry::RecordDeadLetter ( const EActorSendError InReason,
                                                          const ActorID InTarget,
                                                          const FMessage &InMessage,
@@ -393,6 +362,8 @@ void Lumen::Internal::FActorRegistry::RecordDeadLetter ( const EActorSendError I
                                                                      .Reason         = InReason };
     ++GDeadLetterDiagnostics.TotalRecorded;
 }
+
+/* */
 
 void Lumen::Internal::FActorRegistry::ReleaseId ( const ActorID InId ) noexcept
 {

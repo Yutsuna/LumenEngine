@@ -5,11 +5,18 @@
 
 #include <Actor/ActorEmitContext.hpp>
 
+/**
+ * Public
+ */
+
 void Lumen::FActorEmitContext::Reserve ( const USize InCapacity )
 {
     Emissions.reserve( InCapacity );
+    PendingEvents.reserve( InCapacity );
     ReservedCapacity = InCapacity;
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FActorEmitContext::Emit ( const ActorID InTarget,
                                                                                 const FMessage &InMessage ) noexcept
@@ -31,18 +38,53 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FActorEmitContext::Emit ( 
     return {};
 }
 
+/* */
+
 Lumen::TSpan<const Lumen::FActorEmission> Lumen::FActorEmitContext::GetEmissions () const noexcept
 {
-    return TSpan<const FActorEmission>( Emissions.data(), Emissions.size() );
+    return { Emissions.data(), Emissions.size() };
 }
+
+/* */
+
+Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FActorEmitContext::EmitEvent ( const FMessage &InMessage ) noexcept
+{
+    if ( PendingEvents.size() >= ReservedCapacity ) [[unlikely]]
+    {
+        return MakeUnexpected( EActorSendError::OutboxFull );
+    }
+
+    PendingEvents.push_back( InMessage );
+
+    return {};
+}
+
+/* */
+
+Lumen::TSpan<const Lumen::FMessage> Lumen::FActorEmitContext::GetPendingEvents () const noexcept
+{
+    return { PendingEvents.data(), PendingEvents.size() };
+}
+
+/* */
 
 Lumen::UInt64 Lumen::FActorEmitContext::GetFrameIndex () const noexcept
 {
     return FrameIndex;
 }
 
+/**
+ * Private
+ */
+
 void Lumen::FActorEmitContext::Begin ( const ActorID InSender, const UInt64 InFrameIndex ) noexcept
 {
+    /**
+     * INFO: PendingEvents intentionally survive Begin()
+     *       Events emitted from OnSpawn (before any tick) muststill reach the world drain at the first phase fence.
+     *       The world clears them when it drains.
+     */
+
     Emissions.clear();
     Sender              = InSender;
     FrameIndex          = InFrameIndex;
@@ -50,7 +92,16 @@ void Lumen::FActorEmitContext::Begin ( const ActorID InSender, const UInt64 InFr
     NextCommandSequence = 0ULL;
 }
 
+/* */
+
 Lumen::UInt64 Lumen::FActorEmitContext::AllocateCommandSequence () noexcept
 {
     return NextCommandSequence++;
+}
+
+/* */
+
+void Lumen::FActorEmitContext::ClearPendingEvents () noexcept
+{
+    PendingEvents.clear();
 }

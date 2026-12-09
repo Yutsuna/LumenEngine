@@ -18,7 +18,10 @@
 
 Lumen::FMailBox::FMailBox () noexcept : FMailBox( FMailBoxDesc{} )
 {
+    /* */
 }
+
+/* */
 
 Lumen::FMailBox::FMailBox ( const FMailBoxDesc &InDesc ) noexcept
 {
@@ -30,6 +33,8 @@ Lumen::FMailBox::FMailBox ( const FMailBoxDesc &InDesc ) noexcept
                          Lumen::Meta::EnumName( Result.Error() ) );
     }
 }
+
+/* */
 
 Lumen::Bool Lumen::FMailBox::Push ( const FMessage &InMessage ) noexcept
 {
@@ -43,6 +48,8 @@ Lumen::Bool Lumen::FMailBox::Push ( const FMessage &InMessage ) noexcept
 
     return true;
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FMailBox::TryPush ( const FMessage &InMessage ) noexcept
 {
@@ -60,19 +67,26 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FMailBox::TryPush ( const 
         return MakeUnexpected( EActorSendError::MailboxFull );
     }
 
-    /** Published after the queue link so BeginTick never counts a message that is not yet visible. */
+    /**
+     * INFO: Published after the queue link so BeginTick never counts a message that is not yet visible.
+     */
+
     AcceptedCount.fetch_add( 1ULL, std::memory_order_release );
     return {};
 }
+
+/* */
 
 Lumen::TOptional<Lumen::FMessage> Lumen::FMailBox::Pop () noexcept
 {
     const USize CurrentBoundary = Boundary.load( std::memory_order_relaxed );
 
     /**
-     * INFO: Tick fence — messages accepted after BeginTick belong to the next tick, even when the underlying
+     * INFO: Tick fence;
+     *       Messages accepted after BeginTick belong to the next tick, even when the underlying
      *       queue already exposes them. ConsumedCount is consumer-owned, so this check cannot race.
      */
+
     if ( CurrentBoundary != NoBoundary and ConsumedCount >= CurrentBoundary )
     {
         return {};
@@ -94,12 +108,15 @@ Lumen::TOptional<Lumen::FMessage> Lumen::FMailBox::Pop () noexcept
     return Result;
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::EActorMailboxError> Lumen::FMailBox::Reserve ( const USize InCapacity ) noexcept
 {
     /**
      * INFO: Reserve is a serial control operation. Enlarging replaces the queue and transfers pending messages,
      *       so the accepted/consumed counters stay valid across the swap.
      */
+
     if ( Queue.IsValid() and Queue->GetCapacity() >= InCapacity )
     {
         return {};
@@ -108,30 +125,42 @@ Lumen::TExpected<void, Lumen::EActorMailboxError> Lumen::FMailBox::Reserve ( con
     return Initialize( InCapacity );
 }
 
+/* */
+
 void Lumen::FMailBox::BeginTick () noexcept
 {
     Boundary.store( AcceptedCount.load( std::memory_order_acquire ), std::memory_order_relaxed );
 }
+
+/* */
 
 void Lumen::FMailBox::EndTick () noexcept
 {
     Boundary.store( NoBoundary, std::memory_order_relaxed );
 }
 
+/* */
+
 Lumen::Bool Lumen::FMailBox::IsEmpty () const noexcept
 {
     return not Queue.IsValid() or Queue->IsEmpty();
 }
+
+/* */
 
 Lumen::USize Lumen::FMailBox::GetCapacity () const noexcept
 {
     return Queue.IsValid() ? Queue->GetCapacity() : 0ULL;
 }
 
+/* */
+
 Lumen::UInt64 Lumen::FMailBox::GetSaturationCount () const noexcept
 {
     return SaturationCount.load( std::memory_order_relaxed );
 }
+
+/* */
 
 Lumen::USize Lumen::FMailBox::GetPendingCount () const noexcept
 {
@@ -164,6 +193,10 @@ Lumen::TExpected<void, Lumen::EActorMailboxError> Lumen::FMailBox::Initialize ( 
 
     if ( Queue.IsValid() )
     {
+        /**
+         * INFO: Drains the old queue into the new one, dropping any messages that cannot be pushed.
+         */
+
         USize DroppedCount                     = 0ULL;
         Thread::EMPSCQueueError LastDrainError = Thread::EMPSCQueueError::QueueFull;
         while ( const TOptional<FMessage> Item = Queue->Pop() )
@@ -174,6 +207,7 @@ Lumen::TExpected<void, Lumen::EActorMailboxError> Lumen::FMailBox::Initialize ( 
                 ++DroppedCount;
             }
         }
+
         if ( DroppedCount > 0ULL )
         {
             SaturationCount.fetch_add( DroppedCount, std::memory_order_relaxed );
