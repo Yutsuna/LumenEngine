@@ -81,21 +81,26 @@ Lumen::Runtime::FEngineOrbitModule::OnInitialize ( const FOrbitInitializeDesc &I
     }
 
     /**
-     * INFO: The descriptor owns a lease copy. Its world and journal pointers are only dereferenced
-     *       here; the provider's own lease keeps them valid after the synchronous request returns.
-     *       A valid handle guarantees both pointers are non-null, so no second check is needed.
+     * INFO: Retain the descriptor lease locally first: it keeps the world and journal storage alive
+     *       for the whole initialization, and the pointers are taken from that retained lease. A
+     *       validity check raced against Get()/GetJournal() would be unsafe instead: both return
+     *       nullptr once closure is requested, so a concurrent close between the check and the
+     *       calls would turn the dereferences below into null dereferences. Closure requested
+     *       after the check is still safe: the retained lease keeps the storage valid and
+     *       HasLiveWorld() stops all forwarding from then on.
      */
-    if ( not InDesc.World.IsValid() ) [[unlikely]]
+    const TSharedPtr<Internal::FWorldLease> Lease = InDesc.World.GetLease();
+    if ( not Lease.IsValid() or Lease->IsCloseRequested() ) [[unlikely]]
     {
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
                                "Orbit initialization requires a valid world handle." );
     }
     bInitializeAttempted          = true;
-    FWorld *World                 = InDesc.World.Get();
-    FWorldIngressJournal *Journal = InDesc.World.GetJournal();
+    FWorld *World                 = &Lease->World;
+    FWorldIngressJournal *Journal = &Lease->Journal;
 
     LUMEN_TRY( Orbit.Initialize( *World, *Journal, Aspect, InDesc.Controller ) );
-    WorldLease   = InDesc.World.GetLease();
+    WorldLease   = Lease;
     bInitialized = true;
     return {};
 }

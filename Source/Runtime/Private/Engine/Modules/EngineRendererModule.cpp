@@ -378,13 +378,14 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame /**<NOLINT(readabi
      * INFO: Request frame 0 first, then only frames completed since the last request.
      */
 
+    const UInt64 LastCompletedFrame = InState.World->LastCompletedFrame.load( std::memory_order_relaxed );
     if ( not InState.LastRequestedFrame.HasValue() )
     {
         InState.PendingFrame.Emplace( 0ULL );
     }
-    else if ( InState.World->LastCompletedFrame > *InState.LastRequestedFrame )
+    else if ( LastCompletedFrame > *InState.LastRequestedFrame )
     {
-        InState.PendingFrame.Emplace( InState.World->LastCompletedFrame );
+        InState.PendingFrame.Emplace( LastCompletedFrame );
     }
 
     if ( not InState.PendingFrame.HasValue() )

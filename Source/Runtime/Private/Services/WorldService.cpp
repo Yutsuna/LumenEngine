@@ -41,7 +41,7 @@ Lumen::FWorld *Lumen::FWorldHandle::Get () const noexcept
 
 Lumen::UInt64 Lumen::FWorldHandle::GetLastCompletedFrame () const noexcept
 {
-    return Lease.IsValid() ? Lease->LastCompletedFrame : 0ULL;
+    return Lease.IsValid() ? Lease->LastCompletedFrame.load( std::memory_order_relaxed ) : 0ULL;
 }
 
 /* */
@@ -146,7 +146,7 @@ Lumen::FWorld *Lumen::FWorldOwner::Get () const noexcept
 
 Lumen::UInt64 Lumen::FWorldOwner::GetLastCompletedFrame () const noexcept
 {
-    return Lease.IsValid() ? Lease->LastCompletedFrame : 0ULL;
+    return Lease.IsValid() ? Lease->LastCompletedFrame.load( std::memory_order_relaxed ) : 0ULL;
 }
 
 /* */

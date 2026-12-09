@@ -18,7 +18,7 @@ namespace Runtime
 
         /**
          * @struct FWorldLease
-         * @brief Holds a world instance, its ingress journal and its atomic logical-closure state.
+         * @brief Holds a world instance, its ingress journal and its atomic frame/closure state.
          */
         struct FWorldLease
         {
@@ -29,7 +29,12 @@ namespace Runtime
 
             FWorld World;
             FWorldIngressJournal Journal;
-            UInt64 LastCompletedFrame = 0ULL;
+            /**
+             * INFO: Written by the world provider tick and read through copyable leases on any
+             *       thread, including after closure: relaxed atomic by design, no other field is
+             *       published together with it.
+             */
+            TAtomic<UInt64> LastCompletedFrame{ 0ULL };
             TAtomic<Bool> bCloseRequested{ false };
 
             /** INFO: Last failure signatures already logged by the world module; reset on recovery where detectable. */

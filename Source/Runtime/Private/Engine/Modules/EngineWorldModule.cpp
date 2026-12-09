@@ -125,7 +125,7 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
         else
         {
             Lease->LastLoggedTickError.Reset();
-            Lease->LastCompletedFrame = Result->FrameIndex;
+            Lease->LastCompletedFrame.store( Result->FrameIndex, std::memory_order_relaxed );
             Lease->Journal.Clear();
         }
 
