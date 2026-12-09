@@ -32,8 +32,8 @@ enum class ERenderProxyError : UInt8
 struct FRenderProxyEntry final
 {
     FRenderProxyId ProxyId;
-    FRenderAssetId MeshAssetId;
-    FRenderAssetId MaterialAssetId;
+    FRenderGeometryId GeometryId;
+    FRenderMaterialId MaterialId;
     USize TransformIndex    = 0ULL;
     ERenderMeshFlags Flags  = ERenderMeshFlags::None;
     UInt64 LastSyncSequence = 0ULL;

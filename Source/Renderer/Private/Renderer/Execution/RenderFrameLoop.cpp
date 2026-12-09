@@ -398,12 +398,29 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFr
 
 /* */
 
+void Lumen::FRenderFrameLoop::EvictUnusedPipelines () noexcept
+{
+    if ( Resources.ForwardPass )
+    {
+        Resources.ForwardPass->EvictUnused( Assets );
+    }
+}
+
+/* */
+
+Lumen::USize Lumen::FRenderFrameLoop::GetPipelineCacheSize () const noexcept
+{
+    return Resources.ForwardPass ? Resources.ForwardPass->GetPipelineCacheSize() : 0ULL;
+}
+
+/* */
+
 Lumen::Bool Lumen::FRenderFrameLoop::RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept
 {
     RHI::IRHICommandList &CommandList = Resources.Channel.GetCommandList();
     if ( Resources.ForwardPass )
     {
-        const TExpected<UInt32, FRendererError> Draws = Resources.ForwardPass->Record( CommandList, InFrame, Assets );
+        const TExpected<UInt32, FRendererError> Draws = Resources.ForwardPass->Record( CommandList, Device, InFrame, Assets );
         if ( not Draws ) [[unlikely]]
         {
             InOutStatus.Result = ToFrameResult( Draws.Error().Code );

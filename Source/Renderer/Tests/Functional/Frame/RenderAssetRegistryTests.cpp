@@ -53,7 +53,7 @@ namespace
     [[nodiscard]] FRenderGeometryAssetDesc
     MakeDesc ( const UInt64 InId, const PositionArray &InPositions, const IndexArray &InIndices ) noexcept
     {
-        return FRenderGeometryAssetDesc{ .Id        = FRenderAssetId( InId ),
+        return FRenderGeometryAssetDesc{ .Id        = FRenderGeometryId( InId ),
                                          .Positions = TSpan<const Maths::FVec3f>( InPositions.data(), InPositions.size() ),
                                          .Indices   = TSpan<const UInt32>( InIndices.data(), InIndices.size() ) };
     }
@@ -90,7 +90,7 @@ LUMEN_TEST( FRenderAssetRegistry, RegistersTriangleAndQuadWithExpectedBuffers )
     const TArray<Maths::FVec3f, 3> TriangleColors{ Maths::FVec3f{ 1.0F, 0.0F, 0.0F }, Maths::FVec3f{ 0.0F, 1.0F, 0.0F },
                                                    Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
     const FRenderGeometryAssetDesc TriangleDesc{
-        .Id        = FRenderAssetId( 1ULL ),
+        .Id        = FRenderGeometryId( 1ULL ),
         .Positions = TSpan<const Maths::FVec3f>( TrianglePositions.data(), TrianglePositions.size() ),
         .Colors    = TSpan<const Maths::FVec3f>( TriangleColors.data(), TriangleColors.size() ),
         .Indices   = TSpan<const UInt32>( TriangleIndices.data(), TriangleIndices.size() ) };
@@ -102,8 +102,8 @@ LUMEN_TEST( FRenderAssetRegistry, RegistersTriangleAndQuadWithExpectedBuffers )
 
     const FRenderGeometryAsset &Triangle = Registry.GetAssets()[0];
     const FRenderGeometryAsset &Quad     = Registry.GetAssets()[1];
-    LUMEN_CHECK_EQ( Triangle.Id, FRenderAssetId( 1ULL ) );
-    LUMEN_CHECK_EQ( Quad.Id, FRenderAssetId( 2ULL ) );
+    LUMEN_CHECK_EQ( Triangle.Id, FRenderGeometryId( 1ULL ) );
+    LUMEN_CHECK_EQ( Quad.Id, FRenderGeometryId( 2ULL ) );
     LUMEN_CHECK_EQ( Triangle.VertexCount, 3U );
     LUMEN_CHECK_EQ( Triangle.IndexCount, 3U );
     LUMEN_CHECK_EQ( Quad.VertexCount, 4U );
@@ -126,9 +126,9 @@ LUMEN_TEST( FRenderAssetRegistry, RegistersTriangleAndQuadWithExpectedBuffers )
     LUMEN_CHECK_EQ( Quad.VertexBuffer->GetDesc().Size, static_cast<UInt64>( 4ULL * sizeof( FRenderGeometryVertex ) ) );
     LUMEN_CHECK_EQ( Quad.IndexBuffer->GetDesc().Size, static_cast<UInt64>( 6ULL * sizeof( UInt32 ) ) );
 
-    LUMEN_CHECK( Registry.Find( FRenderAssetId( 1ULL ) ) == &Triangle );
-    LUMEN_CHECK( Registry.Find( FRenderAssetId( 2ULL ) ) == &Quad );
-    LUMEN_CHECK( Registry.Find( FRenderAssetId( 99ULL ) ) == nullptr );
+    LUMEN_CHECK( Registry.Find( FRenderGeometryId( 1ULL ) ) == &Triangle );
+    LUMEN_CHECK( Registry.Find( FRenderGeometryId( 2ULL ) ) == &Quad );
+    LUMEN_CHECK( Registry.Find( FRenderGeometryId( 99ULL ) ) == nullptr );
 }
 
 LUMEN_TEST( FRenderAssetRegistry, RejectsDuplicateAndMalformedDescriptors )
@@ -150,7 +150,7 @@ LUMEN_TEST( FRenderAssetRegistry, RejectsDuplicateAndMalformedDescriptors )
     const TArray<Maths::FVec3f, 3> Positions = MakeTrianglePositions();
     const TArray<UInt32, 3> Indices{ 0U, 1U, 2U };
     LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, MakeDesc( 5ULL, Positions, Indices ) ) );
-    const FRenderGeometryAsset *Original = Registry.Find( FRenderAssetId( 5ULL ) );
+    const FRenderGeometryAsset *Original = Registry.Find( FRenderGeometryId( 5ULL ) );
 
     const TArray<Maths::FVec3f, 4> QuadPositions = MakeQuadPositions();
     const TArray<UInt32, 6> QuadIndices{ 0U, 1U, 2U, 0U, 2U, 3U };
@@ -158,7 +158,7 @@ LUMEN_TEST( FRenderAssetRegistry, RejectsDuplicateAndMalformedDescriptors )
     LUMEN_CHECK_HAS_ERROR( Duplicate );
     LUMEN_CHECK( Duplicate.Error().Code == RHI::ERHIErrorCode::InvalidArgument );
     LUMEN_CHECK_EQ( Registry.GetSize(), 1ULL );
-    LUMEN_CHECK( Registry.Find( FRenderAssetId( 5ULL ) ) == Original );
+    LUMEN_CHECK( Registry.Find( FRenderGeometryId( 5ULL ) ) == Original );
     LUMEN_CHECK_EQ( Original->VertexCount, 3U );
 
     const TArray<Maths::FVec3f, 2> TooFewPositions{ Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 1.0F } };
@@ -182,14 +182,14 @@ LUMEN_TEST( FRenderAssetRegistry, RejectsDuplicateAndMalformedDescriptors )
 
     const TArray<Maths::FVec3f, 2> MismatchedColors{ Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F } };
     const FRenderGeometryAssetDesc MismatchedDesc{
-        .Id        = FRenderAssetId( 10ULL ),
+        .Id        = FRenderGeometryId( 10ULL ),
         .Positions = TSpan<const Maths::FVec3f>( Positions.data(), Positions.size() ),
         .Colors    = TSpan<const Maths::FVec3f>( MismatchedColors.data(), MismatchedColors.size() ),
         .Indices   = TSpan<const UInt32>( TriangleIndices.data(), TriangleIndices.size() ),
     };
     LUMEN_CHECK( Registry.Register( **Device, **Queue, MismatchedDesc ).Error().Code == RHI::ERHIErrorCode::InvalidArgument );
     LUMEN_CHECK_EQ( Registry.GetSize(), 1ULL );
-    LUMEN_CHECK( Registry.Find( FRenderAssetId( 9ULL ) ) == nullptr );
+    LUMEN_CHECK( Registry.Find( FRenderGeometryId( 9ULL ) ) == nullptr );
 }
 
 LUMEN_TEST( FRenderAssetRegistry, CapacityOverflowAndZeroCapacityRejectBeforeCreation )
@@ -215,7 +215,7 @@ LUMEN_TEST( FRenderAssetRegistry, CapacityOverflowAndZeroCapacityRejectBeforeCre
     LUMEN_CHECK_HAS_ERROR( Overflow );
     LUMEN_CHECK( Overflow.Error().Code == RHI::ERHIErrorCode::OutOfMemory );
     LUMEN_CHECK_EQ( Full.GetSize(), 1ULL );
-    LUMEN_CHECK( Full.Find( FRenderAssetId( 2ULL ) ) == nullptr );
+    LUMEN_CHECK( Full.Find( FRenderGeometryId( 2ULL ) ) == nullptr );
 
     FRenderAssetRegistry Empty( 0ULL );
     const auto Rejected = Empty.Register( **Device, **Queue, MakeDesc( 1ULL, Positions, Indices ) );
@@ -248,9 +248,69 @@ LUMEN_TEST( FRenderAssetRegistry, GetAssetsUsesCanonicalIdOrder )
     LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, MakeDesc( 12ULL, Positions, Indices ) ) );
 
     LUMEN_CHECK_EQ( Registry.GetSize(), 3ULL );
-    LUMEN_CHECK_EQ( Registry.GetAssets()[0].Id, FRenderAssetId( 5ULL ) );
-    LUMEN_CHECK_EQ( Registry.GetAssets()[1].Id, FRenderAssetId( 12ULL ) );
-    LUMEN_CHECK_EQ( Registry.GetAssets()[2].Id, FRenderAssetId( 20ULL ) );
+    LUMEN_CHECK_EQ( Registry.GetAssets()[0].Id, FRenderGeometryId( 5ULL ) );
+    LUMEN_CHECK_EQ( Registry.GetAssets()[1].Id, FRenderGeometryId( 12ULL ) );
+    LUMEN_CHECK_EQ( Registry.GetAssets()[2].Id, FRenderGeometryId( 20ULL ) );
+}
+
+LUMEN_TEST( ValidateRenderGeometry, AcceptsTrianglesAndRejectsMalformedSpans )
+{
+    /**
+     * INFO: The shared span core is the first validation barrier (provider side): nonempty
+     *       triangles, matching optional colors and in-range indices pass; every malformed
+     *       shape fails with InvalidDesc before any copy or id allocation happens.
+     */
+
+    const TArray<Maths::FVec3f, 3> Positions = MakeTrianglePositions();
+    const TArray<UInt32, 3> Indices{ 0U, 1U, 2U };
+    const TArray<Maths::FVec3f, 3> Colors{ Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F } };
+    const TArray<Maths::FVec3f, 2> ShortColors{ Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F } };
+    const TArray<UInt32, 4> PartialIndices{ 0U, 1U, 2U, 0U };
+    const TArray<UInt32, 3> DanglingIndices{ 0U, 1U, 3U };
+
+    const TSpan<const Maths::FVec3f> PositionSpan( Positions.data(), Positions.size() );
+    const TSpan<const Maths::FVec3f> ColorSpan( Colors.data(), Colors.size() );
+    const TSpan<const Maths::FVec3f> ShortColorSpan( ShortColors.data(), ShortColors.size() );
+    const TSpan<const UInt32> IndexSpan( Indices.data(), Indices.size() );
+    const TSpan<const UInt32> PartialIndexSpan( PartialIndices.data(), PartialIndices.size() );
+    const TSpan<const UInt32> DanglingIndexSpan( DanglingIndices.data(), DanglingIndices.size() );
+
+    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( PositionSpan, {}, IndexSpan ) );
+    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( PositionSpan, ColorSpan, IndexSpan ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, ShortColorSpan, IndexSpan ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, {}, PartialIndexSpan ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, {}, DanglingIndexSpan ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( {}, {}, IndexSpan ) );
+    LUMEN_CHECK_TRUE( ValidateRenderGeometry( PositionSpan, {}, DanglingIndexSpan ).Error() == ERenderAssetError::InvalidDesc );
+}
+
+LUMEN_TEST( FRenderAssetRegistry, UnregisterRemovesOnlyTheNamedAsset )
+{
+    const auto Device = MakeTestDevice();
+    LUMEN_CHECK_HAS_VALUE( Device );
+    if ( not Device )
+    {
+        return;
+    }
+    const auto Queue = MakeTestQueue( **Device );
+    LUMEN_CHECK_HAS_VALUE( Queue );
+    if ( not Queue )
+    {
+        return;
+    }
+
+    const TArray<Maths::FVec3f, 3> Positions = MakeTrianglePositions();
+    const TArray<UInt32, 3> Indices{ 0U, 1U, 2U };
+    FRenderAssetRegistry Registry( 2ULL );
+    LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, MakeDesc( 1ULL, Positions, Indices ) ) );
+    LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, MakeDesc( 2ULL, Positions, Indices ) ) );
+
+    LUMEN_CHECK_TRUE( Registry.Unregister( FRenderGeometryId( 1ULL ) ) );
+    LUMEN_CHECK_FALSE( Registry.Unregister( FRenderGeometryId( 1ULL ) ) );
+    LUMEN_CHECK_FALSE( Registry.Unregister( FRenderGeometryId( 99ULL ) ) );
+    LUMEN_CHECK_EQ( Registry.GetSize(), 1ULL );
+    LUMEN_CHECK( Registry.Find( FRenderGeometryId( 1ULL ) ) == nullptr );
+    LUMEN_CHECK( Registry.Find( FRenderGeometryId( 2ULL ) ) != nullptr );
 }
 
 } // namespace Lumen

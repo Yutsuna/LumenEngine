@@ -82,6 +82,51 @@ Lumen::FRenderer::RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) no
 
 /* */
 
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RegisterMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept
+{
+    return Session->RegisterMaterial( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RequestCreateGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
+{
+    return Session->RequestCreateGeometry( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RequestCreateMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept
+{
+    return Session->RequestCreateMaterial( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestReleaseGeometry ( const FRenderGeometryId InId ) noexcept
+{
+    return Session->RequestReleaseGeometry( InId );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestReleaseMaterial ( const FRenderMaterialId InId ) noexcept
+{
+    return Session->RequestReleaseMaterial( InId );
+}
+
+/* */
+
+Lumen::TVector<Lumen::FRenderAssetFailure> Lumen::FRenderer::DrainAssetFailures () noexcept
+{
+    return Session->DrainAssetFailures();
+}
+
+/* */
+
 Lumen::TOptional<Lumen::TSpan<const Lumen::Byte>> Lumen::FRenderer::GetReadbackData () const noexcept
 {
     return Session->GetReadbackData();

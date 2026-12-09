@@ -22,6 +22,7 @@
 #include <String/String.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -87,6 +88,33 @@ public:
      * @details Control-time operation on the caller thread; data is copied before the render thread exists.
      */
     [[nodiscard]] TExpected<void, FRendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+
+    /**
+     * @brief Registers one material for this renderer before Start.
+     * @details Control-time operation on the caller thread, mirroring RegisterGeometry:
+     *          after Start, materials arrive through the ordered asset commands instead.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> RegisterMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
+
+    /**
+     * @brief Queues dynamic geometry creation after Start; the upload runs on the render thread.
+     * @details Success means the descriptor was validated and copied into the ordered asset
+     *          inbox, not that the upload completed: creation failures are drained through
+     *          DrainAssetFailures. Requires a running renderer (see RegisterGeometry before Start).
+     */
+    [[nodiscard]] TExpected<void, FRendererError> RequestCreateGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+
+    /** @brief Queues dynamic material registration after Start; same contract as RequestCreateGeometry. */
+    [[nodiscard]] TExpected<void, FRendererError> RequestCreateMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
+
+    /** @brief Queues ordered geometry removal after Start; recorded frames keep their retained buffers. */
+    [[nodiscard]] TExpected<void, FRendererError> RequestReleaseGeometry ( FRenderGeometryId InId ) noexcept;
+
+    /** @brief Queues ordered material removal after Start. */
+    [[nodiscard]] TExpected<void, FRendererError> RequestReleaseMaterial ( FRenderMaterialId InId ) noexcept;
+
+    /** @brief Returns (and clears) dynamic creation failures diagnosed on the render thread. */
+    [[nodiscard]] TVector<FRenderAssetFailure> DrainAssetFailures () noexcept;
 
     /** @brief Returns the last completed readback span; valid until the next consumed frame. */
     [[nodiscard]] TOptional<TSpan<const Byte>> GetReadbackData () const noexcept;

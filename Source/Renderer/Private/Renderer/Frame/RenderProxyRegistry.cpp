@@ -99,7 +99,7 @@ Lumen::UInt32 Lumen::FRenderProxyRegistry::StageValidMeshes ( const TSpan<const 
          * INFO: Skip if mesh proxy ID or mesh asset ID is invalid, or transform index is out of bounds.
          */
 
-        if ( not Mesh.ProxyId.IsValid() or not Mesh.MeshAssetId.IsValid() or Mesh.TransformIndex >= InTransforms.size() )
+        if ( not Mesh.ProxyId.IsValid() or not Mesh.GeometryId.IsValid() or Mesh.TransformIndex >= InTransforms.size() )
         {
             ++RejectedCount;
             continue;
@@ -122,8 +122,8 @@ Lumen::UInt32 Lumen::FRenderProxyRegistry::StageValidMeshes ( const TSpan<const 
         ScratchIndices.push_back( ScratchEntries.size() );
         ScratchEntries.push_back( FRenderProxyEntry{
             .ProxyId          = Mesh.ProxyId,
-            .MeshAssetId      = Mesh.MeshAssetId,
-            .MaterialAssetId  = Mesh.MaterialAssetId,
+            .GeometryId       = Mesh.GeometryId,
+            .MaterialId       = Mesh.MaterialId,
             .TransformIndex   = Mesh.TransformIndex,
             .Flags            = Mesh.Flags,
             .LastSyncSequence = InSyncSequence,

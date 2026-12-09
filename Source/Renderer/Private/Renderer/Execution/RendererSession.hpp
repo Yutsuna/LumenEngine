@@ -17,6 +17,7 @@
 #include <Renderer/Execution/RendererAssets.hpp>
 
 #include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -49,6 +50,12 @@ public:
     [[nodiscard]] Bool IsRunning () const noexcept;
     [[nodiscard]] const FString &GetDeviceName () const noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RegisterMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestCreateGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestCreateMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestReleaseGeometry ( FRenderGeometryId InId ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestReleaseMaterial ( FRenderMaterialId InId ) noexcept;
+    [[nodiscard]] TVector<FRenderAssetFailure> DrainAssetFailures () noexcept;
     [[nodiscard]] TOptional<TSpan<const Byte>> GetReadbackData () const noexcept;
     [[nodiscard]] const FRenderFrameStatus &GetStatus () const noexcept;
     [[nodiscard]] const TOptional<FRendererError> &GetLastError () const noexcept;
@@ -76,6 +83,46 @@ private:
     HAL::FPlatformMutex ResizeMutex;
     TOptional<FRenderExtent3D> PendingResizeExtent;
     TOptional<FRenderExtent3D> LastResizeExtent;
+
+    /**
+     * @enum EAssetInboxKind
+     * @brief One dynamic asset operation kind crossing to the render thread.
+     */
+    enum class EAssetInboxKind : UInt8
+    {
+        CreateGeometry,
+        CreateMaterial,
+        ReleaseGeometry,
+        ReleaseMaterial,
+    };
+
+    /**
+     * @struct FAssetInboxItem
+     * @brief Owning payload of one dynamic asset operation (copied on the control thread).
+     */
+    struct FAssetInboxItem final
+    {
+        EAssetInboxKind Kind = EAssetInboxKind::CreateGeometry;
+        FRenderGeometryId GeometryId{};
+        FRenderMaterialId MaterialId{};
+        TVector<Maths::FVec3f> Positions;
+        TVector<Maths::FVec3f> Colors;
+        TVector<UInt32> Indices;
+        TSharedPtr<const FRenderShaderSet> Shaders;
+        ERenderCullMode Cull = ERenderCullMode::Back;
+    };
+
+    [[nodiscard]] TExpected<void, FRendererError> PublishAssetItem ( FAssetInboxItem InItem ) noexcept;
+    void DrainAssetInbox () noexcept;
+
+    /**
+     * @brief Ordered dynamic asset operations awaiting the render thread.
+     * @details Item lifetime is independent of executor-marker acceptance: an enqueue rejected
+     *          with QueueFull loses only the wake-up hint, never the item (see PublishAssetItem).
+     */
+    HAL::FPlatformMutex AssetMutex;
+    TVector<FAssetInboxItem> AssetInbox;
+    TVector<FRenderAssetFailure> AssetFailures;
 };
 
 /**
@@ -88,6 +135,7 @@ struct FRendererInternalAccess final
     static void SetInjectedDevice ( FRenderer &InRenderer,
                                     TSharedRef<RHI::IRHIDevice> InDevice,
                                     TSharedPtr<RHI::IRHISwapchain> InSwapchain ) noexcept;
+    [[nodiscard]] static USize GetPipelineCacheSize ( FRenderer &InRenderer ) noexcept;
 };
 
 } // namespace Lumen

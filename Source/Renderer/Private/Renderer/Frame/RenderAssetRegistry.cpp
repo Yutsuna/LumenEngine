@@ -23,34 +23,21 @@
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
 #include <cstring>
+#include <limits>
 #include <utility>
 
 namespace
 {
 
-/** @return True when indices form nonempty triangles that reference existing positions. */
+/**
+ * @return True when the descriptor carries a valid id and the shared span validation passes.
+ * @details Second (render-thread) barrier: the shared core ValidateRenderGeometry is the first
+ *          barrier at the provider boundary; this check additionally requires a valid identity
+ *          (duplicates and capacity are enforced by Register itself).
+ */
 Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
 {
-
-    /**
-     * INFO: A geometry is invalid if its shape is not a nonempty triangle.
-     */
-
-    if ( not InDesc.Id.IsValid() or InDesc.Positions.size() < 3ULL or InDesc.Indices.size() < 3ULL or
-         ( InDesc.Indices.size() % 3ULL ) != 0ULL or
-         ( not InDesc.Colors.empty() and InDesc.Colors.size() != InDesc.Positions.size() ) )
-    {
-        return false;
-    }
-
-    /**
-     * INFO: A geometry is invalid if any index references a position that does not exist.
-     */
-
-    return not Lumen::Algo::AnyOf( InDesc.Indices, [&InDesc] ( const Lumen::UInt32 InIndex ) noexcept -> Lumen::Bool
-    {
-        return static_cast<Lumen::USize>( InIndex ) >= InDesc.Positions.size();
-    } );
+    return InDesc.Id.IsValid() and Lumen::ValidateRenderGeometry( InDesc.Positions, InDesc.Colors, InDesc.Indices ).HasValue();
 }
 
 /* */
@@ -144,6 +131,61 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
  * Public
  */
 
+Lumen::TExpected<void, Lumen::ERenderAssetError>
+Lumen::ValidateRenderGeometry ( const Lumen::TSpan<const Lumen::Maths::FVec3f> InPositions,
+                                const Lumen::TSpan<const Lumen::Maths::FVec3f> InColors,
+                                const Lumen::TSpan<const Lumen::UInt32> InIndices ) noexcept
+{
+    /**
+     * INFO: Shape first: nonempty triangles whose optional colors match the position count,
+     *       with counts that fit the uploaded UInt32 index layout.
+     */
+
+    const Lumen::USize MaxCount = static_cast<Lumen::USize>( std::numeric_limits<Lumen::UInt32>::max() );
+    if ( InPositions.size() < 3ULL or InIndices.size() < 3ULL or ( InIndices.size() % 3ULL ) != 0ULL or
+         ( not InColors.empty() and InColors.size() != InPositions.size() ) or InPositions.size() > MaxCount or
+         InIndices.size() > MaxCount )
+    {
+        return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
+    }
+
+    /**
+     * INFO: Every index must reference an existing position.
+     */
+
+    const Lumen::Bool bHasDanglingIndex =
+        Lumen::Algo::AnyOf( InIndices, [&InPositions] ( const Lumen::UInt32 InIndex ) noexcept -> Lumen::Bool
+    {
+        return static_cast<Lumen::USize>( InIndex ) >= InPositions.size();
+    } );
+    if ( bHasDanglingIndex ) [[unlikely]]
+    {
+        return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
+    }
+    return {};
+}
+
+/* */
+
+Lumen::FRendererError Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::FRendererError> LUMEN_UNUSED InTag,
+                                            const Lumen::ERenderAssetError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case Lumen::ERenderAssetError::InvalidDesc:
+        return { .Code    = Lumen::ERendererError::InvalidDesc,
+                 .Message = "Geometry must be nonempty triangles referencing existing positions, with matching "
+                            "optional colors and UInt32-fitting counts." };
+    case Lumen::ERenderAssetError::CapacityExceeded:
+        return { .Code = Lumen::ERendererError::CapacityExceeded, .Message = "Geometry asset capacity exceeded." };
+    case Lumen::ERenderAssetError::RHIError:
+        return { .Code = Lumen::ERendererError::RHIError, .Message = "Geometry asset operation failed in the backend." };
+    }
+    return { .Code = Lumen::ERendererError::RHIError, .Message = "Geometry asset operation failed." };
+}
+
+/* */
+
 Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity ) noexcept : Capacity( InCapacity )
 {
     Assets.reserve( InCapacity );
@@ -204,7 +246,27 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
 
 /* */
 
-const Lumen::FRenderGeometryAsset *Lumen::FRenderAssetRegistry::Find ( const FRenderAssetId InId ) const noexcept
+Lumen::Bool Lumen::FRenderAssetRegistry::Unregister ( const FRenderGeometryId InId ) noexcept
+{
+    const USize Index = static_cast<USize>( Algo::LowerBound( Assets, InId, {}, &FRenderGeometryAsset::Id ) - Assets.begin() );
+    if ( Index >= Assets.size() or Assets.at( Index ).Id != InId ) [[unlikely]]
+    {
+        return false;
+    }
+
+    /**
+     * INFO: Erasing destroys the shared buffer references here, on the render thread that owns
+     *       the device; recorded command streams retain their own references until submission
+     *       completes, so in-flight draws stay valid.
+     */
+
+    Assets.erase( Assets.begin() + static_cast<ISize>( Index ) );
+    return true;
+}
+
+/* */
+
+const Lumen::FRenderGeometryAsset *Lumen::FRenderAssetRegistry::Find ( const FRenderGeometryId InId ) const noexcept
 {
     const USize Index = static_cast<USize>( Algo::LowerBound( Assets, InId, {}, &FRenderGeometryAsset::Id ) - Assets.begin() );
 

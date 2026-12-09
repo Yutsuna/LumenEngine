@@ -49,6 +49,12 @@ public:
     void Resize ( const FRenderExtent3D &InExtent, FRenderFrameStatus &InOutStatus ) noexcept;
     void Shutdown ( FRenderFrameStatus &InOutStatus ) noexcept;
 
+    /** @brief Evicts forward-pass pipelines no registered material references. Render thread only. */
+    void EvictUnusedPipelines () noexcept;
+
+    /** @brief Cached forward-pass pipeline count, or zero when no forward pass exists. */
+    [[nodiscard]] USize GetPipelineCacheSize () const noexcept;
+
     /** @brief Returns (and clears) the diagnostic captured by the last failed phase, if any. Render-thread only. */
     [[nodiscard]] TOptional<FRendererError> TakeLastError () noexcept;
 

@@ -55,7 +55,7 @@ static_assert( offsetof( FRenderGeometryVertex, Color ) == sizeof( Maths::FVec3f
  */
 struct FRenderGeometryAsset final
 {
-    FRenderAssetId Id;
+    FRenderGeometryId Id;
     TSharedRef<RHI::IRHIBuffer> VertexBuffer;
     TSharedRef<RHI::IRHIBuffer> IndexBuffer;
     UInt32 VertexCount               = 0U;
@@ -96,8 +96,14 @@ public:
     [[nodiscard]] TExpected<void, RHI::FRHIError>
     Register ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue, const FRenderGeometryAssetDesc &InDesc ) noexcept;
 
+    /**
+     * @brief Removes one geometry asset, releasing its buffers on the calling (render) thread.
+     * @return True when an asset was erased, false when the id was not registered.
+     */
+    [[nodiscard]] Bool Unregister ( FRenderGeometryId InId ) noexcept;
+
     /** @return The asset with the given id, or null when it is not registered. */
-    [[nodiscard]] const FRenderGeometryAsset *Find ( FRenderAssetId InId ) const noexcept;
+    [[nodiscard]] const FRenderGeometryAsset *Find ( FRenderGeometryId InId ) const noexcept;
 
     /** @return Registered assets in ascending id order. */
     [[nodiscard]] TSpan<const FRenderGeometryAsset> GetAssets () const noexcept;

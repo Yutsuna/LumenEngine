@@ -44,6 +44,7 @@ enum class ERenderCommandType : UInt8
     Resize,
     RecreateDevice,
     Shutdown,
+    AssetsChanged,
 };
 
 /**
@@ -121,6 +122,7 @@ enum class ERendererError : UInt8
     SwapchainOutOfDate, /**< Presentation surface must be recreated. */
     GraphFailed,        /**< Frame graph declaration or compilation rejected. */
     InvalidState,       /**< Operation is not valid in the current lifecycle state. */
+    ShaderFailed,       /**< Shader service rejected a program; the message carries its located diagnostic. */
 };
 
 /**
