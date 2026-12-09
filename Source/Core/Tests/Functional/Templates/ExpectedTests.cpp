@@ -176,6 +176,55 @@ namespace
         return Value;
     }
 
+    struct FMoveOnlyValue
+    {
+        Int32 Value = 0;
+
+        FMoveOnlyValue () = default;
+        explicit FMoveOnlyValue ( const Int32 InValue ) noexcept : Value( InValue )
+        {
+            /* */
+        }
+
+        FMoveOnlyValue ( const FMoveOnlyValue & )           = delete;
+        FMoveOnlyValue &operator=( const FMoveOnlyValue & ) = delete;
+        FMoveOnlyValue ( FMoveOnlyValue && )                = default;
+        FMoveOnlyValue &operator=( FMoveOnlyValue && )      = default;
+    };
+
+    TExpected<void, EExpectedTestError> AssignThroughExpectInto ( Int32 &OutValue,
+                                                                  const TExpected<Int32, EExpectedTestError> &InExpected )
+    {
+        LUMEN_EXPECT_INTO( OutValue, InExpected );
+        return {};
+    }
+
+    TExpected<void, EExpectedTestError> MoveThroughExpectInto ( FMoveOnlyValue &OutValue,
+                                                                TExpected<FMoveOnlyValue, EExpectedTestError> &&InExpected )
+    {
+        LUMEN_EXPECT_INTO( OutValue, std::move( InExpected ) );
+        return {};
+    }
+
+    TExpected<void, EExpectedTestError> AssignTwiceThroughExpectInto ( Int32 &OutValue,
+                                                                       const TExpected<Int32, EExpectedTestError> &InFirst,
+                                                                       const TExpected<Int32, EExpectedTestError> &InSecond )
+    {
+        LUMEN_EXPECT_INTO( OutValue, InFirst );
+        LUMEN_EXPECT_INTO( OutValue, InSecond );
+        return {};
+    }
+
+    TExpected<void, EExpectedTestError> AssignFromProducer ( Int32 &OutValue, Int32 &InOutCalls )
+    {
+        LUMEN_EXPECT_INTO( OutValue, ( [&InOutCalls] () -> TExpected<Int32, EExpectedTestError>
+        {
+            ++InOutCalls;
+            return 21;
+        } )() );
+        return {};
+    }
+
     TOptional<Int32> OptionalValue ( const TOptional<Int32> &InOptional )
     {
         LUMEN_OPTIONAL( Value, InOptional );
@@ -1007,6 +1056,66 @@ namespace
 
         LUMEN_CHECK_HAS_ERROR( Result );
         LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorB );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, SuccessAssignsValue )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( 21 );
+        Int32 OutValue    = 0;
+        const auto Result = AssignThroughExpectInto( OutValue, Source );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( OutValue, 21 );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, FailurePropagatesAndLeavesLvalueUntouched )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( FUnexpect{}, EExpectedTestError::ErrorA );
+        Int32 OutValue    = 7;
+        const auto Result = AssignThroughExpectInto( OutValue, Source );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorA );
+        LUMEN_CHECK_EQ( OutValue, 7 );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, MovesMoveOnlyValue )
+    {
+        FMoveOnlyValue OutValue{ 1 };
+        const auto Result =
+            MoveThroughExpectInto( OutValue, TExpected<FMoveOnlyValue, EExpectedTestError>( FMoveOnlyValue{ 42 } ) );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( OutValue.Value, 42 );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, IsRepeatable )
+    {
+        const TExpected<Int32, EExpectedTestError> First( 21 );
+        const TExpected<Int32, EExpectedTestError> Second( 42 );
+        const TExpected<Int32, EExpectedTestError> Failure( FUnexpect{}, EExpectedTestError::ErrorB );
+
+        Int32 OutValue     = 0;
+        const auto Success = AssignTwiceThroughExpectInto( OutValue, First, Second );
+        LUMEN_CHECK_HAS_VALUE( Success );
+        LUMEN_CHECK_EQ( OutValue, 42 );
+
+        OutValue                  = 0;
+        const auto ShortCircuited = AssignTwiceThroughExpectInto( OutValue, First, Failure );
+        LUMEN_CHECK_HAS_ERROR( ShortCircuited );
+        LUMEN_CHECK_EQ( ShortCircuited.Error(), EExpectedTestError::ErrorB );
+        LUMEN_CHECK_EQ( OutValue, 21 );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, EvaluatesExpressionOnce )
+    {
+        Int32 OutValue    = 0;
+        Int32 Calls       = 0;
+        const auto Result = AssignFromProducer( OutValue, Calls );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( OutValue, 21 );
+        LUMEN_CHECK_EQ( Calls, 1 );
     }
 
     LUMEN_TEST( ResultMacros_OptionalMacro, ExpectUnwrapsValue )
