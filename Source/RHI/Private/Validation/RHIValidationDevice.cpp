@@ -279,7 +279,7 @@ Lumen::RHI::FRHIValidationDevice::CreatePipelineLayout ( const FRHIPipelineLayou
 
     for ( const TSharedRef<IRHIBindingLayout> &Layout : InDesc.BindingLayouts )
     {
-        LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Layout, ERHIValidationObjectKind::BindingLayout ) );
+        LUMEN_TRY( State->ValidateObject( *Layout, ERHIValidationObjectKind::BindingLayout ) );
         Unwrapped.BindingLayouts.push_back( UnwrapRHIShared( Layout ) );
     }
 

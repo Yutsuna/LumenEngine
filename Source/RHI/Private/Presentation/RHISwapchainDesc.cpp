@@ -28,8 +28,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISwapchainDesc::Validate () const noexce
 Lumen::RHI::FRHIExpected
 Lumen::RHI::FRHISwapchainDesc::Validate ( const FRHISwapchainCapabilities &InCapabilities ) const noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( Validate() );
-    LUMEN_TRY_EXPECT_ERROR( InCapabilities.Validate() );
+    LUMEN_TRY( Validate() );
+    LUMEN_TRY( InCapabilities.Validate() );
 
     if ( not InCapabilities.Supports( Format, ColorSpace, PresentMode ) or ImageCount < InCapabilities.MinImageCount or
          ImageCount > InCapabilities.MaxImageCount or Extent.Width < InCapabilities.MinExtent.Width or

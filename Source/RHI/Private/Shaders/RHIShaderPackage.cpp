@@ -20,7 +20,7 @@ Lumen::RHI::FRHIShaderDesc Lumen::RHI::FRHIShaderPackageEntry::GetDesc () const 
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIShaderPackage::AddEntry ( FRHIShaderPackageEntry InEntry ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InEntry.GetDesc().Validate() );
+    LUMEN_TRY( InEntry.GetDesc().Validate() );
     Entries.push_back( std::move( InEntry ) );
     return {};
 }

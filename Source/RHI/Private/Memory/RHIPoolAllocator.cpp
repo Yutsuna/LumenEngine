@@ -37,7 +37,7 @@ Lumen::RHI::FRHIPoolAllocator::FRHIPoolAllocator ( const UInt64 InSlotSize, cons
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIPoolAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     if ( SlotSize == 0ULL )
     {

@@ -9,7 +9,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIPipelineLayoutDesc::Validate () const n
 {
     for ( USize First = 0U; First < InlineConstants.size(); ++First )
     {
-        LUMEN_TRY_EXPECT_ERROR( InlineConstants[First].Validate() );
+        LUMEN_TRY( InlineConstants[First].Validate() );
         const TOptional<UInt32> End = RHICheckedAdd( InlineConstants[First].Offset, InlineConstants[First].Size );
         if ( not End )
         {

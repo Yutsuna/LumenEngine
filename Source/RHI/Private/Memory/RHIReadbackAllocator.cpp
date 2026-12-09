@@ -73,7 +73,7 @@ Lumen::RHI::FRHIReadbackAllocator::ValidateAllocation ( const FRHIAllocation &In
 Lumen::TExpected<Lumen::RHI::FRHIReadbackAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIReadbackAllocator::Map ( const FRHIAllocation &InAllocation ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( ValidateAllocation( InAllocation ) );
+    LUMEN_TRY( ValidateAllocation( InAllocation ) );
 
     return Buffer->Map( InAllocation.Offset, InAllocation.Size )
         .Transform( [&InAllocation] ( const TSpan<Byte> &InMapped ) noexcept -> FRHIReadbackAllocation
@@ -87,7 +87,7 @@ Lumen::RHI::FRHIReadbackAllocator::Map ( const FRHIAllocation &InAllocation ) no
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIReadbackAllocator::GetBuffer ( const FRHIAllocation &InAllocation ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( ValidateAllocation( InAllocation ) );
+    LUMEN_TRY( ValidateAllocation( InAllocation ) );
 
     return Buffer;
 }
@@ -96,8 +96,8 @@ Lumen::RHI::FRHIReadbackAllocator::GetBuffer ( const FRHIAllocation &InAllocatio
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIReadbackAllocator::Free ( const FRHIAllocation &InAllocation ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( ValidateAllocation( InAllocation ) );
-    LUMEN_TRY_EXPECT_ERROR( Ring.Free( InAllocation ) );
+    LUMEN_TRY( ValidateAllocation( InAllocation ) );
+    LUMEN_TRY( Ring.Free( InAllocation ) );
 
     IssuedAllocations.erase( InAllocation.Id.GetValue() );
     return {};

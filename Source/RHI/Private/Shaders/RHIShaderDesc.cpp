@@ -12,6 +12,6 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIShaderDesc::Validate () const noexcept
     {
         return MakeUnexpected<FRHIError>( MakeRHIInvalidShader( "Invalid shader description" ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( Reflection.Validate() );
+    LUMEN_TRY( Reflection.Validate() );
     return {};
 }

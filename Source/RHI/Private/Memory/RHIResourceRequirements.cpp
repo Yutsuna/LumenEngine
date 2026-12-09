@@ -18,6 +18,6 @@ Lumen::RHI::FRHIResourceRequirements::ToAllocationDesc () const noexcept
         .MemoryClass = PreferredMemoryClass.ValueOr( ERHIMemoryClass::DeviceLocal ),
     };
 
-    LUMEN_TRY_EXPECT_ERROR( Desc.Validate() );
+    LUMEN_TRY( Desc.Validate() );
     return Desc;
 }

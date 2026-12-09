@@ -41,12 +41,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICommandAllocatorBase::Reset ( const FRH
         ERHICommandListState State = List->GetState();
         if ( State == ERHICommandListState::Pending )
         {
-            LUMEN_TRY_EXPECT_ERROR( List->MarkCompleted( InCompleted ) );
+            LUMEN_TRY( List->MarkCompleted( InCompleted ) );
             State = ERHICommandListState::Executable;
         }
         if ( State != ERHICommandListState::Initial )
         {
-            LUMEN_TRY_EXPECT_ERROR( List->Reset() );
+            LUMEN_TRY( List->Reset() );
         }
     }
     return {};

@@ -23,7 +23,7 @@ Lumen::RHI::FRHILinearAllocator::FRHILinearAllocator ( const UInt64 InCapacity )
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHILinearAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     const TOptional<UInt64> Offset = RHIAlignUp( Current, InDesc.Alignment );

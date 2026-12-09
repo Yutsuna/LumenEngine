@@ -115,7 +115,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationSwapchain::Present ( IRHIQueu
     const Bool bValidate = State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Presentation );
     if ( bValidate )
     {
-        LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( InQueue, ERHIValidationObjectKind::Queue ) );
+        LUMEN_TRY( State->ValidateObject( InQueue, ERHIValidationObjectKind::Queue ) );
         if ( InImage.ImageIndex >= Images.size() or not InImage.Image or not Acquired[InImage.ImageIndex] or
              InImage.Image.Get() != Images[InImage.ImageIndex].Get() )
         {

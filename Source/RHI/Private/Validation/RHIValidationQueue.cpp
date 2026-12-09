@@ -58,7 +58,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationQueue::Submit ( const FRHISub
     {
         if ( bValidate )
         {
-            LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *List, ERHIValidationObjectKind::CommandList ) );
+            LUMEN_TRY( State->ValidateObject( *List, ERHIValidationObjectKind::CommandList ) );
             if ( List->GetQueueType() != GetType() )
             {
                 return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidQueueSubmission, ERHIErrorCondition::Queue,

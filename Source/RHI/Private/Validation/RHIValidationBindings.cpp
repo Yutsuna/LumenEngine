@@ -99,7 +99,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::ValidateWrite ( c
                                              "Buffer type does not match the layout entry", this );
                 }
 
-                LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Payload.Buffer, ERHIValidationObjectKind::Buffer ) );
+                LUMEN_TRY( State->ValidateObject( *Payload.Buffer, ERHIValidationObjectKind::Buffer ) );
 
                 const FRHIBufferDesc &Desc = Payload.Buffer->GetDesc();
 
@@ -134,8 +134,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::ValidateWrite ( c
                                              "Combined resource does not match the layout entry", this );
                 }
 
-                LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Payload.View, ERHIValidationObjectKind::TextureView ) );
-                LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Payload.Sampler, ERHIValidationObjectKind::Sampler ) );
+                LUMEN_TRY( State->ValidateObject( *Payload.View, ERHIValidationObjectKind::TextureView ) );
+                LUMEN_TRY( State->ValidateObject( *Payload.Sampler, ERHIValidationObjectKind::Sampler ) );
 
                 const TSharedPtr<IRHITexture> Texture = Payload.View->GetTexture();
                 if ( not Texture )
@@ -157,7 +157,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::ValidateWrite ( c
                                              "Texture type does not match the layout entry", this );
                 }
 
-                LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Payload.View, ERHIValidationObjectKind::TextureView ) );
+                LUMEN_TRY( State->ValidateObject( *Payload.View, ERHIValidationObjectKind::TextureView ) );
 
                 const TSharedPtr<IRHITexture> Texture = Payload.View->GetTexture();
                 if ( not Texture )
@@ -203,7 +203,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::Write ( const TSp
     {
         if ( bValidate )
         {
-            LUMEN_TRY_EXPECT_ERROR( ValidateWrite( Write ) );
+            LUMEN_TRY( ValidateWrite( Write ) );
         }
         try
         {

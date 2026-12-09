@@ -49,7 +49,7 @@ LUMEN_RHI_OBJECT_FORWARDERS( RHI, FRHIBufferPool )
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIBufferPool::Acquire ( const FRHIBufferDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     for ( USize Index = 0U; Index < Released.size(); ++Index )
     {

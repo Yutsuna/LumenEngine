@@ -43,12 +43,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRenderingDesc::Validate () const noexce
 
     for ( const FRHIRenderingAttachment &Attachment : ColorAttachments )
     {
-        LUMEN_TRY_EXPECT_ERROR( Attachment.Validate( false ) );
+        LUMEN_TRY( Attachment.Validate( false ) );
     };
 
     if ( DepthStencilAttachment.View )
     {
-        LUMEN_TRY_EXPECT_ERROR( DepthStencilAttachment.Validate( true ) );
+        LUMEN_TRY( DepthStencilAttachment.Validate( true ) );
     }
 
     const FRHIRenderingAttachment *First  = ColorAttachments.empty() ? &DepthStencilAttachment : ColorAttachments.data();

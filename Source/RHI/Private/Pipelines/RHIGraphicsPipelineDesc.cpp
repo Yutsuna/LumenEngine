@@ -16,11 +16,11 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIGraphicsPipelineDesc::Validate () const
     {
         return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid graphics pipeline" ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( VertexLayout.Validate() );
-    LUMEN_TRY_EXPECT_ERROR( Blend.Validate() );
-    LUMEN_TRY_EXPECT_ERROR( DepthStencil.Validate() );
-    LUMEN_TRY_EXPECT_ERROR( Rasterizer.Validate() );
-    LUMEN_TRY_EXPECT_ERROR( Multisample.Validate() );
+    LUMEN_TRY( VertexLayout.Validate() );
+    LUMEN_TRY( Blend.Validate() );
+    LUMEN_TRY( DepthStencil.Validate() );
+    LUMEN_TRY( Rasterizer.Validate() );
+    LUMEN_TRY( Multisample.Validate() );
 
     if ( Algo::AnyOf( ColorFormats, [] ( const ERHIFormat InFormat ) noexcept -> Bool
     {

@@ -194,7 +194,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateBufferIn ( TMa
                                  "Buffer transition has no resource" );
     }
     IRHIBuffer &Buffer = *UnwrapRHI( InTransition.Buffer.Get() );
-    LUMEN_TRY_EXPECT_ERROR( CheckObject( InObjects, Buffer, ERHIValidationObjectKind::Buffer ) );
+    LUMEN_TRY( CheckObject( InObjects, Buffer, ERHIValidationObjectKind::Buffer ) );
     FEntry *FoundEntry = FindEntry( InObjects, &Buffer );
     if ( FoundEntry == nullptr )
     {
@@ -203,7 +203,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateBufferIn ( TMa
     }
     FEntry &Entry = *FoundEntry;
 
-    LUMEN_TRY_EXPECT_ERROR( ValidateTransition( Buffer, Entry, InTransition.Before, InTransition.After, InTransition.SourceQueue,
+    LUMEN_TRY( ValidateTransition( Buffer, Entry, InTransition.Before, InTransition.After, InTransition.SourceQueue,
                                                 InTransition.DestinationQueue, InRecordingQueue ) );
 
     if ( InTransition.Before != ERHIResourceState::Undefined and Entry.States.front() != InTransition.Before )
@@ -229,7 +229,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateTextureIn ( TM
                                  "Texture transition has no resource" );
     }
     IRHITexture &Texture = *UnwrapRHI( InTransition.Texture.Get() );
-    LUMEN_TRY_EXPECT_ERROR( CheckObject( InObjects, Texture, ERHIValidationObjectKind::Texture ) );
+    LUMEN_TRY( CheckObject( InObjects, Texture, ERHIValidationObjectKind::Texture ) );
     const FRHITextureDesc &Desc = Texture.GetDesc();
     if ( not InTransition.Range.IsContainedIn( Desc.MipCount, Desc.LayerCount ) )
     {
@@ -244,7 +244,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationState::ValidateTextureIn ( TM
     }
     FEntry &Entry = *FoundEntry;
 
-    LUMEN_TRY_EXPECT_ERROR( ValidateTransition( Texture, Entry, InTransition.Before, InTransition.After, InTransition.SourceQueue,
+    LUMEN_TRY( ValidateTransition( Texture, Entry, InTransition.Before, InTransition.After, InTransition.SourceQueue,
                                                 InTransition.DestinationQueue, InRecordingQueue ) );
 
     const USize Stride = static_cast<USize>( Desc.LayerCount );
@@ -344,7 +344,7 @@ Lumen::RHI::FRHIValidationState::ValidateTransitions ( const TSpan<const FRHITra
             return Reporter->Reject( ERHIValidationMessageCode::InvalidResourceTransition, ERHIErrorCondition::Resource,
                                      "Transition has no active payload" );
         }
-        LUMEN_TRY_EXPECT_ERROR( Result );
+        LUMEN_TRY( Result );
     }
     return {};
 }
