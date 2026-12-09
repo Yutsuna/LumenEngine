@@ -55,7 +55,7 @@ Lumen::Runtime::Run ( FEngineConfig InConfig, const TDelegateCallback<FEngineRun
         Invoke( InConfigure.Function, InConfigure.Context, Engine );
     }
 
-    LUMEN_TRY_EXPECT_ERROR( Engine.Start() );
+    LUMEN_TRY( Engine.Start() );
     return Engine.Run();
 }
 
@@ -155,7 +155,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
 
 Lumen::Runtime::TRuntimeResult<Lumen::Runtime::FEngineRunSummary> Lumen::Runtime::FEngineRuntime::Run () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( Start() );
+    LUMEN_TRY( Start() );
 
     Internal::FEngineRuntimeLoop Loop( Bus, Config.RuntimeConfig, Config.RenderingConfig.MaxFrameRate, bExitRequested,
                                        bInterrupted );

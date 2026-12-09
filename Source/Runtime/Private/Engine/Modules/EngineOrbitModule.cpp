@@ -94,7 +94,7 @@ Lumen::Runtime::FEngineOrbitModule::OnInitialize ( const FOrbitInitializeDesc &I
     FWorld *World                 = InDesc.World->Get();
     FWorldIngressJournal *Journal = InDesc.World->GetJournal();
 
-    LUMEN_TRY_EXPECT_ERROR( Orbit.Initialize( *World, *Journal, Aspect, InDesc.Controller ) );
+    LUMEN_TRY( Orbit.Initialize( *World, *Journal, Aspect, InDesc.Controller ) );
     WorldLease   = InDesc.World->GetLease();
     bInitialized = true;
     return {};
@@ -113,7 +113,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineOrbitModule::OnReset
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
                                "Orbit camera world was released by its owner." );
     }
-    LUMEN_TRY_EXPECT_ERROR( Orbit.Reset() );
+    LUMEN_TRY( Orbit.Reset() );
     return {};
 }
 

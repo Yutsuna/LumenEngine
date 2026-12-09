@@ -188,4 +188,38 @@ LUMEN_TEST( RegisterGeometryService, QueuesAgainAfterRejectedOpen )
     LUMEN_CHECK_HAS_VALUE( *QueuedAgain );
 }
 
+LUMEN_TEST( RegisterGeometryService, RejectsGeometryAfterSessionOpens )
+{
+    FRendererServiceFixture Fixture;
+    FWorldHandle World = CreateWorld( Fixture.Bus );
+
+    /**
+     * INFO: Characterization (Phase 0 of the Game SDK pivot): geometry is
+     *       only accepted before OpenSession. Once a session is active the
+     *       request is rejected with InvalidState instead of being queued
+     *       forever. Session-independent assets with ordered create/release
+     *       commands (plan §5.2) will flip this to success.
+     */
+
+    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Queued =
+        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 7ULL } ) );
+    LUMEN_CHECK_HAS_VALUE( Queued );
+    LUMEN_CHECK_HAS_VALUE( *Queued );
+
+    TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
+        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_VALUE( *Opened );
+
+    FRenderSession Session = std::move( **Opened );
+    LUMEN_CHECK_TRUE( Session.IsActive() );
+
+    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Late =
+        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 9ULL } ) );
+    LUMEN_CHECK_HAS_VALUE( Late );
+    LUMEN_CHECK_HAS_ERROR( *Late );
+    LUMEN_CHECK_EQ( ( *Late ).Error().Code, ERendererError::InvalidState );
+    LUMEN_CHECK_TRUE( ( *Late ).Error().Message.find( "before a render session is opened" ) != FString::npos );
+}
+
 } // namespace Lumen

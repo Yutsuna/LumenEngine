@@ -59,7 +59,7 @@ namespace
 
     [[nodiscard]] Runtime::TRuntimeResult<void> PropagateOrbitFailure () noexcept
     {
-        LUMEN_TRY_EXPECT_ERROR( FailOrbit() );
+        LUMEN_TRY( FailOrbit() );
         return {};
     }
 } // namespace
