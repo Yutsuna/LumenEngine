@@ -170,7 +170,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
         .Controller = OrbitControllerDesc,
     };
 
-    LUMEN_TRY_EXPECT_ERROR( CallService( Topics::Orbit::Initialize, OrbitDesc ) );
+    LUMEN_TRY( CallService( Topics::Orbit::Initialize, OrbitDesc ) );
 
     /**
      * INFO: Shaders, geometry, then render session.
@@ -178,7 +178,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
 
     LUMEN_EXPECT( TriangleShaders, ShaderLoader.LoadForwardPassShaderSet( "Triangle" ) );
 
-    LUMEN_TRY_EXPECT_ERROR( CallService( Topics::Renderer::RegisterGeometry, MakeTriangleGeometry() ) );
+    LUMEN_TRY( CallService( Topics::Renderer::RegisterGeometry, MakeTriangleGeometry() ) );
 
     const FRenderSessionDesc SessionDesc{
         .World         = &World,
