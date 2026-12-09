@@ -18,7 +18,7 @@
  * Byte offsets: View 0, Projection 64, World 128. Total 192 bytes in std140.
  */
 
-layout( std140, binding = 0 ) uniform UniformBlock0
+layout( std140, binding = 0 ) uniform LumenForward
 {
     mat4 View;
     mat4 Projection;
