@@ -132,6 +132,14 @@ namespace Benchmarks
         ::Lumen::Benchmarks::MakeRange( MinValue, MaxValue ) );                                                                  \
     static void Lumen_Benchmark_##SuiteName##_##BenchmarkName( ::Lumen::Benchmarks::FBenchmarkState &State )
 
+/** Macro benchmark run once per listed argument: LUMEN_MACRO_BENCHMARK_ARGS( Suite, Name, Args... ). See State.GetArgument(). */
+#define LUMEN_MACRO_BENCHMARK_ARGS( SuiteName, BenchmarkName, ... )                                                              \
+    static void Lumen_MacroBenchmark_##SuiteName##_##BenchmarkName( ::Lumen::Benchmarks::FBenchmarkState &State );               \
+    static inline ::Lumen::Benchmarks::FAutoRegisterBenchmark Lumen_RegisterMacroBenchmark_##SuiteName##_##BenchmarkName(        \
+        #SuiteName, #BenchmarkName, ::Lumen::Benchmarks::EBenchmarkKind::Macro,                                                  \
+        &Lumen_MacroBenchmark_##SuiteName##_##BenchmarkName, ::Lumen::TVector<::Lumen::Int64>{ __VA_ARGS__ } );                  \
+    static void Lumen_MacroBenchmark_##SuiteName##_##BenchmarkName( ::Lumen::Benchmarks::FBenchmarkState &State )
+
 /** Macro benchmark: heavy code (asset load, level build, a full frame...), one iteration per sample. */
 #define LUMEN_MACRO_BENCHMARK( SuiteName, BenchmarkName )                                                                        \
     static void Lumen_MacroBenchmark_##SuiteName##_##BenchmarkName( ::Lumen::Benchmarks::FBenchmarkState &State );               \
