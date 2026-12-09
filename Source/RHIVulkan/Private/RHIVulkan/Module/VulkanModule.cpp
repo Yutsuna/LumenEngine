@@ -47,6 +47,7 @@ Lumen::RHIVulkan::FVulkanModule::EnumerateAdapters () const noexcept
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIDevice>, Lumen::RHI::FRHIError>
 Lumen::RHIVulkan::FVulkanModule::CreateDevice ( const RHI::FRHIDeviceDesc &InDesc ) noexcept
 {
+    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
     LUMEN_EXPECT( Instance, FVulkanInstance::Create( InDesc.bEnableDebug ) );
     LUMEN_EXPECT( Adapters, SelectVulkanAdapter( *Instance, InDesc.AdapterId ) );
 
