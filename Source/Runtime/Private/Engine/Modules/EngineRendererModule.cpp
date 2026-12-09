@@ -247,10 +247,40 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     State->World                                    = InDesc.World.GetLease();
 
     /**
+     * INFO: Capacities are no longer descriptor fields: proxy capacity derives from the world's
+     *       authored mesh capacity, and the asset registry capacity and readback policy come from
+     *       the rendering configuration. Both frontiers fail here with the cause named, instead of
+     *       the generic non-zero-capacities rejection inside renderer start.
+     */
+    const USize AssetCapacity = Config.RenderingConfig.AssetCapacity;
+    const USize ProxyCapacity = State->World->World.GetMeshAttachmentCapacity();
+    if ( AssetCapacity == 0ULL ) [[unlikely]]
+    {
+        CloseSession( *State );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Rendering.AssetCapacity must be non-zero; the session asset registry is sized from it." );
+    }
+    if ( AssetCapacity > MaxWorldCapacity ) [[unlikely]]
+    {
+        FString Message = "Rendering.AssetCapacity exceeds the maximum supported capacity of ";
+        Message += ToString( static_cast<UInt64>( MaxWorldCapacity ) );
+        Message += ".";
+        CloseSession( *State );
+        return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
+    }
+    if ( ProxyCapacity == 0ULL ) [[unlikely]]
+    {
+        CloseSession( *State );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "World mesh capacity is zero (rendering extraction disabled or derived to zero); "
+                                "the session proxy capacity derives from it." );
+    }
+
+    /**
      * INFO: Size readback only for headless rendering (no native window).
      */
 
-    const Bool bReadback = InDesc.Readback == ERenderReadbackPolicy::WhenHeadless and not NativeWindow.HasValue();
+    const Bool bReadback = Config.RenderingConfig.Readback == ERenderReadbackPolicy::WhenHeadless and not NativeWindow.HasValue();
     const FRendererDesc RendererDesc{
         .SnapshotStream  = &State->World->World.GetRenderSnapshotStream(),
         .Extent          = Extent,
@@ -258,8 +288,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         .Backend         = Config.RenderingConfig.Backend,
         .CommandCapacity = 8ULL,
         .Shaders         = InDesc.Shaders,
-        .ProxyCapacity   = InDesc.ProxyCapacity,
-        .AssetCapacity   = InDesc.AssetCapacity,
+        .ProxyCapacity   = ProxyCapacity,
+        .AssetCapacity   = AssetCapacity,
         .Readback =
             {
                 .Capacity = bReadback ? static_cast<UInt64>( Extent.Width ) * static_cast<UInt64>( Extent.Height ) * 4ULL : 0ULL,
@@ -282,24 +312,24 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
      */
 
     const TVector<TSharedPtr<Internal::FGeometryLeaseState>> LiveGeometries = AssetRegistry.GetLiveGeometries();
-    if ( InDesc.AssetCapacity > 0ULL and LiveGeometries.size() > InDesc.AssetCapacity ) [[unlikely]]
+    if ( LiveGeometries.size() > AssetCapacity ) [[unlikely]]
     {
         FString Message = "Geometry asset capacity exceeded at asset ";
-        Message += ToString( LiveGeometries[InDesc.AssetCapacity]->Id.GetValue() );
+        Message += ToString( LiveGeometries[AssetCapacity]->Id.GetValue() );
         Message += ": session capacity is ";
-        Message += ToString( static_cast<UInt64>( InDesc.AssetCapacity ) );
+        Message += ToString( static_cast<UInt64>( AssetCapacity ) );
         Message += ".";
         CloseSession( *State );
         return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
     }
 
     const TVector<TSharedPtr<Internal::FMaterialLeaseState>> LiveMaterials = AssetRegistry.GetLiveMaterials();
-    if ( InDesc.AssetCapacity > 0ULL and LiveMaterials.size() > InDesc.AssetCapacity ) [[unlikely]]
+    if ( LiveMaterials.size() > AssetCapacity ) [[unlikely]]
     {
         FString Message = "Material asset capacity exceeded at asset ";
-        Message += ToString( LiveMaterials[InDesc.AssetCapacity]->Id.GetValue() );
+        Message += ToString( LiveMaterials[AssetCapacity]->Id.GetValue() );
         Message += ": session capacity is ";
-        Message += ToString( static_cast<UInt64>( InDesc.AssetCapacity ) );
+        Message += ToString( static_cast<UInt64>( AssetCapacity ) );
         Message += ".";
         CloseSession( *State );
         return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
@@ -569,6 +599,16 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     {
         InState.bFirstFrameLogged = true;
         LUMEN_LOG_DISPLAY( LogRuntimeRenderer, "First frame presented at {}x{}.", Current.Extent.Width, Current.Extent.Height );
+    }
+
+    /**
+     * INFO: Same ownership as the first-frame log: the first completed headless readback is logged
+     *       once per session by the provider, never by clients.
+     */
+    if ( not InState.bFirstReadbackLogged and Current.ReadbackByteCount > 0ULL )
+    {
+        InState.bFirstReadbackLogged = true;
+        LUMEN_LOG_DISPLAY( LogRuntimeRenderer, "First headless readback completed ({} bytes).", Current.ReadbackByteCount );
     }
 
     /**

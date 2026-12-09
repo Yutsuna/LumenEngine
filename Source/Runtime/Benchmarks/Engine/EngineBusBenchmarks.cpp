@@ -615,9 +615,9 @@ namespace
         Bus.Advertise( Lumen::Topics::Frame::PreRender, "Bench" );
 
         Lumen::FWorldDesc WorldDesc;
-        WorldDesc.MaxActors        = 64ULL;
-        WorldDesc.RenderCapacities = Lumen::FRenderSnapshotCapacities{
-            .TransformCapacity = 64ULL, .MeshCapacity = 64ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL };
+        WorldDesc.MaxActors = 64ULL;
+        WorldDesc.Rendering.Emplace( Lumen::FWorldRenderDesc{
+            .TransformCapacity = 64ULL, .MeshCapacity = 64ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL } );
         auto CreatedWorld = Bus.Request( Lumen::Topics::World::Create, WorldDesc );
         Lumen::FWorldOwner Owner;
         if ( CreatedWorld and *CreatedWorld )

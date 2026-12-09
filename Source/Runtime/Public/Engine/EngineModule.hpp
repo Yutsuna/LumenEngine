@@ -11,6 +11,7 @@
 
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
+#include <Services/InputService.hpp>
 #include <Services/Subscription.hpp>
 
 namespace Lumen
@@ -44,6 +45,12 @@ namespace Runtime
          * @brief {Actor ref} pair erased to a raw context for command routing; owned by the routing module.
          */
         template <typename TActorType, typename TPayload> struct TRouteBinding;
+
+        /**
+         * @struct TButtonBinding
+         * @brief {Self, parameter-less method} pair erased for button action topics.
+         */
+        template <typename TSelf> struct TButtonBinding;
 
     } // namespace Internal
 
@@ -114,6 +121,29 @@ namespace Runtime
                          TSelf *InSelf,
                          void ( TSelf::*InMethod )( const TPayload &InPayload ) noexcept,
                          EBusTopicNeed InNeed = EBusTopicNeed::Required ) noexcept;
+
+        /**
+         * @brief Subscribes to one named axis action, registering its bindings with the Input provider first.
+         * @details Registration precedes the bus subscription, so a name collision with different
+         *          resolved bindings fails here naming both modules and leaves no subscription
+         *          behind. With an Optional need and no Input provider the subscription stays
+         *          inert and succeeds. Registrations are released by OnStop/failed-start rollback.
+         */
+        template <typename TSelf>
+        [[nodiscard]] TRuntimeResult<void> Subscribe ( const FInputAxis2DAction &InAction,
+                                                       TSelf *InSelf,
+                                                       void ( TSelf::*InMethod )( const FInputAxis2D &InAxis ) noexcept,
+                                                       EBusTopicNeed InNeed = EBusTopicNeed::Optional ) noexcept;
+
+        /**
+         * @brief Subscribes to one named button action (parameter-less handler), registering first.
+         * @details Same registration contract as the axis overload; the handler fires on press only.
+         */
+        template <typename TSelf>
+        [[nodiscard]] TRuntimeResult<void> Subscribe ( const FInputButtonAction &InAction,
+                                                       TSelf *InSelf,
+                                                       void ( TSelf::*InMethod )() noexcept,
+                                                       EBusTopicNeed InNeed = EBusTopicNeed::Optional ) noexcept;
 
         /**
          * @brief Routes a command topic to one typed actor mailbox: Send journals the payload
@@ -194,10 +224,27 @@ namespace Runtime
                               const TTopic &InTopic,
                               EBusTopicNeed InNeed ) noexcept;
 
+        /**
+         * @brief Registers one action binding with the Input provider (register-first step of both overloads).
+         * @return True when registered, false when degraded (Optional need without a provider).
+         */
+        template <typename TRequest>
+        [[nodiscard]] TRuntimeResult<Bool> RegisterInputAction ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                                 const TRequest &InRequest,
+                                                                 EBusTopicNeed InNeed ) noexcept;
+
+        /**
+         * @brief Releases every Input action registration of this module with the provider.
+         * @details Called from OnStop (after OnStopImpl) and from the failed-start rollback,
+         *          always before Detach; dropped silently when the provider is already gone.
+         */
+        void ReleaseInputRegistrations () noexcept;
+
         TVector<FSubscription> Subscriptions;
         TVector<TUniquePtr<Internal::FModuleBinding>> Bindings;
-        Bool bStarted = false;
-        Bool bStopped = false;
+        UInt32 RegisteredInputActions = 0U;
+        Bool bStarted                 = false;
+        Bool bStopped                 = false;
     };
 
 } // namespace Runtime

@@ -63,11 +63,9 @@ namespace
             *ExternalWorld = World;
 
             const FRenderSessionDesc Desc{
-                .World         = World,
-                .Feature       = {},
-                .Shaders       = {},
-                .ProxyCapacity = 8ULL,
-                .AssetCapacity = 8ULL,
+                .World   = World,
+                .Feature = {},
+                .Shaders = {},
             };
             LUMEN_EXPECT( CreatedSession, CallService( Topics::Renderer::OpenSession, Desc ) );
             Session          = std::move( CreatedSession );

@@ -42,6 +42,8 @@ namespace Runtime
             TOptional<FRendererError> LastLoggedFrameError;
             /** @brief Whether the provider already logged this session's first presented frame. */
             Bool bFirstFrameLogged = false;
+            /** @brief Whether the provider already logged this session's first headless readback. */
+            Bool bFirstReadbackLogged = false;
         };
     } // namespace Internal
 

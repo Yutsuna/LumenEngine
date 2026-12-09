@@ -47,6 +47,11 @@ namespace Runtime
             FWorldIngressJournal Journal;
 
             /**
+             * INFO: Copied from FWorldDesc at creation; the provider applies it after a failed tick.
+             */
+            ETickFailurePolicy TickFailurePolicy = ETickFailurePolicy::RequestExit;
+
+            /**
              * INFO: Guards MeshAttachments and PendingDestroys. Held only for map operations and the
              *       purge; never taken by Scene/world code, so no lock-order cycle exists.
              */

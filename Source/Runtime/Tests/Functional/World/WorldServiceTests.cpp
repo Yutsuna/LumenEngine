@@ -298,6 +298,22 @@ namespace
         LUMEN_CHECK_HAS_VALUE( *Created );
         return std::move( **Created );
     }
+
+    struct FTickFailureRecorder final
+    {
+        TVector<EWorldTickError> TickFailedErrors;
+        UInt32 ExitCount = 0U;
+
+        void OnTickFailed ( const EWorldTickError &InError ) noexcept
+        {
+            TickFailedErrors.push_back( InError );
+        }
+
+        void OnExit ( const Runtime::FBusExitRequested & ) noexcept
+        {
+            ++ExitCount;
+        }
+    };
 } // namespace
 
 LUMEN_TEST( FWorldService_Tick, AppliesIngressInStableOrderAndClearsJournal )
@@ -1175,6 +1191,78 @@ LUMEN_TEST( FWorldService_SpawnDesc, InitialTransformAppliesToSpatialActor )
     LUMEN_CHECK_EQ( Committed.EntityIDs.size(), 1ULL );
     LUMEN_CHECK_EQ( Committed.EntityIDs[0ULL], SpawnedRef->GetId() );
     LUMEN_CHECK_TRUE( Committed.Transforms[0ULL] == Initial );
+}
+
+LUMEN_TEST( FWorldService_TickFailure, DefaultPolicyPublishesTickFailedAndRequestsExit )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+
+    FTickFailureRecorder Recorder;
+    Bus.Advertise( Topics::Engine::ExitRequested, "Test" );
+    Bus.Advertise( Topics::World::TickFailed, "Test" );
+    FSubscription ExitSubscription =
+        Bus.Subscribe<&FTickFailureRecorder::OnExit>( Topics::Engine::ExitRequested, &Recorder, "Test" );
+    FSubscription TickSubscription =
+        Bus.Subscribe<&FTickFailureRecorder::OnTickFailed>( Topics::World::TickFailed, &Recorder, "Test" );
+
+    FWorldOwner Owner = CreateWorld( Bus );
+    Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{ .DeltaSeconds = std::numeric_limits<Float64>::quiet_NaN() } );
+
+    LUMEN_CHECK_EQ( Recorder.TickFailedErrors.size(), 1ULL );
+    LUMEN_CHECK_EQ( Recorder.TickFailedErrors[0ULL], EWorldTickError::InvalidDeltaTime );
+    LUMEN_CHECK_EQ( Recorder.ExitCount, 1U );
+    static_cast<void>( Owner );
+}
+
+LUMEN_TEST( FWorldService_TickFailure, ContinuePolicyKeepsTickingWithoutExitRequest )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+
+    FTickFailureRecorder Recorder;
+    Bus.Advertise( Topics::Engine::ExitRequested, "Test" );
+    Bus.Advertise( Topics::World::TickFailed, "Test" );
+    FSubscription ExitSubscription =
+        Bus.Subscribe<&FTickFailureRecorder::OnExit>( Topics::Engine::ExitRequested, &Recorder, "Test" );
+    FSubscription TickSubscription =
+        Bus.Subscribe<&FTickFailureRecorder::OnTickFailed>( Topics::World::TickFailed, &Recorder, "Test" );
+
+    FWorldDesc Desc;
+    Desc.MaxActors         = 1ULL;
+    Desc.TickFailurePolicy = ETickFailurePolicy::Continue;
+    auto Created           = Bus.Request( Topics::World::Create, Desc );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+    FWorldOwner Owner = std::move( **Created );
+
+    Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{ .DeltaSeconds = std::numeric_limits<Float64>::quiet_NaN() } );
+    LUMEN_CHECK_EQ( Recorder.TickFailedErrors.size(), 1ULL );
+    LUMEN_CHECK_EQ( Recorder.ExitCount, 0U );
+
+    /**
+     * INFO: The world itself is unharmed by the refused tick: the next valid frame completes.
+     */
+    Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{ .DeltaSeconds = 0.016 } );
+    LUMEN_CHECK_EQ( Owner.GetLastCompletedFrame(), 1ULL );
+}
+
+LUMEN_TEST( FWorldService_Create, RejectsDescriptorBeyondTheReserveBound )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+
+    FWorldDesc Desc;
+    Desc.MaxActors = MaxWorldCapacity + 1ULL;
+    auto Created   = Bus.Request( Topics::World::Create, Desc );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_ERROR( *Created );
+    LUMEN_CHECK_EQ( ( *Created ).Error().Code, Runtime::ERuntimeErrorCode::InvalidDesc );
 }
 
 } // namespace Lumen

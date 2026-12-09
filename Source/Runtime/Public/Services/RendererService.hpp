@@ -34,27 +34,16 @@ namespace Runtime
 } // namespace Runtime
 
 /**
- * @enum ERenderReadbackPolicy
- * @brief Selects readback by surface role instead of client-side device probes.
- */
-enum class ERenderReadbackPolicy : UInt8
-{
-    None,
-    WhenHeadless,
-};
-
-/**
  * @struct FRenderSessionDesc
  * @brief Inputs for one renderer session sharing its source world's lifetime.
+ * @details Proxy capacity derives from the world's mesh capacity and asset capacity and readback
+ *          policy come from FRenderingConfig: a session descriptor carries no capacities.
  */
 struct RUNTIME_EXPORT FRenderSessionDesc
 {
     FWorldHandle World;
     TSharedPtr<IRenderFeature> Feature;
     FRenderShaderSet Shaders;
-    USize ProxyCapacity            = 256ULL;
-    USize AssetCapacity            = 64ULL;
-    ERenderReadbackPolicy Readback = ERenderReadbackPolicy::None;
 };
 
 /**

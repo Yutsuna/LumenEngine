@@ -5,6 +5,7 @@
 
 #include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
+#include <HAL/PlatformTime.hpp>
 #include <Tests/UnitTest.hpp>
 #include <Thread/Thread.hpp>
 
@@ -16,7 +17,7 @@ namespace Lumen
 
 namespace
 {
-    [[nodiscard]] Runtime::FEngineConfig MakeConfig () noexcept
+    Runtime::FEngineConfig MakeConfig () noexcept
     {
         Runtime::FEngineConfig Config;
         Config.RenderingConfig.WindowWidth  = 64U;
@@ -24,7 +25,7 @@ namespace
         return Config;
     }
 
-    [[nodiscard]] FWorldOwner CreateWorld ( Runtime::FEngineBus &InBus )
+    FWorldOwner CreateWorld ( Runtime::FEngineBus &InBus )
     {
         TExpected<Runtime::TRuntimeResult<FWorldOwner>, Runtime::EBusError> Created =
             InBus.Request( Topics::World::Create, FWorldDesc{ .MaxActors = 1ULL } );
@@ -47,12 +48,12 @@ namespace
     };
 
     /** @brief World with render extraction enabled and a caller-chosen authored mesh capacity. */
-    [[nodiscard]] FWorldOwner CreateRenderWorld ( Runtime::FEngineBus &InBus, const USize InMeshCapacity )
+    FWorldOwner CreateRenderWorld ( Runtime::FEngineBus &InBus, const USize InMeshCapacity )
     {
         FWorldDesc Desc;
-        Desc.MaxActors        = 8ULL;
-        Desc.RenderCapacities = FRenderSnapshotCapacities{
-            .TransformCapacity = 8ULL, .MeshCapacity = InMeshCapacity, .CameraCapacity = 2ULL, .LightCapacity = 2ULL };
+        Desc.MaxActors = 8ULL;
+        Desc.Rendering.Emplace( FWorldRenderDesc{
+            .TransformCapacity = 8ULL, .MeshCapacity = InMeshCapacity, .CameraCapacity = 2ULL, .LightCapacity = 2ULL } );
         TExpected<Runtime::TRuntimeResult<FWorldOwner>, Runtime::EBusError> Created =
             InBus.Request( Topics::World::Create, Desc );
         LUMEN_CHECK_HAS_VALUE( Created );
@@ -60,7 +61,7 @@ namespace
         return std::move( **Created );
     }
 
-    [[nodiscard]] FGeometryDesc MakeGeometry () noexcept
+    FGeometryDesc MakeGeometry () noexcept
     {
         static constexpr Maths::FVec3f Positions[] = {
             Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
@@ -75,7 +76,7 @@ namespace
     }
 
     /** @brief The malformed counterpart: indices reference positions that do not exist. */
-    [[nodiscard]] FGeometryDesc MakeInvalidGeometry () noexcept
+    FGeometryDesc MakeInvalidGeometry () noexcept
     {
         static constexpr UInt32 Indices[] = { 0U, 1U, 2U };
         return {
@@ -84,14 +85,16 @@ namespace
         };
     }
 
-    [[nodiscard]] FRenderSessionDesc MakeSessionDesc ( const FWorldOwner &InWorld ) noexcept
+    FRenderSessionDesc MakeSessionDesc ( const FWorldOwner &InWorld ) noexcept
     {
+        /**
+         * INFO: Capacities are derived/configured engine-side now: proxy capacity from the
+         *       world's mesh capacity, asset capacity from FRenderingConfig (default 64).
+         */
         return {
-            .World         = InWorld,
-            .Feature       = {},
-            .Shaders       = {},
-            .ProxyCapacity = 8ULL,
-            .AssetCapacity = 8ULL,
+            .World   = InWorld,
+            .Feature = {},
+            .Shaders = {},
         };
     }
 
@@ -124,13 +127,13 @@ namespace
     static_assert( std::is_copy_assignable_v<FMaterialHandle> );
     static_assert( std::is_nothrow_destructible_v<FMaterialHandle> );
 
-    [[nodiscard]] TExpected<FOpenSessionResult, Runtime::EBusError> RequestOpenSession ( FRendererServiceFixture &InFixture,
-                                                                                         const FWorldOwner &InWorld )
+    TExpected<FOpenSessionResult, Runtime::EBusError> RequestOpenSession ( FRendererServiceFixture &InFixture,
+                                                                           const FWorldOwner &InWorld )
     {
         return InFixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( InWorld ) );
     }
 
-    [[nodiscard]] FRenderSession OpenSession ( FRendererServiceFixture &InFixture, const FWorldOwner &InWorld )
+    FRenderSession OpenSession ( FRendererServiceFixture &InFixture, const FWorldOwner &InWorld )
     {
         auto Opened = RequestOpenSession( InFixture, InWorld );
         LUMEN_CHECK_HAS_VALUE( Opened );
@@ -150,7 +153,7 @@ namespace
     };
 
     /** @brief Creates one valid geometry and returns its lease. */
-    [[nodiscard]] FGeometryHandle CreateGeometry ( FRendererServiceFixture &InFixture )
+    FGeometryHandle CreateGeometry ( FRendererServiceFixture &InFixture )
     {
         auto Created = InFixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeGeometry() );
         LUMEN_CHECK_HAS_VALUE( Created );
@@ -211,43 +214,76 @@ LUMEN_TEST( RendererAssetService, InvalidGeometryIsRejectedBeforeAllocation )
 LUMEN_TEST( RendererAssetService, RejectedOpenRetainsRegistryForRetry )
 {
     /**
-     * INFO: A rejected open (zero proxy capacity fails inside Start) retains the CPU registry:
-     *       correcting the descriptor and reopening replays the same live geometry.
+     * INFO: A rejected open (a world with rendering extraction disabled derives a zero proxy
+     *       capacity) retains the CPU registry: opening against an enabled world replays the
+     *       same live geometry.
      */
 
     FRendererServiceFixture Fixture;
-    FWorldOwner World        = CreateWorld( Fixture.Bus );
     FGeometryHandle Geometry = CreateGeometry( Fixture );
 
-    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
-    Desc.ProxyCapacity                                             = 0ULL;
-    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
+    FWorldDesc DisabledDesc;
+    DisabledDesc.Rendering.Reset();
+    TExpected<Runtime::TRuntimeResult<FWorldOwner>, Runtime::EBusError> CreatedDisabled =
+        Fixture.Bus.Request( Topics::World::Create, DisabledDesc );
+    LUMEN_CHECK_HAS_VALUE( CreatedDisabled );
+    LUMEN_CHECK_HAS_VALUE( *CreatedDisabled );
+    FWorldOwner DisabledWorld = std::move( **CreatedDisabled );
+
+    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
+        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( DisabledWorld ) );
 
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
     LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::InvalidDesc );
-    LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "capacities" ) != FString::npos );
+    LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "mesh capacity" ) != FString::npos );
     LUMEN_CHECK_TRUE( Geometry.IsValid() );
 
+    FWorldOwner World      = CreateWorld( Fixture.Bus );
     FRenderSession Session = OpenSession( Fixture, World );
     LUMEN_CHECK_TRUE( Session.IsActive() );
 }
 
-LUMEN_TEST( RendererAssetService, SessionCapacitiesReachRendererStart )
+LUMEN_TEST( RendererAssetService, ZeroAssetCapacityConfigFailsOpen )
 {
-    FRendererServiceFixture Fixture;
-    FWorldOwner World        = CreateWorld( Fixture.Bus );
-    FGeometryHandle Geometry = CreateGeometry( Fixture );
+    /**
+     * INFO: The asset capacity is configuration now: a zero Rendering.AssetCapacity is rejected
+     *       at the provider frontier naming the field, not inside renderer start.
+     */
 
-    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
-    Desc.ProxyCapacity                                             = 0ULL;
-    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
+    FRendererServiceFixture Fixture;
+    Fixture.Config.RenderingConfig.AssetCapacity = 0ULL;
+    FWorldOwner World                            = CreateWorld( Fixture.Bus );
+    FGeometryHandle Geometry                     = CreateGeometry( Fixture );
+
+    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
+        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
 
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
     LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::InvalidDesc );
-    LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "capacities" ) != FString::npos );
+    LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "AssetCapacity" ) != FString::npos );
     LUMEN_CHECK_TRUE( Geometry.IsValid() );
+}
+
+LUMEN_TEST( RendererAssetService, HugeAssetCapacityConfigFailsOpen )
+{
+    /**
+     * INFO: The configured capacity sizes fixed reserves inside noexcept renderer code, so the
+     *       provider frontier bounds it like every other construction reserve.
+     */
+
+    FRendererServiceFixture Fixture;
+    Fixture.Config.RenderingConfig.AssetCapacity = MaxWorldCapacity + 1ULL;
+    FWorldOwner World                            = CreateWorld( Fixture.Bus );
+
+    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
+        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_ERROR( *Opened );
+    LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::InvalidDesc );
+    LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "AssetCapacity" ) != FString::npos );
 }
 
 LUMEN_TEST( RendererAssetService, AssetCapacityOverflowFailsOpenWithAssetId )
@@ -263,8 +299,8 @@ LUMEN_TEST( RendererAssetService, AssetCapacityOverflowFailsOpenWithAssetId )
     FGeometryHandle First  = CreateGeometry( Fixture );
     FGeometryHandle Second = CreateGeometry( Fixture );
 
+    Fixture.Config.RenderingConfig.AssetCapacity                   = 1ULL;
     FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
-    Desc.AssetCapacity                                             = 1ULL;
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
 
     LUMEN_CHECK_HAS_VALUE( Opened );
@@ -286,7 +322,7 @@ LUMEN_TEST( RendererAssetService, SessionCapacityAbovePendingDefaultReplaysCompl
 {
     /**
      * INFO: Pending registration must not be gated by the historical default capacity (64):
-     *       a session desc allowing 80 assets replays all 70 live geometries at open.
+     *       a rendering configuration allowing 80 assets replays all 70 live geometries at open.
      */
 
     FRendererServiceFixture Fixture;
@@ -300,8 +336,8 @@ LUMEN_TEST( RendererAssetService, SessionCapacityAbovePendingDefaultReplaysCompl
     }
     LUMEN_CHECK_EQ( Handles.back().GetId(), FRenderGeometryId{ 70ULL } );
 
+    Fixture.Config.RenderingConfig.AssetCapacity                   = 80ULL;
     FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
-    Desc.AssetCapacity                                             = 80ULL;
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_VALUE( *Opened );
@@ -519,8 +555,8 @@ LUMEN_TEST( RendererMeshAttachment, WorldRetainsLeaseAfterCallerRelease )
 
     Attached.Reset();
 
+    Fixture.Config.RenderingConfig.AssetCapacity                   = 1ULL;
     FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
-    Desc.AssetCapacity                                             = 1ULL;
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
@@ -603,6 +639,77 @@ LUMEN_TEST( RendererMeshAttachment, SpawnCapacityPrecheckLeavesNoPartialMesh )
     LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
     LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes.size(), 1ULL );
     LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes[0ULL].GeometryId, First.GetId() );
+}
+
+LUMEN_TEST( RendererReadback, ConfigPolicyNoneKeepsByteCountZeroWhileHeadlessDefaultReadsBack )
+{
+    /**
+     * INFO: Readback is configuration: an explicit None keeps the byte count at zero across
+     *       presented frames, while the WhenHeadless default (the fixture config default)
+     *       produces readback bytes in this headless composition.
+     */
+
+    struct FStatusRecorder final
+    {
+        TVector<FRenderFrameStatus> Statuses;
+
+        void Receive ( const FRenderFrameStatus &InStatus ) noexcept
+        {
+            Statuses.push_back( InStatus );
+        }
+    };
+
+    {
+        FRendererServiceFixture Fixture;
+        Fixture.Config.RenderingConfig.Readback = ERenderReadbackPolicy::None;
+        FWorldOwner World                       = CreateWorld( Fixture.Bus );
+        FRenderSession Session                  = OpenSession( Fixture, World );
+
+        FStatusRecorder Recorder;
+        const FSubscription Subscription =
+            Fixture.Bus.Subscribe<&FStatusRecorder::Receive>( Topics::Renderer::Status, &Recorder, "Test" );
+        static_cast<void>( Subscription );
+
+        for ( UInt32 Index = 0U; Index < 3U; ++Index )
+        {
+            Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+            Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+        }
+
+        LUMEN_CHECK_FALSE( Recorder.Statuses.empty() );
+        LUMEN_CHECK_EQ( Recorder.Statuses.back().ReadbackByteCount, 0ULL );
+        static_cast<void>( Session );
+    }
+
+    {
+        FRendererServiceFixture Fixture;
+        FWorldOwner World      = CreateWorld( Fixture.Bus );
+        FRenderSession Session = OpenSession( Fixture, World );
+
+        FStatusRecorder Recorder;
+        const FSubscription Subscription =
+            Fixture.Bus.Subscribe<&FStatusRecorder::Receive>( Topics::Renderer::Status, &Recorder, "Test" );
+        static_cast<void>( Subscription );
+
+        /**
+         * INFO: Frame completion runs on the render thread: poll bounded PreRender ticks until
+         *       the promoted status reports readback bytes, mirroring the renderer-level wait.
+         */
+        for ( UInt32 Index = 0U; Index < 200U; ++Index )
+        {
+            Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+            Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+            HAL::FPlatformTime::Sleep( 0.001 );
+            if ( not Recorder.Statuses.empty() and Recorder.Statuses.back().ReadbackByteCount > 0ULL )
+            {
+                break;
+            }
+        }
+
+        LUMEN_CHECK_FALSE( Recorder.Statuses.empty() );
+        LUMEN_CHECK_TRUE( Recorder.Statuses.back().ReadbackByteCount > 0ULL );
+        static_cast<void>( Session );
+    }
 }
 
 } // namespace Lumen

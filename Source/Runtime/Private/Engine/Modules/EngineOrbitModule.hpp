@@ -1,6 +1,6 @@
 /**
  * @file EngineOrbitModule.hpp
- * @brief Engine orbit camera provider: bus input and window extent wired to the orbit controller.
+ * @brief Engine orbit camera provider: instanced cameras driven by bus input and window extent.
  */
 
 #pragma once
@@ -12,6 +12,7 @@
 #include <Errors/RuntimeError.hpp>
 
 #include <Memory/SharedPtr.hpp>
+#include <Templates/Map.hpp>
 
 #include <Services/InputService.hpp>
 #include <Services/OrbitService.hpp>
@@ -25,21 +26,23 @@ namespace Runtime
 
     namespace Internal
     {
+
+        struct FOrbitLeaseState;
         struct FWorldLease;
-    }
+
+    } // namespace Internal
 
     /**
      * @class FEngineOrbitModule
-     * @brief Owns the orbit controller and maps bus input onto it.
+     * @brief Owns every live orbit controller and maps bus input onto them.
      * @details Subscribes to the input and window extent topics as optional needs (absent when
-     *          headless), initializes the orbit camera on the `Orbit.Initialize` request with the
-     *          latest known aspect (1:1 until the first extent), then forwards left-button drags —
-     *          deltas scaled by `FInputConfig::MouseSensitivity` — wheel zooms and extent aspect
-     *          changes to the controller. Exactly one initialization attempt is accepted per run:
-     *          after a failed attempt a retry is rejected instead of risking a duplicate camera.
-     *          On a successful initialization it retains a copy of the world lease, mirroring the
-     *          renderer session, so the controller's world and journal pointers stay valid until this
-     *          provider stops; if the owner closes the world meanwhile, forwarding stops.
+     *          headless). Instances are created by Orbit.Create, keyed by strong id, and every
+     *          instance retains its world lease so the controller's world and journal pointers
+     *          stay valid until the instance retires. Drag, wheel and extent changes broadcast
+     *          to all instances whose world is still live; a closed world stops its instances'
+     *          forwarding only. Released instances are drained (camera destroyed while the
+     *          world lives) at the head of every handler and at stop — an instance released
+     *          with no subsequent event survives until then, bounded by the provider lifetime.
      */
     class FEngineOrbitModule final : public FEngineModule
     {
@@ -55,25 +58,35 @@ namespace Runtime
 
     private:
 
-        [[nodiscard]] TRuntimeResult<void> OnInitialize ( const FBusRequestContext &,
-                                                          const FOrbitInitializeDesc &InDesc ) noexcept;
-        [[nodiscard]] TRuntimeResult<void> OnReset ( const FBusRequestContext &, const FOrbitResetRequest &InRequest ) noexcept;
-        [[nodiscard]] Bool HasLiveWorld () const noexcept;
+        struct FOrbitInstance final
+        {
+            FOrbitController Orbit;
+            TSharedPtr<Internal::FWorldLease> WorldLease;
+            TSharedPtr<Internal::FOrbitLeaseState> LeaseState;
+            Float32 AppliedAspect = 1.0F;
+        };
+
+        [[nodiscard]] TRuntimeResult<FOrbitHandle> OnCreate ( const FBusRequestContext &, const FOrbitDesc &InDesc ) noexcept;
+        void OnReset ( const FOrbitResetRequest &InRequest ) noexcept;
+        [[nodiscard]] Bool HasLiveWorld ( const FOrbitInstance &InInstance ) const noexcept;
+        void ApplyPendingAspects () noexcept;
+        void OnFrameUpdate ( const FBusFrameTick & ) noexcept;
+        void DrainReleasedInstances () noexcept;
+        void DestroyInstanceCamera ( FOrbitInstance &InOutInstance ) noexcept;
         void OnMouseDown ( const FInputMouseDown &InEvent ) noexcept;
         void OnMouseUp ( const FInputMouseUp &InEvent ) noexcept;
         void OnMouseMove ( const FInputMouseMove &InEvent ) noexcept;
         void OnMouseWheel ( const FInputMouseWheel &InEvent ) noexcept;
+        void OnFocusChanged ( const FInputFocusChanged &InEvent ) noexcept;
         void OnWindowExtent ( const FRenderExtent3D &InExtent ) noexcept;
 
     private:
 
         const FEngineConfig &Config;
-        FOrbitController Orbit;
-        TSharedPtr<Internal::FWorldLease> WorldLease;
-        Float32 Aspect            = 1.0F;
-        Bool bInitialized         = false;
-        Bool bInitializeAttempted = false;
-        Bool bDragging            = false;
+        TMap<FOrbitId, FOrbitInstance> Instances;
+        UInt64 NextOrbitId = 1ULL;
+        Float32 Aspect     = 1.0F;
+        Bool bDragging     = false;
     };
 
 } // namespace Runtime

@@ -48,6 +48,7 @@ namespace Runtime
         WiringError,
         PlatformInitializationFailed,
         WindowCreationFailed,
+        InvalidDesc,
     };
 
     /**

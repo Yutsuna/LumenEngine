@@ -8,6 +8,7 @@
 #include <Engine/EngineRuntimeLoop.hpp>
 
 #include <Engine/Modules/EngineApplicationModule.hpp>
+#include <Engine/Modules/EngineInputModule.hpp>
 #include <Engine/Modules/EngineOrbitModule.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineShaderModule.hpp>
@@ -249,6 +250,14 @@ void Lumen::Runtime::FEngineRuntime::PopulateModules ()
         Modules.emplace_back( MakeUnique<FEngineApplicationModule>( Bus ) );
         Modules.emplace_back( MakeUnique<FEngineWindowModule>( Bus, Config ) );
     }
+
+    /**
+     * INFO: Start/stop ordering contract for action registrations: the Input provider starts
+     *       before every subscribing module (providers precede clients in this list) and stops
+     *       after them (reverse order), so register/unregister requests always find it alive in
+     *       the stock composition. Manual compositions own the same ordering.
+     */
+    Modules.emplace_back( MakeUnique<FEngineInputModule>( Bus, Config ) );
 
     Modules.emplace_back( MakeUnique<FEngineWorldModule>( Bus ) );
 

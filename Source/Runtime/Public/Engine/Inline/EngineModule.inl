@@ -78,6 +78,40 @@ struct Lumen::Runtime::Internal::TRouteBinding final : Lumen::Runtime::Internal:
     }
 };
 
+/* */
+
+/**
+ * @struct TButtonBinding
+ * @brief Owned {self, parameter-less method} pair erased to a raw context for button actions.
+ */
+template <typename TSelf> struct Lumen::Runtime::Internal::TButtonBinding final : Lumen::Runtime::Internal::FModuleBinding
+{
+    using FPayload = Lumen::FInputButtonPressed;
+
+    TSelf *Self                        = nullptr;
+    void ( TSelf::*Method )() noexcept = nullptr;
+
+    TButtonBinding ( TSelf *const InSelf, void ( TSelf::*const InMethod )() noexcept ) noexcept
+        : Self( InSelf ), Method( InMethod )
+    {
+        /* */
+    }
+
+    /* */
+
+    static void Invoke ( void *const InErasedBinding, const FPayload & ) noexcept
+    {
+        auto *Binding = static_cast<TButtonBinding *>( InErasedBinding );
+
+        /**
+         * INFO: Copied before the call for the same reentrant-stop reason as TModuleBinding.
+         */
+        TSelf *const Self                        = Binding->Self;
+        void ( TSelf::*const Method )() noexcept = Binding->Method;
+        ::Lumen::Invoke( Method, Self );
+    }
+};
+
 /**
  * Public
  */
@@ -122,6 +156,7 @@ inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::OnSta
         bStarted = false;
         Subscriptions.clear();
         Bindings.clear();
+        ReleaseInputRegistrations();
         if ( Bus != nullptr )
         {
             Bus->Detach( Name );
@@ -147,6 +182,7 @@ inline void Lumen::Runtime::FEngineModule::OnStop () noexcept
     }
     bStopped = true;
     OnStopImpl();
+    ReleaseInputRegistrations();
     Subscriptions.clear();
 
     /**
@@ -191,6 +227,21 @@ void Lumen::Runtime::FEngineModule::SubscribeBound ( TUniquePtr<TBinding> InBind
         InTopic, TDelegateCallback<const typename TBinding::FPayload &>{ .Context = Erased, .Function = InInvoke }, Name,
         InNeed );
     TrackBinding( std::move( Subscription ), std::move( InBinding ) );
+}
+
+/* */
+
+inline void Lumen::Runtime::FEngineModule::ReleaseInputRegistrations () noexcept
+{
+    /**
+     * INFO: Fire-and-forget on purpose: the provider is stopped after its clients in the runtime
+     *       composition, and when it is already gone the drop is counted at most once by the bus.
+     */
+    if ( RegisteredInputActions > 0U and Bus != nullptr )
+    {
+        Bus->Send( ::Lumen::Topics::Input::UnregisterOwner, Lumen::FInputUnregisterOwner{ .Owner = FString( Name ) } );
+        RegisteredInputActions = 0U;
+    }
 }
 
 /* */
@@ -250,6 +301,133 @@ void Lumen::Runtime::FEngineModule::Subscribe ( const TBusCommandTopic<TPayload>
 
     using FBinding = Lumen::Runtime::Internal::TModuleBinding<TPayload, TSelf>;
     SubscribeBound( MakeUnique<FBinding>( InSelf, InMethod ), &FBinding::Invoke, InTopic, InNeed );
+}
+
+/* */
+
+template <typename TRequest>
+Lumen::Runtime::TRuntimeResult<Lumen::Bool>
+Lumen::Runtime::FEngineModule::RegisterInputAction ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                     const TRequest &InRequest,
+                                                     const EBusTopicNeed InNeed ) noexcept
+{
+    TExpected<TRuntimeResult<void>, EBusError> Transport =
+        Bus->Request( InTopic, InRequest, FBusRequestContext{ .Caller = Name } );
+    if ( not Transport )
+    {
+        if ( Transport.Error() == EBusError::NoResponder and InNeed == EBusTopicNeed::Optional )
+        {
+            return false;
+        }
+        FString Message{ InTopic.Name.data(), InTopic.Name.size() };
+        Message += ": ";
+        Message += Transport.Error() == EBusError::NoResponder ? "no Input provider is registered." : "payload mismatch.";
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::ServiceUnavailable, std::move( Message ) );
+    }
+    if ( not *Transport )
+    {
+        return MakeUnexpected<FRuntimeError>( std::move( *Transport ).Error() );
+    }
+    return true;
+}
+
+/* */
+
+template <typename TSelf>
+Lumen::Runtime::TRuntimeResult<void>
+Lumen::Runtime::FEngineModule::Subscribe ( const Lumen::FInputAxis2DAction &InAction,
+                                           TSelf *const InSelf,
+                                           void ( TSelf::*const InMethod )( const Lumen::FInputAxis2D & ) noexcept,
+                                           const EBusTopicNeed InNeed ) noexcept
+{
+    LUMEN_ASSERT( InSelf != nullptr and InMethod != nullptr );
+    if ( InSelf == nullptr or InMethod == nullptr or bStopped ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
+                               "Input axis subscription requires a live module and a valid handler." );
+    }
+
+    /**
+     * INFO: Registration first, subscription second: a collision leaves nothing behind, and the
+     *       provider's neutral Latest publication replays into the subscription created below.
+     *       The counter is incremented before subscribing so a reentrant stop during that replay
+     *       releases the registration through the normal OnStop path.
+     */
+    LUMEN_EXPECT( bRegistered, RegisterInputAction( ::Lumen::Topics::Input::RegisterAxis, InAction, InNeed ) );
+    if ( bRegistered )
+    {
+        ++RegisteredInputActions;
+    }
+
+    /**
+     * INFO: The provider's neutral publication inside Request may have stopped this module
+     *       reentrantly, when the counter was still zero and Release could not fire: release
+     *       the just-made registration now and subscribe nothing.
+     */
+    if ( bStopped ) [[unlikely]]
+    {
+        ReleaseInputRegistrations();
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
+                               "Module was stopped during input axis registration." );
+    }
+
+    const TBusEventTopic<Lumen::FInputAxis2D> Topic{ .Name = InAction.Name, .Retention = EBusTopicRetention::Latest };
+    using FBinding = Lumen::Runtime::Internal::TModuleBinding<Lumen::FInputAxis2D, TSelf>;
+    SubscribeBound( MakeUnique<FBinding>( InSelf, InMethod ), &FBinding::Invoke, Topic, InNeed );
+
+    if ( bStopped ) [[unlikely]]
+    {
+        /**
+         * INFO: The retained replay stopped this module reentrantly: OnStop already released the
+         *       registration counted above and TrackBinding discarded the subscription.
+         */
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
+                               "Module was stopped during input axis subscription replay." );
+    }
+    return {};
+}
+
+/* */
+
+template <typename TSelf>
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::Subscribe ( const Lumen::FInputButtonAction &InAction,
+                                                                                TSelf *const InSelf,
+                                                                                void ( TSelf::*const InMethod )() noexcept,
+                                                                                const EBusTopicNeed InNeed ) noexcept
+{
+    LUMEN_ASSERT( InSelf != nullptr and InMethod != nullptr );
+    if ( InSelf == nullptr or InMethod == nullptr or bStopped ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
+                               "Input button subscription requires a live module and a valid handler." );
+    }
+
+    /**
+     * INFO: Same register-first contract as the axis overload; button topics retain nothing, so
+     *       no replay can stop the module here — the count still precedes the subscription.
+     */
+    LUMEN_EXPECT( bRegistered, RegisterInputAction( ::Lumen::Topics::Input::RegisterButton, InAction, InNeed ) );
+    if ( bRegistered )
+    {
+        ++RegisteredInputActions;
+    }
+    if ( bStopped ) [[unlikely]]
+    {
+        ReleaseInputRegistrations();
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
+                               "Module was stopped during input button registration." );
+    }
+
+    const TBusEventTopic<Lumen::FInputButtonPressed> Topic{ .Name = InAction.Name };
+    using FBinding = Lumen::Runtime::Internal::TButtonBinding<TSelf>;
+    SubscribeBound( MakeUnique<FBinding>( InSelf, InMethod ), &FBinding::Invoke, Topic, InNeed );
+
+    if ( bStopped ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
+                               "Module was stopped during input button subscription." );
+    }
+    return {};
 }
 
 /* */

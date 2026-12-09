@@ -5,13 +5,28 @@
 
 #pragma once
 
+#include <Core/CoreTypes.hpp>
+
+#include <Generic/GenericApplicationInput.hpp>
+
 #include <HAL/PlatformTime.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <RuntimeExport.hpp>
 #include <String/String.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
+
+/**
+ * @enum ERenderReadbackPolicy
+ * @brief Selects readback by surface role instead of client-side device probes.
+ */
+enum class ERenderReadbackPolicy : UInt8
+{
+    None,
+    WhenHeadless,
+};
 
 namespace Runtime
 {
@@ -35,6 +50,11 @@ namespace Runtime
         Bool bHDR        = false;
         Bool bRayTracing = false;
 
+        ERenderReadbackPolicy Readback = ERenderReadbackPolicy::WhenHeadless;
+
+        /** @brief Live CPU asset capacity of the global registry, enforced at session open. */
+        USize AssetCapacity = 64ULL;
+
         FString AdapterName;
     };
 
@@ -52,12 +72,39 @@ namespace Runtime
     };
 
     /**
+     * @struct FInputAxisBindingOverride
+     * @brief Complete replacement direction bindings for one named axis action.
+     * @details Entries (not a map) so the reflected configuration parser can carry them; the
+     *          provider looks them up by action name at registration time (a cold path).
+     */
+    struct FInputAxisBindingOverride final
+    {
+        FString Name;
+        TVector<EKeys::Type> Left;
+        TVector<EKeys::Type> Right;
+        TVector<EKeys::Type> Up;
+        TVector<EKeys::Type> Down;
+    };
+
+    /**
+     * @struct FInputButtonBindingOverride
+     * @brief Complete replacement key set for one named button action.
+     */
+    struct FInputButtonBindingOverride final
+    {
+        FString Name;
+        TVector<EKeys::Type> Keys;
+    };
+
+    /**
      * @struct FInputConfig
      * @brief Input settings.
      */
     struct FInputConfig final
     {
         Float32 MouseSensitivity = 1.0F;
+        TVector<FInputAxisBindingOverride> AxisOverrides;
+        TVector<FInputButtonBindingOverride> ButtonOverrides;
     };
 
     /**

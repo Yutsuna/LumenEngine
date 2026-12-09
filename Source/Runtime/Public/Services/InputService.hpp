@@ -10,6 +10,9 @@
 #include <Generic/GenericApplicationInput.hpp>
 
 #include <Engine/EngineBus.hpp>
+#include <Errors/RuntimeError.hpp>
+#include <Memory/Span.hpp>
+#include <String/String.hpp>
 
 namespace Lumen
 {
@@ -86,6 +89,71 @@ struct FInputMouseWheel
     Int32 Delta = 0; /**< Raw, unscaled wheel delta. */
 };
 
+/**
+ * @struct FInputFocusChanged
+ * @brief Window keyboard-focus transition, published after any synthetic releases on focus loss.
+ */
+struct FInputFocusChanged
+{
+    Bool bFocused = false;
+};
+
+/**
+ * @struct FInputAxis2D
+ * @brief Instantaneous 2D axis value: each component in [-1, +1], opposites cancel, no diagonal normalization.
+ */
+struct FInputAxis2D final
+{
+    Float32 X = 0.0F;
+    Float32 Y = 0.0F;
+
+    constexpr Bool operator==( const FInputAxis2D & ) const noexcept = default;
+};
+
+/**
+ * @struct FInputButtonPressed
+ * @brief Empty payload of a button action topic: publication means the press edge happened.
+ */
+struct FInputButtonPressed final
+{
+    /* */
+};
+
+/**
+ * @struct FInputAxis2DAction
+ * @brief Named axis binding as data; subscribing through FEngineModule registers it with the provider.
+ * @details The key spans are borrowed for the subscription call only: the Input provider copies
+ *          them into owned, override-resolved storage before the registration reply. The topic
+ *          materialized from Name is a Latest event topic carrying FInputAxis2D.
+ */
+struct FInputAxis2DAction final
+{
+    FStringView Name;
+    TSpan<const EKeys::Type> Left;
+    TSpan<const EKeys::Type> Right;
+    TSpan<const EKeys::Type> Up;
+    TSpan<const EKeys::Type> Down;
+};
+
+/**
+ * @struct FInputButtonAction
+ * @brief Named button binding as data; fires on the press edge of any bound key, repeats filtered.
+ */
+struct FInputButtonAction final
+{
+    FStringView Name;
+    TSpan<const EKeys::Type> Keys;
+};
+
+/**
+ * @struct FInputUnregisterOwner
+ * @brief Command payload releasing every action registration of one module.
+ */
+struct FInputUnregisterOwner final
+{
+    FString Owner;
+};
+
 namespace Topics
 {
 
@@ -116,6 +184,20 @@ namespace Topics
 
         /** @brief Topic for mouse wheel events. */
         inline constexpr Runtime::TBusEventTopic<FInputMouseWheel> MouseWheel{ .Name = "Input.MouseWheel" };
+
+        /** @brief Topic for window focus transitions; follows the synthetic releases on focus loss. */
+        inline constexpr Runtime::TBusEventTopic<FInputFocusChanged> FocusChanged{ .Name = "Input.FocusChanged" };
+
+        /** @brief Registers one axis action binding (owned copy) for the calling module. */
+        inline constexpr Runtime::TBusRequestTopic<FInputAxis2DAction, Runtime::TRuntimeResult<void>> RegisterAxis{
+            .Name = "Input.RegisterAxis" };
+
+        /** @brief Registers one button action binding (owned copy) for the calling module. */
+        inline constexpr Runtime::TBusRequestTopic<FInputButtonAction, Runtime::TRuntimeResult<void>> RegisterButton{
+            .Name = "Input.RegisterButton" };
+
+        /** @brief Releases every action registration of the named module (sent on module stop). */
+        inline constexpr Runtime::TBusCommandTopic<FInputUnregisterOwner> UnregisterOwner{ .Name = "Input.UnregisterOwner" };
 
     } // namespace Input
 

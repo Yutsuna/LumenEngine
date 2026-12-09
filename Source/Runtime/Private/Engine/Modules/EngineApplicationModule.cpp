@@ -5,6 +5,9 @@
 
 #include <Engine/Modules/EngineApplicationModule.hpp>
 
+#include <Algo/Any.hpp>
+#include <Algo/ForEach.hpp>
+
 #include <Core/CoreDefinitions.hpp>
 #include <Generic/GenericApplication.hpp>
 #include <Generic/GenericWindow.hpp>
@@ -12,6 +15,7 @@
 #include <Services/InputService.hpp>
 
 #include <limits>
+#include <utility>
 
 #if defined( LUMEN_PLATFORM_LINUX )
     #include <Linux/LinuxApplication.hpp>
@@ -58,6 +62,18 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey,
     {
         Owner->Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
     }
+
+    /**
+     * INFO: Only the press edge enters the held set: repeats are published raw for consumers that
+     *       care, but must never double-track a key (focus synthesis would release it twice).
+     */
+    if ( not bIsRepeated and not Algo::AnyOf( PressedKeys, [InKey] ( const EKeys::Type InPressed ) noexcept -> Bool
+    {
+        return InPressed == InKey;
+    } ) )
+    {
+        PressedKeys.push_back( InKey );
+    }
     Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }
 
@@ -65,6 +81,18 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey,
 
 void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
 {
+    /**
+     * INFO: Erasure needs the index, which Algo does not hand back (core-abstractions §5.2): one
+     *       manual pass over a press-ordered set that stays tiny.
+     */
+    for ( USize Index = 0ULL; Index < PressedKeys.size(); ++Index )
+    {
+        if ( PressedKeys[Index] == InKey )
+        {
+            PressedKeys.erase( PressedKeys.begin() + static_cast<ISize>( Index ) );
+            break;
+        }
+    }
     Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }
 
@@ -72,6 +100,13 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, c
 
 void Lumen::Runtime::FEngineMessageHandler::OnMouseDown ( const EMouseButton::Type InMouseButton ) noexcept
 {
+    if ( not Algo::AnyOf( PressedButtons, [InMouseButton] ( const EMouseButton::Type InPressed ) noexcept -> Bool
+    {
+        return InPressed == InMouseButton;
+    } ) )
+    {
+        PressedButtons.push_back( InMouseButton );
+    }
     Owner->Publish( Topics::Input::MouseDown, FInputMouseDown{ InMouseButton } );
 }
 
@@ -79,7 +114,57 @@ void Lumen::Runtime::FEngineMessageHandler::OnMouseDown ( const EMouseButton::Ty
 
 void Lumen::Runtime::FEngineMessageHandler::OnMouseUp ( const EMouseButton::Type InMouseButton ) noexcept
 {
+    for ( USize Index = 0ULL; Index < PressedButtons.size(); ++Index )
+    {
+        if ( PressedButtons[Index] == InMouseButton )
+        {
+            PressedButtons.erase( PressedButtons.begin() + static_cast<ISize>( Index ) );
+            break;
+        }
+    }
     Owner->Publish( Topics::Input::MouseUp, FInputMouseUp{ InMouseButton } );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnWindowFocusChanged ( const TSharedRef<FGenericWindow> &,
+                                                                   const Bool bFocused ) noexcept
+{
+    if ( bFocused )
+    {
+        Owner->Publish( Topics::Input::FocusChanged, FInputFocusChanged{ .bFocused = true } );
+        return;
+    }
+
+    /**
+     * INFO: The platform will deliver no KeyUp/MouseUp for inputs held across the loss, so the
+     *       provider synthesizes them in press order: every raw consumer stays consistent,
+     *       axes recompute to zero from the releases, and a later physical release is an
+     *       idempotent no-op in the (now empty) held set. FocusChanged comes last. Both sets
+     *       are snapshotted and cleared before any publish: a subscriber may stop this module
+     *       mid-synthesis, destroying this handler under the loop.
+     */
+    TVector<EKeys::Type> ReleasedKeys           = std::move( PressedKeys );
+    TVector<EMouseButton::Type> ReleasedButtons = std::move( PressedButtons );
+    PressedKeys.clear();
+    PressedButtons.clear();
+    bHasLastMousePosition = false;
+
+    /**
+     * INFO: Owner is hoisted before the loop: a subscriber may stop the Application module
+     *       mid-synthesis, destroying this handler — the remaining publishes must not read
+     *       through the freed `this`.
+     */
+    FEngineApplicationModule *const PublishingOwner = Owner;
+    Algo::ForEach( ReleasedKeys, [PublishingOwner] ( const EKeys::Type InKey ) noexcept
+    {
+        PublishingOwner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = false } );
+    } );
+    Algo::ForEach( ReleasedButtons, [PublishingOwner] ( const EMouseButton::Type InButton ) noexcept
+    {
+        PublishingOwner->Publish( Topics::Input::MouseUp, FInputMouseUp{ .Button = InButton } );
+    } );
+    PublishingOwner->Publish( Topics::Input::FocusChanged, FInputFocusChanged{ .bFocused = false } );
 }
 
 /* */
@@ -165,6 +250,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::O
     Advertise( Topics::Input::MouseDoubleClick );
     Advertise( Topics::Input::MouseMove );
     Advertise( Topics::Input::MouseWheel );
+    Advertise( Topics::Input::FocusChanged );
 
     /**
      * INFO: Respond to Native Window Create requests from the bus.

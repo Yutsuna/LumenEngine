@@ -10,6 +10,7 @@
 
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
+#include <String/StringUtils.hpp>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeWorld, "RuntimeWorld" );
 
@@ -48,7 +49,8 @@ void RetireWorldCaches ( Lumen::Runtime::FEngineBus *const Bus, const Lumen::Run
  * Public
  */
 
-Lumen::Runtime::Internal::FWorldLease::FWorldLease ( const FWorldDesc &InDesc ) noexcept : World( InDesc )
+Lumen::Runtime::Internal::FWorldLease::FWorldLease ( const FWorldDesc &InDesc ) noexcept
+    : World( InDesc ), TickFailurePolicy( InDesc.TickFailurePolicy )
 {
     Journal.Reserve( FWorldIngressJournal::DefaultCapacity );
     World.SetIngressJournal( &Journal );
@@ -191,6 +193,29 @@ void Lumen::Runtime::FEngineWorldModule::OnStopImpl () noexcept
 Lumen::Runtime::TRuntimeResult<Lumen::FWorldOwner>
 Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FBusRequestContext &, const FWorldDesc &InDesc ) noexcept
 {
+    /**
+     * INFO: The compiled-in descriptor gate: the FWorld constructor cannot fail, so the reserve
+     *       bound and the policy enum are rejected here, before any storage exists.
+     */
+    if ( const TExpected<void, EWorldDescError> Valid = InDesc.Validate(); not Valid ) [[unlikely]]
+    {
+        FString Message;
+        switch ( Valid.Error() )
+        {
+        case EWorldDescError::CapacityOutOfRange:
+            Message = "World capacities exceed the construction reserve bound of ";
+            Message += ToString( static_cast<UInt64>( MaxWorldCapacity ) );
+            Message += ".";
+            break;
+        case EWorldDescError::InvalidTickFailurePolicy:
+            Message = "Unknown tick failure policy (value ";
+            Message += ToString( static_cast<UInt64>( InDesc.TickFailurePolicy ) );
+            Message += ").";
+            break;
+        }
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc, std::move( Message ) );
+    }
+
     TSharedRef<Internal::FWorldLease> Lease = MakeShared<Internal::FWorldLease>( InDesc );
     Bus->RegisterActorEventCache( Lease->World.GetWorldId(), ActorEventCacheCapacity( InDesc.MaxActors ) );
     Worlds.emplace_back( Lease );
@@ -230,6 +255,16 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
             {
                 LUMEN_LOG_ERROR( LogRuntimeWorld, "World tick failed (error {}).", Lumen::Meta::EnumName( Result.Error() ) );
                 Lease->LastLoggedTickError.Emplace( Result.Error() );
+            }
+
+            /**
+             * INFO: The per-world policy is applied by the provider itself: fail-fast worlds ask
+             *       the runtime loop to exit (effective at the next frame boundary), Continue
+             *       worlds keep the diagnostic above and nothing else.
+             */
+            if ( Lease->TickFailurePolicy == ETickFailurePolicy::RequestExit )
+            {
+                Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
             }
         }
         else
