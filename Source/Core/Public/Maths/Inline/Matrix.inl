@@ -430,7 +430,7 @@ namespace Maths
         static_assert( sizeof( TMatrix<Type, Rows, Columns> ) == Rows * Columns * sizeof( Type ),
                        "AsBytes requires padding-free contiguous column storage." );
 
-        return TSpan<const Byte>( reinterpret_cast<const Byte *>( &InMatrix ), sizeof( InMatrix ) );
+        return { reinterpret_cast<const Byte *>( &InMatrix ), sizeof( InMatrix ) };
     }
 
     /* */

@@ -39,6 +39,12 @@ namespace Lumen
 /** @brief To lower ASCII (Branchless-friendly single comparison) */
 [[nodiscard]] constexpr AnsiChar ToLower ( const AnsiChar InChar ) noexcept;
 
+/** @brief Checks if the given character is an ASCII alpha character. */
+[[nodiscard]] constexpr Bool IsAlpha ( const AnsiChar InChar ) noexcept;
+
+/** @brief Checks if the given character is an ASCII alpha-numeric character. */
+[[nodiscard]] constexpr Bool IsAlphaNumeric ( const AnsiChar InChar ) noexcept;
+
 /** @brief Checks if the given character is an ASCII identifier character. */
 [[nodiscard]] constexpr Bool IsAsciiIdentifierChar ( const AnsiChar InCharacter ) noexcept;
 
