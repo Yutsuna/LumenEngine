@@ -36,19 +36,43 @@ private:
 };
 
 /**
- * @struct FRenderAssetId
- * @brief Identifies content supplied by the asset layer, never a native or RHI resource.
+ * @struct FRenderGeometryId
+ * @brief Identifies engine-registered geometry content, never a native or RHI resource.
+ * @details Distinct from FRenderMaterialId by type: a geometry identifier can never be
+ *          assigned to a material slot. Allocated monotonically by the runtime asset registry.
  */
-struct SCENE_EXPORT FRenderAssetId final
+struct SCENE_EXPORT FRenderGeometryId final
 {
-    constexpr FRenderAssetId () noexcept = default;
-    constexpr explicit FRenderAssetId ( UInt64 InValue ) noexcept;
+    constexpr FRenderGeometryId () noexcept = default;
+    constexpr explicit FRenderGeometryId ( UInt64 InValue ) noexcept;
 
     [[nodiscard]] constexpr Bool IsValid () const noexcept;
     [[nodiscard]] constexpr UInt64 GetValue () const noexcept;
 
-    constexpr Bool operator==( const FRenderAssetId & ) const noexcept  = default;
-    constexpr auto operator<=>( const FRenderAssetId & ) const noexcept = default;
+    constexpr Bool operator==( const FRenderGeometryId & ) const noexcept  = default;
+    constexpr auto operator<=>( const FRenderGeometryId & ) const noexcept = default;
+
+private:
+
+    UInt64 Value = 0ULL;
+};
+
+/**
+ * @struct FRenderMaterialId
+ * @brief Identifies engine-registered material content, never a native or RHI resource.
+ * @details Distinct from FRenderGeometryId by type: a material identifier can never be
+ *          assigned to a geometry slot. Allocated monotonically by the runtime asset registry.
+ */
+struct SCENE_EXPORT FRenderMaterialId final
+{
+    constexpr FRenderMaterialId () noexcept = default;
+    constexpr explicit FRenderMaterialId ( UInt64 InValue ) noexcept;
+
+    [[nodiscard]] constexpr Bool IsValid () const noexcept;
+    [[nodiscard]] constexpr UInt64 GetValue () const noexcept;
+
+    constexpr Bool operator==( const FRenderMaterialId & ) const noexcept  = default;
+    constexpr auto operator<=>( const FRenderMaterialId & ) const noexcept = default;
 
 private:
 
@@ -56,12 +80,17 @@ private:
 };
 
 inline constexpr FRenderProxyId InvalidRenderProxyId{};
-inline constexpr FRenderAssetId InvalidRenderAssetId{};
+inline constexpr FRenderGeometryId InvalidRenderGeometryId{};
+inline constexpr FRenderMaterialId InvalidRenderMaterialId{};
 
 static_assert( Concepts::CTriviallyCopyable<FRenderProxyId>, "Render proxy IDs must remain trivial values." );
-static_assert( Concepts::CTriviallyCopyable<FRenderAssetId>, "Render asset IDs must remain trivial values." );
+static_assert( Concepts::CTriviallyCopyable<FRenderGeometryId>, "Render geometry IDs must remain trivial values." );
+static_assert( Concepts::CTriviallyCopyable<FRenderMaterialId>, "Render material IDs must remain trivial values." );
 static_assert( sizeof( FRenderProxyId ) == sizeof( UInt64 ), "Render proxy IDs must not carry ownership or auxiliary state." );
-static_assert( sizeof( FRenderAssetId ) == sizeof( UInt64 ), "Render asset IDs must not carry ownership or auxiliary state." );
+static_assert( sizeof( FRenderGeometryId ) == sizeof( UInt64 ),
+               "Render geometry IDs must not carry ownership or auxiliary state." );
+static_assert( sizeof( FRenderMaterialId ) == sizeof( UInt64 ),
+               "Render material IDs must not carry ownership or auxiliary state." );
 
 } // namespace Lumen
 

@@ -37,11 +37,11 @@ namespace
     FRenderMeshRecord MakeMesh ( const UInt64 InProxyId, const USize InTransformIndex ) noexcept
     {
         return FRenderMeshRecord{
-            .ProxyId         = FRenderProxyId{ InProxyId },
-            .MeshAssetId     = FRenderAssetId{ InProxyId + 1000ULL },
-            .MaterialAssetId = FRenderAssetId{ InProxyId + 2000ULL },
-            .TransformIndex  = InTransformIndex,
-            .Flags           = ERenderMeshFlags::Visible | ERenderMeshFlags::CastsShadow,
+            .ProxyId        = FRenderProxyId{ InProxyId },
+            .GeometryId     = FRenderGeometryId{ InProxyId + 1000ULL },
+            .MaterialId     = FRenderMaterialId{ InProxyId + 2000ULL },
+            .TransformIndex = InTransformIndex,
+            .Flags          = ERenderMeshFlags::Visible | ERenderMeshFlags::CastsShadow,
         };
     }
 
@@ -85,7 +85,7 @@ namespace
             LUMEN_CHECK_EQ( InView.Cameras[Index].ProxyId.GetValue(), ExpectedIds[Index] );
             LUMEN_CHECK_EQ( InView.Lights[Index].ProxyId.GetValue(), ExpectedIds[Index] );
             LUMEN_CHECK_EQ( InView.Meshes[Index].TransformIndex, Index );
-            LUMEN_CHECK_EQ( InView.Meshes[Index].MeshAssetId.GetValue(), ExpectedIds[Index] + 1000ULL );
+            LUMEN_CHECK_EQ( InView.Meshes[Index].GeometryId.GetValue(), ExpectedIds[Index] + 1000ULL );
             LUMEN_CHECK_TRUE( InView.Transforms[Index].WorldTransform ==
                               Maths::FMat4x4f::Translate(
                                   Maths::FVec3f{ ExpectedOffsets[Index], ExpectedOffsets[Index], ExpectedOffsets[Index] } ) );
@@ -140,7 +140,7 @@ namespace
         LUMEN_CHECK_EQ( View.Header.FrameIndex, 9ULL );
         LUMEN_CHECK_EQ( View.Header.SnapshotSequence, 1ULL );
         LUMEN_CHECK_EQ( View.Transforms[0].ProxyId.GetValue(), 42ULL );
-        LUMEN_CHECK_EQ( View.Meshes[0].MeshAssetId.GetValue(), 1042ULL );
+        LUMEN_CHECK_EQ( View.Meshes[0].GeometryId.GetValue(), 1042ULL );
         LUMEN_CHECK_EQ( View.Cameras[0].ProxyId.GetValue(), 42ULL );
         LUMEN_CHECK_EQ( View.Lights[0].ProxyId.GetValue(), 42ULL );
         LUMEN_CHECK_EQ( Stream.GetLastPublishedSequence(), 1ULL );
@@ -455,26 +455,26 @@ namespace
     LUMEN_TEST( FRenderSnapshotView, FindMeshReturnsFirstVisibleMatch )
     {
         FRenderMeshRecord Hidden     = MakeMesh( 1ULL, 0ULL );
-        Hidden.MeshAssetId           = FRenderAssetId{ 7ULL };
+        Hidden.GeometryId            = FRenderGeometryId{ 7ULL };
         Hidden.Flags                 = ERenderMeshFlags::None;
         FRenderMeshRecord First      = MakeMesh( 2ULL, 0ULL );
-        First.MeshAssetId            = FRenderAssetId{ 7ULL };
+        First.GeometryId             = FRenderGeometryId{ 7ULL };
         FRenderMeshRecord Second     = MakeMesh( 3ULL, 0ULL );
-        Second.MeshAssetId           = FRenderAssetId{ 7ULL };
+        Second.GeometryId            = FRenderGeometryId{ 7ULL };
         FRenderMeshRecord Unauthored = MakeMesh( 5ULL, 0ULL );
-        Unauthored.MeshAssetId       = InvalidRenderAssetId;
+        Unauthored.GeometryId        = InvalidRenderGeometryId;
         const TVector<FRenderMeshRecord> Meshes{ Hidden, First, Second, MakeMesh( 4ULL, 0ULL ), Unauthored };
 
         FRenderSnapshotView View;
         View.Meshes = MakeSpan( Meshes );
 
-        const FRenderMeshRecord *Found = View.FindMesh( FRenderAssetId{ 7ULL } );
+        const FRenderMeshRecord *Found = View.FindMesh( FRenderGeometryId{ 7ULL } );
         LUMEN_CHECK_TRUE( Found == &Meshes[1] );
-        LUMEN_CHECK_TRUE( View.FindMesh( FRenderAssetId{ 999ULL } ) == nullptr );
+        LUMEN_CHECK_TRUE( View.FindMesh( FRenderGeometryId{ 999ULL } ) == nullptr );
         /**
          * INFO: Matching is by equality only: the invalid ID finds a mesh authored with that same ID.
          */
-        LUMEN_CHECK_TRUE( View.FindMesh( InvalidRenderAssetId ) == &Meshes[4] );
+        LUMEN_CHECK_TRUE( View.FindMesh( InvalidRenderGeometryId ) == &Meshes[4] );
     }
 
     LUMEN_TEST( FRenderSnapshotView, GetTransformGuardsOutOfRangeIndex )

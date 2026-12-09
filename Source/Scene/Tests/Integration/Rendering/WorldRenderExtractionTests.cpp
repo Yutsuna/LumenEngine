@@ -82,11 +82,11 @@ namespace
         TSharedRef<FExtractionActor> Second = SpawnRegistered( World, 20.0F );
 
         FRenderMeshRecord Mesh = {
-            .ProxyId         = FRenderProxyId{ Second->GetId() },
-            .MeshAssetId     = FRenderAssetId{ 900ULL },
-            .MaterialAssetId = FRenderAssetId{ 901ULL },
-            .TransformIndex  = 0ULL,
-            .Flags           = ERenderMeshFlags::Visible | ERenderMeshFlags::CastsShadow,
+            .ProxyId        = FRenderProxyId{ Second->GetId() },
+            .GeometryId     = FRenderGeometryId{ 900ULL },
+            .MaterialId     = FRenderMaterialId{ 901ULL },
+            .TransformIndex = 0ULL,
+            .Flags          = ERenderMeshFlags::Visible | ERenderMeshFlags::CastsShadow,
         };
         World.GetRenderContent().Meshes.emplace_back( Mesh );
         LUMEN_CHECK_HAS_VALUE(
@@ -120,7 +120,7 @@ namespace
             ++SecondRank;
         }
         LUMEN_CHECK_EQ( View.Meshes[0].TransformIndex, SecondRank );
-        LUMEN_CHECK_EQ( View.Meshes[0].MeshAssetId.GetValue(), 900ULL );
+        LUMEN_CHECK_EQ( View.Meshes[0].GeometryId.GetValue(), 900ULL );
         LUMEN_CHECK_EQ( View.Cameras[0].ProxyId.GetValue(), First->GetId() );
         LUMEN_CHECK_EQ( View.Lights[0].ProxyId.GetValue(), Third->GetId() );
         CheckPublishedSequence( World, 1ULL );
@@ -240,7 +240,7 @@ namespace
         TSharedRef<FExtractionActor> Fourth = SpawnRegistered( World, 4.0F );
 
         World.GetRenderContent().Meshes.emplace_back( FRenderMeshRecord{
-            .ProxyId = FRenderProxyId{ Fourth->GetId() }, .MeshAssetId = FRenderAssetId{ 42ULL }, .MaterialAssetId = {} } );
+            .ProxyId = FRenderProxyId{ Fourth->GetId() }, .GeometryId = FRenderGeometryId{ 42ULL }, .MaterialId = {} } );
 
         /** INFO: Warm up every scratch array and the triple-buffer slot before measuring. */
         LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );

@@ -39,11 +39,12 @@ inline const Lumen::FRenderCameraRecord *Lumen::FRenderSnapshotView::FindActiveC
 
 /* */
 
-inline const Lumen::FRenderMeshRecord *Lumen::FRenderSnapshotView::FindMesh ( const FRenderAssetId InAssetId ) const noexcept
+inline const Lumen::FRenderMeshRecord *
+Lumen::FRenderSnapshotView::FindMesh ( const FRenderGeometryId InGeometryId ) const noexcept
 {
-    return Algo::ForEachUntil( Meshes, [InAssetId] ( const FRenderMeshRecord &InCandidate ) noexcept -> Bool
+    return Algo::ForEachUntil( Meshes, [InGeometryId] ( const FRenderMeshRecord &InCandidate ) noexcept -> Bool
     {
-        return InCandidate.MeshAssetId == InAssetId and HasAnyFlags( InCandidate.Flags, ERenderMeshFlags::Visible );
+        return InCandidate.GeometryId == InGeometryId and HasAnyFlags( InCandidate.Flags, ERenderMeshFlags::Visible );
     } );
 }
 

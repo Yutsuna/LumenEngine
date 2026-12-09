@@ -37,11 +37,11 @@ struct SCENE_EXPORT FRenderSnapshotView final
     [[nodiscard]] const FRenderCameraRecord *FindActiveCamera () const noexcept;
 
     /**
-     * @brief Returns the first visible mesh with the given asset ID in snapshot order, or nullptr when none matches.
-     * @details Matching is by equality only, with no special case for the invalid asset ID. The returned
+     * @brief Returns the first visible mesh with the given geometry ID in snapshot order, or nullptr when none matches.
+     * @details Matching is by equality only, with no special case for the invalid geometry ID. The returned
      *          pointer borrows the Meshes span: valid only until the next reader swap.
      */
-    [[nodiscard]] const FRenderMeshRecord *FindMesh ( FRenderAssetId InAssetId ) const noexcept;
+    [[nodiscard]] const FRenderMeshRecord *FindMesh ( FRenderGeometryId InGeometryId ) const noexcept;
 
     /** @brief Returns a copy of the transform at the given index, or an empty optional when the index is out of range. */
     [[nodiscard]] TOptional<FRenderTransformRecord> GetTransform ( USize InIndex ) const noexcept;

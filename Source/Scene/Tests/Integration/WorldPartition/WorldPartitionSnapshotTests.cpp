@@ -102,9 +102,9 @@ namespace
     {
         const FRenderProxyId Proxy{ InActorId };
         InWorld.GetRenderContent().Meshes.emplace_back( FRenderMeshRecord{
-            .ProxyId         = Proxy,
-            .MeshAssetId     = FRenderAssetId{ 700000ULL + InActorId },
-            .MaterialAssetId = FRenderAssetId{ 800000ULL + InActorId },
+            .ProxyId    = Proxy,
+            .GeometryId = FRenderGeometryId{ 700000ULL + InActorId },
+            .MaterialId = FRenderMaterialId{ 800000ULL + InActorId },
         } );
         LUMEN_CHECK_HAS_VALUE( InWorld.TryAddCameraComponent( InActorId, FCameraComponentDesc{} ) );
         InWorld.GetRenderContent().Lights.emplace_back(
