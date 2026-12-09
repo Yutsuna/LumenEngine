@@ -14,6 +14,7 @@
 #include <Actor/ActorTypes.hpp>
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineRuntimeLoop.hpp>
+#include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineShaderModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 
@@ -543,6 +544,47 @@ namespace
             if ( Result and *Result )
             {
                 Sink += ( **Result )->InlineConstantBytes;
+            }
+        }
+
+        Lumen::Benchmarks::DoNotOptimize( Sink );
+    }
+
+    /**
+     * Geometry creation through the Renderer provider: span validation, CPU copy, monotonic
+     * identifier + lease, then retirement and the provider drain on the next PreRender tick.
+     * Steady state per iteration (the previous handle drains before the next creation), so
+     * registry storage stays bounded across the whole run.
+     */
+    LUMEN_BENCHMARK( EngineAssetCreate, CreateAndDrain )
+    {
+        Lumen::Runtime::FEngineBus Bus;
+        Lumen::Runtime::FEngineConfig Config;
+        Lumen::Runtime::FEngineRendererModule Provider( Bus, Config );
+        Lumen::UInt64 Sink = 0ULL;
+        if ( Provider.OnStart() )
+        {
+            Sink += 1ULL;
+        }
+        Bus.Advertise( Lumen::Topics::Frame::PreRender, "Bench" );
+
+        static constexpr Lumen::Maths::FVec3f Positions[] = {
+            Lumen::Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
+            Lumen::Maths::FVec3f( -0.62F, -0.45F, 0.0F ),
+            Lumen::Maths::FVec3f( 0.62F, -0.45F, 0.0F ),
+        };
+        static constexpr Lumen::UInt32 Indices[] = { 0U, 1U, 2U };
+        const Lumen::FGeometryDesc Desc{ .Positions = { Positions }, .Indices = { Indices } };
+
+        State.SetItemsPerIteration( 1ULL );
+
+        for ( auto _ : State )
+        {
+            Bus.Publish( Lumen::Topics::Frame::PreRender, Lumen::Runtime::FBusFrameTick{} );
+            const auto Created = Bus.Request( Lumen::Topics::Renderer::CreateGeometry, Desc );
+            if ( Created and *Created )
+            {
+                Sink += ( **Created ).GetId().GetValue();
             }
         }
 

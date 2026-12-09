@@ -8,6 +8,7 @@
 #include <Filesystem/MemoryFileSystem.hpp>
 
 #include <Engine/EngineRuntime.hpp>
+#include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineShaderModule.hpp>
 
 #include <Memory/SharedPtr.hpp>
@@ -326,6 +327,139 @@ LUMEN_TEST( ShaderManifestRegistry, RegisterClearAndRuntimeForwarding )
     Runtime::FEngineRuntime Runtime( Config );
     LUMEN_CHECK_HAS_VALUE( Runtime.RegisterShaderManifest( MakeTriangleManifest() ) );
     LUMEN_CHECK_HAS_ERROR( Runtime.RegisterShaderManifest( MakeTriangleManifest() ) );
+}
+
+LUMEN_TEST( FEngineRendererModule_Material, ResolvesShaderInCallerScope )
+{
+    /**
+     * INFO: CreateMaterial resolves the program through Shader.Load with the CALLER's
+     *       context (never the renderer's own name), and geometry/material identifiers
+     *       come from independent monotonic counters (both first leases carry value 1 in
+     *       their own strong type).
+     */
+
+    Runtime::FEngineBus Bus;
+    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    AddTriangleFiles( FileSystem );
+
+    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeProviderConfig( FileSystem ) );
+    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
+    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+
+    Runtime::FEngineConfig Config;
+    Runtime::FEngineRendererModule RendererProvider( Bus, Config );
+    LUMEN_CHECK_HAS_VALUE( RendererProvider.OnStart() );
+    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+
+    const auto Created =
+        Bus.Request( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Shader = "Triangle", .Cull = ERenderCullMode::None },
+                     Runtime::FBusRequestContext{ .Caller = "TriangleGame" } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+    if ( Created and *Created )
+    {
+        LUMEN_CHECK_EQ( ( **Created ).GetId(), FRenderMaterialId{ 1ULL } );
+    }
+
+    static constexpr Maths::FVec3f Positions[] = {
+        Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
+        Maths::FVec3f( -0.62F, -0.45F, 0.0F ),
+        Maths::FVec3f( 0.62F, -0.45F, 0.0F ),
+    };
+    static constexpr UInt32 Indices[] = { 0U, 1U, 2U };
+    const auto Geometry =
+        Bus.Request( Topics::Renderer::CreateGeometry, FGeometryDesc{ .Positions = { Positions }, .Indices = { Indices } } );
+    LUMEN_CHECK_HAS_VALUE( Geometry );
+    LUMEN_CHECK_HAS_VALUE( *Geometry );
+    if ( Geometry and *Geometry )
+    {
+        LUMEN_CHECK_EQ( ( **Geometry ).GetId(), FRenderGeometryId{ 1ULL } );
+    }
+}
+
+LUMEN_TEST( FEngineRendererModule_Material, QualifiedNameLoadsWithoutCaller )
+{
+    Runtime::FEngineBus Bus;
+    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    AddTriangleFiles( FileSystem );
+
+    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeProviderConfig( FileSystem ) );
+    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
+    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+
+    Runtime::FEngineConfig Config;
+    Runtime::FEngineRendererModule RendererProvider( Bus, Config );
+    LUMEN_CHECK_HAS_VALUE( RendererProvider.OnStart() );
+    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+
+    const auto Created = Bus.Request( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Shader = "TriangleGame/Triangle" } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+}
+
+LUMEN_TEST( FEngineRendererModule_Material, CallerLessUnqualifiedIsRejectedPrecisely )
+{
+    Runtime::FEngineBus Bus;
+    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    AddTriangleFiles( FileSystem );
+
+    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeProviderConfig( FileSystem ) );
+    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
+    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+
+    Runtime::FEngineConfig Config;
+    Runtime::FEngineRendererModule RendererProvider( Bus, Config );
+    LUMEN_CHECK_HAS_VALUE( RendererProvider.OnStart() );
+    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+
+    const auto Created = Bus.Request( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Shader = "Triangle" } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_ERROR( *Created );
+    if ( Created and not *Created )
+    {
+        LUMEN_CHECK_EQ( ( *Created ).Error().Code, ERendererError::InvalidDesc );
+        LUMEN_CHECK_TRUE( ( *Created ).Error().Message.find( "caller scope" ) != FString::npos );
+    }
+}
+
+LUMEN_TEST( FEngineRendererModule_Material, UnknownProgramNamesScopedKeyAndConsumesNoId )
+{
+    /**
+     * INFO: An unknown program fails eagerly with the scoped key in the diagnostic and
+     *       consumes no identifier: the next valid creation still receives identifier 1.
+     */
+
+    Runtime::FEngineBus Bus;
+    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    AddTriangleFiles( FileSystem );
+
+    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeProviderConfig( FileSystem ) );
+    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
+    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+
+    Runtime::FEngineConfig Config;
+    Runtime::FEngineRendererModule RendererProvider( Bus, Config );
+    LUMEN_CHECK_HAS_VALUE( RendererProvider.OnStart() );
+    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+
+    const auto Rejected = Bus.Request( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Shader = "Nope" },
+                                       Runtime::FBusRequestContext{ .Caller = "TriangleGame" } );
+    LUMEN_CHECK_HAS_VALUE( Rejected );
+    LUMEN_CHECK_HAS_ERROR( *Rejected );
+    if ( Rejected and not *Rejected )
+    {
+        LUMEN_CHECK_EQ( ( *Rejected ).Error().Code, ERendererError::ShaderFailed );
+        LUMEN_CHECK_TRUE( ( *Rejected ).Error().Message.find( "TriangleGame/Nope" ) != FString::npos );
+    }
+
+    const auto Created = Bus.Request( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Shader = "Triangle" },
+                                      Runtime::FBusRequestContext{ .Caller = "TriangleGame" } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+    if ( Created and *Created )
+    {
+        LUMEN_CHECK_EQ( ( **Created ).GetId(), FRenderMaterialId{ 1ULL } );
+    }
 }
 
 } // namespace Lumen

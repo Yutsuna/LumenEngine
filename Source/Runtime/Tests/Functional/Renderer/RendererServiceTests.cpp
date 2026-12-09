@@ -1,6 +1,6 @@
 /**
  * @file RendererServiceTests.cpp
- * @brief Functional tests for RegisterGeometry queueing and session descriptor plumbing.
+ * @brief Functional tests for session-independent geometry assets and session plumbing.
  */
 
 #include <Engine/Modules/EngineRendererModule.hpp>
@@ -33,7 +33,7 @@ namespace
         return std::move( **Created );
     }
 
-    [[nodiscard]] FRenderGeometryAssetDesc MakeGeometry ( const FRenderAssetId InId ) noexcept
+    [[nodiscard]] FGeometryDesc MakeGeometry () noexcept
     {
         static constexpr Maths::FVec3f Positions[] = {
             Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
@@ -42,8 +42,17 @@ namespace
         };
         static constexpr UInt32 Indices[] = { 0U, 1U, 2U };
         return {
-            .Id        = InId,
             .Positions = { Positions },
+            .Indices   = { Indices },
+        };
+    }
+
+    /** @brief The malformed counterpart: indices reference positions that do not exist. */
+    [[nodiscard]] FGeometryDesc MakeInvalidGeometry () noexcept
+    {
+        static constexpr UInt32 Indices[] = { 0U, 1U, 2U };
+        return {
+            .Positions = {},
             .Indices   = { Indices },
         };
     }
@@ -81,6 +90,12 @@ namespace
     static_assert( std::is_nothrow_move_assignable_v<FRenderSession> );
     static_assert( std::is_nothrow_destructible_v<FRenderSession> );
     static_assert( noexcept( std::declval<FRenderSession &>().Reset() ) );
+    static_assert( std::is_copy_constructible_v<FGeometryHandle> );
+    static_assert( std::is_copy_assignable_v<FGeometryHandle> );
+    static_assert( std::is_nothrow_destructible_v<FGeometryHandle> );
+    static_assert( std::is_copy_constructible_v<FMaterialHandle> );
+    static_assert( std::is_copy_assignable_v<FMaterialHandle> );
+    static_assert( std::is_nothrow_destructible_v<FMaterialHandle> );
 
     [[nodiscard]] TExpected<FOpenSessionResult, Runtime::EBusError> RequestOpenSession ( FRendererServiceFixture &InFixture,
                                                                                          const FWorldOwner &InWorld )
@@ -95,87 +110,87 @@ namespace
         LUMEN_CHECK_HAS_VALUE( *Opened );
         return std::move( **Opened );
     }
+
+    /** @brief Counts published asset failures for dynamic creation assertions. */
+    struct FAssetFailureRecorder final
+    {
+        Int32 Count = 0;
+
+        void Receive ( const FRenderAssetFailure & ) noexcept
+        {
+            ++Count;
+        }
+    };
+
+    /** @brief Creates one valid geometry and returns its lease. */
+    [[nodiscard]] FGeometryHandle CreateGeometry ( FRendererServiceFixture &InFixture )
+    {
+        auto Created = InFixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeGeometry() );
+        LUMEN_CHECK_HAS_VALUE( Created );
+        LUMEN_CHECK_HAS_VALUE( *Created );
+        return std::move( **Created );
+    }
 } // namespace
 
-LUMEN_TEST( RegisterGeometryService, QueuesGeometryBeforeSession )
+LUMEN_TEST( RendererAssetService, CreatesGeometryWithMonotonicEngineIds )
 {
-    FRendererServiceFixture Fixture;
-
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Registered =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 7ULL } ) );
-
-    LUMEN_CHECK_HAS_VALUE( Registered );
-    LUMEN_CHECK_HAS_VALUE( *Registered );
-}
-
-LUMEN_TEST( RegisterGeometryService, InvalidGeometryFailsOpenSession )
-{
-    FRendererServiceFixture Fixture;
-    FWorldOwner World = CreateWorld( Fixture.Bus );
-
     /**
-     * INFO: The request copies the spans without validating them: validity and capacity are
-     *       enforced by the renderer at OpenSession, the first point where capacities are known.
+     * INFO: Identifiers are allocated by the engine, monotonically, per kind: the first two
+     *       geometries receive 1 and 2 regardless of anything the client asked for, and a
+     *       lease copy keeps the asset valid after the original handle is released.
      */
 
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Queued =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{} ) );
-    LUMEN_CHECK_HAS_VALUE( Queued );
-    LUMEN_CHECK_HAS_VALUE( *Queued );
+    FRendererServiceFixture Fixture;
 
-    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
-        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+    FGeometryHandle First  = CreateGeometry( Fixture );
+    FGeometryHandle Second = CreateGeometry( Fixture );
+    LUMEN_CHECK_TRUE( First.IsValid() );
+    LUMEN_CHECK_TRUE( Second.IsValid() );
+    LUMEN_CHECK_EQ( First.GetId(), FRenderGeometryId{ 1ULL } );
+    LUMEN_CHECK_EQ( Second.GetId(), FRenderGeometryId{ 2ULL } );
 
-    LUMEN_CHECK_HAS_VALUE( Opened );
-    LUMEN_CHECK_HAS_ERROR( *Opened );
-    LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::InvalidDesc );
+    FGeometryHandle Copy = First;
+    First.Reset();
+    LUMEN_CHECK_FALSE( First.IsValid() );
+    LUMEN_CHECK_EQ( First.GetId(), FRenderGeometryId{} );
+    LUMEN_CHECK_TRUE( Copy.IsValid() );
+    LUMEN_CHECK_EQ( Copy.GetId(), FRenderGeometryId{ 1ULL } );
 }
 
-LUMEN_TEST( RegisterGeometryService, InvalidGeometryClearsQueue )
+LUMEN_TEST( RendererAssetService, InvalidGeometryIsRejectedBeforeAllocation )
 {
+    /**
+     * INFO: Validation is synchronous at creation: a malformed descriptor fails the request
+     *       itself, consumes no identifier, and does not poison the registry — the next valid
+     *       creation still receives identifier 1 and opens normally.
+     */
+
     FRendererServiceFixture Fixture;
     FWorldOwner World = CreateWorld( Fixture.Bus );
 
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Queued =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{} ) );
-    LUMEN_CHECK_HAS_VALUE( Queued );
-    LUMEN_CHECK_HAS_VALUE( *Queued );
-
-    const TExpected<FOpenSessionResult, Runtime::EBusError> Rejected =
-        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
-
+    const TExpected<FCreateGeometryResult, Runtime::EBusError> Rejected =
+        Fixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeInvalidGeometry() );
     LUMEN_CHECK_HAS_VALUE( Rejected );
     LUMEN_CHECK_HAS_ERROR( *Rejected );
     LUMEN_CHECK_EQ( ( *Rejected ).Error().Code, ERendererError::InvalidDesc );
 
-    /**
-     * INFO: The rejected entry dropped the queue: registering valid geometry and opening with
-     *       zero proxy capacity now fails inside Start (capacities), not at registration.
-     */
+    FGeometryHandle Geometry = CreateGeometry( Fixture );
+    LUMEN_CHECK_EQ( Geometry.GetId(), FRenderGeometryId{ 1ULL } );
 
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> QueuedAgain =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 7ULL } ) );
-    LUMEN_CHECK_HAS_VALUE( QueuedAgain );
-    LUMEN_CHECK_HAS_VALUE( *QueuedAgain );
-
-    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
-    Desc.ProxyCapacity                                             = 0ULL;
-    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
-
-    LUMEN_CHECK_HAS_VALUE( Opened );
-    LUMEN_CHECK_HAS_ERROR( *Opened );
-    LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "capacities" ) != FString::npos );
+    FRenderSession Session = OpenSession( Fixture, World );
+    LUMEN_CHECK_TRUE( Session.IsActive() );
 }
 
-LUMEN_TEST( RegisterGeometryService, SessionCapacitiesReachRendererStart )
+LUMEN_TEST( RendererAssetService, RejectedOpenRetainsRegistryForRetry )
 {
-    FRendererServiceFixture Fixture;
-    FWorldOwner World = CreateWorld( Fixture.Bus );
+    /**
+     * INFO: A rejected open (zero proxy capacity fails inside Start) retains the CPU registry:
+     *       correcting the descriptor and reopening replays the same live geometry.
+     */
 
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Queued =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 7ULL } ) );
-    LUMEN_CHECK_HAS_VALUE( Queued );
-    LUMEN_CHECK_HAS_VALUE( *Queued );
+    FRendererServiceFixture Fixture;
+    FWorldOwner World        = CreateWorld( Fixture.Bus );
+    FGeometryHandle Geometry = CreateGeometry( Fixture );
 
     FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
     Desc.ProxyCapacity                                             = 0ULL;
@@ -185,68 +200,166 @@ LUMEN_TEST( RegisterGeometryService, SessionCapacitiesReachRendererStart )
     LUMEN_CHECK_HAS_ERROR( *Opened );
     LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::InvalidDesc );
     LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "capacities" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Geometry.IsValid() );
+
+    FRenderSession Session = OpenSession( Fixture, World );
+    LUMEN_CHECK_TRUE( Session.IsActive() );
 }
 
-LUMEN_TEST( RegisterGeometryService, QueuesAgainAfterRejectedOpen )
+LUMEN_TEST( RendererAssetService, SessionCapacitiesReachRendererStart )
 {
     FRendererServiceFixture Fixture;
-    FWorldOwner World = CreateWorld( Fixture.Bus );
-
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Queued =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 7ULL } ) );
-    LUMEN_CHECK_HAS_VALUE( Queued );
-    LUMEN_CHECK_HAS_VALUE( *Queued );
+    FWorldOwner World        = CreateWorld( Fixture.Bus );
+    FGeometryHandle Geometry = CreateGeometry( Fixture );
 
     FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
-    Desc.AssetCapacity                                             = 0ULL;
+    Desc.ProxyCapacity                                             = 0ULL;
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
 
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
-
-    /**
-     * INFO: A rejected open keeps the queued geometry for a retry; registering more stays legal
-     *       until a session actually opens.
-     */
-
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> QueuedAgain =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 9ULL } ) );
-    LUMEN_CHECK_HAS_VALUE( QueuedAgain );
-    LUMEN_CHECK_HAS_VALUE( *QueuedAgain );
+    LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::InvalidDesc );
+    LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "capacities" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Geometry.IsValid() );
 }
 
-LUMEN_TEST( RegisterGeometryService, RejectsGeometryAfterSessionOpens )
+LUMEN_TEST( RendererAssetService, AssetCapacityOverflowFailsOpenWithAssetId )
 {
+    /**
+     * INFO: The session asset capacity is enforced at replay, naming the overflowing asset;
+     *       the CPU registry is retained, and releasing the last lease of the overflowing
+     *       asset plus one provider drain makes the same capacity sufficient again.
+     */
+
+    FRendererServiceFixture Fixture;
+    FWorldOwner World      = CreateWorld( Fixture.Bus );
+    FGeometryHandle First  = CreateGeometry( Fixture );
+    FGeometryHandle Second = CreateGeometry( Fixture );
+
+    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
+    Desc.AssetCapacity                                             = 1ULL;
+    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
+
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_ERROR( *Opened );
+    LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::CapacityExceeded );
+    LUMEN_CHECK_TRUE( ( *Opened ).Error().Message.find( "asset 2" ) != FString::npos );
+
+    Second.Reset();
+    Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+
+    const TExpected<FOpenSessionResult, Runtime::EBusError> Reopened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
+    LUMEN_CHECK_HAS_VALUE( Reopened );
+    LUMEN_CHECK_HAS_VALUE( *Reopened );
+    LUMEN_CHECK_TRUE( ( **Reopened ).IsActive() );
+    LUMEN_CHECK_TRUE( First.IsValid() );
+}
+
+LUMEN_TEST( RendererAssetService, SessionCapacityAbovePendingDefaultReplaysCompletely )
+{
+    /**
+     * INFO: Pending registration must not be gated by the historical default capacity (64):
+     *       a session desc allowing 80 assets replays all 70 live geometries at open.
+     */
+
     FRendererServiceFixture Fixture;
     FWorldOwner World = CreateWorld( Fixture.Bus );
 
-    /**
-     * INFO: Characterization (Phase 0 of the Game SDK pivot): geometry is
-     *       only accepted before OpenSession. Once a session is active the
-     *       request is rejected with InvalidState instead of being queued
-     *       forever. Session-independent assets with ordered create/release
-     *       commands (plan §5.2) will flip this to success.
-     */
+    TVector<FGeometryHandle> Handles;
+    Handles.reserve( 70ULL );
+    for ( UInt32 Index = 0U; Index < 70U; ++Index )
+    {
+        Handles.push_back( CreateGeometry( Fixture ) );
+    }
+    LUMEN_CHECK_EQ( Handles.back().GetId(), FRenderGeometryId{ 70ULL } );
 
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Queued =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 7ULL } ) );
-    LUMEN_CHECK_HAS_VALUE( Queued );
-    LUMEN_CHECK_HAS_VALUE( *Queued );
-
-    TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
-        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
+    Desc.AssetCapacity                                             = 80ULL;
+    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_VALUE( *Opened );
+    LUMEN_CHECK_TRUE( ( **Opened ).IsActive() );
+}
 
-    FRenderSession Session = std::move( **Opened );
+LUMEN_TEST( RendererAssetService, CreatesGeometryAfterSessionOpensDynamically )
+{
+    /**
+     * INFO: Assets are session-independent: creating after OpenSession queues an ordered
+     *       dynamic creation instead of failing. No AssetFailed event may be published for
+     *       a well-formed creation once frames have been flushed.
+     */
+
+    FRendererServiceFixture Fixture;
+    FWorldOwner World        = CreateWorld( Fixture.Bus );
+    FGeometryHandle Geometry = CreateGeometry( Fixture );
+    FRenderSession Session   = OpenSession( Fixture, World );
     LUMEN_CHECK_TRUE( Session.IsActive() );
 
-    const TExpected<FRegisterGeometryResult, Runtime::EBusError> Late =
-        Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 9ULL } ) );
-    LUMEN_CHECK_HAS_VALUE( Late );
-    LUMEN_CHECK_HAS_ERROR( *Late );
-    LUMEN_CHECK_EQ( ( *Late ).Error().Code, ERendererError::InvalidState );
-    LUMEN_CHECK_TRUE( ( *Late ).Error().Message.find( "before a render session is opened" ) != FString::npos );
+    FAssetFailureRecorder Recorder;
+    const FSubscription Subscription = Fixture.Bus.Subscribe<&FAssetFailureRecorder::Receive>(
+        Topics::Renderer::AssetFailed, &Recorder, "Test", Runtime::EBusTopicNeed::Optional );
+    static_cast<void>( Subscription );
+
+    FGeometryHandle Late = CreateGeometry( Fixture );
+    LUMEN_CHECK_TRUE( Late.IsValid() );
+    LUMEN_CHECK_EQ( Late.GetId(), FRenderGeometryId{ 2ULL } );
+
+    Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+    Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+    LUMEN_CHECK_EQ( Recorder.Count, 0 );
+}
+
+LUMEN_TEST( RendererAssetService, ReopenReplaysDynamicallyCreatedAssets )
+{
+    /**
+     * INFO: Each open builds a fresh renderer (hence a fresh device registry), so replaying
+     *       dynamically created assets after a close can never collide with the previous
+     *       session: the reopen succeeds and the leases stay valid throughout.
+     */
+
+    FRendererServiceFixture Fixture;
+    FWorldOwner World        = CreateWorld( Fixture.Bus );
+    FGeometryHandle Geometry = CreateGeometry( Fixture );
+    FRenderSession Session   = OpenSession( Fixture, World );
+
+    FGeometryHandle Late = CreateGeometry( Fixture );
+    Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+
+    Session.Reset();
+    Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+
+    FRenderSession Reopened = OpenSession( Fixture, World );
+    LUMEN_CHECK_TRUE( Reopened.IsActive() );
+    LUMEN_CHECK_TRUE( Geometry.IsValid() );
+    LUMEN_CHECK_TRUE( Late.IsValid() );
+
+    Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+    LUMEN_CHECK_TRUE( Reopened.IsActive() );
+}
+
+LUMEN_TEST( RendererAssetService, CreateMaterialValidatesBeforeShaderResolution )
+{
+    /**
+     * INFO: Descriptor validation precedes any shader request: an empty shader name fails
+     *       synchronously even with no shader service composed, and a well-formed name
+     *       without one fails precisely as a transport (NotRunning) Shader.Load failure.
+     */
+
+    FRendererServiceFixture Fixture;
+
+    const TExpected<FCreateMaterialResult, Runtime::EBusError> EmptyName =
+        Fixture.Bus.Request( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Shader = "" } );
+    LUMEN_CHECK_HAS_VALUE( EmptyName );
+    LUMEN_CHECK_HAS_ERROR( *EmptyName );
+    LUMEN_CHECK_EQ( ( *EmptyName ).Error().Code, ERendererError::InvalidDesc );
+
+    const TExpected<FCreateMaterialResult, Runtime::EBusError> NoShaderService =
+        Fixture.Bus.Request( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Shader = "TriangleGame/Triangle" },
+                             Runtime::FBusRequestContext{ .Caller = "Game" } );
+    LUMEN_CHECK_HAS_VALUE( NoShaderService );
+    LUMEN_CHECK_HAS_ERROR( *NoShaderService );
+    LUMEN_CHECK_EQ( ( *NoShaderService ).Error().Code, ERendererError::NotRunning );
+    LUMEN_CHECK_TRUE( ( *NoShaderService ).Error().Message.find( "Shader.Load" ) != FString::npos );
 }
 
 LUMEN_TEST( FRenderSession_Copy, LastReleaseDefersDrainToProvider )
@@ -269,10 +382,15 @@ LUMEN_TEST( FRenderSession_Copy, LastReleaseDefersDrainToProvider )
     LUMEN_CHECK_TRUE( Copy.IsActive() );
     Copy.Reset();
 
-    const auto LateGeometry = Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 11ULL } ) );
+    /**
+     * INFO: Assets are session-independent: creation succeeds while the close is pending;
+     *       the lease is retained by the CPU registry and replays into the next session.
+     */
+
+    const auto LateGeometry = Fixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeGeometry() );
     LUMEN_CHECK_HAS_VALUE( LateGeometry );
-    LUMEN_CHECK_HAS_ERROR( *LateGeometry );
-    LUMEN_CHECK_EQ( ( *LateGeometry ).Error().Code, ERendererError::InvalidState );
+    LUMEN_CHECK_HAS_VALUE( *LateGeometry );
+    LUMEN_CHECK_TRUE( ( **LateGeometry ).IsValid() );
 
     /**
      * INFO: OpenSession is itself a provider drain point. The PreRender drain is exercised separately below.
@@ -317,10 +435,10 @@ LUMEN_TEST( FRenderSession_Release, WorkerReleaseOnlyRequestsDeferredClosure )
     bRelease.store( true, std::memory_order_release );
     ReleaseThread.Join();
 
-    const auto LateGeometry = Fixture.Bus.Request( Topics::Renderer::RegisterGeometry, MakeGeometry( FRenderAssetId{ 12ULL } ) );
+    const auto LateGeometry = Fixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeGeometry() );
     LUMEN_CHECK_HAS_VALUE( LateGeometry );
-    LUMEN_CHECK_HAS_ERROR( *LateGeometry );
-    LUMEN_CHECK_EQ( ( *LateGeometry ).Error().Code, ERendererError::InvalidState );
+    LUMEN_CHECK_HAS_VALUE( *LateGeometry );
+    LUMEN_CHECK_TRUE( ( **LateGeometry ).IsValid() );
 
     Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
     FRenderSession Reopened = OpenSession( Fixture, World );

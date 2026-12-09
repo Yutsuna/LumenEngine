@@ -8,6 +8,7 @@
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineConfig.hpp>
 #include <Engine/EngineModule.hpp>
+#include <Engine/Modules/EngineAssetRegistry.hpp>
 #include <Errors/RuntimeError.hpp>
 
 #include <HAL/NativeWindowHandles.hpp>
@@ -42,29 +43,20 @@ namespace Runtime
 
     private:
 
-        /**
-         * @struct FPendingGeometry
-         * @brief Geometry copied at RegisterGeometry time, registered on the next session open.
-         */
-        struct FPendingGeometry final
-        {
-            FRenderAssetId Id;
-            TVector<Maths::FVec3f> Positions;
-            TVector<Maths::FVec3f> Colors;
-            TVector<UInt32> Indices;
-        };
-
         static constexpr Float64 JoinWarningSeconds = 0.1;
 
         void OnTickPreRender ( const FBusFrameTick &InTick ) noexcept;
         void OnWindowState ( const FNativeWindowHandles &InHandles ) noexcept;
         [[nodiscard]] FOpenSessionResult OnOpenSession ( const FBusRequestContext &, const FRenderSessionDesc &InDesc ) noexcept;
-        [[nodiscard]] FRegisterGeometryResult OnRegisterGeometry ( const FBusRequestContext &,
-                                                                   const FRenderGeometryAssetDesc &InDesc ) noexcept;
+        [[nodiscard]] FCreateGeometryResult OnCreateGeometry ( const FBusRequestContext &, const FGeometryDesc &InDesc ) noexcept;
+        [[nodiscard]] FCreateMaterialResult OnCreateMaterial ( const FBusRequestContext &InContext,
+                                                               const FMaterialDesc &InDesc ) noexcept;
         [[nodiscard]] FResizeResult OnRequestResize ( const FBusRequestContext &, const FRenderExtent3D &InExtent ) noexcept;
         [[nodiscard]] FResizeResult FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept;
         void FlushPendingFrame ( Internal::FRenderSessionState &InState ) const noexcept;
         void PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept;
+        void DrainRetiredAssets () noexcept;
+        void PublishAssetFailures ( Internal::FRenderSessionState &InState ) noexcept;
         void CloseSession ( Internal::FRenderSessionState &InState ) noexcept;
 
     private:
@@ -73,7 +65,7 @@ namespace Runtime
         TOptional<FNativeWindowHandles> NativeWindow;
         FRenderExtent3D Extent;
         TSharedPtr<Internal::FRenderSessionState> ActiveSession;
-        TVector<FPendingGeometry> PendingGeometries;
+        FEngineAssetRegistry AssetRegistry;
     };
 
 } // namespace Runtime

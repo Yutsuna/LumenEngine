@@ -84,6 +84,16 @@ namespace Runtime
 
 } // namespace Runtime
 
+/**
+ * @brief Converts a shader compilation failure into a renderer-facade failure.
+ * @details Folds the located diagnostics through the shader compiler's extension conversion
+ *          and carries the message under the stable `ShaderFailed` category. Declared in
+ *          the `Lumen` namespace (the target error's namespace) so macro propagation finds
+ *          it by ADL from any handler returning a renderer-facade result.
+ */
+[[nodiscard]] FRendererError ConvertError ( Lumen::Internal::TErrorTag<FRendererError> LUMEN_UNUSED InTag,
+                                            Lumen::FShaderCompileError &&InError ) noexcept;
+
 } // namespace Lumen
 
 /**

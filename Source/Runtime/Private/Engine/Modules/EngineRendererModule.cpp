@@ -5,12 +5,15 @@
 
 #include <Engine/Modules/EngineRenderSessionState.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
+#include <Errors/RuntimeErrorConversion.hpp>
+#include <Services/ShaderService.hpp>
 
 #include <Renderer/Execution/Renderer.hpp>
 
 #include <HAL/PlatformTime.hpp>
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
+#include <String/StringUtils.hpp>
 
 /**
  * Private
@@ -20,6 +23,30 @@ namespace
 {
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
+
+/**
+ * @brief Resolves a material shader name under the Shader.Load scoping contract.
+ * @details A name containing '/' is fully qualified; otherwise the caller's module scope
+ *          prefixes it. Empty means an unqualified name without a caller scope (rejected by
+ *          the handler with its own diagnostic before any request is issued).
+ */
+[[nodiscard]] Lumen::TOptional<Lumen::FString> ResolveMaterialShaderName ( const Lumen::FStringView InCaller,
+                                                                           const Lumen::FStringView InName ) noexcept
+{
+    if ( InName.contains( '/' ) )
+    {
+        return Lumen::TOptional<Lumen::FString>( Lumen::FString( InName ) );
+    }
+    if ( InCaller.empty() )
+    {
+        return {};
+    }
+
+    Lumen::FString Qualified( InCaller );
+    Qualified += '/';
+    Qualified += InName;
+    return Lumen::TOptional<Lumen::FString>( std::move( Qualified ) );
+}
 
 } // namespace
 
@@ -59,7 +86,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
      */
 
     Respond( Topics::Renderer::OpenSession, this, &FEngineRendererModule::OnOpenSession );
-    Respond( Topics::Renderer::RegisterGeometry, this, &FEngineRendererModule::OnRegisterGeometry );
+    Respond( Topics::Renderer::CreateGeometry, this, &FEngineRendererModule::OnCreateGeometry );
+    Respond( Topics::Renderer::CreateMaterial, this, &FEngineRendererModule::OnCreateMaterial );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
 
     /**
@@ -84,6 +112,7 @@ void Lumen::Runtime::FEngineRendererModule::OnStopImpl () noexcept
     {
         CloseSession( *ActiveSession );
     }
+    AssetRegistry.Clear();
 }
 
 /* */
@@ -96,13 +125,19 @@ void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTic
      * INFO: Skip dispatch when no session is open.
      */
 
-    if ( not ActiveSession.IsValid() )
-    {
-        return;
-    }
-    if ( ActiveSession->IsCloseRequested() )
+    if ( ActiveSession.IsValid() and ActiveSession->IsCloseRequested() )
     {
         CloseSession( *ActiveSession );
+    }
+
+    /**
+     * INFO: Retired assets drain every tick, with or without a session: CPU erasure always
+     *       happens here; ordered renderer releases are enqueued only while one is active.
+     */
+
+    DrainRetiredAssets();
+    if ( not ActiveSession.IsValid() )
+    {
         return;
     }
 
@@ -128,6 +163,7 @@ void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTic
 
     FlushPendingFrame( Session );
     PublishStatusIfChanged( Session );
+    PublishAssetFailures( Session );
 }
 
 /* */
@@ -232,30 +268,75 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     };
 
     /**
-     * INFO: Register the geometry queued through RegisterGeometry; Start uploads it on the render
-     *       thread before any feature initializes. Roll back the session state on failure.
+     * INFO: Replay every live CPU asset into the fresh renderer — a new FRenderer is built per
+     *       open, so identifiers can never collide with a previous session's device registry,
+     *       including assets created dynamically during that session. Start uploads geometry
+     *       on the render thread before any feature initializes. The CPU registry is retained
+     *       on failure: correct the capacity and reopen.
      */
 
-    for ( const FPendingGeometry &Geometry : PendingGeometries )
+    /**
+     * INFO: Session capacities are known here, before replay: the first live asset beyond
+     *       capacity fails the open deterministically, naming its identifier, instead of
+     *       surfacing later as an anonymous upload failure inside Start.
+     */
+
+    const TVector<TSharedPtr<Internal::FGeometryLeaseState>> LiveGeometries = AssetRegistry.GetLiveGeometries();
+    if ( InDesc.AssetCapacity > 0ULL and LiveGeometries.size() > InDesc.AssetCapacity ) [[unlikely]]
+    {
+        FString Message = "Geometry asset capacity exceeded at asset ";
+        Message += ToString( LiveGeometries[InDesc.AssetCapacity]->Id.GetValue() );
+        Message += ": session capacity is ";
+        Message += ToString( static_cast<UInt64>( InDesc.AssetCapacity ) );
+        Message += ".";
+        CloseSession( *State );
+        return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
+    }
+
+    const TVector<TSharedPtr<Internal::FMaterialLeaseState>> LiveMaterials = AssetRegistry.GetLiveMaterials();
+    if ( InDesc.AssetCapacity > 0ULL and LiveMaterials.size() > InDesc.AssetCapacity ) [[unlikely]]
+    {
+        FString Message = "Material asset capacity exceeded at asset ";
+        Message += ToString( LiveMaterials[InDesc.AssetCapacity]->Id.GetValue() );
+        Message += ": session capacity is ";
+        Message += ToString( static_cast<UInt64>( InDesc.AssetCapacity ) );
+        Message += ".";
+        CloseSession( *State );
+        return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
+    }
+
+    for ( const TSharedPtr<Internal::FGeometryLeaseState> &Entry : LiveGeometries )
     {
         const FRenderGeometryAssetDesc GeometryDesc{
-            .Id        = Geometry.Id,
-            .Positions = { Geometry.Positions.data(), Geometry.Positions.size() },
-            .Colors    = { Geometry.Colors.data(), Geometry.Colors.size() },
-            .Indices   = { Geometry.Indices.data(), Geometry.Indices.size() },
+            .Id        = Entry->Id,
+            .Positions = { Entry->Positions.data(), Entry->Positions.size() },
+            .Colors    = { Entry->Colors.data(), Entry->Colors.size() },
+            .Indices   = { Entry->Indices.data(), Entry->Indices.size() },
         };
-        const FRegisterGeometryResult Registered = State->Renderer.RegisterGeometry( GeometryDesc );
+        const TExpected<void, FRendererError> Registered = State->Renderer.RegisterGeometry( GeometryDesc );
         if ( not Registered ) [[unlikely]]
         {
-            /**
-             * INFO: A geometry the renderer rejects would fail every later open too; drop the
-             *       whole queue so corrected geometry can be re-registered. Start failures
-             *       further below keep the queue for a retry.
-             */
-
-            PendingGeometries.clear();
+            FString Message = "Failed to register geometry asset ";
+            Message += ToString( Entry->Id.GetValue() );
+            Message += ": ";
+            Message += Registered.Error().Message;
             CloseSession( *State );
-            return MakeUnexpected( Registered.Error() );
+            return RendererFailure( Registered.Error().Code, std::move( Message ) );
+        }
+    }
+
+    for ( const TSharedPtr<Internal::FMaterialLeaseState> &Entry : LiveMaterials )
+    {
+        const FRenderMaterialAssetDesc MaterialDesc{ .Id = Entry->Id, .Shaders = Entry->Shaders, .Cull = Entry->Cull };
+        const TExpected<void, FRendererError> Registered = State->Renderer.RegisterMaterial( MaterialDesc );
+        if ( not Registered ) [[unlikely]]
+        {
+            FString Message = "Failed to register material asset ";
+            Message += ToString( Entry->Id.GetValue() );
+            Message += ": ";
+            Message += Registered.Error().Message;
+            CloseSession( *State );
+            return RendererFailure( Registered.Error().Code, std::move( Message ) );
         }
     }
 
@@ -271,53 +352,94 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     }
 
     /**
-     * INFO: Mark the session active, drop the queued geometry (the renderer owns it now) and
-     *       hand out its handle.
+     * INFO: Mark the session active and hand out its handle. The CPU registry keeps owning
+     *       the payloads so the next open replays them into a fresh renderer.
      */
 
     ActiveSession = State;
-    PendingGeometries.clear();
     return FRenderSession( State );
 }
 
 /* */
 
-Lumen::FRegisterGeometryResult
-Lumen::Runtime::FEngineRendererModule::OnRegisterGeometry ( const FBusRequestContext &,
-                                                            const FRenderGeometryAssetDesc &InDesc ) noexcept
+Lumen::FCreateGeometryResult Lumen::Runtime::FEngineRendererModule::OnCreateGeometry ( const FBusRequestContext &,
+                                                                                       const FGeometryDesc &InDesc ) noexcept
 {
     /**
-     * INFO: Geometry uploads happen when a session starts, so registering while a session is
-     *       active would never reach the device; reject it instead of pending it forever.
-     *       Validity and capacity are enforced by the renderer at the next OpenSession, the
-     *       first point where the session capacities are known.
+     * INFO: Validation, copying and lease creation happen in the CPU registry first. With a
+     *       session active the copied payload is also queued as an ordered dynamic creation;
+     *       if that queueing is rejected the asset stays CPU-registered and replays at the
+     *       next open, so the CPU-side success stands and only the delay is logged.
      */
 
-    if ( ActiveSession.IsValid() ) [[unlikely]]
+    LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateGeometry( InDesc ) );
+
+    if ( ActiveSession.IsValid() )
     {
-        return RendererFailure( ERendererError::InvalidState, "Geometry must be registered before a render session is opened." );
+        const Internal::FGeometryLeaseState &Entry = *CreatedHandle.State;
+        const FRenderGeometryAssetDesc GeometryDesc{
+            .Id        = Entry.Id,
+            .Positions = { Entry.Positions.data(), Entry.Positions.size() },
+            .Colors    = { Entry.Colors.data(), Entry.Colors.size() },
+            .Indices   = { Entry.Indices.data(), Entry.Indices.size() },
+        };
+        const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateGeometry( GeometryDesc );
+        if ( not Queued ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic geometry queueing rejected ({}): {}",
+                               Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+        }
+    }
+    return CreatedHandle;
+}
+
+/* */
+
+Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMaterial ( const FBusRequestContext &InContext,
+                                                                                       const FMaterialDesc &InDesc ) noexcept
+{
+    LUMEN_TRY( InDesc.Validate() );
+
+    const TOptional<FString> QualifiedName = ResolveMaterialShaderName( InContext.Caller, InDesc.Shader );
+    if ( not QualifiedName ) [[unlikely]]
+    {
+        FString Message = "Material shader name '";
+        Message += InDesc.Shader;
+        Message += "' is unqualified and the request carries no caller scope.";
+        return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
     }
 
     /**
-     * INFO: Copy the borrowed spans now: the caller owns the source data after this request returns.
+     * INFO: Resolve through the bus with the CALLER's context — never this module's own name,
+     *       which would scope the program under "Renderer/". The shader provider recomputes
+     *       the same qualified name; its located errors propagate unchanged (ShaderFailed).
      */
 
-    FPendingGeometry Geometry;
-    Geometry.Id = InDesc.Id;
-    if ( not InDesc.Positions.empty() )
+    TExpected<FLoadShaderResult, EBusError> Loaded = Bus->Request( Topics::Shader::Load, FString( InDesc.Shader ), InContext );
+    if ( not Loaded ) [[unlikely]]
     {
-        Geometry.Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
+        FString Message = "Shader.Load request failed: ";
+        Message += Lumen::Meta::EnumName( Loaded.Error() );
+        Message += ".";
+        return RendererFailure( ERendererError::NotRunning, std::move( Message ) );
     }
-    if ( not InDesc.Colors.empty() )
+
+    LUMEN_EXPECT( ShaderSet, std::move( *Loaded ) );
+
+    LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateMaterial( *QualifiedName, ShaderSet, InDesc.Cull ) );
+
+    if ( ActiveSession.IsValid() )
     {
-        Geometry.Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
+        const Internal::FMaterialLeaseState &Entry = *CreatedHandle.State;
+        const FRenderMaterialAssetDesc MaterialDesc{ .Id = Entry.Id, .Shaders = Entry.Shaders, .Cull = Entry.Cull };
+        const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateMaterial( MaterialDesc );
+        if ( not Queued ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic material queueing rejected ({}): {}",
+                               Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+        }
     }
-    if ( not InDesc.Indices.empty() )
-    {
-        Geometry.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
-    }
-    PendingGeometries.push_back( std::move( Geometry ) );
-    return {};
+    return CreatedHandle;
 }
 
 /* */
@@ -439,6 +561,17 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     }
 
     /**
+     * INFO: The provider owns the first-frame log (once per session, on the first promoted
+     *       status with a presented frame) so clients never reimplement it.
+     */
+
+    if ( not InState.bFirstFrameLogged and Current.PresentCount > 0ULL )
+    {
+        InState.bFirstFrameLogged = true;
+        LUMEN_LOG_DISPLAY( LogRuntimeRenderer, "First frame presented at {}x{}.", Current.Extent.Width, Current.Extent.Height );
+    }
+
+    /**
      * INFO: Log each distinct frame failure once; reset the guard on recovery.
      */
 
@@ -479,6 +612,61 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
 
 /* */
 
+void Lumen::Runtime::FEngineRendererModule::DrainRetiredAssets () noexcept
+{
+    /**
+     * INFO: CPU erasure always happens on this drain point; the ordered renderer releases
+     *       are enqueued only while a session is active (a closing session's device registry
+     *       dies with it, so its assets need no release commands).
+     */
+
+    const FEngineAssetRegistry::FDrainedAssetIds Drained = AssetRegistry.DrainRetired();
+    if ( not ActiveSession.IsValid() ) [[unlikely]]
+    {
+        return;
+    }
+
+    for ( const FRenderGeometryId GeometryId : Drained.Geometries )
+    {
+        const TExpected<void, FRendererError> Released = ActiveSession->Renderer.RequestReleaseGeometry( GeometryId );
+        if ( not Released ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Geometry release for asset {} rejected ({}): {}",
+                               ToString( GeometryId.GetValue() ), Lumen::Meta::EnumName( Released.Error().Code ),
+                               Released.Error().Message );
+        }
+    }
+    for ( const FRenderMaterialId MaterialId : Drained.Materials )
+    {
+        const TExpected<void, FRendererError> Released = ActiveSession->Renderer.RequestReleaseMaterial( MaterialId );
+        if ( not Released ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Material release for asset {} rejected ({}): {}",
+                               ToString( MaterialId.GetValue() ), Lumen::Meta::EnumName( Released.Error().Code ),
+                               Released.Error().Message );
+        }
+    }
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::PublishAssetFailures ( Internal::FRenderSessionState &InState ) noexcept
+{
+    /**
+     * INFO: Dynamic creation failures are diagnosed once, here: one structured event plus
+     *       one log line per drained failure. The render thread never logs them itself.
+     */
+
+    for ( const FRenderAssetFailure &Failure : InState.Renderer.DrainAssetFailures() )
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic {} asset creation failed (id {}): {}",
+                           Failure.Kind == ERenderAssetKind::Geometry ? "geometry" : "material", Failure.Id, Failure.Message );
+        Publish( Topics::Renderer::AssetFailed, Failure );
+    }
+}
+
+/* */
+
 void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSessionState &InState ) noexcept
 {
     /**
@@ -490,6 +678,7 @@ void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSess
         return;
     }
     InState.RequestClose();
+    PublishAssetFailures( InState );
 
     /**
      * INFO: Stop the renderer and join its thread before releasing the world lease.

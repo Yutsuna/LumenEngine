@@ -192,6 +192,16 @@ inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Inter
 
 /* */
 
+inline Lumen::FRendererError Lumen::ConvertError ( Lumen::Internal::TErrorTag<FRendererError> LUMEN_UNUSED InTag,
+                                                   Lumen::FShaderCompileError &&InError ) noexcept
+{
+    Lumen::FRenderExtensionError Extension =
+        Lumen::ConvertError( Lumen::Internal::TErrorTag<Lumen::FRenderExtensionError>{}, std::move( InError ) );
+    return { .Code = Lumen::ERendererError::ShaderFailed, .Message = std::move( Extension.Message ) };
+}
+
+/* */
+
 inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                                     Lumen::Runtime::FRuntimeError &&InError ) noexcept
 {

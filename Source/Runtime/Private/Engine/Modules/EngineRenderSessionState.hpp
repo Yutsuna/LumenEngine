@@ -40,6 +40,8 @@ namespace Runtime
             TOptional<UInt64> LastRequestedFrame;
             /** @brief Signature of the last frame failure already logged, for deduplication. */
             TOptional<FRendererError> LastLoggedFrameError;
+            /** @brief Whether the provider already logged this session's first presented frame. */
+            Bool bFirstFrameLogged = false;
         };
     } // namespace Internal
 
