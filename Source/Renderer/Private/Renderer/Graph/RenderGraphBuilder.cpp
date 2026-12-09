@@ -118,7 +118,7 @@ Lumen::FRenderGraphBuilder::CreateTransient ( const FRenderResourceDesc &InDesc 
 Lumen::TExpected<Lumen::FRenderResourceHandle, Lumen::FRenderError>
 Lumen::FRenderGraphBuilder::Import ( TSharedRef<RHI::IRHIBuffer> InBuffer, const FRenderImportedResourceDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( ValidateImportDesc( InDesc ) );
+    LUMEN_TRY( ValidateImportDesc( InDesc ) );
 
     FRenderResource Resource;
     Resource.Desc.Creation     = InBuffer->GetDesc();
@@ -133,7 +133,7 @@ Lumen::FRenderGraphBuilder::Import ( TSharedRef<RHI::IRHIBuffer> InBuffer, const
 Lumen::TExpected<Lumen::FRenderResourceHandle, Lumen::FRenderError>
 Lumen::FRenderGraphBuilder::Import ( TSharedRef<RHI::IRHITexture> InTexture, const FRenderImportedResourceDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( ValidateImportDesc( InDesc ) );
+    LUMEN_TRY( ValidateImportDesc( InDesc ) );
 
     /**
      * INFO: Extract the texture descriptor and populate the imported resource, including its subresource range.
@@ -251,8 +251,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::AddAccess ( const FRenderPass
      * INFO: Validate the pass and resource handles.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( ValidatePass( InPass ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateResource( InResource ) );
+    LUMEN_TRY( ValidatePass( InPass ) );
+    LUMEN_TRY( ValidateResource( InResource ) );
 
     /**
      * INFO: Validate the declared resource state.
@@ -268,7 +268,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::AddAccess ( const FRenderPass
      */
 
     FRenderPass &Pass = Graph.Passes.at( InPass.Ordinal );
-    LUMEN_TRY_EXPECT_ERROR( CheckNoDuplicateAccess( Pass, InResource, bWrite ) );
+    LUMEN_TRY( CheckNoDuplicateAccess( Pass, InResource, bWrite ) );
 
     /**
      * INFO: Check that the declared per-pass access capacity has not been exceeded.
@@ -346,8 +346,8 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::AddDependency ( const FRender
      * INFO: Validate the pass handles.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( ValidatePass( InBefore ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidatePass( InAfter ) );
+    LUMEN_TRY( ValidatePass( InBefore ) );
+    LUMEN_TRY( ValidatePass( InAfter ) );
     if ( InBefore.Ordinal == InAfter.Ordinal )
     {
         return MakeCompileError( ERenderErrorCode::DependencyCycle, InBefore.Ordinal, InvalidRenderResourceIndex,
@@ -385,7 +385,7 @@ Lumen::FRenderExpected Lumen::FRenderGraphBuilder::AddDependency ( const FRender
 
 Lumen::FRenderExpected Lumen::FRenderGraphBuilder::Export ( const FRenderResourceHandle InResource ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( ValidateResource( InResource ) );
+    LUMEN_TRY( ValidateResource( InResource ) );
     Graph.Resources.at( InResource.Index ).bExported = true;
     return {};
 }

@@ -4,7 +4,7 @@
  * @details Non-template overloads in namespace `Lumen`, found by ADL through
  *          `Internal::TErrorTag<Target>` and the source error type, exactly like the
  *          ShaderCompiler overload. Include this header in any translation unit whose
- *          `LUMEN_EXPECT`/`LUMEN_TRY_EXPECT_ERROR` crosses one of these error types.
+ *          `LUMEN_EXPECT`/`LUMEN_TRY` crosses one of these error types.
  *          Conversions move the diagnostic message whenever the source is an rvalue.
  */
 

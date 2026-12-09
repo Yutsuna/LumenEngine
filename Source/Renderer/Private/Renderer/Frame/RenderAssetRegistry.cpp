@@ -109,12 +109,11 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     LUMEN_EXPECT( CommandAllocator, InDevice.CreateCommandAllocator( InQueue.GetType() ) );
     LUMEN_EXPECT( CommandList, InDevice.CreateCommandList( CommandAllocator ) );
 
-    LUMEN_TRY_EXPECT_ERROR( CommandList->Begin() );
-    LUMEN_TRY_EXPECT_ERROR(
-        CommandList->CopyBuffer( Allocation.Buffer, VertexBuffer, Lumen::RHI::FRHIBufferCopy{ .Size = InVertexBytes } ) );
-    LUMEN_TRY_EXPECT_ERROR( CommandList->CopyBuffer(
-        Allocation.Buffer, IndexBuffer, Lumen::RHI::FRHIBufferCopy{ .SourceOffset = InVertexBytes, .Size = InIndexBytes } ) );
-    LUMEN_TRY_EXPECT_ERROR( CommandList->End() );
+    LUMEN_TRY( CommandList->Begin() );
+    LUMEN_TRY( CommandList->CopyBuffer( Allocation.Buffer, VertexBuffer, Lumen::RHI::FRHIBufferCopy{ .Size = InVertexBytes } ) );
+    LUMEN_TRY( CommandList->CopyBuffer( Allocation.Buffer, IndexBuffer,
+                                        Lumen::RHI::FRHIBufferCopy{ .SourceOffset = InVertexBytes, .Size = InIndexBytes } ) );
+    LUMEN_TRY( CommandList->End() );
 
     const Lumen::UInt64 LastCompletedValue = InQueue.GetCompletedValue().Value;
     if ( LastCompletedValue == ~0ULL )
@@ -126,9 +125,9 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     Lumen::RHI::FRHISubmitDesc Submit;
     Submit.CommandLists.push_back( CommandList );
     Submit.Completion = { LastCompletedValue + 1ULL };
-    LUMEN_TRY_EXPECT_ERROR( InQueue.Submit( Submit ) );
-    LUMEN_TRY_EXPECT_ERROR( InQueue.Wait( Submit.Completion, 1.0 ) );
-    LUMEN_TRY_EXPECT_ERROR( CommandAllocator->Reset( InQueue.GetCompletedValue() ) );
+    LUMEN_TRY( InQueue.Submit( Submit ) );
+    LUMEN_TRY( InQueue.Wait( Submit.Completion, 1.0 ) );
+    LUMEN_TRY( CommandAllocator->Reset( InQueue.GetCompletedValue() ) );
     UploadRange.Free();
 
     return Lumen::FRenderGeometryAsset{ .Id           = InDesc.Id,

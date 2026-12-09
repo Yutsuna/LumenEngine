@@ -22,8 +22,8 @@ Lumen::FTransitionBuilder::FTransitionBuilder ( FRenderGraph &InGraph ) noexcept
 Lumen::FRenderExpected Lumen::FTransitionBuilder::Build () noexcept
 {
     InitializeBarrierStates();
-    LUMEN_TRY_EXPECT_ERROR( EmitPassTransitions() );
-    LUMEN_TRY_EXPECT_ERROR( EmitFinalTransitions() );
+    LUMEN_TRY( EmitPassTransitions() );
+    LUMEN_TRY( EmitFinalTransitions() );
     SortTransitions();
     return {};
 }
@@ -50,7 +50,7 @@ Lumen::FRenderExpected Lumen::FTransitionBuilder::EmitPassTransitions () noexcep
 {
     for ( const UInt32 Ordinal : Graph.ExecutionOrder )
     {
-        LUMEN_TRY_EXPECT_ERROR( EmitAccessTransitions( Graph.Passes.at( Ordinal ) ) );
+        LUMEN_TRY( EmitAccessTransitions( Graph.Passes.at( Ordinal ) ) );
     }
     return {};
 }
@@ -59,11 +59,11 @@ Lumen::FRenderExpected Lumen::FTransitionBuilder::EmitAccessTransitions ( const 
 {
     for ( const FRenderResourceAccess &Access : InPass.Reads )
     {
-        LUMEN_TRY_EXPECT_ERROR( ProcessAccess( InPass, Access ) );
+        LUMEN_TRY( ProcessAccess( InPass, Access ) );
     }
     for ( const FRenderResourceAccess &Access : InPass.Writes )
     {
-        LUMEN_TRY_EXPECT_ERROR( ProcessAccess( InPass, Access ) );
+        LUMEN_TRY( ProcessAccess( InPass, Access ) );
     }
     return {};
 }
@@ -85,8 +85,7 @@ Lumen::FRenderExpected Lumen::FTransitionBuilder::ProcessAccess ( const FRenderP
     }
     if ( Before != InAccess.State or SourceQueue != InPass.Desc.Queue )
     {
-        LUMEN_TRY_EXPECT_ERROR(
-            Emit( Resource, Before, InAccess.State, SourceQueue, InPass.Desc.Queue, SourcePass, InPass.Ordinal ) );
+        LUMEN_TRY( Emit( Resource, Before, InAccess.State, SourceQueue, InPass.Desc.Queue, SourcePass, InPass.Ordinal ) );
     }
     AdvanceBarrierState( InPass, InAccess );
     return {};
@@ -112,8 +111,8 @@ Lumen::FRenderExpected Lumen::FTransitionBuilder::EmitFinalTransitions () noexce
         const auto &State = Graph.ResourceStates.at( Resource.Handle.Index );
         if ( State.BarrierState != Resource.Binding.FinalState or State.BarrierQueue != Resource.Binding.FinalQueue )
         {
-            LUMEN_TRY_EXPECT_ERROR( Emit( Resource, State.BarrierState, Resource.Binding.FinalState, State.BarrierQueue,
-                                          Resource.Binding.FinalQueue, State.LastBarrierPass, InvalidRenderPassOrdinal ) );
+            LUMEN_TRY( Emit( Resource, State.BarrierState, Resource.Binding.FinalState, State.BarrierQueue,
+                             Resource.Binding.FinalQueue, State.LastBarrierPass, InvalidRenderPassOrdinal ) );
         }
     }
     return {};
@@ -162,8 +161,8 @@ Lumen::FRenderExpected Lumen::FTransitionBuilder::Emit ( FRenderResource &InOutR
                                                          const UInt32 InDestinationPass ) noexcept
 {
     const UInt32 ResourceIndex = InOutResource.Handle.Index;
-    LUMEN_TRY_EXPECT_ERROR( ValidateTransition( InBefore, InAfter, InSourceQueue, InDestinationQueue, ResourceIndex, InSourcePass,
-                                                InDestinationPass ) );
+    LUMEN_TRY( ValidateTransition( InBefore, InAfter, InSourceQueue, InDestinationQueue, ResourceIndex, InSourcePass,
+                                   InDestinationPass ) );
 
     const FRecordDecision Decision = ResolveRecordPass( InSourceQueue, InDestinationQueue, InSourcePass, InDestinationPass );
     if ( Decision.PassOrdinal == InvalidRenderPassOrdinal or Decision.PassOrdinal >= Graph.Passes.size() )
@@ -181,8 +180,8 @@ Lumen::FRenderExpected Lumen::FTransitionBuilder::Emit ( FRenderResource &InOutR
     {
         return MakeCompileError( ERenderErrorCode::InvalidTransition, Decision.PassOrdinal, ResourceIndex );
     }
-    LUMEN_TRY_EXPECT_ERROR( BindImportedTransition( Transition, InOutResource, InBefore, InAfter, InSourceQueue,
-                                                    InDestinationQueue, Decision.PassOrdinal ) );
+    LUMEN_TRY( BindImportedTransition( Transition, InOutResource, InBefore, InAfter, InSourceQueue, InDestinationQueue,
+                                       Decision.PassOrdinal ) );
     Graph.Transitions.push_back( std::move( Transition ) );
     return {};
 }

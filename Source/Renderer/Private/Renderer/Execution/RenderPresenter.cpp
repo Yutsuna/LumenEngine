@@ -40,7 +40,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPresenter::Acquire (
          * INFO: One recreation attempt; a second OutOfDate is reported to the caller.
          */
 
-        LUMEN_TRY_EXPECT_ERROR( Resize( Extent ) );
+        LUMEN_TRY( Resize( Extent ) );
         Result = Swapchain->AcquireNextImage();
     }
 
@@ -92,7 +92,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPresenter::Present (
     bHasAcquired                      = false;
     AcquiredTexture.Reset();
 
-    LUMEN_TRY_EXPECT_ERROR( Presented );
+    LUMEN_TRY( Presented );
     return {};
 }
 
@@ -100,7 +100,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPresenter::Present (
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPresenter::Resize ( const RHI::FRHIExtent3D &InExtent ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( Swapchain->Resize( InExtent ) );
+    LUMEN_TRY( Swapchain->Resize( InExtent ) );
 
     /**
      * INFO: Resize the swapchain and update state.

@@ -84,7 +84,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPend
          * INFO: Registering the geometry asset.
          */
 
-        LUMEN_TRY_EXPECT_ERROR( Assets.Register( InDevice, InQueue, Desc ) );
+        LUMEN_TRY( Assets.Register( InDevice, InQueue, Desc ) );
     }
     return {};
 }
@@ -94,7 +94,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPend
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::SyncProxies ( const FRenderSnapshotView &InView ) noexcept
 {
     FRenderProxyStats Stats;
-    LUMEN_TRY_EXPECT_ERROR( Proxies.Sync( InView.Meshes, InView.Transforms, InView.Header.SnapshotSequence, Stats ) );
+    LUMEN_TRY( Proxies.Sync( InView.Meshes, InView.Transforms, InView.Header.SnapshotSequence, Stats ) );
 
     return {};
 }

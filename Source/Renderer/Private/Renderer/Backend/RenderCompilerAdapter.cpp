@@ -55,7 +55,7 @@ Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
      * INFO: Record pre-pass transitions.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( RecordTransitions( CommandList, ERenderTransitionRecordPoint::BeforePass, InPassOrdinal ) );
+    LUMEN_TRY( RecordTransitions( CommandList, ERenderTransitionRecordPoint::BeforePass, InPassOrdinal ) );
 
     /**
      * INFO: Begin rendering.
@@ -97,7 +97,7 @@ Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
     {
         return MakeUnexpected( RecordError( EndResult.Error() ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( RecordTransitions( CommandList, ERenderTransitionRecordPoint::AfterPass, InPassOrdinal ) );
+    LUMEN_TRY( RecordTransitions( CommandList, ERenderTransitionRecordPoint::AfterPass, InPassOrdinal ) );
 
     /**
      * INFO: Queue texture state transitions.

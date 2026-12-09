@@ -64,15 +64,15 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderReadback::RecordCopy
 
     LUMEN_EXPECT( Buffer, Allocator->GetBuffer( Allocation ) );
 
-    LUMEN_TRY_EXPECT_ERROR( InCommandList.CopyTextureToBuffer( InTexture, Buffer,
-                                                               { .BufferOffset  = 0ULL,
-                                                                 .RowPitch      = static_cast<UInt64>( InExtent.Width ) * 4ULL,
-                                                                 .SlicePitch    = FrameBytes,
-                                                                 .TextureOffset = {},
-                                                                 .Extent        = InExtent,
-                                                                 .Mip           = 0U,
-                                                                 .Layer         = 0U,
-                                                                 .Aspect        = RHI::ERHIFormatAspect::Color } ) );
+    LUMEN_TRY( InCommandList.CopyTextureToBuffer( InTexture, Buffer,
+                                                  { .BufferOffset  = 0ULL,
+                                                    .RowPitch      = static_cast<UInt64>( InExtent.Width ) * 4ULL,
+                                                    .SlicePitch    = FrameBytes,
+                                                    .TextureOffset = {},
+                                                    .Extent        = InExtent,
+                                                    .Mip           = 0U,
+                                                    .Layer         = 0U,
+                                                    .Aspect        = RHI::ERHIFormatAspect::Color } ) );
 
     return {};
 }

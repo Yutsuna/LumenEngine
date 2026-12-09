@@ -90,7 +90,7 @@ Lumen::RHI::FRHIExpected Lumen::FRenderFrameChannel::IsComplete ( const UInt64 I
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameChannel::ResetAllocator () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( Allocator->Reset( ( *Queue ).GetCompletedValue() ) );
+    LUMEN_TRY( Allocator->Reset( ( *Queue ).GetCompletedValue() ) );
     return {};
 }
 
@@ -152,7 +152,7 @@ Lumen::FRenderFrameChannel::Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcq
      * INFO: Submit to the graphics queue; the tracked timeline state only advances on success.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( ( *Queue ).Submit( SubmitDesc ) );
+    LUMEN_TRY( ( *Queue ).Submit( SubmitDesc ) );
 
     PreviousValue = Value;
     bHasSubmitted = true;

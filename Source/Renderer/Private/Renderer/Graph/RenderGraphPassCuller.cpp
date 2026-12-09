@@ -23,7 +23,7 @@ Lumen::FRenderExpected Lumen::FPassCuller::Build () noexcept
     ResetPassActivity();
     MarkSideEffectPasses();
     MarkExportedWriters();
-    LUMEN_TRY_EXPECT_ERROR( ValidateExportedResources() );
+    LUMEN_TRY( ValidateExportedResources() );
     PropagateKeptDependencies();
     PublishPassActivity();
     return {};

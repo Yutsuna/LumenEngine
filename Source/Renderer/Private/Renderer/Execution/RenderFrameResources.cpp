@@ -37,11 +37,11 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
      * INFO: Fill each optional component only when its enabling condition holds.
      */
 
-    LUMEN_TRY_EXPECT_ERROR(
+    LUMEN_TRY(
         FRenderFrameResources::CreatePresenterIfNeeded( Resources.Presenter, InDevice, InSwapchain, InExtent, bPresentation ) );
-    LUMEN_TRY_EXPECT_ERROR(
+    LUMEN_TRY(
         FRenderFrameResources::CreateForwardPassIfNeeded( Resources.ForwardPass, InDevice, InDesc.Shaders, bForwardPass ) );
-    LUMEN_TRY_EXPECT_ERROR(
+    LUMEN_TRY(
         FRenderFrameResources::CreateReadbackIfNeeded( Resources.Readback, InDevice, InDesc.Readback.Capacity, bReadback ) );
     return Resources;
 }

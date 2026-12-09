@@ -79,9 +79,9 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
      */
 
     LUMEN_EXPECT( Plan, BarrierCache.GetOrResolve( InFrame.Texture ) );
-    LUMEN_TRY_EXPECT_ERROR( BeginPass( InCommandList, InFrame, *Plan ) );
+    LUMEN_TRY( BeginPass( InCommandList, InFrame, *Plan ) );
     LUMEN_EXPECT( DrawCount, RecordVisibleProxies( InCommandList, InFrame, InAssets ) );
-    LUMEN_TRY_EXPECT_ERROR( EndPass( InCommandList, *Plan ) );
+    LUMEN_TRY( EndPass( InCommandList, *Plan ) );
     return DrawCount;
 }
 
@@ -246,16 +246,16 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::BeginPa
      * INFO: Record the target barriers scheduled before the pass.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( RecordBarriers( InPlan, ERenderTransitionRecordPoint::BeforePass, InCommandList ) );
+    LUMEN_TRY( RecordBarriers( InPlan, ERenderTransitionRecordPoint::BeforePass, InCommandList ) );
 
     /**
      * INFO: Open the rendering scope, then bind the pipeline and camera constants inside it.
      */
 
     SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
-    LUMEN_TRY_EXPECT_ERROR( InCommandList.BeginRendering( RenderingDesc ) );
-    LUMEN_TRY_EXPECT_ERROR( InCommandList.SetPipeline( Pipeline ) );
-    LUMEN_TRY_EXPECT_ERROR( WriteCameraInlineConstants( InFrame.Snapshot.FindActiveCamera(), InCommandList ) );
+    LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
+    LUMEN_TRY( InCommandList.SetPipeline( Pipeline ) );
+    LUMEN_TRY( WriteCameraInlineConstants( InFrame.Snapshot.FindActiveCamera(), InCommandList ) );
     return {};
 }
 
@@ -301,15 +301,15 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
         {
             return RendererFailure( ERendererError::GraphFailed, "A visible proxy has no transform in the current snapshot." );
         }
-        LUMEN_TRY_EXPECT_ERROR( WriteWorldInlineConstants( Transform->WorldTransform, InCommandList ) );
+        LUMEN_TRY( WriteWorldInlineConstants( Transform->WorldTransform, InCommandList ) );
 
         /**
          * INFO: Bind the geometry buffers and issue an indexed draw for the asset.
          */
 
-        LUMEN_TRY_EXPECT_ERROR( InCommandList.SetVertexBuffer( 0U, Asset->VertexBuffer, 0U ) );
-        LUMEN_TRY_EXPECT_ERROR( InCommandList.SetIndexBuffer( Asset->IndexBuffer, 0U, Asset->IndexFormat ) );
-        LUMEN_TRY_EXPECT_ERROR( InCommandList.DrawIndexed( { .IndexCount = Asset->IndexCount } ) );
+        LUMEN_TRY( InCommandList.SetVertexBuffer( 0U, Asset->VertexBuffer, 0U ) );
+        LUMEN_TRY( InCommandList.SetIndexBuffer( Asset->IndexBuffer, 0U, Asset->IndexFormat ) );
+        LUMEN_TRY( InCommandList.DrawIndexed( { .IndexCount = Asset->IndexCount } ) );
         ++DrawCount;
     }
     return DrawCount;
@@ -324,7 +324,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::EndPass
      * INFO: Close the rendering scope, then record the after-pass barriers.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( InCommandList.EndRendering() );
-    LUMEN_TRY_EXPECT_ERROR( RecordBarriers( InPlan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) );
+    LUMEN_TRY( InCommandList.EndRendering() );
+    LUMEN_TRY( RecordBarriers( InPlan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) );
     return {};
 }

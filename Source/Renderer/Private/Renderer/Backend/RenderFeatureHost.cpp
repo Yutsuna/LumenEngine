@@ -456,7 +456,7 @@ Lumen::FRenderExtensionExpected Lumen::FRenderFeatureHost::WriteBindingSet ( con
      * INFO: Write binding writes to binding set.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( SetObject->Set->Write( Writes ) );
+    LUMEN_TRY( SetObject->Set->Write( Writes ) );
 
     return {};
 }

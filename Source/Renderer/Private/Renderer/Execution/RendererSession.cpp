@@ -82,12 +82,12 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
      */
 
     Assets.Reset( InDesc.ProxyCapacity, InDesc.AssetCapacity );
-    LUMEN_TRY_EXPECT_ERROR( Assets.UploadPending( *Device, Resources->Channel.GetQueue() ) );
+    LUMEN_TRY( Assets.UploadPending( *Device, Resources->Channel.GetQueue() ) );
     Resources->Channel.SyncTimeline();
 
     if ( InDesc.Feature )
     {
-        LUMEN_TRY_EXPECT_ERROR( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
+        LUMEN_TRY( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
     }
     Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device );
 
@@ -97,7 +97,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
 
     const TExpected<void, ERenderExecutorError> Started =
         Executor.Start( FRenderExecutorDesc{ .CommandCapacity = InDesc.CommandCapacity, .InitialExtent = InDesc.Extent }, *this );
-    LUMEN_TRY_EXPECT_ERROR( Started );
+    LUMEN_TRY( Started );
     return {};
 }
 
@@ -116,7 +116,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::RequestRe
     };
 
     const TExpected<void, ERenderExecutorError> Result = Executor.Enqueue( FRenderCommand::MakeRender( Request ) );
-    LUMEN_TRY_EXPECT_ERROR( Result );
+    LUMEN_TRY( Result );
     return {};
 }
 
@@ -143,7 +143,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::RequestRe
     }
 
     const TExpected<void, ERenderExecutorError> Result = Executor.Enqueue( FRenderCommand::MakeResize( InExtent ) );
-    LUMEN_TRY_EXPECT_ERROR( Result );
+    LUMEN_TRY( Result );
     return {};
 }
 

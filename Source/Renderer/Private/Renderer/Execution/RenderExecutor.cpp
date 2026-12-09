@@ -43,7 +43,7 @@ Lumen::TExpected<void, Lumen::ERenderExecutorError> Lumen::FRenderExecutor::Star
 
     TUniquePtr<Thread::TMPSCQueue<FRenderCommand>> Queue       = MakeUnique<Thread::TMPSCQueue<FRenderCommand>>();
     const TExpected<void, Thread::EMPSCQueueError> Initialized = Queue->Initialize( InDesc.CommandCapacity );
-    LUMEN_TRY_EXPECT_ERROR( Initialized );
+    LUMEN_TRY( Initialized );
 
     {
         /**

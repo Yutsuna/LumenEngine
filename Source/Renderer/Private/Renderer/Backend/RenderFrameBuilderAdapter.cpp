@@ -140,11 +140,11 @@ Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::AddAccess ( c
 
     if ( bWrite )
     {
-        LUMEN_TRY_EXPECT_ERROR( Graph->Write( RenderPassHandle, InResource, RHI::ERHIResourceState::RenderTarget ) );
+        LUMEN_TRY( Graph->Write( RenderPassHandle, InResource, RHI::ERHIResourceState::RenderTarget ) );
     }
     else
     {
-        LUMEN_TRY_EXPECT_ERROR( Graph->Read( RenderPassHandle, InResource, RHI::ERHIResourceState::ShaderResource ) );
+        LUMEN_TRY( Graph->Read( RenderPassHandle, InResource, RHI::ERHIResourceState::ShaderResource ) );
     }
     return {};
 }

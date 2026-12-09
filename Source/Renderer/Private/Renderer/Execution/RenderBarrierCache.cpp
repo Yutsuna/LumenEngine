@@ -58,8 +58,7 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RecordBarriers ( const FRen
          * INFO: Apply the transition using the command list.
          */
 
-        LUMEN_TRY_EXPECT_ERROR(
-            InCommandList.Transition( TSpan<const RHI::FRHITransition>( &InPlan.Transitions.at( Index ), 1U ) ) );
+        LUMEN_TRY( InCommandList.Transition( TSpan<const RHI::FRHITransition>( &InPlan.Transitions.at( Index ), 1U ) ) );
     }
 
     return {};
