@@ -33,6 +33,33 @@ namespace
         return std::move( **Created );
     }
 
+    /** @brief Minimal spatial actor for descriptive-spawn and attachment fixtures. */
+    class FRenderSpatialProbeActor final : public TSpatialActor<FRenderSpatialProbeActor>
+    {
+    public:
+
+        using Messages = TMessageList<>;
+
+        explicit FRenderSpatialProbeActor ( const FActorContext &InContext ) noexcept : TSpatialActor( InContext )
+        {
+            /* */
+        }
+    };
+
+    /** @brief World with render extraction enabled and a caller-chosen authored mesh capacity. */
+    [[nodiscard]] FWorldOwner CreateRenderWorld ( Runtime::FEngineBus &InBus, const USize InMeshCapacity )
+    {
+        FWorldDesc Desc;
+        Desc.MaxActors        = 8ULL;
+        Desc.RenderCapacities = FRenderSnapshotCapacities{
+            .TransformCapacity = 8ULL, .MeshCapacity = InMeshCapacity, .CameraCapacity = 2ULL, .LightCapacity = 2ULL };
+        TExpected<Runtime::TRuntimeResult<FWorldOwner>, Runtime::EBusError> Created =
+            InBus.Request( Topics::World::Create, Desc );
+        LUMEN_CHECK_HAS_VALUE( Created );
+        LUMEN_CHECK_HAS_VALUE( *Created );
+        return std::move( **Created );
+    }
+
     [[nodiscard]] FGeometryDesc MakeGeometry () noexcept
     {
         static constexpr Maths::FVec3f Positions[] = {
@@ -468,6 +495,114 @@ LUMEN_TEST( FRenderSession_WorldLifetime, ClosedWorldStorageSurvivesUntilSession
     LUMEN_CHECK_HAS_VALUE( Rejected );
     LUMEN_CHECK_HAS_ERROR( *Rejected );
     LUMEN_CHECK_EQ( ( *Rejected ).Error().Code, ERendererError::InvalidDesc );
+}
+
+LUMEN_TEST( RendererMeshAttachment, WorldRetainsLeaseAfterCallerRelease )
+{
+    /**
+     * INFO: The descriptive spawn transfers retention to the world: after the caller releases its
+     *       handle, the attached geometry still counts as live at session replay, so a capacity-one
+     *       session holding one further caller-retained geometry is refused naming the overflow.
+     *       The world snapshot carries the mesh the whole time.
+     */
+
+    FRendererServiceFixture Fixture;
+    FWorldOwner World                  = CreateRenderWorld( Fixture.Bus, 1ULL );
+    FGeometryHandle Attached           = CreateGeometry( Fixture );
+    const FRenderGeometryId AttachedId = Attached.GetId();
+    FGeometryHandle Kept               = CreateGeometry( Fixture );
+
+    const auto Spawned = World.Spawn<FRenderSpatialProbeActor>(
+        FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Attached } } } );
+    LUMEN_CHECK_HAS_VALUE( Spawned );
+    const ActorID ActorId = Spawned->GetId();
+
+    Attached.Reset();
+
+    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
+    Desc.AssetCapacity                                             = 1ULL;
+    const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_ERROR( *Opened );
+    LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::CapacityExceeded );
+    LUMEN_CHECK_TRUE( Kept.IsValid() );
+
+    Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+    FWorld *const WorldPtr = World.Get();
+    LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
+    const FRenderSnapshotView View = WorldPtr->GetRenderSnapshot();
+    LUMEN_CHECK_EQ( View.Meshes.size(), 1ULL );
+    LUMEN_CHECK_EQ( View.Meshes[0ULL].GeometryId, AttachedId );
+    LUMEN_CHECK_EQ( View.Meshes[0ULL].ProxyId.GetValue(), ActorId );
+}
+
+LUMEN_TEST( RendererMeshAttachment, AttachDetachReplaceAndDestroyCleanup )
+{
+    FRendererServiceFixture Fixture;
+    FWorldOwner World  = CreateRenderWorld( Fixture.Bus, 2ULL );
+    const auto Spawned = World.Spawn<FRenderSpatialProbeActor>( FSpawnDesc{} );
+    LUMEN_CHECK_HAS_VALUE( Spawned );
+    const ActorID ActorId          = Spawned->GetId();
+    FWorld *const WorldPtr         = World.Get();
+    FGeometryHandle FirstGeometry  = CreateGeometry( Fixture );
+    FGeometryHandle SecondGeometry = CreateGeometry( Fixture );
+
+    LUMEN_CHECK_HAS_VALUE( World.AttachMesh( ActorId, FMeshAttachment{ .Geometry = FirstGeometry } ) );
+    Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+    LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
+    LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes.size(), 1ULL );
+    LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes[0ULL].GeometryId, FirstGeometry.GetId() );
+
+    /**
+     * INFO: Re-attaching replaces the record and its retained handles instead of accumulating.
+     */
+    LUMEN_CHECK_HAS_VALUE( World.AttachMesh( ActorId, FMeshAttachment{ .Geometry = SecondGeometry } ) );
+    LUMEN_CHECK_EQ( WorldPtr->GetAttachedMeshCount(), 1ULL );
+
+    const auto UnknownAttach = World.AttachMesh( InvalidActorID, FMeshAttachment{ .Geometry = FirstGeometry } );
+    LUMEN_CHECK_TRUE( not UnknownAttach and UnknownAttach.Error() == EWorldRenderContentError::UnknownActor );
+    const auto InvalidAttach = World.AttachMesh( ActorId, FMeshAttachment{} );
+    LUMEN_CHECK_TRUE( not InvalidAttach and InvalidAttach.Error() == EWorldRenderContentError::InvalidGeometry );
+
+    LUMEN_CHECK_HAS_VALUE( World.DetachMesh( ActorId ) );
+    Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+    LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
+    LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes.size(), 0ULL );
+
+    /**
+     * INFO: Destroying the actor removes the snapshot record; the tick-end purge releases the lease.
+     */
+    LUMEN_CHECK_HAS_VALUE( World.AttachMesh( ActorId, FMeshAttachment{ .Geometry = FirstGeometry } ) );
+    LUMEN_CHECK_HAS_VALUE( WorldPtr->TryDestroyActor( ActorId ) );
+    Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+    LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
+    LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes.size(), 0ULL );
+    const auto DeadDetach = World.DetachMesh( ActorId );
+    LUMEN_CHECK_TRUE( not DeadDetach and DeadDetach.Error() == EWorldRenderContentError::UnknownActor );
+}
+
+LUMEN_TEST( RendererMeshAttachment, SpawnCapacityPrecheckLeavesNoPartialMesh )
+{
+    FRendererServiceFixture Fixture;
+    FWorldOwner World     = CreateRenderWorld( Fixture.Bus, 1ULL );
+    FGeometryHandle First = CreateGeometry( Fixture );
+    FGeometryHandle Second;
+
+    const auto FirstSpawn = World.Spawn<FRenderSpatialProbeActor>(
+        FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = First } } } );
+    LUMEN_CHECK_HAS_VALUE( FirstSpawn );
+
+    Second              = CreateGeometry( Fixture );
+    const auto Overflow = World.Spawn<FRenderSpatialProbeActor>(
+        FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Second } } } );
+    LUMEN_CHECK_TRUE( not Overflow and Overflow.Error() == EActorSpawnError::MeshCapacityExceeded );
+    LUMEN_CHECK_EQ( World.Get()->GetAttachedMeshCount(), 1ULL );
+
+    Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+    FWorld *const WorldPtr = World.Get();
+    LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
+    LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes.size(), 1ULL );
+    LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes[0ULL].GeometryId, First.GetId() );
 }
 
 } // namespace Lumen

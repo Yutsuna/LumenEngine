@@ -591,6 +591,76 @@ namespace
         Lumen::Benchmarks::DoNotOptimize( Sink );
     }
 
+    /**
+     * Descriptive spawn cycle: geometry creation, spawn with mesh attachment, actor destruction and
+     * the tick-end lease purge, drained by the next PreRender. Steady state per iteration, so actor,
+     * mesh and registry storage stay bounded across the whole run.
+     */
+    LUMEN_BENCHMARK( EngineDescriptiveSpawn, SpawnAttachDestroy )
+    {
+        Lumen::Runtime::FEngineBus Bus;
+        Lumen::Runtime::FEngineConfig Config;
+        Lumen::Runtime::FEngineWorldModule WorldModule( Bus );
+        Lumen::Runtime::FEngineRendererModule RendererModule( Bus, Config );
+        Lumen::UInt64 Sink = 0ULL;
+        if ( WorldModule.OnStart() )
+        {
+            Sink += 1ULL;
+        }
+        if ( RendererModule.OnStart() )
+        {
+            Sink += 1ULL;
+        }
+        Bus.Advertise( Lumen::Topics::Frame::Update, "Bench" );
+        Bus.Advertise( Lumen::Topics::Frame::PreRender, "Bench" );
+
+        Lumen::FWorldDesc WorldDesc;
+        WorldDesc.MaxActors        = 64ULL;
+        WorldDesc.RenderCapacities = Lumen::FRenderSnapshotCapacities{
+            .TransformCapacity = 64ULL, .MeshCapacity = 64ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL };
+        auto CreatedWorld = Bus.Request( Lumen::Topics::World::Create, WorldDesc );
+        Lumen::FWorldOwner Owner;
+        if ( CreatedWorld and *CreatedWorld )
+        {
+            Owner = std::move( **CreatedWorld );
+        }
+
+        static constexpr Lumen::Maths::FVec3f Positions[] = {
+            Lumen::Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
+            Lumen::Maths::FVec3f( -0.62F, -0.45F, 0.0F ),
+            Lumen::Maths::FVec3f( 0.62F, -0.45F, 0.0F ),
+        };
+        static constexpr Lumen::UInt32 Indices[] = { 0U, 1U, 2U };
+        const Lumen::FGeometryDesc GeometryDesc{ .Positions = { Positions }, .Indices = { Indices } };
+
+        State.SetItemsPerIteration( 1ULL );
+
+        for ( auto _ : State )
+        {
+            Bus.Publish( Lumen::Topics::Frame::PreRender, Lumen::Runtime::FBusFrameTick{} );
+
+            const auto Created = Bus.Request( Lumen::Topics::Renderer::CreateGeometry, GeometryDesc );
+            if ( Created and *Created )
+            {
+                const Lumen::FSpawnDesc SpawnDesc{
+                    .Mesh = Lumen::TOptional<Lumen::FMeshAttachment>{ Lumen::FMeshAttachment{ .Geometry = **Created } } };
+                const auto Spawned = Owner.Spawn<FBenchRelayActor>( SpawnDesc );
+                if ( Spawned )
+                {
+                    Sink += ( *Spawned ).GetId();
+                    static_cast<void>( Owner.Get()->TryDestroyActor( ( *Spawned ).GetId() ) );
+                }
+            }
+
+            /**
+             * INFO: The tick-end purge releases the destroyed actor's handles before the next drain.
+             */
+            Bus.Publish( Lumen::Topics::Frame::Update, Lumen::Runtime::FBusFrameTick{} );
+        }
+
+        Lumen::Benchmarks::DoNotOptimize( Sink );
+    }
+
 } // namespace
 
 } // namespace Lumen

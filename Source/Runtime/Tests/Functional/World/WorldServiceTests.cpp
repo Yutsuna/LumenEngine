@@ -9,6 +9,7 @@
 #include <Tests/UnitTest.hpp>
 #include <World/SpatialActor.hpp>
 
+#include <limits>
 #include <type_traits>
 #include <utility>
 
@@ -504,13 +505,13 @@ LUMEN_TEST( TActorRef_Post, DeliversTypedMessagesAtTheNextTick )
 
     TAtomic<UInt32> ReceivedCount{ 0U };
 
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &ReceivedCount );
 
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
     LUMEN_CHECK_TRUE( SpawnedRef->IsValid() );
 
     /**
-     * INFO: The interim typed spawn registered the spatial actor with the identity transform.
+     * INFO: The descriptive spawn registered the spatial actor with the identity transform.
      */
     const FSpatialCommittedView Committed = Owner.Get()->GetSpatialRegistry().GetCommittedView();
 
@@ -537,7 +538,7 @@ LUMEN_TEST( TActorRef_Post, StaleReferencePostsAtTransportAndDeadLettersAtTick )
 
     TAtomic<UInt32> ReceivedCount{ 0U };
 
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &ReceivedCount );
 
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
     LUMEN_CHECK_HAS_VALUE( Owner.Get()->TryDestroyActor( SpawnedRef->GetId() ) );
@@ -570,7 +571,7 @@ LUMEN_TEST( TActorRef_Post, ClosedAndEmptyWorldsReject )
 
     TAtomic<UInt32> ReceivedCount{ 0U };
 
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &ReceivedCount );
 
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
@@ -598,7 +599,7 @@ LUMEN_TEST( FEngineModule_Route, JournalsRoutedCommandForNextTick )
     FWorldOwner Owner = CreateWorld( Bus );
 
     TAtomic<UInt32> ReceivedCount{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &ReceivedCount );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     LUMEN_CHECK_EQ( SpawnedRef->GetWorldId(), Owner.Get()->GetWorldId() );
@@ -632,7 +633,7 @@ LUMEN_TEST( FEngineModule_Route, InvalidPayloadRejectedAtDispatchNotAtRouting )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> ReceivedCount{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &ReceivedCount );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -657,7 +658,7 @@ LUMEN_TEST( FEngineModule_Route, StopsRoutingAfterModuleStop )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> ReceivedCount{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &ReceivedCount );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -684,7 +685,7 @@ LUMEN_TEST( FEngineModule_Relay, PublishesAfterTickOnGameThread )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -718,7 +719,7 @@ LUMEN_TEST( FEngineModule_Relay, CoalescesLatestAndPreservesOrderWithoutRetentio
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -758,7 +759,7 @@ LUMEN_TEST( FEngineModule_Relay, LateRelayReplaysCachedLatestEvent )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -800,7 +801,7 @@ LUMEN_TEST( FEngineModule_Relay, CacheOverflowEvictsButLiveActorKeepsRelaying )
     Bus.RegisterActorEventCache( WorldId, 64ULL );
 
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -865,7 +866,7 @@ LUMEN_TEST( FEngineModule_Relay, SlotTurnoverDoesNotReplayDeadGeneration )
     FWorldOwner Owner = CreateWorld( Bus );
 
     TAtomic<UInt32> CountA{ 0U };
-    const auto RefA = Owner.Spawn<FTypedSpatialProbeActor>( &CountA );
+    const auto RefA = Owner.Spawn<FTypedSpatialProbeActor>( {}, &CountA );
     LUMEN_CHECK_HAS_VALUE( RefA );
 
     FRouteProbeModule Probe( Bus );
@@ -884,7 +885,7 @@ LUMEN_TEST( FEngineModule_Relay, SlotTurnoverDoesNotReplayDeadGeneration )
     LUMEN_CHECK_HAS_VALUE( Owner.Get()->TryDestroyActor( IdA ) );
 
     TAtomic<UInt32> CountB{ 0U };
-    const auto RefB = Owner.Spawn<FTypedSpatialProbeActor>( &CountB );
+    const auto RefB = Owner.Spawn<FTypedSpatialProbeActor>( {}, &CountB );
     LUMEN_CHECK_HAS_VALUE( RefB );
     LUMEN_CHECK_EQ( ActorIdSlotIndex( RefB->GetId() ), ActorIdSlotIndex( IdA ) );
     LUMEN_CHECK_NOT_EQ( ActorIdGeneration( RefB->GetId() ), ActorIdGeneration( IdA ) );
@@ -914,7 +915,7 @@ LUMEN_TEST( FEngineModule_Relay, StopsPublishingAfterModuleStop )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -945,7 +946,7 @@ LUMEN_TEST( FEngineModule_Relay, DuplicateRegistrationPublishesOnce )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -972,7 +973,7 @@ LUMEN_TEST( FEngineModule_Relay, InvalidPayloadPublishesNothing )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -1004,7 +1005,7 @@ LUMEN_TEST( FEngineModule_Relay, HandlerSendBackIsDeliveredAtNextTickNotCleared 
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -1045,7 +1046,7 @@ LUMEN_TEST( FEngineModule_Relay, WorldCreationDuringDispatchKeepsTickLoopAlive )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     FRouteProbeModule Probe( Bus );
@@ -1090,7 +1091,7 @@ LUMEN_TEST( FEngineModule_Relay, DetachDuringReplayLeavesNoZombieRelay )
 
     FWorldOwner Owner = CreateWorld( Bus );
     TAtomic<UInt32> Count{ 0U };
-    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &Count );
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
     /**
@@ -1119,6 +1120,61 @@ LUMEN_TEST( FEngineModule_Relay, DetachDuringReplayLeavesNoZombieRelay )
 
     LUMEN_CHECK_EQ( Receiver.Totals.size(), 1ULL );
     LUMEN_CHECK_EQ( Receiver.Totals[0ULL], 1U );
+}
+
+LUMEN_TEST( FWorldService_SpawnDesc, ValidationRunsBeforeAnyMutation )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+
+    /**
+     * INFO: MaxActors is one, so any rejection that mutated the world would consume the only slot.
+     */
+    FWorldOwner Owner = CreateWorld( Bus );
+    TVector<UInt32> Order;
+    TAtomic<UInt32> Count{ 0U };
+
+    const auto BadMeshSpawn =
+        Owner.Spawn<FIngressProbeActor>( FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{} } }, &Order, 1U );
+    LUMEN_CHECK_TRUE( not BadMeshSpawn and BadMeshSpawn.Error() == EActorSpawnError::InvalidSpawnDesc );
+
+    const auto BadTransformSpawn = Owner.Spawn<FIngressProbeActor>(
+        FSpawnDesc{ .Transform = Maths::FMat4x4f::Translate( Maths::FVec3f{ 1.0F } ) }, &Order, 1U );
+    LUMEN_CHECK_TRUE( not BadTransformSpawn and BadTransformSpawn.Error() == EActorSpawnError::InvalidSpawnDesc );
+
+    const auto BadGeometrySpawn =
+        Owner.Spawn<FTypedSpatialProbeActor>( FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{} } }, &Count );
+    LUMEN_CHECK_TRUE( not BadGeometrySpawn and BadGeometrySpawn.Error() == EActorSpawnError::InvalidSpawnDesc );
+
+    Maths::FMat4x4f NonFiniteTransform = Maths::FMat4x4f::Identity();
+    NonFiniteTransform[0].Data[0]      = std::numeric_limits<Float32>::quiet_NaN();
+    const auto BadFiniteSpawn = Owner.Spawn<FTypedSpatialProbeActor>( FSpawnDesc{ .Transform = NonFiniteTransform }, &Count );
+    LUMEN_CHECK_TRUE( not BadFiniteSpawn and BadFiniteSpawn.Error() == EActorSpawnError::InvalidSpawnDesc );
+
+    LUMEN_CHECK_EQ( Owner.Get()->GetAttachedMeshCount(), 0ULL );
+    LUMEN_CHECK_HAS_VALUE( Owner.Spawn<FIngressProbeActor>( FSpawnDesc{}, &Order, 1U ) );
+}
+
+LUMEN_TEST( FWorldService_SpawnDesc, InitialTransformAppliesToSpatialActor )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+
+    FWorldOwner Owner = CreateWorld( Bus );
+    TAtomic<UInt32> Count{ 0U };
+
+    const Maths::FMat4x4f Initial = Maths::FMat4x4f::Translate( Maths::FVec3f{ 2.0F, 0.0F, 0.0F } );
+    const auto SpawnedRef         = Owner.Spawn<FTypedSpatialProbeActor>( FSpawnDesc{ .Transform = Initial }, &Count );
+    LUMEN_CHECK_HAS_VALUE( SpawnedRef );
+
+    const FSpatialCommittedView Committed = Owner.Get()->GetSpatialRegistry().GetCommittedView();
+    LUMEN_CHECK_EQ( Committed.EntityIDs.size(), 1ULL );
+    LUMEN_CHECK_EQ( Committed.EntityIDs[0ULL], SpawnedRef->GetId() );
+    LUMEN_CHECK_TRUE( Committed.Transforms[0ULL] == Initial );
 }
 
 } // namespace Lumen
