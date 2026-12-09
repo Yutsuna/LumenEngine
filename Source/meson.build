@@ -17,6 +17,7 @@ ModuleNames += [
     'Scene',
     'Renderer',
     'ShaderCompiler',
+    'ShadersTests',
     'Shaders',
     'AppCore',
     'Runtime',

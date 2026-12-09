@@ -18,7 +18,7 @@ namespace
 
 /** @brief Builds one validation failure naming the program under validation. */
 inline Lumen::FShaderCompileError MakeForwardError ( const Lumen::FStringView InProgramName,
-                                                            const Lumen::FStringView InMessage ) noexcept
+                                                     const Lumen::FStringView InMessage ) noexcept
 {
     Lumen::FString Message = "Shader program '";
     Message += InProgramName;
@@ -30,11 +30,10 @@ inline Lumen::FShaderCompileError MakeForwardError ( const Lumen::FStringView In
 /* */
 
 /** @brief Builds a `<subject> ... reflected ...` validation failure from an allocation. */
-inline Lumen::FShaderCompileError
-MakeMemberError ( const Lumen::FStringView InProgramName,
-                  const Lumen::FStringView InMemberName,
-                  const Lumen::TOptional<Lumen::FShaderParameterAllocation> &InAllocation,
-                  const Lumen::UInt32 InExpectedOffset ) noexcept
+inline Lumen::FShaderCompileError MakeMemberError ( const Lumen::FStringView InProgramName,
+                                                    const Lumen::FStringView InMemberName,
+                                                    const Lumen::TOptional<Lumen::FShaderParameterAllocation> &InAllocation,
+                                                    const Lumen::UInt32 InExpectedOffset ) noexcept
 {
     Lumen::FString Message = "LumenForward member '";
     Message += InMemberName;
@@ -148,7 +147,8 @@ Lumen::FShaderCompileStatus Lumen::ValidateForwardShaderProgram ( const FStringV
     TOptional<FShaderParameterAllocation> View;
     TOptional<FShaderParameterAllocation> Projection;
     TOptional<FShaderParameterAllocation> World;
-    constexpr FExpectedMember ExpectedMembers[] = { { .Name="View", .Offset=0U }, { .Name="Projection", .Offset=64U }, { .Name="World", .Offset=128U } };
+    constexpr FExpectedMember ExpectedMembers[] = {
+        { .Name = "View", .Offset = 0U }, { .Name = "Projection", .Offset = 64U }, { .Name = "World", .Offset = 128U } };
 
     for ( const FExpectedMember &Expected : ExpectedMembers )
     {
