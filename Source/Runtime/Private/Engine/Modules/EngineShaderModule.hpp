@@ -1,0 +1,91 @@
+/**
+ * @file EngineShaderModule.hpp
+ * @brief Shader provider owning the engine-wide program loader and manifest registry.
+ */
+
+#pragma once
+
+#include <Engine/EngineModule.hpp>
+#include <Errors/RuntimeError.hpp>
+#include <Services/ShaderService.hpp>
+
+#include <Filesystem/IFileSystem.hpp>
+
+#include <Memory/SharedPtr.hpp>
+#include <Memory/UniquePtr.hpp>
+#include <Templates/Map.hpp>
+
+namespace Lumen
+{
+
+class FShaderProgramLoader;
+
+namespace Runtime
+{
+
+    /**
+     * @class FEngineShaderModule
+     * @brief Owns the unique FShaderProgramLoader and answers `Shader.Load` requests.
+     * @details Manifests register scoped entries (`Owner/Name`) before or after Start;
+     *          loading resolves the caller's logical name inside its own module scope,
+     *          so two modules may own a program of the same name. The loader is built at
+     *          Start from the executable resource directory (never the working directory)
+     *          with `Lumen/Forward.glsl` registered under its canonical virtual name.
+     */
+    class FEngineShaderModule final : public FEngineModule
+    {
+    public:
+
+        /**
+         * @struct FConfig
+         * @brief Replaceable provider services; empty fields select executable defaults at Start.
+         */
+        struct FConfig final
+        {
+            TSharedPtr<Filesystem::IFileSystem> FileSystem;
+            TVector<FString> SearchRoots;
+            FString ForwardHeaderText;
+        };
+
+        explicit FEngineShaderModule ( FEngineBus &InBus, FConfig InConfig = {} ) noexcept;
+        ~FEngineShaderModule () noexcept override;
+
+    public:
+
+        /** @brief Validates and registers one manifest transactionally; duplicates are rejected whole. */
+        [[nodiscard]] TRuntimeResult<void> AddManifest ( FShaderManifest InManifest ) noexcept;
+
+        /**
+         * @brief Validates a whole batch against the registry and itself, then registers it all.
+         * @details The bootstrap drain uses this so a rejected batch registers nothing and
+         *          leaves the pending registry intact for a corrected retry.
+         */
+        [[nodiscard]] TRuntimeResult<void> AddManifests ( const TVector<FShaderManifest> &InManifests ) noexcept;
+
+    protected:
+
+        [[nodiscard]] TRuntimeResult<void> OnStartImpl () noexcept override;
+        void OnStopImpl () noexcept override;
+
+    private:
+
+        /**
+         * @brief Validates one manifest against the registered entries plus InOutPendingKeys.
+         * @details Appends the manifest's scoped keys to InOutPendingKeys as they validate, so a
+         *          batch shares one duplicate domain; inserts nothing itself.
+         */
+        [[nodiscard]] TRuntimeResult<void> ValidateManifest ( const FShaderManifest &InManifest,
+                                                              TVector<FString> &InOutPendingKeys ) const noexcept;
+
+        [[nodiscard]] FLoadShaderResult OnLoad ( const FBusRequestContext &InContext, const FString &InLogicalName ) noexcept;
+
+    private:
+
+        FConfig Config;
+        TUniquePtr<FShaderProgramLoader> Loader;
+        TMap<FString, FShaderManifestEntry> Entries;
+    };
+
+} // namespace Runtime
+
+} // namespace Lumen
