@@ -13,7 +13,9 @@
 
 - `Generic/` — platform-independent API: `AppCoreError.hpp`
   (`EAppCoreError::Type`), `GenericApplication`,
-  `GenericApplicationInput`, `GenericApplicationMessageHandler`,
+  `GenericApplicationInput`, `GenericApplicationMessageHandler` (including
+  `OnWindowFocusChanged(Window, bFocused)`; Windows maps `WA_INACTIVE`, Linux maps
+  SDL focus gained/lost),
   `GenericWindow`, `GenericWindowDescription`. `GenericNativeWindowHandles.hpp`
   includes the shared Core contract in `HAL/NativeWindowHandles.hpp`, also used
   directly by Renderer. Generic `_DESCRIPTION`-style

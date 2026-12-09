@@ -181,10 +181,13 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
 - `FWorld` owns one `FRenderSnapshotStream`, one `FSceneExtractor`, and all
   record scratch storage per instance. There is no process-global path in the
   renderer boundary and no actor, asset or RHI ownership in any record.
-- Extraction is opt-in: any non-zero capacity in `FWorldDesc::RenderCapacities`
+- Extraction is enabled by default: `FWorldDesc::Rendering` engaged (the default) derives
+  capacities via `FWorldRenderDesc::Resolve` (transforms from `MaxActors`, meshes from
+  transforms, cameras to 4, lights literal; explicit values never grow), and the resolved set
   enables a publication after the last phase fence and spatial publish in
-  `TryTick`/`TryFixedTick`. The default descriptor keeps the historical
-  allocation and sequencing behaviour unchanged.
+  `TryTick`/`TryFixedTick`. Disengaged `Rendering` stores all-zero capacities (extraction
+  off). `FWorldDesc::Validate` bounds every resolved capacity by `MaxWorldCapacity`; the
+  Runtime `World.Create` request is the compiled-in gate, the constructor asserts in debug.
 - Transform records are derived from `FSpatialRegistry::GetCommittedView()`:
   `FRenderProxyId` is the committed `ActorID`, the matrix is the committed
   world transform, and visibility/bounds are deterministic defaults. Mesh
@@ -393,3 +396,4 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   this from bus input topics). `Initialize` documents its internal snapshot
   publication side effect, rolls back (destroys) the spawned camera on any
   post-spawn failure, and reports failures only through its returned error.
+  `Shutdown()` destroys the registered camera and clears membership (idempotent).

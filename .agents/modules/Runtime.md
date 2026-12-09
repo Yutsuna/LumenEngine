@@ -51,12 +51,17 @@
   by `FEngineModule::Request`; empty for caller-less bus requests) threaded through the
   erased dispatch, never stored on the bus. All service
   topics live under `Lumen::Topics`.
-- `Services/InputService.hpp` — neutral keyboard/mouse events. `FInputMouseMove` carries absolute
-  `X/Y` plus raw, unscaled `DeltaX/DeltaY` from the previous move published by the same provider
-  (zero on the first move); the application provider owns the position history.
-- `Services/OrbitService.hpp` — engine orbit camera requests: `Orbit.Initialize`
-  (`FOrbitInitializeDesc`: world lease copied by value and retained by the provider on success,
-  exactly one attempt per run) and `Orbit.Reset` (typed empty payload).
+- `Services/InputService.hpp` — neutral keyboard/mouse events plus named actions.
+  `FInputMouseMove` carries absolute `X/Y` plus raw, unscaled `DeltaX/DeltaY` from the previous
+  move published by the same provider (zero on the first move); the application provider owns
+  the position history. `FInputAxis2DAction`/`FInputButtonAction` are data bindings: subscribing
+  through `FEngineModule` registers owned, override-resolved copies with the Input provider
+  (same name + different bindings = wiring error naming both modules) and materializes a
+  `Latest` axis topic / press-only button topic. `Input.FocusChanged` follows the synthetic
+  releases the application provider publishes on focus loss.
+- `Services/OrbitService.hpp` — instanced engine orbit cameras: `Orbit.Create`
+  (`FOrbitDesc` -> copyable `FOrbitHandle` lease, strong `FOrbitId` per instance) and the
+  `Orbit.Reset` command targeted by weak `FOrbitRef` (stale refs are no-ops).
 - `Services/WindowService.hpp` — retained `FNativeWindowHandles` and title
   command. The topic is optional for headless subscribers. `Topics::Window::Extent`
   (`FRenderExtent3D`, `Latest`) carries the drawable size by value for clients; both window
@@ -112,7 +117,13 @@
 
 - `FEngineApplicationModule` owns the platform application and one native
   message handler. It pumps on `Frame.Input`, publishes input/resize/exit and
-  creates native windows directly from their AppCore description.
+  creates native windows directly from their AppCore description. Its handler tracks held
+  keys/buttons; on focus loss it publishes synthetic releases in press order, clears the
+  sets, re-baselines mouse position, then publishes `Input.FocusChanged`.
+- `FEngineInputModule` (always populated) owns the action registry: per-module refcounted
+  registrations released on module stop, config overrides by name (`FInputConfig` vectors),
+  repeats filtered, opposites cancelling, no diagonal normalization, button press edges.
+  It starts before client modules and stops after them in the stock composition.
 - `FEngineWindowModule` owns the native window, publishes its shared native
   handles, applies titles and unsubscribes before native destruction.
 - `FEngineWorldModule` calls `FWorld::TryTick` once per active world in creation order,
@@ -121,7 +132,10 @@
   sent back by relay handlers journal for frame N+1). It registers the per-world event
   cache at `World.Create` (capacity `clamp(MaxActors, 64, 4096)`) and unregisters it plus
   purges the world's relays when the world retires or the provider stops. Closed worlds
-  are skipped and retired;
+  are skipped and retired; a failed tick publishes `World.TickFailed`, logs once per distinct
+  error, then applies the world's `ETickFailurePolicy` (default `RequestExit` sends
+  `Engine.ExitRequested`; `Continue` keeps ticking). `World.Create` validates the descriptor
+  (`FWorldDesc::Validate`) before any storage exists.
   storage with external leases drains on a later update once the provider holds the last reference, so worker
   shutdown normally stays on the game thread. Provider stop closes every lease and clears both lists. If an
   external lease outlives the provider itself, its final release necessarily destroys storage on the releasing
@@ -134,12 +148,13 @@
   no duplicate scoped programs), and loads are forward-interface validated and
   idempotent (a registered set is returned shared). Its config is injectable for tests
   (filesystem, roots, header text).
-- `FEngineOrbitModule` owns the orbit controller: optional `Input.*`/`Window.Extent` subscriptions,
-  drag deltas scaled consumer-side by `FInputConfig::MouseSensitivity` (validated finite and
-  non-negative at `Start`; wheel steps stay unscaled), aspect seeded from the latest extent (1:1
-  before the first) and committed only after a successful resize journal append. It retains a copy
-  of the world lease after a successful `Orbit.Initialize` and stops forwarding once the owner
-  requests logical closure (`bCloseRequested`).
+- `FEngineOrbitModule` owns every orbit instance controller: optional
+  `Input.*`/`FocusChanged`/`Window.Extent` subscriptions, drag deltas scaled consumer-side by
+  `FInputConfig::MouseSensitivity` (wheel steps stay unscaled), aspect seeded from the latest
+  extent (1:1 before the first) and committed per instance only after a successful resize
+  journal append. Drag/wheel/extent broadcast to instances with live worlds; a press taken
+  with no live instance never latches drag. Released instances drain at handler heads (camera
+  destroyed while its world lives via `FOrbitController::Shutdown`).
 - `FEngineRendererModule` owns one active render session. It forwards shared
   native handles and the configured backend directly to `FRendererDesc`, retries pending render/resize requests
   on `QueueFull` and publishes promoted status. Closure is drained at the head of `Frame.PreRender`, before
@@ -173,7 +188,12 @@ backend objects remain behind Renderer.
   rejection, unknown scoped key), idempotent reload, transactional manifest validation, missing
   header at Start, registry take/drain accounting and `FEngineRuntime` forwarding.
 - `Tests/Functional/Orbit/OrbitServiceTests.cpp` — orbit provider: sensitivity scaling (bitwise
-  equivalence), drag gating, unscaled wheel, extent resize/guard, pre-init extent seeding and
-  input no-ops, reset-after-drag, initialize/reset rejections and owner-closure forwarding gates.
+  equivalence), drag gating incl. focus interruption, unscaled wheel, extent resize/guard,
+  pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted
+  reset, release drain) and owner-closure forwarding gates.
+- `Tests/Functional/Input/InputServiceTests.cpp` — action registry: axis math (opposites,
+  diagonal, repeats), button edges, collisions naming both modules, shared actions, config
+  overrides, unregister-on-stop lifetime, headless neutral axis, focus-loss zeroing.
 - `Tests/Functional/Engine/EngineApplicationModuleTests.cpp` — provider mouse history: first move
-  reports a zero delta, subsequent moves report raw per-move deltas.
+  reports a zero delta, subsequent moves report raw per-move deltas; focus-loss synthetic
+  releases in press order and idempotent physical releases.
