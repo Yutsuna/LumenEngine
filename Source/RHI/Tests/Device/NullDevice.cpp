@@ -516,7 +516,7 @@ Lumen::RHI::Tests::FNullDevice::CreateGraphicsPipeline ( const FRHIGraphicsPipel
         Compatibility.LayoutHash = RHIHashCombine( Compatibility.LayoutHash, Layout->GetDesc().GetHash() );
     }
     TSharedRef<FNullPipeline> Result =
-        MakeShared<FNullPipeline>( ERHIPipelineType::Graphics, std::move( Compatibility ), NextObjectId() );
+        MakeShared<FNullPipeline>( ERHIPipelineType::Graphics, std::move( Compatibility ), InDesc.Rasterizer, NextObjectId() );
     TrackObject( *Result );
     return Result;
 }
@@ -536,7 +536,8 @@ Lumen::RHI::Tests::FNullDevice::CreateComputePipeline ( const FRHIComputePipelin
     {
         Compatibility.LayoutHash = RHIHashCombine( Compatibility.LayoutHash, Layout->GetDesc().GetHash() );
     }
-    TSharedRef<FNullPipeline> Result = MakeShared<FNullPipeline>( ERHIPipelineType::Compute, Compatibility, NextObjectId() );
+    TSharedRef<FNullPipeline> Result =
+        MakeShared<FNullPipeline>( ERHIPipelineType::Compute, Compatibility, FRHIRasterizerState{}, NextObjectId() );
     TrackObject( *Result );
     return Result;
 }

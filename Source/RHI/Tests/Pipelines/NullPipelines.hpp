@@ -11,6 +11,7 @@
 #include <RHI/Pipelines/IRHIPipelineLayout.hpp>
 #include <RHI/Pipelines/RHIComputePipelineDesc.hpp>
 #include <RHI/Pipelines/RHIGraphicsPipelineDesc.hpp>
+#include <RHI/Pipelines/RHIRasterizerState.hpp>
 
 namespace Lumen
 {
@@ -49,16 +50,22 @@ namespace RHI
         {
         public:
 
-            FNullPipeline ( ERHIPipelineType InType, FRHIPipelineCompatibility InCompatibility, FRHIObjectId InId ) noexcept;
+            FNullPipeline ( ERHIPipelineType InType,
+                            FRHIPipelineCompatibility InCompatibility,
+                            FRHIRasterizerState InRasterizer,
+                            FRHIObjectId InId ) noexcept;
             LUMEN_RHI_OBJECT_DECLARATIONS;
             ERHIPipelineType GetType () const noexcept override;
             const FRHIPipelineCompatibility &GetCompatibility () const noexcept override;
+            /** @return The rasterizer state retained at creation (graphics pipelines only). */
+            [[nodiscard]] const FRHIRasterizerState &GetRasterizer () const noexcept;
 
         private:
 
             FRHIObjectBase Identity;
             ERHIPipelineType Type;
             FRHIPipelineCompatibility Compatibility;
+            FRHIRasterizerState Rasterizer;
         };
 
     } // namespace Tests

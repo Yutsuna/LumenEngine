@@ -54,7 +54,7 @@ namespace RHI
             const FRHIDrawArguments DrawArguments{ .VertexCount = 3U };
             LUMEN_CHECK_EQ( List->Draw( DrawArguments ).Error().Code, ERHIErrorCode::ValidationFailed );
             TSharedRef<Tests::FNullPipeline> Pipeline = MakeShared<Tests::FNullPipeline>(
-                ERHIPipelineType::Graphics, FRHIPipelineCompatibility{}, FRHIObjectId{ 10000ULL } );
+                ERHIPipelineType::Graphics, FRHIPipelineCompatibility{}, FRHIRasterizerState{}, FRHIObjectId{ 10000ULL } );
             LUMEN_CHECK_TRUE( List->SetPipeline( Pipeline ).HasValue() );
             LUMEN_CHECK_TRUE( List->Draw( DrawArguments ).HasValue() );
             LUMEN_CHECK_TRUE( List->EndRendering().HasValue() );

@@ -35,8 +35,10 @@ Lumen::UInt64 Lumen::RHI::Tests::FNullPipelineLayout::GetHash () const noexcept
 
 Lumen::RHI::Tests::FNullPipeline::FNullPipeline ( const ERHIPipelineType InType,
                                                   const FRHIPipelineCompatibility InCompatibility,
+                                                  const FRHIRasterizerState InRasterizer,
                                                   const FRHIObjectId InId ) noexcept
-    : Identity( InId, FHash::TypeHash<FNullPipeline>() ), Type( InType ), Compatibility( InCompatibility )
+    : Identity( InId, FHash::TypeHash<FNullPipeline>() ), Type( InType ), Compatibility( InCompatibility ),
+      Rasterizer( InRasterizer )
 {
     /* */
 }
@@ -50,4 +52,9 @@ Lumen::RHI::ERHIPipelineType Lumen::RHI::Tests::FNullPipeline::GetType () const 
 const Lumen::RHI::FRHIPipelineCompatibility &Lumen::RHI::Tests::FNullPipeline::GetCompatibility () const noexcept
 {
     return Compatibility;
+}
+
+const Lumen::RHI::FRHIRasterizerState &Lumen::RHI::Tests::FNullPipeline::GetRasterizer () const noexcept
+{
+    return Rasterizer;
 }
