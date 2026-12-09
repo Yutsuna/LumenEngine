@@ -118,7 +118,7 @@ void Lumen::Runtime::FEngineWorldModule::OnStopImpl () noexcept
 /* */
 
 Lumen::Runtime::TRuntimeResult<Lumen::FWorldOwner>
-Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FWorldDesc &InDesc ) noexcept
+Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FBusRequestContext &, const FWorldDesc &InDesc ) noexcept
 {
     TSharedRef<Internal::FWorldLease> Lease = MakeShared<Internal::FWorldLease>( InDesc );
     Bus->RegisterActorEventCache( Lease->World.GetWorldId(), ActorEventCacheCapacity( InDesc.MaxActors ) );

@@ -168,13 +168,15 @@ LUMEN_TEST( CallService_RuntimeConversion, ReturnsSuccessValues )
     Runtime::FEngineBus Bus;
     FCallServiceProbe Probe{ Bus };
 
-    FSubscription Responder =
-        Bus.Respond( OrbitTopic, [] ( const Int32 &InValue ) noexcept -> TExpected<Int32, EOrbitControllerError>
+    FSubscription Responder = Bus.Respond(
+        OrbitTopic,
+        [] ( const Runtime::FBusRequestContext &, const Int32 &InValue ) noexcept -> TExpected<Int32, EOrbitControllerError>
     {
         return InValue * 2;
     }, "Doubler" );
     FSubscription VoidResponder =
-        Bus.Respond( OrbitVoidTopic, [] ( const Int32 & ) noexcept -> TExpected<void, EOrbitControllerError>
+        Bus.Respond( OrbitVoidTopic,
+                     [] ( const Runtime::FBusRequestContext &, const Int32 & ) noexcept -> TExpected<void, EOrbitControllerError>
     {
         return {};
     }, "Notifier" );
@@ -193,12 +195,13 @@ LUMEN_TEST( CallService_RuntimeConversion, ConvertsInnerServiceFailure )
     FCallServiceProbe Probe{ Bus };
 
     FSubscription FailingResponder =
-        Bus.Respond( OrbitFailTopic, [] ( const Int32 & ) noexcept -> TExpected<Int32, EOrbitControllerError>
+        Bus.Respond( OrbitFailTopic,
+                     [] ( const Runtime::FBusRequestContext &, const Int32 & ) noexcept -> TExpected<Int32, EOrbitControllerError>
     {
         return MakeUnexpected( EOrbitControllerError::SnapshotFailed );
     }, "FailingOrbit" );
-    FSubscription InnerResponder =
-        Bus.Respond( InnerTopic, [] ( const Int32 & ) noexcept -> TExpected<Int32, Runtime::FRuntimeError>
+    FSubscription InnerResponder = Bus.Respond(
+        InnerTopic, [] ( const Runtime::FBusRequestContext &, const Int32 & ) noexcept -> TExpected<Int32, Runtime::FRuntimeError>
     {
         return MakeUnexpected<Runtime::FRuntimeError>( { .Stage   = Runtime::ERuntimeStage::Init,
                                                          .Code    = Runtime::ERuntimeErrorCode::PlatformInitializationFailed,

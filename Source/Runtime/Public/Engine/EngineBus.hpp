@@ -130,6 +130,19 @@ namespace Runtime
         /* */
     };
 
+    /**
+     * @struct FBusRequestContext
+     * @brief Identity of the module issuing one synchronous request.
+     * @details Passed explicitly to the responder on every dispatch — never stored on the
+     *          bus — so nested requests from inside a handler keep their own caller. An
+     *          empty caller marks a caller-less request (direct bus use in tests and tools);
+     *          services that scope names by caller reject it with a precise error.
+     */
+    struct FBusRequestContext final
+    {
+        FStringView Caller;
+    };
+
     namespace Internal
     {
 
@@ -243,9 +256,10 @@ namespace Runtime
          */
         struct FBusRequest
         {
-            virtual ~FBusRequest () noexcept                                                     = default;
-            [[nodiscard]] virtual Bool Invoke ( const void *InRequest, void *OutReply ) noexcept = 0;
-            [[nodiscard]] virtual Bool HasResponder () const noexcept                            = 0;
+            virtual ~FBusRequest () noexcept = default;
+            [[nodiscard]] virtual Bool
+            Invoke ( const void *InRequest, void *OutReply, const FBusRequestContext &InContext ) noexcept = 0;
+            [[nodiscard]] virtual Bool HasResponder () const noexcept                                      = 0;
 
         public:
 
@@ -255,6 +269,7 @@ namespace Runtime
             TVector<FStringView> ExtraResponders;
             Bool bPayloadMismatch = false;
             Bool bDetached        = false;
+            UInt32 DispatchDepth  = 0U;
         };
 
         /**
@@ -267,8 +282,12 @@ namespace Runtime
 
             explicit TBusRequestState ( TCallback InCallback ) noexcept;
 
-            static void InvokeCallback ( void *InErasedContext, const TRequest &InRequest, TOptional<TReply> &OutReply ) noexcept;
-            [[nodiscard]] Bool Invoke ( const void *InRequest, void *OutReply ) noexcept override;
+            static void InvokeCallback ( void *InErasedContext,
+                                         const FBusRequestContext &InContext,
+                                         const TRequest &InRequest,
+                                         TOptional<TReply> &OutReply ) noexcept;
+            [[nodiscard]] Bool
+            Invoke ( const void *InRequest, void *OutReply, const FBusRequestContext &InContext ) noexcept override;
 
             [[nodiscard]] FSubscription MakeSubscription () noexcept;
             [[nodiscard]] Bool HasResponder () const noexcept override;
@@ -276,7 +295,7 @@ namespace Runtime
         public:
 
             FCallback Callback;
-            TMulticastDelegate<const TRequest &, TOptional<TReply> &> Subscribers{ 1ULL };
+            TMulticastDelegate<const FBusRequestContext &, const TRequest &, TOptional<TReply> &> Subscribers{ 1ULL };
         };
 
         /**
@@ -288,8 +307,10 @@ namespace Runtime
             using FCallback = std::decay_t<TCallback>;
             explicit TBusRequestState ( TCallback InCallback ) noexcept;
 
-            static void InvokeCallback ( void *InErasedContext, const TRequest &InRequest ) noexcept;
-            [[nodiscard]] Bool Invoke ( const void *InRequest, void *OutReply ) noexcept override;
+            static void
+            InvokeCallback ( void *InErasedContext, const FBusRequestContext &InContext, const TRequest &InRequest ) noexcept;
+            [[nodiscard]] Bool
+            Invoke ( const void *InRequest, void *OutReply, const FBusRequestContext &InContext ) noexcept override;
 
             [[nodiscard]] FSubscription MakeSubscription () noexcept;
             [[nodiscard]] Bool HasResponder () const noexcept override;
@@ -297,7 +318,7 @@ namespace Runtime
         public:
 
             FCallback Callback;
-            TMulticastDelegate<const TRequest &> Subscribers{ 1ULL };
+            TMulticastDelegate<const FBusRequestContext &, const TRequest &> Subscribers{ 1ULL };
         };
 
     } // namespace Internal
@@ -399,7 +420,8 @@ namespace Runtime
 
         template <typename TRequest, typename TReply>
         [[nodiscard]] TExpected<TReply, EBusError> Request ( const TBusRequestTopic<TRequest, TReply> &InTopic,
-                                                             const TRequest &InRequest ) noexcept;
+                                                             const TRequest &InRequest,
+                                                             const FBusRequestContext &InContext = {} ) noexcept;
 
         void Detach ( FStringView InOwner ) noexcept;
         [[nodiscard]] TExpected<void, FBusWiringError> Validate () const noexcept;
@@ -420,6 +442,7 @@ namespace Runtime
         void InsertCommand ( FStringView InName, TUniquePtr<Internal::FBusTopic> InTopic ) noexcept;
         Internal::FBusRequest *FindRequest ( FStringView InName ) noexcept;
         void InsertRequest ( FStringView InName, TUniquePtr<Internal::FBusRequest> InRequest ) noexcept;
+        void EraseRequest ( Internal::FBusRequest *InRequest ) noexcept;
         void DebugCheckAdvertised ( FStringView InTopicName ) const noexcept;
 
         /**

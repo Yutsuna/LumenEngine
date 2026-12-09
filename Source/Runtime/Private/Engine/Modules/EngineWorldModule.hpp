@@ -29,7 +29,7 @@ namespace Runtime
 
     private:
 
-        [[nodiscard]] TRuntimeResult<FWorldOwner> OnCreateWorld ( const FWorldDesc &InDesc ) noexcept;
+        [[nodiscard]] TRuntimeResult<FWorldOwner> OnCreateWorld ( const FBusRequestContext &, const FWorldDesc &InDesc ) noexcept;
         void OnTickUpdate ( const FBusFrameTick &InTick ) noexcept;
         void RetireWorld ( USize InIndex ) noexcept;
         void DrainRetiredWorlds () noexcept;

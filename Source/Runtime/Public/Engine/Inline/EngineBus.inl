@@ -82,10 +82,10 @@ Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::TBusReq
 
 template <typename TRequest, typename TReply, typename TCallback>
 void Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::InvokeCallback (
-    void *InErasedContext, const TRequest &InRequest, TOptional<TReply> &OutReply ) noexcept
+    void *InErasedContext, const FBusRequestContext &InContext, const TRequest &InRequest, TOptional<TReply> &OutReply ) noexcept
 {
     TBusRequestState *Self = static_cast<TBusRequestState *>( InErasedContext );
-    OutReply.Emplace( Self->Callback( InRequest ) );
+    OutReply.Emplace( Self->Callback( InContext, InRequest ) );
 }
 
 /* */
@@ -93,7 +93,7 @@ void Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::In
 template <typename TRequest, typename TReply, typename TCallback>
 Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::MakeSubscription () noexcept
 {
-    return Subscribers.Subscribe( TDelegateCallback<const TRequest &, TOptional<TReply> &>{
+    return Subscribers.Subscribe( TDelegateCallback<const FBusRequestContext &, const TRequest &, TOptional<TReply> &>{
         .Context  = this,
         .Function = &TBusRequestState::InvokeCallback,
     } );
@@ -102,11 +102,13 @@ Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply
 /* */
 
 template <typename TRequest, typename TReply, typename TCallback>
-Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::Invoke ( const void *InRequest,
-                                                                                              void *OutReply ) noexcept
+Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::Invoke (
+    const void *InRequest, void *OutReply, const FBusRequestContext &InContext ) noexcept
 {
     TOptional<TReply> Reply;
-    Subscribers.Broadcast( *static_cast<const TRequest *>( InRequest ), Reply );
+    ++DispatchDepth;
+    Subscribers.Broadcast( InContext, *static_cast<const TRequest *>( InRequest ), Reply );
+    --DispatchDepth;
     if ( not Reply.HasValue() ) [[unlikely]]
     {
         return false;
@@ -138,10 +140,11 @@ Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::TBusReque
 
 template <typename TRequest, typename TCallback>
 void Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::InvokeCallback ( void *InErasedContext,
+                                                                                             const FBusRequestContext &InContext,
                                                                                              const TRequest &InRequest ) noexcept
 {
     TBusRequestState *Self = static_cast<TBusRequestState *>( InErasedContext );
-    Self->Callback( InRequest );
+    Self->Callback( InContext, InRequest );
 }
 
 /* */
@@ -149,7 +152,7 @@ void Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::Invo
 template <typename TRequest, typename TCallback>
 Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::MakeSubscription () noexcept
 {
-    return Subscribers.Subscribe( TDelegateCallback<const TRequest &>{
+    return Subscribers.Subscribe( TDelegateCallback<const FBusRequestContext &, const TRequest &>{
         .Context  = this,
         .Function = &TBusRequestState::InvokeCallback,
     } );
@@ -158,11 +161,13 @@ Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, void, 
 /* */
 
 template <typename TRequest, typename TCallback>
-Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::Invoke ( const void *InRequest,
-                                                                                            void *OutReply ) noexcept
+Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::Invoke (
+    const void *InRequest, void *OutReply, const FBusRequestContext &InContext ) noexcept
 {
     static_cast<void>( OutReply );
-    Subscribers.Broadcast( *static_cast<const TRequest *>( InRequest ) );
+    ++DispatchDepth;
+    Subscribers.Broadcast( InContext, *static_cast<const TRequest *>( InRequest ) );
+    --DispatchDepth;
     return true;
 }
 
@@ -388,12 +393,28 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Respond ( const TBusRequestTopi
         if ( Existing->RequestToken != RequestToken or Existing->ReplyToken != ReplyToken )
         {
             Existing->bPayloadMismatch = true;
+            return {};
         }
-        else if ( not Existing->bDetached and Existing->HasResponder() )
+
+        /**
+         * INFO: Same-owner resurrection: an entry left detached (module stop/rollback) or
+         *       idle (its subscription released) is replaced by the fresh registration
+         *       below instead of leaving the topic permanently unanswerable.
+         */
+
+        if ( Existing->Owner == InOwner and Existing->DispatchDepth == 0U and
+             ( Existing->bDetached or not Existing->HasResponder() ) )
         {
-            Existing->ExtraResponders.push_back( InOwner );
+            EraseRequest( Existing );
         }
-        return {};
+        else
+        {
+            if ( not Existing->bDetached and Existing->HasResponder() )
+            {
+                Existing->ExtraResponders.push_back( InOwner );
+            }
+            return {};
+        }
     }
 
     using FRequestState                  = Internal::TBusRequestState<TRequest, TReply, TCallback>;
@@ -411,8 +432,8 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Respond ( const TBusRequestTopi
 /* */
 
 template <typename TRequest, typename TReply>
-Lumen::TExpected<TReply, Lumen::Runtime::EBusError>
-Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &InTopic, const TRequest &InRequest ) noexcept
+Lumen::TExpected<TReply, Lumen::Runtime::EBusError> Lumen::Runtime::FEngineBus::Request (
+    const TBusRequestTopic<TRequest, TReply> &InTopic, const TRequest &InRequest, const FBusRequestContext &InContext ) noexcept
 {
     Internal::FBusRequest *Entry = FindRequest( InTopic.Name );
     if ( Entry == nullptr or Entry->bDetached or not Entry->HasResponder() ) [[unlikely]]
@@ -428,7 +449,7 @@ Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &
 
     if constexpr ( Concepts::CIsVoid<TReply> )
     {
-        const Bool bInvoked = Entry->Invoke( &InRequest, nullptr );
+        const Bool bInvoked = Entry->Invoke( &InRequest, nullptr, InContext );
         if ( not bInvoked ) [[unlikely]]
         {
             return MakeUnexpected( EBusError::NoResponder );
@@ -442,7 +463,7 @@ Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &
          */
 
         alignas( TReply ) UInt8 Storage[sizeof( TReply )];
-        const Bool bInvoked = Entry->Invoke( &InRequest, Storage );
+        const Bool bInvoked = Entry->Invoke( &InRequest, Storage, InContext );
         if ( not bInvoked ) [[unlikely]]
         {
             return MakeUnexpected( EBusError::NoResponder );

@@ -108,8 +108,26 @@ inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::OnSta
     {
         return {};
     }
-    bStarted = true;
-    return OnStartImpl();
+    bStarted                    = true;
+    TRuntimeResult<void> Result = OnStartImpl();
+    if ( not Result ) [[unlikely]]
+    {
+        /**
+         * INFO: A failed start must stay retryable: clearing the latch prevents a second
+         *       OnStart from reporting success for a module that never started, and rolling
+         *       back tracked subscriptions/bindings prevents a retry from duplicating the
+         *       registrations the failed attempt already made.
+         */
+
+        bStarted = false;
+        Subscriptions.clear();
+        Bindings.clear();
+        if ( Bus != nullptr )
+        {
+            Bus->Detach( Name );
+        }
+    }
+    return Result;
 }
 
 /* */
@@ -274,11 +292,19 @@ void Lumen::Runtime::FEngineModule::Relay ( const Lumen::TActorRef<TActorType> &
 template <typename TRequest, typename TReply, typename TSelf>
 void Lumen::Runtime::FEngineModule::Respond ( const TBusRequestTopic<TRequest, TReply> &InTopic,
                                               TSelf *InSelf,
-                                              TReply ( TSelf::*InMethod )( const TRequest & ) ) noexcept
+                                              TReply ( TSelf::*InMethod )( const FBusRequestContext &,
+                                                                           const TRequest & ) ) noexcept
 {
-    Subscriptions.emplace_back( Bus->Respond( InTopic, [InSelf, InMethod] ( const TRequest &InRequest ) noexcept -> TReply
+    LUMEN_ASSERT( InSelf != nullptr and InMethod != nullptr );
+    if ( InSelf == nullptr or InMethod == nullptr or bStopped ) [[unlikely]]
     {
-        return Invoke( InMethod, InSelf, InRequest );
+        return;
+    }
+
+    Subscriptions.emplace_back( Bus->Respond(
+        InTopic, [InSelf, InMethod] ( const FBusRequestContext &InContext, const TRequest &InRequest ) noexcept -> TReply
+    {
+        return Invoke( InMethod, InSelf, InContext, InRequest );
     }, Name ) );
 }
 
@@ -319,7 +345,7 @@ template <typename TRequest, typename TReply>
 Lumen::TExpected<TReply, Lumen::Runtime::EBusError>
 Lumen::Runtime::FEngineModule::Request ( const TBusRequestTopic<TRequest, TReply> &InTopic, const TRequest &InRequest ) noexcept
 {
-    return Bus->Request( InTopic, InRequest );
+    return Bus->Request( InTopic, InRequest, FBusRequestContext{ .Caller = Name } );
 }
 
 /* */

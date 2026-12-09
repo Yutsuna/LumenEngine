@@ -36,8 +36,7 @@ inline void RemoveOwner ( Lumen::TVector<Lumen::FStringView> &InOwners, const Lu
 
 /* */
 
-template <typename TIndexMap>
-TIndexMap::mapped_type FindInIndex ( TIndexMap &InIndex, const Lumen::FStringView InName ) noexcept
+template <typename TIndexMap> TIndexMap::mapped_type FindInIndex ( TIndexMap &InIndex, const Lumen::FStringView InName ) noexcept
 {
     const auto Entry = InIndex.find( InName );
     return Entry != InIndex.end() ? Entry->second : nullptr;
@@ -120,7 +119,8 @@ void UpsertActorEvent ( FWorldEventCache &InCache, const Lumen::FMessage &InEven
         return;
     }
 
-    const Lumen::Runtime::Internal::FActorEventCacheKey Key{ .SlotIndex=Lumen::ActorIdSlotIndex( InEvent.Sender ), .EventId=InEvent.Type };
+    const Lumen::Runtime::Internal::FActorEventCacheKey Key{ .SlotIndex = Lumen::ActorIdSlotIndex( InEvent.Sender ),
+                                                             .EventId   = InEvent.Type };
 
     /**
      * INFO: Latest-wins over an immutable-value cache: cells are created non-const by this
@@ -391,6 +391,21 @@ void Lumen::Runtime::FEngineBus::InsertRequest ( const FStringView InName, TUniq
 {
     State->Requests.emplace_back( FString( InName ), std::move( InRequest ) );
     State->RequestIndex.emplace( State->Requests.back().Name, State->Requests.back().Request.Get() );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineBus::EraseRequest ( Internal::FBusRequest *const InRequest ) noexcept
+{
+    for ( USize Index = 0ULL; Index < State->Requests.size(); ++Index )
+    {
+        if ( State->Requests[Index].Request.Get() == InRequest )
+        {
+            State->RequestIndex.erase( State->Requests[Index].Name );
+            State->Requests.erase( State->Requests.begin() + static_cast<ISize>( Index ) );
+            return;
+        }
+    }
 }
 
 /* */

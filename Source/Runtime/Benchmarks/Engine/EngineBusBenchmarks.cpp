@@ -5,6 +5,8 @@
  *        trip and the frame limiter wait).
  */
 
+#include <Filesystem/MemoryFileSystem.hpp>
+
 #include <Benchmarks/Benchmark.hpp>
 #include <Benchmarks/BenchmarkOptimizer.hpp>
 
@@ -12,6 +14,7 @@
 #include <Actor/ActorTypes.hpp>
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineRuntimeLoop.hpp>
+#include <Engine/Modules/EngineShaderModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 
 #include <HAL/PlatformTime.hpp>
@@ -306,11 +309,12 @@ namespace
     {
         Lumen::Runtime::FEngineBus Bus;
         const Lumen::Runtime::TBusRequestTopic<Lumen::Int32, Lumen::Int32> Topic{ .Name = "Bench.Double" };
-        const Lumen::FSubscription Responder = Bus.Respond( Topic, [] ( const Lumen::Int32 &InValue ) noexcept -> Lumen::Int32
+        const Lumen::FSubscription Responder = Bus.Respond(
+            Topic, [] ( const Lumen::Runtime::FBusRequestContext &, const Lumen::Int32 &InValue ) noexcept -> Lumen::Int32
         {
             return InValue * 2;
         }, "Bench" );
-        const Lumen::Int32 Value             = 21;
+        const Lumen::Int32 Value = 21;
 
         State.SetItemsPerIteration( 1ULL );
 
@@ -465,6 +469,84 @@ namespace
             Lumen::Benchmarks::DoNotOptimize( WaitsSeconds );
             LUMEN_LOG_INFO( LogRuntimeBenchmark, "FrameLimiterWait60: 60 waits measured {:.3f} s wall.", WaitsSeconds );
         }
+    }
+
+    /**
+     * Scoped shader load through the Shader provider after the first compile: caller-scope
+     * resolution, manifest lookup and the loader registry hit, with no recompilation.
+     */
+    LUMEN_BENCHMARK( EngineShaderLoad, CachedScoped )
+    {
+        Lumen::Runtime::FEngineBus Bus;
+        /**
+         * INFO: Direct shareable allocation instead of MakeShared here: GCC Release reports
+         *       a spurious array-bounds diagnostic when nested MakeShared instantiations
+         *       inline into this translation unit (same workaround as in EngineBus caches).
+         */
+
+        Lumen::TSharedPtr<Lumen::Filesystem::FMemoryFileSystem> FileSystem{
+            Lumen::MakeShareable( new Lumen::Filesystem::FMemoryFileSystem() ) };
+        FileSystem->AddFile(
+            "Shaders/TriangleGame/Triangle.vert",
+            Lumen::FString( "#version 460 core\n"
+                            "#include <Lumen/Forward.glsl>\n"
+                            "layout( location = LUMEN_ATTRIB_POSITION ) in vec3 InPosition;\n"
+                            "layout( location = LUMEN_ATTRIB_COLOR ) in vec3 InColor;\n"
+                            "layout( location = 0 ) out vec3 Color;\n"
+                            "void main() { gl_Position = Frame.World * vec4( InPosition, 1.0 ); Color = InColor; }\n" ) );
+        FileSystem->AddFile( "Shaders/TriangleGame/Triangle.frag",
+                             Lumen::FString( "#version 460 core\n"
+                                             "layout( location = 0 ) in vec3 Color;\n"
+                                             "layout( location = 0 ) out vec4 OutColor;\n"
+                                             "void main() { OutColor = vec4( Color, 1.0 ); }\n" ) );
+
+        Lumen::Runtime::FEngineShaderModule::FConfig Config;
+        Config.FileSystem        = Lumen::StaticCastSharedPtr<Lumen::Filesystem::IFileSystem>( FileSystem );
+        Config.SearchRoots       = { "Shaders" };
+        Config.ForwardHeaderText = "#ifndef LUMEN_FORWARD_GLSL\n"
+                                   "#define LUMEN_FORWARD_GLSL\n"
+                                   "#define LUMEN_ATTRIB_POSITION 0\n"
+                                   "#define LUMEN_ATTRIB_COLOR 1\n"
+                                   "layout( std140, binding = 0 ) uniform LumenForward\n"
+                                   "{\n"
+                                   "    mat4 View;\n"
+                                   "    mat4 Projection;\n"
+                                   "    mat4 World;\n"
+                                   "} Frame;\n"
+                                   "#endif\n";
+
+        Lumen::Runtime::FEngineShaderModule Provider( Bus, Config );
+        Lumen::FShaderManifest Manifest;
+        Manifest.OwnerModule = "TriangleGame";
+        Manifest.Entries.push_back( Lumen::FShaderManifestEntry{
+            .Name = "Triangle", .VertexFile = "TriangleGame/Triangle.vert", .PixelFile = "TriangleGame/Triangle.frag" } );
+        Lumen::UInt64 Sink = 0ULL;
+        if ( Provider.AddManifest( Manifest ) )
+        {
+            Sink += 1ULL;
+        }
+        if ( Provider.OnStart() )
+        {
+            Sink += 1ULL;
+        }
+
+        const Lumen::FString LogicalName = "Triangle";
+        const Lumen::Runtime::FBusRequestContext CallerCtx{ .Caller = "TriangleGame" };
+        const auto Warm = Bus.Request( Lumen::Topics::Shader::Load, LogicalName, CallerCtx );
+        Sink += Warm and *Warm ? 1ULL : 0ULL;
+
+        State.SetItemsPerIteration( 1ULL );
+
+        for ( auto _ : State )
+        {
+            const auto Result = Bus.Request( Lumen::Topics::Shader::Load, LogicalName, CallerCtx );
+            if ( Result and *Result )
+            {
+                Sink += ( **Result )->InlineConstantBytes;
+            }
+        }
+
+        Lumen::Benchmarks::DoNotOptimize( Sink );
     }
 
 } // namespace

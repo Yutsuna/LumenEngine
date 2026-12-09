@@ -123,7 +123,7 @@ void Lumen::Runtime::FEngineWindowModule::OnNativeWindowResized ( const FGeneric
 
 /* */
 
-void Lumen::Runtime::FEngineWindowModule::OnSetTitle ( const FStringView &InTitle ) noexcept
+void Lumen::Runtime::FEngineWindowModule::OnSetTitle ( const FBusRequestContext &, const FStringView &InTitle ) noexcept
 {
     if ( Window.IsValid() ) [[likely]]
     {

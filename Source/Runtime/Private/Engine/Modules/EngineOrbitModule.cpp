@@ -67,7 +67,7 @@ void Lumen::Runtime::FEngineOrbitModule::OnStopImpl () noexcept
  */
 
 Lumen::Runtime::TRuntimeResult<void>
-Lumen::Runtime::FEngineOrbitModule::OnInitialize ( const FOrbitInitializeDesc &InDesc ) noexcept
+Lumen::Runtime::FEngineOrbitModule::OnInitialize ( const FBusRequestContext &, const FOrbitInitializeDesc &InDesc ) noexcept
 {
     if ( bInitialized ) [[unlikely]]
     {
@@ -107,7 +107,8 @@ Lumen::Runtime::FEngineOrbitModule::OnInitialize ( const FOrbitInitializeDesc &I
 
 /* */
 
-Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineOrbitModule::OnReset ( const FOrbitResetRequest & ) noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineOrbitModule::OnReset ( const FBusRequestContext &,
+                                                                                   const FOrbitResetRequest & ) noexcept
 {
     if ( not bInitialized ) [[unlikely]]
     {

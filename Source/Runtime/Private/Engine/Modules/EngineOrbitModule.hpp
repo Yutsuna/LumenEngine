@@ -55,8 +55,9 @@ namespace Runtime
 
     private:
 
-        [[nodiscard]] TRuntimeResult<void> OnInitialize ( const FOrbitInitializeDesc &InDesc ) noexcept;
-        [[nodiscard]] TRuntimeResult<void> OnReset ( const FOrbitResetRequest &InRequest ) noexcept;
+        [[nodiscard]] TRuntimeResult<void> OnInitialize ( const FBusRequestContext &,
+                                                          const FOrbitInitializeDesc &InDesc ) noexcept;
+        [[nodiscard]] TRuntimeResult<void> OnReset ( const FBusRequestContext &, const FOrbitResetRequest &InRequest ) noexcept;
         [[nodiscard]] Bool HasLiveWorld () const noexcept;
         void OnMouseDown ( const FInputMouseDown &InEvent ) noexcept;
         void OnMouseUp ( const FInputMouseUp &InEvent ) noexcept;

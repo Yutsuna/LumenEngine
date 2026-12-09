@@ -95,7 +95,7 @@ namespace Runtime
 
         void OnTickInput ( const FBusFrameTick &InTick ) noexcept;
         [[nodiscard]] TSharedPtr<FGenericWindow>
-        OnCreateNativeWindow ( const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept;
+        OnCreateNativeWindow ( const FBusRequestContext &, const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept;
 
     private:
 

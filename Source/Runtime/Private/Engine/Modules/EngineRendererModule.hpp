@@ -58,9 +58,10 @@ namespace Runtime
 
         void OnTickPreRender ( const FBusFrameTick &InTick ) noexcept;
         void OnWindowState ( const FNativeWindowHandles &InHandles ) noexcept;
-        [[nodiscard]] FOpenSessionResult OnOpenSession ( const FRenderSessionDesc &InDesc ) noexcept;
-        [[nodiscard]] FRegisterGeometryResult OnRegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
-        [[nodiscard]] FResizeResult OnRequestResize ( const FRenderExtent3D &InExtent ) noexcept;
+        [[nodiscard]] FOpenSessionResult OnOpenSession ( const FBusRequestContext &, const FRenderSessionDesc &InDesc ) noexcept;
+        [[nodiscard]] FRegisterGeometryResult OnRegisterGeometry ( const FBusRequestContext &,
+                                                                   const FRenderGeometryAssetDesc &InDesc ) noexcept;
+        [[nodiscard]] FResizeResult OnRequestResize ( const FBusRequestContext &, const FRenderExtent3D &InExtent ) noexcept;
         [[nodiscard]] FResizeResult FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept;
         void FlushPendingFrame ( Internal::FRenderSessionState &InState ) const noexcept;
         void PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept;

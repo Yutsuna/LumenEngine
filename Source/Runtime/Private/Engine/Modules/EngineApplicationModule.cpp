@@ -235,7 +235,7 @@ void Lumen::Runtime::FEngineApplicationModule::OnTickInput ( const FBusFrameTick
 /* */
 
 Lumen::TSharedPtr<Lumen::FGenericWindow> Lumen::Runtime::FEngineApplicationModule::OnCreateNativeWindow (
-    const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept
+    const FBusRequestContext &, const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept
 {
     if ( not Application.IsValid() ) [[unlikely]]
     {

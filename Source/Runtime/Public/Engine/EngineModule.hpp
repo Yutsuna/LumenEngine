@@ -62,6 +62,8 @@ namespace Runtime
 
         /**
          * @brief Starts the provider exactly once and forwards to OnStartImpl.
+         * @details A failed OnStartImpl rolls back every tracked registration and stays
+         *          retryable; a successful start is latched, and stop is terminal.
          * @return The start result, or InvalidState when restarted after stop.
          */
         [[nodiscard]] TRuntimeResult<void> OnStart () noexcept;
@@ -134,11 +136,16 @@ namespace Runtime
         template <typename TActorType, typename TEvent>
         void Relay ( const TActorRef<TActorType> &InActor, const TBusEventTopic<TEvent> &InTopic ) noexcept;
 
-        /** @brief Responds to a request on the bus. */
+        /**
+         * @brief Responds to a request on the bus.
+         * @details The handler receives the caller's request context (the issuing module's
+         *          name, empty for caller-less bus requests) so services can scope names
+         *          and diagnostics by caller; most handlers simply ignore it.
+         */
         template <typename TRequest, typename TReply, typename TSelf>
         void Respond ( const TBusRequestTopic<TRequest, TReply> &InTopic,
                        TSelf *InSelf,
-                       TReply ( TSelf::*InMethod )( const TRequest &InRequest ) ) noexcept;
+                       TReply ( TSelf::*InMethod )( const FBusRequestContext &InContext, const TRequest &InRequest ) ) noexcept;
 
         /** @brief Publishes a value on a topic on the bus. Publishing implicitly advertises the topic. */
         template <typename TPayload> void Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;

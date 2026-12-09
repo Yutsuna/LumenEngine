@@ -163,7 +163,7 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
             if ( ActiveSession.IsValid() )
             {
-                const FResizeResult Resized = OnRequestResize( Extent );
+                const FResizeResult Resized = OnRequestResize( FBusRequestContext{}, Extent );
                 if ( not Resized )
                 {
                     LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
@@ -176,7 +176,8 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 /* */
 
-Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FRenderSessionDesc &InDesc ) noexcept
+Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FBusRequestContext &,
+                                                                                 const FRenderSessionDesc &InDesc ) noexcept
 {
     if ( ActiveSession.IsValid() and ActiveSession->IsCloseRequested() )
     {
@@ -282,7 +283,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 /* */
 
 Lumen::FRegisterGeometryResult
-Lumen::Runtime::FEngineRendererModule::OnRegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
+Lumen::Runtime::FEngineRendererModule::OnRegisterGeometry ( const FBusRequestContext &,
+                                                            const FRenderGeometryAssetDesc &InDesc ) noexcept
 {
     /**
      * INFO: Geometry uploads happen when a session starts, so registering while a session is
@@ -320,7 +322,8 @@ Lumen::Runtime::FEngineRendererModule::OnRegisterGeometry ( const FRenderGeometr
 
 /* */
 
-Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::OnRequestResize ( const FRenderExtent3D &InExtent ) noexcept
+Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::OnRequestResize ( const FBusRequestContext &,
+                                                                              const FRenderExtent3D &InExtent ) noexcept
 {
     /**
      * INFO: Reject invalid extents (e.g. a minimized, zero-sized window).
