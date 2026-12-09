@@ -337,7 +337,7 @@ LUMEN_TEST( FEngineOrbitModule_Initialize, RejectsInvalidWorldDoubleInitializeAn
      *       initialization must reject it (never dereference its gated accessors), and the rejection
      *       must not consume the single initialization attempt, so the valid init below still works.
      */
-    FWorldOwner ClosedOwner = CreateWorld( Bus );
+    FWorldOwner ClosedOwner   = CreateWorld( Bus );
     FWorldHandle ClosedHandle = ClosedOwner;
     ClosedOwner.Reset();
     const Runtime::TRuntimeResult<void> ClosedWorld = RequestInitialize( Bus, ClosedHandle );
