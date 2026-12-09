@@ -137,7 +137,7 @@ namespace
 
     TExpected<void, EExpectedTestError> ExpectVoid ( const TExpected<void, EExpectedTestError> &InExpected )
     {
-        LUMEN_TRY_EXPECT_ERROR( InExpected );
+        LUMEN_TRY( InExpected );
         return {};
     }
 
@@ -157,7 +157,7 @@ namespace
                                                           Int32 &InOutCalls )
     {
         ++InOutCalls;
-        LUMEN_TRY_EXPECT_ERROR( InExpected );
+        LUMEN_TRY( InExpected );
         ++InOutCalls;
         return 21;
     }
@@ -165,7 +165,7 @@ namespace
     TExpected<void, EExpectedTestError> TryExpectVoid ( const TExpected<void, EExpectedTestError> &InExpected, Int32 &InOutCalls )
     {
         ++InOutCalls;
-        LUMEN_TRY_EXPECT_ERROR( InExpected );
+        LUMEN_TRY( InExpected );
         ++InOutCalls;
         return {};
     }

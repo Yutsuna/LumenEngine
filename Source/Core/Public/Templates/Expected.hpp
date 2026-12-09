@@ -544,7 +544,7 @@ private:
         Lumen::Internal::PropagateResultError( std::forward<decltype( Var##LumenExpectedPriv )>( Var##LumenExpectedPriv ) ) )
 
 /** @brief Evaluates a result expression and propagates its error on failure, discarding the value. */
-#define LUMEN_TRY_EXPECT_ERROR( Expr )                                                                                           \
+#define LUMEN_TRY( Expr )                                                                                           \
     LUMEN_DETAIL_TRY_IMPL(                                                                                                       \
         LumenExpectedPriv, Expr,                                                                                                 \
         Lumen::Internal::PropagateResultError( std::forward<decltype( LumenExpectedPriv )>( LumenExpectedPriv ) ) )
