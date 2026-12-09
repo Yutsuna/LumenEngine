@@ -22,7 +22,7 @@ namespace RHI
     enum class ERHISemaphoreType : UInt8
     {
         Binary,
-        Timeline
+        Timeline,
     };
 
     struct RHI_EXPORT FRHISemaphoreDesc
