@@ -201,10 +201,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
      *       Mouse orbit and wheel zoom are not subscribed here: the engine orbit module owns them.
      */
 
-    Subscribe<&FTriangleGameModule::OnKeyDown>( Topics::Input::KeyDown, this, Runtime::EBusTopicNeed::Optional );
-    Subscribe<&FTriangleGameModule::OnKeyUp>( Topics::Input::KeyUp, this, Runtime::EBusTopicNeed::Optional );
-    Subscribe<&FTriangleGameModule::OnTickFailed>( Topics::World::TickFailed, this );
-    Subscribe<&FTriangleGameModule::OnRenderStatus>( Topics::Renderer::Status, this, Runtime::EBusTopicNeed::Optional );
+    Subscribe( Topics::Input::KeyDown, this, &FTriangleGameModule::OnKeyDown, Runtime::EBusTopicNeed::Optional );
+    Subscribe( Topics::Input::KeyUp, this, &FTriangleGameModule::OnKeyUp, Runtime::EBusTopicNeed::Optional );
+    Subscribe( Topics::World::TickFailed, this, &FTriangleGameModule::OnTickFailed );
+    Subscribe( Topics::Renderer::Status, this, &FTriangleGameModule::OnRenderStatus, Runtime::EBusTopicNeed::Optional );
 
     Advertise( Topics::Triangle::SpinChanged );
     Respond( Topics::Triangle::SetSpin, this, &FTriangleGameModule::OnSetSpin );
@@ -298,7 +298,7 @@ void Lumen::TriangleGame::FTriangleGameModule::OnKeyUp ( const FInputKeyUp &InEv
 
 /* */
 
-void Lumen::TriangleGame::FTriangleGameModule::OnTickFailed ( EWorldTickError LUMEN_UNUSED InError ) noexcept
+void Lumen::TriangleGame::FTriangleGameModule::OnTickFailed ( const EWorldTickError & ) noexcept
 {
     /**
      * INFO: The world module already logs each distinct tick failure once;

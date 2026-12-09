@@ -47,7 +47,7 @@ namespace TriangleGame
 
         void OnKeyDown ( const FInputKeyDown &InEvent ) noexcept;
         void OnKeyUp ( const FInputKeyUp &InEvent ) noexcept;
-        void OnTickFailed ( EWorldTickError InError ) noexcept;
+        void OnTickFailed ( const EWorldTickError &InError ) noexcept;
         void OnRenderStatus ( const FRenderFrameStatus &InStatus ) noexcept;
         void OnSetSpin ( const FTriangleSpinPayload &InSpin ) noexcept;
 
