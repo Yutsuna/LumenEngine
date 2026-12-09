@@ -135,37 +135,22 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     World = std::move( CreatedWorld );
 
     /**
-     * INFO: Spawn Gameplay actor + spatial registration.
-     */
-
-    /**
-     * INFO: Interim typed spawn (Phase 3 adapter): the world injects the spatial context and registers the
-     *       actor spatially with an identity transform; the descriptive FSpawnDesc form arrives in Phase 7.
-     */
-    LUMEN_EXPECT( SpawnedRef, World.Spawn<ATriangleActor>() );
-    TriangleRef = SpawnedRef;
-    Triangle    = TriangleRef.GetId();
-
-    /**
-     * INFO: Create the authored geometry under an engine-allocated identifier; the lease
-     *       member below keeps it alive for the whole run.
+     * INFO: Create the authored geometry under an engine-allocated identifier first: the descriptive
+     *       spawn carries the handle, and the world retains the lease for the whole run (no client-side
+     *       membership needed). No material yet: the session shader set remains the fallback.
      */
 
     LUMEN_EXPECT( CreatedGeometry, CallService( Topics::Renderer::CreateGeometry, MakeTriangleGeometry() ) );
-    TriangleGeometry = std::move( CreatedGeometry );
 
     /**
-     * INFO: Authored content. ProxyId selects the committed transform;
-     *       the mesh record names the created geometry (no material yet: the session
-     *       shader set remains the fallback until the descriptive spawn arrives).
+     * INFO: Descriptive spawn: spatial registration, identity transform and mesh attachment are applied
+     *       atomically; the attachment names the created geometry (invalid material selects the fallback).
      */
-
-    FWorldRenderContent &Content = World.Get()->GetRenderContent();
-    Content.Meshes.push_back( FRenderMeshRecord{
-        .ProxyId    = FRenderProxyId( Triangle ),
-        .GeometryId = TriangleGeometry.GetId(),
-        .MaterialId = Lumen::InvalidRenderMaterialId,
-    } );
+    LUMEN_EXPECT( SpawnedRef,
+                  World.Spawn<ATriangleActor>( FSpawnDesc{
+                      .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = CreatedGeometry } } } ) );
+    TriangleRef = SpawnedRef;
+    Triangle    = TriangleRef.GetId();
 
     /**
      * INFO: Orbit camera.

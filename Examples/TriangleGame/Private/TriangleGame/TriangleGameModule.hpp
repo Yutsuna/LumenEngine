@@ -56,7 +56,6 @@ namespace TriangleGame
 
         FWorldOwner World;
         FRenderSession Session;
-        FGeometryHandle TriangleGeometry;
         FShaderProgramLoader ShaderLoader;
         ActorID Triangle = InvalidActorID;
         TActorRef<ATriangleActor> TriangleRef;
