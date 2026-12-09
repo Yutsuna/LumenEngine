@@ -92,6 +92,7 @@ Lumen::RHIOpenGL::FOpenGLModule::EnumerateAdapters () const noexcept
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIDevice>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLModule::CreateDevice ( const RHI::FRHIDeviceDesc &InDesc ) noexcept
 {
+    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
     LUMEN_EXPECT( Adapters, EnumerateAdapters() );
     LUMEN_EXPECT( Adapter, SelectOpenGLAdapter( Adapters, InDesc.AdapterId ) );
     LUMEN_EXPECT( CapabilityGate, RHI::CheckRHICapabilityGate( *Adapter, InDesc ) );

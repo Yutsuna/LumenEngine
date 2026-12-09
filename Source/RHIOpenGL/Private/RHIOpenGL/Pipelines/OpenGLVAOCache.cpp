@@ -88,7 +88,12 @@ Lumen::RHIOpenGL::FOpenGLVAOCache::GetOrCreate ( const RHI::FRHIVertexLayout &In
 {
     LUMEN_TRY_EXPECT_ERROR( InLayout.Validate() );
 
-    const UInt64 LayoutHash                          = InLayoutHash;
+    const UInt64 LayoutHash = InLayout.GetHash();
+    if ( LayoutHash != InLayoutHash )
+    {
+        return TUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Pipeline,
+                                                         "Vertex layout hash does not match the vertex layout." ) );
+    }
     const TMap<UInt64, GLuint>::const_iterator Found = VAOs.find( LayoutHash );
     if ( Found != VAOs.end() )
     {
