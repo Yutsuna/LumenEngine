@@ -130,8 +130,8 @@ Lumen::RHI::FRHIValidationCommandList::Transition ( const TSpan<const FRHITransi
         for ( const FRHITransition &Transition : InTransitions )
         {
             FRHIExpected Result{};
-            VisitTransition( Transition,
-                             [&] ( const FRHIBufferTransition &Buffer ) noexcept
+            const Bool bDispatched = VisitTransition( Transition,
+                                                      [&] ( const FRHIBufferTransition &Buffer ) noexcept
             {
                 if ( not Buffer.Buffer )
                 {
@@ -166,6 +166,11 @@ Lumen::RHI::FRHIValidationCommandList::Transition ( const TSpan<const FRHITransi
                 Copy.Texture               = UnwrapRHIShared( Texture.Texture );
                 Unwrapped.emplace_back( Copy );
             } );
+            if ( not bDispatched )
+            {
+                return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
+                                                     ERHIErrorCondition::Resource, "Transition has no active payload", this );
+            }
             LUMEN_TRY_EXPECT_ERROR( Result );
         }
         if ( bTrackStates )

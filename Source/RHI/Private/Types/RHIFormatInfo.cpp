@@ -31,6 +31,8 @@ const Lumen::RHI::FRHIFormatInfo &Lumen::RHI::GetRHIFormatInfo ( const ERHIForma
     return Info ? *Info : GetRHIFormatTable()[0];
 }
 
+/* */
+
 Lumen::TOptional<Lumen::RHI::FRHIFormatInfo> Lumen::RHI::TryGetRHIFormatInfo ( const ERHIFormat InFormat ) noexcept
 {
     const FRHIFormatInfo *Info = FindRHIFormatInfo( InFormat );

@@ -57,7 +57,9 @@ Lumen::RHI::FRHIPoolAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
         return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Pool exhausted" ) );
     }
 
-    /** INFO: A power-of-two SlotSize with Alignment <= SlotSize keeps every slot offset aligned. */
+    /**
+     * INFO: A power-of-two SlotSize with Alignment <= SlotSize keeps every slot offset aligned.
+     */
     const UInt64 Offset = static_cast<UInt64>( Slot->Start ) * SlotSize;
 
     Stats.OnAllocate( SlotSize );

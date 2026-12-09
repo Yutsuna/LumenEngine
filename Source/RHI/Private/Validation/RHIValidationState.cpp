@@ -29,20 +29,6 @@ Lumen::RHI::FRHIValidationState::FRHIValidationState ( TSharedPtr<FRHIValidation
 
 Lumen::RHI::FRHIValidationState::~FRHIValidationState () noexcept = default;
 
-Lumen::RHI::FRHIValidationState::FEntry *
-Lumen::RHI::FRHIValidationState::FindEntry ( TMap<UInt64, FEntry> &InObjects, const IRHIObject *InUnwrappedObject ) noexcept
-{
-    const auto Found = InObjects.find( InUnwrappedObject->GetId().GetValue() );
-    return Found != InObjects.end() and Found->second.Object == InUnwrappedObject ? &Found->second : nullptr;
-}
-
-const Lumen::RHI::FRHIValidationState::FEntry *
-Lumen::RHI::FRHIValidationState::FindEntry ( const TMap<UInt64, FEntry> &InObjects, const IRHIObject *InUnwrappedObject ) noexcept
-{
-    const auto Found = InObjects.find( InUnwrappedObject->GetId().GetValue() );
-    return Found != InObjects.end() and Found->second.Object == InUnwrappedObject ? &Found->second : nullptr;
-}
-
 void Lumen::RHI::FRHIValidationState::Track ( IRHIObject &InObject, const ERHIValidationObjectKind InKind ) noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformSharedMutex> Lock( Mutex );
@@ -345,14 +331,19 @@ Lumen::RHI::FRHIValidationState::ValidateTransitions ( const TSpan<const FRHITra
     for ( const FRHITransition &Transition : InTransitions )
     {
         FRHIExpected Result{};
-        VisitTransition( Transition,
-                         [&] ( const FRHIBufferTransition &Buffer ) noexcept
+        const Bool bDispatched = VisitTransition( Transition,
+                                                  [&] ( const FRHIBufferTransition &Buffer ) noexcept
         {
             Result = ValidateBufferIn( Speculative, Buffer, InRecordingQueue, true );
         }, [&] ( const FRHITextureTransition &Texture ) noexcept
         {
             Result = ValidateTextureIn( Speculative, Texture, InRecordingQueue, true );
         } );
+        if ( not bDispatched )
+        {
+            return Reporter->Reject( ERHIValidationMessageCode::InvalidResourceTransition, ERHIErrorCondition::Resource,
+                                     "Transition has no active payload" );
+        }
         LUMEN_TRY_EXPECT_ERROR( Result );
     }
     return {};
@@ -404,4 +395,32 @@ void Lumen::RHI::FRHIValidationState::ReportLeaks () noexcept
 const Lumen::TSharedPtr<Lumen::RHI::FRHIValidationReporter> &Lumen::RHI::FRHIValidationState::GetReporter () const noexcept
 {
     return Reporter;
+}
+
+/**
+ * Private
+ */
+
+Lumen::RHI::FRHIValidationState::FEntry *
+Lumen::RHI::FRHIValidationState::FindEntry ( TMap<UInt64, FEntry> &InObjects, const IRHIObject *InUnwrappedObject ) noexcept
+{
+    if ( InUnwrappedObject == nullptr )
+    {
+        return nullptr;
+    }
+    const auto Found = InObjects.find( InUnwrappedObject->GetId().GetValue() );
+    return Found != InObjects.end() and Found->second.Object == InUnwrappedObject ? &Found->second : nullptr;
+}
+
+/* */
+
+const Lumen::RHI::FRHIValidationState::FEntry *
+Lumen::RHI::FRHIValidationState::FindEntry ( const TMap<UInt64, FEntry> &InObjects, const IRHIObject *InUnwrappedObject ) noexcept
+{
+    if ( InUnwrappedObject == nullptr )
+    {
+        return nullptr;
+    }
+    const auto Found = InObjects.find( InUnwrappedObject->GetId().GetValue() );
+    return Found != InObjects.end() and Found->second.Object == InUnwrappedObject ? &Found->second : nullptr;
 }

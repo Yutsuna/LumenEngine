@@ -5,7 +5,6 @@
 
 #pragma once
 #include <Memory/SharedPtr.hpp>
-#include <Meta/Overloaded.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
 #include <RHI/Resources/IRHITexture.hpp>
 #include <RHI/Resources/RHISubresourceRange.hpp>
@@ -50,23 +49,15 @@ namespace RHI
 
     /**
      * @brief Dispatches a transition to the callback matching its active alternative.
+     * @details The callbacks must not throw; this dispatch itself never throws.
      * @param InTransition Transition to inspect.
      * @param InBufferFn Called with the buffer transition when it is active.
      * @param InTextureFn Called with the texture transition when it is active.
+     * @return True when a callback ran, false when the transition has no active alternative.
      */
     template <typename TBufferFn, typename TTextureFn>
-    void VisitTransition ( const FRHITransition &InTransition, TBufferFn &&InBufferFn, TTextureFn &&InTextureFn ) noexcept
-    {
-        std::visit( Meta::FOverloaded{ [&InBufferFn] ( const FRHIBufferTransition &InBuffer )
-        {
-            InBufferFn( InBuffer );
-        },
-                                       [&InTextureFn] ( const FRHITextureTransition &InTexture )
-        {
-            InTextureFn( InTexture );
-        } },
-                    InTransition );
-    }
+    Bool VisitTransition ( const FRHITransition &InTransition, TBufferFn &&InBufferFn, TTextureFn &&InTextureFn ) noexcept;
 } // namespace RHI
 
 } // namespace Lumen
+#include "Inline/RHITransition.inl"
