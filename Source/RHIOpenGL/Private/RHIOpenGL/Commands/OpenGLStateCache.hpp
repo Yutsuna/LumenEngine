@@ -49,6 +49,8 @@ namespace RHIOpenGL
         void Enable ( GLenum InCapability ) noexcept;
         void Disable ( GLenum InCapability ) noexcept;
         void SetEnabled ( GLenum InCapability, Bool InbEnabled ) noexcept;
+        void SetCullFace ( GLenum InMode ) noexcept;
+        void SetFrontFace ( GLenum InMode ) noexcept;
 
         void MemoryBarrier ( GLbitfield InBarrierBits ) noexcept;
 
@@ -69,6 +71,8 @@ namespace RHIOpenGL
         const FGLDispatchTable &Dispatch;
         GLuint CurrentProgram      = 0U;
         GLuint CurrentVertexArray  = 0U;
+        GLenum CurrentCullMode     = GlNone;
+        GLenum CurrentFrontFace    = GlNone;
         GLuint BoundBuffers[6][32] = {};
         GLuint BoundTextures[32]   = {};
         GLuint BoundSamplers[32]   = {};

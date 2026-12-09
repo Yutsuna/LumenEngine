@@ -169,12 +169,20 @@ namespace RHIOpenGL
         Bool bFromBuffer     = true;
     };
 
-    /** @brief Program switch, with the compute flag retained for validation. */
+    /**
+     * @struct FOpenGLSetPipelinePayload
+     * @brief Program switch, with the compute flag retained for validation.
+     * @details CullMode/FrontFace carry the pipeline's RHI rasterizer values (ERHICullMode /
+     *          ERHIFrontFace enumerators) so replay applies the authored rasterization state;
+     *          compute pipelines leave the defaults and never apply them.
+     */
     struct FOpenGLSetPipelinePayload
     {
         GLuint Program     = 0U;
         GLuint VertexArray = 0U;
         Bool bIsCompute    = false;
+        UInt8 CullMode     = 2U;
+        UInt8 FrontFace    = 0U;
     };
 
     /** @brief Absolute flat unit bases and handles for one binding set. */

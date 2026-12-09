@@ -230,6 +230,12 @@ namespace RHIOpenGL
     inline constexpr GLenum GlDepthTest         = 0x0B71U;
     inline constexpr GLenum GlStencilTest       = 0x0B90U;
     inline constexpr GLenum GlPolygonOffsetFill = 0x8037U;
+    inline constexpr GLenum GlCullFace          = 0x0B44U;
+    inline constexpr GLenum GlFront             = 0x0404U;
+    inline constexpr GLenum GlBack              = 0x0405U;
+    inline constexpr GLenum GlFrontAndBack      = 0x0408U;
+    inline constexpr GLenum GlCw                = 0x0900U;
+    inline constexpr GLenum GlCcw               = 0x0901U;
     inline constexpr GLenum GlZero              = 0U;
     inline constexpr GLenum GlOne               = 0x0001U;
     inline constexpr GLenum GlSrcAlpha          = 0x0302U;
@@ -357,6 +363,8 @@ namespace RHIOpenGL
     using TGLBlendEquationSeparate = void ( * )( GLenum, GLenum );
     using TGLBlendFuncSeparate     = void ( * )( GLenum, GLenum, GLenum, GLenum );
     using TGLPolygonOffset         = void ( * )( GLfloat, GLfloat );
+    using TGLCullFace              = void ( * )( GLenum );
+    using TGLFrontFace             = void ( * )( GLenum );
     using TGLStencilFunc           = void ( * )( GLenum, GLint, GLuint );
     using TGLGetBufferSubData      = void ( * )( GLenum, GLintptr, GLsizeiptr, void * );
     using TGLBindBuffer            = void ( * )( GLenum, GLuint );

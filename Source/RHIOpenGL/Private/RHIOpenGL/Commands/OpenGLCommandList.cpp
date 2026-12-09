@@ -530,6 +530,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSh
     GLuint Program     = 0U;
     GLuint VertexArray = 0U;
     Bool bCompute      = false;
+    UInt8 CullMode     = static_cast<UInt8>( RHI::ERHICullMode::Back );
+    UInt8 FrontFace    = static_cast<UInt8>( RHI::ERHIFrontFace::CounterClockwise );
     BoundGraphics      = nullptr;
     BoundLayout        = nullptr;
     BoundDynamicStates = RHI::ERHIDynamicState::None;
@@ -541,6 +543,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSh
         BoundGraphics      = *Graphics;
         BoundLayout        = ( *Graphics )->GetNativeLayout().ValueOr( nullptr );
         BoundDynamicStates = ( *Graphics )->GetDesc().DynamicStates;
+        CullMode           = static_cast<UInt8>( ( *Graphics )->GetDesc().Rasterizer.Cull );
+        FrontFace          = static_cast<UInt8>( ( *Graphics )->GetDesc().Rasterizer.FrontFace );
     }
     else if ( const TOptional<FOpenGLComputePipeline *> Compute =
                   RHI::TryUnwrapRHIBackend<FOpenGLComputePipeline>( InPipeline.Get() ) )
@@ -558,9 +562,12 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSh
         return TUnexpected(
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Pipeline, "Compute pipelines are not available on this queue." ) );
     }
-    LUMEN_TRY(
-        Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetPipeline ),
-                      FOpenGLSetPipelinePayload{ .Program = Program, .VertexArray = VertexArray, .bIsCompute = bCompute } ) );
+    LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetPipeline ),
+                             FOpenGLSetPipelinePayload{ .Program     = Program,
+                                                        .VertexArray = VertexArray,
+                                                        .bIsCompute  = bCompute,
+                                                        .CullMode    = CullMode,
+                                                        .FrontFace   = FrontFace } ) );
     bHasPipeline      = true;
     BoundPipelineType = bCompute ? RHI::ERHIPipelineType::Compute : RHI::ERHIPipelineType::Graphics;
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InPipeline ) );

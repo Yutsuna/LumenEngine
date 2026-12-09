@@ -7,6 +7,7 @@
 
 #include <RHI/Debug/RHIDebugMessage.hpp>
 #include <RHI/Pipelines/RHIInlineConstantRange.hpp>
+#include <RHI/Pipelines/RHIRasterizerState.hpp>
 #include <RHI/Validation/RHIValidation.hpp>
 
 #include <RHIOpenGL/Pipelines/OpenGLComputePipeline.hpp>
@@ -321,10 +322,41 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
             InStream, InIndex, Opcode, [&InState] ( const auto &InPayload ) noexcept -> Lumen::RHI::FRHIExpected
         {
             InState.State.UseProgram( InPayload.Program );
-            if ( not InPayload.bIsCompute and InPayload.VertexArray != 0U )
+
+            /**
+             * INFO: Graphics pipelines carry their authored rasterization into the replay:
+             *       culling is enabled/disabled and faced per pipeline, front-face winding
+             *       is explicit. The state cache makes rebinding the same state free.
+             */
+
+            if ( not InPayload.bIsCompute )
             {
-                InState.State.BindVertexArray( InPayload.VertexArray );
-                InState.VertexArray = InPayload.VertexArray;
+                switch ( static_cast<Lumen::RHI::ERHICullMode>( InPayload.CullMode ) )
+                {
+                case Lumen::RHI::ERHICullMode::None:
+                    InState.State.SetEnabled( Lumen::RHIOpenGL::GlCullFace, false );
+                    break;
+                case Lumen::RHI::ERHICullMode::Front:
+                    InState.State.SetEnabled( Lumen::RHIOpenGL::GlCullFace, true );
+                    InState.State.SetCullFace( Lumen::RHIOpenGL::GlFront );
+                    break;
+                case Lumen::RHI::ERHICullMode::Back:
+                    InState.State.SetEnabled( Lumen::RHIOpenGL::GlCullFace, true );
+                    InState.State.SetCullFace( Lumen::RHIOpenGL::GlBack );
+                    break;
+                default:
+                    break;
+                }
+                InState.State.SetFrontFace( static_cast<Lumen::RHI::ERHIFrontFace>( InPayload.FrontFace ) ==
+                                                    Lumen::RHI::ERHIFrontFace::Clockwise
+                                                ? Lumen::RHIOpenGL::GlCw
+                                                : Lumen::RHIOpenGL::GlCcw );
+
+                if ( InPayload.VertexArray != 0U )
+                {
+                    InState.State.BindVertexArray( InPayload.VertexArray );
+                    InState.VertexArray = InPayload.VertexArray;
+                }
             }
             return {};
         } );

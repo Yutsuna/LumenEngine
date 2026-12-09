@@ -137,6 +137,8 @@ namespace RHIOpenGL
         TGLBlendEquationSeparate BlendEquationSeparate = nullptr;
         TGLBlendFuncSeparate BlendFuncSeparate         = nullptr;
         TGLPolygonOffset PolygonOffset                 = nullptr;
+        TGLCullFace CullFace                           = nullptr;
+        TGLFrontFace FrontFace                         = nullptr;
         TGLStencilFunc StencilFunc                     = nullptr;
         TGLBindBuffer BindBuffer                       = nullptr;
         TGLGetBufferSubData GetBufferSubData           = nullptr;
