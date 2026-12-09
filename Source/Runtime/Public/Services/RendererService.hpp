@@ -94,7 +94,7 @@ namespace Topics
     {
 
         /** @brief Published after each render frame completes. */
-        inline constexpr Runtime::TBusTopic<FRenderFrameStatus> Status{
+        inline constexpr Runtime::TBusEventTopic<FRenderFrameStatus> Status{
             .Name = "Renderer.Status",
         };
 

@@ -24,8 +24,8 @@ namespace Topics
     {
 
         /** @brief Latest native handles and drawable extent; absent in headless runs. */
-        inline constexpr Runtime::TBusTopic<FNativeWindowHandles> State{ .Name      = "Window.State",
-                                                                         .Retention = Runtime::EBusTopicRetention::Latest };
+        inline constexpr Runtime::TBusEventTopic<FNativeWindowHandles> State{ .Name      = "Window.State",
+                                                                              .Retention = Runtime::EBusTopicRetention::Latest };
 
         /**
          * @brief Latest drawable extent by value; absent in headless runs.
@@ -33,8 +33,8 @@ namespace Topics
          *          no native handle crosses the bus. The native State topic stays for the
          *          renderer provider, which forwards the handles to its backend.
          */
-        inline constexpr Runtime::TBusTopic<FRenderExtent3D> Extent{ .Name      = "Window.Extent",
-                                                                     .Retention = Runtime::EBusTopicRetention::Latest };
+        inline constexpr Runtime::TBusEventTopic<FRenderExtent3D> Extent{ .Name      = "Window.Extent",
+                                                                          .Retention = Runtime::EBusTopicRetention::Latest };
 
         /** @brief Set title request topic. The only possible failure is transport (NoResponder in headless). */
         inline constexpr Runtime::TBusRequestTopic<FStringView, void> SetTitle{ .Name = "Window.SetTitle" };

@@ -86,7 +86,7 @@ namespace Topics
     {
         inline constexpr Runtime::TBusRequestTopic<FWorldDesc, Runtime::TRuntimeResult<FWorldHandle>> Create{
             .Name = "World.Create" };
-        inline constexpr Runtime::TBusTopic<EWorldTickError> TickFailed{ .Name = "World.TickFailed" };
+        inline constexpr Runtime::TBusEventTopic<EWorldTickError> TickFailed{ .Name = "World.TickFailed" };
     } // namespace World
 } // namespace Topics
 

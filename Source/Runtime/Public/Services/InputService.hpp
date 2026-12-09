@@ -97,25 +97,25 @@ namespace Topics
     {
 
         /** @brief Topic for key down events. */
-        inline constexpr Runtime::TBusTopic<FInputKeyDown> KeyDown{ .Name = "Input.KeyDown" };
+        inline constexpr Runtime::TBusEventTopic<FInputKeyDown> KeyDown{ .Name = "Input.KeyDown" };
 
         /** @brief Topic for key up events. */
-        inline constexpr Runtime::TBusTopic<FInputKeyUp> KeyUp{ .Name = "Input.KeyUp" };
+        inline constexpr Runtime::TBusEventTopic<FInputKeyUp> KeyUp{ .Name = "Input.KeyUp" };
 
         /** @brief Topic for mouse down events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseDown> MouseDown{ .Name = "Input.MouseDown" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseDown> MouseDown{ .Name = "Input.MouseDown" };
 
         /** @brief Topic for mouse up events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseUp> MouseUp{ .Name = "Input.MouseUp" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseUp> MouseUp{ .Name = "Input.MouseUp" };
 
         /** @brief Topic for mouse double click events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseDoubleClick> MouseDoubleClick{ .Name = "Input.MouseDoubleClick" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseDoubleClick> MouseDoubleClick{ .Name = "Input.MouseDoubleClick" };
 
         /** @brief Topic for mouse move events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseMove> MouseMove{ .Name = "Input.MouseMove" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseMove> MouseMove{ .Name = "Input.MouseMove" };
 
         /** @brief Topic for mouse wheel events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseWheel> MouseWheel{ .Name = "Input.MouseWheel" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseWheel> MouseWheel{ .Name = "Input.MouseWheel" };
 
     } // namespace Input
 

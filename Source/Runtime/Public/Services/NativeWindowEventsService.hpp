@@ -26,7 +26,7 @@ namespace Topics
         };
 
         /** @brief Notification that a native window has been resized. */
-        inline constexpr Runtime::TBusTopic<const FGenericWindow *> Resized{ .Name = "NativeWindow.Resized" };
+        inline constexpr Runtime::TBusEventTopic<const FGenericWindow *> Resized{ .Name = "NativeWindow.Resized" };
 
     } // namespace NativeWindow
 
