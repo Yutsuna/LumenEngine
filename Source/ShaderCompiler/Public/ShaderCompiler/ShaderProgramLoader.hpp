@@ -45,6 +45,21 @@ struct SHADERCOMPILER_EXPORT FShaderProgramLoaderConfig final
 using FShaderSetResult = TExpected<TSharedPtr<const FRenderShaderSet>, FShaderCompileError>;
 
 /**
+ * @brief Validates the built-in forward-pass interface of one compiled vertex/pixel pair.
+ * @details Checks, in order: the `main` entry point of both stages; the vertex stage's
+ *          `LumenForward` block (binding 0, instance `Frame`, members View/Projection/World
+ *          as `mat4` at offsets 0/64/128 in one block; the pixel stage's block, when it
+ *          declares any contracted member, must match the same layout);
+ *          the vertex attributes (exactly location 0 `vec3` and location 1 `vec3`); and the
+ *          varying match (every fragment input located and typed like a vertex output).
+ *          The first failure is returned as one located `InvalidInput` error naming the
+ *          program; extra block members after World are accepted, matching the Renderer
+ *          contract that the forward pass writes only the first 192 bytes.
+ */
+[[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus ValidateForwardShaderProgram (
+    FStringView InProgramName, const FShaderCompileOutput &InVertex, const FShaderCompileOutput &InPixel ) noexcept;
+
+/**
  * @class FShaderProgramLoader
  * @brief Stateful loader turning declarative programs into renderer shader sets.
  * @details Owns one FShaderCompiler (its cache lives as long as the loader does) and a
@@ -70,7 +85,7 @@ public:
 
     /**
      * @brief Loads one program by name, plus the renderer's forward-pass contract.
-     * @details The reflected UniformBlock0 must cover
+     * @details The reflected LumenForward must cover
      *          FRenderShaderSet::ForwardPassInlineConstantBytes; bytes beyond the threshold
      *          are accepted and never written by the forward pass.
      */
@@ -86,7 +101,7 @@ public:
 
     /**
      * @brief Like LoadShaderSet(FShaderProgramDesc), plus the renderer's forward-pass contract.
-     * @details The reflected UniformBlock0 must cover
+     * @details The reflected LumenForward must cover
      *          FRenderShaderSet::ForwardPassInlineConstantBytes; bytes beyond the threshold
      *          are accepted and never written by the forward pass. The description's
      *          TargetFormat is ignored (pipeline creation only).

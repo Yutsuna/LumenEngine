@@ -97,25 +97,38 @@ void PopulatePipelineLayout ( const Lumen::UInt32 ConstantBytes,
  * Public
  */
 
+Lumen::FShaderCompileStatus Lumen::ReconcileProgramOutputs ( const FShaderCompileOutput &InVertex,
+                                                             const FShaderCompileOutput &InPixel,
+                                                             UInt32 &OutConstantBytes ) noexcept
+{
+    if ( InVertex.Format != InPixel.Format ) [[unlikely]]
+    {
+        return MakeUnexpected(
+            MakeShaderError( EShaderIssueCode::UnsupportedFormat, "Vertex and pixel shaders compiled to different formats." ) );
+    }
+
+    const UInt32 VertexConstantBytes = InVertex.ResourceTable.InlineConstantBytes;
+    const UInt32 PixelConstantBytes  = InPixel.ResourceTable.InlineConstantBytes;
+    if ( VertexConstantBytes > 0U and PixelConstantBytes > 0U and VertexConstantBytes != PixelConstantBytes ) [[unlikely]]
+    {
+        return MakeUnexpected(
+            MakeShaderError( EShaderIssueCode::InvalidInput, "Vertex and pixel inline constant blocks differ." ) );
+    }
+
+    OutConstantBytes = VertexConstantBytes > PixelConstantBytes ? VertexConstantBytes : PixelConstantBytes;
+    return {};
+}
+
+/* */
+
 Lumen::FRenderExtensionExpected Lumen::FShaderProgramAssembler::Assemble ( const FShaderProgramDesc &InProgram,
                                                                            const FShaderCompileOutput &InVertex,
                                                                            const FShaderCompileOutput &InPixel,
                                                                            IRenderFeatureHost &InHost,
                                                                            FAssembledProgram &OutAssembled ) noexcept
 {
-    const UInt32 VertexConstantBytes = InVertex.ResourceTable.InlineConstantBytes;
-    const UInt32 PixelConstantBytes  = InPixel.ResourceTable.InlineConstantBytes;
-
-    if ( VertexConstantBytes > 0U and PixelConstantBytes > 0U and VertexConstantBytes != PixelConstantBytes )
-    {
-        return MakeRenderInvalidDesc( "Vertex and pixel inline constant blocks differ." );
-    }
-
-    /**
-     * INFO: Compute the maximum constant byte size.
-     */
-
-    const UInt32 ConstantBytes = VertexConstantBytes > PixelConstantBytes ? VertexConstantBytes : PixelConstantBytes;
+    UInt32 ConstantBytes = 0U;
+    LUMEN_TRY( ReconcileProgramOutputs( InVertex, InPixel, ConstantBytes ) );
 
     LUMEN_EXPECT( VertexShader, InHost.CreateShader( MakeShaderDesc( InVertex, ERenderShaderStage::Vertex ) ) );
     LUMEN_EXPECT( PixelShader, InHost.CreateShader( MakeShaderDesc( InPixel, ERenderShaderStage::Pixel ) ) );

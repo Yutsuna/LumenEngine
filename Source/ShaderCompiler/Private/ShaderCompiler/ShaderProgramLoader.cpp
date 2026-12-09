@@ -6,6 +6,7 @@
 #include <Algo/Any.hpp>
 #include <Filesystem/FilesystemUtils.hpp>
 
+#include <ShaderCompiler/ShaderProgramAssembler.hpp>
 #include <ShaderCompiler/ShaderProgramInput.hpp>
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
 #include <ShaderCompiler/ShaderProgramLoaderState.hpp>
@@ -199,31 +200,12 @@ Lumen::FShaderSetResult Lumen::FShaderProgramLoader::LoadProgram ( const FShader
     LUMEN_EXPECT( Pixel, State->Compiler->Compile( MakeShaderCompileInput( InProgram, ResolvedPixel, ERenderShaderStage::Pixel,
                                                                            State->Environment, State->SearchRoots ) ) );
 
-    if ( Vertex->Format != Pixel->Format ) [[unlikely]]
-    {
-        return MakeUnexpected(
-            MakeShaderError( EShaderIssueCode::UnsupportedFormat, "Vertex and pixel shaders compiled to different formats." ) );
-    }
+    UInt32 ConstantBytes = 0U;
+    LUMEN_TRY( ReconcileProgramOutputs( *Vertex, *Pixel, ConstantBytes ) );
 
-    const UInt32 VertexConstantBytes = Vertex->ResourceTable.InlineConstantBytes;
-    const UInt32 PixelConstantBytes  = Pixel->ResourceTable.InlineConstantBytes;
-    if ( VertexConstantBytes > 0U and PixelConstantBytes > 0U and VertexConstantBytes != PixelConstantBytes ) [[unlikely]]
+    if ( bForwardPass )
     {
-        return MakeUnexpected(
-            MakeShaderError( EShaderIssueCode::InvalidInput, "Vertex and pixel inline constant blocks differ." ) );
-    }
-    const UInt32 ConstantBytes = VertexConstantBytes > PixelConstantBytes ? VertexConstantBytes : PixelConstantBytes;
-
-    if ( bForwardPass and ConstantBytes < FRenderShaderSet::ForwardPassInlineConstantBytes ) [[unlikely]]
-    {
-        FString Message = "Shader program '";
-        Message += InProgram.Name;
-        Message += "' must provide at least ";
-        Message += ToString( static_cast<UInt64>( FRenderShaderSet::ForwardPassInlineConstantBytes ) );
-        Message += " inline-constant bytes (UniformBlock0: view, projection, world); reflected ";
-        Message += ToString( static_cast<UInt64>( ConstantBytes ) );
-        Message += ".";
-        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, Message ) );
+        LUMEN_TRY( ValidateForwardShaderProgram( InProgram.Name, *Vertex, *Pixel ) );
     }
 
     FRenderShaderSet ShaderSet;

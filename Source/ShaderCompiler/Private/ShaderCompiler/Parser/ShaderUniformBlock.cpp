@@ -28,7 +28,7 @@ using FShaderArrayResult  = Lumen::TExpected<Lumen::TOptional<Lumen::UInt32>, Lu
 using FShaderOffsetResult = Lumen::TExpected<Lumen::UInt32, Lumen::FShaderCompileError>;
 using FShaderLayoutResult = Lumen::TExpected<Lumen::FStd140Layout, Lumen::FShaderCompileError>;
 
-constexpr Lumen::FStringView InlineConstantsBlockName{ "UniformBlock0" };
+constexpr Lumen::FStringView InlineConstantsBlockName{ "LumenForward" };
 constexpr Lumen::UInt32 Std140ArrayAlignment = 16U;
 
 Lumen::FShaderCompileError MakeReflectionError ( const Lumen::FStringView InMessage,
@@ -109,6 +109,7 @@ Lumen::TExpected<Lumen::USize, Lumen::FShaderCompileError>
 Lumen::ReflectShaderUniformBlock ( const FStringView InSource,
                                    const USize InBrace,
                                    const FStringView InBlockName,
+                                   const TOptional<UInt32> InBinding,
                                    const UInt32 InBufferIndex,
                                    FShaderParameterMap &OutParameters,
                                    FShaderResourceTable &OutResources ) noexcept
@@ -117,6 +118,11 @@ Lumen::ReflectShaderUniformBlock ( const FStringView InSource,
     if ( BlockEnd == FStringView::npos )
     {
         return MakeUnexpected( MakeReflectionError( "Unterminated GLSL uniform block." ) );
+    }
+
+    if ( InBlockName == InlineConstantsBlockName and not OutResources.InlineBlockName.empty() )
+    {
+        return MakeUnexpected( MakeReflectionError( "Duplicate inline-constants uniform block: ", InBlockName ) );
     }
     const FStringView Block( InSource.data() + InBrace + 1U, BlockEnd - InBrace - 1U );
 
@@ -161,7 +167,13 @@ Lumen::ReflectShaderUniformBlock ( const FStringView InSource,
     if ( InBlockName == InlineConstantsBlockName )
     {
         LUMEN_EXPECT( InlineBytes, AlignOffset( CurrentOffset, Std140ArrayAlignment ) );
-        OutResources.InlineConstantBytes = InlineBytes;
+        USize InstanceOffset                = BlockEnd + 1U;
+        const FStringView InstanceName      = ReadIdentifier( InSource, InstanceOffset );
+        OutResources.InlineConstantBytes    = InlineBytes;
+        OutResources.InlineBlockName        = FString( InBlockName );
+        OutResources.InlineBlockInstance    = FString( InstanceName );
+        OutResources.InlineBlockBinding     = InBinding;
+        OutResources.InlineBlockBufferIndex = InBufferIndex;
     }
     return BlockEnd;
 }

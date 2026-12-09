@@ -21,7 +21,7 @@ class FShaderProgramLibraryState;
 /**
  * @struct FShaderProgramDesc
  * @brief Declarative description of one named vertex/pixel program.
- * @details Only the uniform block named UniformBlock0 is reflected, and its std140 size becomes
+ * @details Only the uniform block named LumenForward is reflected, and its std140 size becomes
  *          the pipeline's inline-constant block; samplers are discovered through
  *          layout(binding = N) declarations and merged by slot across both stages. Empty
  *          source files mean the `<Name>.vert` / `<Name>.frag` convention, resolved by
