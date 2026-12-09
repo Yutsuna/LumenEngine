@@ -73,8 +73,14 @@
   `GetWorldId()` returns the stable world identity (0 when invalid). `FEngineModule::Route` journals a
   command topic straight into a typed mailbox without pre-validation; `FEngineModule::Relay` bridges
   actor events to an event topic after the tick.
-  `FWorldOwner::Spawn<T>` is the interim typed spawn (spatial types registered with an identity transform)
-  until the descriptive `FSpawnDesc` spawn of Phase 7.
+  `FWorldOwner::Spawn<T>(const FSpawnDesc & = {}, Args...)` is the descriptive typed spawn: descriptor
+  validation, handle liveness and mesh capacity run before any mutation, the initial transform applies
+  to spatial types, and a mesh attachment failure after the recipe rolls the spawn back through destroy
+  (a refused rollback destroy is logged terminally). `FWorldOwner::AttachMesh`/`DetachMesh` bind authored
+  mesh content on existing actors (replace-in-place; detach idempotent for a live actor). The world lease
+  retains the attachment handles (`FMeshAttachment`, defined in `RendererService.hpp` beside the asset
+  handles, like `FSpawnDesc`); the Scene world stores only POD ids. Handles are released on detach, on
+  logical close, and by the provider tick-end purge once the actor no longer exists.
 - `Services/RendererService.hpp` — copyable `FRenderSession` leases. Releasing a handle only decrements
   its atomic public-lease count; the last release requests provider closure and never joins on the caller.
   The provider drains at `Frame.PreRender`, before a subsequent `OpenSession`, and at provider stop; it alone

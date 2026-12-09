@@ -30,7 +30,9 @@
   `TrySpawnSpatialActor` (atomic order: construction with world-built `FActorContext`, insertion,
   spatial registration, initial transform commit, then activation — `OnSpawn` observes a fully registered
   actor; every failure after insertion rolls back through `TeardownActor`)/`TryDestroyActor`/`TryBroadcast`,
-  `SetIngressJournal`; tick deltas are validated finite and Float32-representable before any frame
+  `SetIngressJournal`; authored mesh/light content is private and bounded
+  (`TryAttachMesh`/`TryDetachMesh`/`TryAddLightRecord`/`TryRemoveLightRecord` returning
+  `EWorldRenderContentError`, replaced in place per actor and erased by `TeardownActor`); tick deltas are validated finite and Float32-representable before any frame
   advances (`EWorldTickError::InvalidDeltaTime`); actor events drained at any fence accumulate for the
   whole tick and are readable via `GetPendingEvents()` until the next tick), `FWorldDesc`/
   `FWorldFrameContext`/`FWorldTickResult` (`WorldTypes.hpp`),
@@ -41,8 +43,7 @@
   (+ `FSpatialRegistryCapacities`, `FSpatialRegistryStorage`,
   `FSpatialSnapshotView`, `FSpatialCommittedView` (owner-only committed-ID/
   transform view used by extraction), `ESpatialRegistryError`, `ESpatialComponentType`
-  in `WorldSpatialRegistry.hpp`), `FWorldRenderContent` (`WorldRenderContent.hpp`,
-  authored non-actor render records), `SpatialActor.hpp` (`FActorContext` injected by the world at spawn
+  in `WorldSpatialRegistry.hpp`), `SpatialActor.hpp` (`FActorContext` injected by the world at spawn
   and `TSpatialActor<T>` with deduplicated `SetTransform`, usable from parallel phases).
 - `Rendering/` — `FSceneExtractor`/`FSceneExtractionInput` (`SceneExtractor.hpp`),
   `FRenderSnapshotStream`, `FRenderSnapshotStorage`, `FRenderSnapshotView`
@@ -186,10 +187,11 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   allocation and sequencing behaviour unchanged.
 - Transform records are derived from `FSpatialRegistry::GetCommittedView()`:
   `FRenderProxyId` is the committed `ActorID`, the matrix is the committed
-  world transform, and visibility/bounds are deterministic defaults. Mesh,
-  camera and light records come from `FWorldRenderContent`, authored only in
-  control operations. Mesh `TransformIndex` is rewritten from `ProxyId`, so
-  callers never need to know the canonical rank.
+  world transform, and visibility/bounds are deterministic defaults. Mesh
+  records come from the world's private authored attachments, camera records
+  from the camera registry and light records from the private authored lights,
+  all authored only in control operations. Mesh `TransformIndex` is rewritten
+  from `ProxyId`, so callers never need to know the canonical rank.
 - `PublishRenderSnapshot()` validates every family against its reserved
   capacity before touching scratch arrays, then publishes a **complete,
   canonically sorted** snapshot. Capacity failures return a
@@ -381,10 +383,9 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   mutation. `ACameraActor` is a thin message adapter for the `SetPose`/
   `SetLookAt`/`SetParams`/`SetActive` message kinds with no orbit policy.
 - `World` owns the registry (`TryAdd/TryRemoveCameraComponent`,
-  `GetCameraRegistry`); `PublishRenderSnapshot()` reads only that registry and
-  `FWorldRenderContent::Cameras` no longer exists. Camera records are the single
-  source of truth for renderers and clients; do not reintroduce camera records
-  authored by clients in `FWorldRenderContent`.
+  `GetCameraRegistry`); `PublishRenderSnapshot()` reads only that registry for
+  cameras. Camera records are the single source of truth for renderers and
+  clients; do not reintroduce client-authored camera records.
 - `Public/Camera/OrbitController.hpp` owns generic orbital state, camera spawn,
   projection/look-at message publication and resize policy. It accepts world and
   journal references, never OS input or Launch services. Applications map their
