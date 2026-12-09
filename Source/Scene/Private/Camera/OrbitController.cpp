@@ -111,7 +111,7 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
     };
 
     const TExpected<TSharedRef<ACameraActor>, EActorSpawnError> SpawnedCamera =
-        World->TrySpawnActor<ACameraActor>( World->GetSpatialRegistry(), World->GetCameraRegistry() );
+        World->TrySpawnActor<ACameraActor>( World->GetCameraRegistry() );
     if ( not SpawnedCamera )
     {
         return MakeUnexpected( EOrbitControllerError::SpawnFailed );
@@ -131,8 +131,7 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
     }
 
     const FCameraLookAtPayload InitialLookAt{ .Eye = Basis.Position, .Target = State.Target, .Up = Basis.Up };
-    CameraActor->Receive(
-        FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetLookAt ), InvalidActorID, InitialLookAt ) );
+    CameraActor->Receive( FMessage::Make<FCameraLookAtPayload>( InvalidActorID, InitialLookAt ) );
     if ( const TExpected<FRenderSnapshotHeader, FRenderSnapshotError> Snapshot = World->PublishRenderSnapshot(); not Snapshot )
     {
         RollbackSpawnedCamera( InWorld, Camera );
@@ -201,9 +200,8 @@ Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FOrbitController::Publi
     }
     const FOrbitCameraBasis Basis = ComputeOrbitCamera( State );
     const FCameraLookAtPayload LookAt{ .Eye = Basis.Position, .Target = State.Target, .Up = Basis.Up };
-    return Journal->AppendMessage(
-        World->GetFrameIndex() + 1ULL, Camera, InvalidActorID,
-        FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetLookAt ), InvalidActorID, LookAt ) );
+    return Journal->AppendMessage( World->GetFrameIndex() + 1ULL, Camera, InvalidActorID,
+                                   FMessage::Make<FCameraLookAtPayload>( InvalidActorID, LookAt ) );
 }
 
 /* */
@@ -218,7 +216,6 @@ Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FOrbitController::Publi
                                        .AspectRatio        = InAspectRatio,
                                        .NearPlane          = Desc.NearPlane,
                                        .FarPlane           = Desc.FarPlane };
-    return Journal->AppendMessage(
-        World->GetFrameIndex() + 1ULL, Camera, InvalidActorID,
-        FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetParams ), InvalidActorID, Params ) );
+    return Journal->AppendMessage( World->GetFrameIndex() + 1ULL, Camera, InvalidActorID,
+                                   FMessage::Make<FCameraParamsPayload>( InvalidActorID, Params ) );
 }

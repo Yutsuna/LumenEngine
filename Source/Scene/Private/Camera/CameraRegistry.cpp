@@ -16,12 +16,16 @@
 
 const Lumen::FLogCategory Lumen::LogCamera( "Camera" );
 
+/* */
+
 Lumen::FCameraComponentRegistry::FCameraComponentRegistry ( const USize InCapacity ) noexcept : Capacity( InCapacity )
 {
     /** INFO: Every slot and index bucket is reserved once here; registration and mutation never allocate. */
     Entries.reserve( Capacity );
     IdToIndex.reserve( Capacity );
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::ECameraComponentError>
 Lumen::FCameraComponentRegistry::TryRegister ( const ActorID InId, const FCameraComponentDesc &InDesc ) noexcept
@@ -51,6 +55,8 @@ Lumen::FCameraComponentRegistry::TryRegister ( const ActorID InId, const FCamera
     return {};
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
 Lumen::FCameraComponentRegistry::TryUnregister ( const ActorID InId ) noexcept
 {
@@ -77,6 +83,8 @@ Lumen::FCameraComponentRegistry::TryUnregister ( const ActorID InId ) noexcept
     return {};
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
 Lumen::FCameraComponentRegistry::TrySetView ( const ActorID InId, const Maths::FMat4x4f &InView ) noexcept
 {
@@ -89,6 +97,8 @@ Lumen::FCameraComponentRegistry::TrySetView ( const ActorID InId, const Maths::F
     } ).ValueOr( MakeUnexpected( ECameraComponentError::UnknownActor ) );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
 Lumen::FCameraComponentRegistry::TrySetProjection ( const ActorID InId, const Maths::FMat4x4f &InProjection ) noexcept
 {
@@ -100,6 +110,8 @@ Lumen::FCameraComponentRegistry::TrySetProjection ( const ActorID InId, const Ma
         return {};
     } ).ValueOr( MakeUnexpected( ECameraComponentError::UnknownActor ) );
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::ECameraComponentError> Lumen::FCameraComponentRegistry::TrySetClipping (
     const ActorID InId, const Float32 InNearPlane, const Float32 InFarPlane, const FRenderViewport &InViewport ) noexcept
@@ -116,6 +128,8 @@ Lumen::TExpected<void, Lumen::ECameraComponentError> Lumen::FCameraComponentRegi
     } ).ValueOr( MakeUnexpected( ECameraComponentError::UnknownActor ) );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
 Lumen::FCameraComponentRegistry::TrySetFlags ( const ActorID InId, const ERenderCameraFlags InFlags ) noexcept
 {
@@ -127,6 +141,8 @@ Lumen::FCameraComponentRegistry::TrySetFlags ( const ActorID InId, const ERender
         return {};
     } ).ValueOr( MakeUnexpected( ECameraComponentError::UnknownActor ) );
 }
+
+/* */
 
 void Lumen::FCameraComponentRegistry::CollectRecords ( TVector<FRenderCameraRecord> &OutRecords ) const noexcept
 {
@@ -146,16 +162,24 @@ void Lumen::FCameraComponentRegistry::CollectRecords ( TVector<FRenderCameraReco
     } );
 }
 
+/* */
+
 Lumen::USize Lumen::FCameraComponentRegistry::GetCapacity () const noexcept
 {
     return Capacity;
 }
+
+/* */
 
 Lumen::USize Lumen::FCameraComponentRegistry::GetCount () const noexcept
 {
     const HAL::TSharedLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     return Entries.size();
 }
+
+/**
+ * Private
+ */
 
 Lumen::TOptional<Lumen::FCameraComponent *> Lumen::FCameraComponentRegistry::FindComponent ( const ActorID InId ) noexcept
 {
