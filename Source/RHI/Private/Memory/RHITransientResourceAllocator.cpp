@@ -96,7 +96,6 @@ Lumen::RHI::FRHITransientResourceAllocator::Allocate ( const FRHITransientBatch 
     TVector<FRHITransientAllocation> Results;
     TVector<FRHIResourceRequirements> PlacedRequirements;
 
-
     /**
      * NOTE: UInt8 flags, not Bool: TVector<Bool> is the bit-packed std::vector<bool> specialization.
      */
