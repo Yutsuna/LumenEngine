@@ -35,7 +35,7 @@ namespace Launch
      *
      * @param InBoostrap Callback appending game modules through the Runtime
      */
-    LAUNCH_EXPORT void RegisterGameBootstrap ( FLaunchGameBootstrap &InBoostrap ) noexcept;
+    LAUNCH_EXPORT void RegisterGameBootstrap ( FLaunchGameBootstrap &InBootstrap ) noexcept;
 
     /**
      * @return The registered game composition hook, empty when no game registered one.
@@ -79,8 +79,8 @@ namespace Launch
 
 } // namespace Lumen
 
-#define LUMEN_LAUNCH_DETAIL_CONCAT_IMPL( Left, Right ) Left##Right
-#define LUMEN_LAUNCH_DETAIL_CONCAT( Left, Right ) LUMEN_LAUNCH_DETAIL_CONCAT_IMPL( Left, Right )
+#define LUMEN_LAUNCH_DETAIL_CONCAT_IMP( Left, Right ) Left##Right
+#define LUMEN_LAUNCH_DETAIL_CONCAT( Left, Right ) LUMEN_LAUNCH_DETAIL_CONCAT_IMP( Left, Right )
 
 #define LUMEN_REGISTER_GAME_BOOTSTRAP( GameModuleType )                                                                          \
     static inline const ::Lumen::Launch::TGameBootstrapRegistrar<GameModuleType> LUMEN_LAUNCH_DETAIL_CONCAT(                     \
