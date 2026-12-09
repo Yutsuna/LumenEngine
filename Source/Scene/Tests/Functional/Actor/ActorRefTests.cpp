@@ -46,7 +46,7 @@ public:
 
     void Receive ( const FMessage &InMessage ) noexcept override
     {
-        ReceivedTypes.push_back( InMessage.Type );
+        ReceivedTypes.push_back( static_cast<UInt32>( InMessage.Type ) );
     }
 
     [[nodiscard]] const TVector<UInt32> &GetReceivedTypes () const noexcept

@@ -22,6 +22,8 @@ namespace
     /** @brief Minimal payload used for generic round trips. */
     struct FBooleanPayload
     {
+        LUMEN_ACTOR_MESSAGE( "Tests.BooleanPayload", 1 )
+
         Bool bFlag  = false;
         Int32 Value = 0;
     };
@@ -29,6 +31,8 @@ namespace
     /** @brief Padding free payload, guaranteeing a bitexact memory image. */
     struct FTextPayload
     {
+        LUMEN_ACTOR_MESSAGE( "Tests.TextPayload", 1 )
+
         Byte Prefix[3] = { 'L', 'U', 'M' };
         Byte Suffix[5] = { 'E', 'N', 'I', 'G', 'M' };
     };
@@ -36,7 +40,7 @@ namespace
     /** @brief Payload filling the whole inline buffer, one byte per index. */
     struct FFullBufferPayload
     {
-        Byte Bytes[112] = {};
+        Byte Bytes[96] = {};
     };
 
     /** @brief Payload with the strictest alignment that the buffer offset still satisfies. */
@@ -48,7 +52,7 @@ namespace
     /** @brief Payload one byte too large for the inline buffer. */
     struct FOversizedPayload
     {
-        Byte Bytes[113] = {};
+        Byte Bytes[97] = {};
     };
 
     /** @brief Payload carrying ownership, rejected by CTriviallyCopyablePayload. */
@@ -82,7 +86,7 @@ namespace
 
     constexpr Bool MatchesRamp ( const Byte *InBytes, const Byte InOffset ) noexcept
     {
-        for ( USize Index = 0ULL; Index < 112ULL; ++Index )
+        for ( USize Index = 0ULL; Index < 96ULL; ++Index )
         {
             if ( InBytes[Index] != static_cast<Byte>( ( Index + static_cast<USize>( InOffset ) ) & 0xFFULL ) )
             {
@@ -103,34 +107,33 @@ LUMEN_TEST( FMessage_Layout, MatchesCacheLineContract )
 {
     static_assert( sizeof( FMessage ) == 128, "FMessage should be exactly 128 bytes for performance reasons." );
     static_assert( alignof( FMessage ) == 64, "FMessage must be aligned to a whole CPU cache line." );
-    static_assert( FMessage::MaxPayloadSize == 112, "The inline buffer must be 112 bytes." );
+    static_assert( FMessage::MaxPayloadSize == 96, "The inline buffer must be 96 bytes." );
     static_assert( Concepts::CTriviallyCopyable<FMessage>, "FMessage travels lock-free and must stay trivially copyable." );
 
     LUMEN_CHECK_EQ( sizeof( FMessage ), 128ULL );
     LUMEN_CHECK_EQ( alignof( FMessage ), 64ULL );
-    LUMEN_CHECK_EQ( FMessage::MaxPayloadSize, 112ULL );
+    LUMEN_CHECK_EQ( FMessage::MaxPayloadSize, 96ULL );
 }
 
 LUMEN_TEST( FMessage_Layout, HeaderAvoidsPaddingHoles )
 {
     /**
-     * INFO: Sender (8), Type (4), PayloadSize (2) and Flags (2) must pack tightly
-     *       so the 16 bytes of header leave the whole rest to the 112 bytes
-     *       inline payload starting on a 16 bytes boundary.
+     * INFO: Sender (8) and Type (8) head the message; PayloadSize and Flags follow, then padding aligns the
+     *       payload to 16 bytes at offset 32, leaving 96 bytes inside the 128-byte message.
      */
-    constexpr USize HeaderSize = sizeof( ActorID ) + sizeof( UInt32 ) + sizeof( UInt16 ) + sizeof( UInt16 );
+    constexpr USize HeaderSize = offsetof( FMessage, PayloadData );
 
-    static_assert( HeaderSize == 16ULL );
+    static_assert( HeaderSize == 32ULL );
     static_assert( HeaderSize + sizeof( FFullBufferPayload ) == sizeof( FMessage ) );
 
-    LUMEN_CHECK_EQ( HeaderSize, 16ULL );
+    LUMEN_CHECK_EQ( HeaderSize, 32ULL );
 }
 
 LUMEN_TEST( FMessage_Layout, PayloadDataStartsAfterHeader )
 {
     const FMessage Msg       = FMessage::Make( 1U, 1ULL, FBooleanPayload{ .bFlag = true, .Value = 7 } );
     const UPtr PayloadOffset = reinterpret_cast<UPtr>( Msg.PayloadData ) - reinterpret_cast<UPtr>( &Msg );
-    LUMEN_CHECK_EQ( PayloadOffset, 16ULL );
+    LUMEN_CHECK_EQ( PayloadOffset, 32ULL );
 
     const FBooleanPayload Payload = Msg.GetPayload<FBooleanPayload>();
     LUMEN_CHECK_TRUE( Payload.bFlag );
@@ -455,7 +458,7 @@ LUMEN_TEST( FMessage_Copy, CopyIsIndependentlyMutable )
 
 LUMEN_TEST( FMessage_TryGetPayload, ReturnsPayloadForExactSize )
 {
-    const FMessage Msg = FMessage::Make( 9U, 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
+    const FMessage Msg = FMessage::Make<FBooleanPayload>( 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
 
     const TOptional<FBooleanPayload> Payload = Msg.TryGetPayload<FBooleanPayload>();
 
@@ -488,25 +491,26 @@ LUMEN_TEST( FMessage_TryGetPayload, RejectsMismatchedPayloadSize )
     LUMEN_CHECK_FALSE( TextPayload.HasValue() );
 }
 
-LUMEN_TEST( FMessage_TryGetPayload, ReturnsPayloadForSameSizeUnderAnotherType )
+LUMEN_TEST( FMessage_TryGetPayload, RejectsPayloadForSameSizeUnderAnotherType )
 {
     /**
-     * INFO: Characterization (Phase 0 of the Game SDK pivot): TryGetPayload
-     *       currently discriminates by PayloadSize only, never by Message.Type.
-     *       A same-size payload read under a foreign type therefore succeeds
-     *       and reinterprets the inline buffer. The typed-actor protocol
-     *       (plan §4.2) must flip this: TryGetPayload<T> will also require
-     *       Message.Id == T::MessageSchema.Id.
+     * INFO: Typed-actor protocol (plan §4.2, Phase 3 flip of the Phase 0 characterization):
+     *       TryGetPayload<T> discriminates by schema identity AND size. A same-size payload
+     *       read under a foreign schema is rejected, never reinterpreted.
      */
 
     static_assert( sizeof( FBooleanPayload ) == sizeof( FTextPayload ) );
 
-    const FMessage Msg = FMessage::Make( 9U, 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
+    const FMessage Msg = FMessage::Make<FBooleanPayload>( 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
 
     const TOptional<FTextPayload> ForeignPayload = Msg.TryGetPayload<FTextPayload>();
 
-    LUMEN_CHECK_TRUE( ForeignPayload.HasValue() );
-    LUMEN_CHECK_EQ( ForeignPayload->Prefix[0], static_cast<Byte>( 1U ) );
+    LUMEN_CHECK_FALSE( ForeignPayload.HasValue() );
+
+    const TOptional<FBooleanPayload> OwnPayload = Msg.TryGetPayload<FBooleanPayload>();
+
+    LUMEN_CHECK_TRUE( OwnPayload.HasValue() );
+    LUMEN_CHECK_EQ( OwnPayload->Value, 42 );
 }
 
 } // namespace Lumen

@@ -87,14 +87,14 @@ namespace
             ProcessedTypes += InMessage.Type;
         }
 
-        [[nodiscard]] UInt32 GetProcessedTypes () const noexcept
+        [[nodiscard]] UInt64 GetProcessedTypes () const noexcept
         {
             return ProcessedTypes;
         }
 
     private:
 
-        UInt32 ProcessedTypes = 0U;
+        UInt64 ProcessedTypes = 0ULL;
     };
 
     /**

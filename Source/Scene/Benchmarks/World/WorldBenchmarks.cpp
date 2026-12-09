@@ -103,7 +103,7 @@ private:
 
     Lumen::Maths::FMat4x4f Transform    = Lumen::Maths::FMat4x4f::Identity();
     Lumen::UInt32 TickIndex             = 0U;
-    Lumen::UInt32 ProcessedMessageCount = 0U;
+    Lumen::UInt64 ProcessedMessageCount = 0ULL;
 };
 
 /** @brief Spawns Count null actors into the world (untimed setup helper). */

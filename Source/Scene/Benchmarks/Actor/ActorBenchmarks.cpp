@@ -68,14 +68,14 @@ public:
         }
     }
 
-    [[nodiscard]] Lumen::UInt32 GetProcessedMessageCount () const noexcept
+    [[nodiscard]] Lumen::UInt64 GetProcessedMessageCount () const noexcept
     {
         return ProcessedMessageCount;
     }
 
 private:
 
-    Lumen::UInt32 ProcessedMessageCount = 0U;
+    Lumen::UInt64 ProcessedMessageCount = 0ULL;
 };
 
 /**

@@ -34,7 +34,7 @@ LUMEN_INTEGRATION_TEST( ACameraActor, PublishesLookAtPoseAndCameraRecord )
 {
     FWorld World( MakeDesc() );
     const FCameraComponentDesc CameraDesc{ .Flags = ERenderCameraFlags::Active };
-    const auto Spawned = World.TrySpawnActor<ACameraActor>( World.GetSpatialRegistry(), World.GetCameraRegistry() );
+    const auto Spawned = World.TrySpawnActor<ACameraActor>( World.GetCameraRegistry() );
     LUMEN_CHECK_HAS_VALUE( Spawned );
     const ActorID CameraId = ( *Spawned )->GetId();
     LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( CameraId ) );
@@ -44,9 +44,7 @@ LUMEN_INTEGRATION_TEST( ACameraActor, PublishesLookAtPoseAndCameraRecord )
     const FCameraLookAtPayload LookAt{ .Eye    = Maths::FVec3f{ 1.0F, 2.0F, 5.0F },
                                        .Target = Maths::FVec3f{ 0.0F, 0.0F, 0.0F },
                                        .Up     = Maths::FVec3f{ 0.0F, 1.0F, 0.0F } };
-    LUMEN_CHECK_TRUE( ( *Spawned )
-                          ->EnqueueMessage( FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetLookAt ),
-                                                            InvalidActorID, LookAt ) ) );
+    LUMEN_CHECK_TRUE( ( *Spawned )->EnqueueMessage( FMessage::Make<FCameraLookAtPayload>( InvalidActorID, LookAt ) ) );
     LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
     LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
 
@@ -71,7 +69,7 @@ LUMEN_INTEGRATION_TEST( ACameraActor, PublishesLookAtPoseAndCameraRecord )
 LUMEN_INTEGRATION_TEST( ACameraActor, SetParamsAndDestroyUpdateThenRemoveTheComponent )
 {
     FWorld World( MakeDesc() );
-    const auto Spawned = World.TrySpawnActor<ACameraActor>( World.GetSpatialRegistry(), World.GetCameraRegistry() );
+    const auto Spawned = World.TrySpawnActor<ACameraActor>( World.GetCameraRegistry() );
     LUMEN_CHECK_HAS_VALUE( Spawned );
     const ActorID CameraId = ( *Spawned )->GetId();
     LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( CameraId ) );
@@ -79,9 +77,7 @@ LUMEN_INTEGRATION_TEST( ACameraActor, SetParamsAndDestroyUpdateThenRemoveTheComp
 
     const FCameraParamsPayload Params{
         .FieldOfViewDegrees = 46.0F, .AspectRatio = 16.0F / 9.0F, .NearPlane = 0.5F, .FarPlane = 100.0F };
-    LUMEN_CHECK_TRUE( ( *Spawned )
-                          ->EnqueueMessage( FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetParams ),
-                                                            InvalidActorID, Params ) ) );
+    LUMEN_CHECK_TRUE( ( *Spawned )->EnqueueMessage( FMessage::Make<FCameraParamsPayload>( InvalidActorID, Params ) ) );
     LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
 
     LUMEN_CHECK_HAS_VALUE( World.TryDestroyActor( CameraId ) );
