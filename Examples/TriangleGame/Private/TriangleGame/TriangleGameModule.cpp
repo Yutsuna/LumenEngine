@@ -12,6 +12,7 @@
 
 #include <Logging/Logger.hpp>
 
+#include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
 #include <Services/OrbitService.hpp>
 
@@ -57,13 +58,16 @@ inline Lumen::FRenderGeometryAssetDesc MakeTriangleGeometry () noexcept
 
 /**
  * INFO: The triangle shaders live in Shaders/ next to this example (Triangle.vert/.frag:
- *       460 core, positions and colors as vertex attributes 0 and 1, UniformBlock0 matching
- *       the layout the forward pass writes:
+ *       460 core, LUMEN_ATTRIB_* locations 0 and 1, Frame matching the inline-constant
+ *       layout the forward pass writes:
  *       {
  *           View,
  *           Projection,
  *           World,
- *       };
+ *       }).
+ *       <Lumen/Forward.glsl> itself is owned by the Shaders module and copied flat
+ *       beside this executable; its text is registered under its canonical include
+ *       name because the copy carries no Lumen/ directory.
  */
 
 /* */
@@ -75,6 +79,18 @@ Lumen::FShaderProgramLoaderConfig MakeTriangleShaderLoaderConfig () noexcept
     if ( ExecutableDirectory )
     {
         Config.SearchRoots.push_back( ExecutableDirectory->ToString() );
+
+        /**
+         * INFO: A missing header surfaces at load time as a located
+         *       IncludeNotFound diagnostic, never as silent garbage constants.
+         */
+
+        const Lumen::TExpected<Lumen::FString, Lumen::Filesystem::EFileError> ForwardHeader =
+            Lumen::Filesystem::FFile::ReadAllText( *ExecutableDirectory / "Forward.glsl" );
+        if ( ForwardHeader )
+        {
+            Config.Environment.VirtualIncludes.insert_or_assign( "Lumen/Forward.glsl", *ForwardHeader );
+        }
     }
     Config.SearchRoots.emplace_back( "." );
     return Config;
