@@ -780,8 +780,10 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
         MessageHandler->OnOSPaint( Window );
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        MessageHandler->OnWindowFocusChanged( Window, true );
+        break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-        MessageHandler->OnWindowActivationChanged( Window );
+        MessageHandler->OnWindowFocusChanged( Window, false );
         break;
     case SDL_EVENT_KEY_DOWN:
         SendKeyDownEvent( MessageHandler, InEvent.key );

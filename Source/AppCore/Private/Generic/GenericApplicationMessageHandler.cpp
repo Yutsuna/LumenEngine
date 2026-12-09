@@ -36,8 +36,8 @@ void Lumen::FGenericApplicationMessageHandler::OnWindowResized (
     /** Empty */
 }
 
-void Lumen::FGenericApplicationMessageHandler::OnWindowActivationChanged (
-    const TSharedRef<FGenericWindow> LUMEN_UNUSED &InWindow ) noexcept
+void Lumen::FGenericApplicationMessageHandler::OnWindowFocusChanged ( const TSharedRef<FGenericWindow> LUMEN_UNUSED &InWindow,
+                                                                      Bool LUMEN_UNUSED bFocused ) noexcept
 {
     /** Empty */
 }
