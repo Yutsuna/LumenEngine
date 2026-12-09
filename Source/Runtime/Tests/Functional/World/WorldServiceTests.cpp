@@ -4,8 +4,10 @@
  */
 
 #include <Actor/Actor.hpp>
+#include <Actor/ActorRegistry.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 #include <Tests/UnitTest.hpp>
+#include <World/SpatialActor.hpp>
 
 #include <type_traits>
 #include <utility>
@@ -61,6 +63,34 @@ namespace
     private:
 
         Bool *Destroyed = nullptr;
+    };
+
+    struct FTypedProbePayload final
+    {
+        LUMEN_ACTOR_MESSAGE( "Tests.Runtime.TypedProbe", 1 )
+
+        UInt32 Value = 0U;
+    };
+
+    class FTypedSpatialProbeActor final : public TSpatialActor<FTypedSpatialProbeActor>
+    {
+    public:
+
+        using Messages = TMessageList<FTypedProbePayload>;
+
+        FTypedSpatialProbeActor ( const FActorContext &InContext, TAtomic<UInt32> *const InCount ) noexcept
+            : TSpatialActor( InContext ), Count( InCount )
+        {
+        }
+
+        void Handle ( const FTypedProbePayload & ) noexcept
+        {
+            Count->fetch_add( 1U, std::memory_order_relaxed );
+        }
+
+    private:
+
+        TAtomic<UInt32> *Count = nullptr;
     };
 
     static_assert( std::is_copy_constructible_v<FWorldHandle> );
@@ -281,6 +311,101 @@ LUMEN_TEST( FWorldHandle_Lifetime, ExternalLeaseCanOutliveProviderAndOwner )
     LUMEN_CHECK_HAS_ERROR( Posted );
     LUMEN_CHECK_EQ( Posted.Error(), EWorldPostError::WorldClosed );
     External.Reset();
+}
+
+LUMEN_TEST( TActorRef_Post, DeliversTypedMessagesAtTheNextTick )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+
+    FWorldOwner Owner = CreateWorld( Bus );
+
+    TAtomic<UInt32> ReceivedCount{ 0U };
+
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+
+    LUMEN_CHECK_HAS_VALUE( SpawnedRef );
+    LUMEN_CHECK_TRUE( SpawnedRef->IsValid() );
+
+    /**
+     * INFO: The interim typed spawn registered the spatial actor with the identity transform.
+     */
+    const FSpatialCommittedView Committed = Owner.Get()->GetSpatialRegistry().GetCommittedView();
+
+    LUMEN_CHECK_EQ( Committed.EntityIDs.size(), 1ULL );
+    LUMEN_CHECK_EQ( Committed.EntityIDs[0ULL], SpawnedRef->GetId() );
+
+    LUMEN_CHECK_HAS_VALUE( SpawnedRef->Post( FTypedProbePayload{ .Value = 1U } ) );
+    Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+    LUMEN_CHECK_EQ( ReceivedCount.load( std::memory_order_relaxed ), 1U );
+
+    SpawnedRef->Tell( FTypedProbePayload{ .Value = 2U } );
+    Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+    LUMEN_CHECK_EQ( ReceivedCount.load( std::memory_order_relaxed ), 2U );
+}
+
+LUMEN_TEST( TActorRef_Post, StaleReferencePostsAtTransportAndDeadLettersAtTick )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+
+    FWorldOwner Owner = CreateWorld( Bus );
+
+    TAtomic<UInt32> ReceivedCount{ 0U };
+
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+
+    LUMEN_CHECK_HAS_VALUE( SpawnedRef );
+    LUMEN_CHECK_HAS_VALUE( Owner.Get()->TryDestroyActor( SpawnedRef->GetId() ) );
+
+    const UInt64 StaleBefore = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::StaleActor );
+
+    /**
+     * INFO: Transport success is journaling only; the stale delivery dead-letters at the tick.
+     */
+    LUMEN_CHECK_HAS_VALUE( SpawnedRef->Post( FTypedProbePayload{ .Value = 1U } ) );
+    Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
+
+    LUMEN_CHECK_EQ( ReceivedCount.load( std::memory_order_relaxed ), 0U );
+    LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::StaleActor ), StaleBefore + 1ULL );
+}
+
+LUMEN_TEST( TActorRef_Post, ClosedAndEmptyWorldsReject )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+
+    const TActorRef<FTypedSpatialProbeActor> EmptyRef;
+    const auto EmptyPosted = EmptyRef.Post( FTypedProbePayload{ .Value = 1U } );
+
+    LUMEN_CHECK_HAS_ERROR( EmptyPosted );
+    LUMEN_CHECK_EQ( EmptyPosted.Error(), EWorldPostError::InvalidHandle );
+
+    FWorldOwner Owner = CreateWorld( Bus );
+
+    TAtomic<UInt32> ReceivedCount{ 0U };
+
+    const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( &ReceivedCount );
+
+    LUMEN_CHECK_HAS_VALUE( SpawnedRef );
+
+    Owner.Reset();
+
+    const auto ClosedPosted = SpawnedRef->Post( FTypedProbePayload{ .Value = 1U } );
+
+    LUMEN_CHECK_HAS_ERROR( ClosedPosted );
+    LUMEN_CHECK_EQ( ClosedPosted.Error(), EWorldPostError::WorldClosed );
+
+    /**
+     * INFO: Tell on a closed world logs terminally and returns: no crash, no delivery.
+     */
+    SpawnedRef->Tell( FTypedProbePayload{ .Value = 1U } );
+    LUMEN_CHECK_EQ( ReceivedCount.load( std::memory_order_relaxed ), 0U );
 }
 
 } // namespace Lumen

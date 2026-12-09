@@ -54,7 +54,7 @@ Lumen::FWorldIngressJournal *Lumen::FWorldHandle::GetJournal () const noexcept
 /* */
 
 Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldHandle::Post ( const ActorID InTarget,
-                                                                           const FMessage &InMessage ) noexcept
+                                                                           const FMessage &InMessage ) const noexcept
 {
     if ( not Lease.IsValid() )
     {
@@ -159,7 +159,7 @@ Lumen::FWorldIngressJournal *Lumen::FWorldOwner::GetJournal () const noexcept
 /* */
 
 Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldOwner::Post ( const ActorID InTarget,
-                                                                          const FMessage &InMessage ) noexcept
+                                                                          const FMessage &InMessage ) const noexcept
 {
     return FWorldHandle( Lease ).Post( InTarget, InMessage );
 }
