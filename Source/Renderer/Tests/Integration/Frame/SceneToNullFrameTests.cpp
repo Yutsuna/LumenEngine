@@ -25,15 +25,15 @@ namespace
     [[nodiscard]] FWorldDesc MakeWorldDesc ( const UInt64 InWorldId ) noexcept
     {
         FWorldDesc Desc;
-        Desc.WorkerCount      = 1U;
-        Desc.MaxActors        = 16ULL;
-        Desc.WorldId          = InWorldId;
-        Desc.RenderCapacities = FRenderSnapshotCapacities{
+        Desc.WorkerCount = 1U;
+        Desc.MaxActors   = 16ULL;
+        Desc.WorldId     = InWorldId;
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = 16ULL,
             .MeshCapacity      = 16ULL,
             .CameraCapacity    = 16ULL,
             .LightCapacity     = 16ULL,
-        };
+        } );
         return Desc;
     }
 

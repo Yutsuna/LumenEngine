@@ -27,12 +27,12 @@ namespace
         Desc.MaxActors         = InCount + 16ULL;
         Desc.HierarchyCapacity = InCount;
         Desc.WorldId           = 99003ULL;
-        Desc.RenderCapacities  = FRenderSnapshotCapacities{
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = InCount,
             .MeshCapacity      = 0ULL,
             .CameraCapacity    = 0ULL,
             .LightCapacity     = 0ULL,
-        };
+        } );
         return Desc;
     }
 
