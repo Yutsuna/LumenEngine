@@ -8,6 +8,8 @@
 #include <Core/CoreTypes.hpp>
 #include <SceneExport.hpp>
 
+#include <Templates/Expected.hpp>
+
 namespace Lumen
 {
 
@@ -64,7 +66,33 @@ enum class EActorSpawnError : UInt8
     DeferredQueueFull,
     WorldClosed,
     SpatialRegistrationFailed,
+    InvalidSpawnDesc,
+    MeshCapacityExceeded,
 };
+
+/**
+ * @enum EWorldRenderContentError
+ * @brief Structured failures accepted by the world's control-time authored-content operations.
+ * @details Mesh attachment is the only operation reporting NotSpatial or InvalidGeometry; light
+ *          records report only WorldClosed, UnknownActor and CapacityExceeded. Both operations replace an
+ *          existing record for the same actor instead of accumulating duplicates.
+ */
+enum class EWorldRenderContentError : UInt8
+{
+    WorldClosed,
+    UnknownActor,
+    NotSpatial,
+    InvalidGeometry,
+    CapacityExceeded,
+};
+
+/**
+ * @brief Converts an authored-content failure into a spawn failure (ADL hook for the propagation macros).
+ * @details Both error types are public Scene contracts, so the overload lives here and descriptive
+ *          spawn shares one conversion instead of folding the enum by hand.
+ */
+[[nodiscard]] SCENE_EXPORT EActorSpawnError ConvertError ( Internal::TErrorTag<EActorSpawnError> InTag,
+                                                           EWorldRenderContentError InError ) noexcept;
 
 /**
  * @enum EActorDestroyError
