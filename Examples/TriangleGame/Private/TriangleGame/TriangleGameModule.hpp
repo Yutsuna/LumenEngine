@@ -41,7 +41,6 @@ namespace TriangleGame
     protected:
 
         [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override;
-        void OnStopImpl () noexcept override;
 
     private:
 
@@ -60,7 +59,7 @@ namespace TriangleGame
 
         static constexpr Float32 SpinSpeed = 1.6F;
 
-        FWorldHandle World;
+        FWorldOwner World;
         FRenderSession Session;
         FShaderProgramLoader ShaderLoader;
         ActorID Triangle = InvalidActorID;

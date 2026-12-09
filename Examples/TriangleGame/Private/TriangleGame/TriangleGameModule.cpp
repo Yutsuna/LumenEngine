@@ -166,7 +166,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     };
 
     const FOrbitInitializeDesc OrbitDesc{
-        .World      = &World,
+        .World      = World,
         .Controller = OrbitControllerDesc,
     };
 
@@ -181,7 +181,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     LUMEN_TRY( CallService( Topics::Renderer::RegisterGeometry, MakeTriangleGeometry() ) );
 
     const FRenderSessionDesc SessionDesc{
-        .World         = &World,
+        .World         = World,
         .Feature       = {},
         .Shaders       = *TriangleShaders,
         .ProxyCapacity = 8ULL,
@@ -212,17 +212,6 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
 
     LUMEN_LOG_DISPLAY( TriangleLog, "Triangle ready: arrows/WASD spin, mouse orbits, wheel zooms, R resets, Escape quits." );
     return {};
-}
-
-/* */
-
-void Lumen::TriangleGame::FTriangleGameModule::OnStopImpl () noexcept
-{
-    /**
-     * INFO: Join the render thread before releasing the world lease; registrations detach after this.
-     */
-    Session.Reset();
-    World.Reset();
 }
 
 /**
