@@ -31,6 +31,8 @@ namespace Maths
 
     template <typename Type> inline constexpr Type Epsilon = std::numeric_limits<Type>::epsilon();
 
+    template <typename Type> inline constexpr Type MaxValue = std::numeric_limits<Type>::max();
+
     [[nodiscard]] LUMEN_FORCE_INLINE Bool IsEqual ( Float32 Fa, Float32 Fb, const Float32 Tolerance = Epsilon<Float32> ) noexcept;
     [[nodiscard]] LUMEN_FORCE_INLINE Bool IsEqual ( Float64 Fa, Float64 Fb, const Float64 Tolerance = Epsilon<Float64> ) noexcept;
 
