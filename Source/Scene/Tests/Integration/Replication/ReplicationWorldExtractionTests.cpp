@@ -50,7 +50,7 @@ namespace
         Desc.MaxActors         = ActorCount;
         Desc.HierarchyCapacity = ActorCount;
         Desc.WorldId           = 88011ULL;
-        Desc.RenderCapacities  = FRenderSnapshotCapacities{ .TransformCapacity = ActorCount };
+        Desc.Rendering.Emplace( FWorldRenderDesc{ .TransformCapacity = ActorCount } );
         Desc.ReplicationConfig = MakeConfig( ActorCount );
         Desc.ReplicationRole   = EActorRole::Authority;
         return Desc;

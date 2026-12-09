@@ -22,15 +22,15 @@ namespace
 [[nodiscard]] Lumen::FWorldDesc MakeDesc ( const Lumen::USize InCount ) noexcept
 {
     Lumen::FWorldDesc Desc;
-    Desc.WorkerCount      = 1U;
-    Desc.MaxActors        = InCount + 16ULL;
-    Desc.WorldId          = 99001ULL;
-    Desc.RenderCapacities = Lumen::FRenderSnapshotCapacities{
+    Desc.WorkerCount = 1U;
+    Desc.MaxActors   = InCount + 16ULL;
+    Desc.WorldId     = 99001ULL;
+    Desc.Rendering.Emplace( Lumen::FWorldRenderDesc{
         .TransformCapacity = InCount,
         .MeshCapacity      = InCount,
         .CameraCapacity    = InCount,
         .LightCapacity     = InCount,
-    };
+    } );
     return Desc;
 }
 

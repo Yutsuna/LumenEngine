@@ -92,6 +92,11 @@ public:
                                                                       Float32 InAspectRatio,
                                                                       const FOrbitControllerDesc &InDesc = {} ) noexcept;
 
+    /**
+     * @brief Destroys the registered camera, if any, and clears membership pointers.
+     */
+    void Shutdown () noexcept;
+
     [[nodiscard]] TExpected<void, EWorldIngressError> Drag ( Float32 InDeltaX, Float32 InDeltaY ) noexcept;
     [[nodiscard]] TExpected<void, EWorldIngressError> Zoom ( Float32 InWheelDelta ) noexcept;
     [[nodiscard]] TExpected<void, EWorldIngressError> Reset () noexcept;

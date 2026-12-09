@@ -35,6 +35,19 @@ LUMEN_LOG_DEFINE_CATEGORY( LogWorld, "World" );
 /** @brief Process-wide fallback identities; explicit FWorldDesc::WorldId values remain untouched. */
 Lumen::TAtomic<Lumen::UInt64> GNextWorldId{ 1ULL };
 
+/* */
+
+/**
+ * INFO: The one resolution point of a descriptor's render capacities: engaged descriptors resolve
+ *       their zero fields, disengaged ones store the all-zero snapshot capacities.
+ */
+[[nodiscard]] Lumen::FRenderSnapshotCapacities ResolveRenderCapacities ( const Lumen::FWorldDesc &InDesc ) noexcept
+{
+    return InDesc.Rendering.HasValue() ? InDesc.Rendering->Resolve( InDesc.MaxActors ) : Lumen::FRenderSnapshotCapacities{};
+}
+
+/* */
+
 Lumen::FRenderSnapshotError MakeCapacityError ( const Lumen::ERenderSnapshotRecordType InRecordType,
                                                 const Lumen::USize InRequiredCount,
                                                 const Lumen::USize InCapacity ) noexcept
@@ -112,6 +125,45 @@ Lumen::Bool SortEmissions ( const Lumen::FActorEmission &InLeft, const Lumen::FA
  * Public
  */
 
+Lumen::TExpected<void, Lumen::EWorldDescError> Lumen::FWorldDesc::Validate () const noexcept
+{
+    /**
+     * INFO: The constructor cannot fail, so the reserve bound is enforced here and gated by the
+     *       Runtime World.Create request in every configuration; direct FWorld construction asserts
+     *       it in debug builds only.
+     */
+    const FRenderSnapshotCapacities Resolved = ResolveRenderCapacities( *this );
+
+    /**
+     * INFO: Every scalar the constructor reserves from is bounded, not only the resolved render
+     *       set: deferred/emission/hierarchy/outbox storages and the scratch sized from them are
+     *       taken unguarded in the noexcept constructor, exactly like the snapshot records.
+     */
+    const Bool bCapacitiesBounded =
+        MaxActors <= MaxWorldCapacity and Resolved.TransformCapacity <= MaxWorldCapacity and
+        Resolved.MeshCapacity <= MaxWorldCapacity and Resolved.CameraCapacity <= MaxWorldCapacity and
+        Resolved.LightCapacity <= MaxWorldCapacity and DeferredCommandCapacity <= MaxWorldCapacity and
+        EmissionCapacity <= MaxWorldCapacity and HierarchyCapacity <= MaxWorldCapacity and
+        ActorOutboxCapacity <= MaxWorldCapacity and WorkerCount <= MaxWorldWorkers and
+        PartitionConfig.MaxCells <= MaxWorldCapacity and PartitionConfig.MaxAssignedActors <= MaxWorldCapacity and
+        PartitionConfig.MaxJournalRecords <= MaxWorldCapacity and ReplicationConfig.MaxActors <= MaxWorldCapacity and
+        ReplicationConfig.MaxRecordsPerFrame <= MaxWorldCapacity and ReplicationConfig.MaxPayloadBytes <= MaxWorldCapacity and
+        ReplicationConfig.ResendWindow <= MaxWorldCapacity and ReplicationConfig.MaxBufferedFrames <= MaxWorldCapacity and
+        ReplicationConfig.MaxPendingControlRecords <= MaxWorldCapacity and
+        ReplicationConfig.MaxPendingParents <= MaxWorldCapacity and ReplicationConfig.MaxPendingInputs <= MaxWorldCapacity;
+    if ( not bCapacitiesBounded ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldDescError::CapacityOutOfRange );
+    }
+    if ( TickFailurePolicy != ETickFailurePolicy::RequestExit and TickFailurePolicy != ETickFailurePolicy::Continue ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldDescError::InvalidTickFailurePolicy );
+    }
+    return {};
+}
+
+/* */
+
 Lumen::FWorld::FWorld () noexcept : FWorld( FWorldDesc{} )
 {
     /* */
@@ -120,12 +172,19 @@ Lumen::FWorld::FWorld () noexcept : FWorld( FWorldDesc{} )
 /* */
 
 Lumen::FWorld::FWorld ( const FWorldDesc &InDesc ) noexcept
-    : Desc( InDesc ), Registry( FSpatialRegistryCapacities{ .EntityCapacity = InDesc.MaxActors } ),
-      CameraRegistry( InDesc.RenderCapacities.CameraCapacity ),
+    : Desc( InDesc ), ResolvedRenderCapacities( ResolveRenderCapacities( InDesc ) ),
+      Registry( FSpatialRegistryCapacities{ .EntityCapacity = InDesc.MaxActors } ),
+      CameraRegistry( ResolvedRenderCapacities.CameraCapacity ),
       Executor( MakeUnique<FWorldExecutor>( InDesc.WorkerCount, InDesc.MaxActors ) ),
-      RenderSnapshotStream( InDesc.RenderCapacities ), RenderExtractor( RenderSnapshotStream ),
+      RenderSnapshotStream( ResolvedRenderCapacities ), RenderExtractor( RenderSnapshotStream ),
       WorldId( InDesc.WorldId != 0ULL ? InDesc.WorldId : GNextWorldId.fetch_add( 1ULL, std::memory_order_relaxed ) )
 {
+    /**
+     * INFO: Debug-only guard for direct Scene construction: the compiled-in guarantee is the
+     *       Runtime World.Create validation, because this constructor cannot fail.
+     */
+    LUMEN_ASSERT( InDesc.Validate() );
+
     Actors.reserve( Desc.MaxActors );
     ActiveActors.reserve( Desc.MaxActors );
     DeferredCommands.reserve( Desc.DeferredCommandCapacity );
@@ -139,12 +198,12 @@ Lumen::FWorld::FWorld ( const FWorldDesc &InDesc ) noexcept
     /**
      * INFO: Publication itself must never allocate; all record arrays are reserved once at construction.
      */
-    RenderTransforms.reserve( Desc.RenderCapacities.TransformCapacity );
-    RenderMeshes.reserve( Desc.RenderCapacities.MeshCapacity );
-    MeshRecords.reserve( Desc.RenderCapacities.MeshCapacity );
-    LightRecords.reserve( Desc.RenderCapacities.LightCapacity );
-    RenderCameras.reserve( Desc.RenderCapacities.CameraCapacity );
-    RenderLights.reserve( Desc.RenderCapacities.LightCapacity );
+    RenderTransforms.reserve( ResolvedRenderCapacities.TransformCapacity );
+    RenderMeshes.reserve( ResolvedRenderCapacities.MeshCapacity );
+    MeshRecords.reserve( ResolvedRenderCapacities.MeshCapacity );
+    LightRecords.reserve( ResolvedRenderCapacities.LightCapacity );
+    RenderCameras.reserve( ResolvedRenderCapacities.CameraCapacity );
+    RenderLights.reserve( ResolvedRenderCapacities.LightCapacity );
     ReplicationSourceScratch.reserve( Desc.MaxActors );
     PartitionScratch.reserve( Desc.MaxActors > Desc.HierarchyCapacity ? Desc.MaxActors : Desc.HierarchyCapacity );
 
@@ -1006,7 +1065,7 @@ Lumen::UInt64 Lumen::FWorld::GetWorldId () const noexcept
 
 Lumen::Bool Lumen::FWorld::IsRenderExtractionEnabled () const noexcept
 {
-    const FRenderSnapshotCapacities &Capacities = Desc.RenderCapacities;
+    const FRenderSnapshotCapacities &Capacities = ResolvedRenderCapacities;
     return Capacities.TransformCapacity != 0ULL or Capacities.MeshCapacity != 0ULL or Capacities.CameraCapacity != 0ULL or
            Capacities.LightCapacity != 0ULL;
 }
@@ -1023,7 +1082,7 @@ Lumen::FRenderSnapshotStream &Lumen::FWorld::GetRenderSnapshotStream () noexcept
 Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lumen::FWorld::PublishRenderSnapshot () noexcept
 {
     const FSpatialCommittedView Committed       = Registry.GetCommittedView();
-    const FRenderSnapshotCapacities &Capacities = Desc.RenderCapacities;
+    const FRenderSnapshotCapacities &Capacities = ResolvedRenderCapacities;
 
     const auto Fail =
         [this] ( const FRenderSnapshotError &InError ) noexcept -> TExpected<FRenderSnapshotHeader, FRenderSnapshotError>
@@ -1248,7 +1307,7 @@ Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorld::TryAttach
         return {};
     }
 
-    if ( MeshRecords.size() >= Desc.RenderCapacities.MeshCapacity ) [[unlikely]]
+    if ( MeshRecords.size() >= ResolvedRenderCapacities.MeshCapacity ) [[unlikely]]
     {
         return MakeUnexpected( EWorldRenderContentError::CapacityExceeded );
     }
@@ -1286,7 +1345,7 @@ Lumen::USize Lumen::FWorld::GetAttachedMeshCount () const noexcept
 
 Lumen::USize Lumen::FWorld::GetMeshAttachmentCapacity () const noexcept
 {
-    return Desc.RenderCapacities.MeshCapacity;
+    return ResolvedRenderCapacities.MeshCapacity;
 }
 
 /* */
@@ -1321,7 +1380,7 @@ Lumen::FWorld::TryAddLightRecord ( const FRenderLightRecord &InRecord ) noexcept
         return {};
     }
 
-    if ( LightRecords.size() >= Desc.RenderCapacities.LightCapacity ) [[unlikely]]
+    if ( LightRecords.size() >= ResolvedRenderCapacities.LightCapacity ) [[unlikely]]
     {
         return MakeUnexpected( EWorldRenderContentError::CapacityExceeded );
     }

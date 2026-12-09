@@ -38,12 +38,12 @@ namespace
         Desc.HierarchyCapacity = 16ULL;
         Desc.WorldId           = InWorldId;
         Desc.PartitionConfig   = FWorldPartitionConfig{ .MaxCells = 8ULL, .MaxAssignedActors = 8ULL, .MaxJournalRecords = 32ULL };
-        Desc.RenderCapacities  = FRenderSnapshotCapacities{
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = 16ULL,
             .MeshCapacity      = 16ULL,
             .CameraCapacity    = 16ULL,
             .LightCapacity     = 16ULL,
-        };
+        } );
         return Desc;
     }
 

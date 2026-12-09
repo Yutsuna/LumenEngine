@@ -129,7 +129,7 @@ public:
     /** @brief Returns this world's owned spatial registry. */
     [[nodiscard]] FSpatialRegistry &GetSpatialRegistry () noexcept;
 
-    /** @brief Returns this world's owned camera component registry, reserved from RenderCapacities.CameraCapacity. */
+    /** @brief Returns this world's owned camera component registry, reserved from the resolved camera capacity. */
     [[nodiscard]] FCameraComponentRegistry &GetCameraRegistry () noexcept;
 
     /** @brief Adds a camera component for an existing actor, or returns a structured capacity/identity failure. */
@@ -259,7 +259,7 @@ public:
     /** @return Number of authored mesh attachments currently stored (bounded by the mesh capacity). */
     [[nodiscard]] USize GetAttachedMeshCount () const noexcept;
 
-    /** @return Authored mesh capacity from the render capacities; zero disables attachment (extraction off). */
+    /** @return Authored mesh capacity from the resolved render capacities; zero disables attachment (extraction off). */
     [[nodiscard]] USize GetMeshAttachmentCapacity () const noexcept;
 
     /**
@@ -389,6 +389,7 @@ private:
 private:
 
     FWorldDesc Desc;
+    FRenderSnapshotCapacities ResolvedRenderCapacities;
     FSpatialRegistry Registry;
     FCameraComponentRegistry CameraRegistry;
     FSceneHierarchy Hierarchy;

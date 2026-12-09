@@ -46,14 +46,14 @@ namespace
         FWorldDesc Desc;
         Desc.WorkerCount = 1U;
         /** INFO: Actor capacity exceeds render capacity so a capacity+1 publication can be exercised. */
-        Desc.MaxActors        = InCapacity + 4ULL;
-        Desc.WorldId          = InWorldId;
-        Desc.RenderCapacities = FRenderSnapshotCapacities{
+        Desc.MaxActors = InCapacity + 4ULL;
+        Desc.WorldId   = InWorldId;
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = InCapacity,
             .MeshCapacity      = InCapacity,
             .CameraCapacity    = InCapacity,
             .LightCapacity     = InCapacity,
-        };
+        } );
         return Desc;
     }
 
@@ -253,9 +253,24 @@ namespace
         static_cast<void>( Third );
     }
 
-    LUMEN_INTEGRATION_TEST( FWorldRenderExtraction, DefaultWorldSkipsExtractionUntilConfigured )
+    LUMEN_INTEGRATION_TEST( FWorldRenderExtraction, DefaultWorldExtractsByDefault )
     {
+        /**
+         * INFO: The engaged default derives capacities from MaxActors, so even an empty world
+         *       publishes a snapshot on the first tick.
+         */
         FWorld World;
+        LUMEN_CHECK_TRUE( World.IsRenderExtractionEnabled() );
+        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_TRUE( World.GetRenderSnapshotStream().HasPendingSnapshot() );
+        LUMEN_CHECK_EQ( World.GetRenderPublishCount(), 1ULL );
+    }
+
+    LUMEN_INTEGRATION_TEST( FWorldRenderExtraction, DisabledWorldSkipsExtraction )
+    {
+        FWorldDesc Desc;
+        Desc.Rendering.Reset();
+        FWorld World( Desc );
         LUMEN_CHECK_FALSE( World.IsRenderExtractionEnabled() );
         LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
         LUMEN_CHECK_FALSE( World.GetRenderSnapshotStream().HasPendingSnapshot() );
@@ -269,11 +284,11 @@ namespace
          * INFO: Mesh capacity is pinned to one while transforms stay wide enough for three actors.
          */
         FWorldDesc Desc;
-        Desc.WorkerCount      = 1U;
-        Desc.MaxActors        = 8ULL;
-        Desc.WorldId          = 7006ULL;
-        Desc.RenderCapacities = FRenderSnapshotCapacities{
-            .TransformCapacity = 4ULL, .MeshCapacity = 1ULL, .CameraCapacity = 1ULL, .LightCapacity = 1ULL };
+        Desc.WorkerCount = 1U;
+        Desc.MaxActors   = 8ULL;
+        Desc.WorldId     = 7006ULL;
+        Desc.Rendering.Emplace(
+            FWorldRenderDesc{ .TransformCapacity = 4ULL, .MeshCapacity = 1ULL, .CameraCapacity = 1ULL, .LightCapacity = 1ULL } );
         FWorld World( Desc );
         TSharedRef<FExtractionActor> Spatial    = SpawnRegistered( World, 1.0F );
         TSharedRef<FExtractionActor> Other      = SpawnRegistered( World, 2.0F );

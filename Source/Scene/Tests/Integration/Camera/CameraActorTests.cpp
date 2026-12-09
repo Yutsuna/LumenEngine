@@ -19,12 +19,12 @@ namespace
     [[nodiscard]] FWorldDesc MakeDesc () noexcept
     {
         FWorldDesc Desc;
-        Desc.WorkerCount      = 1U;
-        Desc.MaxActors        = 4ULL;
-        Desc.RenderCapacities = FRenderSnapshotCapacities{
+        Desc.WorkerCount = 1U;
+        Desc.MaxActors   = 4ULL;
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = 4ULL,
             .CameraCapacity    = 2ULL,
-        };
+        } );
         return Desc;
     }
 

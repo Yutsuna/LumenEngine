@@ -32,16 +32,16 @@ namespace
     [[nodiscard]] FWorldDesc MakeWorldDesc ( const USize InCount ) noexcept
     {
         FWorldDesc Desc;
-        Desc.WorkerCount      = 1U;
-        Desc.MaxActors        = InCount;
-        Desc.WorldId          = 99020ULL;
-        Desc.PartitionConfig  = MakePartitionConfig( InCount );
-        Desc.RenderCapacities = FRenderSnapshotCapacities{
+        Desc.WorkerCount     = 1U;
+        Desc.MaxActors       = InCount;
+        Desc.WorldId         = 99020ULL;
+        Desc.PartitionConfig = MakePartitionConfig( InCount );
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = InCount,
             .MeshCapacity      = 0ULL,
             .CameraCapacity    = 0ULL,
             .LightCapacity     = 0ULL,
-        };
+        } );
         return Desc;
     }
 

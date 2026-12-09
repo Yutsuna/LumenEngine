@@ -222,25 +222,43 @@ LUMEN_TEST( FWorld_Capacity, SpatialSpawnRollsBackWhenRegistryIsFull )
     LUMEN_CHECK_EQ( World.GetSpatialRegistry().GetCommittedView().EntityIDs.size(), 1ULL );
 }
 
-LUMEN_TEST( FWorld_Capacity, DefaultRenderCapacitiesPublishOnlyAnEmptyScene )
+LUMEN_TEST( FWorld_Capacity, DefaultRenderingDerivesCapacitiesFromMaxActors )
 {
     /**
-     * INFO: Characterization (Phase 0 of the Game SDK pivot): an all-zero
-     *       RenderCapacities (the FWorldDesc{} default) disables extraction
-     *       implicitly — publishing an empty scene succeeds, but the first
-     *       visible entity is a structured CapacityExceeded on Transform
-     *       with Capacity 0. Derived capacities (plan §8.5) will flip the
-     *       default: Rendering engaged with zeros derives from MaxActors.
+     * INFO: The engaged default derives every zero field: transforms and meshes from MaxActors,
+     *       cameras to 4, lights stay at zero. The characterization pin of the former implicit
+     *       disabled default now lives in DisabledRenderingPublishesOnlyAnEmptyScene.
      */
-
-    FWorld EmptyWorld;
-    LUMEN_CHECK_HAS_VALUE( EmptyWorld.PublishRenderSnapshot() );
-
     FWorldDesc Desc;
     Desc.WorkerCount = 1U;
     Desc.MaxActors   = 4ULL;
 
     FWorld World( Desc );
+    LUMEN_CHECK_TRUE( World.IsRenderExtractionEnabled() );
+    LUMEN_CHECK_EQ( World.GetMeshAttachmentCapacity(), 4ULL );
+
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned =
+        World.TrySpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
+    LUMEN_CHECK_HAS_VALUE( Spawned );
+    LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );
+}
+
+LUMEN_TEST( FWorld_Capacity, DisabledRenderingPublishesOnlyAnEmptyScene )
+{
+    /**
+     * INFO: A disengaged Rendering stores all-zero capacities: publishing an empty scene succeeds,
+     *       but the first visible entity is a structured CapacityExceeded on Transform with
+     *       Capacity 0 (the former implicit FWorldDesc{} default, now explicit).
+     */
+    FWorldDesc Desc;
+    Desc.WorkerCount = 1U;
+    Desc.MaxActors   = 4ULL;
+    Desc.Rendering.Reset();
+
+    FWorld World( Desc );
+    LUMEN_CHECK_FALSE( World.IsRenderExtractionEnabled() );
+    LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );
+
     const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned =
         World.TrySpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
     LUMEN_CHECK_HAS_VALUE( Spawned );
@@ -251,6 +269,48 @@ LUMEN_TEST( FWorld_Capacity, DefaultRenderCapacitiesPublishOnlyAnEmptyScene )
     LUMEN_CHECK_EQ( Published.Error().RecordType, ERenderSnapshotRecordType::Transform );
     LUMEN_CHECK_EQ( Published.Error().RequiredCount, 1ULL );
     LUMEN_CHECK_EQ( Published.Error().Capacity, 0ULL );
+}
+
+LUMEN_TEST( FWorldDesc_Validate, RejectsCapacitiesBeyondTheReserveBoundAndUnknownPolicies )
+{
+    FWorldDesc AtBound;
+    AtBound.MaxActors = MaxWorldCapacity;
+    LUMEN_CHECK_HAS_VALUE( AtBound.Validate() );
+
+    FWorldDesc BeyondActors                             = AtBound;
+    BeyondActors.MaxActors                              = MaxWorldCapacity + 1ULL;
+    const TExpected<void, EWorldDescError> ActorsResult = BeyondActors.Validate();
+    LUMEN_CHECK_TRUE( not ActorsResult and ActorsResult.Error() == EWorldDescError::CapacityOutOfRange );
+
+    FWorldDesc BeyondMesh;
+    BeyondMesh.Rendering.Emplace( FWorldRenderDesc{ .MeshCapacity = MaxWorldCapacity + 1ULL } );
+    const TExpected<void, EWorldDescError> MeshResult = BeyondMesh.Validate();
+    LUMEN_CHECK_TRUE( not MeshResult and MeshResult.Error() == EWorldDescError::CapacityOutOfRange );
+
+    FWorldDesc UnknownPolicy;
+    UnknownPolicy.TickFailurePolicy                     = static_cast<ETickFailurePolicy>( 99U );
+    const TExpected<void, EWorldDescError> PolicyResult = UnknownPolicy.Validate();
+    LUMEN_CHECK_TRUE( not PolicyResult and PolicyResult.Error() == EWorldDescError::InvalidTickFailurePolicy );
+
+    /**
+     * INFO: The constructor reserves from every scalar below unguarded, so the gate bounds them
+     *       all — a deferred queue near USize max must fail validation, not terminate inside
+     *       the noexcept FWorld constructor.
+     */
+    FWorldDesc BeyondDeferred;
+    BeyondDeferred.DeferredCommandCapacity                = MaxWorldCapacity + 1ULL;
+    const TExpected<void, EWorldDescError> DeferredResult = BeyondDeferred.Validate();
+    LUMEN_CHECK_TRUE( not DeferredResult and DeferredResult.Error() == EWorldDescError::CapacityOutOfRange );
+
+    FWorldDesc BeyondWorkers;
+    BeyondWorkers.WorkerCount                            = MaxWorldWorkers + 1U;
+    const TExpected<void, EWorldDescError> WorkersResult = BeyondWorkers.Validate();
+    LUMEN_CHECK_TRUE( not WorkersResult and WorkersResult.Error() == EWorldDescError::CapacityOutOfRange );
+
+    FWorldDesc BeyondPartition;
+    BeyondPartition.PartitionConfig.MaxJournalRecords      = MaxWorldCapacity + 1ULL;
+    const TExpected<void, EWorldDescError> PartitionResult = BeyondPartition.Validate();
+    LUMEN_CHECK_TRUE( not PartitionResult and PartitionResult.Error() == EWorldDescError::CapacityOutOfRange );
 }
 
 } // namespace Lumen

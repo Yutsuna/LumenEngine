@@ -142,6 +142,24 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
 
 /* */
 
+void Lumen::FOrbitController::Shutdown () noexcept
+{
+    if ( World != nullptr and Camera != InvalidActorID )
+    {
+        if ( const TExpected<void, Lumen::EActorDestroyError> Destroyed = World->TryDestroyActor( Camera ); not Destroyed )
+        {
+            LUMEN_LOG_WARNING( Lumen::LogCamera, "FOrbitController::Shutdown: camera destroy failed (error {}).",
+                               Lumen::Meta::EnumName( Destroyed.Error() ) );
+        }
+    }
+    World       = nullptr;
+    Journal     = nullptr;
+    CameraActor = nullptr;
+    Camera      = InvalidActorID;
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FOrbitController::Drag ( const Float32 InDeltaX,
                                                                                   const Float32 InDeltaY ) noexcept
 {
