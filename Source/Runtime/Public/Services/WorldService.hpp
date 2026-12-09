@@ -6,12 +6,15 @@
 #pragma once
 
 #include <Core/NonCopyable.hpp>
-#include <Engine/EngineBus.hpp>
-#include <Errors/RuntimeError.hpp>
 #include <Maths/Matrix.hpp>
 #include <Memory/SharedPtr.hpp>
-#include <RuntimeExport.hpp>
 #include <Templates/Expected.hpp>
+
+#include <RuntimeExport.hpp>
+
+#include <Engine/EngineBus.hpp>
+#include <Errors/RuntimeError.hpp>
+#include <Services/RendererAssetHandles.hpp>
 #include <World/World.hpp>
 
 namespace Lumen
@@ -19,13 +22,16 @@ namespace Lumen
 
 namespace Runtime
 {
+
     class FEngineWorldModule;
     class FEngineRendererModule;
     class FEngineOrbitModule;
+
     namespace Internal
     {
         struct FWorldLease;
     }
+
 } // namespace Runtime
 
 /**
@@ -110,6 +116,8 @@ public:
     TActorRef () noexcept = default;
     TActorRef ( FWorldHandle InWorld, const ActorID InId ) noexcept;
 
+public:
+
     /** @brief Journals one listed message for the next tick; compile error if the message is not in TActorType::Messages. */
     template <Concepts::CActorMessage TMessage>
         requires Concepts::CMessageListed<TActorType, TMessage>
@@ -150,6 +158,8 @@ public:
     FWorldOwner &operator=( FWorldOwner &&InOther ) noexcept;
     ~FWorldOwner () noexcept;
 
+public:
+
     void Reset () noexcept;
     [[nodiscard]] Bool IsValid () const noexcept;
     /** NOTE: Legacy control adapter retained until the Game SDK migration is complete. */
@@ -162,12 +172,33 @@ public:
     [[nodiscard]] operator FWorldHandle () const noexcept;
 
     /**
-     * @brief Interim typed spawn: forwards to the world's spawn recipes and returns a weak typed reference.
-     * @details Spatial actor types are registered spatially with an identity initial transform; the descriptive
-     *          FSpawnDesc form replaces this signature in Phase 7. A closed world fails with WorldClosed.
+     * @brief Descriptive typed spawn: applies the transform, attaches the mesh and returns a weak typed reference.
+     * @details Control-thread only, outside actor phases. Validation (closed world, descriptor shape,
+     *          transform finiteness, handle liveness, mesh capacity) runs before any mutation. If attaching
+     *          fails after the spawn recipe, the actor is destroyed again; that rollback can itself be
+     *          refused (partition journal pressure), in which case the refusal is logged terminally and the
+     *          destroy is queued on the lease for the tick-end purge.
      */
     template <typename TActorType, typename... Args>
-    [[nodiscard]] TExpected<TActorRef<TActorType>, EActorSpawnError> Spawn ( Args &&...InArgs ) noexcept;
+    [[nodiscard]] TExpected<TActorRef<TActorType>, EActorSpawnError> Spawn ( const FSpawnDesc &InDesc = {},
+                                                                             Args &&...InArgs ) noexcept;
+
+    /**
+     * @brief Attaches authored mesh content to an existing actor, replacing any previous attachment.
+     * @details Control-thread only, outside actor phases. Handle liveness is validated here, before the
+     *          world's POD record is written; the world retains the handles until detach, actor destruction
+     *          or world closure.
+     */
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMesh ( ActorID InActorId,
+                                                                         const FMeshAttachment &InMesh ) noexcept;
+
+    /**
+     * @brief Detaches the authored mesh of an actor, if any.
+     * @details Control-thread only, outside actor phases. Idempotent for an existing actor without a mesh.
+     *          When the actor is already gone the retained handles are still released and UnknownActor is
+     *          returned.
+     */
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> DetachMesh ( ActorID InActorId ) noexcept;
 
     /**
      * @brief Forwards the world's spawn/register/initial-transform recipe on this owner.
@@ -181,6 +212,11 @@ private:
 
     explicit FWorldOwner ( TSharedPtr<Runtime::Internal::FWorldLease> InLease ) noexcept;
 
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMeshInternal (
+        const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, ActorID InActorId, const FMeshAttachment &InMesh ) noexcept;
+
+    void RecordPendingDestroyInternal ( const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, ActorID InActorId ) noexcept;
+
 private:
 
     TSharedPtr<Runtime::Internal::FWorldLease> Lease;
@@ -189,12 +225,19 @@ private:
 
 namespace Topics
 {
+
     namespace World
     {
-        inline constexpr Runtime::TBusRequestTopic<FWorldDesc, Runtime::TRuntimeResult<FWorldOwner>> Create{ .Name =
-                                                                                                                 "World.Create" };
+
+        /** @brief World.Create */
+        inline constexpr Runtime::TBusRequestTopic<FWorldDesc, Runtime::TRuntimeResult<FWorldOwner>> Create{
+            .Name = "World.Create",
+        };
+        /** @brief World.TickFailed */
         inline constexpr Runtime::TBusEventTopic<EWorldTickError> TickFailed{ .Name = "World.TickFailed" };
+
     } // namespace World
+
 } // namespace Topics
 
 } // namespace Lumen

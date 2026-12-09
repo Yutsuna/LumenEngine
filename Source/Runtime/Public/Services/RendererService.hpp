@@ -7,6 +7,7 @@
 
 #include <Engine/EngineBus.hpp>
 #include <RuntimeExport.hpp>
+#include <Services/RendererAssetHandles.hpp>
 #include <Services/WorldService.hpp>
 
 #include <Maths/Vec.hpp>
@@ -25,13 +26,8 @@ namespace Lumen
 namespace Runtime
 {
 
-    class FEngineAssetRegistry;
-    class FEngineRendererModule;
-
     namespace Internal
     {
-        struct FGeometryLeaseState;
-        struct FMaterialLeaseState;
         struct FRenderSessionState;
     } // namespace Internal
 
@@ -121,69 +117,6 @@ struct RUNTIME_EXPORT FMaterialDesc final
 
     /** @return InvalidDesc when the shader name is empty or the culling value is undefined. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
-};
-
-/**
- * @class FGeometryHandle
- * @brief Copyable lease on one engine-registered geometry.
- * @details Copying retains the asset; the last release retires it and the provider performs
- *          the costly removal (registry erase, ordered renderer release) on its drain points.
- *          The handle carries no operations and no provider pointer.
- */
-class RUNTIME_EXPORT FGeometryHandle final
-{
-public:
-
-    FGeometryHandle () noexcept = default;
-    FGeometryHandle ( const FGeometryHandle &InOther ) noexcept;
-    FGeometryHandle ( FGeometryHandle &&InOther ) noexcept;
-    FGeometryHandle &operator=( const FGeometryHandle &InOther ) noexcept;
-    FGeometryHandle &operator=( FGeometryHandle &&InOther ) noexcept;
-    ~FGeometryHandle () noexcept;
-
-    void Reset () noexcept;
-    [[nodiscard]] Bool IsValid () const noexcept;
-    [[nodiscard]] FRenderGeometryId GetId () const noexcept;
-
-private:
-
-    explicit FGeometryHandle ( TSharedPtr<Runtime::Internal::FGeometryLeaseState> InState ) noexcept;
-
-private:
-
-    TSharedPtr<Runtime::Internal::FGeometryLeaseState> State;
-    friend class Runtime::FEngineAssetRegistry;
-    friend class Runtime::FEngineRendererModule;
-};
-
-/**
- * @class FMaterialHandle
- * @brief Copyable lease on one engine-registered material; same lifetime contract as FGeometryHandle.
- */
-class RUNTIME_EXPORT FMaterialHandle final
-{
-public:
-
-    FMaterialHandle () noexcept = default;
-    FMaterialHandle ( const FMaterialHandle &InOther ) noexcept;
-    FMaterialHandle ( FMaterialHandle &&InOther ) noexcept;
-    FMaterialHandle &operator=( const FMaterialHandle &InOther ) noexcept;
-    FMaterialHandle &operator=( FMaterialHandle &&InOther ) noexcept;
-    ~FMaterialHandle () noexcept;
-
-    void Reset () noexcept;
-    [[nodiscard]] Bool IsValid () const noexcept;
-    [[nodiscard]] FRenderMaterialId GetId () const noexcept;
-
-private:
-
-    explicit FMaterialHandle ( TSharedPtr<Runtime::Internal::FMaterialLeaseState> InState ) noexcept;
-
-private:
-
-    TSharedPtr<Runtime::Internal::FMaterialLeaseState> State;
-    friend class Runtime::FEngineAssetRegistry;
-    friend class Runtime::FEngineRendererModule;
 };
 
 using FOpenSessionResult    = TExpected<FRenderSession, FRendererError>;

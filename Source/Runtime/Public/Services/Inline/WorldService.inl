@@ -7,6 +7,7 @@
 
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
+
 #include <Services/WorldService.hpp>
 
 /**
@@ -53,7 +54,8 @@ Lumen::FWorldOwner::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTrans
 /* */
 
 template <typename TActorType, typename... Args>
-Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::FWorldOwner::Spawn ( Args &&...InArgs ) noexcept
+Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::FWorldOwner::Spawn ( const FSpawnDesc &InDesc,
+                                                                                                    Args &&...InArgs ) noexcept
 {
     if ( not IsValid() ) [[unlikely]]
     {
@@ -70,20 +72,86 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
     {
         return MakeUnexpected( EActorSpawnError::WorldClosed );
     }
+    LUMEN_ASSERT( not World->IsInParallelPhase() );
 
-    if constexpr ( Concepts::CSpatialActor<TActorType> )
+    /**
+     * INFO: Descriptor validation runs before any mutation. A mesh needs a spatial actor (its proxy
+     *       transform comes from the spatial registry) and a live geometry lease. The capacity check
+     *       is a pre-check, not a reservation: a reentrant attach during OnSpawn can still take the
+     *       last slot, in which case the rollback below is the guarantee.
+     */
+    constexpr Bool bSpatial = Concepts::CSpatialActor<TActorType>;
+    if constexpr ( not bSpatial )
     {
-        LUMEN_EXPECT( Spawned,
-                      World->TrySpawnSpatialActor<TActorType>( Maths::FMat4x4f::Identity(), std::forward<Args>( InArgs )... ) );
+        const Bool bHasMesh      = InDesc.Mesh.HasValue();
+        const Bool bHasTransform = not( InDesc.Transform == Maths::FMat4x4f::Identity() );
+        if ( bHasMesh or bHasTransform ) [[unlikely]]
+        {
+            return MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
+        }
+    }
+    if constexpr ( bSpatial )
+    {
+        Bool bFinite = true;
+        for ( UInt32 ColumnIndex = 0U; ColumnIndex < 4U; ++ColumnIndex )
+        {
+            for ( UInt32 ElementIndex = 0U; ElementIndex < 4U; ++ElementIndex )
+            {
+                bFinite = bFinite and Maths::IsFinite( InDesc.Transform[ColumnIndex].Data[ElementIndex] );
+            }
+        }
+        if ( not bFinite ) [[unlikely]]
+        {
+            return MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
+        }
+    }
+    if ( InDesc.Mesh )
+    {
+        if ( not InDesc.Mesh->Geometry.IsValid() ) [[unlikely]]
+        {
+            return MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
+        }
+        if ( World->GetAttachedMeshCount() >= World->GetMeshAttachmentCapacity() ) [[unlikely]]
+        {
+            return MakeUnexpected( EActorSpawnError::MeshCapacityExceeded );
+        }
+    }
 
-        return TActorRef<TActorType>{ FWorldHandle{ RetainedLease }, Spawned->GetId() };
+    TActorRef<TActorType> Ref;
+    if constexpr ( bSpatial )
+    {
+        LUMEN_EXPECT( Spawned, World->TrySpawnSpatialActor<TActorType>( InDesc.Transform, std::forward<Args>( InArgs )... ) );
+        Ref = TActorRef<TActorType>{ FWorldHandle{ RetainedLease }, Spawned->GetId() };
     }
     else
     {
         LUMEN_EXPECT( Spawned, World->TrySpawnActor<TActorType>( std::forward<Args>( InArgs )... ) );
-
-        return TActorRef<TActorType>{ FWorldHandle{ RetainedLease }, Spawned->GetId() };
+        Ref = TActorRef<TActorType>{ FWorldHandle{ RetainedLease }, Spawned->GetId() };
     }
+
+    if ( InDesc.Mesh )
+    {
+        const TExpected<void, EWorldRenderContentError> Attached = AttachMeshInternal( RetainedLease, Ref.GetId(), *InDesc.Mesh );
+        if ( not Attached ) [[unlikely]]
+        {
+            /**
+             * INFO: Roll the spawn back so no actor survives unattached. The destroy can itself be
+             *       refused (partition journal pressure): the refusal is logged terminally and the
+             *       destroy is queued on the lease for the tick-end purge instead of leaking the actor.
+             */
+            if ( const TExpected<void, EActorDestroyError> Destroyed = World->TryDestroyActor( Ref.GetId() ); not Destroyed )
+            {
+                LUMEN_LOG_ERROR( LogActor,
+                                 "Spawn of actor {} rolled back incompletely: destroy refused (error {}), "
+                                 "attach error was {}.",
+                                 Ref.GetId(), Lumen::Meta::EnumName( Destroyed.Error() ),
+                                 Lumen::Meta::EnumName( Attached.Error() ) );
+                RecordPendingDestroyInternal( RetainedLease, Ref.GetId() );
+            }
+            return MakeUnexpected( ConvertError( Internal::TErrorTag<EActorSpawnError>{}, Attached.Error() ) );
+        }
+    }
+    return Ref;
 }
 
 /**
