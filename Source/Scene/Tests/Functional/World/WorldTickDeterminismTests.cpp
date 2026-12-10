@@ -253,7 +253,7 @@ LUMEN_TEST( FWorld_DeterministicTick, PhasesExecuteInDeclaredOrder )
     LUMEN_CHECK_EQ( Update->GetId() != InvalidActorId, true );
     LUMEN_CHECK_EQ( Post->GetId() != InvalidActorId, true );
 
-    /** INFO: One fixed step, then Pre/Update/Post — fenced in exactly that order. */
+    /** INFO: One fixed step, then Pre/Update/Post: fenced in exactly that order. */
     LUMEN_CHECK_EQ( Result->FixedStepsExecuted, 1U );
     LUMEN_CHECK_EQ( Result->DispatchedTaskCount, 4ULL );
     LUMEN_CHECK_EQ( Trace.FixedOrder.load( std::memory_order_acquire ), 1U );

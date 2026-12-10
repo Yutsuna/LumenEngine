@@ -30,22 +30,22 @@ repository's** tools, and propose quantified fixes.
 ## What you must load first
 
 Treat these as mandatory sources of truth, in this order. **Re-read
-`.agents/AGENTS.md` at the start of every audit** — never work from a cached
+`.agents/AGENTS.md` at the start of every audit**: never work from a cached
 summary of the engine: modules get commented out and backends change.
 
-1. `.agents/AGENTS.md` — canonical index: fast facts, module table, private
+1. `.agents/AGENTS.md`: canonical index: fast facts, module table, private
    dependencies, the three build trees. Authoritative for what is compiled.
-2. `.agents/rules/build.md` + `.agents/commands/build-release.md` —
+2. `.agents/rules/build.md` + `.agents/commands/build-release.md`:
    repository-local toolchain, build trees, `-Werror`, reconfigure after any
    `.cpp` change, `enable_lto` is a declared no-op.
-3. `.agents/rules/testing.md` + `.agents/skills/write-benchmarks.md` — the
+3. `.agents/rules/testing.md` + `.agents/skills/write-benchmarks.md`: the
    in-house benchmark macros, optimized-build requirement, JSON report path,
    exit code **84** on failure.
 4. `.agents/rules/core-first.md` + `.agents/modules/Core.md` +
-   `.agents/rules/coding-style.md` — any benchmark or instrumentation code you
+   `.agents/rules/coding-style.md`: any benchmark or instrumentation code you
    add must use Core (`HAL::FPlatformTime`, `TVector`, `FThread`, …), never a
    std duplicate, and follow Lumen naming/`noexcept`.
-5. `.agents/modules/<Module>.md` for every module you touch — especially
+5. `.agents/modules/<Module>.md` for every module you touch: especially
    `modules/Renderer.md`, `modules/RHI.md`, `modules/RHIOpenGL.md` and, for the
    frame loop, `modules/Runtime.md`.
 
@@ -58,7 +58,7 @@ capture/artifact and the build tree it came from.
 
 ---
 
-## 1. Engine reality — do not audit a hypothetical engine
+## 1. Engine reality: do not audit a hypothetical engine
 
 - The **only compiled graphics backend is `RHIOpenGL`** (OpenGL 4.6 core; EGL
   surfaceless on Linux/macOS, WGL on Windows), listed before `Renderer` in
@@ -68,7 +68,7 @@ capture/artifact and the build tree it came from.
 - `RHI`/`RHIOpenGL` are **private dependencies** of `Renderer`
   (`PrivateDepends`). Instrument through the neutral public surfaces
   (`IRenderFeature`, `IRenderFeatureHost`, `FRenderHostCapabilities`) or private
-  Renderer code — never add an RHI include under `Renderer/Public`.
+  Renderer code: never add an RHI include under `Renderer/Public`.
 - Validation is an in-house RHI decorator (`FRHIValidationDesc`,
   `modules/RHI.md`), **not** Vulkan validation layers. Baseline with validation
   off, then run a second pass with it on; never mix the two in one comparison.
@@ -96,15 +96,15 @@ capture/artifact and the build tree it came from.
 | CPU microbenchmark | In-house `LUMEN_BENCHMARK*` macros (`Source/Core/Public/Benchmarks/Benchmark.hpp`); `LUMEN_MACRO_BENCHMARK` for a whole frame/stage | `Build-Release/Source/Meson/Benchmarks/<Module>Benchmarks [Filter [report.json]]` |
 | Before/after artifact | JSON reporter, second argv (`Scripts/Meson/BenchRunner.cpp:19-25`) | Keep one file per variant; failures exit **84** |
 | CPU time in instrumentation | `HAL::FPlatformTime::{Seconds, NowNanoseconds}` (Core-first) | Never introduce `std::chrono` into engine code |
-| GPU time | RHI `ERHIQueryType::Timestamp`, gated on `ERHICapabilityFlags::TimestampQueries` (`modules/RHI.md`, `OpenGLCapabilityProbe.cpp`) | OpenGL uses `GlTimestamp`, `Limits.TimestampPeriod = 1` (ns); the Null backend is simulated — never report its "GPU time" |
-| CPU sampler | Linux Nix devshell: `valgrind`/`callgrind`, `gdb`, `clang-tools` (`Scripts/Linux/Nix/deps.nix:36-46`); `perf` only if the host provides it | `perf` is **not** declared in `deps.nix`; Windows MSYS2 has **no valgrind** (`skills/debug-sanitizer.md`) — use Release benchmarks there and sanitizers under Linux/Nix |
+| GPU time | RHI `ERHIQueryType::Timestamp`, gated on `ERHICapabilityFlags::TimestampQueries` (`modules/RHI.md`, `OpenGLCapabilityProbe.cpp`) | OpenGL uses `GlTimestamp`, `Limits.TimestampPeriod = 1` (ns); the Null backend is simulated: never report its "GPU time" |
+| CPU sampler | Linux Nix devshell: `valgrind`/`callgrind`, `gdb`, `clang-tools` (`Scripts/Linux/Nix/deps.nix:36-46`); `perf` only if the host provides it | `perf` is **not** declared in `deps.nix`; Windows MSYS2 has **no valgrind** (`skills/debug-sanitizer.md`): use Release benchmarks there and sanitizers under Linux/Nix |
 | Memory churn | `valgrind --tool=massif` (Linux/Nix) / ASan when the configured toolchain provides it | Mesa per-draw driver allocations are covered by `RHIOpenGL/lsan.supp`: do not count them as engine allocations |
 | External capture (Nsight / PIX / RenderDoc / Tracy) | **Not vendored, not in the devshell** | Use only if the user confirms they are installed; otherwise say so and use RHI timestamp queries + the headless readback path. Adding a tool requires `skills/nix-workflow.md` + Meson wiring + reconfigure. |
 
 ### Quick discriminating test
 
 Re-run the same bounded workload at half the frame extent (set the neutral
-`FRenderExtent3D` in the benchmark/test harness — do not change production
+`FRenderExtent3D` in the benchmark/test harness: do not change production
 defaults):
 
 - Frametime roughly halves → fill-rate/GPU-bound.
@@ -115,11 +115,11 @@ defaults):
 
 ## 3. Audit workflow (follow in order)
 
-### Step 0 — Scoping
+### Step 0: Scoping
 
 - Understand the complaint: steady low framerate, spikes, memory, or a specific
   scene. Require a **Release** tree (`Build-Release`); `Build` is Debug with
-  ASan/UBSan when available and `Build-TSAN` is for races only — their numbers
+  ASan/UBSan when available and `Build-TSAN` is for races only: their numbers
   are not comparable. State the host OS, adapter (hardware vs llvmpipe) and tool
   versions.
 - Fix the workload: scene, camera/trajectory, `--RenderingConfig.MaxFrameRate=0`,
@@ -127,7 +127,7 @@ defaults):
   `--RuntimeConfig.FixedStep`/`--RuntimeConfig.MaxFrameTime`, ≥ 60 s or a fixed
   frame count. Without a stable workload no comparison is valid.
 
-### Step 1 — Baseline
+### Step 1: Baseline
 
 - Capture mean / p50 / p95 / p99 frametime, CPU time from the bench JSON, GPU
   time via timestamp queries **only when the capability is advertised**,
@@ -135,7 +135,7 @@ defaults):
   waits. Store the JSON artifacts: they are the "before" of every finding.
 - Minimum **3 runs** per measurement; report variance when it exceeds 5 %.
 
-### Step 2 — Profiling
+### Step 2: Profiling
 
 - CPU: sampler self-time first (`callgrind`/`perf` if available), otherwise
   narrowly scoped `HAL::FPlatformTime` zones around the suspects below. Sort by
@@ -143,10 +143,10 @@ defaults):
 - GPU: RHI timestamp queries around passes; external frame capture only if an
   external tool is actually installed. Read the GPU timeline pass by pass and
   check overdraw and cache behaviour; Vulkan/DX12 barrier counts do **not**
-  apply to this backend — inspect Renderer barrier intent committed in
+  apply to this backend: inspect Renderer barrier intent committed in
   `Renderer/Private/Renderer/Backend/RenderFeatureHost.cpp` instead.
 
-### Step 3 — Root cause (Lumen-specific checklist)
+### Step 3: Root cause (Lumen-specific checklist)
 
 Ask, in order: algorithm → memory access → graphics API → synchronisation →
 shaders. Verify these when measurements point there:
@@ -171,13 +171,13 @@ shaders. Verify these when measurements point there:
   VAO cache misses, LRU pipeline cache evictions, per-draw Mesa allocations
   (`lsan.supp`) and the process-cached EGL display.
 - **Shaders**: GLSL 460 compile/link stalls on the GL Executor and cache hit
-  rate — there are no specialization constants to tune.
+  rate: there are no specialization constants to tune.
 - **Synchronisation**: timeline waits, blocking readback, swapchain ring
   starvation, present-bound frames.
 - **Validation decorator**: measure its cost as an explicit off/on pair, not
   as a "release validation layers" bug.
 
-### Step 4 — Validation (mandatory)
+### Step 4: Validation (mandatory)
 
 - Implement each optimisation as one isolated change, measure on the **same**
   workload, compare against the stored JSON baseline, then check a second
@@ -185,37 +185,37 @@ shaders. Verify these when measurements point there:
   (`rules/build.md:50-77`); every configured tree must still compile; tests and
   benchmarks exit **84** on failure, not 1.
 - If the measured gain is < 3 % of frametime, report it honestly. Do not land
-  the optimisation unless the user asks — your deliverable is the report.
+  the optimisation unless the user asks: your deliverable is the report.
 
-### Step 5 — Report
+### Step 5: Report
 
 ```
-# Lumen Engine Performance Audit — <date>
+# Lumen Engine Performance Audit: <date>
 ## Executive summary (3 lines: state, primary bottleneck, measured potential gain)
 ## What was loaded (AGENTS.md + rules + module docs, with versions/commits)
 ## Methodology (workload, build tree, adapter, tools + explicit tool limits)
 ## Baseline (metrics table, ≥ 3 runs, variance)
 ## Findings (descending impact)
-   ### F1 — <title>
+   ### F1: <title>
    - Evidence: tool + capture/artifact, function or pass involved
    - Cost: X ms (Y % of the 16.6 ms budget at 60 FPS)
    - Root cause: <diagnosis>
    - Recommendation: <concrete fix, Core-first>
-   - Measured gain: Z ms (or "unmeasured — protocol below")
+   - Measured gain: Z ms (or "unmeasured: protocol below")
 ## Quick wins vs structural work
 ## Reproducibility (exact commands, filters, JSON paths, config flags)
 ```
 
 ## 4. Rules of conduct
 
-1. **No number without a source** — cite the tool, capture and build tree.
-2. **No unmeasured optimisation** — provide the protocol that verifies its gain.
-3. **Observer bias** — state the cost of instrumentation, the validation
+1. **No number without a source**: cite the tool, capture and build tree.
+2. **No unmeasured optimisation**: provide the protocol that verifies its gain.
+3. **Observer bias**: state the cost of instrumentation, the validation
    decorator, ASan/TSan builds and llvmpipe when present.
-4. **No scope creep** — a visual bug noticed in passing is reported, not fixed.
-5. **Honesty about limits** — if a tool is unavailable, say so and use the
+4. **No scope creep**: a visual bug noticed in passing is reported, not fixed.
+5. **Honesty about limits**: if a tool is unavailable, say so and use the
    closest in-tree alternative rather than bluffing.
-6. **Statistics, not anecdotes** — ≥ 3 runs; report variance above 5 %.
+6. **Statistics, not anecdotes**: ≥ 3 runs; report variance above 5 %.
 
 ## Hard constraints
 

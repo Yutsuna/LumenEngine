@@ -8,12 +8,12 @@
 
 One module with an internal layering by dependency direction, not by size:
 
-- `Parser/` — source loading/emission, virtual-file `#include` expansion and a
+- `Parser/`: source loading/emission, virtual-file `#include` expansion and a
   deterministic `#define` prelude, line mapping, GLSL binding and std140
   uniform-block reflection.
-- `Cache/` — bounded, content-addressed in-memory cache.
-- `Backends/` — GLSL-source backend (the real compile stays in the driver).
-- `Program/` — declarative named programs mapped to neutral Renderer pipelines.
+- `Cache/`: bounded, content-addressed in-memory cache.
+- `Backends/`: GLSL-source backend (the real compile stays in the driver).
+- `Program/`: declarative named programs mapped to neutral Renderer pipelines.
 - `Jobs/` is deliberately absent: with one consumer and a source backend,
   asynchronous compilation would only move text concatenation to workers.
 
@@ -29,7 +29,7 @@ assembler consumes `IRenderFeatureHost`.
   `FShaderCompileCache` alias of Core's `TCache`; filesystem injection uses Core's
   `Filesystem::IFileSystem`. Renderer types are used
   directly (`ERenderShaderStage`, `ERenderShaderFormat`,
-  `ERenderBindingType`) — there is no duplicate enum or glue translation.
+  `ERenderBindingType`): there is no duplicate enum or glue translation.
 - `FShaderCompiler` is synchronous and PIMPL-based. `FShaderProgramLibrary` is
   also PIMPL-based and owns the `FShaderCompiler` instance.
 - `FShaderProgramLoader` is the same mold for CPU-side loading: PIMPL, owns one
@@ -41,7 +41,7 @@ assembler consumes `IRenderFeatureHost`.
   (entry points, `LumenForward`/`Frame`/binding 0 identity, View/Projection/World
   at offsets 0/64/128 in one block, at least the renderer's
   `FRenderShaderSet::ForwardPassInlineConstantBytes`, attributes exactly
-  location 0/1 `vec3`, fragment inputs matched by vertex outputs) — the size
+  location 0/1 `vec3`, fragment inputs matched by vertex outputs): the size
   constant and layout live in Renderer, the loader only consumes them. Source files
   resolve by `<Name>.vert/.frag` convention under the roots (explicit file fields
   win), roots also append to each input's include directories, and loaded sets
@@ -86,7 +86,7 @@ assembler consumes `IRenderFeatureHost`.
   `FFile::ReadAllText(IFileSystem&, FPath)` overload. Core supplies
   `Filesystem::FMemoryFileSystem` for virtual files and tests; the module owns
   neither a filesystem implementation nor a path resolver.
-- The loaded file carries a resolved path: it — not the written include name —
+- The loaded file carries a resolved path: it (not the written include name)
   keys the include stack, `IncludeMap`, `SourceStringTable`, `Dependencies` and
   nested include resolution. Root and included paths are both reported in
   `Dependencies` for hot reload. `ResolveExistingPath` tries the parent
@@ -99,7 +99,7 @@ assembler consumes `IRenderFeatureHost`.
   parent's line is restored after each include. Diagnostics carry the original
   file/line decoded through `SourceStringTable`.
 - Cache keys use only `Lumen::FHash::{StringHash, HashCombine}` from Core and
-  cover the preprocessed source plus backend/stage/entry/flags — the define
+  cover the preprocessed source plus backend/stage/entry/flags: the define
   prelude and includes are already inside that source. `FShaderCompileCache`
   directly aliases Core's bounded `TCache`; the cache is an extension point:
   with the source backend it saves only reflection and one copy, so its benefit

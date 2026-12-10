@@ -496,7 +496,7 @@ void Lumen::Runtime::FEngineBus::DispatchActorEvents ( const UInt64 InWorldId, c
     }
 
     /**
-     * INFO: Pass 1 — feed the Latest cache. Only worlds whose cache was activated by a first
+     * INFO: Pass 1: feed the Latest cache. Only worlds whose cache was activated by a first
      *       relay pay this; the upsert holds no callback, so the span is read directly.
      */
     const auto CacheIt = State->EventCaches.find( InWorldId );
@@ -522,7 +522,7 @@ void Lumen::Runtime::FEngineBus::DispatchActorEvents ( const UInt64 InWorldId, c
     }
 
     /**
-     * INFO: Pass 2 — copy the drain before any publication, then precompute, per event, whether
+     * INFO: Pass 2: copy the drain before any publication, then precompute, per event, whether
      *       it is the last occurrence of its (actor, event) key in this drain (Latest coalescing).
      */
     State->DispatchScratch.clear();

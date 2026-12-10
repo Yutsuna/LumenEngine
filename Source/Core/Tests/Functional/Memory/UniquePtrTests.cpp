@@ -180,7 +180,7 @@ namespace
     static_assert( not std::is_constructible_v<TUniquePtr<FUniqueDerived>, TUniquePtr<FUniqueBase> &&> );
 
     /**
-     * concept probes for the array specialization — the primary template owns these members,
+     * concept probes for the array specialization: the primary template owns these members,
      * the Type[] specialization must not re-expose them.
      */
     struct FMonadicIdentity
@@ -203,7 +203,7 @@ namespace
     static_assert( CHasRebind<TUniquePtr<Int32>, Int64> );
 
     /**
-     * TUniquePtr — Construction
+     * TUniquePtr: Construction
      */
 
     LUMEN_TEST( UniquePtr_Object_Constructor, DefaultConstructsEmpty )
@@ -280,7 +280,7 @@ namespace
     }
 
     /**
-     * TUniquePtr — Move
+     * TUniquePtr: Move
      */
 
     LUMEN_TEST( UniquePtr_Object_Move, ConstructorTransfersOwnership )
@@ -292,9 +292,9 @@ namespace
 
         LUMEN_CHECK_TRUE( Target.IsValid() );
         LUMEN_CHECK_EQ( Target->GetValue(), 3 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Origin.IsValid() );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( Origin.Get() == nullptr );
 
         LUMEN_CHECK_EQ( State.Alive, 1 );
@@ -312,9 +312,9 @@ namespace
 
         LUMEN_CHECK_TRUE( First.IsValid() );
         LUMEN_CHECK_EQ( First->GetValue(), 2 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Second.IsValid() );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( Second.Get() == nullptr );
 
         LUMEN_CHECK_EQ( FirstState.Destroyed, 1 );
@@ -355,7 +355,7 @@ namespace
 
         LUMEN_CHECK_TRUE( Base.IsValid() );
         LUMEN_CHECK_EQ( Base->Id(), 2 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Derived.IsValid() );
         LUMEN_CHECK_EQ( State.Alive, 1 );
     }
@@ -393,7 +393,7 @@ namespace
     }
 
     /**
-     * TUniquePtr — Access
+     * TUniquePtr: Access
      */
 
     LUMEN_TEST( UniquePtr_Object_Access, DereferenceAndMutate )
@@ -410,7 +410,7 @@ namespace
     }
 
     /**
-     * TUniquePtr — Ownership
+     * TUniquePtr: Ownership
      */
 
     LUMEN_TEST( UniquePtr_Object_Ownership, ReleaseRelinquishesOwnership )
@@ -495,7 +495,7 @@ namespace
     }
 
     /**
-     * TUniquePtr — Deleter Access
+     * TUniquePtr: Deleter Access
      */
 
     LUMEN_TEST( UniquePtr_Object_Deleter, GetDeleterGivesMutableAndConstAccess )
@@ -524,7 +524,7 @@ namespace
     }
 
     /**
-     * TUniquePtr — Monadic Operations (via FMonadic)
+     * TUniquePtr: Monadic Operations (via FMonadic)
      */
 
     LUMEN_TEST( UniquePtr_Monadic_Transform, BuildsANewOwnedPointer )
@@ -539,7 +539,7 @@ namespace
 
         LUMEN_CHECK_TRUE( Result.IsValid() );
         LUMEN_CHECK_EQ( Result->Extra, 42 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( Ptr.Get() == nullptr );
         LUMEN_CHECK_EQ( State.Alive, 1 );
         LUMEN_CHECK_EQ( State.Destroyed, 1 );
@@ -578,7 +578,7 @@ namespace
 
         LUMEN_CHECK_FALSE( Result.IsValid() );
         LUMEN_CHECK_EQ( Calls, 0 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Empty.IsValid() );
         LUMEN_CHECK_EQ( DummyState.Destroyed, 0 );
     }
@@ -601,7 +601,7 @@ namespace
     LUMEN_TEST( UniquePtr_Monadic_AndThen, OnNullSkipsFunction )
     {
         Int32 Calls = 0;
-        TUniquePtr<FUniqueLifetimeObject> Empty; // NOLINT(misc-const-correctness) — must stay non-const: std::move source
+        TUniquePtr<FUniqueLifetimeObject> Empty; // NOLINT(misc-const-correctness): must stay non-const: std::move source
 
         const TUniquePtr<Int32> Result = std::move( Empty ).AndThen( [&Calls] ( const FUniqueLifetimeObject & )
         {
@@ -612,7 +612,7 @@ namespace
 
         LUMEN_CHECK_FALSE( Result.IsValid() );
         LUMEN_CHECK_EQ( Calls, 0 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Empty.IsValid() );
     }
 
@@ -632,7 +632,7 @@ namespace
         LUMEN_CHECK_TRUE( Result.IsValid() );
         LUMEN_CHECK_EQ( Result->GetValue(), 14 );
         LUMEN_CHECK_EQ( Calls, 0 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Ptr.IsValid() );
         LUMEN_CHECK_EQ( State.Destroyed, 0 );
     }
@@ -653,7 +653,7 @@ namespace
         LUMEN_CHECK_TRUE( Result.IsValid() );
         LUMEN_CHECK_EQ( Result->GetValue(), 99 );
         LUMEN_CHECK_EQ( Calls, 1 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Empty.IsValid() );
     }
 
@@ -705,7 +705,7 @@ namespace
     }
 
     /**
-     * TUniquePtr<Type[]> — Arrays
+     * TUniquePtr<Type[]>: Arrays
      */
 
     LUMEN_TEST( UniquePtr_Array_MakeUnique, ZeroInitializesEveryElement )
@@ -798,7 +798,7 @@ namespace
         }
 
         LUMEN_CHECK_TRUE( Target.IsValid() );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Origin.IsValid() );
         LUMEN_CHECK_EQ( State.Alive, 2 );
         LUMEN_CHECK_EQ( State.Destroyed, 0 );

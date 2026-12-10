@@ -5,7 +5,7 @@
   `dl` on Linux.
 - **Status:** built; everything else depends on it (auto-linked into every
   benchmark target; test targets list `Core` in `Depends` explicitly).
-- **Role:** engine foundation — containers, strings, memory, algorithms,
+- **Role:** engine foundation: containers, strings, memory, algorithms,
   threading, synchronization, filesystem, HAL, reflection, parsing, logging,
   math types (vectors/matrices/SIMD), the in-house test and benchmark
   frameworks.
@@ -63,7 +63,7 @@ locks, the HAL, the algorithms and the math types.
 
 | Area / header | Provides | Use when |
 | --- | --- | --- |
-| `Thread/Thread.hpp` | `FThread` — move-only thread with cooperative stop + automatic join; accepts a callable taking `FStopToken` as first argument; `GetStopToken`/`RequestStop`, `Join`/`Detach`, `GetCurrentId`, `HardwareConcurrency`, `Yield` | any thread creation (never `std::thread`/`std::jthread`) |
+| `Thread/Thread.hpp` | `FThread`: move-only thread with cooperative stop + automatic join; accepts a callable taking `FStopToken` as first argument; `GetStopToken`/`RequestStop`, `Join`/`Detach`, `GetCurrentId`, `HardwareConcurrency`, `Yield` | any thread creation (never `std::thread`/`std::jthread`) |
 | `Templates/StopToken.hpp` | `FStopToken`, `FStopSource`, `FStopCallback` | cooperative cancellation; register cleanup callbacks |
 | `Templates/ConditionVariable.hpp` | `FConditionVariable::Wait`/`WaitFor`/`WaitUntil` (with optional predicate), `NotifyOne`/`NotifyAll`; futex-backed, works with any `CIsLockable` | waiting/signalling on shared state |
 | `HAL/PlatformMutex.hpp` (+ `Unix/`, `Windows/` implementations) | `HAL::FPlatformMutex`, `FPlatformSharedMutex`, `FPlatformRecursiveSharedMutex`, `FPlatformSpinLockMutex` | mutex/rwlock/spinlock (never `std::mutex`, `std::shared_mutex`, `std::recursive_mutex`) |
@@ -99,8 +99,8 @@ Maths is part of Core (`Public/Maths/`), not a separate module.
 | Area / header | Provides | Use when |
 | --- | --- | --- |
 | `Maths/Vec.hpp`, `Maths/Matrix.hpp`, `Maths/Vertex.hpp` | `TVec<Type, Dimension>` (aliases `FVec2f`…`FVec4f`, `FVec2d`…, `FVec2i`…, `FVec2u`…), matrix and vertex math types, `Maths::AsBytes` (contiguous `TSpan<const Byte>` view over a trivially copyable, padding-free matrix; borrowing, for constant uploads) | vector/matrix math |
-| `Maths/SIMD/SIMD.hpp`, `SIMD/SIMDTypes.hpp`, `SIMD/Backend/` (`SIMDSSE`, `SIMDNeon`) | SIMD abstraction with per-architecture backends | hot math paths — wire vectorized ops through `SIMD.hpp`, never call intrinsics at call sites |
-| `Maths/Scalar.hpp` | `Concepts::CIsFloatingPoint`; constants `Pi<Type>`, `TwoPi<Type>`, `HalfPi<Type>`, `DegToRad<Type>`, `RadToDeg<Type>`, `Epsilon<Type>`; `IsEqual` (`Float32`/`Float64` overloads); `IsFinite` (constexpr, any floating `Type`); `WrapAngle` (canonical `[-Pi, Pi)`); `Max`/`Min`/`Clamp`/`Abs`/`Sin`/`Cos`/`Tan`/`Exp` — `constexpr`, `noexcept`, implementations in `Inline/Scalar.inl` | scalar math helpers and angle constants |
+| `Maths/SIMD/SIMD.hpp`, `SIMD/SIMDTypes.hpp`, `SIMD/Backend/` (`SIMDSSE`, `SIMDNeon`) | SIMD abstraction with per-architecture backends | hot math paths: wire vectorized ops through `SIMD.hpp`, never call intrinsics at call sites |
+| `Maths/Scalar.hpp` | `Concepts::CIsFloatingPoint`; constants `Pi<Type>`, `TwoPi<Type>`, `HalfPi<Type>`, `DegToRad<Type>`, `RadToDeg<Type>`, `Epsilon<Type>`; `IsEqual` (`Float32`/`Float64` overloads); `IsFinite` (constexpr, any floating `Type`); `WrapAngle` (canonical `[-Pi, Pi)`); `Max`/`Min`/`Clamp`/`Abs`/`Sin`/`Cos`/`Tan`/`Exp`: `constexpr`, `noexcept`, implementations in `Inline/Scalar.inl` | scalar math helpers and angle constants |
 
 ## Layout
 
@@ -112,7 +112,7 @@ live in `Source/Core/Tests/Functional/`.
 
 ## Notes for agents
 
-- Core is the reference implementation of the coding standard — when unsure
+- Core is the reference implementation of the coding standard: when unsure
   how to write Lumen code, mimic Core's headers.
 - For how and when to use `Algo` plus `TOptional`/`TExpected`/`FMonadic` at
   call sites, see `.agents/skills/core-abstractions.md`; the full std → Core

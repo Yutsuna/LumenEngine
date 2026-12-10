@@ -32,7 +32,7 @@ namespace
     static_assert( noexcept( std::declval<HAL::FPlatformMutex &>().TryLock() ) );
 
     /**
-     * Lock / Unlock — basic contract
+     * Lock / Unlock: basic contract
      */
 
     LUMEN_TEST( PlatformMutex_LockUnlock, BasicRoundTrip )
@@ -55,7 +55,7 @@ namespace
     }
 
     /**
-     * TryLock — non-recursive mutex must return false from the owning thread
+     * TryLock: non-recursive mutex must return false from the owning thread
      */
 
     LUMEN_TEST( PlatformMutex_TryLock, SucceedsWhenFree )
@@ -121,7 +121,7 @@ namespace
     }
 
     /**
-     * TUniqueLock — constructors
+     * TUniqueLock: constructors
      */
 
     LUMEN_TEST( PlatformMutex_UniqueLock, DefaultConstructionIsEmpty )
@@ -190,7 +190,7 @@ namespace
     }
 
     /**
-     * TUniqueLock — manual control
+     * TUniqueLock: manual control
      */
 
     LUMEN_TEST( PlatformMutex_UniqueLock, ManualUnlock )
@@ -223,7 +223,7 @@ namespace
     }
 
     /**
-     * TUniqueLock — TryLock
+     * TUniqueLock: TryLock
      */
 
     LUMEN_TEST( PlatformMutex_UniqueLock, TryLockWithoutMutexFails )
@@ -252,7 +252,7 @@ namespace
     }
 
     /**
-     * TUniqueLock — operator Bool
+     * TUniqueLock: operator Bool
      */
 
     LUMEN_TEST( PlatformMutex_UniqueLock, OperatorBool )
@@ -265,7 +265,7 @@ namespace
     }
 
     /**
-     * TUniqueLock — move semantics
+     * TUniqueLock: move semantics
      */
 
     LUMEN_TEST( PlatformMutex_UniqueLock, MoveConstructorTransfersOwnership )
@@ -275,7 +275,7 @@ namespace
         const HAL::TUniqueLock<HAL::FPlatformMutex> Moved( std::move( Original ) );
 
         LUMEN_CHECK_TRUE( Moved.IsLocked() );
-        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from state */
+        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from state */
         LUMEN_CHECK_FALSE( Original.IsLocked() );
         LUMEN_CHECK_TRUE( Original.Release() == nullptr );
     }
@@ -290,7 +290,7 @@ namespace
         Target = std::move( Source );
 
         LUMEN_CHECK_TRUE( Target.IsLocked() );
-        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from state */
+        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from state */
         LUMEN_CHECK_FALSE( Source.IsLocked() );
         LUMEN_CHECK_TRUE( MutexA.TryLock() );
         MutexA.Unlock();
@@ -306,7 +306,7 @@ namespace
     }
 
     /**
-     * TUniqueLock — Release
+     * TUniqueLock: Release
      */
 
     LUMEN_TEST( PlatformMutex_UniqueLock, ReleaseReturnsManagedMutex )

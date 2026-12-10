@@ -17,9 +17,9 @@ namespace TriangleGame
 
     /**
      * @class ATriangleActor
-     * @brief Integrates the spin and publishes its pose. Knows neither the bus, nor the input, nor the renderer.
-     * @details The engine generates Receive() from Messages and validates payloads before Handle(). The spatial
-     *          registry arrives through the world-built context; this actor never sees it.
+     * @brief Integrates the spin and publishes its pose. The engine generates Receive() from Messages and
+     *        validates payloads before Handle(); the spatial registry arrives through the world-built
+     *        context, which this actor never sees.
      */
     class ATriangleActor final : public TSpatialActor<ATriangleActor>
     {

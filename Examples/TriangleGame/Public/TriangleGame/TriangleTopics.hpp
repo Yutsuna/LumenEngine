@@ -18,10 +18,9 @@ namespace Topics
     {
 
         /**
-         * @brief Command topic: any module may drive the triangle spin, routed to the actor mailbox.
-         * @details Delivery is asynchronous and no outcome is returned: acceptance is observable through
-         *       SpinChanged, and a rejected payload is logged by the engine at dispatch. Several
-         *       sources are allowed; the last command wins.
+         * @brief Command topic: any module may drive the triangle spin, routed to the actor mailbox. Delivery
+         *        is asynchronous and no outcome is returned: acceptance is observable through SpinChanged, a
+         *        rejected payload is logged by the engine at dispatch, and the last command from any source wins.
          */
         inline constexpr Runtime::TBusCommandTopic<TriangleGame::FSetSpin> SetSpin{
             .Name = "Triangle.SetSpin",

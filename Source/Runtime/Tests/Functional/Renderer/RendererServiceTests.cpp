@@ -188,7 +188,7 @@ LUMEN_TEST( RendererAssetService, InvalidGeometryIsRejectedBeforeAllocation )
 {
     /**
      * INFO: Validation is synchronous at creation: a malformed descriptor fails the request
-     *       itself, consumes no identifier, and does not poison the registry — the next valid
+     *       itself, consumes no identifier, and does not poison the registry: the next valid
      *       creation still receives identifier 1 and opens normally.
      */
 

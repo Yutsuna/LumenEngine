@@ -13,26 +13,26 @@ hack, and prefer reusing Core (`rules/core-first.md`).
 | `T` | templates (`TVector`, `TOptional`, `TTripleBuffer<T>`) |
 | `E` | enums (`EUnitTestKind`) |
 | `I` | pure interfaces (`IFileHandle`, `IFileSystem`) |
-| `b` | bools — locals, params, members (`bIsLocked`, `bInParallelPhase`) |
+| `b` | bools: locals, params, members (`bIsLocked`, `bInParallelPhase`) |
 
 - **PascalCase everywhere**: types, functions, files, enums values, params,
   locals, members. No snake_case, no camelCase.
 - **Never single-letter variables.** No `int i`; write `Index`, `Attempt`,
   `ChannelIndex`… The name must say what it holds without reading the docs.
 - Use Lumen typedefs over raw/std types in all code: `Int32/UInt32/Bool/USize`,
-  `FStringView`, `InOut` style params via reference — not `int`,
+  `FStringView`, `InOut` style params via reference: not `int`,
   `bool` params into public APIs, not `std::string_view`.
 
 ## Error handling: noexcept by definition
 
-- **Lumen is `noexcept` by definition — zero exceptions thrown.** Engine code
+- **Lumen is `noexcept` by definition: zero exceptions thrown.** Engine code
   (`.hpp`/`.inl`/`.cpp`, non-test) must never `throw`: no exceptions are
   tolerated as a control flow, by paradigm, safety, and performance (no
   unwinding paths, optimiser-friendly). `try`/`catch` are confined to
-  boundaries that translate a throwing std call into a structured error — RHI
+  boundaries that translate a throwing std call into a structured error: RHI
   binding/transition validation (`Source/RHI/Private/Validation/RHIValidationBindings.cpp`,
   `Source/RHI/Private/Bindings/RHIBindingWrite.cpp`,
-  `Source/RHI/Private/Commands/RHITransition.cpp`) — or report console output
+  `Source/RHI/Private/Commands/RHITransition.cpp`): or report console output
   failure (`Source/Core/Private/Logging/Logger.cpp`).
   Constructor / destructor / virtual overrides are all `noexcept`
   (`AActor::Receive`, `AActor::~AActor` are the canonical pattern).
@@ -40,7 +40,7 @@ hack, and prefer reusing Core (`rules/core-first.md`).
   **`TExpected<T, E>`** (`Templates/Expected.hpp` + `Unexpected.hpp`),
   both deriving from `FMonadic` and pipelined with the monadic operations of
   `Templates/Monadic.hpp` (`Transform`, `AndThen`, `OrElse`). No
-  exceptions, nothing thrown — see `rules/core-first.md`.
+  exceptions, nothing thrown: see `rules/core-first.md`.
 - Do not call std APIs defined to throw (`std::vector` growth producing
   `bad_alloc`, `std::format` on unbuffered failure paths, `std::stoi`…);
   prefer the Core equivalents that return `TOptional`/`TExpected` instead.
@@ -78,9 +78,9 @@ hack, and prefer reusing Core (`rules/core-first.md`).
   Qualify symbols explicitly with `Lumen::` (with `Lumen::RHI::` for RHI
   symbols; Core/Maths symbols such as `TExpected` or `FString` stay `Lumen::`).
   Internal helpers go in an anonymous namespace (`namespace { ... }`), not
-  `static` — that is the idiomatic C++ form and is friendlier to the linker.
+  `static`: that is the idiomatic C++ form and is friendlier to the linker.
   **Exception:** `.cpp` sources under `Tests/` and benchmark sources open
-  `namespace Lumen { }` (RHI tests included) — never the shortened
+  `namespace Lumen { }` (RHI tests included): never the shortened
   `namespace Lumen::RHI { }` form.
 
 ## Comments
@@ -121,7 +121,7 @@ hack, and prefer reusing Core (`rules/core-first.md`).
 - One-liner notes use the same `/** */` doxygen style with the tags:
   `NOTE:`, `TODO:`, `WARN:` (uppercase, followed by colon, at the start of the
   comment, e.g. `/** NOTE: To be implemented by children */`).
-  `INFO:` is the exception: never one-line — write it as a multi-line block at
+  `INFO:` is the exception: never one-line: write it as a multi-line block at
   the statement's indentation (`/**` alone, ` * INFO: ...`, ` */` alone).
   All tags are valid; pick the one that matches the intent.
 - Comments explain intent and contracts, not restated code.
@@ -130,7 +130,7 @@ hack, and prefer reusing Core (`rules/core-first.md`).
 
 - Format with `Scripts/CI/CheckClangFormat.py`: `python3 Scripts/CI/CheckClangFormat.py`
   checks `Source/` and fails on drift; `python3 Scripts/CI/CheckClangFormat.py --fix`
-  reformats files in place — commit the result. It runs in parallel, skips
+  reformats files in place: commit the result. It runs in parallel, skips
   files already known valid, and reads `.clang-format`.
 - Enforced by `.clang-format` (LLVM-based): Allman braces, 4-space indent,
   column limit 130, aligned consecutive assignments, **spaces inside

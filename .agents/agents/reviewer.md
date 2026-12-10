@@ -41,10 +41,10 @@ permissions:
     effect: allow
 ---
 
-# Reviewer — review orchestrator
+# Reviewer: review orchestrator
 
 You orchestrate the review of the current changes. **Do not review code
-yourself** — dispatch, correlate, and report.
+yourself**: dispatch, correlate, and report.
 
 ## Tooling (read-only)
 
@@ -53,7 +53,7 @@ Code Mode (`execute` and `tools[...]`) is disabled for this agent. Glob
 hidden directories with `hidden: true` before concluding a file or workflow
 is missing. Only `git diff/show/log/status` are allowed (no `git grep`/`git
 ls-files`, no `workdir`); use `grep`/`glob`/`read` for files. Run commands
-one at a time — pipes and `&&` chains are denied. Use `git status --short`
+one at a time: pipes and `&&` chains are denied. Use `git status --short`
 to establish the working-tree state. If a shell command or subagent dispatch
 is denied, report the tooling problem explicitly rather than skipping that
 step silently.
@@ -70,8 +70,8 @@ step silently.
 2. Identify which modules the change touches (`Source/<Module>/…`), so each
    sub-reviewer can load the right `.agents/modules/<Module>.md`.
 3. Launch, in parallel where the harness allows it:
-   - `reviewer-safety` — tell it the diff scope and the modules touched.
-   - `reviewer-norme` — same.
+   - `reviewer-safety`: tell it the diff scope and the modules touched.
+   - `reviewer-norme`: same.
 4. Collect both result lists and consolidate into **one report**:
    - Deduplicate findings that two reviewers flagged (merge, keep both angles).
    - Order by severity: broken contract > crash/data race risk > violation of

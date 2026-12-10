@@ -41,7 +41,7 @@ namespace Runtime
      *          stay valid until the instance retires. Drag, wheel and extent changes broadcast
      *          to all instances whose world is still live; a closed world stops its instances'
      *          forwarding only. Released instances are drained (camera destroyed while the
-     *          world lives) at the head of every handler and at stop — an instance released
+     *          world lives) at the head of every handler and at stop: an instance released
      *          with no subsequent event survives until then, bounded by the provider lifetime.
      */
     class FEngineOrbitModule final : public FEngineModule

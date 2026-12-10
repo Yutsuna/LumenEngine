@@ -117,7 +117,7 @@ LUMEN_BENCHMARK_ARGS( AActor, RunFrameProcessMessages, 1, 16, 100 )
 }
 
 /**
- * Micro: lock-free FActorId allocation plus release of an unbound ID — the
+ * Micro: lock-free FActorId allocation plus release of an unbound ID: the
  * slot bookkeeping every spawn/despawn pays. Slots recycle through the free
  * list, so steady-state iterations do not allocate.
  */

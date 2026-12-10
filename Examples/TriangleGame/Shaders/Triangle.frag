@@ -1,6 +1,6 @@
 /**
  * @file Triangle.frag
- * @brief Fragment shader for the triangle game
+ * @brief Fragment shader for the triangle game.
  */
 
 #version 460 core

@@ -247,7 +247,7 @@ LUMEN_TEST( FActor_Lifecycle, IDChurnNeverReusesALiveGeneration )
         PreviousId = CurrentId;
     }
 
-    /** INFO: Every cycle recycles the slot with a fresh generation — no stale route survives. */
+    /** INFO: Every cycle recycles the slot with a fresh generation: no stale route survives. */
     LUMEN_CHECK_EQ( ReusedSlotCount, CycleCount - 1U );
     LUMEN_CHECK_EQ( SampledStaleCount, CycleCount / 10000U );
     LUMEN_CHECK_EQ( Probe.BeginCount.load( std::memory_order_acquire ), CycleCount );

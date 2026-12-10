@@ -142,7 +142,7 @@ namespace
             return;
         }
 
-        /** INFO: A is live [0,3), B is live [1,3) — they overlap and must not be placed at the same offset. */
+        /** INFO: A is live [0,3), B is live [1,3): they overlap and must not be placed at the same offset. */
         LUMEN_CHECK_HAS_VALUE( Builder.Write( *PassZero, *ResourceA, RHI::ERHIResourceState::UnorderedAccess ) );
         LUMEN_CHECK_HAS_VALUE( Builder.Write( *PassOne, *ResourceB, RHI::ERHIResourceState::UnorderedAccess ) );
         LUMEN_CHECK_HAS_VALUE( Builder.Read( *PassTwo, *ResourceA, RHI::ERHIResourceState::ShaderResource ) );

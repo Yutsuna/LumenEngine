@@ -12,10 +12,10 @@
 Owns the engine's forward-pass GLSL contract as a single include-only header,
 `Public/Lumen/Forward.glsl`, included by root shaders after `#version 460 core`:
 
-- `LUMEN_ATTRIB_POSITION 0` / `LUMEN_ATTRIB_COLOR 1` — the fixed locations the
+- `LUMEN_ATTRIB_POSITION 0` / `LUMEN_ATTRIB_COLOR 1`: the fixed locations the
   renderer's forward pass declares (`RenderForwardPass.cpp`).
 - One std140 block `LumenForward` (instance `Frame`, binding 0) holding `View`,
-  `Projection`, `World` at byte offsets 0/64/128 — the 192 inline-constant
+  `Projection`, `World` at byte offsets 0/64/128: the 192 inline-constant
   bytes the forward pass writes (`FForwardInlineConstants` in Renderer is the
   C++ source of this layout). `ValidateForwardShaderProgram` in ShaderCompiler
   enforces the name, instance, binding and member offsets at load/build time.

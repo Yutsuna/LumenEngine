@@ -37,7 +37,7 @@ constexpr Lumen::USize MaxSpawnActors = 4096U;
 
 /**
  * @class FBenchNullActor
- * @brief Actor with no behaviour — isolates the pure spawn/teardown path.
+ * @brief Actor with no behaviour: isolates the pure spawn/teardown path.
  */
 class FBenchNullActor final : public Lumen::AActor
 {
@@ -63,7 +63,7 @@ public:
 /**
  * @class FBenchSceneActor
  * @brief Actor moving every frame: Receive counts, OnTick pushes the new
- *        transform into the spatial registry — the per-entity work of a
+ *        transform into the spatial registry: the per-entity work of a
  *        real scene frame, including the world's Publish.
  */
 class FBenchSceneActor final : public Lumen::AActor
@@ -142,7 +142,7 @@ void PopulateWorldWithSceneActors ( Lumen::FWorld &World, const Lumen::USize Act
  * Macro kind on purpose: the paused-out world construction/destruction is
  * not free in wall time, and Micro calibration would multiply it by up to
  * ~1e6 iterations (100k calibrated iterations x 10 samples at Argument=1)
- * with no output until the size completes — it reads as an infinite loop.
+ * with no output until the size completes: it reads as an infinite loop.
  * One iteration per sample keeps the same timed section at bounded cost.
  */
 LUMEN_MACRO_BENCHMARK_ARGS( FWorld, SpawnActors, 1, 8, 64, 512, MaxSpawnActors )
@@ -165,7 +165,7 @@ LUMEN_MACRO_BENCHMARK_ARGS( FWorld, SpawnActors, 1, 8, 64, 512, MaxSpawnActors )
 }
 
 /**
- * Macro: one full FWorld::Tick on a 100-actor scene — deferred-command sweep,
+ * Macro: one full FWorld::Tick on a 100-actor scene: deferred-command sweep,
  * parallel RunFrame over every actor (transform update + registry publish).
  */
 LUMEN_MACRO_BENCHMARK( FWorld, TickFrame100Actors )
@@ -173,7 +173,7 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame100Actors )
     Lumen::FWorld World;
     PopulateWorldWithSceneActors( World, SmallSceneActorCount );
 
-    /** INFO: Untimed warm-up — first Publish after registration does a full
+    /** INFO: Untimed warm-up: first Publish after registration does a full
      *        metadata copy, and the parallel executor needs a tick to spin up. */
     static_cast<void>( World.Tick( FrameDeltaTime ) );
 
@@ -191,7 +191,7 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActors )
     Lumen::FWorld World;
     PopulateWorldWithSceneActors( World, MediumSceneActorCount );
 
-    /** INFO: Untimed warm-up — see TickFrame100Actors. */
+    /** INFO: Untimed warm-up: see TickFrame100Actors. */
     static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
@@ -201,7 +201,7 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActors )
 }
 
 /**
- * Macro: same full-frame tick as TickFrame100Actors, on a 10000-actor scene —
+ * Macro: same full-frame tick as TickFrame100Actors, on a 10000-actor scene:
  * measures how the parallel phase and the spatial publish scale.
  */
 LUMEN_MACRO_BENCHMARK( FWorld, TickFrame10kActors )
@@ -209,7 +209,7 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame10kActors )
     Lumen::FWorld World{ Lumen::FWorldDesc{ .MaxActors = LargeSceneActorCount } };
     PopulateWorldWithSceneActors( World, LargeSceneActorCount );
 
-    /** INFO: Untimed warm-up — see TickFrame100Actors. */
+    /** INFO: Untimed warm-up: see TickFrame100Actors. */
     static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
@@ -220,7 +220,7 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame10kActors )
 
 /**
  * Macro: a 1000-actor frame where every actor also receives one inbound
- * message (Broadcast + Tick) — exercises the mailbox fence, message
+ * message (Broadcast + Tick): exercises the mailbox fence, message
  * processing and the MaxMessagesPerTick path inside the world tick.
  */
 LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActorsWithMail )
@@ -231,7 +231,7 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActorsWithMail )
     const Lumen::FMessage Message = Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorId,
                                                            Lumen::FTickPayload{ .DeltaTime = FrameDeltaTime } );
 
-    /** INFO: Untimed warm-up — see TickFrame100Actors. */
+    /** INFO: Untimed warm-up: see TickFrame100Actors. */
     static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )

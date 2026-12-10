@@ -167,7 +167,7 @@ LUMEN_TEST( FWorld_Capacity, PendingSpawnsAreRetiredWhenWorldIsDestroyed )
         const TExpected<FActorRef, EActorSpawnError> Pending = World.SpawnActorDeferred<FNoopActor>();
         LUMEN_CHECK_HAS_VALUE( Pending );
         PendingId = Pending->GetId();
-        /** INFO: No tick — the spawn command is still queued when the world dies. */
+        /** INFO: No tick: the spawn command is still queued when the world dies. */
     }
 
     const UInt64 Before = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::StaleActor );
@@ -298,7 +298,7 @@ LUMEN_TEST( FWorldDesc_Validate, RejectsCapacitiesBeyondTheReserveBoundAndUnknow
 
     /**
      * INFO: The constructor reserves from every scalar below unguarded, so the gate bounds them
-     *       all — a deferred queue near USize max must fail validation, not terminate inside
+     *       all: a deferred queue near USize max must fail validation, not terminate inside
      *       the noexcept FWorld constructor.
      */
     FWorldDesc BeyondDeferred;

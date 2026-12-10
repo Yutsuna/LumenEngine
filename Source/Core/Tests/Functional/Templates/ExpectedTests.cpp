@@ -269,7 +269,7 @@ namespace
 
         LUMEN_CHECK_TRUE( Exp.HasValue() );
         LUMEN_CHECK_EQ( *Exp, "HelloLumen" );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( SourceText.empty() );
     }
 
@@ -289,7 +289,7 @@ namespace
 
         LUMEN_CHECK_FALSE( Exp.HasValue() );
         LUMEN_CHECK_EQ( Exp.Error(), "CustomError" );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( ErrorText.empty() );
     }
 
@@ -325,7 +325,7 @@ namespace
         const TUnexpected<FString> Unexp = MakeUnexpected<FString>( std::move( ErrorText ) );
 
         LUMEN_CHECK_EQ( Unexp.Error(), "MovedError" );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( ErrorText.empty() );
     }
 
@@ -339,7 +339,7 @@ namespace
     LUMEN_TEST( Expected_Copy, Value )
     {
         constexpr TExpected<Int32, EExpectedTestError> Original( 42 );
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         constexpr TExpected<Int32, EExpectedTestError> Copy( Original );
 
         LUMEN_CHECK_TRUE( Copy.HasValue() );
@@ -349,7 +349,7 @@ namespace
     LUMEN_TEST( Expected_Copy, Error )
     {
         constexpr TExpected<Int32, EExpectedTestError> Original( FUnexpect{}, EExpectedTestError::ErrorA );
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         constexpr TExpected<Int32, EExpectedTestError> Copy( Original );
 
         LUMEN_CHECK_FALSE( Copy.HasValue() );
@@ -779,7 +779,7 @@ namespace
 
         LUMEN_CHECK_FALSE( Exp.HasValue() );
         LUMEN_CHECK_EQ( Exp.Error(), "VoidError" );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( ErrorText.empty() );
     }
 
@@ -795,7 +795,7 @@ namespace
     LUMEN_TEST( ExpectedVoid_Copy, Value )
     {
         const TExpected<void, EExpectedTestError> Original;
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         const TExpected<void, EExpectedTestError> Copy( Original );
 
         LUMEN_CHECK_TRUE( Copy.HasValue() );
@@ -804,7 +804,7 @@ namespace
     LUMEN_TEST( ExpectedVoid_Copy, Error )
     {
         constexpr TExpected<void, EExpectedTestError> Original( FUnexpect{}, EExpectedTestError::ErrorA );
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         constexpr TExpected<void, EExpectedTestError> Copy( Original );
 
         LUMEN_CHECK_FALSE( Copy.HasValue() );

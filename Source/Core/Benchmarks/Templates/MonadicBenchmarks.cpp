@@ -27,7 +27,7 @@ volatile Lumen::Int32 GMonadicSeed = 5;
 /** @brief OrElse calls per timed iteration: serialises the copy's atomic increment. */
 constexpr Lumen::Int32 OrElseCalls = 64;
 
-/** @brief Produces FPayload by value — the temporary F3 investigates. */
+/** @brief Produces FPayload by value: the temporary F3 investigates. */
 LUMEN_NO_INLINE FPayload MakeHeavyPayload ( const Lumen::Int32 InSeed ) noexcept
 {
     return FPayload( InSeed );
@@ -67,7 +67,7 @@ LUMEN_NO_INLINE FCopyOnlyExpected MakeCopyOnlyRecovery ( const Lumen::Int32 &InE
  */
 
 /**
- * Micro: F3 baseline — TOptional::Transform uses MonadicEmplace, constructing
+ * Micro: F3 baseline: TOptional::Transform uses MonadicEmplace, constructing
  * the callback result directly in the destination storage.
  */
 LUMEN_BENCHMARK( FMonadic, TransformOptionalInPlace )
@@ -82,7 +82,7 @@ LUMEN_BENCHMARK( FMonadic, TransformOptionalInPlace )
 }
 
 /**
- * Micro: F3 regression guard — TExpected::MonadicEmplace constructs the
+ * Micro: F3 regression guard: TExpected::MonadicEmplace constructs the
  * callback result directly in storage, matching the TOptional baseline.
  */
 LUMEN_BENCHMARK( FMonadic, TransformExpectedExtraMove )
@@ -97,7 +97,7 @@ LUMEN_BENCHMARK( FMonadic, TransformExpectedExtraMove )
 }
 
 /**
- * Micro: F4 baseline — Transform on an lvalue does not consume the source,
+ * Micro: F4 baseline: Transform on an lvalue does not consume the source,
  * so no second move of the container takes place.
  */
 LUMEN_BENCHMARK( FMonadic, TransformLValueKeepsSource )
@@ -115,7 +115,7 @@ LUMEN_BENCHMARK( FMonadic, TransformLValueKeepsSource )
 }
 
 /**
- * Micro: F4 regression guard — Transform on an rvalue resets the optional
+ * Micro: F4 regression guard: Transform on an rvalue resets the optional
  * after building the result, without move-constructing a consumption guard.
  * The source is rebuilt identically every iteration in both variants.
  */
@@ -134,7 +134,7 @@ LUMEN_BENCHMARK( FMonadic, TransformRValueConsumesSource )
 }
 
 /**
- * Micro: F9 — ValueOr evaluates its argument before the call, so MakeFallback
+ * Micro: F9: ValueOr evaluates its argument before the call, so MakeFallback
  * runs even though Source always holds a value.
  */
 LUMEN_BENCHMARK( FMonadic, ValueOrEagerFallback )
@@ -149,7 +149,7 @@ LUMEN_BENCHMARK( FMonadic, ValueOrEagerFallback )
 }
 
 /**
- * Micro: F9 regression guard — ValueOrElse skips MakeFallback on success.
+ * Micro: F9 regression guard: ValueOrElse skips MakeFallback on success.
  */
 LUMEN_BENCHMARK( FMonadic, ValueOrElseLazyFallback )
 {
@@ -166,7 +166,7 @@ LUMEN_BENCHMARK( FMonadic, ValueOrElseLazyFallback )
 }
 
 /**
- * Micro: F9 baseline — fallback computed once before the timed loop.
+ * Micro: F9 baseline: fallback computed once before the timed loop.
  */
 LUMEN_BENCHMARK( FMonadic, ValueOrConstantFallback )
 {
@@ -181,7 +181,7 @@ LUMEN_BENCHMARK( FMonadic, ValueOrConstantFallback )
 }
 
 /**
- * Micro: F10 — OrElse on an lvalue returns TSelfType<Self>, copying the valid
+ * Micro: F10: OrElse on an lvalue returns TSelfType<Self>, copying the valid
  * container. The payload's copy performs an atomic increment, its move does not.
  */
 LUMEN_BENCHMARK( FMonadic, OrElseLValueCopiesContainer )
@@ -201,7 +201,7 @@ LUMEN_BENCHMARK( FMonadic, OrElseLValueCopiesContainer )
 }
 
 /**
- * Micro: F10 baseline — OrElse on an rvalue moves the valid container, so the
+ * Micro: F10 baseline: OrElse on an rvalue moves the valid container, so the
  * atomic increment is not paid. Both variants rebuild the source identically.
  */
 LUMEN_BENCHMARK( FMonadic, OrElseRValueMovesContainer )

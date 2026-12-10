@@ -221,7 +221,7 @@ LUMEN_TEST( FMessage_Make, HeaderOnlyKeepsPayloadZeroed )
     LUMEN_CHECK_EQ( Msg.Type, MessageType );
 
     /**
-     * INFO: Header-only Make documents PayloadSize as 0 — the absence of a
+     * INFO: Header-only Make documents PayloadSize as 0: the absence of a
      *       payload is now observable instead of assumed.
      */
     LUMEN_CHECK_EQ( Msg.PayloadSize, 0U );
@@ -255,7 +255,7 @@ LUMEN_TEST( FMessage_Make, PayloadRoundTrips )
     LUMEN_CHECK_EQ( Msg.Type, MessageType );
 
     /**
-     * INFO: Make<T> documents PayloadSize as the payload size — the new header
+     * INFO: Make<T> documents PayloadSize as the payload size: the new header
      *       contract must be observable from the produced message.
      */
     LUMEN_CHECK_EQ( Msg.PayloadSize, static_cast<UInt16>( sizeof( FBooleanPayload ) ) );

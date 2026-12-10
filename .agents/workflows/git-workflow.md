@@ -16,7 +16,7 @@ Example: Feat(AppCore): #142 Add SDL3 window support
 - `PRScope` = a top-level directory under `Source/` (auto-discovered at
   validation time, so `Renderer`, `RHI`, … are valid even as WIP modules)
   or `Lumen`.
-- The `#<number>` must reference a **real Issue** of this repo — PR numbers
+- The `#<number>` must reference a **real Issue** of this repo: PR numbers
   are rejected (`Not an issue` if it points at a PR).
 - `Description` must start with an uppercase letter.
 - CI (`name: CI` in `.github/workflows/Ci.yml`, jobs `Build Linux` :17 and

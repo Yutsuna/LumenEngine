@@ -14,10 +14,6 @@
 namespace
 {
 
-/**
- * INFO: Triangle Position Geometry
- */
-
 constexpr Lumen::Maths::FVec3f TrianglePositions[] = {
     { 0.0F, 0.62F, 0.0F },
     { -0.62F, -0.45F, 0.0F },
@@ -78,13 +74,13 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
     LUMEN_EXPECT_INTO( Triangle, World.Spawn<ATriangleActor>( SpawnDesc ) );
 
     /**
-     * INFO: Open the Render Session. Capacities derive from the world; readback follow the launch configuration.
+     * INFO: Open the Render Session. Capacities derive from the world; readback follows the launch configuration.
      */
 
     LUMEN_EXPECT_INTO( Session, CallService( Topics::Renderer::OpenSession, FRenderSessionDesc{ .World = World } ) );
 
     /**
-     * INFO: Wiring inputs actions to the Triangle actor.
+     * INFO: Wiring input actions to the Triangle actor.
      */
 
     Route( Topics::Triangle::SetSpin, Triangle );

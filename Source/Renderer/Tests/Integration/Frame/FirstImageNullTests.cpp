@@ -462,7 +462,7 @@ namespace
          *       key, one differs by culling. With the pinned session default the cache holds
          *       three entries after the first frame; releasing both None materials evicts
          *       their shared entry (proxies fall back to the default), and releasing the last
-         *       material leaves only the pinned default — churn cannot grow the cache.
+         *       material leaves only the pinned default: churn cannot grow the cache.
          */
 
         RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();

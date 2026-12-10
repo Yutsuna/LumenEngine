@@ -33,7 +33,7 @@ LUMEN_TEST( Shaders, ForwardHeaderIsPackagedBesideTheTestBinary )
 
     /**
      * INFO: The contract is pinned textually: define order, then block member
-     *       order (the forward pass writes by byte offset), and no #version —
+     *       order (the forward pass writes by byte offset), and no #version:
      *       the header is include-only, after the root shader's #version.
      */
 

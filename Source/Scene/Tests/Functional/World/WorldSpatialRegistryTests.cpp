@@ -499,7 +499,7 @@ LUMEN_TEST( FSpatialRegistry_UpdateTransform, ConcurrentSameEntityWritesSerializ
     LUMEN_CHECK_EQ( Snapshot.EntityIDs[0], EntityId );
 
     /** INFO: After serialization the observed matrix must be one of the writes verbatim
-     *        — never a torn / mixed matrix produced by two interleaved writers. */
+     *       : never a torn / mixed matrix produced by two interleaved writers. */
     Bool bMatched = false;
     for ( UInt32 Index = 0U; Index < ThreadCount; ++Index )
     {

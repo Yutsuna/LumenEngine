@@ -877,7 +877,7 @@ LUMEN_TEST( FEngineModule_Relay, SlotTurnoverDoesNotReplayDeadGeneration )
      * INFO: Pinned scenario: ONE world, sequential spawn A -> destroy -> spawn B, with no other
      *       world active and no interleaved allocation. The actor registry is process-global and
      *       allocates slots LIFO, so under exactly this pin B deterministically recycles A's slot
-     *       with the next generation — and must not inherit A's cached projection.
+     *       with the next generation: and must not inherit A's cached projection.
      */
     Runtime::FEngineBus Bus;
     Runtime::FEngineWorldModule Module( Bus );
@@ -1008,7 +1008,7 @@ LUMEN_TEST( FEngineModule_Relay, InvalidPayloadPublishesNothing )
 
     /**
      * INFO: The sentinel payload is journaled by routing, refused at typed dispatch, and
-     *       Handle never runs — so no event exists to relay.
+     *       Handle never runs: so no event exists to relay.
      */
     Probe.SendRoute( FRoutedProbePayload{ .Value = 13U } );
     Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );

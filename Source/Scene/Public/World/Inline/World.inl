@@ -82,7 +82,7 @@ Lumen::FWorld::SpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Ar
 
     /**
      * INFO: Atomic spatial spawn order: construct with context, insert into the world, register spatially,
-     *       commit the initial transform, and only then activate — OnSpawn may SetTransform/Emit against a
+     *       commit the initial transform, and only then activate: OnSpawn may SetTransform/Emit against a
      *       fully registered actor. Every failure after insertion rolls the whole spawn back.
      */
     LUMEN_EXPECT( Spawned, SpawnActorCore<ActorType>( false, std::forward<Args>( InArgs )... ) );

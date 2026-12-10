@@ -123,7 +123,7 @@ namespace
     static_assert( not std::is_constructible_v<TSharedPtr<FSharedDerived>, const TSharedRef<FSharedBase> &> );
 
     /**
-     * SharedRef — Construction
+     * SharedRef: Construction
      */
 
     LUMEN_TEST( SharedRef_Constructor, MakeSharedBuildsObjectExactlyOnce )
@@ -204,7 +204,7 @@ namespace
     }
 
     /**
-     * SharedRef — Reference Counting
+     * SharedRef: Reference Counting
      */
 
     LUMEN_TEST( SharedRef_ReferenceCount, CopiesShareTheSameObject )
@@ -213,7 +213,7 @@ namespace
         const TSharedRef<FSharedLifetimeObject> Ref = MakeShared<FSharedLifetimeObject>( State );
 
         {
-            // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+            // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
             const TSharedRef<FSharedLifetimeObject> Copy( Ref );
 
             LUMEN_CHECK_EQ( Copy.GetSharedReferenceCount(), 2U );
@@ -249,7 +249,7 @@ namespace
         FSharedState State;
         const TSharedRef<FSharedBase> Base = MakeShared<FSharedDerived>( State, 3 );
 
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         const TSharedRef<FSharedBase> Copy( Base );
 
         LUMEN_CHECK_EQ( Copy.GetSharedReferenceCount(), 2U );
@@ -257,7 +257,7 @@ namespace
     }
 
     /**
-     * SharedRef — Assignment
+     * SharedRef: Assignment
      */
 
     LUMEN_TEST( SharedRef_Assignment, CopyAssignReplacesManagedObject )
@@ -353,7 +353,7 @@ namespace
     }
 
     /**
-     * SharedPtr — Construction
+     * SharedPtr: Construction
      */
 
     LUMEN_TEST( SharedPtr_Constructor, DefaultAndNullPointersStayInvalid )
@@ -428,7 +428,7 @@ namespace
     }
 
     /**
-     * SharedPtr — Copy / Move
+     * SharedPtr: Copy / Move
      */
 
     LUMEN_TEST( SharedPtr_Lifetime, CopyKeepsObjectAliveForAllOwners )
@@ -439,7 +439,7 @@ namespace
             const TSharedPtr<FSharedLifetimeObject> First = MakeShared<FSharedLifetimeObject>( State );
 
             {
-                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
                 const TSharedPtr<FSharedLifetimeObject> Second( First );
 
                 LUMEN_CHECK_TRUE( First.Get() == Second.Get() );
@@ -466,9 +466,9 @@ namespace
 
             LUMEN_CHECK_TRUE( Target.IsValid() );
             LUMEN_CHECK_EQ( Target->GetValue(), 6 );
-            // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+            // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
             LUMEN_CHECK_TRUE( Origin.Get() == nullptr );
-            // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+            // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
             LUMEN_CHECK_FALSE( Origin.IsValid() );
 
             const TSharedPtr<FSharedLifetimeObject> Ghost( std::move( Origin ) );
@@ -487,11 +487,11 @@ namespace
 
         const TSharedPtr<FSharedLifetimeObject> Target( std::move( Origin ) );
         // Copying the moved-from source is the test subject: verify the copy stays empty.
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         const TSharedPtr<FSharedLifetimeObject> Copy( Origin ); // NOLINT(performance-unnecessary-copy-initialization)
 
         LUMEN_CHECK_FALSE( Copy.IsValid() );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( Origin.Get() == nullptr );
         LUMEN_CHECK_TRUE( Target.IsValid() );
     }
@@ -508,9 +508,9 @@ namespace
 
         LUMEN_CHECK_TRUE( First.Get() == Expected );
         LUMEN_CHECK_EQ( First->GetValue(), 2 );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_FALSE( Second.IsValid() );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( Second.Get() == nullptr );
         LUMEN_CHECK_EQ( FirstState.Alive, 0 );
         LUMEN_CHECK_EQ( FirstState.Destroyed, 1 );
@@ -593,7 +593,7 @@ namespace
     }
 
     /**
-     * SharedPtr — Access
+     * SharedPtr: Access
      */
 
     LUMEN_TEST( SharedPtr_Access, DereferenceAndBoolConversion )
@@ -629,7 +629,7 @@ namespace
     }
 
     /**
-     * SharedPtr — Comparisons
+     * SharedPtr: Comparisons
      */
 
     LUMEN_TEST( SharedPtr_Comparison, SameObjectComparesEqual )

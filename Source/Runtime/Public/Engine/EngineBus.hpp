@@ -127,8 +127,8 @@ namespace Runtime
     /**
      * @struct FBusRequestContext
      * @brief Identity of the module issuing one synchronous request.
-     * @details Passed explicitly to the responder on every dispatch — never stored on the
-     *          bus — so nested requests from inside a handler keep their own caller. An
+     * @details Passed explicitly to the responder on every dispatch (never stored on the
+     *          bus), so nested requests from inside a handler keep their own caller. An
      *          empty caller marks a caller-less request (direct bus use in tests and tools);
      *          services that scope names by caller reject it with a precise error.
      */
@@ -145,7 +145,7 @@ namespace Runtime
          * @details The token is a pure function of the type (FHash::TypeHash), never the
          *          address of a function-local static: this header is instantiated in every
          *          module and in the game executable, and each binary would own a distinct
-         *          static — the tokens would never compare equal across a DLL boundary.
+         *          static: the tokens would never compare equal across a DLL boundary.
          */
         template <typename TPayload> [[nodiscard]] UInt64 GetBusTypeToken () noexcept;
 

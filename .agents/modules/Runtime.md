@@ -10,10 +10,10 @@
 
 ## Public surface
 
-- `Engine/EngineConfig.hpp` — the single global engine configuration. Launch
+- `Engine/EngineConfig.hpp`: the single global engine configuration. Launch
   produces this type directly and Runtime consumes the same object. Backend
   selection uses `ERendererBackend`, not a second string-based setting.
-- `Engine/EngineRuntime.hpp` — `FEngineRuntime` composition root, `Start`,
+- `Engine/EngineRuntime.hpp`: `FEngineRuntime` composition root, `Start`,
   `Run`, `Stop`, `RequestExit`, `AddModule` (appends a client `FEngineModule`
   after the engine providers, before `Start`), bus access, `FEngineRunSummary`
   and the free `Run(FEngineConfig, const TDelegateCallback<FEngineRuntime &> &)`
@@ -26,15 +26,15 @@
   exit topics and OS signals; shutdown runs in reverse provider order. World
   fixed stepping remains inside `FWorld::Tick`, not in a second Runtime
   scheduler.
-- `Errors/RuntimeError.hpp` — structured Runtime lifecycle failures
+- `Errors/RuntimeError.hpp`: structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
-- `Errors/RuntimeErrorConversion.hpp` — exhaustive `ConvertError` overloads into `FRuntimeError`
+- `Errors/RuntimeErrorConversion.hpp`: exhaustive `ConvertError` overloads into `FRuntimeError`
   (`EBusError`, `EActorSpawnError`, `ESpatialRegistryError`, `EOrbitControllerError`, `EWorldIngressError`,
   `FRendererError`, `FShaderCompileError`;
   renderer messages moved, enum codes mapped with per-code messages), `FEngineModule::CallService`
   bus flattening (transport failures prefixed with the topic name) and `LUMEN_LOG_DISCARD` terminal
   logging for void handlers (enum errors logged by reflected name via `Meta::EnumName`).
-- `Engine/EngineBus.hpp` — three explicit bus contracts: event topics (optional/latest
+- `Engine/EngineBus.hpp`: three explicit bus contracts: event topics (optional/latest
   retention), command topics (`TBusCommandTopic`, fire-and-forget `Send`, no retention,
   drops without a subscriber counted in `GetDroppedCommandCount` and terminally logged
   once per drop episode) and synchronous single-responder requests. Required-wiring
@@ -46,12 +46,12 @@
   duplicate registration ignored, detach/world-retire purge via tombstones. The world
   provider calls `DispatchActorEvents` on the game thread after a successful tick and
   after the journal clear; a failed tick publishes nothing (absence of an event never
-  proves non-emission — subscribe to `World.TickFailed` to distinguish). Synchronous
+  proves non-emission: subscribe to `World.TickFailed` to distinguish). Synchronous
   requests carry an explicit `FBusRequestContext` (the issuing module's name, injected
   by `FEngineModule::Request`; empty for caller-less bus requests) threaded through the
   erased dispatch, never stored on the bus. All service
   topics live under `Lumen::Topics`.
-- `Services/InputService.hpp` — neutral keyboard/mouse events plus named actions.
+- `Services/InputService.hpp`: neutral keyboard/mouse events plus named actions.
   `FInputMouseMove` carries absolute `X/Y` plus raw, unscaled `DeltaX/DeltaY` from the previous
   move published by the same provider (zero on the first move); the application provider owns
   the position history. `FInputAxis2DAction`/`FInputButtonAction` are data bindings: subscribing
@@ -59,14 +59,14 @@
   (same name + different bindings = wiring error naming both modules) and materializes a
   `Latest` axis topic / press-only button topic. `Input.FocusChanged` follows the synthetic
   releases the application provider publishes on focus loss.
-- `Services/OrbitService.hpp` — instanced engine orbit cameras: `Orbit.Create`
+- `Services/OrbitService.hpp`: instanced engine orbit cameras: `Orbit.Create`
   (`FOrbitDesc` -> copyable `FOrbitHandle` lease, strong `FOrbitId` per instance) and the
   `Orbit.Reset` command targeted by weak `FOrbitRef` (stale refs are no-ops).
-- `Services/WindowService.hpp` — retained `FNativeWindowHandles` and title
+- `Services/WindowService.hpp`: retained `FNativeWindowHandles` and title
   command. The topic is optional for headless subscribers. `Topics::Window::Extent`
   (`FRenderExtent3D`, `Latest`) carries the drawable size by value for clients; both window
   providers build it through the shared `MakeWindowExtent` helper (2D, depth 1).
-- `Services/WorldService.hpp` — move-only `FWorldOwner` controlling logical closure and copyable
+- `Services/WorldService.hpp`: move-only `FWorldOwner` controlling logical closure and copyable
   `FWorldHandle` leases retaining storage. `World.Create` returns the owner; the owner converts implicitly
   to a handle for descriptors. Owner reset/provider stop immediately gates control operations (`WorldClosed`)
   without destroying retained storage or joining world workers in a public handle. Empty handles report
@@ -86,7 +86,7 @@
   retains the attachment handles (`FMeshAttachment` and `FSpawnDesc`, defined in `RendererAssetHandles.hpp`);
   the Scene world stores only POD ids. Handles are released on detach, on
   logical close, and by the provider tick-end purge once the actor no longer exists.
-- `Services/RendererService.hpp` — copyable `FRenderSession` leases. Releasing a handle only decrements
+- `Services/RendererService.hpp`: copyable `FRenderSession` leases. Releasing a handle only decrements
   its atomic public-lease count; the last release requests provider closure and never joins on the caller.
   The provider drains at `Frame.PreRender`, before a subsequent `OpenSession`, and at provider stop; it alone
   joins the renderer before releasing the world lease. `FRenderSessionDesc::World` is a world handle by value.
@@ -104,7 +104,7 @@
   ShaderFailed` on failure, no identifier consumed). Live assets replay at `OpenSession` (capacity
   overflow fails naming the asset identifier, registry retained for retry); after open, creation/release
   queue as ordered renderer commands and dynamic failures publish on `Renderer.AssetFailed`.
-- `Services/ShaderService.hpp` — shader program manifests (`FShaderManifest`/
+- `Services/ShaderService.hpp`: shader program manifests (`FShaderManifest`/
   `FShaderManifestEntry`: owner module plus logical name and module-scoped relative
   `.vert`/`.frag` files) and the `Shader.Load` request topic. The provider scopes a
   logical name by the caller's module (`Triangle` → `TriangleGame/Triangle`); a name
@@ -114,7 +114,7 @@
   `FShaderManifestRegistrar`) is drained atomically by `FEngineRuntime::Start`
   (a rejected batch registers nothing, leaves the registry intact and stops the
   Runtime); `FEngineRuntime::RegisterShaderManifest` forwards one manifest explicitly.
-- `Services/NativeWindowEventsService.hpp` — native creation requests carry
+- `Services/NativeWindowEventsService.hpp`: native creation requests carry
   `FGenericWindowDescription` directly; resize events carry the window pointer.
 
 ## Composition, channels and threading
@@ -196,27 +196,27 @@ backend objects remain behind Renderer.
 
 ## Tests
 
-- `Tests/Functional/Errors/RuntimeErrorConversionTests.cpp` — conversion exhaustiveness,
+- `Tests/Functional/Errors/RuntimeErrorConversionTests.cpp`: conversion exhaustiveness,
   `LUMEN_EXPECT` propagation into `FRuntimeError`, `CallService` success/inner/transport paths
   and discard descriptions.
-- `Tests/Functional/Engine/EngineBusTests.cpp` — retention, required wiring,
+- `Tests/Functional/Engine/EngineBusTests.cpp`: retention, required wiring,
   duplicate responders, request replies, void requests, unsubscribe and detach.
-- `Tests/Functional/Engine/EngineRuntimeTests.cpp` — headless phase order,
+- `Tests/Functional/Engine/EngineRuntimeTests.cpp`: headless phase order,
   `MaxFrames`, exit-topic termination and clean shutdown with external world/session leases.
-- `Tests/Functional/World/WorldServiceTests.cpp` — stable world scheduling, journal clearing,
+- `Tests/Functional/World/WorldServiceTests.cpp`: stable world scheduling, journal clearing,
   owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain.
-- `Tests/Functional/Renderer/RendererServiceTests.cpp` — geometry/capacity plumbing, session copies,
+- `Tests/Functional/Renderer/RendererServiceTests.cpp`: geometry/capacity plumbing, session copies,
   deferred closure on pre-render/reopen, worker release and world storage retained by a session.
-- `Tests/Functional/Shader/ShaderServiceTests.cpp` — scoped loads (caller, qualified, caller-less
+- `Tests/Functional/Shader/ShaderServiceTests.cpp`: scoped loads (caller, qualified, caller-less
   rejection, unknown scoped key), idempotent reload, transactional manifest validation, missing
   header at Start, registry take/drain accounting and `FEngineRuntime` forwarding.
-- `Tests/Functional/Orbit/OrbitServiceTests.cpp` — orbit provider: sensitivity scaling (bitwise
+- `Tests/Functional/Orbit/OrbitServiceTests.cpp`: orbit provider: sensitivity scaling (bitwise
   equivalence), drag gating incl. focus interruption, unscaled wheel, extent resize/guard,
   pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted
   reset, release drain) and owner-closure forwarding gates.
-- `Tests/Functional/Input/InputServiceTests.cpp` — action registry: axis math (opposites,
+- `Tests/Functional/Input/InputServiceTests.cpp`: action registry: axis math (opposites,
   diagonal, repeats), button edges, collisions naming both modules, shared actions, config
   overrides, unregister-on-stop lifetime, headless neutral axis, focus-loss zeroing.
-- `Tests/Functional/Engine/EngineApplicationModuleTests.cpp` — provider mouse history: first move
+- `Tests/Functional/Engine/EngineApplicationModuleTests.cpp`: provider mouse history: first move
   reports a zero delta, subsequent moves report raw per-move deltas; focus-loss synthetic
   releases in press order and idempotent physical releases.

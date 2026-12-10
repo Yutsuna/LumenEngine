@@ -120,7 +120,7 @@ struct FOrbitRef final
  * @struct FOrbitDesc
  * @brief Inputs for creating one orbit camera in a world.
  * @details The initial camera state defaults are owned by FOrbitCameraState (single source);
- *          only the framing the game authors — distance, target — needs naming. The aspect
+ *          only the framing the game authors (distance, target) needs naming. The aspect
  *          ratio is not part of the descriptor: the provider seeds it from the latest
  *          Window.Extent (1:1 until the first extent arrives).
  */

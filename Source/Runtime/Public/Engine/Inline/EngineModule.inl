@@ -418,7 +418,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::Subscribe ( 
 
     /**
      * INFO: Same register-first contract as the axis overload; button topics retain nothing, so
-     *       no replay can stop the module here — the count still precedes the subscription.
+     *       no replay can stop the module here: the count still precedes the subscription.
      */
     LUMEN_EXPECT( bRegistered, RegisterInputAction( ::Lumen::Topics::Input::RegisterButton, InAction, InNeed ) );
     if ( bRegistered )

@@ -1,8 +1,7 @@
 /**
  * @file TriangleMessages.hpp
- * @brief Triangle actor protocol: messages in, events out. Plain data, no behaviour.
- * @details Ids derive from the stable names below, so journals stay replayable across builds
- *          and there is no id range to manage by hand.
+ * @brief Triangle actor protocol: messages in, events out. Plain data, no behaviour. Ids derive from the
+ *        stable names below, so journals stay replayable across builds with no hand-managed id range.
  */
 
 #pragma once
@@ -29,8 +28,8 @@ namespace TriangleGame
         Float32 Pitch = 0.0F;
 
         /**
-         * @brief Checked by the engine before dispatch: a failing message never reaches the actor.
-         * @details NaN fails every comparison, so this also rejects non-finite values.
+         * @brief Checked by the engine before dispatch: NaN fails every comparison, so non-finite values
+         *        are rejected as well.
          */
         [[nodiscard]] constexpr Bool IsValid () const noexcept;
     };

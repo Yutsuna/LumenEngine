@@ -38,7 +38,7 @@
   The session is the `IRenderCommandHandler` on the render thread; the facade
   exposes only `RequestStop`/`Join` for shutdown. Execution is split by owned
   state under `Private/Renderer/Execution/`: `RendererSession` (composition and
-  control plane), `RenderFrameLoop` (one frame — the only writer of
+  control plane), `RenderFrameLoop` (one frame: the only writer of
   `FRenderFrameStatus`), `RenderFrameChannel`, `RenderTarget`, `RenderPresenter`,
   `RenderReadback`, `RenderForwardPass`, `RenderBarrierCache` and
   `RenderFrameResources`, each constructed through a static `Create` with a

@@ -298,7 +298,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     };
 
     /**
-     * INFO: Replay every live CPU asset into the fresh renderer — a new FRenderer is built per
+     * INFO: Replay every live CPU asset into the fresh renderer: a new FRenderer is built per
      *       open, so identifiers can never collide with a previous session's device registry,
      *       including assets created dynamically during that session. Start uploads geometry
      *       on the render thread before any feature initializes. The CPU registry is retained
@@ -440,7 +440,7 @@ Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMate
     }
 
     /**
-     * INFO: Resolve through the bus with the CALLER's context — never this module's own name,
+     * INFO: Resolve through the bus with the CALLER's context: never this module's own name,
      *       which would scope the program under "Renderer/". The shader provider recomputes
      *       the same qualified name; its located errors propagate unchanged (ShaderFailed).
      */

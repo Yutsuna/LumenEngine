@@ -8,7 +8,7 @@
 
 ## Public surface (`Source/Scene/Public/`)
 
-- `Actor/` — `AActor` (pure actor base, actor-model), `FMailBox` (bounded MPSC
+- `Actor/`: `AActor` (pure actor base, actor-model), `FMailBox` (bounded MPSC
   mailbox using `FMessage` over Core's `Thread/MPSCQueue.hpp` (`TMPSCQueue`), with explicit
   capacity descriptor, fallible `TryPush` and saturation metrics; no `new`/
   `delete` on any message path), `FMailBoxDesc`, `EActorMailboxError`,
@@ -24,11 +24,11 @@
   `EActorLifecycle`/`EActorTickPhase` and structured send,
   spawn and destroy errors (`ActorLifecycle.hpp`), `FActorEmitContext`
   (`ActorEmitContext.hpp`, bounded per-actor outbox plus a bounded pending-event outbox drained by the
-  world at the phase fence — events emitted from `OnSpawn` survive until that first drain).
-- `World/` — `FWorld` (world/phases, `bInParallelPhase` parallel phasing,
+  world at the phase fence: events emitted from `OnSpawn` survive until that first drain).
+- `World/`: `FWorld` (world/phases, `bInParallelPhase` parallel phasing,
   spatial dirty tracking, fallible `Tick`/`FixedTick`/`SpawnActor`/
   `SpawnSpatialActor` (atomic order: construction with world-built `FActorContext`, insertion,
-  spatial registration, initial transform commit, then activation — `OnSpawn` observes a fully registered
+  spatial registration, initial transform commit, then activation: `OnSpawn` observes a fully registered
   actor; every failure after insertion rolls back through `TeardownActor`)/`DestroyActor`/`Broadcast`,
   `SetIngressJournal`; authored mesh/light content is private and bounded
   (`AttachMesh`/`DetachMesh`/`AddLightRecord`/`RemoveLightRecord` returning
@@ -45,31 +45,31 @@
   transform view used by extraction), `ESpatialRegistryError`, `ESpatialComponentType`
   in `WorldSpatialRegistry.hpp`), `SpatialActor.hpp` (`FActorContext` injected by the world at spawn
   and `TSpatialActor<T>` with deduplicated `SetTransform`, usable from parallel phases).
-- `Rendering/` — `FSceneExtractor`/`FSceneExtractionInput` (`SceneExtractor.hpp`),
+- `Rendering/`: `FSceneExtractor`/`FSceneExtractionInput` (`SceneExtractor.hpp`),
   `FRenderSnapshotStream`, `FRenderSnapshotStorage`, `FRenderSnapshotView`
   and `FRenderSnapshotCapacities`/`FRenderSnapshotHeader`/
   `FRenderSnapshotError` (`RenderSnapshot*.hpp`), plus `RenderRecords.hpp`,
   `RenderIds.hpp` and `Inline/RenderIds.inl`. These are the only Scene headers
   production renderer code consumes (tests and benchmarks include other Scene
   headers directly).
-- `Hierarchy/` — `FSceneHierarchy`, `FSceneHierarchyTransformRecord`,
+- `Hierarchy/`: `FSceneHierarchy`, `FSceneHierarchyTransformRecord`,
   `FSceneHierarchyUpdateResult` and `ESceneHierarchyError`
   (`SceneHierarchy.hpp`, `Inline/SceneHierarchy.inl`). Level iteration is exposed
   through `GetDepth`, `GetLevelStarts`, `GetLevelOrderedTransforms` and an
   allocation-free `ForEachLevel` visitor.
-- `WorldPartition/` — `FWorldCellId`, `EWorldCellState`,
+- `WorldPartition/`: `FWorldCellId`, `EWorldCellState`,
   `EPartitionCommandKind`, `EWorldPartitionError`, `FWorldPartitionConfig`,
   `FPartitionJournalRecord`, `FWorldPartitionStats` (`WorldPartitionTypes.hpp`)
   and `FWorldPartition` (`WorldPartition.hpp`), a per-world bounded logical-cell
   registry with a canonical replay journal and no actor ownership.
-- `Replication/` — `FReplicationSystem`, `FReplicationConfig`, `FPersistentActorId`
+- `Replication/`: `FReplicationSystem`, `FReplicationConfig`, `FPersistentActorId`
   and structured replication errors (`ReplicationSystem.hpp`,
   `ReplicationTypes.hpp`), `FReplicationFrame`/`FReplicationRecord`
   (`ReplicationFrame.hpp`) and `IReplicationTransport` (`ReplicationTransport.hpp`).
   The fixed M9 arbitrages are summarized in the replication section below
   and covered by `Tests/Functional/Replication/`.
-- `Messages/` — `EngineMessageTypes.hpp` (`EEngineMessage`, payload structs).
-- `Camera/` — `CameraTypes.hpp` (`FCameraComponent`, `FCameraComponentDesc`,
+- `Messages/`: `EngineMessageTypes.hpp` (`EEngineMessage`, payload structs).
+- `Camera/`: `CameraTypes.hpp` (`FCameraComponent`, `FCameraComponentDesc`,
   `ECameraComponentError`), `CameraRegistry.hpp` (`FCameraComponentRegistry`,
   the bounded, pre-reserved camera component column indexed by `FActorId`),
   `CameraActor.hpp` (`ACameraActor`, typed `TSpatialActor` handling the four camera payload handlers;
@@ -77,7 +77,7 @@
   `OrbitController.hpp` (`FOrbitController`,
   orbit state/spawn/projection/resize policy).
 - `Actor/Inline/`, `World/Inline/`, `WorldPartition/Inline/`,
-  `Replication/Inline/` — `.inl` implementations.
+  `Replication/Inline/`: `.inl` implementations.
 
 Tests in `Source/Scene/Tests/Functional/{Actor,World,Rendering,Hierarchy,Replication,WorldPartition,Camera}`
 (mailbox/fence/push, bounded mailbox capacity/saturation/fence/1M-allocation-free
@@ -117,20 +117,20 @@ workers, saturated outbox) and `World/WorldSpatialRegistryBenchmarks.cpp`
 `Rendering/RenderExtractionBenchmarks.cpp` (idle, all-dirty, structural churn
 at 100/1k/10k proxies with bytes copied per iteration),
 `Hierarchy/SceneHierarchyBenchmarks.cpp`, `Replication/{ReplicationApply,
-ReplicationEcho,ReplicationFrame}Benchmarks.cpp` (M9 suites — see the M9
+ReplicationEcho,ReplicationFrame}Benchmarks.cpp` (M9 suites: see the M9
 section), `WorldPartition/WorldPartitionBenchmarks.cpp` (cell churn,
 incremental extraction with a fixed dormant half, bounded queries) and
 `WorldPartition/PartitionProxyChurnBenchmarks.cpp` (snapshot churn through
-rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
+rendering DTOs only). Release build only: see `skills/write-benchmarks.md`.
 
 ## Notes for agents
 
 - Actor communication only via mailbox `Push` of `FMessage`s; no shared
-  mutable actor state — the mailbox return value (enqueue success) matters
+  mutable actor state: the mailbox return value (enqueue success) matters
   and is tested.
 - Message delivery failures are **dead-lettered** by the registry, not
   dropped silently; keep that contract when touching `ActorRegistry`.
-- Spatial sorting/dirty tracking is deferred until publish — don't eagerly
+- Spatial sorting/dirty tracking is deferred until publish: don't eagerly
   re-sort inside mutation paths (the deferred-publish design lives in
   `FSpatialRegistry`).
 - `FSpatialRegistry` follows the rendering snapshot pattern: three
@@ -145,7 +145,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
 - Do not export private/internal tags; only Public/ symbols carry
   `SCENE_EXPORT`.
 
-## M1 — bounded mailbox (contract and evidence)
+## M1: bounded mailbox (contract and evidence)
 
 - `FMailBoxDesc{ Capacity = 32 }` sets the exact initial slot count. `Reserve`
   is a **serial control operation** with "at least N" semantics: a no-op when
@@ -230,7 +230,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   in `RenderIds.hpp`): assigning one kind to the other's slot is ill-formed, and the former
   shared asset-id type is gone.
 - Snapshot queries are single-sourced on `FRenderSnapshotView`
-  (`FindActiveCamera` — lowest active proxy ID wins, `FindMesh` — first visible
+  (`FindActiveCamera`: lowest active proxy ID wins, `FindMesh`: first visible
   mesh with a geometry ID in snapshot order, bounds-checked `GetTransform`, and
   `ComputeMvp` = `Projection * View * World` with the extractor-guaranteed
   transform index as a documented precondition; see
@@ -246,7 +246,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   churn ~3.6 us/~42 us/~540 us, with bytes copied reported per iteration.
   Debug, TSan where available, clang-format and every configured build are clean.
 
-## M8 — Spatial hierarchy (contract and evidence)
+## M8: Spatial hierarchy (contract and evidence)
 
 - `FSceneHierarchy` already existed as a committed, bounded, weak-ID component;
   M8 **integrates, validates and hardens** it rather than creating it. Nodes hold
@@ -288,9 +288,9 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   layout was kept: the measurements are dominated by the parent-first traversal,
   so an SoA rewrite showed no justification. JSON reports are kept outside the source tree.
 
-## M9 — bounded state replication
+## M9: bounded state replication
 
-- Public surface `Replication/` — `FPersistentActorId`, `EActorRole`,
+- Public surface `Replication/`: `FPersistentActorId`, `EActorRole`,
   `EReplicationDirection`, `EReplicationChannel`, `EActorReplicationProperty`,
   `EActorReplicationKind`, `EReplicationControlKind`, `FDirtyPropertyMask`,
   `FReplicationConfig`, `FReplicationStats`, `FReplicationChannelStats`,
@@ -324,7 +324,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   matrix bits, visibility, parent and alive; local IDs, sequences, acks and
   stats are excluded. Seeds are literal, with 32 runs and 1/2/4 workers.
 
-## M10 — World partition (contract and evidence)
+## M10: World partition (contract and evidence)
 
 - `FWorldPartition` is opt-in through an all-or-nothing `FWorldDesc::PartitionConfig`;
   a zero configuration leaves M0-M9 behaviour unchanged. Cells are **logical**:
@@ -333,7 +333,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   opaque authority label: with replication active the authority allocates it
   through `ReplicationSystem::AssignPersistentId` and the replica must already
   have it bound; a mismatch is `PersistentConflict`. No property rank is added
-  to M9 — ranks 16..31 remain reserved but unused here.
+  to M9: ranks 16..31 remain reserved but unused here.
 - Assignment/unassignment are **control-time only** and journaled with their
   full control-time payload (`Kind`, `CellId`, `ActorId`, `PersistentId`;
   `FrameIndex` and `SenderSequence` are zero for these records). Load/unload are
@@ -364,7 +364,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   parallel phase are deferred and committed by `ApplyDeferredCommands()` at the
   top of the next tick, before `TickReplication()`. Workers never write the
   partition. The canonical digest folds journal fields in this order:
-  `(Kind, CellId, PersistentId, FrameIndex, SenderSequence)`, plus cell states —
+  `(Kind, CellId, PersistentId, FrameIndex, SenderSequence)`, plus cell states:
   never local `FActorId`s or addresses. Evidence uses 3 literal seeds × 32 runs ×
   1/2/4 workers and a scoped allocation counter reporting 0 allocations after
   reserve.

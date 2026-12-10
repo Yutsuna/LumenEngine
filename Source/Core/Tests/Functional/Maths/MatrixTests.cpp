@@ -234,7 +234,7 @@ namespace
     }
 
     /**
-     *  Factories — Identity
+     *  Factories: Identity
      */
 
     LUMEN_TEST( Matrix_Identity, DiagonalIsOne )
@@ -260,7 +260,7 @@ namespace
     }
 
     /**
-     *  Factories — Translate / Scale
+     *  Factories: Translate / Scale
      */
 
     LUMEN_TEST( Matrix_Translate, LastColumnHoldsTranslation )
@@ -318,7 +318,7 @@ namespace
     }
 
     /**
-     *  Factories — Rotations
+     *  Factories: Rotations
      */
 
     LUMEN_TEST( Matrix_RotateX, ZeroIsIdentity )
@@ -380,7 +380,7 @@ namespace
     }
 
     /**
-     *  Factories — Perspective
+     *  Factories: Perspective
      */
 
     LUMEN_TEST( Matrix_Perspective, EntryLayout )
@@ -407,7 +407,7 @@ namespace
     }
 
     /**
-     *  Factories — Orthographic
+     *  Factories: Orthographic
      */
 
     LUMEN_TEST( Matrix_Orthographic, EntryLayout )
@@ -422,7 +422,7 @@ namespace
     }
 
     /**
-     *  Factories — LookAt
+     *  Factories: LookAt
      */
 
     LUMEN_TEST( Matrix_LookAt, FromOriginTowardsNegativeZ )
@@ -481,7 +481,7 @@ namespace
     }
 
     /**
-     *  operator* — matrix × matrix
+     *  operator*: matrix × matrix
      */
 
     LUMEN_TEST( Matrix_Mul, FourByFour_Float32_SIMDPath_IdentityIsNoOp )
@@ -622,7 +622,7 @@ namespace
     }
 
     /**
-     *  operator* — matrix × scalar
+     *  operator*: matrix × scalar
      */
 
     LUMEN_TEST( Matrix_ScalarMul, FourByFour_Float32_SIMDPath )
@@ -704,7 +704,7 @@ namespace
     }
 
     /**
-     *  TransformAABB — Arvo's method
+     *  TransformAABB: Arvo's method
      */
 
     LUMEN_TEST( TransformAABB, IdentityPreservesBox )

@@ -77,7 +77,7 @@ private:
  * @struct FGeometryDesc
  * @brief Client-authored geometry for Renderer.CreateGeometry; carries no id.
  * @details The engine allocates the identifier and copies these borrowed spans before the
- *          request returns. A successful reply means "validated, copied, lease created" —
+ *          request returns. A successful reply means "validated, copied, lease created";
  *          not "uploaded": device visibility is guaranteed from the first frame recorded
  *          after the ordered creation is drained on the render thread.
  */

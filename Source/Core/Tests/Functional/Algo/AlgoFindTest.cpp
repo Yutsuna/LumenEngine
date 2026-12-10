@@ -581,7 +581,7 @@ namespace
             return V == 16;
         } );
 
-        LUMEN_CHECK_MSG( Found != nullptr, "FindIf returned nullptr on a present element — ForEachUntil refactor regression" );
+        LUMEN_CHECK_MSG( Found != nullptr, "FindIf returned nullptr on a present element: ForEachUntil refactor regression" );
         LUMEN_CHECK_TRUE( Found == &Values[3] );
         LUMEN_CHECK_EQ( *Found, 16 );
     }
@@ -770,7 +770,7 @@ namespace
     }
 
     /**
-     * Range-based *OrNone variants  —  return TOptional<Value> (a COPY, not a pointer).
+     * Range-based *OrNone variants :  return TOptional<Value> (a COPY, not a pointer).
      */
 
     LUMEN_TEST( Algo_FindIfOrNone_Range, Found_ContainsValue )

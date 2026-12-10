@@ -179,7 +179,7 @@ LUMEN_BENCHMARK_ARGS( FWorldExecutor, MultiPhaseTick, 1, 2, 4 )
     TAtomic<UInt64> Counter = { 0ULL };
     PopulatePhasedActors( World, &Counter );
 
-    /** INFO: Untimed warm-up — the executor threads start on the first phase. */
+    /** INFO: Untimed warm-up: the executor threads start on the first phase. */
     static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     State.SetItemsPerIteration( PhasedActorCount );

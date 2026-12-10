@@ -187,7 +187,7 @@ namespace
         HAL::FPlatformSignal::Dispatch();
         LUMEN_CHECK_EQ( GHandlerACount, 1U );
 
-        HAL::FPlatformSignal::Dispatch(); /** flag cleared — must not re-run */
+        HAL::FPlatformSignal::Dispatch(); /** flag cleared: must not re-run */
         LUMEN_CHECK_EQ( GHandlerACount, 1U );
     }
 
@@ -230,7 +230,7 @@ namespace
 
         /**
          * INFO: Bind installs the async-signal-safe OS handler even when the handler
-         *        list is empty after Unbind — so Raise() is safe and does not fall back
+         *        list is empty after Unbind: so Raise() is safe and does not fall back
          *        to the process-killing default.
          */
         HAL::FPlatformSignal::Bind( HAL::ESystemSignal::Interrupt, &HandlerA );

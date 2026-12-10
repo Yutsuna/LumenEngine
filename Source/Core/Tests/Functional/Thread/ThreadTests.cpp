@@ -39,7 +39,7 @@ namespace
     static_assert( noexcept( FThread::Yield() ) );
 
     /**
-     * Thread_State — construction, empty state and post-operation reset.
+     * Thread_State: construction, empty state and post-operation reset.
      */
 
     LUMEN_TEST( Thread_State, DefaultIsEmpty )
@@ -95,7 +95,7 @@ namespace
         FThread Source;
         const FThread Moved( std::move( Source ) );
 
-        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from state */
+        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from state */
         LUMEN_CHECK_FALSE( Source.IsJoinable() );
         LUMEN_CHECK_FALSE( Source.GetStopSource().StopPossible() );
         LUMEN_CHECK_FALSE( Moved.IsJoinable() );
@@ -119,12 +119,12 @@ namespace
         LUMEN_CHECK_FALSE( First.IsJoinable() );
         LUMEN_CHECK_FALSE( First.GetStopSource().StopPossible() );
         LUMEN_CHECK_FALSE( First.GetId().IsValid() );
-        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from state */
+        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from state */
         LUMEN_CHECK_FALSE( Empty.IsJoinable() );
     }
 
     /**
-     * Thread_Execution — callable shapes, arguments, decay and ownership.
+     * Thread_Execution: callable shapes, arguments, decay and ownership.
      */
 
     LUMEN_TEST( Thread_Execution, RunsOrdinaryCallableWithArguments )
@@ -247,7 +247,7 @@ namespace
     }
 
     /**
-     * Thread_Cancellation — stop state ownership and propagation.
+     * Thread_Cancellation: stop state ownership and propagation.
      */
 
     LUMEN_TEST( Thread_Cancellation, DestructorRequestsStopAndJoins )
@@ -375,7 +375,7 @@ namespace
     }
 
     /**
-     * Thread_Ownership — move, swap, detach.
+     * Thread_Ownership: move, swap, detach.
      */
 
     LUMEN_TEST( Thread_Ownership, MoveTransfersThreadAndStopState )
@@ -390,7 +390,7 @@ namespace
         const FStopSource Source = Original.GetStopSource();
         FThread Moved            = std::move( Original );
 
-        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from state */
+        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from state */
         LUMEN_CHECK_FALSE( Original.IsJoinable() );
         LUMEN_CHECK_FALSE( Original.GetStopSource().StopPossible() );
         LUMEN_CHECK_TRUE( Moved.IsJoinable() );
@@ -419,7 +419,7 @@ namespace
 
         First = std::move( Second );
 
-        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from state */
+        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from state */
         LUMEN_CHECK_FALSE( Second.IsJoinable() );
         LUMEN_CHECK_FALSE( Second.GetStopSource().StopPossible() );
         LUMEN_CHECK_TRUE( First.IsJoinable() );
@@ -462,7 +462,7 @@ namespace
         } );
         FThread Moved( std::move( Original ) );
 
-        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from state */
+        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from state */
         LUMEN_CHECK_FALSE( Original.RequestStop() );
         LUMEN_CHECK_FALSE( Original.GetStopSource().StopPossible() );
         LUMEN_CHECK_TRUE( Moved.RequestStop() );
@@ -571,7 +571,7 @@ namespace
     }
 
     /**
-     * Thread_Lifetime — destructor edge cases.
+     * Thread_Lifetime: destructor edge cases.
      */
 
     LUMEN_TEST( Thread_Lifetime, DestructorOfFinishedThreadDoesNotHang )
@@ -604,7 +604,7 @@ namespace
     }
 
     /**
-     * Thread_Platform — id, hardware concurrency, yield, native handle.
+     * Thread_Platform: id, hardware concurrency, yield, native handle.
      */
 
     LUMEN_TEST( Thread_Platform, GetCurrentIdIsValidFromAnyThread )

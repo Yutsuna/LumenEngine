@@ -15,7 +15,7 @@
 
 namespace
 {
-/** 1 s = 1e7 unités de 100 ns (SetWaitableTimer) */
+/** 1 s = 1e7 units of 100 ns (SetWaitableTimer) */
 constexpr Lumen::Float64 TimerUnitsPerSecond = 1.0e7;
 
 /** 1 s = 1e3 ms (::Sleep) */

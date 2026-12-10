@@ -2,7 +2,7 @@
 
 - **Type:** shared library; implements the `RHI` interfaces with a Vulkan backend
   (`vulkan-loader`, `vulkan-headers`, validation layers and `vulkan-tools`
-  from the Nix devshell on Linux, from the repo-local MSYS2 on Windows —
+  from the Nix devshell on Linux, from the repo-local MSYS2 on Windows:
   see `skills/windows-workflow.md`). White-box tests reuse the implementation objects
   statically without exporting private symbols from the shared library.
 - **Status:** source present but not compiled; native module/device/queue code is present, and the

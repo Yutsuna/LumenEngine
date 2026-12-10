@@ -36,7 +36,7 @@ namespace Internal
     template <> inline constexpr Bool TIsIntegralImplV<UInt64>   = true;
 
 #if not defined( LUMEN_PLATFORM_WINDOWS )
-    /** On LLP64 (Windows), ISize/USize alias Int64/UInt64 — duplicate specializations. */
+    /** On LLP64 (Windows), ISize/USize alias Int64/UInt64: duplicate specializations. */
     template <> inline constexpr Bool TIsIntegralImplV<ISize> = true;
     template <> inline constexpr Bool TIsIntegralImplV<USize> = true;
 #endif

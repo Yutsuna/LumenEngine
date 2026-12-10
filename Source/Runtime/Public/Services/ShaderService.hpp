@@ -58,7 +58,7 @@ using FLoadShaderResult = TExpected<TSharedPtr<const FRenderShaderSet>, FShaderC
  *          Validation and duplicate rejection happen at drain time, not here. The registry
  *          is single-drain process state: exactly one Runtime drains it (at its Start), so
  *          the engine runs one Runtime per process, and registration is confined to static
- *          initialization or the pre-Start game thread — it is not synchronized.
+ *          initialization or the pre-Start game thread: it is not synchronized.
  */
 RUNTIME_EXPORT void RegisterShaderManifest ( FShaderManifest InManifest ) noexcept;
 

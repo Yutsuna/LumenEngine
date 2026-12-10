@@ -345,7 +345,7 @@ LUMEN_TEST( FWorld_Tick, ThrottlesMailboxThroughputPerActor )
         Actor->EnqueueMessage( FMessage::Make( 10U, 0ULL ) );
     }
 
-    /** INFO: First Tick is capped at MaxMessagesPerTick — no tick message inflates the count. */
+    /** INFO: First Tick is capped at MaxMessagesPerTick: no tick message inflates the count. */
     LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
     LUMEN_CHECK_EQ( Actor->GetReceivedTypes().size(), static_cast<USize>( FWorld::MaxMessagesPerTick ) );
 
@@ -373,7 +373,7 @@ LUMEN_TEST( FWorld_Tick, ProcessesDiverseActorTypesInOnePass )
 
     LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 120.0 ) );
 
-    /** INFO: No message was enqueued — Receive stays empty. */
+    /** INFO: No message was enqueued: Receive stays empty. */
     LUMEN_CHECK_EQ( First->GetReceivedTypes().size(), 0ULL );
     LUMEN_CHECK_EQ( Alt->GetReceivedTypes().size(), 0ULL );
     LUMEN_CHECK_EQ( Third->GetReceivedTypes().size(), 0ULL );

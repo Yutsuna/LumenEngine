@@ -152,7 +152,7 @@ void Lumen::Runtime::FEngineMessageHandler::OnWindowFocusChanged ( const TShared
 
     /**
      * INFO: Owner is hoisted before the loop: a subscriber may stop the Application module
-     *       mid-synthesis, destroying this handler — the remaining publishes must not read
+     *       mid-synthesis, destroying this handler: the remaining publishes must not read
      *       through the freed `this`.
      */
     FEngineApplicationModule *const PublishingOwner = Owner;

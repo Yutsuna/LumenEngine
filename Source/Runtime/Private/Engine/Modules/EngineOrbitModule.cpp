@@ -67,7 +67,7 @@ void Lumen::Runtime::FEngineOrbitModule::OnStopImpl () noexcept
     /**
      * INFO: Ids are collected and re-found per destroy, looping until the map is stable-empty:
      *       teardown hooks may drain or erase entries reentrantly (invalidating any held
-     *       iterator) and may even create instances reentrantly — those must be destroyed on
+     *       iterator) and may even create instances reentrantly: those must be destroyed on
      *       the next pass, never dropped by the final clear with a live camera.
      */
     while ( not Instances.empty() )

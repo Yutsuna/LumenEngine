@@ -43,7 +43,7 @@ Lumen::RHI::FRHIDescriptorAllocatorBase::Allocate ( const UInt32 InCount ) noexc
     }
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
-    /** NOTE: Algo::ForEachUntil does not fit here — the allocation is both probe and result. */
+    /** NOTE: Algo::ForEachUntil does not fit here: the allocation is both probe and result. */
     for ( FPool &Pool : Pools )
     {
         const TOptional<FIndiceAllocation> Allocation = Pool.Indices->Allocate( InCount );

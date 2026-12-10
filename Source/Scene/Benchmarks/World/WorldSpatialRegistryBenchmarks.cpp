@@ -71,7 +71,7 @@ void ReleaseEntities ( const Lumen::TVector<Lumen::FActorId> &EntityIds )
  */
 
 /**
- * Micro: UpdateTransform cycling over 1024 registered entities — the
+ * Micro: UpdateTransform cycling over 1024 registered entities: the
  * per-entity hot path actors hit every frame (exclusive lock, IDToIndex
  * lookup, transform write, dirty-bit RMW).
  */
@@ -96,7 +96,7 @@ LUMEN_BENCHMARK( FSpatialRegistry, UpdateTransforms )
 }
 
 /**
- * Micro: per-frame Publish on an idle scene — after the first (metadata)
+ * Micro: per-frame Publish on an idle scene: after the first (metadata)
  * pass, nothing is dirty, so this is the standing cost of the renderer
  * bridge when no entity moved.
  */
@@ -116,7 +116,7 @@ LUMEN_BENCHMARK( FSpatialRegistry, PublishIdle )
 }
 
 /**
- * Micro: Publish after every entity moved — re-dirtying 1024 transforms is
+ * Micro: Publish after every entity moved: re-dirtying 1024 transforms is
  * paused out; the measured span is the publish itself (pending-bit drain
  * into all three trackers, granular transform copy into the write buffer).
  */
@@ -146,7 +146,7 @@ LUMEN_BENCHMARK( FSpatialRegistry, PublishAllDirty )
 }
 
 /**
- * Micro: register + unregister a probe entity against a populated registry —
+ * Micro: register + unregister a probe entity against a populated registry:
  * the structural path (exclusive lock, swap-erase, per-component tracker
  * resize) paid by spawn/despawn storms.
  */

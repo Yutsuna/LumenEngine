@@ -122,10 +122,10 @@ LUMEN_TEST( FWorld_PhasedTick, DestroyFromReceiveIsDeferred )
     const FActorRef Target = Victim->GetRef();
 
     /**
-     * INFO: Tick 1 — Receive fires DestroyActor. Because Receive runs inside the
+     * INFO: Tick 1: Receive fires DestroyActor. Because Receive runs inside the
      *       parallel phase, DestroyActor defers its effect to the next Tick.
      *       So the actor is still removed from ActiveActors only at the start
-     *       of Tick 2 — never during Tick 1.
+     *       of Tick 2: never during Tick 1.
      */
     Victim->EnqueueMessage( FMessage::Make( FSelfDestructActor::TriggerType, 0ULL ) );
     LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
@@ -134,10 +134,10 @@ LUMEN_TEST( FWorld_PhasedTick, DestroyFromReceiveIsDeferred )
     LUMEN_CHECK_EQ( Victim->GetProbeCount(), 0U );
 
     /**
-     * INFO: Tick 2 — ApplyDeferredCommands runs DestroyActorImpl BEFORE the
+     * INFO: Tick 2: ApplyDeferredCommands runs DestroyActorImpl BEFORE the
      *       parallel phase, so the actor is out of ActiveActors and is no
      *       longer ticked. The probe below is enqueued AFTER Tick 2 started
-     *       applying, which is fine — it lands in a mailbox nobody drains.
+     *       applying, which is fine: it lands in a mailbox nobody drains.
      */
     LUMEN_CHECK_HAS_VALUE( Target.EnqueueMessage( FMessage::Make( FSelfDestructActor::ProbeType, 0ULL ) ) );
     LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
@@ -145,7 +145,7 @@ LUMEN_TEST( FWorld_PhasedTick, DestroyFromReceiveIsDeferred )
     /**
      * INFO: The probe never fires because the actor was removed from
      *       ActiveActors by ApplyDeferredCommands before the parallel phase
-     *       of Tick 2 — RunFrame is never called on it again.
+     *       of Tick 2: RunFrame is never called on it again.
      *       Victim's TSharedRef keeps only its C++ storage alive. ApplyDeferredCommands
      *       has already closed routing and retired the logical actor before the phase.
      */
@@ -167,7 +167,7 @@ LUMEN_TEST( FWorld_DeferredSpawn, DestroyedWorldReleasesUnappliedIds )
         const FActorRef Ref = *Spawned;
         DeferredId          = Ref.GetId();
         LUMEN_CHECK_NOT_EQ( DeferredId, InvalidActorId );
-        /** INFO: No Tick — the command stays in DeferredCommands. */
+        /** INFO: No Tick: the command stays in DeferredCommands. */
     }
 
     /** INFO: ~FWorld runs before the free-list state is observed. Before the
@@ -184,7 +184,7 @@ LUMEN_TEST( FWorld_DeferredSpawn, DestroyedWorldReleasesUnappliedIds )
 
         if ( ActorIdSlotIndex( Probed ) == ActorIdSlotIndex( DeferredId ) )
         {
-            /** INFO: Generation was bumped on release — a fresh occupant. */
+            /** INFO: Generation was bumped on release: a fresh occupant. */
             LUMEN_CHECK_NOT_EQ( Probed, DeferredId );
             bFound = true;
         }

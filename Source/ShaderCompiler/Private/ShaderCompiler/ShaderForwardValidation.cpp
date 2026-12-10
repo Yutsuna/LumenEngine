@@ -187,7 +187,7 @@ Lumen::FShaderCompileStatus Lumen::ValidateForwardShaderProgram ( const FStringV
 
     /**
      * INFO: The pixel stage may declare no block at all, but when it declares any of the
-     *       contracted members they must form the same block at the same offsets — a
+     *       contracted members they must form the same block at the same offsets: a
      *       shifted or split pixel block would read constants the pass never wrote there.
      */
 

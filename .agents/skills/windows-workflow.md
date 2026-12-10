@@ -1,18 +1,18 @@
 ---
 name: Windows Workflow
-description: How Lumen's Windows dev environment works — repo-local MSYS2 UCRT64 via Scripts/Windows/Setup.ps1, direnv/.envrc activation, and running Meson builds locally
+description: How Lumen's Windows dev environment works: repo-local MSYS2 UCRT64 via Scripts/Windows/Setup.ps1, direnv/.envrc activation, and running Meson builds locally
 ---
 
 ## Architecture (verified layout)
 
 ```
-Scripts/Windows/Setup.ps1             — entry point: bootstrap, packages, dev shell
+Scripts/Windows/Setup.ps1            : entry point: bootstrap, packages, dev shell
 Scripts/Windows/LumenDeps/
-  LumenDeps.psm1              — LumenToolchain class (install / env / EnterShell)
-  Private/Deps.ps1            — MSYS2 pacman package list = Windows deps source of truth
-.win-env/msys64/              — portable MSYS2, repo-local, gitignored (never global)
-  ucrt64/bin/                 — gcc, meson, ninja, pkgconf, … prepended to PATH
-.envrc                        — OS-aware: Windows branch activates this same UCRT64 env
+  LumenDeps.psm1             : LumenToolchain class (install / env / EnterShell)
+  Private/Deps.ps1           : MSYS2 pacman package list = Windows deps source of truth
+.win-env/msys64/             : portable MSYS2, repo-local, gitignored (never global)
+  ucrt64/bin/                : gcc, meson, ninja, pkgconf, … prepended to PATH
+.envrc                       : OS-aware: Windows branch activates this same UCRT64 env
 ```
 
 - Dependencies are **never installed globally**. The Windows source of truth is
@@ -49,7 +49,7 @@ Windows prerequisites:
 - `direnv` with `pwsh` export support and PowerShell **7.2+** (`direnv hook pwsh`);
 - a real bash (Git Bash or MSYS2). Set `DIRENV_BASH` if plain `bash.exe`
   resolves to the WSL store stub;
-- `HOME` or `XDG_CONFIG_HOME` must be set — direnv stores its allow DB and
+- `HOME` or `XDG_CONFIG_HOME` must be set: direnv stores its allow DB and
   config under XDG paths;
 - `direnv allow` after each `.envrc` change, `direnv reload` after edits.
 

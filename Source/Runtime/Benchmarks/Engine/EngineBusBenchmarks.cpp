@@ -96,7 +96,7 @@ namespace
 
     /**
      * @brief Builds a topic name whose least significant digits come first, so two
-     *        distinct generated names diverge within the first characters — like
+     *        distinct generated names diverge within the first characters: like
      *        the real service topics ("Frame.Input", "Input.KeyDown", ...), whose
      *        prefixes differ early.
      */

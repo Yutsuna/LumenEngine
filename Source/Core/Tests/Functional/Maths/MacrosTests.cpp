@@ -47,7 +47,7 @@ namespace
     }
 
     /**
-     *  Compile-time invariants — constraints, values and constexpr executability.
+     *  Compile-time invariants: constraints, values and constexpr executability.
      */
 
     static_assert( Concepts::CIsFloatingPoint<Float32> );

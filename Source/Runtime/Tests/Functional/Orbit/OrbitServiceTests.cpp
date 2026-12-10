@@ -356,7 +356,7 @@ LUMEN_TEST( FEngineOrbitModule_Create, FailedCreateIsRetryableAndInstancesCoexis
     /**
      * INFO: A stale reset command (default ref) is a silent no-op, and rejected creations
      *       (null world, owner-closed world) consume nothing: the valid creations below work,
-     *       twice — instances coexist instead of the former one-shot latch.
+     *       twice: instances coexist instead of the former one-shot latch.
      */
     Bus.Send( Topics::Orbit::Reset, FOrbitResetRequest{} );
 

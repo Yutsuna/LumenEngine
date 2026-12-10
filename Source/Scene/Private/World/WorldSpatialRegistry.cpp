@@ -195,7 +195,7 @@ void Lumen::FSpatialRegistry::Publish () noexcept
     /**
      * INFO: Drain Pending into every buffer's tracker BEFORE writing to the
      *       current buffer. We hold the exclusive lock, so no concurrent
-     *       UpdateTransform is active — the drain is race-free even though
+     *       UpdateTransform is active: the drain is race-free even though
      *       the bitsets are atomic.
      */
     for ( USize Comp = 0U; Comp < static_cast<USize>( ESpatialComponentType::Count ); ++Comp )

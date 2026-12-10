@@ -10,14 +10,14 @@
   `gdi32` and `user32` are added for WGL.
 - **Status:** built.
 - **Role:** OpenGL 4.6 core RHI backend. EGL surfaceless context on Linux/macOS
-  (Mesa `llvmpipe` in CI), WGL context on Windows — both on one dedicated GL
+  (Mesa `llvmpipe` in CI), WGL context on Windows: both on one dedicated GL
   Executor thread; implements the `IRHIDevice` factories on top of it.
 
 ## Public surface (`Source/RHIOpenGL/Public/`)
 
-- `RHIOpenGL/RHIOpenGLModule.hpp` — `CreateRHIOpenGLModule()`
+- `RHIOpenGL/RHIOpenGLModule.hpp`: `CreateRHIOpenGLModule()`
   (`RHIOPENGL_EXPORT`).
-- `RHIOpenGL/RHIOpenGLSurfaceBridge.hpp` — `CreateRHIOpenGLSurfaceBridge()`
+- `RHIOpenGL/RHIOpenGLSurfaceBridge.hpp`: `CreateRHIOpenGLSurfaceBridge()`
   (`RHIOPENGL_EXPORT`) plus `FOpenGLNativeWindowDesc` and
   `EOpenGLNativeWindowSystem`. The factory accepts X11, Wayland and Win32
   native handles (Win32 needs no `NativeDisplay`). These are the module's two
@@ -61,7 +61,7 @@ on failure.
   Never call `InvokeOnGLThread`/`ExecuteOnGLThread` while a ranked lock is
   held, and release `SchedulerMutex` before polling GL or signalling semaphores.
 - **Header isolation:** do not include `<GL/gl.h>`, `<GL/glx.h>`, `<EGL/egl.h>`
-  or `<X11/Xlib.h>` in general translation units — their macros (`None`, `Bool`,
+  or `<X11/Xlib.h>` in general translation units: their macros (`None`, `Bool`,
   `Success`, `Always`, `Status`) collide with Lumen names. Keep vendor headers
   in one `Private/` translation unit and go through `Loader/` everywhere else.
 - **Namespaces:** `.hpp` files use nested `namespace Lumen { namespace RHIOpenGL
@@ -73,7 +73,7 @@ on failure.
   rebinding the same state is free); verified at pixel level by
   `OpenGLCullMode.AuthoredCullingChangesRasterization` in `OpenGLReadbackTests.cpp`.
   Native presentation explicitly selects `GL_BACK` before the swapchain blit.
-- **Honest capabilities:** advertise only what has been functionally verified —
+- **Honest capabilities:** advertise only what has been functionally verified:
   `AsyncCompute`, bindless resources, pipeline statistics, mesh/geometry/
   tessellation stages and Mailbox presentation are unsupported, and the only
   shader format is GLSL 460 source. Do not infer a capability from an extension
@@ -83,7 +83,7 @@ on failure.
   `PrivateDepends` (`Source/Renderer/meson.build:15`); clients must not
   declare or include it.
 - **EGL process lifetime:** the EGL library handle and default display are
-  cached for the process — repeated per-device `eglInitialize`/`eglTerminate`
+  cached for the process: repeated per-device `eglInitialize`/`eglTerminate`
   cycles exhaust Mesa's display slots in long conformance runs.
 - **Backend limits at M7:** the device still creates a surfaceless EGL context,
   so `CreateRHIOpenGLSurfaceBridge` rejects coherent native-window handles with
