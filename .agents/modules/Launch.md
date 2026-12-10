@@ -26,13 +26,18 @@
   (the last registration wins; an empty callback restores the engine-only
   composition) and `GetGameBootstrap`. `GuardedMain` passes the registered
   hook to the `Runtime::Run(FEngineConfig, InConfigure)` overload.
+- `Launch/LaunchEngine.hpp` — public declaration of `GuardedMain` for the generated
+  game entry point. It owns only pre-launch and the transfer to Runtime, not the frame loop.
+- `Game/Game.hpp` — game SDK facade: typed actors, world and render leases, input actions,
+  orbit service, module base and bootstrap registration. Engine modules continue to use
+  precise includes. The game build definition supplies `LUMEN_MODULE_NAME`, consumed by
+  the single-argument `FEngineModule` constructor to name the module and its owned logger.
 
 ## Private surface
 
-- `Launch/LaunchEngine.hpp/.cpp` — `GuardedMain` performs only pre-launch and
-  moves the parsed `FEngineConfig`, together with the registered game
-  bootstrap hook, into the configure overload of `Runtime::Run`. It contains
-  no frame loop, configuration translation or concrete provider.
+- `Launch/LaunchEngine.cpp` — `GuardedMain` implementation. It moves the parsed
+  `FEngineConfig` and registered bootstrap into the configure overload of `Runtime::Run`,
+  without translating configuration or instantiating a concrete provider.
 - `Launch/LaunchGameBoostrap.cpp` (spelling as on disk) — process-wide,
   function-local storage for the registered game bootstrap hook, so game-side
   static registrars do not depend on initialization order.

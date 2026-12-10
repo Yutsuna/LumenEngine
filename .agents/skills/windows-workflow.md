@@ -73,7 +73,7 @@ Once the env is active (direnv on `cd`, or inside a `Setup.ps1` dev shell), the
 usual Meson commands use local tools:
 
 ```powershell
-meson setup Build --reconfigure
+Scripts/Windows/BuildMeson.ps1
 meson compile -C Build
 meson test -C Build
 ```

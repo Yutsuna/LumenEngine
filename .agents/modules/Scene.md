@@ -14,24 +14,24 @@
   `delete` on any message path), `FMailBoxDesc`, `EActorMailboxError`,
   `DefaultMailboxCapacity` (32 slots),
   `FMessage` (`ActorMessage.hpp`, 128 bytes with a 64-bit schema identity and a 96-byte payload;
-  `GetPayload` plus identity-and-size-checked `TryGetPayload<T>`/`TryGetEvent<T>`, typed
+  `GetPayloadUnchecked` for raw transport, identity-and-size-checked `GetPayload<T>`/`GetEvent<T>`, typed
   `Make<T>`/`MakeEvent<T>`),
   `ActorProtocol.hpp` (message/event schemas by stable name, `TMessageList`/`TEventList`, the runtime
   `FMessageSchemaRegistry` manifest validator and bounded once-only dispatch diagnostics),
   `TypedActor.hpp` (`TActor<TDerived>` CRTP dispatch generating the `MessageId -> thunk` table, final
-  `Receive()`/`GetTypeID()` and Float64-to-Float32 tick bridges), `FActorRef` and `ActorID`
+  `Receive()`/`GetTypeID()` and Float64-to-Float32 tick bridges), `FActorRef` and `FActorId`
   (`ActorTypes.hpp`), `Internal::FActorRegistry` (`ActorRegistry.hpp`),
   `EActorLifecycle`/`EActorTickPhase` and structured send,
   spawn and destroy errors (`ActorLifecycle.hpp`), `FActorEmitContext`
   (`ActorEmitContext.hpp`, bounded per-actor outbox plus a bounded pending-event outbox drained by the
   world at the phase fence — events emitted from `OnSpawn` survive until that first drain).
 - `World/` — `FWorld` (world/phases, `bInParallelPhase` parallel phasing,
-  spatial dirty tracking, fallible `TryTick`/`TryFixedTick`/`TrySpawnActor`/
-  `TrySpawnSpatialActor` (atomic order: construction with world-built `FActorContext`, insertion,
+  spatial dirty tracking, fallible `Tick`/`FixedTick`/`SpawnActor`/
+  `SpawnSpatialActor` (atomic order: construction with world-built `FActorContext`, insertion,
   spatial registration, initial transform commit, then activation — `OnSpawn` observes a fully registered
-  actor; every failure after insertion rolls back through `TeardownActor`)/`TryDestroyActor`/`TryBroadcast`,
+  actor; every failure after insertion rolls back through `TeardownActor`)/`DestroyActor`/`Broadcast`,
   `SetIngressJournal`; authored mesh/light content is private and bounded
-  (`TryAttachMesh`/`TryDetachMesh`/`TryAddLightRecord`/`TryRemoveLightRecord` returning
+  (`AttachMesh`/`DetachMesh`/`AddLightRecord`/`RemoveLightRecord` returning
   `EWorldRenderContentError`, replaced in place per actor and erased by `TeardownActor`); tick deltas are validated finite and Float32-representable before any frame
   advances (`EWorldTickError::InvalidDeltaTime`); actor events drained at any fence accumulate for the
   whole tick and are readable via `GetPendingEvents()` until the next tick), `FWorldDesc`/
@@ -71,7 +71,7 @@
 - `Messages/` — `EngineMessageTypes.hpp` (`EEngineMessage`, payload structs).
 - `Camera/` — `CameraTypes.hpp` (`FCameraComponent`, `FCameraComponentDesc`,
   `ECameraComponentError`), `CameraRegistry.hpp` (`FCameraComponentRegistry`,
-  the bounded, pre-reserved camera component column indexed by `ActorID`),
+  the bounded, pre-reserved camera component column indexed by `FActorId`),
   `CameraActor.hpp` (`ACameraActor`, typed `TSpatialActor` handling the four camera payload handlers;
   spatial registry from the spawn context, camera registry as explicit spawn argument) and
   `OrbitController.hpp` (`FOrbitController`,
@@ -82,8 +82,9 @@
 Tests in `Source/Scene/Tests/Functional/{Actor,World,Rendering,Hierarchy,Replication,WorldPartition,Camera}`
 (mailbox/fence/push, bounded mailbox capacity/saturation/fence/1M-allocation-free
 push-pop, actor message/ref/registry dead-letter, message schemas/registry/manifest, typed-actor
-dispatch/rejection/logging-once/event drain, invalid tick deltas, world phases, spatial registry,
-spatial-actor spawn order/context injection/transform deduplication,
+dispatch/rejection/logging-once/event drain and zero-allocation reserved outboxes, bounded
+ingress posts without allocation after reserve, invalid tick deltas, world phases, spatial registry,
+spatial-actor spawn order/context injection/transform deduplication and zero-allocation updates,
 lifecycle hooks, bounded capacities, ingress journal capacity/sequence/
 concurrent producers/frame-targeted application, snapshot canonical order,
 latest-only publication, held-view stability and capacity errors, camera
@@ -136,11 +137,11 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   pre-reserved `FSpatialRegistryStorage` slots are owned by the registry and
   readers receive an immutable `FSpatialSnapshotView` that expires at the next
   successful swap. `Publish()` must never allocate; overflow is rejected by
-  `TryRegisterSpatialEntity` with `ESpatialRegistryError::CapacityExceeded`
+  `RegisterSpatialEntity` with `ESpatialRegistryError::CapacityExceeded`
   and counted, never silently grown.
 - `FWorld` owns its registry and exposes `GetSpatialRegistry()`; the static
-  `FSpatialRegistry::Get()` remains only as a legacy shim for callers that
-  have not been migrated.
+  `FSpatialRegistry::Get()` provides the separate process-wide instance used by standalone
+  tools and low-level tests; it is never the registry of an `FWorld`.
 - Do not export private/internal tags; only Public/ symbols carry
   `SCENE_EXPORT`.
 
@@ -152,7 +153,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   a replacement queue and transfers pending messages without resetting the
   accepted/consumed counters. An invalid capacity leaves a mailbox that
   rejects every send with `EActorSendError::MailboxFull`.
-- `Push` keeps the legacy `Bool` contract and logs rejections; `TryPush`
+- `Push` reports acceptance as a `Bool` and logs rejections; `TryPush`
   returns `TExpected<void, EActorSendError>` with `MailboxFull` for both a
   full and an uninitialized mailbox. Every rejection increments
   `GetSaturationCount()` and leaves all accepted messages untouched. The
@@ -185,11 +186,11 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   capacities via `FWorldRenderDesc::Resolve` (transforms from `MaxActors`, meshes from
   transforms, cameras to 4, lights literal; explicit values never grow), and the resolved set
   enables a publication after the last phase fence and spatial publish in
-  `TryTick`/`TryFixedTick`. Disengaged `Rendering` stores all-zero capacities (extraction
+  `Tick`/`FixedTick`. Disengaged `Rendering` stores all-zero capacities (extraction
   off). `FWorldDesc::Validate` bounds every resolved capacity by `MaxWorldCapacity`; the
   Runtime `World.Create` request is the compiled-in gate, the constructor asserts in debug.
 - Transform records are derived from `FSpatialRegistry::GetCommittedView()`:
-  `FRenderProxyId` is the committed `ActorID`, the matrix is the committed
+  `FRenderProxyId` is the committed `FActorId`, the matrix is the committed
   world transform, and visibility/bounds are deterministic defaults. Mesh
   records come from the world's private authored attachments, camera records
   from the camera registry and light records from the private authored lights,
@@ -203,19 +204,19 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   `GetLastRenderError()` and leave the previous publication and reader view
   untouched. A later success clears the error.
 - Error reporting contract: no Scene failure is silently dropped. Fallible
-  APIs return `TExpected<…, E…Error>`; legacy `void` adapters
-  (`FWorld::Tick/Broadcast/DestroyActor`) log the structured code (category
-  `World`) instead of discarding it; replication failures recorded during a
+  APIs return `TExpected<…, E…Error>`; the Runtime world provider logs tick
+  failures once per distinct signature and applies the world's configured policy;
+  replication failures recorded during a
   tick are observable through `FWorld::GetLastReplicationError()` (and
   `FReplicationSystem::GetLastError()`), which Runtime logs once per distinct
   signature alongside tick and snapshot failures. High-frequency message
   drops are not logged per occurrence: they are recorded in the dead-letter
   ring (`FActorRegistry::ReadDeadLetters` / `GetDeadLetterCount`) and in
   replication `GetStats()` counters, which are queryable diagnostics.
-- `FMessage::TryGetPayload<T>()` (`Public/Actor/Inline/ActorMessage.inl`) returns a payload only when the
+- `FMessage::GetPayload<T>()` (`Public/Actor/Inline/ActorMessage.inl`) returns a payload only when the
   schema identity matches (`Type == T::MessageSchema.Id`, the payload type must carry a schema) **and**
   `PayloadSize == sizeof(T)`; a same-size payload under a foreign identity is rejected, never reinterpreted.
-  `TryGetEvent<T>()` is the exact event mirror (`Type == T::EventName.Id`), used by Runtime relay thunks
+  `GetEvent<T>()` is the exact event mirror (`Type == T::EventName.Id`), used by Runtime relay thunks
   to skip forged drain entries.
   Typed actors never see a rejected payload: `TActor` logs it once per (actor type, message) and leaves
   prior state untouched instead of reading the zeroed buffer. Scene terminal logs spell enum errors with
@@ -249,17 +250,17 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
 
 - `FSceneHierarchy` already existed as a committed, bounded, weak-ID component;
   M8 **integrates, validates and hardens** it rather than creating it. Nodes hold
-  only `ActorID` parent/sibling links, local/world matrices, depth and dirty bits:
+  only `FActorId` parent/sibling links, local/world matrices, depth and dirty bits:
   no `AActor *`, no `TSharedPtr` parent-child cycle, no renderer type.
 - `FWorldDesc::HierarchyCapacity` (default `0`) reserves the hierarchy once at
   construction. Zero keeps the M0-M7 behaviour unchanged. Registration is
-  **opt-in** through `FWorld::TryRegisterHierarchyActor`; `TryHierarchyAttach`,
-  `TryHierarchyDetach` and `TrySetHierarchyLocalTransform` validate at apply time
+  **opt-in** through `FWorld::RegisterHierarchyActor`; `HierarchyAttach`,
+  `HierarchyDetach` and `SetHierarchyLocalTransform` validate at apply time
   and route through `FDeferredCommandPayload` inside an actor phase. The four new
   command alternatives are appended so existing `Payload.index()` values and the
   canonical `(Sender, SenderSequence, Target, index)` ordering stay stable.
 - A stale parent ID is rejected with `ESceneHierarchyError::StaleParent` by
-  checking the full generational `ActorID` against `FWorld::Actors`; no public
+  checking the full generational `FActorId` against `FWorld::Actors`; no public
   registry generation API was added. Queue saturation returns
   `ESceneHierarchyError::DeferredQueueFull` with no mutation.
 - Default destruction policy detaches children: `DestroyActorImpl` calls
@@ -267,12 +268,12 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   world transform as their local transform. Recursive subtree destruction is not
   implicit and remains a separate explicit command if ever needed.
 - Exactly one **serial** `Hierarchy.UpdateWorld()` pass runs after the last phase
-  fence and before `Registry.Publish()` in both `TryTick` and `TryFixedTick`.
+  fence and before `Registry.Publish()` in both `Tick` and `FixedTick`.
   Workers never write the hierarchy. Published records are copied into
   `FSpatialRegistry` through `UpdateTransform`; `PublishRenderSnapshot()` and
   `FRenderTransformRecord` are unchanged, so the renderer boundary is untouched.
   `ForEachLevel` uses a counting-sort level view rebuilt in place, without
-  allocation and with ActorID order inside each level.
+  allocation and with FActorId order inside each level.
 - Evidence: 14 new tests under `Tests/Functional/Hierarchy/` and
   `Tests/Integration/Rendering/HierarchyTransformPublicationTests.cpp` cover
   capacity+1, self/unknown/cyclic parents with strong guarantee, detach and
@@ -285,7 +286,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   at 100/1k/10k, and `Renderer/Benchmarks/Frame/HierarchyExtractionBenchmarks.cpp`
   for frame cost bounded by published records (100/1k/10k). The existing AoS node
   layout was kept: the measurements are dominated by the parent-first traversal,
-  so an SoA rewrite showed no justification. JSON reports are kept in `TEMP/`.
+  so an SoA rewrite showed no justification. JSON reports are kept outside the source tree.
 
 ## M9 — bounded state replication
 
@@ -327,7 +328,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
 
 - `FWorldPartition` is opt-in through an all-or-nothing `FWorldDesc::PartitionConfig`;
   a zero configuration leaves M0-M9 behaviour unchanged. Cells are **logical**:
-  the registry owns membership and dormancy by weak `ActorID`, never actors,
+  the registry owns membership and dormancy by weak `FActorId`, never actors,
   and never allocates identities. `FPersistentActorId` is reused from M9 as an
   opaque authority label: with replication active the authority allocates it
   through `ReplicationSystem::AssignPersistentId` and the replica must already
@@ -354,7 +355,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   tombstone for them. Replicated writes are still applied to the hierarchy node
   and become visible on load; composition must not issue local writes to dormant
   actors. Destroy is refused while the partition journal cannot record the
-  unassignment, so no destroyed `ActorID` stays registered.
+  unassignment, so no destroyed `FActorId` stays registered.
 - Unload detaches direct children outside the cell, preserving their world
   transform as local; children inside the cell stay linked but dormant. No
   recursive destruction and no cell ownership of actors.
@@ -364,7 +365,7 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
   top of the next tick, before `TickReplication()`. Workers never write the
   partition. The canonical digest folds journal fields in this order:
   `(Kind, CellId, PersistentId, FrameIndex, SenderSequence)`, plus cell states —
-  never local `ActorID`s or addresses. Evidence uses 3 literal seeds × 32 runs ×
+  never local `FActorId`s or addresses. Evidence uses 3 literal seeds × 32 runs ×
   1/2/4 workers and a scoped allocation counter reporting 0 allocations after
   reserve.
 - Release benchmarks are `FWorldPartitionBench/{CellChurn,IncrementalExtraction,
@@ -382,10 +383,10 @@ rendering DTOs only). Release build only — see `skills/write-benchmarks.md`.
 
 - `Public/Camera/{CameraTypes,CameraRegistry,CameraActor}.hpp` plus
   `Private/Camera/` implement a data-oriented camera component column: bounded,
-  pre-reserved, indexed by `ActorID`, mutex-protected and allocation-free on
+  pre-reserved, indexed by `FActorId`, mutex-protected and allocation-free on
   mutation. `ACameraActor` is a thin message adapter for the `SetPose`/
   `SetLookAt`/`SetParams`/`SetActive` message kinds with no orbit policy.
-- `World` owns the registry (`TryAdd/TryRemoveCameraComponent`,
+- `World` owns the registry (`AddCameraComponent`/`RemoveCameraComponent`,
   `GetCameraRegistry`); `PublishRenderSnapshot()` reads only that registry for
   cameras. Camera records are the single source of truth for renderers and
   clients; do not reintroduce client-authored camera records.

@@ -39,8 +39,8 @@ description: Scaffold a new Source module, wire it into the build, and prepare i
    consume it from a Runtime provider (add the provider there, wired to the
    `FEngineBus` topics/requests) and list the module in that consumer's `Depends`/
    `PrivateDepends` (step 3) — do not invent a registration layer in Launch.
-7. Reconfigure: `meson setup Build --reconfigure` on an existing tree (a
-   fresh tree is configured without it — `rules/build.md:76-82`). New module
-   names must not
-   collide with tags: the PR scope will pick up `Source/<Name>` automatically
+7. Reconfigure via `Scripts/Windows/BuildMeson.ps1` on Windows or
+   `Scripts/Linux/BuildMeson.bash` in the Nix devshell; both handle existing and
+   fresh trees (`rules/build.md:76-87`). New module names must not collide with
+   tags: the PR scope will pick up `Source/<Name>` automatically
    (`workflows/git-workflow.md`).

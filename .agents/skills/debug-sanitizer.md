@@ -6,10 +6,12 @@ description: Investigate crashes/UB/sanitizer reports in Lumen using the ASan/UB
 Build a clean sanitized debug tree and reproduce (commands detail in
 `.agents/commands/build-debug.md`):
 
-1. Setup:
-   - existing `Build/`: `meson setup Build --buildtype=debug -Db_sanitize=address,undefined -Denable_testing=true --reconfigure`
-   - fresh: same without `--reconfigure`.
-   then `ninja -C Build`.
+1. Setup with the standard scripts from an activated local toolchain:
+   `Scripts/Linux/BuildMeson.bash` on Linux/Nix, or
+   `Scripts/Windows/BuildMeson.ps1` on Windows. They probe sanitizer support and
+   configure or reconfigure the trees. MSYS2 UCRT64 currently has no
+   ASan/UBSan/TSan runtime, so its plain Debug is not sanitizer validation;
+   use Linux/Nix for that proof. Then run `meson compile -C Build`.
 2. Reproduce under tests: `meson test -C Build` (exit **84** = failure, not
    1) or run one binary directly: `Build/Source/Meson/Tests/<Module>Tests` or
    `Build/Source/Meson/Benchmarks/<Module>Benchmarks`.
@@ -30,7 +32,8 @@ Build a clean sanitized debug tree and reproduce (commands detail in
 5. If sanitizer stacks don't explain it, valgrind is installed in the Linux
    devshell (`nix develop`): `valgrind --tool=memcheck
    Build/Source/Meson/Tests/<Module>Tests`. Slower but no rebuild. It is not in
-   the Windows MSYS2 package set — use ASan/UBSan there.
+   the Windows MSYS2 package set, and the current UCRT64 toolchain also lacks
+   sanitizer runtimes; use Linux/Nix for both kinds of validation.
 6. Remember: fixes follow `rules/core-first.md`,
    `rules/coding-style.md` (noexcept everywhere, Lumen error handling).
 

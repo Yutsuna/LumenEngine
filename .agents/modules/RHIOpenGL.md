@@ -72,6 +72,7 @@ on failure.
   `FOpenGLStateCache` (`GL_CULL_FACE` enable/disable + `glCullFace` + `glFrontFace`, cached so
   rebinding the same state is free); verified at pixel level by
   `OpenGLCullMode.AuthoredCullingChangesRasterization` in `OpenGLReadbackTests.cpp`.
+  Native presentation explicitly selects `GL_BACK` before the swapchain blit.
 - **Honest capabilities:** advertise only what has been functionally verified —
   `AsyncCompute`, bindless resources, pipeline statistics, mesh/geometry/
   tessellation stages and Mailbox presentation are unsupported, and the only

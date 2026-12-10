@@ -24,7 +24,7 @@
   publishes `Frame.Input`, `Frame.Update`, then `Frame.PreRender` once per
   frame. It honors `RenderingConfig.MaxFrameRate`, `RuntimeConfig.MaxFrames`,
   exit topics and OS signals; shutdown runs in reverse provider order. World
-  fixed stepping remains inside `FWorld::TryTick`, not in a second Runtime
+  fixed stepping remains inside `FWorld::Tick`, not in a second Runtime
   scheduler.
 - `Errors/RuntimeError.hpp` — structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
@@ -40,7 +40,7 @@
   once per drop episode) and synchronous single-responder requests. Required-wiring
   validation also rejects payload mismatches and cross-contract name collisions;
   `Publish`/`Send` imply idempotent advertising at module level. Actor-event relays
-  (`Relay`, Phase 4): a per-world bounded Core `TCache` of latest events keyed by
+  (`Relay`): a per-world bounded Core `TCache` of latest events keyed by
   `(slot, event)` with sticky activation at the world's first relay, coalescing of
   `Latest` topics per dispatch tick, full in-order publication for `None` topics,
   duplicate registration ignored, detach/world-retire purge via tombstones. The world
@@ -70,8 +70,8 @@
   `FWorldHandle` leases retaining storage. `World.Create` returns the owner; the owner converts implicitly
   to a handle for descriptors. Owner reset/provider stop immediately gates control operations (`WorldClosed`)
   without destroying retained storage or joining world workers in a public handle. Empty handles report
-  `InvalidHandle`; the last completed frame remains readable after closure. Owner and handle forward the legacy
-  `Get`, `GetJournal`, bounded `Post` (now `const`) and `TrySpawnSpatialActor` adapters until Phase 10.
+  `InvalidHandle`; the last completed frame remains readable after closure. Both expose bounded `Post` and `GetWorldId`.
+  World pointers and journal access are confined to the provider and private test hooks, not the public SDK.
   `TActorRef<TActorType>` is the typed weak address (copied lease + generational id): `Post` journals a listed
   message for the next tick (success = journaled, never gameplay-accepted; a stale ref dead-letters at the
   tick), `Tell` logs transport rejections terminally, `IsValid()` reports transport validity only, and
@@ -83,16 +83,20 @@
   to spatial types, and a mesh attachment failure after the recipe rolls the spawn back through destroy
   (a refused rollback destroy is logged terminally). `FWorldOwner::AttachMesh`/`DetachMesh` bind authored
   mesh content on existing actors (replace-in-place; detach idempotent for a live actor). The world lease
-  retains the attachment handles (`FMeshAttachment`, defined in `RendererService.hpp` beside the asset
-  handles, like `FSpawnDesc`); the Scene world stores only POD ids. Handles are released on detach, on
+  retains the attachment handles (`FMeshAttachment` and `FSpawnDesc`, defined in `RendererAssetHandles.hpp`);
+  the Scene world stores only POD ids. Handles are released on detach, on
   logical close, and by the provider tick-end purge once the actor no longer exists.
 - `Services/RendererService.hpp` — copyable `FRenderSession` leases. Releasing a handle only decrements
   its atomic public-lease count; the last release requests provider closure and never joins on the caller.
   The provider drains at `Frame.PreRender`, before a subsequent `OpenSession`, and at provider stop; it alone
   joins the renderer before releasing the world lease. `FRenderSessionDesc::World` is a world handle by value.
-  The service also publishes `FRenderFrameStatus`, resizes sessions and logs the first presented frame
-  itself once per session. Session `Shaders` (the pinned fallback material until the descriptive-spawn
-  phase) and proxy/asset capacities (defaults 256/64) forward to `FRendererDesc`.
+  The service publishes `Renderer.FrameCompleted` with `FRenderFrameStatus`, resizes sessions and logs
+  the first presented frame and first headless readback. A session descriptor contains only a world lease
+  and an optional feature; proxy capacity derives from the world's mesh capacity, while asset capacity
+  and readback policy come from `FRenderingConfig`. Shader sets belong to materials, not to the session;
+  the first registered material initializes the forward pass when no explicit default was supplied.
+  Frame diagnostics expose draw/proxy/mesh counts and warn on missing forward pipelines or rejected
+  proxy episodes instead of silently presenting a blank scene.
   Renderer assets are session-independent: `Renderer.CreateGeometry`/`CreateMaterial` return copyable
   `FGeometryHandle`/`FMaterialHandle` leases over the provider CPU registry (monotonic `FRenderGeometryId`/
   `FRenderMaterialId`, copied payloads, last release retires, provider drains at pre-render/open/close;
@@ -113,6 +117,25 @@
 - `Services/NativeWindowEventsService.hpp` — native creation requests carry
   `FGenericWindowDescription` directly; resize events carry the window pointer.
 
+## Composition, channels and threading
+
+- `FEngineModule` uses the build-provided module identity for its name and owned `Log` category.
+  `OnStart`/`OnStop` are the lifecycle entry points; `OnStartImpl`/`OnStopImpl` are the overridable hooks.
+  All bus handlers and service requests execute on the game thread. `CallService` is synchronous;
+  `Send` delivers an intention without a reply; `Publish` broadcasts a fact or a chosen state projection.
+- `TActorRef::Post` is the thread-safe, bounded exception for cross-thread producer calls. It journals
+  a message for the next world tick; acceptance of that transport says nothing about gameplay acceptance.
+  `Tell` adds terminal logging. `Spawn` and mesh attachment are control-thread operations, not arbitrary
+  worker calls. Actor callbacks are confined per actor; their emissions reach bus subscribers only after
+  the world tick and journal clear, on the game thread.
+- Asset descriptors borrow their spans for one synchronous request and the provider copies them before
+  returning. World, session, orbit, geometry and material handles are copyable leases, except the move-only
+  world owner. Releasing a lease does not join a worker. Providers perform deferred destruction; only an
+  external lease that outlives its provider necessarily releases its storage on the releasing thread.
+- Games include `<Game/Game.hpp>` from Launch rather than depending on concrete providers, a shader loader,
+  a filesystem or a rendering backend. The game target owns the executable, and its public static library
+  remains consumable by tests and other modules.
+
 ## Private providers
 
 - `FEngineApplicationModule` owns the platform application and one native
@@ -126,7 +149,7 @@
   It starts before client modules and stops after them in the stock composition.
 - `FEngineWindowModule` owns the native window, publishes its shared native
   handles, applies titles and unsubscribes before native destruction.
-- `FEngineWorldModule` calls `FWorld::TryTick` once per active world in creation order,
+- `FEngineWorldModule` calls `FWorld::Tick` once per active world in creation order,
   stores the resulting frame index and clears ingress only after success, then dispatches
   that world's drained actor events to relays (journal clear strictly first, so commands
   sent back by relay handlers journal for frame N+1). It registers the per-world event
@@ -157,7 +180,7 @@
   destroyed while its world lives via `FOrbitController::Shutdown`).
 - `FEngineRendererModule` owns one active render session. It forwards shared
   native handles and the configured backend directly to `FRendererDesc`, retries pending render/resize requests
-  on `QueueFull` and publishes promoted status. Closure is drained at the head of `Frame.PreRender`, before
+  on `QueueFull` and publishes frame-completion events. Closure is drained at the head of `Frame.PreRender`, before
   `OpenSession` when a close is pending, and at provider stop. These provider paths alone call
   `RequestStop()`/`Join()` before releasing the world lease; public session destructors never do. A join longer
   than 100 ms emits a warning. `FRenderer` lives directly in the shared session state.

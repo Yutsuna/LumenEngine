@@ -38,22 +38,19 @@ position and color, so extra defines would promise an unsupported layout.
 - Runtime resolution is the consumer's job, in one of two forms:
   - register the packaged `Forward.glsl` text as the virtual include
     `Lumen/Forward.glsl` in the loader environment (the Runtime Shader
-    provider does this from the executable directory; the `TriangleGame`
-    example's manual adapter does the same until it migrates), or
+    provider does this from the executable directory), or
   - add `Source/Shaders/Public` to the loader search roots (in-repo tools and
     tests, whose working directory is the project root); the build-time
     `ShadersTests` instead receives the header path explicitly.
   A missing header fails the load with a located `IncludeNotFound` diagnostic;
   it never falls back to silent constants.
-- Scope limit: the split per-frame/per-object UBOs of the `TEMP/` proposal
-  (`Frame@binding 0` + `Object@binding 1`) are **not** supported — the forward
-  pass feeds a single inline-constant block, and the Renderer binding-type
-  surface is sampler-only today. Supporting them is a Renderer/RHI feature,
-  tracked separately; do not encode it in this header.
+- Scope limit: the forward pass feeds one inline-constant block containing both
+  per-frame and per-object matrices. Split per-frame/per-object UBOs would require
+  a distinct Renderer/RHI feature; do not encode them in this header.
 
 ## Tests and benchmarks
 
-- `Tests/Functional/Shaders/ForwardGlslTests.cpp` (`ShadersTests` suite):
+- `Tests/Functional/Shaders/ForwardGlslTests.cpp` (`Shaders` suite):
   reads the packaged `Forward.glsl` beside the test binary and pins define and
   member order plus the no-`#version` rule.
 - `ShaderCompiler`'s `ForwardShaderContractTests.cpp` compiles the real header

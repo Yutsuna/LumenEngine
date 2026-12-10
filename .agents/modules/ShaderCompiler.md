@@ -123,8 +123,8 @@ assembler consumes `IRenderFeatureHost`.
   Fallible APIs return `TExpected<…, FShaderCompileError>` (or
   `FRenderExtensionExpected` at the program-library boundary) and every site
   propagates through the `LUMEN_*` macros; there are no bare discards and no
-  empty messages. The module has no production consumer yet, so the terminal
-  log belongs to the future caller (same contract as Core Filesystem).
+  empty messages. Runtime's Shader provider is the production loader owner;
+  errors propagate through `Shader.Load` and material creation to its caller.
   `ConvertError` to `FRenderExtensionError` is lossless: the issue code maps
   exhaustively onto the closest extension category and the located
   diagnostics are folded into the message, which C9 then forwards to

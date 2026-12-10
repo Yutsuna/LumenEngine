@@ -76,7 +76,11 @@
   minimum), so clients draw through the built-in with no custom feature. Cache entries are
   evicted at asset-inbox drain when no registered material references their key (the pinned
   default never evicts); authored culling reaches `Rasterizer.Cull` with an explicit
-  counter-clockwise front face.
+  counter-clockwise front face. With no explicit session shader set, the first registered
+  material seeds the built-in pass on the render thread and its default pipeline stays pinned;
+  this also covers materials created after `Start`. Frame status exposes mesh/proxy/draw counts,
+  proxy rejections and camera/forward/custom-feature availability for observable blank-frame
+  diagnostics.
 - `Frame/RenderAssetTypes.hpp` (public) keeps `ERenderAssetError`, `ERenderCullMode`,
   `FRenderGeometryAssetDesc`, `FRenderMaterialAssetDesc`, `FRenderAssetFailure`/
   `ERenderAssetKind` and the shared `ValidateRenderGeometry` span validator (first barrier;

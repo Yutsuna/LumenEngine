@@ -63,7 +63,7 @@ capture/artifact and the build tree it came from.
 - The **only compiled graphics backend is `RHIOpenGL`** (OpenGL 4.6 core; EGL
   surfaceless on Linux/macOS, WGL on Windows), listed before `Renderer` in
   `Source/meson.build:13`. **`RHIVulkan` is commented out at
-  `Source/meson.build:24`**: it is not a capture target and no finding may
+  `Source/meson.build:26`**: it is not a capture target and no finding may
   depend on it.
 - `RHI`/`RHIOpenGL` are **private dependencies** of `Renderer`
   (`PrivateDepends`). Instrument through the neutral public surfaces
@@ -97,8 +97,8 @@ capture/artifact and the build tree it came from.
 | Before/after artifact | JSON reporter, second argv (`Scripts/Meson/BenchRunner.cpp:19-25`) | Keep one file per variant; failures exit **84** |
 | CPU time in instrumentation | `HAL::FPlatformTime::{Seconds, NowNanoseconds}` (Core-first) | Never introduce `std::chrono` into engine code |
 | GPU time | RHI `ERHIQueryType::Timestamp`, gated on `ERHICapabilityFlags::TimestampQueries` (`modules/RHI.md`, `OpenGLCapabilityProbe.cpp`) | OpenGL uses `GlTimestamp`, `Limits.TimestampPeriod = 1` (ns); the Null backend is simulated — never report its "GPU time" |
-| CPU sampler | Linux Nix devshell: `valgrind`/`callgrind`, `gdb`, `clang-tools` (`Scripts/Linux/Nix/deps.nix:36-46`); `perf` only if the host provides it | `perf` is **not** declared in `deps.nix`; Windows MSYS2 has **no valgrind** (`skills/debug-sanitizer.md`) — use ASan/UBSan there |
-| Memory churn | `valgrind --tool=massif` (Nix) / ASan on Windows | Mesa per-draw driver allocations are covered by `RHIOpenGL/lsan.supp`: do not count them as engine allocations |
+| CPU sampler | Linux Nix devshell: `valgrind`/`callgrind`, `gdb`, `clang-tools` (`Scripts/Linux/Nix/deps.nix:36-46`); `perf` only if the host provides it | `perf` is **not** declared in `deps.nix`; Windows MSYS2 has **no valgrind** (`skills/debug-sanitizer.md`) — use Release benchmarks there and sanitizers under Linux/Nix |
+| Memory churn | `valgrind --tool=massif` (Linux/Nix) / ASan when the configured toolchain provides it | Mesa per-draw driver allocations are covered by `RHIOpenGL/lsan.supp`: do not count them as engine allocations |
 | External capture (Nsight / PIX / RenderDoc / Tracy) | **Not vendored, not in the devshell** | Use only if the user confirms they are installed; otherwise say so and use RHI timestamp queries + the headless readback path. Adding a tool requires `skills/nix-workflow.md` + Meson wiring + reconfigure. |
 
 ### Quick discriminating test
@@ -115,19 +115,19 @@ defaults):
 
 ## 3. Audit workflow (follow in order)
 
-### Phase 0 — Scoping
+### Step 0 — Scoping
 
 - Understand the complaint: steady low framerate, spikes, memory, or a specific
-  scene. Require a **Release** tree (`Build-Release`); `Build` is Debug +
-  ASan/UBSan and `Build-TSAN` is for races only — their numbers are not
-  comparable. State the host OS, adapter (hardware vs llvmpipe) and tool
+  scene. Require a **Release** tree (`Build-Release`); `Build` is Debug with
+  ASan/UBSan when available and `Build-TSAN` is for races only — their numbers
+  are not comparable. State the host OS, adapter (hardware vs llvmpipe) and tool
   versions.
 - Fix the workload: scene, camera/trajectory, `--RenderingConfig.MaxFrameRate=0`,
   `--RuntimeConfig.MaxFrames=N`, `--RuntimeConfig.bHeadless`, fixed
   `--RuntimeConfig.FixedStep`/`--RuntimeConfig.MaxFrameTime`, ≥ 60 s or a fixed
   frame count. Without a stable workload no comparison is valid.
 
-### Phase 1 — Baseline
+### Step 1 — Baseline
 
 - Capture mean / p50 / p95 / p99 frametime, CPU time from the bench JSON, GPU
   time via timestamp queries **only when the capability is advertised**,
@@ -135,7 +135,7 @@ defaults):
   waits. Store the JSON artifacts: they are the "before" of every finding.
 - Minimum **3 runs** per measurement; report variance when it exceeds 5 %.
 
-### Phase 2 — Profiling
+### Step 2 — Profiling
 
 - CPU: sampler self-time first (`callgrind`/`perf` if available), otherwise
   narrowly scoped `HAL::FPlatformTime` zones around the suspects below. Sort by
@@ -146,7 +146,7 @@ defaults):
   apply to this backend — inspect Renderer barrier intent committed in
   `Renderer/Private/Renderer/Backend/RenderFeatureHost.cpp` instead.
 
-### Phase 3 — Root cause (Lumen-specific checklist)
+### Step 3 — Root cause (Lumen-specific checklist)
 
 Ask, in order: algorithm → memory access → graphics API → synchronisation →
 shaders. Verify these when measurements point there:
@@ -177,7 +177,7 @@ shaders. Verify these when measurements point there:
 - **Validation decorator**: measure its cost as an explicit off/on pair, not
   as a "release validation layers" bug.
 
-### Phase 4 — Validation (mandatory)
+### Step 4 — Validation (mandatory)
 
 - Implement each optimisation as one isolated change, measure on the **same**
   workload, compare against the stored JSON baseline, then check a second
@@ -187,7 +187,7 @@ shaders. Verify these when measurements point there:
 - If the measured gain is < 3 % of frametime, report it honestly. Do not land
   the optimisation unless the user asks — your deliverable is the report.
 
-### Phase 5 — Report
+### Step 5 — Report
 
 ```
 # Lumen Engine Performance Audit — <date>
