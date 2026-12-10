@@ -14,25 +14,25 @@
 namespace Lumen
 {
 
-    FReleaseDispatchCompactHandle FReleaseDispatchRegistry::CreateCompact ( FReleaseDispatchState &InState ) noexcept
-    {
-        TSharedPtr<FReleaseDispatchCompactState> Entry = MakeShared<FReleaseDispatchCompactState>( InState, 7ULL, 11 );
-        Entry->Name                                     = FString{ "compact" };
-        Compacts.push_back( Entry );
+FReleaseDispatchCompactHandle FReleaseDispatchRegistry::CreateCompact ( FReleaseDispatchState &InState ) noexcept
+{
+    TSharedPtr<FReleaseDispatchCompactState> Entry = MakeShared<FReleaseDispatchCompactState>( InState, 7ULL, 11 );
+    Entry->Name                                    = FString{ "compact" };
+    Compacts.push_back( Entry );
 
-        return FReleaseDispatchCompactHandle{ Entry };
-    }
+    return FReleaseDispatchCompactHandle{ Entry };
+}
 
-    FReleaseDispatchLargeHandle FReleaseDispatchRegistry::CreateLarge ( FReleaseDispatchState &InState ) noexcept
-    {
-        TSharedPtr<FReleaseDispatchLargeState> Entry = MakeShared<FReleaseDispatchLargeState>( InState, 9ULL );
-        Entry->First.push_back( 1ULL );
-        Entry->Second.push_back( 2ULL );
-        Entry->Third.push_back( 3ULL );
-        Entry->Fourth.push_back( 4ULL );
-        Larges.push_back( Entry );
+FReleaseDispatchLargeHandle FReleaseDispatchRegistry::CreateLarge ( FReleaseDispatchState &InState ) noexcept
+{
+    TSharedPtr<FReleaseDispatchLargeState> Entry = MakeShared<FReleaseDispatchLargeState>( InState, 9ULL );
+    Entry->First.push_back( 1ULL );
+    Entry->Second.push_back( 2ULL );
+    Entry->Third.push_back( 3ULL );
+    Entry->Fourth.push_back( 4ULL );
+    Larges.push_back( Entry );
 
-        return FReleaseDispatchLargeHandle{ Entry };
-    }
+    return FReleaseDispatchLargeHandle{ Entry };
+}
 
 } // namespace Lumen
