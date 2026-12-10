@@ -6,6 +6,7 @@
 #include <Tests/UnitTest.hpp>
 
 #include <Algo/Any.hpp>
+#include <CapturingShaderHost.hpp>
 #include <Filesystem/MemoryFileSystem.hpp>
 #include <Memory/SharedPtr.hpp>
 #include <Renderer/Execution/RenderFrameBuilder.hpp>
@@ -598,101 +599,6 @@ LUMEN_TEST( ShaderCompiler, MalformedIncludeRecordsWarning )
 
 namespace
 {
-
-    /**
-     * @class FCapturingShaderHost
-     * @brief Fake feature host recording the descriptions the program assembler builds.
-     */
-    class FCapturingShaderHost final : public IRenderFeatureHost
-    {
-    public:
-
-        [[nodiscard]] const FRenderHostCapabilities &GetCapabilities () const noexcept override
-        {
-            return Capabilities;
-        }
-
-        [[nodiscard]] TRenderExtensionExpected<FRenderShaderRef>
-        CreateShader ( const FRenderShaderDesc &InDesc ) noexcept override
-        {
-            static_cast<void>( InDesc );
-            ++ShaderCount;
-            return MakeShared<IRenderOpaqueObject>();
-        }
-
-        [[nodiscard]] TRenderExtensionExpected<FRenderSamplerRef>
-        CreateSampler ( const FRenderSamplerDesc &InDesc ) noexcept override
-        {
-            static_cast<void>( InDesc );
-            return MakeShared<IRenderOpaqueObject>();
-        }
-
-        [[nodiscard]] TRenderExtensionExpected<FRenderBindingLayoutRef>
-        CreateBindingLayout ( const FRenderBindingLayoutDesc &InDesc ) noexcept override
-        {
-            LastBindingLayoutDesc = InDesc;
-            return MakeShared<IRenderOpaqueObject>();
-        }
-
-        [[nodiscard]] TRenderExtensionExpected<FRenderPipelineLayoutRef>
-        CreatePipelineLayout ( const FRenderPipelineLayoutDesc &InDesc ) noexcept override
-        {
-            LastPipelineLayoutDesc = InDesc;
-            return MakeShared<IRenderOpaqueObject>();
-        }
-
-        [[nodiscard]] TRenderExtensionExpected<FRenderPipelineRef>
-        CreateGraphicsPipeline ( const FRenderGraphicsPipelineDesc &InDesc ) noexcept override
-        {
-            static_cast<void>( InDesc );
-            ++PipelineCount;
-            return MakeShared<IRenderOpaqueObject>();
-        }
-
-        [[nodiscard]] TRenderExtensionExpected<FRenderTextureRef>
-        CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept override
-        {
-            static_cast<void>( InDesc );
-            return MakeShared<IRenderOpaqueObject>();
-        }
-
-        [[nodiscard]] TRenderExtensionExpected<FRenderTextureViewRef>
-        CreateTextureView ( const FRenderTextureRef &InTexture ) noexcept override
-        {
-            static_cast<void>( InTexture );
-            return MakeShared<IRenderOpaqueObject>();
-        }
-
-        [[nodiscard]] TRenderExtensionExpected<FRenderBindingSetRef>
-        CreateBindingSet ( const FRenderBindingLayoutRef &InLayout ) noexcept override
-        {
-            static_cast<void>( InLayout );
-            ++BindingSetCount;
-            return MakeShared<IRenderOpaqueObject>();
-        }
-
-        [[nodiscard]] FRenderExtensionExpected WriteBindingSet ( const FRenderBindingSetRef &InSet,
-                                                                 TSpan<const FRenderBindingWrite> InWrites ) noexcept override
-        {
-            static_cast<void>( InSet );
-            static_cast<void>( InWrites );
-            return {};
-        }
-
-        [[nodiscard]] TUniquePtr<IRenderFrameBuilder>
-        CreateFrameBuilder ( const FRenderFrameCapacities &InCapacities ) noexcept override
-        {
-            static_cast<void>( InCapacities );
-            return {};
-        }
-
-        FRenderHostCapabilities Capabilities;
-        FRenderBindingLayoutDesc LastBindingLayoutDesc;
-        FRenderPipelineLayoutDesc LastPipelineLayoutDesc;
-        UInt32 ShaderCount     = 0U;
-        UInt32 PipelineCount   = 0U;
-        UInt32 BindingSetCount = 0U;
-    };
 
     [[nodiscard]] FShaderProgramDesc MakeLibraryProgram ( const FString &InName ) noexcept
     {
