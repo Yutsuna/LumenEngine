@@ -24,13 +24,7 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineAssetRegistry::CreateGeometr
         return RendererFailure( ERendererError::CapacityExceeded, "Geometry identifier space exhausted." );
     }
 
-    /**
-     * INFO: Direct shareable allocation instead of MakeShared in both Create* functions:
-     *       GCC Release reports a spurious array-bounds diagnostic when nested MakeShared
-     *       instantiations of the sibling lease states inline into this translation unit.
-     */
-
-    TSharedPtr<Internal::FGeometryLeaseState> Entry{ MakeShareable( new Internal::FGeometryLeaseState() ) };
+    TSharedPtr<Internal::FGeometryLeaseState> Entry{ MakeShared<Internal::FGeometryLeaseState>() };
     Entry->Id = FRenderGeometryId{ NextGeometryId };
     Entry->Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
     if ( not InDesc.Colors.empty() )
@@ -60,7 +54,7 @@ Lumen::Runtime::FEngineAssetRegistry::CreateMaterial ( Lumen::FString InQualifie
         return RendererFailure( ERendererError::CapacityExceeded, "Material identifier space exhausted." );
     }
 
-    TSharedPtr<Internal::FMaterialLeaseState> Entry{ MakeShareable( new Internal::FMaterialLeaseState() ) };
+    TSharedPtr<Internal::FMaterialLeaseState> Entry{ MakeShared<Internal::FMaterialLeaseState>() };
     Entry->Id                  = FRenderMaterialId{ NextMaterialId };
     Entry->QualifiedShaderName = std::move( InQualifiedShaderName );
     Entry->Shaders             = std::move( InShaders );

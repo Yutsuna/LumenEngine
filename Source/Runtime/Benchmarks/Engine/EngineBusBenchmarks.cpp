@@ -480,14 +480,8 @@ namespace
     LUMEN_BENCHMARK( EngineShaderLoad, CachedScoped )
     {
         Lumen::Runtime::FEngineBus Bus;
-        /**
-         * INFO: Direct shareable allocation instead of MakeShared here: GCC Release reports
-         *       a spurious array-bounds diagnostic when nested MakeShared instantiations
-         *       inline into this translation unit (same workaround as in EngineBus caches).
-         */
-
-        Lumen::TSharedPtr<Lumen::Filesystem::FMemoryFileSystem> FileSystem{
-            Lumen::MakeShareable( new Lumen::Filesystem::FMemoryFileSystem() ) };
+        Lumen::TSharedPtr<Lumen::Filesystem::FMemoryFileSystem> FileSystem =
+            Lumen::MakeShared<Lumen::Filesystem::FMemoryFileSystem>();
         FileSystem->AddFile(
             "Shaders/TriangleGame/Triangle.vert",
             Lumen::FString( "#version 460 core\n"
