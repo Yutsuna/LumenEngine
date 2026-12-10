@@ -133,7 +133,7 @@ Lumen::Runtime::FEngineOrbitModule::OnCreate ( const FBusRequestContext &, const
     /**
      * INFO: Retain the descriptor lease locally first: it keeps the world and journal storage
      *       alive for the whole creation, and the pointers are taken from that retained lease. A
-     *       validity check raced against Get()/GetJournal() would be unsafe instead: both return
+     *       validity check raced against a raw world or journal access would be unsafe: both return
      *       nullptr once closure is requested, so a concurrent close between the check and the
      *       calls would turn the dereferences below into null dereferences. Closure requested
      *       after the check is still safe: the retained lease keeps the storage valid and

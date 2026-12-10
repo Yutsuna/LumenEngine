@@ -30,7 +30,8 @@ namespace Runtime
     namespace Internal
     {
         struct FWorldLease;
-    }
+        class FWorldServiceTestAccess;
+    } // namespace Internal
 
 } // namespace Runtime
 
@@ -71,25 +72,14 @@ public:
     /** @brief Returns whether the handle is valid. */
     [[nodiscard]] Bool IsValid () const noexcept;
 
-    /** NOTE: Legacy control adapter retained until the Game SDK migration is complete. */
-    [[nodiscard]] FWorld *Get () const noexcept;
-
     /** @brief Returns the last completed frame while storage is retained, including after closure. */
     [[nodiscard]] UInt64 GetLastCompletedFrame () const noexcept;
 
-    /** NOTE: Legacy ingress adapter retained until the Game SDK migration is complete. */
-    [[nodiscard]] FWorldIngressJournal *GetJournal () const noexcept;
+    /** @brief Returns the stable world identity while this lease is active, or zero otherwise. */
+    [[nodiscard]] UInt64 GetWorldId () const noexcept;
 
     /** @brief Posts a message to the world ingress journal. */
-    [[nodiscard]] TExpected<void, EWorldPostError> Post ( ActorID InTarget, const FMessage &InMessage ) const noexcept;
-
-    /**
-     * @brief Forwards the world's spawn/register/initial-transform recipe on this handle.
-     * @details An invalid handle fails with EActorSpawnError::WorldClosed without touching any world.
-     */
-    template <typename ActorType, typename... Args>
-    [[nodiscard]] TExpected<TSharedRef<ActorType>, EActorSpawnError>
-    TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept;
+    [[nodiscard]] TExpected<void, EWorldPostError> Post ( FActorId InTarget, const FMessage &InMessage ) const noexcept;
 
 private:
 
@@ -103,6 +93,7 @@ private:
     friend class Runtime::FEngineWorldModule;
     friend class Runtime::FEngineRendererModule;
     friend class Runtime::FEngineOrbitModule;
+    friend class Runtime::Internal::FWorldServiceTestAccess;
 };
 
 /**
@@ -114,7 +105,7 @@ template <typename TActorType> class TActorRef final
 public:
 
     TActorRef () noexcept = default;
-    TActorRef ( FWorldHandle InWorld, const ActorID InId ) noexcept;
+    TActorRef ( FWorldHandle InWorld, const FActorId InId ) noexcept;
 
 public:
 
@@ -132,7 +123,7 @@ public:
     [[nodiscard]] Bool IsValid () const noexcept;
 
     /** @return The generational actor id this reference addresses. */
-    [[nodiscard]] ActorID GetId () const noexcept;
+    [[nodiscard]] FActorId GetId () const noexcept;
 
     /** @return The stable world identity this reference addresses (0 when the transport is invalid). */
     [[nodiscard]] UInt64 GetWorldId () const noexcept;
@@ -142,7 +133,7 @@ public:
 private:
 
     FWorldHandle World;
-    ActorID Id = InvalidActorID;
+    FActorId Id = InvalidActorId;
 };
 
 /**
@@ -162,13 +153,11 @@ public:
 
     void Reset () noexcept;
     [[nodiscard]] Bool IsValid () const noexcept;
-    /** NOTE: Legacy control adapter retained until the Game SDK migration is complete. */
-    [[nodiscard]] FWorld *Get () const noexcept;
     /** @brief Returns the last completed frame while storage is retained, including after closure. */
     [[nodiscard]] UInt64 GetLastCompletedFrame () const noexcept;
-    /** NOTE: Legacy ingress adapter retained until the Game SDK migration is complete. */
-    [[nodiscard]] FWorldIngressJournal *GetJournal () const noexcept;
-    [[nodiscard]] TExpected<void, EWorldPostError> Post ( ActorID InTarget, const FMessage &InMessage ) const noexcept;
+    /** @brief Returns the stable world identity while this owner is active, or zero otherwise. */
+    [[nodiscard]] UInt64 GetWorldId () const noexcept;
+    [[nodiscard]] TExpected<void, EWorldPostError> Post ( FActorId InTarget, const FMessage &InMessage ) const noexcept;
     [[nodiscard]] operator FWorldHandle () const noexcept;
 
     /**
@@ -189,7 +178,7 @@ public:
      *          world's POD record is written; the world retains the handles until detach, actor destruction
      *          or world closure.
      */
-    [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMesh ( ActorID InActorId,
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMesh ( FActorId InActorId,
                                                                          const FMeshAttachment &InMesh ) noexcept;
 
     /**
@@ -198,29 +187,24 @@ public:
      *          When the actor is already gone the retained handles are still released and UnknownActor is
      *          returned.
      */
-    [[nodiscard]] TExpected<void, EWorldRenderContentError> DetachMesh ( ActorID InActorId ) noexcept;
-
-    /**
-     * @brief Forwards the world's spawn/register/initial-transform recipe on this owner.
-     * @details A closed world fails with EActorSpawnError::WorldClosed without touching its storage.
-     */
-    template <typename ActorType, typename... Args>
-    [[nodiscard]] TExpected<TSharedRef<ActorType>, EActorSpawnError>
-    TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept;
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> DetachMesh ( FActorId InActorId ) noexcept;
 
 private:
 
     explicit FWorldOwner ( TSharedPtr<Runtime::Internal::FWorldLease> InLease ) noexcept;
 
-    [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMeshInternal (
-        const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, ActorID InActorId, const FMeshAttachment &InMesh ) noexcept;
+    [[nodiscard]] FWorld *GetWorldForSpawn () noexcept;
 
-    void RecordPendingDestroyInternal ( const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, ActorID InActorId ) noexcept;
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMeshInternal (
+        const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, FActorId InActorId, const FMeshAttachment &InMesh ) noexcept;
+
+    void RecordPendingDestroyInternal ( const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, FActorId InActorId ) noexcept;
 
 private:
 
     TSharedPtr<Runtime::Internal::FWorldLease> Lease;
     friend class Runtime::FEngineWorldModule;
+    friend class Runtime::Internal::FWorldServiceTestAccess;
 };
 
 namespace Topics

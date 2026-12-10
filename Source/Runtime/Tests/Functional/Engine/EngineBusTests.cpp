@@ -12,13 +12,13 @@ namespace Lumen
 
 namespace
 {
-    inline constexpr Runtime::TBusTopic<Int32> ValueTopic{ .Name      = "Tests.Value",
-                                                           .Retention = Runtime::EBusTopicRetention::Latest };
-    inline constexpr Runtime::TBusTopic<Int32> RequiredTopic{ .Name = "Tests.Required" };
+    inline constexpr Runtime::TBusEventTopic<Int32> ValueTopic{ .Name      = "Tests.Value",
+                                                                .Retention = Runtime::EBusTopicRetention::Latest };
+    inline constexpr Runtime::TBusEventTopic<Int32> RequiredTopic{ .Name = "Tests.Required" };
     inline constexpr Runtime::TBusCommandTopic<Int32> CommandTopic{ .Name = "Tests.Command" };
     inline constexpr Runtime::TBusCommandTopic<Int32> RequiredCommandTopic{ .Name = "Tests.RequiredCommand" };
     inline constexpr Runtime::TBusCommandTopic<UInt64> ForeignCommandTopic{ .Name = "Tests.Command" };
-    inline constexpr Runtime::TBusTopic<Int32> CrossKindEventTopic{ .Name = "Tests.CrossKind" };
+    inline constexpr Runtime::TBusEventTopic<Int32> CrossKindEventTopic{ .Name = "Tests.CrossKind" };
     inline constexpr Runtime::TBusCommandTopic<Int32> CrossKindCommandTopic{ .Name = "Tests.CrossKind" };
     inline constexpr Runtime::TBusRequestTopic<Int32, Int32> DoubleRequest{ .Name = "Tests.Double" };
     inline constexpr Runtime::TBusRequestTopic<Int32, void> NotifyRequest{ .Name = "Tests.Notify" };

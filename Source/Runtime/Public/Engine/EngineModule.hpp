@@ -11,6 +11,7 @@
 
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
+#include <Logging/LoggingCategory.hpp>
 #include <Services/InputService.hpp>
 #include <Services/Subscription.hpp>
 
@@ -62,6 +63,8 @@ namespace Runtime
     {
     public:
 
+        /** @brief Uses the module name supplied by the game build definition. */
+        explicit FEngineModule ( FEngineBus &InBus ) noexcept;
         FEngineModule ( FEngineBus &InBus, FStringView InName ) noexcept;
         virtual ~FEngineModule () noexcept;
 
@@ -201,6 +204,8 @@ namespace Runtime
 
     protected:
 
+        /** @brief Category owned by the module, named from its single build identity. */
+        const FLogCategory Log;
         FEngineBus *Bus = nullptr;
         FStringView Name;
 

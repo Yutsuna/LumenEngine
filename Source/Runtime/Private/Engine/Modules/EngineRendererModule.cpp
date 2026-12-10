@@ -79,7 +79,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
      * INFO: Advertise renderer status to the bus.
      */
 
-    Advertise( Topics::Renderer::Status );
+    Advertise( Topics::Renderer::FrameCompleted );
 
     /**
      * INFO: Respond to session open, geometry registration and resize requests.
@@ -287,7 +287,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         .NativeWindow    = NativeWindow,
         .Backend         = Config.RenderingConfig.Backend,
         .CommandCapacity = 8ULL,
-        .Shaders         = InDesc.Shaders,
+        .Shaders         = {},
         .ProxyCapacity   = ProxyCapacity,
         .AssetCapacity   = AssetCapacity,
         .Readback =
@@ -587,7 +587,7 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
 
     if ( Current != Previous )
     {
-        Publish( Topics::Renderer::Status, Current );
+        Publish( Topics::Renderer::FrameCompleted, Current );
     }
 
     /**
@@ -598,7 +598,30 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     if ( not InState.bFirstFrameLogged and Current.PresentCount > 0ULL )
     {
         InState.bFirstFrameLogged = true;
-        LUMEN_LOG_DISPLAY( LogRuntimeRenderer, "First frame presented at {}x{}.", Current.Extent.Width, Current.Extent.Height );
+        LUMEN_LOG_DISPLAY( LogRuntimeRenderer,
+                           "First frame presented at {}x{} (draws={}, proxies={}, meshes={}, camera={}, forward={}).",
+                           Current.Extent.Width, Current.Extent.Height, Current.DrawCallCount, Current.ProxyCount,
+                           Current.SnapshotMeshCount, Current.bHasActiveCamera, Current.bHasForwardPass );
+        if ( Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer,
+                               "First frame has visible proxies but no draw calls; the scene will be blank." );
+        }
+    }
+
+    /**
+     * INFO: Proxy validation rejection is observable, but deduplicated per episode. A scene whose mesh
+     *       cannot reach the forward pass must never look like a successful black frame in the logs.
+     */
+    if ( Current.RejectedProxyCount > 0ULL and not InState.bProxyRejectionLogged ) [[unlikely]]
+    {
+        InState.bProxyRejectionLogged = true;
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Snapshot proxy validation rejected {} of {} mesh records (active camera: {}).",
+                           Current.RejectedProxyCount, Current.SnapshotMeshCount, Current.bHasActiveCamera );
+    }
+    else if ( Current.RejectedProxyCount == 0ULL )
+    {
+        InState.bProxyRejectionLogged = false;
     }
 
     /**
@@ -608,7 +631,21 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     if ( not InState.bFirstReadbackLogged and Current.ReadbackByteCount > 0ULL )
     {
         InState.bFirstReadbackLogged = true;
-        LUMEN_LOG_DISPLAY( LogRuntimeRenderer, "First headless readback completed ({} bytes).", Current.ReadbackByteCount );
+        LUMEN_LOG_DISPLAY( LogRuntimeRenderer, "First headless readback completed ({} bytes, {} draw calls, {} proxies).",
+                           Current.ReadbackByteCount, Current.DrawCallCount, Current.ProxyCount );
+    }
+
+    if ( not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and not Current.bHasForwardPass and
+         not InState.bMissingForwardPassLogged ) [[unlikely]]
+    {
+        InState.bMissingForwardPassLogged = true;
+        LUMEN_LOG_WARNING( LogRuntimeRenderer,
+                           "Cannot draw {} snapshot meshes: no registered material can initialize the forward pass.",
+                           Current.SnapshotMeshCount );
+    }
+    else if ( Current.bHasForwardPass )
+    {
+        InState.bMissingForwardPassLogged = false;
     }
 
     /**

@@ -6,6 +6,7 @@
 #include <Actor/Actor.hpp>
 #include <Actor/ActorRegistry.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
+#include <Services/WorldServiceTestAccess.hpp>
 #include <Tests/UnitTest.hpp>
 #include <World/SpatialActor.hpp>
 
@@ -24,7 +25,7 @@ namespace
 
     public:
 
-        FIngressProbeActor ( const ActorID InId, TVector<UInt32> *const InOrder, const UInt32 InMarker ) noexcept
+        FIngressProbeActor ( const FActorId InId, TVector<UInt32> *const InOrder, const UInt32 InMarker ) noexcept
             : AActor( InId ), Order( InOrder ), Marker( InMarker )
         {
         }
@@ -46,7 +47,7 @@ namespace
 
     public:
 
-        FWorldStorageProbeActor ( const ActorID InId, Bool *const InDestroyed ) noexcept
+        FWorldStorageProbeActor ( const FActorId InId, Bool *const InDestroyed ) noexcept
             : AActor( InId ), Destroyed( InDestroyed )
         {
         }
@@ -326,12 +327,13 @@ LUMEN_TEST( FWorldService_Tick, AppliesIngressInStableOrderAndClearsJournal )
     FWorldOwner First  = CreateWorld( Bus );
     FWorldOwner Second = CreateWorld( Bus );
     TVector<UInt32> Order;
-    auto FirstActor  = First.Get()->TrySpawnActor<FIngressProbeActor>( &Order, 1U );
-    auto SecondActor = Second.Get()->TrySpawnActor<FIngressProbeActor>( &Order, 2U );
+    auto FirstActor = Runtime::Internal::FWorldServiceTestAccess::GetWorld( First )->SpawnActor<FIngressProbeActor>( &Order, 1U );
+    auto SecondActor =
+        Runtime::Internal::FWorldServiceTestAccess::GetWorld( Second )->SpawnActor<FIngressProbeActor>( &Order, 2U );
     LUMEN_CHECK_HAS_VALUE( FirstActor );
     LUMEN_CHECK_HAS_VALUE( SecondActor );
 
-    const FMessage Message = FMessage::Make( 1U, InvalidActorID, 0U );
+    const FMessage Message = FMessage::Make( 1U, InvalidActorId, 0U );
     LUMEN_CHECK_HAS_VALUE( Second.Post( ( *SecondActor )->GetId(), Message ) );
     LUMEN_CHECK_HAS_VALUE( First.Post( ( *FirstActor )->GetId(), Message ) );
     Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
@@ -341,8 +343,8 @@ LUMEN_TEST( FWorldService_Tick, AppliesIngressInStableOrderAndClearsJournal )
     LUMEN_CHECK_EQ( Order[1], 2U );
     LUMEN_CHECK_EQ( First.GetLastCompletedFrame(), 1ULL );
     LUMEN_CHECK_EQ( Second.GetLastCompletedFrame(), 1ULL );
-    LUMEN_CHECK_EQ( First.GetJournal()->GetRecordCount(), 0ULL );
-    LUMEN_CHECK_EQ( Second.GetJournal()->GetRecordCount(), 0ULL );
+    LUMEN_CHECK_EQ( Runtime::Internal::FWorldServiceTestAccess::GetJournal( First )->GetRecordCount(), 0ULL );
+    LUMEN_CHECK_EQ( Runtime::Internal::FWorldServiceTestAccess::GetJournal( Second )->GetRecordCount(), 0ULL );
 }
 
 LUMEN_TEST( FWorldHandle_Copy, CopiesShareStorageWithoutOwningLifecycle )
@@ -356,7 +358,8 @@ LUMEN_TEST( FWorldHandle_Copy, CopiesShareStorageWithoutOwningLifecycle )
     FWorldHandle First = Owner;
     FWorldHandle Second;
     Second = First;
-    LUMEN_CHECK_TRUE( First.Get() == Second.Get() );
+    LUMEN_CHECK_TRUE( Runtime::Internal::FWorldServiceTestAccess::GetWorld( First ) ==
+                      Runtime::Internal::FWorldServiceTestAccess::GetWorld( Second ) );
 
     Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
     LUMEN_CHECK_EQ( Owner.GetLastCompletedFrame(), 1ULL );
@@ -385,17 +388,17 @@ LUMEN_TEST( FWorldOwner_Reset, ClosesOperationsButRetainsFrameStorage )
 
     LUMEN_CHECK_FALSE( First.IsValid() );
     LUMEN_CHECK_FALSE( Second.IsValid() );
-    LUMEN_CHECK_TRUE( First.Get() == nullptr );
-    LUMEN_CHECK_TRUE( Second.GetJournal() == nullptr );
+    LUMEN_CHECK_TRUE( Runtime::Internal::FWorldServiceTestAccess::GetWorld( First ) != nullptr );
+    LUMEN_CHECK_TRUE( Runtime::Internal::FWorldServiceTestAccess::GetJournal( Second ) == nullptr );
     LUMEN_CHECK_EQ( First.GetLastCompletedFrame(), 1ULL );
     LUMEN_CHECK_EQ( Second.GetLastCompletedFrame(), 1ULL );
 
-    const auto Posted = First.Post( InvalidActorID, FMessage::Make( 1U, InvalidActorID, 0U ) );
+    const auto Posted = First.Post( InvalidActorId, FMessage::Make( 1U, InvalidActorId, 0U ) );
     LUMEN_CHECK_HAS_ERROR( Posted );
     LUMEN_CHECK_EQ( Posted.Error(), EWorldPostError::WorldClosed );
 
     FWorldHandle Empty;
-    const auto EmptyPosted = Empty.Post( InvalidActorID, FMessage::Make( 1U, InvalidActorID, 0U ) );
+    const auto EmptyPosted = Empty.Post( InvalidActorId, FMessage::Make( 1U, InvalidActorId, 0U ) );
     LUMEN_CHECK_HAS_ERROR( EmptyPosted );
     LUMEN_CHECK_EQ( EmptyPosted.Error(), EWorldPostError::InvalidHandle );
 }
@@ -455,7 +458,8 @@ LUMEN_TEST( FWorldOwner_Reset, ProviderDrainsRetainedStorageAfterLastLease )
     Bool bDestroyed   = false;
     FWorldOwner Owner = CreateWorld( Bus );
     {
-        auto Actor = Owner.Get()->TrySpawnActor<FWorldStorageProbeActor>( &bDestroyed );
+        auto Actor =
+            Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->SpawnActor<FWorldStorageProbeActor>( &bDestroyed );
         LUMEN_CHECK_HAS_VALUE( Actor );
     }
     FWorldHandle Retained = Owner;
@@ -481,8 +485,8 @@ LUMEN_TEST( FWorldHandle_Reset, ProviderStopInvalidatesExternalHandle )
 
     Module->OnStop();
     LUMEN_CHECK_FALSE( World.IsValid() );
-    LUMEN_CHECK_TRUE( World.Get() == nullptr );
-    const auto Posted = World.Post( InvalidActorID, FMessage::Make( 1U, InvalidActorID, 0U ) );
+    LUMEN_CHECK_TRUE( Runtime::Internal::FWorldServiceTestAccess::GetWorld( World ) != nullptr );
+    const auto Posted = World.Post( InvalidActorId, FMessage::Make( 1U, InvalidActorId, 0U ) );
     LUMEN_CHECK_HAS_ERROR( Posted );
     LUMEN_CHECK_EQ( Posted.Error(), EWorldPostError::WorldClosed );
 }
@@ -504,7 +508,7 @@ LUMEN_TEST( FWorldHandle_Lifetime, ExternalLeaseCanOutliveProviderAndOwner )
         LUMEN_CHECK_EQ( External.GetLastCompletedFrame(), 0ULL );
     }
 
-    const auto Posted = External.Post( InvalidActorID, FMessage::Make( 1U, InvalidActorID, 0U ) );
+    const auto Posted = External.Post( InvalidActorId, FMessage::Make( 1U, InvalidActorId, 0U ) );
     LUMEN_CHECK_HAS_ERROR( Posted );
     LUMEN_CHECK_EQ( Posted.Error(), EWorldPostError::WorldClosed );
     External.Reset();
@@ -529,7 +533,8 @@ LUMEN_TEST( TActorRef_Post, DeliversTypedMessagesAtTheNextTick )
     /**
      * INFO: The descriptive spawn registered the spatial actor with the identity transform.
      */
-    const FSpatialCommittedView Committed = Owner.Get()->GetSpatialRegistry().GetCommittedView();
+    const FSpatialCommittedView Committed =
+        Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->GetSpatialRegistry().GetCommittedView();
 
     LUMEN_CHECK_EQ( Committed.EntityIDs.size(), 1ULL );
     LUMEN_CHECK_EQ( Committed.EntityIDs[0ULL], SpawnedRef->GetId() );
@@ -557,7 +562,7 @@ LUMEN_TEST( TActorRef_Post, StaleReferencePostsAtTransportAndDeadLettersAtTick )
     const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &ReceivedCount );
 
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
-    LUMEN_CHECK_HAS_VALUE( Owner.Get()->TryDestroyActor( SpawnedRef->GetId() ) );
+    LUMEN_CHECK_HAS_VALUE( Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->DestroyActor( SpawnedRef->GetId() ) );
 
     const UInt64 StaleBefore = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::StaleActor );
 
@@ -618,7 +623,7 @@ LUMEN_TEST( FEngineModule_Route, JournalsRoutedCommandForNextTick )
     const auto SpawnedRef = Owner.Spawn<FTypedSpatialProbeActor>( {}, &ReceivedCount );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
-    LUMEN_CHECK_EQ( SpawnedRef->GetWorldId(), Owner.Get()->GetWorldId() );
+    LUMEN_CHECK_EQ( SpawnedRef->GetWorldId(), Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->GetWorldId() );
     LUMEN_CHECK_NOT_EQ( SpawnedRef->GetWorldId(), 0ULL );
     LUMEN_CHECK_EQ( TActorRef<FTypedSpatialProbeActor>{}.GetWorldId(), 0ULL );
 
@@ -813,7 +818,7 @@ LUMEN_TEST( FEngineModule_Relay, CacheOverflowEvictsButLiveActorKeepsRelaying )
     Bus.Advertise( Topics::Frame::Update, "Test" );
 
     FWorldOwner Owner    = CreateWorld( Bus );
-    const UInt64 WorldId = Owner.Get()->GetWorldId();
+    const UInt64 WorldId = Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->GetWorldId();
     Bus.RegisterActorEventCache( WorldId, 64ULL );
 
     TAtomic<UInt32> Count{ 0U };
@@ -897,8 +902,8 @@ LUMEN_TEST( FEngineModule_Relay, SlotTurnoverDoesNotReplayDeadGeneration )
     LUMEN_CHECK_EQ( ReceiverA.Totals.size(), 1ULL );
     LUMEN_CHECK_EQ( ReceiverA.Totals[0ULL], 10U );
 
-    const ActorID IdA = RefA->GetId();
-    LUMEN_CHECK_HAS_VALUE( Owner.Get()->TryDestroyActor( IdA ) );
+    const FActorId IdA = RefA->GetId();
+    LUMEN_CHECK_HAS_VALUE( Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->DestroyActor( IdA ) );
 
     TAtomic<UInt32> CountB{ 0U };
     const auto RefB = Owner.Spawn<FTypedSpatialProbeActor>( {}, &CountB );
@@ -1169,7 +1174,7 @@ LUMEN_TEST( FWorldService_SpawnDesc, ValidationRunsBeforeAnyMutation )
     const auto BadFiniteSpawn = Owner.Spawn<FTypedSpatialProbeActor>( FSpawnDesc{ .Transform = NonFiniteTransform }, &Count );
     LUMEN_CHECK_TRUE( not BadFiniteSpawn and BadFiniteSpawn.Error() == EActorSpawnError::InvalidSpawnDesc );
 
-    LUMEN_CHECK_EQ( Owner.Get()->GetAttachedMeshCount(), 0ULL );
+    LUMEN_CHECK_EQ( Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->GetAttachedMeshCount(), 0ULL );
     LUMEN_CHECK_HAS_VALUE( Owner.Spawn<FIngressProbeActor>( FSpawnDesc{}, &Order, 1U ) );
 }
 
@@ -1187,7 +1192,8 @@ LUMEN_TEST( FWorldService_SpawnDesc, InitialTransformAppliesToSpatialActor )
     const auto SpawnedRef         = Owner.Spawn<FTypedSpatialProbeActor>( FSpawnDesc{ .Transform = Initial }, &Count );
     LUMEN_CHECK_HAS_VALUE( SpawnedRef );
 
-    const FSpatialCommittedView Committed = Owner.Get()->GetSpatialRegistry().GetCommittedView();
+    const FSpatialCommittedView Committed =
+        Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->GetSpatialRegistry().GetCommittedView();
     LUMEN_CHECK_EQ( Committed.EntityIDs.size(), 1ULL );
     LUMEN_CHECK_EQ( Committed.EntityIDs[0ULL], SpawnedRef->GetId() );
     LUMEN_CHECK_TRUE( Committed.Transforms[0ULL] == Initial );

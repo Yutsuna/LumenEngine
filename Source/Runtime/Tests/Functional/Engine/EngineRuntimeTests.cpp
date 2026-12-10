@@ -62,11 +62,7 @@ namespace
             World          = std::move( CreatedWorld );
             *ExternalWorld = World;
 
-            const FRenderSessionDesc Desc{
-                .World   = World,
-                .Feature = {},
-                .Shaders = {},
-            };
+            const FRenderSessionDesc Desc{ .World = World };
             LUMEN_EXPECT( CreatedSession, CallService( Topics::Renderer::OpenSession, Desc ) );
             Session          = std::move( CreatedSession );
             *ExternalSession = Session;
@@ -184,7 +180,6 @@ LUMEN_TEST( FEngineRuntime_Lifecycle, StopsProvidersWithExternalWorldAndSessionL
     LUMEN_CHECK_TRUE( Bootstrap.bAdded );
     LUMEN_CHECK_FALSE( Bootstrap.AddError.HasValue() );
     LUMEN_CHECK_FALSE( ExternalWorld.IsValid() );
-    LUMEN_CHECK_TRUE( ExternalWorld.Get() == nullptr );
     LUMEN_CHECK_FALSE( ExternalSession.IsActive() );
 
     ExternalSession.Reset();

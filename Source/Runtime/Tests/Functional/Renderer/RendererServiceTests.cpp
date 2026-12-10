@@ -6,6 +6,7 @@
 #include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 #include <HAL/PlatformTime.hpp>
+#include <Services/WorldServiceTestAccess.hpp>
 #include <Tests/UnitTest.hpp>
 #include <Thread/Thread.hpp>
 
@@ -91,11 +92,7 @@ namespace
          * INFO: Capacities are derived/configured engine-side now: proxy capacity from the
          *       world's mesh capacity, asset capacity from FRenderingConfig (default 64).
          */
-        return {
-            .World   = InWorld,
-            .Feature = {},
-            .Shaders = {},
-        };
+        return { .World = InWorld };
     }
 
     struct FRendererServiceFixture
@@ -551,7 +548,7 @@ LUMEN_TEST( RendererMeshAttachment, WorldRetainsLeaseAfterCallerRelease )
     const auto Spawned = World.Spawn<FRenderSpatialProbeActor>(
         FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Attached } } } );
     LUMEN_CHECK_HAS_VALUE( Spawned );
-    const ActorID ActorId = Spawned->GetId();
+    const FActorId ActorId = Spawned->GetId();
 
     Attached.Reset();
 
@@ -564,7 +561,7 @@ LUMEN_TEST( RendererMeshAttachment, WorldRetainsLeaseAfterCallerRelease )
     LUMEN_CHECK_TRUE( Kept.IsValid() );
 
     Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
-    FWorld *const WorldPtr = World.Get();
+    FWorld *const WorldPtr = Runtime::Internal::FWorldServiceTestAccess::GetWorld( World );
     LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
     const FRenderSnapshotView View = WorldPtr->GetRenderSnapshot();
     LUMEN_CHECK_EQ( View.Meshes.size(), 1ULL );
@@ -578,8 +575,8 @@ LUMEN_TEST( RendererMeshAttachment, AttachDetachReplaceAndDestroyCleanup )
     FWorldOwner World  = CreateRenderWorld( Fixture.Bus, 2ULL );
     const auto Spawned = World.Spawn<FRenderSpatialProbeActor>( FSpawnDesc{} );
     LUMEN_CHECK_HAS_VALUE( Spawned );
-    const ActorID ActorId          = Spawned->GetId();
-    FWorld *const WorldPtr         = World.Get();
+    const FActorId ActorId         = Spawned->GetId();
+    FWorld *const WorldPtr         = Runtime::Internal::FWorldServiceTestAccess::GetWorld( World );
     FGeometryHandle FirstGeometry  = CreateGeometry( Fixture );
     FGeometryHandle SecondGeometry = CreateGeometry( Fixture );
 
@@ -595,7 +592,7 @@ LUMEN_TEST( RendererMeshAttachment, AttachDetachReplaceAndDestroyCleanup )
     LUMEN_CHECK_HAS_VALUE( World.AttachMesh( ActorId, FMeshAttachment{ .Geometry = SecondGeometry } ) );
     LUMEN_CHECK_EQ( WorldPtr->GetAttachedMeshCount(), 1ULL );
 
-    const auto UnknownAttach = World.AttachMesh( InvalidActorID, FMeshAttachment{ .Geometry = FirstGeometry } );
+    const auto UnknownAttach = World.AttachMesh( InvalidActorId, FMeshAttachment{ .Geometry = FirstGeometry } );
     LUMEN_CHECK_TRUE( not UnknownAttach and UnknownAttach.Error() == EWorldRenderContentError::UnknownActor );
     const auto InvalidAttach = World.AttachMesh( ActorId, FMeshAttachment{} );
     LUMEN_CHECK_TRUE( not InvalidAttach and InvalidAttach.Error() == EWorldRenderContentError::InvalidGeometry );
@@ -609,7 +606,7 @@ LUMEN_TEST( RendererMeshAttachment, AttachDetachReplaceAndDestroyCleanup )
      * INFO: Destroying the actor removes the snapshot record; the tick-end purge releases the lease.
      */
     LUMEN_CHECK_HAS_VALUE( World.AttachMesh( ActorId, FMeshAttachment{ .Geometry = FirstGeometry } ) );
-    LUMEN_CHECK_HAS_VALUE( WorldPtr->TryDestroyActor( ActorId ) );
+    LUMEN_CHECK_HAS_VALUE( WorldPtr->DestroyActor( ActorId ) );
     Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
     LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
     LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes.size(), 0ULL );
@@ -632,10 +629,10 @@ LUMEN_TEST( RendererMeshAttachment, SpawnCapacityPrecheckLeavesNoPartialMesh )
     const auto Overflow = World.Spawn<FRenderSpatialProbeActor>(
         FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Second } } } );
     LUMEN_CHECK_TRUE( not Overflow and Overflow.Error() == EActorSpawnError::MeshCapacityExceeded );
-    LUMEN_CHECK_EQ( World.Get()->GetAttachedMeshCount(), 1ULL );
+    LUMEN_CHECK_EQ( Runtime::Internal::FWorldServiceTestAccess::GetWorld( World )->GetAttachedMeshCount(), 1ULL );
 
     Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
-    FWorld *const WorldPtr = World.Get();
+    FWorld *const WorldPtr = Runtime::Internal::FWorldServiceTestAccess::GetWorld( World );
     LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
     LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes.size(), 1ULL );
     LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes[0ULL].GeometryId, First.GetId() );
@@ -667,7 +664,7 @@ LUMEN_TEST( RendererReadback, ConfigPolicyNoneKeepsByteCountZeroWhileHeadlessDef
 
         FStatusRecorder Recorder;
         const FSubscription Subscription =
-            Fixture.Bus.Subscribe<&FStatusRecorder::Receive>( Topics::Renderer::Status, &Recorder, "Test" );
+            Fixture.Bus.Subscribe<&FStatusRecorder::Receive>( Topics::Renderer::FrameCompleted, &Recorder, "Test" );
         static_cast<void>( Subscription );
 
         for ( UInt32 Index = 0U; Index < 3U; ++Index )
@@ -688,7 +685,7 @@ LUMEN_TEST( RendererReadback, ConfigPolicyNoneKeepsByteCountZeroWhileHeadlessDef
 
         FStatusRecorder Recorder;
         const FSubscription Subscription =
-            Fixture.Bus.Subscribe<&FStatusRecorder::Receive>( Topics::Renderer::Status, &Recorder, "Test" );
+            Fixture.Bus.Subscribe<&FStatusRecorder::Receive>( Topics::Renderer::FrameCompleted, &Recorder, "Test" );
         static_cast<void>( Subscription );
 
         /**

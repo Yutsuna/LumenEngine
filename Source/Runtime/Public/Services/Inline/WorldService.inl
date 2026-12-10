@@ -14,45 +14,6 @@
  * Public
  */
 
-/**
- * FWorldHandle
- */
-
-template <typename ActorType, typename... Args>
-Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError>
-Lumen::FWorldHandle::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept
-{
-    if ( not IsValid() ) [[unlikely]]
-    {
-        return MakeUnexpected( EActorSpawnError::WorldClosed );
-    }
-
-    /**
-     * INFO: Retain the lease for the call duration: the spawn runs the actor's BeginPlay, and a
-     *       reentrant owner reset must not destroy the world mid-forward.
-     */
-    const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = GetLease();
-    FWorld *const World                                            = Get();
-    if ( World == nullptr ) [[unlikely]]
-    {
-        return MakeUnexpected( EActorSpawnError::WorldClosed );
-    }
-    return World->TrySpawnSpatialActor<ActorType>( InInitialTransform, std::forward<Args>( InArgs )... );
-}
-
-/**
- * FWorldOwner
- */
-
-template <typename ActorType, typename... Args>
-Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError>
-Lumen::FWorldOwner::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept
-{
-    return FWorldHandle( Lease ).TrySpawnSpatialActor<ActorType>( InInitialTransform, std::forward<Args>( InArgs )... );
-}
-
-/* */
-
 template <typename TActorType, typename... Args>
 Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::FWorldOwner::Spawn ( const FSpawnDesc &InDesc,
                                                                                                     Args &&...InArgs ) noexcept
@@ -64,10 +25,10 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
 
     /**
      * INFO: Retain the lease for the call duration: the spawn runs the actor's OnSpawn, and a reentrant
-     *       owner reset must not destroy the world mid-forward (same contract as TrySpawnSpatialActor).
+     *       owner reset must not destroy the world mid-forward.
      */
     const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
-    FWorld *const World                                            = Get();
+    FWorld *const World                                            = GetWorldForSpawn();
     if ( World == nullptr ) [[unlikely]]
     {
         return MakeUnexpected( EActorSpawnError::WorldClosed );
@@ -120,12 +81,12 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
     TActorRef<TActorType> Ref;
     if constexpr ( bSpatial )
     {
-        LUMEN_EXPECT( Spawned, World->TrySpawnSpatialActor<TActorType>( InDesc.Transform, std::forward<Args>( InArgs )... ) );
+        LUMEN_EXPECT( Spawned, World->SpawnSpatialActor<TActorType>( InDesc.Transform, std::forward<Args>( InArgs )... ) );
         Ref = TActorRef<TActorType>{ FWorldHandle{ RetainedLease }, Spawned->GetId() };
     }
     else
     {
-        LUMEN_EXPECT( Spawned, World->TrySpawnActor<TActorType>( std::forward<Args>( InArgs )... ) );
+        LUMEN_EXPECT( Spawned, World->SpawnActor<TActorType>( std::forward<Args>( InArgs )... ) );
         Ref = TActorRef<TActorType>{ FWorldHandle{ RetainedLease }, Spawned->GetId() };
     }
 
@@ -139,7 +100,7 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
              *       refused (partition journal pressure): the refusal is logged terminally and the
              *       destroy is queued on the lease for the tick-end purge instead of leaking the actor.
              */
-            if ( const TExpected<void, EActorDestroyError> Destroyed = World->TryDestroyActor( Ref.GetId() ); not Destroyed )
+            if ( const TExpected<void, EActorDestroyError> Destroyed = World->DestroyActor( Ref.GetId() ); not Destroyed )
             {
                 LUMEN_LOG_ERROR( LogActor,
                                  "Spawn of actor {} rolled back incompletely: destroy refused (error {}), "
@@ -159,7 +120,7 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
  */
 
 template <typename TActorType>
-Lumen::TActorRef<TActorType>::TActorRef ( FWorldHandle InWorld, const ActorID InId ) noexcept
+Lumen::TActorRef<TActorType>::TActorRef ( FWorldHandle InWorld, const FActorId InId ) noexcept
     : World( std::move( InWorld ) ), Id( InId )
 {
     /* */
@@ -172,7 +133,7 @@ template <Lumen::Concepts::CActorMessage TMessage>
     requires Lumen::Concepts::CMessageListed<TActorType, TMessage>
 Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::TActorRef<TActorType>::Post ( const TMessage &InMessage ) const noexcept
 {
-    return World.Post( Id, FMessage::Make<TMessage>( InvalidActorID, InMessage ) );
+    return World.Post( Id, FMessage::Make<TMessage>( InvalidActorId, InMessage ) );
 }
 
 /* */
@@ -193,12 +154,12 @@ void Lumen::TActorRef<TActorType>::Tell ( const TMessage &InMessage ) const noex
 
 template <typename TActorType> Lumen::Bool Lumen::TActorRef<TActorType>::IsValid () const noexcept
 {
-    return World.IsValid() and Id != InvalidActorID;
+    return World.IsValid() and Id != InvalidActorId;
 }
 
 /* */
 
-template <typename TActorType> Lumen::ActorID Lumen::TActorRef<TActorType>::GetId () const noexcept
+template <typename TActorType> Lumen::FActorId Lumen::TActorRef<TActorType>::GetId () const noexcept
 {
     return Id;
 }
@@ -207,12 +168,7 @@ template <typename TActorType> Lumen::ActorID Lumen::TActorRef<TActorType>::GetI
 
 template <typename TActorType> Lumen::UInt64 Lumen::TActorRef<TActorType>::GetWorldId () const noexcept
 {
-    /**
-     * INFO: Single capture, single test: Get() already gates on IsValid, and re-testing here
-     *       would open a TOCTOU window against a concurrent RequestClose.
-     */
-    FWorld *const WorldPtr = World.Get();
-    return WorldPtr ? WorldPtr->GetWorldId() : 0ULL;
+    return World.GetWorldId();
 }
 
 /* */

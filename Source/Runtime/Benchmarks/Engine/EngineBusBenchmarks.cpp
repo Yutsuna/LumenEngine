@@ -22,6 +22,7 @@
 #include <Logging/Logger.hpp>
 #include <Services/MulticastDelegate.hpp>
 #include <Services/WorldService.hpp>
+#include <Services/WorldServiceTestAccess.hpp>
 #include <World/SpatialActor.hpp>
 
 #include <String/String.hpp>
@@ -149,9 +150,9 @@ namespace
         const Lumen::TVector<Lumen::FString> Names = MakeTopicNames( TopicCount );
         for ( const Lumen::FString &Name : Names )
         {
-            Bus.Advertise( Lumen::Runtime::TBusTopic<Lumen::Int32>{ .Name = Name }, "Bench" );
+            Bus.Advertise( Lumen::Runtime::TBusEventTopic<Lumen::Int32>{ .Name = Name }, "Bench" );
         }
-        const Lumen::Runtime::TBusTopic<Lumen::Int32> TargetTopic{ .Name = Names.front() };
+        const Lumen::Runtime::TBusEventTopic<Lumen::Int32> TargetTopic{ .Name = Names.front() };
         const Lumen::Int32 Value = 42;
 
         State.SetItemsPerIteration( 1ULL );
@@ -174,9 +175,9 @@ namespace
         const Lumen::TVector<Lumen::FString> Names = MakeTopicNames( TopicCount );
         for ( const Lumen::FString &Name : Names )
         {
-            Bus.Advertise( Lumen::Runtime::TBusTopic<Lumen::Int32>{ .Name = Name }, "Bench" );
+            Bus.Advertise( Lumen::Runtime::TBusEventTopic<Lumen::Int32>{ .Name = Name }, "Bench" );
         }
-        const Lumen::Runtime::TBusTopic<Lumen::Int32> TargetTopic{ .Name = Names.back() };
+        const Lumen::Runtime::TBusEventTopic<Lumen::Int32> TargetTopic{ .Name = Names.back() };
         const Lumen::Int32 Value = 42;
 
         State.SetItemsPerIteration( 1ULL );
@@ -197,7 +198,7 @@ namespace
 
         Lumen::Runtime::FEngineBus Bus;
         const Lumen::TVector<Lumen::FString> Names = MakeTopicNames( 1ULL );
-        const Lumen::Runtime::TBusTopic<Lumen::Int32> Topic{ .Name = Names.front() };
+        const Lumen::Runtime::TBusEventTopic<Lumen::Int32> Topic{ .Name = Names.front() };
         Bus.Advertise( Topic, "Bench" );
 
         Lumen::TVector<FIntReceiver> Receivers;
@@ -271,7 +272,7 @@ namespace
         const Lumen::TVector<Lumen::FString> Names = MakeTopicNames( 12ULL );
         for ( const Lumen::FString &Name : Names )
         {
-            Bus.Advertise( Lumen::Runtime::TBusTopic<Lumen::Int32>{ .Name = Name }, "Bench" );
+            Bus.Advertise( Lumen::Runtime::TBusEventTopic<Lumen::Int32>{ .Name = Name }, "Bench" );
         }
         Bus.Advertise( Lumen::Topics::Frame::Input, "Bench" );
         Bus.Advertise( Lumen::Topics::Frame::Update, "Bench" );
@@ -416,7 +417,7 @@ namespace
 
         Bus.Relay( *Spawned, BenchChangedTopic, "Bench" );
 
-        const Lumen::UInt64 WorldId                  = Owner.Get()->GetWorldId();
+        const Lumen::UInt64 WorldId                  = Owner.GetWorldId();
         const Lumen::TVector<Lumen::FMessage> Events = MakeBenchEvents( EventCount );
         const Lumen::TSpan<const Lumen::FMessage> Span( Events.data(), Events.size() );
 
@@ -648,7 +649,8 @@ namespace
                 if ( Spawned )
                 {
                     Sink += ( *Spawned ).GetId();
-                    static_cast<void>( Owner.Get()->TryDestroyActor( ( *Spawned ).GetId() ) );
+                    static_cast<void>(
+                        Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->DestroyActor( ( *Spawned ).GetId() ) );
                 }
             }
 

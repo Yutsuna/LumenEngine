@@ -116,8 +116,22 @@ template <typename TSelf> struct Lumen::Runtime::Internal::TButtonBinding final 
  * Public
  */
 
+inline Lumen::Runtime::FEngineModule::FEngineModule ( FEngineBus &InBus ) noexcept
+    : FEngineModule( InBus,
+#if defined( LUMEN_MODULE_NAME )
+                     LUMEN_MODULE_NAME
+#else
+                     "Game"
+#endif
+      )
+{
+    /* */
+}
+
+/* */
+
 inline Lumen::Runtime::FEngineModule::FEngineModule ( FEngineBus &InBus, const FStringView InName ) noexcept
-    : Bus( &InBus ), Name( InName )
+    : Log( InName ), Bus( &InBus ), Name( InName )
 {
     /* */
 }

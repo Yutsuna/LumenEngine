@@ -42,8 +42,7 @@ namespace Runtime
 struct RUNTIME_EXPORT FRenderSessionDesc
 {
     FWorldHandle World;
-    TSharedPtr<IRenderFeature> Feature;
-    FRenderShaderSet Shaders;
+    TSharedPtr<IRenderFeature> Feature{};
 };
 
 /**
@@ -120,8 +119,8 @@ namespace Topics
     {
 
         /** @brief Published after each render frame completes. */
-        inline constexpr Runtime::TBusEventTopic<FRenderFrameStatus> Status{
-            .Name = "Renderer.Status",
+        inline constexpr Runtime::TBusEventTopic<FRenderFrameStatus> FrameCompleted{
+            .Name = "Renderer.FrameCompleted",
         };
 
         /** @brief Request topic for opening a render session. */

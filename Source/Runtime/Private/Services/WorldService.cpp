@@ -32,13 +32,6 @@ Lumen::Bool Lumen::FWorldHandle::IsValid () const noexcept
 
 /* */
 
-Lumen::FWorld *Lumen::FWorldHandle::Get () const noexcept
-{
-    return IsValid() ? &Lease->World : nullptr;
-}
-
-/* */
-
 Lumen::UInt64 Lumen::FWorldHandle::GetLastCompletedFrame () const noexcept
 {
     return Lease.IsValid() ? Lease->LastCompletedFrame.load( std::memory_order_relaxed ) : 0ULL;
@@ -46,14 +39,15 @@ Lumen::UInt64 Lumen::FWorldHandle::GetLastCompletedFrame () const noexcept
 
 /* */
 
-Lumen::FWorldIngressJournal *Lumen::FWorldHandle::GetJournal () const noexcept
+Lumen::UInt64 Lumen::FWorldHandle::GetWorldId () const noexcept
 {
-    return IsValid() ? &Lease->Journal : nullptr;
+    const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
+    return RetainedLease.IsValid() and not RetainedLease->IsCloseRequested() ? RetainedLease->World.GetWorldId() : 0ULL;
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldHandle::Post ( const ActorID InTarget,
+Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldHandle::Post ( const FActorId InTarget,
                                                                            const FMessage &InMessage ) const noexcept
 {
     if ( not Lease.IsValid() )
@@ -66,7 +60,7 @@ Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldHandle::Post ( const
     }
 
     const UInt64 FrameIndex = Lease->World.GetFrameIndex() + 1ULL;
-    const auto Posted       = Lease->Journal.AppendMessage( FrameIndex, InTarget, InvalidActorID, InMessage );
+    const auto Posted       = Lease->Journal.AppendMessage( FrameIndex, InTarget, InvalidActorId, InMessage );
 
     if ( Posted )
     {
@@ -137,13 +131,6 @@ Lumen::Bool Lumen::FWorldOwner::IsValid () const noexcept
 
 /* */
 
-Lumen::FWorld *Lumen::FWorldOwner::Get () const noexcept
-{
-    return IsValid() ? &Lease->World : nullptr;
-}
-
-/* */
-
 Lumen::UInt64 Lumen::FWorldOwner::GetLastCompletedFrame () const noexcept
 {
     return Lease.IsValid() ? Lease->LastCompletedFrame.load( std::memory_order_relaxed ) : 0ULL;
@@ -151,14 +138,14 @@ Lumen::UInt64 Lumen::FWorldOwner::GetLastCompletedFrame () const noexcept
 
 /* */
 
-Lumen::FWorldIngressJournal *Lumen::FWorldOwner::GetJournal () const noexcept
+Lumen::UInt64 Lumen::FWorldOwner::GetWorldId () const noexcept
 {
-    return IsValid() ? &Lease->Journal : nullptr;
+    return FWorldHandle( Lease ).GetWorldId();
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldOwner::Post ( const ActorID InTarget,
+Lumen::TExpected<void, Lumen::EWorldPostError> Lumen::FWorldOwner::Post ( const FActorId InTarget,
                                                                           const FMessage &InMessage ) const noexcept
 {
     return FWorldHandle( Lease ).Post( InTarget, InMessage );
@@ -173,7 +160,7 @@ Lumen::FWorldOwner::operator Lumen::FWorldHandle () const noexcept
 
 /* */
 
-Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::AttachMesh ( const ActorID InActorId,
+Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::AttachMesh ( const FActorId InActorId,
                                                                                          const FMeshAttachment &InMesh ) noexcept
 {
     if ( not IsValid() ) [[unlikely]]
@@ -187,7 +174,7 @@ Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::Atta
 
 /* */
 
-Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::DetachMesh ( const ActorID InActorId ) noexcept
+Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::DetachMesh ( const FActorId InActorId ) noexcept
 {
     if ( not IsValid() ) [[unlikely]]
     {
@@ -196,7 +183,7 @@ Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::Deta
 
     const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
 
-    const TExpected<void, EWorldRenderContentError> Detached = RetainedLease->World.TryDetachMesh( InActorId );
+    const TExpected<void, EWorldRenderContentError> Detached = RetainedLease->World.DetachMesh( InActorId );
     if ( Detached or Detached.Error() == EWorldRenderContentError::UnknownActor )
     {
         /**
@@ -212,10 +199,17 @@ Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::Deta
  * Private
  */
 
+Lumen::FWorld *Lumen::FWorldOwner::GetWorldForSpawn () noexcept
+{
+    return IsValid() ? &Lease->World : nullptr;
+}
+
+/* */
+
 /* */
 
 void Lumen::FWorldOwner::RecordPendingDestroyInternal ( const TSharedPtr<Runtime::Internal::FWorldLease> &InLease,
-                                                        const ActorID InActorId ) noexcept
+                                                        const FActorId InActorId ) noexcept
 {
     LUMEN_ASSERT( InLease.IsValid() );
     InLease->RecordPendingDestroy( InActorId );
@@ -224,7 +218,7 @@ void Lumen::FWorldOwner::RecordPendingDestroyInternal ( const TSharedPtr<Runtime
 /* */
 
 Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::AttachMeshInternal (
-    const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, const ActorID InActorId, const FMeshAttachment &InMesh ) noexcept
+    const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, const FActorId InActorId, const FMeshAttachment &InMesh ) noexcept
 {
     /**
      * INFO: Lease liveness is a Runtime fact and is checked first: a default-constructed or
@@ -246,7 +240,7 @@ Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::Atta
         return MakeUnexpected( EWorldRenderContentError::InvalidGeometry );
     }
 
-    LUMEN_TRY( InLease->World.TryAttachMesh( InActorId, InMesh.Geometry.GetId(), InMesh.Material.GetId() ) );
+    LUMEN_TRY( InLease->World.AttachMesh( InActorId, InMesh.Geometry.GetId(), InMesh.Material.GetId() ) );
 
     /**
      * INFO: The last closure recheck runs inside the lock, atomically with the retention insert: a
@@ -267,7 +261,7 @@ Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::Atta
     }
     if ( bClosed ) [[unlikely]]
     {
-        static_cast<void>( InLease->World.TryDetachMesh( InActorId ) );
+        static_cast<void>( InLease->World.DetachMesh( InActorId ) );
         return MakeUnexpected( EWorldRenderContentError::WorldClosed );
     }
     return {};

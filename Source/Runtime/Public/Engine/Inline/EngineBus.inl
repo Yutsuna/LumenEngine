@@ -60,7 +60,7 @@ template <typename TEvent> struct Lumen::Runtime::Internal::TRelayBinding final 
          * INFO: Checked extraction only: a forged or misrouted drain entry (same sender and
          *       type family, wrong size) is skipped here instead of being reinterpreted.
          */
-        if ( const TOptional<TEvent> Payload = InEvent.TryGetEvent<TEvent>() )
+        if ( const TOptional<TEvent> Payload = InEvent.GetEvent<TEvent>() )
         {
             Bus->Publish( Topic, *Payload );
         }

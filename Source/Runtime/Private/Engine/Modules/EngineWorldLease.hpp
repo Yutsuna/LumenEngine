@@ -41,7 +41,7 @@ namespace Runtime
              * INFO: Records an actor whose spawn-rollback destroy was refused (partition journal
              *       pressure) so the tick-end purge replays the destroy instead of leaking it.
              */
-            void RecordPendingDestroy ( ActorID InActorId ) noexcept;
+            void RecordPendingDestroy ( FActorId InActorId ) noexcept;
 
             FWorld World;
             FWorldIngressJournal Journal;
@@ -62,12 +62,12 @@ namespace Runtime
              *       spawn/attach/detach and the provider tick-end purge under Mutex; the world itself
              *       stores only the POD ids projected into snapshots.
              */
-            TMap<ActorID, FMeshAttachment> MeshAttachments;
+            TMap<FActorId, FMeshAttachment> MeshAttachments;
 
             /**
              * INFO: Actors whose refused rollback destroy is replayed at the next purge. Guarded by Mutex.
              */
-            TVector<ActorID> PendingDestroys;
+            TVector<FActorId> PendingDestroys;
             /**
              * INFO: Written by the world provider tick and read through copyable leases on any
              *       thread, including after closure: relaxed atomic by design, no other field is

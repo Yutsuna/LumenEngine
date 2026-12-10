@@ -9,6 +9,7 @@
 #include <Engine/Modules/EngineWorldModule.hpp>
 #include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
+#include <Services/WorldServiceTestAccess.hpp>
 #include <Templates/Vector.hpp>
 #include <Tests/UnitTest.hpp>
 
@@ -129,7 +130,7 @@ namespace
         TVector<FRenderCameraRecord> CameraRecords () const
         {
             TVector<FRenderCameraRecord> Records;
-            World.Get()->GetCameraRegistry().CollectRecords( Records );
+            Runtime::Internal::FWorldServiceTestAccess::GetWorld( World )->GetCameraRegistry().CollectRecords( Records );
             return Records;
         }
 
@@ -154,7 +155,7 @@ namespace
 
         USize PendingJournalRecords () const noexcept
         {
-            return World.GetJournal()->GetRecordCount();
+            return Runtime::Internal::FWorldServiceTestAccess::GetJournal( World )->GetRecordCount();
         }
     };
     /**
@@ -176,7 +177,7 @@ namespace
         LUMEN_CHECK_HAS_VALUE( Created );
 
         TVector<FRenderCameraRecord> Records;
-        World.Get()->GetCameraRegistry().CollectRecords( Records );
+        Runtime::Internal::FWorldServiceTestAccess::GetWorld( World )->GetCameraRegistry().CollectRecords( Records );
         LUMEN_CHECK_EQ( Records.size(), 1ULL );
         return Records[0].Projection;
     }
@@ -327,7 +328,7 @@ LUMEN_TEST( FEngineOrbitModule_Input, IgnoresInputBeforeCreate )
     Bus.Publish( Topics::Input::MouseDown, FInputMouseDown{ .Button = EMouseButton::Left } );
     Bus.Publish( Topics::Input::MouseMove, FInputMouseMove{ .DeltaX = 10, .DeltaY = 0 } );
     Bus.Publish( Topics::Input::MouseWheel, FInputMouseWheel{ .Delta = -120 } );
-    LUMEN_CHECK_EQ( World.GetJournal()->GetRecordCount(), 0ULL );
+    LUMEN_CHECK_EQ( Runtime::Internal::FWorldServiceTestAccess::GetJournal( World )->GetRecordCount(), 0ULL );
 
     /**
      * INFO: The pre-creation button press must not latch drag state either: after a successful
@@ -336,7 +337,7 @@ LUMEN_TEST( FEngineOrbitModule_Input, IgnoresInputBeforeCreate )
     const Runtime::TRuntimeResult<FOrbitHandle> Created = RequestCreate( Bus, World );
     LUMEN_CHECK_HAS_VALUE( Created );
     Bus.Publish( Topics::Input::MouseMove, FInputMouseMove{ .DeltaX = 10, .DeltaY = 0 } );
-    LUMEN_CHECK_EQ( World.GetJournal()->GetRecordCount(), 0ULL );
+    LUMEN_CHECK_EQ( Runtime::Internal::FWorldServiceTestAccess::GetJournal( World )->GetRecordCount(), 0ULL );
 }
 
 LUMEN_TEST( FEngineOrbitModule_Create, FailedCreateIsRetryableAndInstancesCoexist )
@@ -378,7 +379,7 @@ LUMEN_TEST( FEngineOrbitModule_Create, FailedCreateIsRetryableAndInstancesCoexis
     LUMEN_CHECK_TRUE( ( *Second ).GetId() != ( *First ).GetId() );
 
     TVector<FRenderCameraRecord> Records;
-    World.Get()->GetCameraRegistry().CollectRecords( Records );
+    Runtime::Internal::FWorldServiceTestAccess::GetWorld( World )->GetCameraRegistry().CollectRecords( Records );
     LUMEN_CHECK_EQ( Records.size(), 2ULL );
 }
 
@@ -442,7 +443,7 @@ LUMEN_TEST( FEngineOrbitModule_Reset, StaleRefAfterReleaseIsNoOp )
      *       nothing and left the world usable.
      */
     LUMEN_CHECK_EQ( Fixture.CameraRecords().size(), 0ULL );
-    LUMEN_CHECK_HAS_VALUE( Fixture.World.Get()->PublishRenderSnapshot() );
+    LUMEN_CHECK_HAS_VALUE( Runtime::Internal::FWorldServiceTestAccess::GetWorld( Fixture.World )->PublishRenderSnapshot() );
 }
 
 LUMEN_TEST( FEngineOrbitModule_WorldLifetime, OwnerClosureStopsForwarding )

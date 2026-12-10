@@ -140,7 +140,7 @@ Lumen::Runtime::FEngineRunSummary Lumen::Runtime::Internal::FEngineRuntimeLoop::
         Accumulator += DeltaSeconds;
 
         /**
-         * INFO: Fixed stepping itself lives inside FWorld::TryTick (see
+         * INFO: Fixed stepping itself lives inside FWorld::Tick (see
          *       modules/Runtime.md); the loop only keeps the sub-step
          *       remainder as the interpolation alpha. Accumulator and
          *       FixedStep are both non-negative (Start validates FixedStep

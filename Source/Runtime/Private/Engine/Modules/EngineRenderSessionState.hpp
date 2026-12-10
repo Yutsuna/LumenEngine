@@ -42,6 +42,10 @@ namespace Runtime
             TOptional<FRendererError> LastLoggedFrameError;
             /** @brief Whether the provider already logged this session's first presented frame. */
             Bool bFirstFrameLogged = false;
+            /** @brief Whether the provider already logged a missing forward pass for this mesh-bearing session. */
+            Bool bMissingForwardPassLogged = false;
+            /** @brief Whether the provider already logged the current proxy-rejection episode. */
+            Bool bProxyRejectionLogged = false;
             /** @brief Whether the provider already logged this session's first headless readback. */
             Bool bFirstReadbackLogged = false;
         };

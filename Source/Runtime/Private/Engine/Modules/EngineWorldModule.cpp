@@ -88,18 +88,18 @@ void Lumen::Runtime::Internal::FWorldLease::RetireDeadMeshAttachments () noexcep
      *       under the lock and replayed unlocked: destroying runs actor teardown hooks, which may
      *       reenter attach/detach/record on this lease and would self-deadlock a held non-recursive mutex.
      */
-    TVector<ActorID> PendingSnapshot;
+    TVector<FActorId> PendingSnapshot;
     {
         const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
         PendingSnapshot = PendingDestroys;
         PendingDestroys.clear();
     }
 
-    TVector<ActorID> StillPending;
+    TVector<FActorId> StillPending;
     StillPending.reserve( PendingSnapshot.size() );
-    Algo::ForEach( PendingSnapshot, [this, &StillPending] ( const ActorID InActorId ) noexcept
+    Algo::ForEach( PendingSnapshot, [this, &StillPending] ( const FActorId InActorId ) noexcept
     {
-        if ( World.HasActor( InActorId ) and not World.TryDestroyActor( InActorId ) )
+        if ( World.HasActor( InActorId ) and not World.DestroyActor( InActorId ) )
         {
             StillPending.push_back( InActorId );
         }
@@ -116,16 +116,16 @@ void Lumen::Runtime::Internal::FWorldLease::RetireDeadMeshAttachments () noexcep
         return;
     }
 
-    TVector<ActorID> DeadActors;
+    TVector<FActorId> DeadActors;
     DeadActors.reserve( MeshAttachments.size() );
-    Algo::ForEach( MeshAttachments, [this, &DeadActors] ( const TMap<ActorID, FMeshAttachment>::value_type &InEntry ) noexcept
+    Algo::ForEach( MeshAttachments, [this, &DeadActors] ( const TMap<FActorId, FMeshAttachment>::value_type &InEntry ) noexcept
     {
         if ( not World.HasActor( InEntry.first ) )
         {
             DeadActors.push_back( InEntry.first );
         }
     } );
-    Algo::ForEach( DeadActors, [this] ( const ActorID InDeadActor ) noexcept
+    Algo::ForEach( DeadActors, [this] ( const FActorId InDeadActor ) noexcept
     {
         MeshAttachments.erase( InDeadActor );
     } );
@@ -133,7 +133,7 @@ void Lumen::Runtime::Internal::FWorldLease::RetireDeadMeshAttachments () noexcep
 
 /* */
 
-void Lumen::Runtime::Internal::FWorldLease::RecordPendingDestroy ( const ActorID InActorId ) noexcept
+void Lumen::Runtime::Internal::FWorldLease::RecordPendingDestroy ( const FActorId InActorId ) noexcept
 {
     const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
     PendingDestroys.push_back( InActorId );
@@ -247,7 +247,7 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
          *       have no subscriber when no game module is composed.
          */
 
-        const TExpected<FWorldTickResult, EWorldTickError> Result = Lease->World.TryTick( InTick.DeltaSeconds );
+        const TExpected<FWorldTickResult, EWorldTickError> Result = Lease->World.Tick( InTick.DeltaSeconds );
         if ( not Result )
         {
             Publish( Topics::World::TickFailed, Result.Error() );

@@ -71,21 +71,15 @@ namespace Runtime
     };
 
     /**
-     * @struct TBusTopic
-     * @brief Typed key of a publish/subscribe channel.
+     * @struct TBusEventTopic
+     * @brief Typed key of a published fact or state projection, optionally retained (Latest).
      */
-    template <typename TPayload> struct TBusTopic
+    template <typename TPayload> struct TBusEventTopic
     {
         using FPayload = TPayload;
         FStringView Name;
         EBusTopicRetention Retention = EBusTopicRetention::None;
     };
-
-    /**
-     * @brief Event topic: a published fact or state projection, optionally retained (Latest).
-     * @details Migration spelling of TBusTopic; both names denote the same type during the pivot.
-     */
-    template <typename TPayload> using TBusEventTopic = TBusTopic<TPayload>;
 
     /**
      * @struct TBusRequestTopic
@@ -216,7 +210,7 @@ namespace Runtime
         /**
          * @struct FRelayEntry
          * @brief One registered actor-event to event-topic bridge, owned by the bus until owner detach.
-         * @details Actor and event identities are plain 64-bit values here: ActorID is a generational
+         * @details Actor and event identities are plain 64-bit values here: FActorId is a generational
          *          UInt64 and FMessageId a UInt64, so the bus needs no Scene types for its registry.
          *          The entry is tombstoned (bDetached), never erased, while a dispatch is running.
          */

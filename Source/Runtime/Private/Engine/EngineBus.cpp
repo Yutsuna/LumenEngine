@@ -65,7 +65,7 @@ void InsertChannelEntry ( TEntries &InEntries, TIndexMap &InIndex, TEntry &&InEn
 
 /**
  * @struct FActorEventCacheValue
- * @brief Cached latest event with the full generational ActorID that emitted it.
+ * @brief Cached latest event with the full generational FActorId that emitted it.
  * @details Cells are created non-const by UpsertActorEvent, the sole mutator, and never escape
  *          this file (FindCachedEvent copies the message out by value): the const view handed
  *          out by TCache is therefore mutated only through that one owned reference.
@@ -126,7 +126,7 @@ void UpsertActorEvent ( FWorldEventCache &InCache, const Lumen::FMessage &InEven
      * INFO: Latest-wins over an immutable-value cache: cells are created non-const by this
      *       function, never escape it (replay copies the message out by value), and are mutated
      *       only here through the cache's const view. Slot reuse across generations overwrites
-     *       the cell in place; replay compares the full ActorID stored beside the message, so a
+     *       the cell in place; replay compares the full FActorId stored beside the message, so a
      *       recycled slot never serves its dead generation's projection.
      */
     if ( const auto Existing = InCache.Cache.Find( Key ) )
@@ -193,7 +193,7 @@ struct Lumen::Runtime::FEngineBus::FEngineBusState
     TMap<FString, Internal::FBusTopic *, FStringViewHash, std::equal_to<>> CommandIndex;
 
     /**
-     * INFO: Relay registry and per-world Latest caches (Phase 4). Dispatch scratch buffers are
+     * INFO: Relay registry and per-world Latest caches. Dispatch scratch buffers are
      *       reused across dispatches; the nested-dispatch guard keeps them single-owned.
      */
     TVector<Internal::FRelayEntry> Relays;
@@ -709,7 +709,7 @@ Lumen::TOptional<Lumen::FMessage> Lumen::Runtime::FEngineBus::FindCachedEvent ( 
         return {};
     }
 
-    const Internal::FActorEventCacheKey Key{ ActorIdSlotIndex( static_cast<ActorID>( InActorId ) ), InEventId };
+    const Internal::FActorEventCacheKey Key{ ActorIdSlotIndex( static_cast<FActorId>( InActorId ) ), InEventId };
     const auto Cached = CacheIt->second.Cache.Find( Key );
     if ( not Cached )
     {
