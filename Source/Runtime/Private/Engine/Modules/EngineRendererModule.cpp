@@ -758,12 +758,13 @@ void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSess
     PublishAssetFailures( InState );
 
     /**
-     * INFO: Stop the renderer and join its thread before releasing the world lease.
+     * INFO: Shut the renderer down fully, resources included, before releasing the world
+     *       lease: public session leases may outlive this provider, and the backend
+     *       resources must die while the native window and display are still alive.
      */
 
     const Float64 StartedSeconds = HAL::FPlatformTime::Seconds();
-    InState.Renderer.RequestStop();
-    InState.Renderer.Join();
+    InState.Renderer.Shutdown();
     const Float64 JoinSeconds = HAL::FPlatformTime::Seconds() - StartedSeconds;
 
     /**
