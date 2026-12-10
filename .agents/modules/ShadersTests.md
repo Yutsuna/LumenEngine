@@ -24,7 +24,9 @@ Driver compilation stays authoritative at session-open time.
   the tool behaves identically from any working directory.
 - Wiring keys: modules declare `ShaderFiles` (paired `.vert`/`.frag` files);
   the pass validates pairs/duplicates/extensions at configure time, stages
-  module-scoped copies (`<Module>/<file>`) beside the module target, cooks
+  module-scoped copies (`<Module>.resources/<file>`, suffix from
+  `ShaderCopyDirSuffix` in `Source/Meson/meson.build` so the directory never
+  collides with a `<Module>` executable) beside the module target, cooks
   every program, and generates the module's manifest translation unit
   (`Scripts/Meson/GenerateShaderManifest.py`) whose registrar feeds the
   Runtime bootstrap registry. `ResourceFiles` stays the flat loose-file

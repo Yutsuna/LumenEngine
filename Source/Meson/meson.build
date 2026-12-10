@@ -45,6 +45,7 @@ PythonInterpreter = find_program('python3')
 SourceGlobber = files(meson.project_source_root() / 'Scripts' / 'Meson' / 'MesonRGlobSourceFiles.py')
 ShaderManifestGenerator = files(meson.project_source_root() / 'Scripts' / 'Meson' / 'GenerateShaderManifest.py')
 ShaderFileCopier = files(meson.project_source_root() / 'Scripts' / 'Meson' / 'CopyFile.py')
+ShaderCopyDirSuffix = '.resources'
 
 GlobalModules = {}
 GlobalTestModules = {}
