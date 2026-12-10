@@ -23,6 +23,8 @@ using UInt64 = unsigned long long;
 using Float32 = float;
 using Float64 = double;
 
+using LongDouble = long double;
+
 using AnsiChar = char;
 using WideChar = wchar_t;
 using Bool     = bool;

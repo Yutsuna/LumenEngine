@@ -66,6 +66,8 @@ namespace
     template <typename Type>
     concept CHasCos = requires( Type Value ) { Maths::Cos( Value ); };
     template <typename Type>
+    concept CHasAtan2 = requires( Type Y, Type X ) { Maths::Atan2( Y, X ); };
+    template <typename Type>
     concept CHasTan = requires( Type Value ) { Maths::Tan( Value ); };
     template <typename Type>
     concept CHasExp = requires( Type Value ) { Maths::Exp( Value ); };
@@ -77,6 +79,7 @@ namespace
     static_assert( !CHasAbs<Int32> );
     static_assert( !CHasSin<Int32> );
     static_assert( !CHasCos<Int32> );
+    static_assert( not CHasAtan2<Int32> );
     static_assert( !CHasTan<Int32> );
     static_assert( !CHasExp<Int32> );
     static_assert( !CHasIsFinite<Int32> );
@@ -84,6 +87,9 @@ namespace
     static_assert( CHasAbs<Float32> );
     static_assert( CHasSin<Float32> );
     static_assert( CHasCos<Float32> );
+    static_assert( CHasAtan2<Float32> );
+    static_assert( CHasAtan2<Float64> );
+    static_assert( CHasAtan2<LongDouble> );
     static_assert( CHasTan<Float32> );
     static_assert( CHasExp<Float32> );
     static_assert( CHasIsFinite<Float32> );
@@ -106,6 +112,8 @@ namespace
     static_assert( noexcept( Maths::Clamp( 1, 0, 2 ) ) );
     static_assert( noexcept( Maths::Sin( 1.0 ) ) );
     static_assert( noexcept( Maths::Cos( 1.0 ) ) );
+    static_assert( noexcept( Maths::Atan2( 1.0, 1.0 ) ) );
+    static_assert( noexcept( Maths::Atan2( 1.0F, 1.0F ) ) );
     static_assert( noexcept( Maths::Tan( 1.0 ) ) );
     static_assert( noexcept( Maths::Exp( 1.0 ) ) );
     static_assert( noexcept( Maths::IsFinite( 1.0F ) ) );
@@ -129,6 +137,8 @@ namespace
     static_assert( Maths::Clamp( 9, 0, 5 ) == 5 );
     static_assert( Maths::Sin( 0.0 ) == 0.0 );
     static_assert( Maths::Cos( 0.0 ) == 1.0 );
+    static_assert( Maths::Atan2( 0.0, 0.0 ) == 0.0 );
+    static_assert( Maths::Atan2( 0.0F, 0.0F ) == 0.0F );
     static_assert( Maths::Tan( 0.0 ) == 0.0 );
     static_assert( Maths::Exp( 0.0 ) == 1.0 );
     static_assert( Maths::Exp( 0.0F ) == 1.0F );
@@ -840,6 +850,64 @@ namespace
         static_assert( Maths::Cos( 0.0 ) == 1.0 );
         static_assert( Maths::Cos( 0.0F ) == 1.0F );
         LUMEN_CHECK_TRUE( Maths::Cos( 0.25 ) < 1.0 );
+    }
+
+    /**
+     *  Atan2
+     */
+
+    LUMEN_TEST( Macros_Atan2, ZeroIsDefinedAsZero )
+    {
+        /** Documented corner: the angle of the null vector is 0, never NaN. */
+        LUMEN_CHECK_EQ( Maths::Atan2( 0.0, 0.0 ), 0.0 );
+        LUMEN_CHECK_EQ( Maths::Atan2( 0.0F, 0.0F ), 0.0F );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( Maths::Atan2( 0.0, 0.0 ) ) );
+    }
+
+    LUMEN_TEST( Macros_Atan2, CardinalQuadrants )
+    {
+        CheckNear( Maths::Atan2( 0.0, 1.0 ), 0.0, 2.0e-16 );
+        CheckNear( Maths::Atan2( 1.0, 0.0 ), Maths::HalfPi<Float64>, 2.0e-16 );
+        CheckNear( Maths::Atan2( -1.0, 0.0 ), -Maths::HalfPi<Float64>, 2.0e-16 );
+        CheckNear( Maths::Atan2( 0.0, -1.0 ), Maths::Pi<Float64>, 2.0e-16 );
+        CheckNear( Maths::Atan2( 1.0, 1.0 ), Maths::Pi<Float64> / Float64{ 4 }, 2.0e-16 );
+        CheckNear( Maths::Atan2( -1.0, -1.0 ), -3.0 * Maths::Pi<Float64> / Float64{ 4 }, 2.0e-16 );
+        CheckNear( Maths::Atan2( 1.0F, 0.0F ), Maths::HalfPi<Float32>, 1.0e-7F );
+        CheckNear( Maths::Atan2( 0.0F, -1.0F ), Maths::Pi<Float32>, 1.0e-7F );
+
+        /**
+         * INFO: Documented range is (-Pi, Pi]: std::atan2(-0.0, -1.0) yields -Pi, which
+         *       Atan2 normalizes to Pi. LongDouble dispatches to the long double overload
+         *       instead of being forced through Float64.
+         */
+        CheckNear( Maths::Atan2( -0.0, -1.0 ), Maths::Pi<Float64>, 2.0e-16 );
+        CheckNear( Maths::Atan2( -0.0F, -1.0F ), Maths::Pi<Float32>, 1.0e-7F );
+        CheckNear( Maths::Atan2( 1.0L, 1.0L ), Maths::Pi<LongDouble> / 4.0L, 1.0e-15L );
+    }
+
+    LUMEN_TEST( Macros_Atan2, MatchesStdAtan2 )
+    {
+        for ( Int32 IndexY = -8; IndexY <= 8; ++IndexY )
+        {
+            for ( Int32 IndexX = -8; IndexX <= 8; ++IndexX )
+            {
+                const Float64 Y = static_cast<Float64>( IndexY ) * 0.5;
+                const Float64 X = static_cast<Float64>( IndexX ) * 0.5;
+                if ( ( Y == 0.0 ) and ( X == 0.0 ) )
+                {
+                    continue; /** Defined corner covered by ZeroIsDefinedAsZero. */
+                }
+                CheckNear( Maths::Atan2( Y, X ), std::atan2( Y, X ), 2.0e-16 );
+            }
+        }
+    }
+
+    LUMEN_TEST( Macros_Atan2, NonFiniteCorners )
+    {
+        LUMEN_CHECK_TRUE( std::isnan( Maths::Atan2( std::numeric_limits<Float64>::quiet_NaN(), 1.0 ) ) );
+        LUMEN_CHECK_TRUE( std::isnan( Maths::Atan2( 1.0, std::numeric_limits<Float64>::quiet_NaN() ) ) );
+        CheckNear( Maths::Atan2( std::numeric_limits<Float64>::infinity(), 1.0 ), Maths::HalfPi<Float64>, 2.0e-16 );
+        CheckNear( Maths::Atan2( 1.0, std::numeric_limits<Float64>::infinity() ), 0.0, 2.0e-16 );
     }
 
     /**

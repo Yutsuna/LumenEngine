@@ -12,6 +12,7 @@
 #include <Core/CoreDefinitions.hpp>
 
 #include <HAL/Generic/GenericTime.hpp>
+#include <Maths/Scalar.hpp>
 
 #if defined( LUMEN_PLATFORM_WINDOWS )
     #include <HAL/Windows/WindowsTime.hpp>
@@ -26,6 +27,12 @@ namespace Lumen
 
 namespace HAL
 {
+
+    /**
+     * NOTE: ClangFormat off because it interferes with the user-defined literal syntax.
+     */
+
+    // clang-format off
 
 #if defined( LUMEN_PLATFORM_WINDOWS )
     using FPlatformTime = FWindowsTime;
@@ -49,35 +56,41 @@ namespace HAL
 
 #endif
 
-[[nodiscard]] constexpr Float64 operator""ns( UInt64 Value ) noexcept
-{
-    return HAL::FGenericPlatformTime::ToSeconds<1.0 / 1'000'000'000.0>( Value );
-}
+/** @brief User-defined literal for nanoseconds (1e-9 s). */
+[[nodiscard]] constexpr Float64 operator""ns( UInt64 Value ) noexcept;
 
-[[nodiscard]] constexpr Float64 operator""us( UInt64 Value ) noexcept
-{
-    return HAL::FGenericPlatformTime::ToSeconds<1.0 / 1'000'000.0>( Value );
-}
+/** @brief User-defined literal for microseconds (1e-6 s). */
+[[nodiscard]] constexpr Float64 operator""us( UInt64 Value ) noexcept;
 
-[[nodiscard]] constexpr Float64 operator""ms( UInt64 Value ) noexcept
-{
-    return HAL::FGenericPlatformTime::ToSeconds<1.0 / 1'000.0>( Value );
-}
+/** @brief User-defined literal for milliseconds (1e-3 s). */
+[[nodiscard]] constexpr Float64 operator""ms( UInt64 Value ) noexcept;
 
-[[nodiscard]] constexpr Float64 operator""s( UInt64 Value ) noexcept
-{
-    return HAL::FGenericPlatformTime::ToSeconds<1.0>( Value );
-}
+/** @brief User-defined literal for seconds (1 s). */
+[[nodiscard]] constexpr Float64 operator""s( UInt64 Value ) noexcept;
 
-[[nodiscard]] constexpr Float64 operator""min( UInt64 Value ) noexcept
-{
-    return HAL::FGenericPlatformTime::ToSeconds<60.0>( Value );
-}
+/** @brief User-defined literal for minutes (60 s). */
+[[nodiscard]] constexpr Float64 operator""min( UInt64 Value ) noexcept;
 
-[[nodiscard]] constexpr Float64 operator""h( UInt64 Value ) noexcept
-{
-    return HAL::FGenericPlatformTime::ToSeconds<3'600.0>( Value );
-}
+/** @brief User-defined literal for hours (3600 s). */
+[[nodiscard]] constexpr Float64 operator""h( UInt64 Value ) noexcept;
+
+/** @brief User-defined literal for hours (3600 s). */
+[[nodiscard]] consteval HAL::FDuration operator""H( const UInt64 Value ) noexcept;
+
+/** @brief User-defined literal for hours (3600 s). */
+[[nodiscard]] consteval HAL::FDuration operator""H( const LongDouble Value ) noexcept;
+
+/** @brief User-defined literal for minutes (60 s). */
+[[nodiscard]] consteval HAL::FDuration operator""M( const UInt64 Value ) noexcept;
+
+/** @brief User-defined literal for minutes (60 s). */
+[[nodiscard]] consteval HAL::FDuration operator""M( const LongDouble Value ) noexcept;
+
+/** @brief User-defined literal for seconds (1 s). */
+[[nodiscard]] consteval HAL::FDuration operator""S( const UInt64 Value ) noexcept;
+
+/** @brief User-defined literal for seconds (1 s). */
+[[nodiscard]] consteval HAL::FDuration operator""S( const LongDouble Value ) noexcept;
 
 #if defined( LUMEN_COMPILER_MSVC )
     #pragma warning( pop )
@@ -90,4 +103,8 @@ namespace HAL
 
 #endif
 
+// clang-format on
+
 } // namespace Lumen
+
+#include "Inline/PlatformTime.inl"

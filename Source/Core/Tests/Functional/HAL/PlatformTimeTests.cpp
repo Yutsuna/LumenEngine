@@ -6,6 +6,9 @@
 #include <Tests/UnitTest.hpp>
 
 #include <HAL/PlatformTime.hpp>
+#include <Maths/Scalar.hpp>
+
+#include <limits>
 
 namespace Lumen
 {
@@ -94,6 +97,58 @@ namespace
         /** 1/15 ≈ 0.066667 */
         LUMEN_CHECK_TRUE( HAL::FPlatformTime::MaxTickRate > 0.065 );
         LUMEN_CHECK_TRUE( HAL::FPlatformTime::MaxTickRate < 0.070 );
+    }
+
+    LUMEN_TEST( FTimeOfDayWrap, NegativeDurationsLandExactly )
+    {
+        const HAL::FTimeOfDay Midnight = HAL::FTimeOfDay::FromDuration( 0S );
+
+        LUMEN_CHECK_EQ( Midnight.Add( -1S ).ToDuration().Nanoseconds, 86'399'000'000'000LL );
+        LUMEN_CHECK_EQ( Midnight.Add( -1S ).GetHours(), 23U );
+        LUMEN_CHECK_EQ( Midnight.Add( -1S ).GetMinutes(), 59U );
+        LUMEN_CHECK( Maths::IsEqual( Midnight.Add( -1S ).GetSeconds(), 59.0 ) );
+
+        LUMEN_CHECK_EQ( Midnight.Add( -2M ).ToDuration().Nanoseconds, 86'280'000'000'000LL );
+        LUMEN_CHECK_EQ( Midnight.Add( -14H ).GetHours(), 10U );
+        LUMEN_CHECK_EQ( Midnight.Add( -14H ).GetMinutes(), 0U );
+
+        /**
+         * INFO: Forward wrap past midnight and fractional hours stay exact.
+         */
+        LUMEN_CHECK_EQ( Midnight.Add( 25H ).GetHours(), 1U );
+        LUMEN_CHECK( Maths::IsEqual( HAL::FTimeOfDay::FromDuration( 14H + 30M ).ToHours(), 14.5 ) );
+        LUMEN_CHECK( Maths::IsEqual( Midnight.Add( -1S ).ToHours(), 86'399.0 / 3'600.0 ) );
+
+        /**
+         * INFO: Near-extreme delta: reduced modulo a day before adding, so no Int64 overflow (UBSan build).
+         */
+        LUMEN_CHECK( Midnight.Add( HAL::FDuration{ Maths::MaxValue<Int64> } ).GetHours() < 24U );
+        LUMEN_CHECK( Midnight.Add( HAL::FDuration{ Maths::MinValue<Int64> } ).GetHours() < 24U );
+    }
+
+    LUMEN_TEST( FDurationConversion, RoundsAndSaturates )
+    {
+        LUMEN_CHECK( Maths::IsEqual( ( 0.3S ).ToSeconds(), 0.3 ) );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( 0.3 ).Nanoseconds, 300'000'000LL );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( -0.3 ).Nanoseconds, -300'000'000LL );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( 1.0e30 ).Nanoseconds, Maths::MaxValue<Int64> );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( -1.0e30 ).Nanoseconds, Maths::MinValue<Int64> );
+
+        /**
+         * INFO: Non-finite contract: infinities clamp to the corresponding bound, NaN converts
+         *       to a zero duration (never a bare cast, which would be undefined).
+         */
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( std::numeric_limits<Float64>::infinity() ).Nanoseconds,
+                        Maths::MaxValue<Int64> );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( -std::numeric_limits<Float64>::infinity() ).Nanoseconds,
+                        Maths::MinValue<Int64> );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( std::numeric_limits<Float64>::quiet_NaN() ).Nanoseconds, 0LL );
+        LUMEN_CHECK( 1.5H == 90M );
+        LUMEN_CHECK( 16H - 1H == 15H );
+        /**
+         * INFO: exact integer literal path, no Float64 detour.
+         */
+        LUMEN_CHECK_EQ( ( 9223372035S ).Nanoseconds, 9223372035LL * 1'000'000'000LL );
     }
 
 } // namespace

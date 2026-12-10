@@ -129,6 +129,39 @@ template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::C
 
 /* */
 
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Atan2 ( const Type Y, const Type X ) noexcept
+{
+    /**
+     * INFO: Defined corner (documented): the angle of the null vector is 0 by convention — never NaN.
+     */
+    if ( ( Y == Type{ 0 } ) and ( X == Type{ 0 } ) )
+    {
+        return Type{ 0 };
+    }
+
+    Type Result;
+    if constexpr ( Lumen::Concepts::CSameAs<Type, LongDouble> )
+    {
+        Result = static_cast<Type>( std::atan2( Y, X ) );
+    }
+    else
+    {
+        Result = static_cast<Type>( std::atan2( static_cast<Float64>( Y ), static_cast<Float64>( X ) ) );
+    }
+
+    /**
+     * INFO: std::atan2(-0.0, negative) yields -Pi: normalize it to Pi, the (-Pi, Pi]
+     *       endpoint documented in Scalar.hpp.
+     */
+    if ( Result == -Pi<Type> )
+    {
+        return Pi<Type>;
+    }
+    return Result;
+}
+
+/* */
+
 template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Tan ( const Type V ) noexcept
 {
     return static_cast<Type>( std::tan( static_cast<Float64>( V ) ) );
