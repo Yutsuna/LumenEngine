@@ -283,7 +283,7 @@ namespace
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishFrame( Extractor ) );
-        TSharedPtr<FMinimalFrameExtension> Extension = MakeMinimalFrameExtension();
+        TSharedPtr<FMinimalFrameExtension> Extension = MakeShared<FMinimalFrameExtension>();
         FRenderer Renderer;
         const FRendererDesc Desc{ .SnapshotStream  = &Stream,
                                   .Extent          = { 64U, 64U, 1U },

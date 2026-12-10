@@ -1,9 +1,6 @@
 /**
  * @file MinimalFrameExtension.hpp
  * @brief Feature implementing only the pure hooks; Resize and Commit stay at their defaults.
- * @details Kept in its own translation unit: allocating this small type in a TU that also
- *          instantiates FFrameExtensionProbe makes GCC -O3 speculative devirtualization
- *          report a spurious -Warray-bounds on the intrusive reference controller.
  */
 
 #pragma once
@@ -38,8 +35,5 @@ public:
 
     UInt64 RecordCount = 0ULL;
 };
-
-/** @brief Allocates the minimal feature; see the file brief for why this stays out of the test TU. */
-[[nodiscard]] TSharedPtr<FMinimalFrameExtension> MakeMinimalFrameExtension () noexcept;
 
 } // namespace Lumen
