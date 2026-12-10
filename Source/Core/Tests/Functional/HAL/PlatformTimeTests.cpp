@@ -124,6 +124,14 @@ namespace
          */
         LUMEN_CHECK( Midnight.Add( HAL::FDuration{ Maths::MaxValue<Int64> } ).GetHours() < 24U );
         LUMEN_CHECK( Midnight.Add( HAL::FDuration{ Maths::MinValue<Int64> } ).GetHours() < 24U );
+
+        /**
+         * INFO: Extreme deltas land on the exact expected times of day, not merely inside [0, 24).
+         */
+        LUMEN_CHECK_EQ( Midnight.Add( HAL::FDuration{ Maths::MaxValue<Int64> } ).ToDuration().Nanoseconds,
+                        85'636'854'775'807LL ); /* 23:47:16.854775807 */
+        LUMEN_CHECK_EQ( Midnight.Add( HAL::FDuration{ Maths::MinValue<Int64> } ).ToDuration().Nanoseconds,
+                        763'145'224'192LL ); /* 00:12:43.145224192 */
     }
 
     LUMEN_TEST( FDurationConversion, RoundsAndSaturates )
@@ -131,6 +139,15 @@ namespace
         LUMEN_CHECK( Maths::IsEqual( ( 0.3S ).ToSeconds(), 0.3 ) );
         LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( 0.3 ).Nanoseconds, 300'000'000LL );
         LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( -0.3 ).Nanoseconds, -300'000'000LL );
+
+        /**
+         * INFO: Half-nanosecond ties round away from zero (truncate-then-adjust on the fraction),
+         *       never the naive `Scaled + 0.5` which misrounds just-below-tie values.
+         */
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( 5.0e-10 ).Nanoseconds, 1LL );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( -5.0e-10 ).Nanoseconds, -1LL );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( 1.5e-9 ).Nanoseconds, 2LL );
+        LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( -1.5e-9 ).Nanoseconds, -2LL );
         LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( 1.0e30 ).Nanoseconds, Maths::MaxValue<Int64> );
         LUMEN_CHECK_EQ( HAL::FDuration::FromSeconds( -1.0e30 ).Nanoseconds, Maths::MinValue<Int64> );
 
