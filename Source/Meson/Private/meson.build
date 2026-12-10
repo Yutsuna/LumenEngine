@@ -6,7 +6,7 @@
 #          PythonInterpreter, SourceGlobber, ShaderManifestGenerator, ShaderFileCopier,
 #          ModuleDefinition.get('Depends'), ModuleDefinition.get('PrivateDepends'),
 #          ModuleDefinition.get('TestsExcludeFiles'), ModuleDefinition.get('ResourceFiles'),
-#          ModuleDefinition.get('ShaderFiles')
+#          ModuleDefinition.get('ShaderFiles'), ModuleDefinition.get('ExtraCppArgs')
 # Writes : GlobalModules, GlobalTestModules, GlobalModuleTargets, RuntimeLibraries
 #}
 
@@ -116,7 +116,11 @@ foreach ModuleDefinition : ModuleDefinitions
     ResolvedDependencies += ModuleDefinition.get('ExternalDeps', [])
     TargetDependencies += ModuleDefinition.get('ExternalDeps', [])
 
-    CompileArguments = ALL_WARNINGS + ModuleDefinition.get('ExtraCppArgs', [])
+    ModuleCompileArguments = ModuleDefinition.get('ExtraCppArgs', [])
+    if ModuleType == 'Game'
+        ModuleCompileArguments += '-DLUMEN_MODULE_NAME="@0@"'.format(ModuleName)
+    endif
+    CompileArguments = ALL_WARNINGS + ModuleCompileArguments
 
     ResourceTargets = []
     foreach ResourceFile : ModuleDefinition.get('ResourceFiles', [])
@@ -285,6 +289,45 @@ foreach ModuleDefinition : ModuleDefinitions
             )
         endif
 
+    elif ModuleType == 'Game'
+        GameMain = configure_file(
+            input : meson.project_source_root() / 'Scripts' / 'Meson' / 'GameMain.cpp.inl',
+            output : ModuleName + 'Main.cpp',
+            copy : true,
+        )
+        ModuleLibrary = static_library(
+            ModuleName + 'Module', PrivateSources + ResourceTargets + ShaderTargets + ShaderManifestTargets,
+            include_directories : IncludeDirectories,
+            dependencies : TargetDependencies,
+            cpp_args : CompileArguments,
+            c_args : CompileArguments,
+            install : false,
+        )
+
+        # Keep the bootstrap and shader manifest registrars in the executable, while
+        # consumers of the public game API link only the objects they reference.
+        ModuleTarget = executable(
+            ModuleName, [ GameMain ] + ResourceTargets + ShaderTargets,
+            include_directories : IncludeDirectories,
+            dependencies : TargetDependencies,
+            link_whole : ModuleLibrary,
+            cpp_args : CompileArguments,
+            c_args : CompileArguments,
+            install : true,
+        )
+        ModuleDependency = declare_dependency(
+            include_directories : PublicIncludeDirectories,
+            link_with : ModuleLibrary,
+            dependencies : ResolvedDependencies,
+            compile_args : ModuleCompileArguments,
+        )
+        ModuleTestDependency = declare_dependency(
+            include_directories : PublicIncludeDirectories,
+            link_whole : ModuleLibrary,
+            dependencies : TargetDependencies,
+            compile_args : ModuleCompileArguments,
+        )
+
     elif ModuleType == 'SharedLibrary'
         ExportConfiguration = configuration_data()
         ExportConfiguration.set('MODULE', ModuleName.to_upper())
@@ -373,7 +416,7 @@ foreach ModuleDefinition : ModuleDefinitions
         error('Unknown module type: @0@'.format(ModuleType))
     endif
 
-    if ModuleType != 'SharedLibrary'
+    if ModuleType == 'Executable' or ModuleType == 'StaticLibrary'
         ModuleTestDependency = ModuleDependency
     endif
 

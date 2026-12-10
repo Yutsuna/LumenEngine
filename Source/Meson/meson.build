@@ -50,6 +50,8 @@ GlobalModules = {}
 GlobalTestModules = {}
 # Built targets by module name; used for test-only build dependencies.
 GlobalModuleTargets = {}
+GlobalTestResourceTargets = {}
+GlobalTestResourceInputs = {}
 PublicIncludes = {}
 
 # Shared-library targets to stage next to Windows executables (no PATH needed).
@@ -58,3 +60,11 @@ RuntimeLibraries = []
 SourceRoot = meson.project_source_root() / 'Source'
 
 ModuleDefinitions = []
+KnownModuleKeys = [
+    'Name', 'Type', 'SourceDir', 'SourceDirRel', 'Private', 'Public', 'Tests', 'Benchmarks',
+    'Depends', 'PrivateDepends', 'ExternalDeps', 'ExtraCppArgs',
+    'ResourceFiles', 'TestResourceFiles', 'ShaderFiles',
+    'ExtraTestSources', 'ExtraTestIncludeDirectories', 'ExtraTestDependencies', 'TestBuildDepends',
+    'TestEnvironment', 'TestWorkdir', 'TestsExcludeFiles',
+    'ExtraBenchmarkSources', 'ExtraBenchmarkIncludeDirectories', 'ExtraBenchmarkDependencies', 'BenchmarkTestDependency',
+]
