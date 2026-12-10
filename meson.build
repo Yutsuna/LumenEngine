@@ -19,5 +19,6 @@ project(
 
 add_project_arguments('-freflection', language : 'cpp')
 
+subdir('Scripts/Meson')
 subdir('Examples')
 subdir('Source')
