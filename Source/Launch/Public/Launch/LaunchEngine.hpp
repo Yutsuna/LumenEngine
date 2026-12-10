@@ -1,11 +1,12 @@
 /**
  * @file LaunchEngine.hpp
- * @brief Launch engine for the Lumen Engine
+ * @brief Process entry point for engine and game executables.
  */
 
 #pragma once
 
 #include <Core/CoreTypes.hpp>
+#include <LaunchExport.hpp>
 
 namespace Lumen
 {
@@ -21,7 +22,7 @@ namespace Launch
      * @param Argv Array of command line arguments
      * @return Exit code
      */
-    Int32 GuardedMain ( Int32 Argc, const AnsiChar *Argv[] ) noexcept;
+    [[nodiscard]] LAUNCH_EXPORT Int32 GuardedMain ( Int32 Argc, const AnsiChar *Argv[] ) noexcept;
 
 } // namespace Launch
 
