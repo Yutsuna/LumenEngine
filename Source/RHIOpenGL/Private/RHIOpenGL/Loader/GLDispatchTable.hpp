@@ -94,6 +94,7 @@ namespace RHIOpenGL
         TGLCreateFramebuffers CreateFramebuffers                         = nullptr;
         TGLDeleteFramebuffers DeleteFramebuffers                         = nullptr;
         TGLBindFramebuffer BindFramebuffer                               = nullptr;
+        TGLDrawBuffer DrawBuffer                                         = nullptr;
         TGLNamedFramebufferTexture NamedFramebufferTexture               = nullptr;
         TGLNamedFramebufferTextureLayer NamedFramebufferTextureLayer     = nullptr;
         TGLNamedFramebufferDrawBuffers NamedFramebufferDrawBuffers       = nullptr;

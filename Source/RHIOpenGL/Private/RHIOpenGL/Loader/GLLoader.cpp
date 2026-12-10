@@ -53,7 +53,7 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
            VertexArrayAttribFormat != nullptr and VertexArrayAttribBinding != nullptr and EnableVertexArrayAttrib != nullptr and
            VertexArrayBindingDivisor != nullptr and VertexArrayVertexBuffer != nullptr and VertexArrayElementBuffer != nullptr and
            CreateFramebuffers != nullptr and DeleteFramebuffers != nullptr and BindFramebuffer != nullptr and
-           NamedFramebufferTexture != nullptr and NamedFramebufferTextureLayer != nullptr and
+           DrawBuffer != nullptr and NamedFramebufferTexture != nullptr and NamedFramebufferTextureLayer != nullptr and
            NamedFramebufferDrawBuffers != nullptr and NamedFramebufferReadBuffer != nullptr and
            CheckNamedFramebufferStatus != nullptr and ClearNamedFramebufferfv != nullptr and
            ClearNamedFramebufferiv != nullptr and ClearNamedFramebufferuiv != nullptr and ClearNamedFramebufferfi != nullptr and
@@ -143,6 +143,7 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
     ResolveProcedure( OutDispatch.CreateFramebuffers, InContext, "glCreateFramebuffers" );
     ResolveProcedure( OutDispatch.DeleteFramebuffers, InContext, "glDeleteFramebuffers" );
     ResolveProcedure( OutDispatch.BindFramebuffer, InContext, "glBindFramebuffer" );
+    ResolveProcedure( OutDispatch.DrawBuffer, InContext, "glDrawBuffer" );
     ResolveProcedure( OutDispatch.NamedFramebufferTexture, InContext, "glNamedFramebufferTexture" );
     ResolveProcedure( OutDispatch.NamedFramebufferTextureLayer, InContext, "glNamedFramebufferTextureLayer" );
     ResolveProcedure( OutDispatch.NamedFramebufferDrawBuffers, InContext, "glNamedFramebufferDrawBuffers" );

@@ -373,6 +373,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( R
             Dispatch.Disable( GlFramebufferSrgb );
             Dispatch.BindFramebuffer( GlReadFramebuffer, PresentationFramebuffer );
             Dispatch.BindFramebuffer( GlDrawFramebuffer, 0U );
+            Dispatch.DrawBuffer( GlBack ); // Native WGL presentation targets the back buffer of the window.
             Dispatch.BlitFramebuffer( 0, 0, Width, Height, 0, 0, Width, Height, GlColorBufferBit, GlNearest );
             Dispatch.BindFramebuffer( GlReadFramebuffer, 0U );
             Dispatch.BindFramebuffer( GlDrawFramebuffer, 0U );

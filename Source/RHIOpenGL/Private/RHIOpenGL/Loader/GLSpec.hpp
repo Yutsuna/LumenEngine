@@ -319,6 +319,7 @@ namespace RHIOpenGL
     using TGLCreateFramebuffers             = void ( * )( GLsizei, GLuint * );
     using TGLDeleteFramebuffers             = void ( * )( GLsizei, const GLuint * );
     using TGLBindFramebuffer                = void ( * )( GLenum, GLuint );
+    using TGLDrawBuffer                     = void ( * )( GLenum );
     using TGLNamedFramebufferTexture        = void ( * )( GLuint, GLenum, GLuint, GLint );
     using TGLNamedFramebufferTextureLayer   = void ( * )( GLuint, GLenum, GLuint, GLint, GLint );
     using TGLNamedFramebufferDrawBuffers    = void ( * )( GLuint, GLsizei, const GLenum * );
