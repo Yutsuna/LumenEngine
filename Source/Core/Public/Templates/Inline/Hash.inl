@@ -42,8 +42,19 @@ constexpr Lumen::UInt64 Lumen::FHash::BytesHash ( const TSpan<const Byte> InByte
 
 constexpr Lumen::UInt64 Lumen::FHash::StringHash ( const FStringView InString ) noexcept
 {
-    const TSpan<const Byte> Bytes( reinterpret_cast<const Byte *>( InString.data() ), InString.size() );
-    return HashCombine( BytesHash( Bytes ), static_cast<UInt64>( InString.size() ) );
+    /**
+     * INFO: Iterate the characters directly instead of reinterpreting the storage as bytes: a reinterpret_cast
+     *       is never a constant expression, which made this declared-constexpr hash unusable for compile-time
+     *       identities (actor message schemas). The folded bytes and the mix are unchanged.
+     */
+    UInt64 Hash = 0XCBF29CE484222325ULL;
+
+    for ( const AnsiChar Char : InString )
+    {
+        Hash ^= static_cast<UInt64>( static_cast<unsigned char>( Char ) );
+        Hash *= 0X100000001B3ULL;
+    }
+    return HashCombine( Hash, static_cast<UInt64>( InString.size() ) );
 }
 
 constexpr Lumen::UInt64 Lumen::FHash::HashCombine ( const UInt64 InSeed, const UInt64 InValue ) noexcept

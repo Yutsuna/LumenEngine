@@ -49,7 +49,7 @@ namespace
         Source.resize( ActorCount );
         for ( USize Index = 0ULL; Index < ActorCount; ++Index )
         {
-            Source[Index].LocalId = static_cast<ActorID>( Index + 1ULL );
+            Source[Index].LocalId = static_cast<FActorId>( Index + 1ULL );
         }
 
         UInt64 Random = InSeed;

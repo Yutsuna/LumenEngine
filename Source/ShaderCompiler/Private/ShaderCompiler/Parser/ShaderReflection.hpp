@@ -15,7 +15,7 @@ template <class TObject> using FShaderReflectionExpected = TExpected<TObject, FS
 
 /**
  * @class FShaderReflectionParser
- * @brief GLSL binding and std140 uniform-block reflection parser.
+ * @brief GLSL binding, stage-interface and std140 uniform-block reflection parser.
  */
 class FShaderReflectionParser final
 {
@@ -27,6 +27,9 @@ public:
                                                       EShaderCompileFlags InFlags,
                                                       FShaderParameterMap &OutParameters,
                                                       FShaderResourceTable &OutResources,
+                                                      TVector<FShaderStageInterfaceAttribute> &OutInputs,
+                                                      TVector<FShaderStageInterfaceAttribute> &OutOutputs,
+                                                      Bool &OutHasEntryPoint,
                                                       TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept;
 
 private:
@@ -44,15 +47,28 @@ private:
     };
 
     /**
+     * @enum ELayoutKind
+     * @brief Storage qualifier following a layout qualifier list.
+     */
+    enum class ELayoutKind : UInt8
+    {
+        Uniform,
+        Input,
+        Output,
+    };
+
+    /**
      * @struct FLayoutDeclaration
-     * @brief One validated layout-qualified uniform declaration found by the scanner.
+     * @brief One validated layout-qualified declaration found by the scanner.
      */
     struct FLayoutDeclaration
     {
-        USize Position = 0U;    /**< Position of the "layout" keyword in the sanitized source. */
-        USize Offset   = 0U;    /**< Scanner offset past the reflected type name. */
-        FStringView Type;       /**< Reflected GLSL type name. */
-        TOptional<UInt32> Slot; /**< Parsed binding slot, if any. */
+        USize Position = 0U;                     /**< Position of the "layout" keyword in the sanitized source. */
+        USize Offset   = 0U;                     /**< Scanner offset past the reflected type name. */
+        FStringView Type;                        /**< Reflected GLSL type name. */
+        TOptional<UInt32> Slot;                  /**< Parsed binding slot, if any. */
+        TOptional<UInt32> Location;              /**< Parsed location slot, if any. */
+        ELayoutKind Kind = ELayoutKind::Uniform; /**< Storage qualifier of the declaration. */
     };
 
     /**

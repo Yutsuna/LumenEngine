@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <string/StringView.hpp>
+#include <String/StringView.hpp>
 
 /**
  * Public

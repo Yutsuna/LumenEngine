@@ -98,7 +98,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLQueue::Submit ( const RHI::FRH
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "Queue::Submit" ) );
     LUMEN_EXPECT( Validated, InDesc.Validate() );
-    LUMEN_TRY_EXPECT_ERROR( EnsureExecutor() );
+    LUMEN_TRY( EnsureExecutor() );
 
     const HAL::TLockGuard<HAL::FPlatformMutex> Lock( SubmitMutex );
     if ( InDesc.Completion.Value <= SubmittedValue.load() )
@@ -187,7 +187,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLQueue::Submit ( const RHI::FRH
      * state transition succeeded: an early exit must leave the signals intact. */
     for ( const TPair<TSharedPtr<RHI::IRHISemaphore>, UInt64> &BinaryWait : BinaryWaits )
     {
-        LUMEN_TRY_EXPECT_ERROR( BinaryWait.first->Wait( BinaryWait.second, 0.0 ) );
+        LUMEN_TRY( BinaryWait.first->Wait( BinaryWait.second, 0.0 ) );
     }
 
     const TSharedRef<TAtomic<UInt64>> RetiredValue            = CompletedValue;
@@ -238,7 +238,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLQueue::Submit ( const RHI::FRH
         PublishQueueCompletion( *Wait, *RetiredValue, InDesc.Completion.Value );
     };
 
-    LUMEN_TRY_EXPECT_ERROR( Context->GetExecutor()->Submit( static_cast<FOpenGLSubmission &&>( Packet ) ) );
+    LUMEN_TRY( Context->GetExecutor()->Submit( static_cast<FOpenGLSubmission &&>( Packet ) ) );
     UInt64 Submitted = SubmittedValue.load();
     while ( Submitted < InDesc.Completion.Value and
             not SubmittedValue.compare_exchange_weak( Submitted, InDesc.Completion.Value ) )

@@ -7,6 +7,7 @@
 #include <Actor/ActorTypes.hpp>
 #include <Concepts/TriviallyCopyable.hpp>
 #include <Messages/EngineMessageTypes.hpp>
+#include <Templates/Optional.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <cstring>
@@ -21,13 +22,37 @@ namespace
     /** @brief Minimal payload used for generic round trips. */
     struct FBooleanPayload
     {
+        LUMEN_ACTOR_MESSAGE( "Tests.BooleanPayload", 1 )
+
         Bool bFlag  = false;
         Int32 Value = 0;
     };
 
+    /** @brief Minimal event used for GetEvent round trips. */
+    struct FChangedProbeEvent
+    {
+        LUMEN_ACTOR_EVENT( "Tests.ChangedProbeEvent" )
+
+        Int32 Total     = 0;
+        UInt32 Sequence = 0U;
+    };
+
+    /** @brief Same-size foreign event, rejected by schema identity rather than size. */
+    struct FBooleanProbeEvent
+    {
+        LUMEN_ACTOR_EVENT( "Tests.BooleanProbeEvent" )
+
+        Bool bFlag  = false;
+        Int32 Value = 0;
+    };
+
+    /* */
+
     /** @brief Padding free payload, guaranteeing a bitexact memory image. */
     struct FTextPayload
     {
+        LUMEN_ACTOR_MESSAGE( "Tests.TextPayload", 1 )
+
         Byte Prefix[3] = { 'L', 'U', 'M' };
         Byte Suffix[5] = { 'E', 'N', 'I', 'G', 'M' };
     };
@@ -35,7 +60,7 @@ namespace
     /** @brief Payload filling the whole inline buffer, one byte per index. */
     struct FFullBufferPayload
     {
-        Byte Bytes[112] = {};
+        Byte Bytes[96] = {};
     };
 
     /** @brief Payload with the strictest alignment that the buffer offset still satisfies. */
@@ -47,7 +72,7 @@ namespace
     /** @brief Payload one byte too large for the inline buffer. */
     struct FOversizedPayload
     {
-        Byte Bytes[113] = {};
+        Byte Bytes[97] = {};
     };
 
     /** @brief Payload carrying ownership, rejected by CTriviallyCopyablePayload. */
@@ -65,7 +90,7 @@ namespace
      */
     template <typename PayloadType>
     concept CViableMessagePayload =
-        requires( UInt32 InType, ActorID InSender, PayloadType InPayload ) { FMessage::Make( InType, InSender, InPayload ); };
+        requires( UInt32 InType, FActorId InSender, PayloadType InPayload ) { FMessage::Make( InType, InSender, InPayload ); };
 
     constexpr FFullBufferPayload MakeRampPayload ( const Byte InOffset ) noexcept
     {
@@ -81,7 +106,7 @@ namespace
 
     constexpr Bool MatchesRamp ( const Byte *InBytes, const Byte InOffset ) noexcept
     {
-        for ( USize Index = 0ULL; Index < 112ULL; ++Index )
+        for ( USize Index = 0ULL; Index < 96ULL; ++Index )
         {
             if ( InBytes[Index] != static_cast<Byte>( ( Index + static_cast<USize>( InOffset ) ) & 0xFFULL ) )
             {
@@ -102,36 +127,35 @@ LUMEN_TEST( FMessage_Layout, MatchesCacheLineContract )
 {
     static_assert( sizeof( FMessage ) == 128, "FMessage should be exactly 128 bytes for performance reasons." );
     static_assert( alignof( FMessage ) == 64, "FMessage must be aligned to a whole CPU cache line." );
-    static_assert( FMessage::MaxPayloadSize == 112, "The inline buffer must be 112 bytes." );
+    static_assert( FMessage::MaxPayloadSize == 96, "The inline buffer must be 96 bytes." );
     static_assert( Concepts::CTriviallyCopyable<FMessage>, "FMessage travels lock-free and must stay trivially copyable." );
 
     LUMEN_CHECK_EQ( sizeof( FMessage ), 128ULL );
     LUMEN_CHECK_EQ( alignof( FMessage ), 64ULL );
-    LUMEN_CHECK_EQ( FMessage::MaxPayloadSize, 112ULL );
+    LUMEN_CHECK_EQ( FMessage::MaxPayloadSize, 96ULL );
 }
 
 LUMEN_TEST( FMessage_Layout, HeaderAvoidsPaddingHoles )
 {
     /**
-     * INFO: Sender (8), Type (4), PayloadSize (2) and Flags (2) must pack tightly
-     *       so the 16 bytes of header leave the whole rest to the 112 bytes
-     *       inline payload starting on a 16 bytes boundary.
+     * INFO: Sender (8) and Type (8) head the message; PayloadSize and Flags follow, then padding aligns the
+     *       payload to 16 bytes at offset 32, leaving 96 bytes inside the 128-byte message.
      */
-    constexpr USize HeaderSize = sizeof( ActorID ) + sizeof( UInt32 ) + sizeof( UInt16 ) + sizeof( UInt16 );
+    constexpr USize HeaderSize = offsetof( FMessage, PayloadData );
 
-    static_assert( HeaderSize == 16ULL );
+    static_assert( HeaderSize == 32ULL );
     static_assert( HeaderSize + sizeof( FFullBufferPayload ) == sizeof( FMessage ) );
 
-    LUMEN_CHECK_EQ( HeaderSize, 16ULL );
+    LUMEN_CHECK_EQ( HeaderSize, 32ULL );
 }
 
 LUMEN_TEST( FMessage_Layout, PayloadDataStartsAfterHeader )
 {
     const FMessage Msg       = FMessage::Make( 1U, 1ULL, FBooleanPayload{ .bFlag = true, .Value = 7 } );
     const UPtr PayloadOffset = reinterpret_cast<UPtr>( Msg.PayloadData ) - reinterpret_cast<UPtr>( &Msg );
-    LUMEN_CHECK_EQ( PayloadOffset, 16ULL );
+    LUMEN_CHECK_EQ( PayloadOffset, 32ULL );
 
-    const FBooleanPayload Payload = Msg.GetPayload<FBooleanPayload>();
+    const FBooleanPayload Payload = Msg.GetPayloadUnchecked<FBooleanPayload>();
     LUMEN_CHECK_TRUE( Payload.bFlag );
     LUMEN_CHECK_EQ( Payload.Value, 7 );
 }
@@ -167,7 +191,7 @@ LUMEN_TEST( FMessage_Construction, PayloadReadsBackAsZeroWithoutMake )
      */
     constexpr FMessage Msg;
 
-    const auto &Payload = Msg.GetPayload<FTickPayload>();
+    const auto &Payload = Msg.GetPayloadUnchecked<FTickPayload>();
 
     LUMEN_CHECK_TRUE( Payload.DeltaTime == 0.0 );
 }
@@ -188,7 +212,7 @@ LUMEN_TEST( FMessage_Construction, PayloadBufferStartsFullyZeroed )
 
 LUMEN_TEST( FMessage_Make, HeaderOnlyKeepsPayloadZeroed )
 {
-    constexpr ActorID SenderId   = 777ULL;
+    constexpr FActorId SenderId  = 777ULL;
     constexpr UInt32 MessageType = 33U;
 
     const FMessage Msg = FMessage::Make( MessageType, SenderId );
@@ -197,7 +221,7 @@ LUMEN_TEST( FMessage_Make, HeaderOnlyKeepsPayloadZeroed )
     LUMEN_CHECK_EQ( Msg.Type, MessageType );
 
     /**
-     * INFO: Header-only Make documents PayloadSize as 0 — the absence of a
+     * INFO: Header-only Make documents PayloadSize as 0: the absence of a
      *       payload is now observable instead of assumed.
      */
     LUMEN_CHECK_EQ( Msg.PayloadSize, 0U );
@@ -220,7 +244,7 @@ LUMEN_TEST( FMessage_Make, ZeroValuesProduceZeroMessage )
 
 LUMEN_TEST( FMessage_Make, PayloadRoundTrips )
 {
-    constexpr ActorID SenderId   = 1234ULL;
+    constexpr FActorId SenderId  = 1234ULL;
     constexpr UInt32 MessageType = 42U;
 
     constexpr FBooleanPayload SourcePayload{ .bFlag = true, .Value = -9 };
@@ -231,12 +255,12 @@ LUMEN_TEST( FMessage_Make, PayloadRoundTrips )
     LUMEN_CHECK_EQ( Msg.Type, MessageType );
 
     /**
-     * INFO: Make<T> documents PayloadSize as the payload size — the new header
+     * INFO: Make<T> documents PayloadSize as the payload size: the new header
      *       contract must be observable from the produced message.
      */
     LUMEN_CHECK_EQ( Msg.PayloadSize, static_cast<UInt16>( sizeof( FBooleanPayload ) ) );
 
-    const FBooleanPayload &Payload = Msg.GetPayload<FBooleanPayload>();
+    const FBooleanPayload &Payload = Msg.GetPayloadUnchecked<FBooleanPayload>();
 
     LUMEN_CHECK_TRUE( Payload.bFlag );
     LUMEN_CHECK_EQ( Payload.Value, -9 );
@@ -308,7 +332,7 @@ LUMEN_TEST( FMessage_Make, PayloadKeepsStricterAlignmentUsable )
 
     const FMessage Msg = FMessage::Make( 9U, 8ULL, SourcePayload );
 
-    const FAligned16Payload &Payload = Msg.GetPayload<FAligned16Payload>();
+    const FAligned16Payload &Payload = Msg.GetPayloadUnchecked<FAligned16Payload>();
 
     LUMEN_CHECK_EQ( Payload.Value, 0xDEADBEEFULL );
 }
@@ -322,8 +346,8 @@ LUMEN_TEST( FMessage_Payload, GetPayloadReturnsIndependentCopies )
      */
     const FMessage Msg = FMessage::Make( 1U, 0ULL, FBooleanPayload{ .bFlag = true, .Value = 5 } );
 
-    FBooleanPayload First  = Msg.GetPayload<FBooleanPayload>();
-    FBooleanPayload Second = Msg.GetPayload<FBooleanPayload>();
+    FBooleanPayload First  = Msg.GetPayloadUnchecked<FBooleanPayload>();
+    FBooleanPayload Second = Msg.GetPayloadUnchecked<FBooleanPayload>();
 
     LUMEN_CHECK_EQ( First.Value, 5 );
     LUMEN_CHECK_EQ( Second.Value, 5 );
@@ -331,7 +355,7 @@ LUMEN_TEST( FMessage_Payload, GetPayloadReturnsIndependentCopies )
     First.Value = 999;
 
     LUMEN_CHECK_EQ( Second.Value, 5 );
-    LUMEN_CHECK_EQ( Msg.GetPayload<FBooleanPayload>().Value, 5 );
+    LUMEN_CHECK_EQ( Msg.GetPayloadUnchecked<FBooleanPayload>().Value, 5 );
 
     /** INFO: The returned object is a copy, not an alias into PayloadData. */
     LUMEN_CHECK_FALSE( reinterpret_cast<const void *>( &Second ) == reinterpret_cast<const void *>( Msg.PayloadData ) );
@@ -361,7 +385,7 @@ LUMEN_TEST( FMessage_Make, EnginePayloadsFitInlineBuffer )
     const FMessage TickMessage = FMessage::Make( TickType, 0ULL, SourcePayload );
 
     LUMEN_CHECK_EQ( TickMessage.Type, TickType );
-    LUMEN_CHECK_EQ( TickMessage.GetPayload<FTickPayload>().DeltaTime, 16.0 );
+    LUMEN_CHECK_EQ( TickMessage.GetPayloadUnchecked<FTickPayload>().DeltaTime, 16.0 );
 }
 
 LUMEN_TEST( FMessage_Make, EngineTransformPayloadRoundTripsExactly )
@@ -372,7 +396,7 @@ LUMEN_TEST( FMessage_Make, EngineTransformPayloadRoundTripsExactly )
     const FTransformPayload SourcePayload{ .NewTransform = SourceTransform };
 
     const FMessage TransformMessage  = FMessage::Make( TransformUpdateType, 55ULL, SourcePayload );
-    const FTransformPayload &Payload = TransformMessage.GetPayload<FTransformPayload>();
+    const FTransformPayload &Payload = TransformMessage.GetPayloadUnchecked<FTransformPayload>();
 
     LUMEN_CHECK_EQ( TransformMessage.Type, TransformUpdateType );
     LUMEN_CHECK_EQ( TransformMessage.Sender, 55ULL );
@@ -386,7 +410,7 @@ LUMEN_TEST( FMessage_Make, EngineInputAxisPayloadRoundTrips )
     const FInputAxisPayload SourcePayload{ .AxisId = 8U, .Value = -0.5F };
     const FMessage AxisMessage = FMessage::Make( InputAxisType, 66ULL, SourcePayload );
 
-    const FInputAxisPayload &Payload = AxisMessage.GetPayload<FInputAxisPayload>();
+    const FInputAxisPayload &Payload = AxisMessage.GetPayloadUnchecked<FInputAxisPayload>();
 
     LUMEN_CHECK_EQ( Payload.AxisId, 8U );
     LUMEN_CHECK_TRUE( Payload.Value == -0.5F );
@@ -445,11 +469,139 @@ LUMEN_TEST( FMessage_Copy, CopyIsIndependentlyMutable )
 
     LUMEN_CHECK_EQ( Copy.Sender, 4ULL );
     LUMEN_CHECK_EQ( Copy.Type, 4U );
-    LUMEN_CHECK_TRUE( Copy.GetPayload<FBooleanPayload>().bFlag == false );
-    LUMEN_CHECK_EQ( Copy.GetPayload<FBooleanPayload>().Value, 21 );
+    LUMEN_CHECK_TRUE( Copy.GetPayloadUnchecked<FBooleanPayload>().bFlag == false );
+    LUMEN_CHECK_EQ( Copy.GetPayloadUnchecked<FBooleanPayload>().Value, 21 );
 
     LUMEN_CHECK_EQ( Source.Sender, 1ULL );
     LUMEN_CHECK_EQ( Source.Type, 31U );
+}
+
+LUMEN_TEST( FMessage_GetPayload, ReturnsPayloadForExactSize )
+{
+    const FMessage Msg = FMessage::Make<FBooleanPayload>( 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
+
+    const TOptional<FBooleanPayload> Payload = Msg.GetPayload<FBooleanPayload>();
+
+    LUMEN_CHECK_TRUE( Payload.HasValue() );
+    LUMEN_CHECK_TRUE( Payload->bFlag );
+    LUMEN_CHECK_EQ( Payload->Value, 42 );
+}
+
+LUMEN_TEST( FMessage_GetPayload, RejectsHeaderOnlyMessage )
+{
+    const FMessage Msg = FMessage::Make( 9U, 5ULL );
+
+    const TOptional<FBooleanPayload> Payload = Msg.GetPayload<FBooleanPayload>();
+
+    /**
+     * INFO: A header-only message carries no payload: GetPayload stays empty instead of
+     *       surfacing the zeroed buffer as a plausible FBooleanPayload.
+     */
+    LUMEN_CHECK_FALSE( Payload.HasValue() );
+}
+
+LUMEN_TEST( FMessage_GetPayload, RejectsMismatchedPayloadSize )
+{
+    const FMessage Msg = FMessage::Make( 9U, 5ULL, static_cast<UInt32>( 7U ) );
+
+    const TOptional<FBooleanPayload> BooleanPayload = Msg.GetPayload<FBooleanPayload>();
+    const TOptional<FTextPayload> TextPayload       = Msg.GetPayload<FTextPayload>();
+
+    LUMEN_CHECK_FALSE( BooleanPayload.HasValue() );
+    LUMEN_CHECK_FALSE( TextPayload.HasValue() );
+}
+
+LUMEN_TEST( FMessage_GetPayload, RejectsPayloadForSameSizeUnderAnotherType )
+{
+    /** Schema identity and exact payload size are both required before a payload is exposed. */
+
+    static_assert( sizeof( FBooleanPayload ) == sizeof( FTextPayload ) );
+
+    const FMessage Msg = FMessage::Make<FBooleanPayload>( 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
+
+    const TOptional<FTextPayload> ForeignPayload = Msg.GetPayload<FTextPayload>();
+
+    LUMEN_CHECK_FALSE( ForeignPayload.HasValue() );
+
+    const TOptional<FBooleanPayload> OwnPayload = Msg.GetPayload<FBooleanPayload>();
+
+    LUMEN_CHECK_TRUE( OwnPayload.HasValue() );
+    LUMEN_CHECK_EQ( OwnPayload->Value, 42 );
+}
+
+/**
+ * Event payloads
+ */
+
+LUMEN_TEST( FMessage_GetEvent, ReturnsEventForExactSchema )
+{
+    const FMessage Msg = FMessage::MakeEvent<FChangedProbeEvent>( 5ULL, FChangedProbeEvent{ .Total = 42, .Sequence = 3U } );
+
+    const TOptional<FChangedProbeEvent> Event = Msg.GetEvent<FChangedProbeEvent>();
+
+    LUMEN_CHECK_TRUE( Event.HasValue() );
+    LUMEN_CHECK_EQ( Event->Total, 42 );
+    LUMEN_CHECK_EQ( Event->Sequence, 3U );
+}
+
+LUMEN_TEST( FMessage_GetEvent, RejectsHeaderOnlyMessage )
+{
+    const FMessage Msg = FMessage::Make( 9U, 5ULL );
+
+    const TOptional<FChangedProbeEvent> Event = Msg.GetEvent<FChangedProbeEvent>();
+
+    /**
+     * INFO: A header-only message carries no payload: GetEvent stays empty instead of
+     *       surfacing the zeroed buffer as a plausible event.
+     */
+    LUMEN_CHECK_FALSE( Event.HasValue() );
+}
+
+LUMEN_TEST( FMessage_GetEvent, RejectsEventForSameSizeUnderAnotherEvent )
+{
+    /**
+     * INFO: GetEvent discriminates by event schema identity AND size, mirroring
+     *       GetPayload: same-size foreign events (and actor messages, whose schema
+     *       identity lives in the same 64-bit space) are rejected, never reinterpreted.
+     *       Relay thunks rely on this to skip forged or misrouted drain entries.
+     */
+
+    static_assert( sizeof( FChangedProbeEvent ) == sizeof( FBooleanProbeEvent ) );
+    static_assert( sizeof( FChangedProbeEvent ) == sizeof( FBooleanPayload ) );
+
+    const FMessage Msg = FMessage::MakeEvent<FChangedProbeEvent>( 5ULL, FChangedProbeEvent{ .Total = 7, .Sequence = 1U } );
+
+    LUMEN_CHECK_FALSE( Msg.GetEvent<FBooleanProbeEvent>().HasValue() );
+    LUMEN_CHECK_TRUE( Msg.GetEvent<FChangedProbeEvent>().HasValue() );
+
+    const FMessage MessageMsg = FMessage::Make<FBooleanPayload>( 5ULL, FBooleanPayload{ .bFlag = true, .Value = 42 } );
+
+    LUMEN_CHECK_FALSE( MessageMsg.GetEvent<FChangedProbeEvent>().HasValue() );
+    LUMEN_CHECK_FALSE( MessageMsg.GetEvent<FBooleanProbeEvent>().HasValue() );
+    LUMEN_CHECK_TRUE( MessageMsg.GetPayload<FBooleanPayload>().HasValue() );
+}
+
+LUMEN_TEST( FMessage_GetEvent, RejectsMismatchedPayloadSize )
+{
+    /**
+     * INFO: Forged header with the exact event identity but a wrong recorded size (pattern of
+     *       TActor_Dispatch.RejectsInvalidAndForgedPayloadsBeforeHandle): only the PayloadSize
+     *       branch of GetEvent can reject this message, pinning that half of the check.
+     */
+    FMessage Forged;
+    Forged.Type        = FChangedProbeEvent::EventName.Id;
+    Forged.Sender      = 5ULL;
+    Forged.PayloadSize = 3U;
+
+    LUMEN_CHECK_FALSE( Forged.GetEvent<FChangedProbeEvent>().HasValue() );
+    LUMEN_CHECK_FALSE( Forged.GetEvent<FBooleanProbeEvent>().HasValue() );
+
+    /**
+     * INFO: The same forged size under a foreign identity stays rejected as well.
+     */
+    Forged.Type = FBooleanProbeEvent::EventName.Id;
+
+    LUMEN_CHECK_FALSE( Forged.GetEvent<FBooleanProbeEvent>().HasValue() );
 }
 
 } // namespace Lumen

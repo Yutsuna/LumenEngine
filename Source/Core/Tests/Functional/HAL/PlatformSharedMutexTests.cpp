@@ -166,7 +166,7 @@ namespace
         HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Original( Mutex );
         const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Moved( std::move( Original ) );
         LUMEN_CHECK_TRUE( Moved.IsLocked() );
-        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from state */
+        /** NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from state */
         LUMEN_CHECK_FALSE( Original.IsLocked() );
     }
 
@@ -181,7 +181,7 @@ namespace
         LUMEN_CHECK_TRUE( Lock.IsLocked() );
     }
 
-    /** * Threading — writer blocks reader
+    /** * Threading: writer blocks reader
      */
 
     LUMEN_TEST( PlatformSharedMutex_Threading, WriterBlocksReader )
@@ -223,7 +223,7 @@ namespace
         LUMEN_CHECK_TRUE( bReaderAcquired.load( std::memory_order::acquire ) );
     }
 
-    /** * Threading — reader blocks writer
+    /** * Threading: reader blocks writer
      */
 
     LUMEN_TEST( PlatformSharedMutex_Threading, ReaderBlocksWriter )
@@ -266,7 +266,7 @@ namespace
     }
 
     /**
-     * Threading — multiple readers hold the lock simultaneously
+     * Threading: multiple readers hold the lock simultaneously
      */
 
     LUMEN_TEST( PlatformSharedMutex_Threading, MultipleReadersShareSimultaneously )
@@ -304,7 +304,7 @@ namespace
     }
 
     /**
-     * Threading — mixed readers and writers keep shared data consistent
+     * Threading: mixed readers and writers keep shared data consistent
      */
 
     LUMEN_TEST( PlatformSharedMutex_Threading, MixedReadersWritersKeepDataConsistent )
@@ -349,7 +349,7 @@ namespace
         LUMEN_CHECK_EQ( Counter, 500 );
     }
 
-    /** * Threading — pending writer blocks new readers
+    /** * Threading: pending writer blocks new readers
      */
 
     LUMEN_TEST( PlatformSharedMutex_Threading, PendingWriterBlocksNewSharedLock )

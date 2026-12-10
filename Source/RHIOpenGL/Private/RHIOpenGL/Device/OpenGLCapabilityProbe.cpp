@@ -16,7 +16,7 @@
 #include <String/StringView.hpp>
 #include <Templates/Optional.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 /**
  * Private
@@ -250,6 +250,6 @@ Lumen::RHIOpenGL::ProbeOpenGLCapabilities ( RHI::FRHIAdapterInfo &OutInfo, const
     /** INFO: GL timer queries report nanoseconds; the value is honest only with TimestampQueries advertised. */
     Limits.TimestampPeriod = 1ULL;
 
-    LUMEN_TRY_EXPECT_ERROR( OutInfo.Validate() );
+    LUMEN_TRY( OutInfo.Validate() );
     return {};
 }

@@ -98,7 +98,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
                                                     const RHI::FRHIGraphicsPipelineDesc &InDesc,
                                                     const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     const RHI::FRHILimits &Limits = InContext->GetLimits();
     if ( InDesc.ColorFormats.size() > static_cast<USize>( Limits.MaxColorAttachments ) )
     {
@@ -128,7 +128,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
     const FGLDispatchTable &Dispatch = InContext->GetDispatch();
     GLint MaxGLSamples               = 0;
 
-    LUMEN_TRY_EXPECT_ERROR( InContext->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &MaxGLSamples] () noexcept
+    LUMEN_TRY( InContext->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &MaxGLSamples] () noexcept
     {
         Dispatch.GetIntegerv( GlMaxSamples, &MaxGLSamples );
     } ) );
@@ -145,7 +145,8 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
     Pipeline->Compatibility.ColorFormats       = InDesc.ColorFormats;
     Pipeline->Compatibility.DepthStencilFormat = InDesc.DepthStencilFormat;
     Pipeline->Compatibility.SampleCount        = InDesc.Multisample.Count;
-    Pipeline->Compatibility.VertexLayoutHash   = InDesc.VertexLayout.GetHash();
+    const UInt64 VertexLayoutHash              = InDesc.VertexLayout.GetHash();
+    Pipeline->Compatibility.VertexLayoutHash   = VertexLayoutHash;
 
     FOpenGLShader *NativeVertexShader = *VertexShader;
     FOpenGLShader *NativePixelShader  = *PixelShader;
@@ -181,7 +182,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
             BindReflectedBlocks( Dispatch, NativeProgram, NativePixelShader->GetDesc().Reflection );
         }
     } );
-    LUMEN_TRY_EXPECT_ERROR( Linked );
+    LUMEN_TRY( Linked );
     if ( NativeError != GlNoError or NativeProgram == 0U or LinkStatus == 0 )
     {
         const FString Message =
@@ -196,14 +197,14 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
         return TUnexpected( RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Pipeline, Message ) );
     }
 
-    const TExpected<GLuint, RHI::FRHIError> VertexArray = Pipeline->VAOCache.GetOrCreate( InDesc.VertexLayout );
+    const TExpected<GLuint, RHI::FRHIError> VertexArray = Pipeline->VAOCache.GetOrCreate( InDesc.VertexLayout, VertexLayoutHash );
     if ( not VertexArray )
     {
         ( void )Pipeline->Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, NativeProgram] () noexcept
         {
             Dispatch.DeleteProgram( NativeProgram );
         } );
-        LUMEN_TRY_EXPECT_ERROR( VertexArray );
+        LUMEN_TRY( VertexArray );
     }
 
     Pipeline->Program     = NativeProgram;

@@ -18,13 +18,13 @@ namespace
 
     /** @brief Builds a mesh record whose transform sits at InTransformIndex. */
     [[nodiscard]] FRenderMeshRecord
-    MakeMesh ( const UInt64 InProxyId, const USize InTransformIndex, const UInt64 InMeshAssetId = 10ULL ) noexcept
+    MakeMesh ( const UInt64 InProxyId, const USize InTransformIndex, const UInt64 InGeometryId = 10ULL ) noexcept
     {
-        return FRenderMeshRecord{ .ProxyId         = FRenderProxyId( InProxyId ),
-                                  .MeshAssetId     = FRenderAssetId( InMeshAssetId ),
-                                  .MaterialAssetId = FRenderAssetId( InMeshAssetId + 100ULL ),
-                                  .TransformIndex  = InTransformIndex,
-                                  .Flags           = ERenderMeshFlags::Visible };
+        return FRenderMeshRecord{ .ProxyId        = FRenderProxyId( InProxyId ),
+                                  .GeometryId     = FRenderGeometryId( InGeometryId ),
+                                  .MaterialId     = FRenderMaterialId( InGeometryId + 100ULL ),
+                                  .TransformIndex = InTransformIndex,
+                                  .Flags          = ERenderMeshFlags::Visible };
     }
 
     /** @brief Builds the transform matching MakeMesh at the same index. */
@@ -94,7 +94,7 @@ LUMEN_TEST( FRenderProxyRegistry, CanonicalOrderAndSortedDiff )
     LUMEN_CHECK_FALSE( Registry.Find( FRenderProxyId( 30ULL ) ).HasValue() );
     const TOptional<const FRenderProxyEntry *> Updated = Registry.Find( FRenderProxyId( 20ULL ) );
     LUMEN_CHECK_HAS_VALUE( Updated );
-    LUMEN_CHECK_EQ( ( *Updated )->MeshAssetId, FRenderAssetId( 88ULL ) );
+    LUMEN_CHECK_EQ( ( *Updated )->GeometryId, FRenderGeometryId( 88ULL ) );
     LUMEN_CHECK_EQ( ( *Updated )->LastSyncSequence, 6ULL );
     LUMEN_CHECK_EQ( Registry.GetEntries()[1].LastSyncSequence, 6ULL );
 }
@@ -116,7 +116,7 @@ LUMEN_TEST( FRenderProxyRegistry, RejectedRecordsAreSkippedWithoutAffectingValid
     LUMEN_CHECK_EQ( Stats.Removed, 0U );
     LUMEN_CHECK_EQ( Stats.Rejected, 4U );
     LUMEN_CHECK_EQ( Registry.GetSize(), 1ULL );
-    LUMEN_CHECK_EQ( Registry.GetEntries()[0].MeshAssetId, FRenderAssetId( 10ULL ) );
+    LUMEN_CHECK_EQ( Registry.GetEntries()[0].GeometryId, FRenderGeometryId( 10ULL ) );
 }
 
 LUMEN_TEST( FRenderProxyRegistry, CapacityOverflowLeavesEntriesAndStatsUnchanged )

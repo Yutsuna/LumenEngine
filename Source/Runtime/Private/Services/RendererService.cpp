@@ -1,12 +1,103 @@
 /**
  * @file RendererService.cpp
- * @brief RAII implementation of the Renderer service session handle.
+ * @brief Copyable lease and deferred-closure implementation of the Renderer service session.
  */
 
 #include <Services/RendererService.hpp>
 
+#include <Engine/Modules/EngineAssetLeaseState.hpp>
 #include <Engine/Modules/EngineRenderSessionState.hpp>
-#include <Engine/Modules/EngineRendererModule.hpp>
+
+/**
+ * Private
+ */
+
+void Lumen::Runtime::Internal::FRenderSessionState::RetainPublicLease () noexcept
+{
+    PublicLeases.fetch_add( 1ULL, std::memory_order_relaxed );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FRenderSessionState::ReleasePublicLease () noexcept
+{
+    const UInt64 PreviousCount = PublicLeases.fetch_sub( 1ULL, std::memory_order_acq_rel );
+    LUMEN_ASSERT( PreviousCount > 0ULL );
+    if ( PreviousCount == 1ULL )
+    {
+        RequestClose();
+    }
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FRenderSessionState::RequestClose () noexcept
+{
+    bCloseRequested.store( true, std::memory_order_release );
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::Internal::FRenderSessionState::IsCloseRequested () const noexcept
+{
+    return bCloseRequested.load( std::memory_order_acquire );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FGeometryLeaseState::RetainPublicLease () noexcept
+{
+    PublicLeases.fetch_add( 1U, std::memory_order_relaxed );
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::Internal::FGeometryLeaseState::ReleasePublicLease () noexcept
+{
+    const UInt32 PreviousCount = PublicLeases.fetch_sub( 1U, std::memory_order_acq_rel );
+    LUMEN_ASSERT( PreviousCount > 0U );
+    if ( PreviousCount == 1U )
+    {
+        bRetired.store( true, std::memory_order_release );
+        return true;
+    }
+    return false;
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::Internal::FGeometryLeaseState::IsRetired () const noexcept
+{
+    return bRetired.load( std::memory_order_acquire );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FMaterialLeaseState::RetainPublicLease () noexcept
+{
+    PublicLeases.fetch_add( 1U, std::memory_order_relaxed );
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::Internal::FMaterialLeaseState::ReleasePublicLease () noexcept
+{
+    const UInt32 PreviousCount = PublicLeases.fetch_sub( 1U, std::memory_order_acq_rel );
+    LUMEN_ASSERT( PreviousCount > 0U );
+    if ( PreviousCount == 1U )
+    {
+        bRetired.store( true, std::memory_order_release );
+        return true;
+    }
+    return false;
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::Internal::FMaterialLeaseState::IsRetired () const noexcept
+{
+    return bRetired.load( std::memory_order_acquire );
+}
 
 /**
  * Public
@@ -15,7 +106,18 @@
 Lumen::FRenderSession::FRenderSession ( TSharedPtr<Runtime::Internal::FRenderSessionState> InState ) noexcept
     : State( std::move( InState ) )
 {
-    /* */
+    LUMEN_ASSERT( State.IsValid() );
+    State->RetainPublicLease();
+}
+
+/* */
+
+Lumen::FRenderSession::FRenderSession ( const FRenderSession &InOther ) noexcept : State( InOther.State )
+{
+    if ( State.IsValid() )
+    {
+        State->RetainPublicLease();
+    }
 }
 
 /* */
@@ -23,6 +125,22 @@ Lumen::FRenderSession::FRenderSession ( TSharedPtr<Runtime::Internal::FRenderSes
 Lumen::FRenderSession::FRenderSession ( FRenderSession &&InOther ) noexcept : State( std::move( InOther.State ) )
 {
     /* */
+}
+
+/* */
+
+Lumen::FRenderSession &Lumen::FRenderSession::operator=( const FRenderSession &InOther ) noexcept
+{
+    if ( this != &InOther )
+    {
+        Reset();
+        State = InOther.State;
+        if ( State.IsValid() )
+        {
+            State->RetainPublicLease();
+        }
+    }
+    return *this;
 }
 
 /* */
@@ -48,9 +166,9 @@ Lumen::FRenderSession::~FRenderSession () noexcept
 
 void Lumen::FRenderSession::Reset () noexcept
 {
-    if ( State.IsValid() and State->Owner != nullptr )
+    if ( State.IsValid() )
     {
-        State->Owner->CloseSession( *State );
+        State->ReleasePublicLease();
     }
     State.Reset();
 }
@@ -59,5 +177,205 @@ void Lumen::FRenderSession::Reset () noexcept
 
 Lumen::Bool Lumen::FRenderSession::IsActive () const noexcept
 {
-    return State.IsValid() and State->Renderer.IsRunning();
+    return State.IsValid() and not State->IsCloseRequested() and State->Renderer.IsRunning();
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FGeometryDesc::Validate () const noexcept
+{
+    LUMEN_TRY( ValidateRenderGeometry( Positions, Colors, Indices ) );
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FMaterialDesc::Validate () const noexcept
+{
+    if ( Shader.empty() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "Material shader name must not be empty." );
+    }
+
+    switch ( Cull )
+    {
+    case ERenderCullMode::None:
+    case ERenderCullMode::Front:
+    case ERenderCullMode::Back:
+        return {};
+    default:
+        return RendererFailure( ERendererError::InvalidDesc, "Material culling is not a defined ERenderCullMode value." );
+    }
+}
+
+/* */
+
+Lumen::FGeometryHandle::FGeometryHandle ( TSharedPtr<Runtime::Internal::FGeometryLeaseState> InState ) noexcept
+    : State( std::move( InState ) )
+{
+    LUMEN_ASSERT( State.IsValid() );
+    State->RetainPublicLease();
+}
+
+/* */
+
+Lumen::FGeometryHandle::FGeometryHandle ( const FGeometryHandle &InOther ) noexcept : State( InOther.State )
+{
+    if ( State.IsValid() )
+    {
+        State->RetainPublicLease();
+    }
+}
+
+/* */
+
+Lumen::FGeometryHandle::FGeometryHandle ( FGeometryHandle &&InOther ) noexcept : State( std::move( InOther.State ) )
+{
+    /* */
+}
+
+/* */
+
+Lumen::FGeometryHandle &Lumen::FGeometryHandle::operator=( const FGeometryHandle &InOther ) noexcept
+{
+    if ( this != &InOther )
+    {
+        Reset();
+        State = InOther.State;
+        if ( State.IsValid() )
+        {
+            State->RetainPublicLease();
+        }
+    }
+    return *this;
+}
+
+/* */
+
+Lumen::FGeometryHandle &Lumen::FGeometryHandle::operator=( FGeometryHandle &&InOther ) noexcept
+{
+    if ( this != &InOther )
+    {
+        Reset();
+        State = std::move( InOther.State );
+    }
+    return *this;
+}
+
+/* */
+
+Lumen::FGeometryHandle::~FGeometryHandle () noexcept
+{
+    Reset();
+}
+
+/* */
+
+void Lumen::FGeometryHandle::Reset () noexcept
+{
+    if ( State.IsValid() )
+    {
+        static_cast<void>( State->ReleasePublicLease() );
+    }
+    State.Reset();
+}
+
+/* */
+
+Lumen::Bool Lumen::FGeometryHandle::IsValid () const noexcept
+{
+    return State.IsValid();
+}
+
+/* */
+
+Lumen::FRenderGeometryId Lumen::FGeometryHandle::GetId () const noexcept
+{
+    return State.IsValid() ? State->Id : Lumen::InvalidRenderGeometryId;
+}
+
+/* */
+
+Lumen::FMaterialHandle::FMaterialHandle ( TSharedPtr<Runtime::Internal::FMaterialLeaseState> InState ) noexcept
+    : State( std::move( InState ) )
+{
+    LUMEN_ASSERT( State.IsValid() );
+    State->RetainPublicLease();
+}
+
+/* */
+
+Lumen::FMaterialHandle::FMaterialHandle ( const FMaterialHandle &InOther ) noexcept : State( InOther.State )
+{
+    if ( State.IsValid() )
+    {
+        State->RetainPublicLease();
+    }
+}
+
+/* */
+
+Lumen::FMaterialHandle::FMaterialHandle ( FMaterialHandle &&InOther ) noexcept : State( std::move( InOther.State ) )
+{
+    /* */
+}
+
+/* */
+
+Lumen::FMaterialHandle &Lumen::FMaterialHandle::operator=( const FMaterialHandle &InOther ) noexcept
+{
+    if ( this != &InOther )
+    {
+        Reset();
+        State = InOther.State;
+        if ( State.IsValid() )
+        {
+            State->RetainPublicLease();
+        }
+    }
+    return *this;
+}
+
+/* */
+
+Lumen::FMaterialHandle &Lumen::FMaterialHandle::operator=( FMaterialHandle &&InOther ) noexcept
+{
+    if ( this != &InOther )
+    {
+        Reset();
+        State = std::move( InOther.State );
+    }
+    return *this;
+}
+
+/* */
+
+Lumen::FMaterialHandle::~FMaterialHandle () noexcept
+{
+    Reset();
+}
+
+/* */
+
+void Lumen::FMaterialHandle::Reset () noexcept
+{
+    if ( State.IsValid() )
+    {
+        static_cast<void>( State->ReleasePublicLease() );
+    }
+    State.Reset();
+}
+
+/* */
+
+Lumen::Bool Lumen::FMaterialHandle::IsValid () const noexcept
+{
+    return State.IsValid();
+}
+
+/* */
+
+Lumen::FRenderMaterialId Lumen::FMaterialHandle::GetId () const noexcept
+{
+    return State.IsValid() ? State->Id : Lumen::InvalidRenderMaterialId;
 }

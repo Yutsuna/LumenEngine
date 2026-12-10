@@ -45,8 +45,6 @@ namespace RHI
          * @return True only when all three values are listed as supported.
          */
         Supports ( ERHIFormat InFormat, ERHIColorSpace InColorSpace, ERHIPresentMode InPresentMode ) const noexcept;
-        /** @return InExtent clamped to the supported inclusive extent range. */
-        [[nodiscard]] FRHIExtent3D ClampExtent ( const FRHIExtent3D &InExtent ) const noexcept;
     };
 
 } // namespace RHI

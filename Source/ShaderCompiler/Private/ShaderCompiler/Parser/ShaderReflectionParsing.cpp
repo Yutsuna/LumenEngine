@@ -15,9 +15,16 @@
 namespace
 {
 
-Lumen::Bool IsPrecisionQualifier ( const Lumen::FStringView InType ) noexcept
+/**
+ * @brief Tests whether one identifier is a declaration qualifier reflection skips.
+ * @details Precision and interpolation/storage qualifiers precede the real type in
+ *          `layout(...) in|out <qualifiers> <type> <name>;` declarations; without skipping
+ *          them the qualifier itself would be recorded as the type name.
+ */
+Lumen::Bool IsSkippableTypeQualifier ( const Lumen::FStringView InType ) noexcept
 {
-    return InType == "highp" or InType == "mediump" or InType == "lowp";
+    return InType == "highp" or InType == "mediump" or InType == "lowp" or InType == "flat" or InType == "smooth" or
+           InType == "centroid" or InType == "noperspective" or InType == "patch" or InType == "sample" or InType == "invariant";
 }
 
 Lumen::Bool IsIdentifierContinuation ( const Lumen::AnsiChar InCharacter ) noexcept
@@ -34,7 +41,7 @@ Lumen::Bool IsIdentifierContinuation ( const Lumen::AnsiChar InCharacter ) noexc
 Lumen::FStringView Lumen::ReadShaderTypeName ( const FStringView InSource, USize &InOutOffset ) noexcept
 {
     FStringView Type = ReadIdentifier( InSource, InOutOffset );
-    while ( IsPrecisionQualifier( Type ) )
+    while ( IsSkippableTypeQualifier( Type ) )
     {
         Type = ReadIdentifier( InSource, InOutOffset );
     }
@@ -43,22 +50,23 @@ Lumen::FStringView Lumen::ReadShaderTypeName ( const FStringView InSource, USize
 
 /* */
 
-Lumen::TOptional<Lumen::UInt32> Lumen::ParseShaderBindingSlot ( const FStringView InQualifier ) noexcept
+Lumen::TOptional<Lumen::UInt32> Lumen::ParseShaderLayoutSlot ( const FStringView InQualifier,
+                                                               const FStringView InKey,
+                                                               const TMap<FString, UInt32> &InDefines ) noexcept
 {
-    constexpr FStringView BindingName{ "binding" };
     USize SearchOffset = 0U;
 
     while ( SearchOffset < InQualifier.size() )
     {
-        const USize Binding = InQualifier.find( BindingName, SearchOffset );
-        if ( Binding == FStringView::npos )
+        const USize KeyOffset = InQualifier.find( InKey, SearchOffset );
+        if ( KeyOffset == FStringView::npos )
         {
             return {};
         }
-        SearchOffset = Binding + BindingName.size();
+        SearchOffset = KeyOffset + InKey.size();
 
         const USize AfterName  = SearchOffset;
-        const Bool bTokenStart = Binding == 0U or not IsIdentifierContinuation( InQualifier[Binding - 1U] );
+        const Bool bTokenStart = KeyOffset == 0U or not IsIdentifierContinuation( InQualifier[KeyOffset - 1U] );
         const Bool bTokenEnd   = AfterName >= InQualifier.size() or not IsIdentifierContinuation( InQualifier[AfterName] );
         if ( not bTokenStart or not bTokenEnd )
         {
@@ -71,10 +79,16 @@ Lumen::TOptional<Lumen::UInt32> Lumen::ParseShaderBindingSlot ( const FStringVie
             return {};
         }
         ++Offset;
-        const TOptional<UInt32> Slot = ReadUnsigned<UInt32>( InQualifier, Offset );
+        TOptional<UInt32> Slot = ReadUnsigned<UInt32>( InQualifier, Offset );
         if ( not Slot )
         {
-            return {};
+            const FStringView MacroName = ReadIdentifier( InQualifier, Offset );
+            const auto Definition       = MacroName.empty() ? InDefines.end() : InDefines.find( FString( MacroName ) );
+            if ( Definition == InDefines.end() )
+            {
+                return {};
+            }
+            Slot = TOptional<UInt32>( Definition->second );
         }
         Offset = SkipWhitespace( InQualifier, Offset );
         if ( Offset < InQualifier.size() and InQualifier[Offset] != ',' and InQualifier[Offset] != ')' )

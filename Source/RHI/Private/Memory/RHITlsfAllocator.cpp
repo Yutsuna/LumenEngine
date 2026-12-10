@@ -27,6 +27,8 @@ Lumen::RHI::FRHITlsfAllocator::FRHITlsfAllocator ( const UInt64 InCapacity ) noe
     }
 }
 
+/* */
+
 void Lumen::RHI::FRHITlsfAllocator::GetBucket ( const UInt64 InSize, USize &OutFirst, USize &OutSecond ) noexcept
 {
     const UInt32 Bits  = InSize == 0ULL ? 0U : static_cast<UInt32>( std::bit_width( InSize ) );
@@ -34,6 +36,8 @@ void Lumen::RHI::FRHITlsfAllocator::GetBucket ( const UInt64 InSize, USize &OutF
     const UInt32 Shift = OutFirst > 4U ? static_cast<UInt32>( OutFirst - 4U ) : 0U;
     OutSecond          = static_cast<USize>( ( InSize >> Shift ) & 0xFULL );
 }
+
+/* */
 
 void Lumen::RHI::FRHITlsfAllocator::InsertFreeRange ( const FFreeRange InRange ) noexcept
 {
@@ -52,7 +56,7 @@ void Lumen::RHI::FRHITlsfAllocator::InsertFreeRange ( const FFreeRange InRange )
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHITlsfAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( _, InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     USize First  = 0U;
@@ -78,7 +82,8 @@ Lumen::RHI::FRHITlsfAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
             {
                 continue;
             }
-            List.erase( List.begin() + static_cast<ISize>( RangeIndex ) );
+            List[RangeIndex] = List.back();
+            List.pop_back();
 
             InsertFreeRange( { .Offset = Range.Offset, .Size = Prefix } );
             InsertFreeRange( { .Offset = *Offset + InDesc.Size, .Size = Range.Size - Prefix - InDesc.Size } );
@@ -95,8 +100,10 @@ Lumen::RHI::FRHITlsfAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
                                    .Heap        = nullptr };
         }
     }
-    return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "TLSF allocator exhausted" ) );
+    return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "TLSF allocator exhausted" ) );
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHITlsfAllocator::Free ( const FRHIAllocation &InAllocation ) noexcept
 {
@@ -107,14 +114,15 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHITlsfAllocator::Free ( const FRHIAllocat
     {
         if ( ActiveAllocations[Index] == InAllocation.Id )
         {
-            ActiveAllocations.erase( ActiveAllocations.begin() + static_cast<ISize>( Index ) );
+            ActiveAllocations[Index] = ActiveAllocations.back();
+            ActiveAllocations.pop_back();
             bFound = true;
             break;
         }
     }
     if ( not bFound )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "TLSF allocation is not active" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "TLSF allocation is not active" ) );
     }
     TVector<FFreeRange> Ranges;
 
@@ -159,6 +167,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHITlsfAllocator::Free ( const FRHIAllocat
     return {};
 }
 
+/* */
+
 void Lumen::RHI::FRHITlsfAllocator::Reset () noexcept
 {
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
@@ -174,6 +184,8 @@ void Lumen::RHI::FRHITlsfAllocator::Reset () noexcept
     }
     Stats.Used = 0ULL;
 }
+
+/* */
 
 Lumen::RHI::FRHIAllocatorStats Lumen::RHI::FRHITlsfAllocator::GetStats () const noexcept
 {

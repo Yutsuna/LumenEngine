@@ -7,12 +7,19 @@
 
 #include <Renderer/Frame/RenderAssetTypes.hpp>
 
+#include <Concepts/TriviallyCopyable.hpp>
+
+#include <Maths/Vec.hpp>
 #include <Memory/SharedPtr.hpp>
+
 #include <Memory/Span.hpp>
 #include <RHI/Commands/RHIDrawArguments.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
+#include <RHI/Types/RHIError.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Vector.hpp>
+#include <cstddef>
+#include <type_traits>
 
 namespace Lumen
 {
@@ -24,13 +31,31 @@ namespace RHI
 } // namespace RHI
 
 /**
+ * @struct FRenderGeometryVertex
+ * @brief One interleaved vertex as uploaded at registration: position, then color.
+ * @details The single layout shared by the asset registry (upload) and the built-in forward
+ *          pass (pipeline vertex layout), so stride and attribute offsets cannot drift apart.
+ */
+struct FRenderGeometryVertex final
+{
+    Maths::FVec3f Position;
+    Maths::FVec3f Color;
+};
+
+static_assert( Concepts::CTriviallyCopyable<FRenderGeometryVertex>, "Uploaded vertices must be trivially copyable." );
+static_assert( std::is_standard_layout_v<FRenderGeometryVertex>, "Uploaded vertices must be standard layout (offsetof-keyed)." );
+static_assert( sizeof( FRenderGeometryVertex ) == 2U * sizeof( Maths::FVec3f ), "Uploaded vertices must not carry padding." );
+static_assert( offsetof( FRenderGeometryVertex, Position ) == 0U, "Position must lead the uploaded vertex." );
+static_assert( offsetof( FRenderGeometryVertex, Color ) == sizeof( Maths::FVec3f ), "Color must follow Position tightly." );
+
+/**
  * @struct FRenderGeometryAsset
  * @brief Device-owned vertex and index buffers produced from a descriptor.
  * @details Private to Renderer: only the asset registry and the forward pass consume it.
  */
 struct FRenderGeometryAsset final
 {
-    FRenderAssetId Id;
+    FRenderGeometryId Id;
     TSharedRef<RHI::IRHIBuffer> VertexBuffer;
     TSharedRef<RHI::IRHIBuffer> IndexBuffer;
     UInt32 VertexCount               = 0U;
@@ -64,15 +89,21 @@ public:
      * @param InDevice Portable device used as the sole factory for RHI objects.
      * @param InQueue Queue that executes the staging copies.
      * @param InDesc Borrowed CPU data, validated before any RHI work starts.
-     * @return InvalidDesc for a malformed or duplicate descriptor,
-     *         CapacityExceeded when the registry is full, or RHIError when any
-     *         device, allocator, command or queue operation fails.
+     * @return The underlying `FRHIError` unchanged: invalid-argument for a malformed or
+     *         duplicate descriptor, out-of-memory when the registry is full, or the exact
+     *         device/allocator/command/queue failure. Callers convert once at their boundary.
      */
-    [[nodiscard]] TExpected<void, ERenderAssetError>
+    [[nodiscard]] TExpected<void, RHI::FRHIError>
     Register ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue, const FRenderGeometryAssetDesc &InDesc ) noexcept;
 
+    /**
+     * @brief Removes one geometry asset, releasing its buffers on the calling (render) thread.
+     * @return True when an asset was erased, false when the id was not registered.
+     */
+    [[nodiscard]] Bool Unregister ( FRenderGeometryId InId ) noexcept;
+
     /** @return The asset with the given id, or null when it is not registered. */
-    [[nodiscard]] const FRenderGeometryAsset *Find ( FRenderAssetId InId ) const noexcept;
+    [[nodiscard]] const FRenderGeometryAsset *Find ( FRenderGeometryId InId ) const noexcept;
 
     /** @return Registered assets in ascending id order. */
     [[nodiscard]] TSpan<const FRenderGeometryAsset> GetAssets () const noexcept;

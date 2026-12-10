@@ -3,13 +3,19 @@
  * @brief Exhaustive functional tests for Maths::TMatrix and TransformAABB.
  */
 
-#include <Maths/Macros.hpp>
 #include <Maths/Matrix.hpp>
+#include <Maths/Scalar.hpp>
 #include <Maths/Vec.hpp>
 #include <Tests/UnitTest.hpp>
 
+#include <cstring>
+
 namespace Lumen
 {
+
+/**
+ * Private
+ */
 
 namespace
 {
@@ -29,7 +35,7 @@ namespace
     }
 
     /**
-     *  CompilE-time invariants
+     *  Compile-time invariants
      */
 
     /** Dimensions accepted: any non-zero up to 4. */
@@ -228,7 +234,7 @@ namespace
     }
 
     /**
-     *  Factories — Identity
+     *  Factories: Identity
      */
 
     LUMEN_TEST( Matrix_Identity, DiagonalIsOne )
@@ -254,7 +260,7 @@ namespace
     }
 
     /**
-     *  Factories — Translate / Scale
+     *  Factories: Translate / Scale
      */
 
     LUMEN_TEST( Matrix_Translate, LastColumnHoldsTranslation )
@@ -312,7 +318,7 @@ namespace
     }
 
     /**
-     *  Factories — Rotations
+     *  Factories: Rotations
      */
 
     LUMEN_TEST( Matrix_RotateX, ZeroIsIdentity )
@@ -374,7 +380,7 @@ namespace
     }
 
     /**
-     *  Factories — Perspective
+     *  Factories: Perspective
      */
 
     LUMEN_TEST( Matrix_Perspective, EntryLayout )
@@ -389,10 +395,10 @@ namespace
         const Float32 TanHalf = Maths::Tan( Fov * 0.5F );
 
         LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F / ( Aspect * TanHalf ) ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - ( -1.0F / TanHalf ) ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( FarZ / ( FarZ - NearZ ) ) ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[3] - 1.0F ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] - ( -( FarZ * NearZ ) / ( FarZ - NearZ ) ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - ( 1.0F / TanHalf ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( -( FarZ + NearZ ) / ( FarZ - NearZ ) ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[3] + 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] - ( -( 2.0F * FarZ * NearZ ) / ( FarZ - NearZ ) ) ) < 1.0E-4F );
 
         /** Untouched entries */
         LUMEN_CHECK_EQ( M[0].Data[1], 0.0F );
@@ -401,7 +407,7 @@ namespace
     }
 
     /**
-     *  Factories — Orthographic
+     *  Factories: Orthographic
      */
 
     LUMEN_TEST( Matrix_Orthographic, EntryLayout )
@@ -409,14 +415,14 @@ namespace
         const auto M = Maths::FMat4x4f::Orthographic( 2.0F, 2.0F, 0.1F, 100.0F );
 
         LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F ) < 1.0E-4F ); /** 2/2 */
-        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] + 1.0F ) < 1.0E-4F ); /** -2/2 */
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - ( 1.0F / 99.9F ) ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] + ( 0.1F / 99.9F ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[1].Data[1] - 1.0F ) < 1.0E-4F ); /** 2/2 */
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] + ( 2.0F / 99.9F ) ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[3].Data[2] + ( 100.1F / 99.9F ) ) < 1.0E-4F );
         LUMEN_CHECK_EQ( M[3].Data[3], 1.0F );
     }
 
     /**
-     *  Factories — LookAt
+     *  Factories: LookAt
      */
 
     LUMEN_TEST( Matrix_LookAt, FromOriginTowardsNegativeZ )
@@ -427,7 +433,7 @@ namespace
 
         const auto M = Maths::FMat4x4f::LookAt( Eye, Target, Up );
 
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] + 1.0F ) < 1.0E-4F ); /** R.X */
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] - 1.0F ) < 1.0E-4F ); /** R.X */
         LUMEN_CHECK_TRUE( std::fabs( M[1].Data[0] ) < 1.0E-4F );        /** R.Y */
         LUMEN_CHECK_TRUE( std::fabs( M[2].Data[0] ) < 1.0E-4F );        /** R.Z */
 
@@ -437,7 +443,7 @@ namespace
 
         LUMEN_CHECK_TRUE( std::fabs( M[0].Data[2] ) < 1.0E-4F );        /** F.X */
         LUMEN_CHECK_TRUE( std::fabs( M[1].Data[2] ) < 1.0E-4F );        /** F.Y */
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] + 1.0F ) < 1.0E-4F ); /** F.Z */
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] - 1.0F ) < 1.0E-4F ); /** -F.Z */
 
         /** Translation part is zero (eye at origin). */
         LUMEN_CHECK_TRUE( std::fabs( M[3].Data[0] ) < 1.0E-4F );
@@ -475,7 +481,7 @@ namespace
     }
 
     /**
-     *  operator* — matrix × matrix
+     *  operator*: matrix × matrix
      */
 
     LUMEN_TEST( Matrix_Mul, FourByFour_Float32_SIMDPath_IdentityIsNoOp )
@@ -616,7 +622,7 @@ namespace
     }
 
     /**
-     *  operator* — matrix × scalar
+     *  operator*: matrix × scalar
      */
 
     LUMEN_TEST( Matrix_ScalarMul, FourByFour_Float32_SIMDPath )
@@ -698,7 +704,7 @@ namespace
     }
 
     /**
-     *  TransformAABB — Arvo's method
+     *  TransformAABB: Arvo's method
      */
 
     LUMEN_TEST( TransformAABB, IdentityPreservesBox )
@@ -901,6 +907,30 @@ namespace
 
         const auto R = A * B;
         LUMEN_CHECK_TRUE( R == A );
+    }
+
+    LUMEN_TEST( Matrix_AsBytes, ViewsContiguousColumnStorage )
+    {
+        const Maths::FMat4x4f Matrix  = Maths::FMat4x4f::Translate( Maths::FVec3f( 1.0F, 2.0F, 3.0F ) );
+        const TSpan<const Byte> Bytes = Maths::AsBytes( Matrix );
+
+        LUMEN_CHECK_EQ( Bytes.size(), sizeof( Matrix ) );
+        LUMEN_CHECK_TRUE( Bytes.data() == reinterpret_cast<const Byte *>( &Matrix ) );
+
+        for ( USize ColumnIndex = 0ULL; ColumnIndex < 4ULL; ++ColumnIndex )
+        {
+            for ( USize RowIndex = 0ULL; RowIndex < 4ULL; ++RowIndex )
+            {
+                Float32 Scalar     = 0.0F;
+                const USize Offset = ( ColumnIndex * 4ULL + RowIndex ) * sizeof( Float32 );
+                std::memcpy( &Scalar, Bytes.data() + Offset, sizeof( Scalar ) );
+                LUMEN_CHECK_EQ( Scalar, Matrix[ColumnIndex].Data[RowIndex] );
+            }
+        }
+
+        const Maths::FMat2x3d Wide{};
+        const TSpan<const Byte> WideBytes = Maths::AsBytes( Wide );
+        LUMEN_CHECK_EQ( WideBytes.size(), sizeof( Wide ) );
     }
 
 } // namespace

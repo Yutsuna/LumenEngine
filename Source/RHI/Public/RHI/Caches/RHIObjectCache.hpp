@@ -28,7 +28,7 @@ namespace RHI
     enum class ERHICacheEvictionPolicy : UInt8
     {
         None,
-        LeastRecentlyUsed
+        LeastRecentlyUsed,
     };
 
     /**

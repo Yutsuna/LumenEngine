@@ -28,7 +28,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullSurfaceBridge::MakeCurrent ( co
 {
     if ( InSurface.SurfaceHandle == 0U or InSurface.ContextHandle == 0U )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Null surface or context is missing" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Null surface or context is missing" ) );
     }
     return {};
 }
@@ -38,7 +38,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullSurfaceBridge::Present ( const 
 {
     if ( InSurface.SurfaceHandle == 0U or InSwapInterval < 0 )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Invalid Null surface presentation request" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPresentation( "Invalid Null surface presentation request" ) );
     }
     return {};
 }

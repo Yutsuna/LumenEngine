@@ -2,7 +2,7 @@
 
 - **Type:** shared library; implements the `RHI` interfaces with a Vulkan backend
   (`vulkan-loader`, `vulkan-headers`, validation layers and `vulkan-tools`
-  from the Nix devshell on Linux, from the repo-local MSYS2 on Windows —
+  from the Nix devshell on Linux, from the repo-local MSYS2 on Windows:
   see `skills/windows-workflow.md`). White-box tests reuse the implementation objects
   statically without exporting private symbols from the shared library.
 - **Status:** source present but not compiled; native module/device/queue code is present, and the
@@ -12,7 +12,7 @@
   conversions and result translation. `Private/RHIVulkan/Memory` and
   `Private/RHIVulkan/Resources` now own native heaps, buffers, images, views,
   samplers, staging rings, buffer recycling, transient placement and compaction
-  planning. Currently commented out in `ModuleNames` (`Source/meson.build:24`),
+  planning. Currently commented out in `ModuleNames` (`Source/meson.build:26`),
   so it is not compiled. Do not depend on it from production renderer code yet.
 - **Tests:** the standard test runner builds 88 backend-local tests covering
   native-free utilities, synthetic negotiation, real module/device/queue

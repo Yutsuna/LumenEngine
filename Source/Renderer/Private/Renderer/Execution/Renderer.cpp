@@ -25,21 +25,21 @@ Lumen::FRenderer::~FRenderer () noexcept
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderer::Start ( const FRendererDesc &InDesc ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::Start ( const FRendererDesc &InDesc ) noexcept
 {
     return Session->Start( InDesc );
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderer::RequestRender ( const UInt64 InFrameIndex ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestRender ( const UInt64 InFrameIndex ) noexcept
 {
     return Session->RequestRender( InFrameIndex );
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderer::RequestResize ( const FRenderExtent3D &InExtent ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestResize ( const FRenderExtent3D &InExtent ) noexcept
 {
     return Session->RequestResize( InExtent );
 }
@@ -60,6 +60,16 @@ void Lumen::FRenderer::Join () noexcept
 
 /* */
 
+void Lumen::FRenderer::Shutdown () noexcept
+{
+    RequestStop();
+    Join();
+    Session.Reset();
+    Session = MakeUnique<FRendererSession>();
+}
+
+/* */
+
 Lumen::Bool Lumen::FRenderer::IsRunning () const noexcept
 {
     return Session->IsRunning();
@@ -74,10 +84,55 @@ const Lumen::FString &Lumen::FRenderer::GetDeviceName () const noexcept
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError>
+Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRenderer::RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
 {
     return Session->RegisterGeometry( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RegisterMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept
+{
+    return Session->RegisterMaterial( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RequestCreateGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
+{
+    return Session->RequestCreateGeometry( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RequestCreateMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept
+{
+    return Session->RequestCreateMaterial( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestReleaseGeometry ( const FRenderGeometryId InId ) noexcept
+{
+    return Session->RequestReleaseGeometry( InId );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestReleaseMaterial ( const FRenderMaterialId InId ) noexcept
+{
+    return Session->RequestReleaseMaterial( InId );
+}
+
+/* */
+
+Lumen::TVector<Lumen::FRenderAssetFailure> Lumen::FRenderer::DrainAssetFailures () noexcept
+{
+    return Session->DrainAssetFailures();
 }
 
 /* */
@@ -99,4 +154,11 @@ void Lumen::FRenderer::SwapStatusBuffers () noexcept
 const Lumen::FRenderFrameStatus &Lumen::FRenderer::GetStatus () const noexcept
 {
     return Session->GetStatus();
+}
+
+/* */
+
+const Lumen::TOptional<Lumen::FRendererError> &Lumen::FRenderer::GetLastError () const noexcept
+{
+    return Session->GetLastError();
 }

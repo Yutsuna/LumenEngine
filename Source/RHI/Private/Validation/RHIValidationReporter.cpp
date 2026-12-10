@@ -53,13 +53,13 @@ void Lumen::RHI::FRHIValidationReporter::Report ( const ERHIValidationMessageCod
     Desc.Sink->Emit( Message );
 }
 
-Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationReporter::Reject ( const ERHIValidationMessageCode InCode,
-                                                                      const ERHIErrorCondition InCondition,
-                                                                      const FStringView InMessage,
-                                                                      const IRHIObject *InObject ) const noexcept
+Lumen::TUnexpected<Lumen::RHI::FRHIError> Lumen::RHI::FRHIValidationReporter::Reject ( const ERHIValidationMessageCode InCode,
+                                                                                       const ERHIErrorCondition InCondition,
+                                                                                       const FStringView InMessage,
+                                                                                       const IRHIObject *InObject ) const noexcept
 {
     Report( InCode, InMessage, InObject );
-    return TUnexpected<FRHIError>( MakeRHIValidationFailed( InCondition, InMessage ) );
+    return MakeUnexpected<FRHIError>( MakeRHIValidationFailed( InCondition, InMessage ) );
 }
 
 const Lumen::RHI::FRHIValidationDesc &Lumen::RHI::FRHIValidationReporter::GetDesc () const noexcept

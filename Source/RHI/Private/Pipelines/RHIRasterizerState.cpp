@@ -10,7 +10,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRasterizerState::Validate () const noex
     if ( Fill > ERHIFillMode::Point or Cull > ERHICullMode::Back or FrontFace > ERHIFrontFace::Clockwise or
          not std::isfinite( DepthBiasConstant ) or not std::isfinite( DepthBiasSlope ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid rasterizer state" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid rasterizer state" ) );
     }
     return {};
 }

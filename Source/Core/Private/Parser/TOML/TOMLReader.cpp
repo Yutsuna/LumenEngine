@@ -82,7 +82,7 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue> Lumen::Parser::FTOMLRea
                 return Scanner.Fail( EParseErrorCode::SyntaxError, "expected '=' after key" );
             }
             LUMEN_EXPECT( Value, ParseValue( 0 ) );
-            LUMEN_TRY_EXPECT_ERROR( InsertKey( *Current, Path, std::move( Value ) ) );
+            LUMEN_TRY( InsertKey( *Current, Path, std::move( Value ) ) );
         }
 
         /**
@@ -638,7 +638,7 @@ Lumen::Parser::TParseResult<Lumen::Parser::FParserValue>
          */
 
         LUMEN_EXPECT( Child, ParseValue( Depth + 1 ) );
-        LUMEN_TRY_EXPECT_ERROR( InsertKey( Node, Path, std::move( Child ) ) );
+        LUMEN_TRY( InsertKey( Node, Path, std::move( Child ) ) );
         Scanner.SkipInlineSpaces();
 
         /**

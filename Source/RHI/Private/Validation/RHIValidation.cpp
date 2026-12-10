@@ -13,7 +13,7 @@
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIDevice>, Lumen::RHI::FRHIError>
 Lumen::RHI::WrapRHIDevice ( const TSharedRef<IRHIDevice> &InDevice, const FRHIValidationDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     if ( InDesc.Level == ERHIValidationLevel::Disabled )
     {

@@ -1,4 +1,4 @@
-# Lumen — Agent Instruction Index
+# Lumen: Agent Instruction Index
 
 Lumen is a C++26 rendering engine (Epic Games / Unreal-style coding standard)
 built with **Meson** inside a **repository-local toolchain**: a Nix flake
@@ -15,12 +15,12 @@ to `.agents/`; an explicit `.agents/` prefix is equally valid.
 | File | Read when… |
 | --- | --- |
 | `rules/coding-style.md` | writing or reviewing any C++ |
-| `rules/core-first.md` | any new function/class/utility — check Core before writing |
+| `rules/core-first.md` | any new function/class/utility: check Core before writing |
 | `rules/build.md` | configuring, compiling, running tests/benchmarks |
 | `rules/testing.md` | adding or running tests or benchmarks |
 | `workflows/git-workflow.md` | creating commits or PRs |
 | `modules/<Module>.md` | working in `Source/<Module>/` (status, links, inventory) |
-| `agents/` | agent definitions — `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, `documentation` auditor of the `.agents/` corpus, `test-writer` for unit-test authoring, and `perf-auditor` for measured performance audits (definitions in `agents/*.md`) |
+| `agents/` | agent definitions: `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, `documentation` auditor of the `.agents/` corpus, `test-writer` for unit-test authoring, and `perf-auditor` for measured performance audits (definitions in `agents/*.md`) |
 | `commands/` | ready-made recipes: `build-debug`, `build-release`, `test`, `review`, `new-module` |
 | `skills/` | procedural guides: `core-abstractions`, `debug-sanitizer`, `write-benchmarks`, `nix-workflow`, `windows-workflow`, `meson-build-customization` (declarative Meson mechanics: `ModuleDefinition` keys, target types) |
 
@@ -37,11 +37,13 @@ not a rule file; `agents/README.md` is an internal index.
 | `Scene` | built (shared library) | `modules/Scene.md` |
 | `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
 | `ShaderCompiler` | built (shared library; CPU frontend + declarative program library) | `modules/ShaderCompiler.md` |
+| `ShadersTests` | built (executable; build-time forward-interface validator for `ShaderFiles`) | `modules/ShadersTests.md` |
+| `Shaders` | built (static library; owns `Lumen/Forward.glsl`, no C++ sources) | `modules/Shaders.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |
-| `TestPlugin` | listed in `ModuleNames` (`Source/meson.build:23`) but no `Source/TestPlugin/` exists, so the `is_file` gate (`:30`) skips it — not compiled | — |
-| `RHIVulkan` | source present but not compiled — commented out in `ModuleNames` (`Source/meson.build:24`); do not depend on it | `modules/RHIVulkan.md` |
+| `TestPlugin` | listed in `ModuleNames` (`Source/meson.build:25`) but no `Source/TestPlugin/` exists, so the `is_file` gate (`:32`) skips it: not compiled | None |
+| `RHIVulkan` | source present but not compiled: commented out in `ModuleNames` (`Source/meson.build:26`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
 has a `meson.build` in its `Source/` directory.
@@ -52,9 +54,16 @@ absent from the `declare_dependency()` consumed by clients. `Renderer` uses it
 for `RHI`/`RHIOpenGL`; `Launch` and clients must never declare or include a
 backend.
 
+**Games:** `Scripts/Meson/meson.build` supplies `LumenGameDefinition`. A game
+combines it with `Name`, `SourceDir` and optional `ShaderFiles`; central key
+validation rejects unknown entries. The `Game` topology creates a public
+`<Name>Module` static library and a `<Name>` executable with a generated entry
+point, retaining bootstrap and shader registrars through `link_whole`.
+`<Game/Game.hpp>` is the game SDK facade; games do not own a shader loader.
+
 ## Fast facts (always apply)
 
-- Up to three build trees: `Build` (Debug, ASan+UBSan), `Build-Release`
+- Up to three build trees: `Build` (Debug, ASan+UBSan when available), `Build-Release`
   (Release, `-O3`, benchmarks enabled) and `Build-TSAN` (Debug, TSan).
   `Scripts/Windows/BuildMeson.ps1` probes sanitizer runtimes: without a TSan
   runtime it skips `Build-TSAN` (MSYS2 UCRT64 GCC ships none), and without
@@ -66,14 +75,20 @@ backend.
   all agent-documentation changes must be made directly under `.agents/`.
 - All commands run inside the active local toolchain (direnv loads it via
   `.envrc`: Nix devshell on Linux/macOS, MSYS2 UCRT64 on Windows; CI spells
-  it out explicitly — `nix develop` on Linux, `.\Scripts\Windows\Setup.ps1
+  it out explicitly: `nix develop` on Linux, `.\Scripts\Windows\Setup.ps1
   -Command "meson …"` on Windows), e.g. `meson compile -C Build`. Never rely on
   globally installed compilers or build tools. The root `.gitignore` covers
   `Build/` and `Build-Release/` only; a locally created `Build-TSAN/` must be
   ignored separately or removed before committing.
+- Reconfigure build trees **only** via `Scripts/Windows/BuildMeson.ps1` /
+  `Scripts/Linux/BuildMeson.bash` from an activated environment: never hand-run
+  `meson setup <tree> --reconfigure` as the routine refresh (`rules/build.md`).
+- Before declaring a feature done, **launch its built executable from an unrelated
+  working directory** and check the startup logs: a green test suite whose cwd
+  happens to suit the binary proves nothing about real launches (`rules/testing.md`).
 - Prefer the Lumen Core library over `std` (threads, locks, stop tokens,
   condition variables, containers, algorithms…). Use `std` only when Core has
-  no equivalent yet — see `rules/core-first.md`.
+  no equivalent yet: see `rules/core-first.md`.
 - `VERSION.md` is a single line; `Scripts/Linux/Nix/package.nix:8` reads its first line as
   the project version. Keep it to one line.
 - Test/benchmark binaries exit with **84** on failure, not 1.

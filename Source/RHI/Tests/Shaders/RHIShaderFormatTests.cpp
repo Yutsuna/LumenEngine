@@ -3,7 +3,7 @@
  * @brief Tests shader format enumeration bounds.
  */
 
-#include <RHI/Shaders/RHIShaderFormat.hpp>
+#include <RHI/Types/RHIShaderFormat.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen

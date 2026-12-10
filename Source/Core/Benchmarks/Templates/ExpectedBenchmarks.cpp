@@ -61,7 +61,7 @@ LUMEN_NO_INLINE Lumen::Int32 DereferenceRaw ( const Lumen::Int32 InValue ) noexc
  */
 
 /**
- * Micro: F2 — copy-construct TExpected<Int32, Int32> across a non-inlined boundary.
+ * Micro: F2: copy-construct TExpected<Int32, Int32> across a non-inlined boundary.
  */
 LUMEN_BENCHMARK( TExpected, ReturnByValue )
 {
@@ -83,7 +83,7 @@ LUMEN_BENCHMARK( TExpected, ReturnByValue )
 }
 
 /**
- * Micro: F6 — isolated operator* access on a valid expected; the assert and
+ * Micro: F6: isolated operator* access on a valid expected; the assert and
  * its cold path are measurable because the accessor cannot be inlined.
  */
 LUMEN_BENCHMARK( TExpected, DereferenceWithAssert )
@@ -107,7 +107,7 @@ LUMEN_BENCHMARK( TExpected, DereferenceWithAssert )
 }
 
 /**
- * Micro: baseline for DereferenceWithAssert — no assert, trivial value.
+ * Micro: baseline for DereferenceWithAssert: no assert, trivial value.
  */
 LUMEN_BENCHMARK( TExpected, DereferenceRaw )
 {

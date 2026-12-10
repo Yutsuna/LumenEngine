@@ -18,7 +18,7 @@ Lumen::RHI::Tests::HasRHIConformanceQueueFamily ( const ERHIQueueType InQueueTyp
     TExpected<TVector<FRHIAdapterInfo>, FRHIError> Adapters = GetRHIConformanceDeviceFactory().GetModule()->EnumerateAdapters();
     if ( not Adapters )
     {
-        return TUnexpected<FRHIError>( Adapters.Error() );
+        return MakeUnexpected<FRHIError>( Adapters.Error() );
     }
     for ( const FRHIAdapterInfo &Adapter : *Adapters )
     {

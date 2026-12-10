@@ -10,7 +10,7 @@
  * Public
  */
 
-Lumen::TExpected<Lumen::FRenderFrameResources, Lumen::ERendererError>
+Lumen::TExpected<Lumen::FRenderFrameResources, Lumen::FRendererError>
 Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
                                     const FRendererDesc &InDesc,
                                     const RHI::FRHIExtent3D &InExtent,
@@ -37,11 +37,11 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
      * INFO: Fill each optional component only when its enabling condition holds.
      */
 
-    LUMEN_TRY_EXPECT_ERROR(
+    LUMEN_TRY(
         FRenderFrameResources::CreatePresenterIfNeeded( Resources.Presenter, InDevice, InSwapchain, InExtent, bPresentation ) );
-    LUMEN_TRY_EXPECT_ERROR(
+    LUMEN_TRY(
         FRenderFrameResources::CreateForwardPassIfNeeded( Resources.ForwardPass, InDevice, InDesc.Shaders, bForwardPass ) );
-    LUMEN_TRY_EXPECT_ERROR(
+    LUMEN_TRY(
         FRenderFrameResources::CreateReadbackIfNeeded( Resources.Readback, InDevice, InDesc.Readback.Capacity, bReadback ) );
     return Resources;
 }
@@ -80,7 +80,8 @@ Lumen::Bool Lumen::FRenderFrameResources::IsReadbackEnabled ( const Bool bInPres
 Lumen::Bool Lumen::FRenderFrameResources::IsForwardPassEnabled ( const FRenderShaderSet &InShaders ) noexcept
 {
     /**
-     * INFO: Both stages need bytecode; empty shaders keep the clear-only slice.
+     * INFO: Both stages need bytecode for the eager default; without one, the frame loop
+     *       initializes the pass lazily from the first registered material.
      */
 
     return not InShaders.VertexBytecode.empty() and not InShaders.PixelBytecode.empty();
@@ -88,7 +89,7 @@ Lumen::Bool Lumen::FRenderFrameResources::IsForwardPassEnabled ( const FRenderSh
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError>
+Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRenderFrameResources::CreatePresenterIfNeeded ( TOptional<FRenderPresenter> &OutPresenter,
                                                         RHI::IRHIDevice &InDevice,
                                                         const TSharedPtr<RHI::IRHISwapchain> &InSwapchain,
@@ -111,7 +112,7 @@ Lumen::FRenderFrameResources::CreatePresenterIfNeeded ( TOptional<FRenderPresent
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError>
+Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRenderFrameResources::CreateForwardPassIfNeeded ( TOptional<FRenderForwardPass> &OutForwardPass,
                                                           RHI::IRHIDevice &InDevice,
                                                           const FRenderShaderSet &InShaders,
@@ -133,7 +134,7 @@ Lumen::FRenderFrameResources::CreateForwardPassIfNeeded ( TOptional<FRenderForwa
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderFrameResources::CreateReadbackIfNeeded (
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameResources::CreateReadbackIfNeeded (
     TOptional<FRenderReadback> &OutReadback, RHI::IRHIDevice &InDevice, const UInt64 InCapacity, const Bool bInReadback ) noexcept
 {
     /**

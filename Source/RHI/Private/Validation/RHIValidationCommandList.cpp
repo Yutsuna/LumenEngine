@@ -10,8 +10,6 @@
 #include <RHI/Queries/IRHIQueryPool.hpp>
 #include <RHI/Validation/RHIValidation.hpp>
 
-#include <variant>
-
 /**
  * Public
  */
@@ -131,41 +129,53 @@ Lumen::RHI::FRHIValidationCommandList::Transition ( const TSpan<const FRHITransi
 
         for ( const FRHITransition &Transition : InTransitions )
         {
-            if ( const FRHIBufferTransition *Buffer = std::get_if<FRHIBufferTransition>( &Transition ) )
+            FRHIExpected Result{};
+            const Bool bDispatched = VisitTransition( Transition,
+                                                      [&] ( const FRHIBufferTransition &Buffer ) noexcept
             {
-                if ( not Buffer->Buffer )
+                if ( not Buffer.Buffer )
                 {
-                    return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
-                                                         ERHIErrorCondition::Resource, "Buffer transition has no resource",
-                                                         this );
+                    Result =
+                        State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
+                                                      ERHIErrorCondition::Resource, "Buffer transition has no resource", this );
+                    return;
                 }
-                LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *Buffer->Buffer ) );
-                FRHIBufferTransition Copy = *Buffer;
-                Copy.Buffer               = UnwrapRHIShared( Buffer->Buffer );
+                Result = ValidateBuffer( *Buffer.Buffer );
+                if ( not Result )
+                {
+                    return;
+                }
+                FRHIBufferTransition Copy = Buffer;
+                Copy.Buffer               = UnwrapRHIShared( Buffer.Buffer );
                 Unwrapped.emplace_back( Copy );
-            }
-            else if ( const FRHITextureTransition *Texture = std::get_if<FRHITextureTransition>( &Transition ) )
+            }, [&] ( const FRHITextureTransition &Texture ) noexcept
             {
-                if ( not Texture->Texture )
+                if ( not Texture.Texture )
                 {
-                    return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
-                                                         ERHIErrorCondition::Resource, "Texture transition has no resource",
-                                                         this );
+                    Result =
+                        State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
+                                                      ERHIErrorCondition::Resource, "Texture transition has no resource", this );
+                    return;
                 }
-                LUMEN_TRY_EXPECT_ERROR( ValidateTexture( *Texture->Texture ) );
-                FRHITextureTransition Copy = *Texture;
-                Copy.Texture               = UnwrapRHIShared( Texture->Texture );
+                Result = ValidateTexture( *Texture.Texture );
+                if ( not Result )
+                {
+                    return;
+                }
+                FRHITextureTransition Copy = Texture;
+                Copy.Texture               = UnwrapRHIShared( Texture.Texture );
                 Unwrapped.emplace_back( Copy );
-            }
-            else
+            } );
+            if ( not bDispatched )
             {
                 return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidResourceTransition,
                                                      ERHIErrorCondition::Resource, "Transition has no active payload", this );
             }
+            LUMEN_TRY( Result );
         }
         if ( bTrackStates )
         {
-            LUMEN_TRY_EXPECT_ERROR( State->ValidateTransitions( InTransitions, GetQueueType() ) );
+            LUMEN_TRY( State->ValidateTransitions( InTransitions, GetQueueType() ) );
         }
         FRHIExpected Forwarded = Underlying->Transition( Unwrapped );
         if ( bTrackStates and Forwarded )
@@ -180,9 +190,9 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::CopyBuffer ( TSh
                                                                              TSharedRef<IRHIBuffer> InDestination,
                                                                              const FRHIBufferCopy &InCopy ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *InSource ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *InDestination ) );
+    LUMEN_TRY( CheckRecording( true ) );
+    LUMEN_TRY( ValidateBuffer( *InSource ) );
+    LUMEN_TRY( ValidateBuffer( *InDestination ) );
 
     return Underlying->CopyBuffer( UnwrapRHIShared( InSource ), UnwrapRHIShared( InDestination ), InCopy );
 }
@@ -191,9 +201,9 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::CopyTexture ( TS
                                                                               TSharedRef<IRHITexture> InDestination,
                                                                               const FRHITextureCopy &InCopy ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateTexture( *InSource ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateTexture( *InDestination ) );
+    LUMEN_TRY( CheckRecording( true ) );
+    LUMEN_TRY( ValidateTexture( *InSource ) );
+    LUMEN_TRY( ValidateTexture( *InDestination ) );
 
     return Underlying->CopyTexture( UnwrapRHIShared( InSource ), UnwrapRHIShared( InDestination ), InCopy );
 }
@@ -201,9 +211,9 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::CopyTexture ( TS
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::CopyBufferToTexture (
     TSharedRef<IRHIBuffer> InSource, TSharedRef<IRHITexture> InDestination, const FRHIBufferTextureCopy &InCopy ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *InSource ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateTexture( *InDestination ) );
+    LUMEN_TRY( CheckRecording( true ) );
+    LUMEN_TRY( ValidateBuffer( *InSource ) );
+    LUMEN_TRY( ValidateTexture( *InDestination ) );
 
     return Underlying->CopyBufferToTexture( UnwrapRHIShared( InSource ), UnwrapRHIShared( InDestination ), InCopy );
 }
@@ -211,32 +221,31 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::CopyBufferToText
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::CopyTextureToBuffer (
     TSharedRef<IRHITexture> InSource, TSharedRef<IRHIBuffer> InDestination, const FRHIBufferTextureCopy &InCopy ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateTexture( *InSource ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *InDestination ) );
+    LUMEN_TRY( CheckRecording( true ) );
+    LUMEN_TRY( ValidateTexture( *InSource ) );
+    LUMEN_TRY( ValidateBuffer( *InDestination ) );
 
     return Underlying->CopyTextureToBuffer( UnwrapRHIShared( InSource ), UnwrapRHIShared( InDestination ), InCopy );
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::BeginRendering ( const FRHIRenderingDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( false ) );
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( CheckRecording( false ) );
+    LUMEN_TRY( InDesc.Validate() );
 
     FRHIRenderingDesc Unwrapped;
     Unwrapped.Area = InDesc.Area;
     Unwrapped.ColorAttachments.reserve( InDesc.ColorAttachments.size() );
     for ( FRHIRenderingAttachment Attachment : InDesc.ColorAttachments )
     {
-        LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Attachment.View, ERHIValidationObjectKind::TextureView ) );
+        LUMEN_TRY( State->ValidateObject( *Attachment.View, ERHIValidationObjectKind::TextureView ) );
         Attachment.View = UnwrapRHIShared( Attachment.View );
         Unwrapped.ColorAttachments.push_back( std::move( Attachment ) );
     }
     Unwrapped.DepthStencilAttachment = InDesc.DepthStencilAttachment;
     if ( Unwrapped.DepthStencilAttachment.View )
     {
-        LUMEN_TRY_EXPECT_ERROR(
-            State->ValidateObject( *Unwrapped.DepthStencilAttachment.View, ERHIValidationObjectKind::TextureView ) );
+        LUMEN_TRY( State->ValidateObject( *Unwrapped.DepthStencilAttachment.View, ERHIValidationObjectKind::TextureView ) );
         Unwrapped.DepthStencilAttachment.View = UnwrapRHIShared( Unwrapped.DepthStencilAttachment.View );
     }
     return Underlying->BeginRendering( Unwrapped );
@@ -244,14 +253,14 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::BeginRendering (
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::EndRendering () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRendering() );
+    LUMEN_TRY( CheckRendering() );
 
     return Underlying->EndRendering();
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetPipeline ( TSharedRef<IRHIPipeline> InPipeline ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
+    LUMEN_TRY( CheckRecording( true ) );
 
     if ( IsCommandValidationEnabled() and
          ( ( InPipeline->GetType() == ERHIPipelineType::Graphics ) != ( GetState() == ERHICommandListState::Rendering ) ) )
@@ -285,7 +294,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetInlineConstan
                                                                                      const UInt32 InOffset,
                                                                                      const TSpan<const Byte> InValues ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
+    LUMEN_TRY( CheckRecording( true ) );
 
     if ( IsCommandValidationEnabled() and not BoundPipeline )
     {
@@ -293,7 +302,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetInlineConstan
                                              "Inline constants require a bound pipeline", this );
     }
 
-    LUMEN_TRY_EXPECT_ERROR( ValidateRHIInlineConstantWrite( InStages, InOffset, InValues.size() ) );
+    LUMEN_TRY( ValidateRHIInlineConstantWrite( InStages, InOffset, InValues.size() ) );
 
     return Underlying->SetInlineConstants( InStages, InOffset, InValues );
 }
@@ -302,8 +311,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetVertexBuffer 
                                                                                   TSharedRef<IRHIBuffer> InBuffer,
                                                                                   const UInt64 InOffset ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRendering() );
-    LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *InBuffer ) );
+    LUMEN_TRY( CheckRendering() );
+    LUMEN_TRY( ValidateBuffer( *InBuffer ) );
 
     return Underlying->SetVertexBuffer( InSlot, UnwrapRHIShared( InBuffer ), InOffset );
 }
@@ -312,8 +321,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetIndexBuffer (
                                                                                  const UInt64 InOffset,
                                                                                  const ERHIIndexFormat InFormat ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRendering() );
-    LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *InBuffer ) );
+    LUMEN_TRY( CheckRendering() );
+    LUMEN_TRY( ValidateBuffer( *InBuffer ) );
 
     return Underlying->SetIndexBuffer( UnwrapRHIShared( InBuffer ), InOffset, InFormat );
 }
@@ -340,8 +349,8 @@ Lumen::RHI::FRHIValidationCommandList::DrawIndexed ( const FRHIDrawIndexedArgume
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::DrawIndirect ( TSharedRef<IRHIBuffer> InArguments,
                                                                                const FRHIIndirectArguments &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckDraw( ERHIPipelineType::Graphics, true ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *InArguments ) );
+    LUMEN_TRY( CheckDraw( ERHIPipelineType::Graphics, true ) );
+    LUMEN_TRY( ValidateBuffer( *InArguments ) );
 
     return Underlying->DrawIndirect( UnwrapRHIShared( InArguments ), InDesc );
 }
@@ -358,29 +367,29 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::Dispatch ( const
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::DispatchIndirect ( TSharedRef<IRHIBuffer> InArguments,
                                                                                    const FRHIIndirectArguments &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckDraw( ERHIPipelineType::Compute, false ) );
-    LUMEN_TRY_EXPECT_ERROR( ValidateBuffer( *InArguments ) );
+    LUMEN_TRY( CheckDraw( ERHIPipelineType::Compute, false ) );
+    LUMEN_TRY( ValidateBuffer( *InArguments ) );
 
     return Underlying->DispatchIndirect( UnwrapRHIShared( InArguments ), InDesc );
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetViewport ( const FRHIViewport &InViewport ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRendering() );
+    LUMEN_TRY( CheckRendering() );
 
     return Underlying->SetViewport( InViewport );
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetScissor ( const FRHIRect2D &InScissor ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRendering() );
+    LUMEN_TRY( CheckRendering() );
 
     return Underlying->SetScissor( InScissor );
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetBlendConstants ( const Float32 ( &InConstants )[4] ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRendering() );
+    LUMEN_TRY( CheckRendering() );
 
     return Underlying->SetBlendConstants( InConstants );
 }
@@ -388,14 +397,14 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetBlendConstant
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetDepthBias ( const Float32 InConstant,
                                                                                const Float32 InSlope ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRendering() );
+    LUMEN_TRY( CheckRendering() );
 
     return Underlying->SetDepthBias( InConstant, InSlope );
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetStencilReference ( const UInt32 InReference ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRendering() );
+    LUMEN_TRY( CheckRendering() );
 
     return Underlying->SetStencilReference( InReference );
 }
@@ -403,7 +412,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::SetStencilRefere
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::BeginQuery ( TSharedRef<IRHIQueryPool> InPool,
                                                                              const UInt32 InIndex ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
+    LUMEN_TRY( CheckRecording( true ) );
 
     if ( IsCommandValidationEnabled() and ActiveQueryPool != nullptr )
     {
@@ -421,7 +430,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::BeginQuery ( TSh
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::EndQuery ( TSharedRef<IRHIQueryPool> InPool,
                                                                            const UInt32 InIndex ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
+    LUMEN_TRY( CheckRecording( true ) );
 
     if ( IsCommandValidationEnabled() and ( ActiveQueryPool != InPool.Get() or ActiveQueryIndex != InIndex ) )
     {
@@ -438,7 +447,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::EndQuery ( TShar
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::BeginDebugRegion ( const FStringView InName ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
+    LUMEN_TRY( CheckRecording( true ) );
 
     return Underlying->BeginDebugRegion( InName ).Inspect( [this] () noexcept
     {
@@ -448,7 +457,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::BeginDebugRegion
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationCommandList::EndDebugRegion () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( CheckRecording( true ) );
+    LUMEN_TRY( CheckRecording( true ) );
 
     if ( IsCommandValidationEnabled() and DebugDepth == 0U )
     {

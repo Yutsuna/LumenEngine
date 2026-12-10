@@ -51,7 +51,7 @@ Lumen::FShaderCompileStatus Lumen::FShaderIncludeExpander::ExpandRoot ( const FS
 {
     NextSourceId = InRootSourceId + 1U;
     Stack.push_back( { .Path = FString( InRootPath ), .Line = 0U } );
-    LUMEN_TRY_EXPECT_ERROR( Expand( InSource, InRootSourceId, 0U ) );
+    LUMEN_TRY( Expand( InSource, InRootSourceId, 0U ) );
     Stack.pop_back();
     return {};
 }
@@ -113,9 +113,16 @@ Lumen::FShaderIncludeExpander::Expand ( const FStringView InSource, const UInt32
             {
                 if ( const TOptional<FStringView> IncludeName = ParseShaderInclude( Directive ) )
                 {
-                    LUMEN_TRY_EXPECT_ERROR( ExpandInclude( *IncludeName, InSourceId, Line.Line, InDepth ) );
+                    LUMEN_TRY( ExpandInclude( *IncludeName, InSourceId, Line.Line, InDepth ) );
                     continue;
                 }
+
+                /**
+                 * INFO: A malformed include is not expanded; record it instead of dropping it silently.
+                 */
+                Output.Diagnostics.push_back( MakeShaderDiagnostic(
+                    EShaderDiagnosticSeverity::Warning, EShaderIssueCode::PreprocessorError,
+                    "Malformed #include directive; the line is left for the GLSL driver.", Stack[FrameIndex].Path, Line.Line ) );
             }
 
             /**
@@ -219,7 +226,7 @@ Lumen::FShaderCompileStatus Lumen::FShaderIncludeExpander::ExpandInclude /**< NO
     Emitter.BeginSource( SourceId );
 
     Stack.push_back( { .Path = File.ResolvedPath, .Line = 0U } );
-    LUMEN_TRY_EXPECT_ERROR( Expand( Normalized, SourceId, InDepth + 1U ) );
+    LUMEN_TRY( Expand( Normalized, SourceId, InDepth + 1U ) );
     Stack.pop_back();
 
     Emitter.ResumeSource( InParentSourceId, InParentLine + 1U );

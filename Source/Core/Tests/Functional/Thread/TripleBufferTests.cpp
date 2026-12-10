@@ -10,7 +10,7 @@
 #include <Thread/Thread.hpp>
 #include <Thread/TripleBuffer.hpp>
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 namespace Lumen
 {

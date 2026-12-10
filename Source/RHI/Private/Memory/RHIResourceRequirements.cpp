@@ -13,8 +13,11 @@ Lumen::TExpected<Lumen::RHI::FRHIAllocationDesc, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIResourceRequirements::ToAllocationDesc () const noexcept
 {
     const FRHIAllocationDesc Desc{
-        .Size = Size, .Alignment = Alignment, .MemoryClass = PreferredMemoryClass.ValueOr( ERHIMemoryClass::DeviceLocal ) };
+        .Size        = Size,
+        .Alignment   = Alignment,
+        .MemoryClass = PreferredMemoryClass.ValueOr( ERHIMemoryClass::DeviceLocal ),
+    };
 
-    LUMEN_EXPECT( _, Desc.Validate() );
+    LUMEN_TRY( Desc.Validate() );
     return Desc;
 }

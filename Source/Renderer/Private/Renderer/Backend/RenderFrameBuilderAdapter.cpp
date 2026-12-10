@@ -6,10 +6,19 @@
 #include <Renderer/Backend/RenderBackendError.hpp>
 #include <Renderer/Backend/RenderCompilerAdapter.hpp>
 #include <Renderer/Backend/RenderFrameBuilderAdapter.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Graph/CompiledRenderGraph.hpp>
 #include <Renderer/Graph/RenderGraphContext.hpp>
 
 #include <Algo/ForEach.hpp>
+#include <Logging/Logger.hpp>
+
+namespace
+{
+
+LUMEN_LOG_DEFINE_CATEGORY( LogRenderFrameBuilder, "RenderFrameBuilder" );
+
+} // namespace
 
 /**
  * Public
@@ -48,7 +57,8 @@ Lumen::FRenderFrameBuilderAdapter::Import ( const FRenderTextureRef &InTexture )
     FRenderTextureObject *const Object = AsOpaque<FRenderTextureObject>( InTexture );
     if ( Object == nullptr )
     {
-        return MakeUnexpected( FeatureError( "Invalid imported texture." ) );
+        return MakeUnexpected(
+            FRenderExtensionError{ .Code = ERenderExtensionErrorCode::InvalidDesc, .Message = "Invalid imported texture." } );
     }
 
     /**
@@ -64,15 +74,11 @@ Lumen::FRenderFrameBuilderAdapter::Import ( const FRenderTextureRef &InTexture )
         .FinalQueue   = RHI::ERHIQueueType::Graphics,
     };
 
-    TExpected<FRenderResourceHandle, FRenderError> Result = Graph->Import( Object->Texture, Desc );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( "Render graph rejected a texture import." ) );
-    }
+    LUMEN_EXPECT( Imported, Graph->Import( Object->Texture, Desc ) );
 
     Imports.push_back( StaticCastSharedPtr<FRenderTextureObject>( InTexture ) );
 
-    return TRenderExtensionExpected<FRenderFrameResourceHandle>{ *Result };
+    return TRenderExtensionExpected<FRenderFrameResourceHandle>{ Imported };
 }
 
 /* */
@@ -80,7 +86,9 @@ Lumen::FRenderFrameBuilderAdapter::Import ( const FRenderTextureRef &InTexture )
 Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::SetTarget ( const FRenderTextureRef &InTexture ) noexcept
 {
     Target = StaticCastSharedPtr<FRenderTextureObject>( InTexture );
-    return Target.IsValid() ? FRenderExtensionExpected{} : MakeUnexpected( FeatureError( "Invalid target texture." ) );
+    return Target.IsValid() ? FRenderExtensionExpected{}
+                            : MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
+                                                                     .Message = "Invalid target texture." } );
 }
 
 /* */
@@ -102,12 +110,8 @@ Lumen::FRenderFrameBuilderAdapter::AddPass ( const Bool bHasSideEffects ) noexce
      * INFO: Adds a pass to the render graph.
      */
 
-    TExpected<FRenderPassHandle, FRenderError> Result = Graph->AddPass( Desc );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( "Render graph rejected a pass." ) );
-    }
-    return TRenderExtensionExpected<FRenderFramePassHandle>{ FRenderFramePassHandle{ .Ordinal = Result->Ordinal } };
+    LUMEN_EXPECT( PassHandle, Graph->AddPass( Desc ) );
+    return TRenderExtensionExpected<FRenderFramePassHandle>{ FRenderFramePassHandle{ .Ordinal = PassHandle.Ordinal } };
 }
 
 /* */
@@ -134,13 +138,15 @@ Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::AddAccess ( c
 {
     const FRenderPassHandle RenderPassHandle = { .Ordinal = InPass.Ordinal };
 
-    const FRenderExpected Result = bWrite ? Graph->Write( RenderPassHandle, InResource, RHI::ERHIResourceState::RenderTarget )
-                                          : Graph->Read( RenderPassHandle, InResource, RHI::ERHIResourceState::ShaderResource );
-    if ( Result )
+    if ( bWrite )
     {
-        return {};
+        LUMEN_TRY( Graph->Write( RenderPassHandle, InResource, RHI::ERHIResourceState::RenderTarget ) );
     }
-    return MakeUnexpected( FeatureError( bWrite ? "Render graph rejected a write." : "Render graph rejected a read." ) );
+    else
+    {
+        LUMEN_TRY( Graph->Read( RenderPassHandle, InResource, RHI::ERHIResourceState::ShaderResource ) );
+    }
+    return {};
 }
 
 /* */
@@ -155,6 +161,10 @@ Lumen::TUniquePtr<Lumen::IRenderCompiledFrame> Lumen::FRenderFrameBuilderAdapter
     TExpected<FCompiledRenderGraph, FRenderError> Compiled = std::move( *Graph ).Compile();
     if ( not Compiled )
     {
+        // The public builder interface returns a bare pointer, so compilation failure has no
+        // error channel: this log is the terminal diagnostic for the graph error.
+        LUMEN_LOG_ERROR( LogRenderFrameBuilder, "Render graph compilation failed: {}",
+                         RenderErrorConversionDetail::RenderErrorMessage( Compiled.Error() ) );
         return nullptr;
     }
 

@@ -93,9 +93,7 @@ namespace RHI
             };
             LUMEN_CHECK_TRUE( Releases.Enqueue( { 99ULL }, IncrementDestroyed ).HasValue() );
             Releases.Shutdown();
-            LUMEN_CHECK_TRUE( Releases.IsShutdown() );
             LUMEN_CHECK_EQ( Destroyed, 1U );
-            LUMEN_CHECK_EQ( Releases.GetSize(), 0U );
             LUMEN_CHECK_EQ( Releases.Poll( { 99ULL } ), 0U );
             const FRHIExpected Enqueued = Releases.Enqueue( {}, IncrementDestroyed );
             LUMEN_CHECK_HAS_ERROR( Enqueued );

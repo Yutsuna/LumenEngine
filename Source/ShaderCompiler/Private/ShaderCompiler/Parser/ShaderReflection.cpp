@@ -1,10 +1,13 @@
 /**
  * @file ShaderReflection.cpp
- * @brief Coordinates GLSL layout, sampler and uniform-block reflection.
+ * @brief Coordinates GLSL layout, sampler, stage-interface and uniform-block reflection.
  */
 
 #include <Core/CoreDefinitions.hpp>
 
+#include <limits>
+
+#include <Algo/Any.hpp>
 #include <Algo/ForEach.hpp>
 
 #include <String/StringUtils.hpp>
@@ -40,6 +43,174 @@ inline Lumen::Bool IsIdentifierContinuation ( const Lumen::AnsiChar InCharacter 
 
 /* */
 
+/** @brief Tests whether InText starts with InKeyword as a whole identifier, not as a prefix. */
+Lumen::Bool StartsWithKeyword ( const Lumen::FStringView InText, const Lumen::FStringView InKeyword ) noexcept
+{
+    return InText.starts_with( InKeyword ) and
+           ( InText.size() == InKeyword.size() or not IsIdentifierContinuation( InText[InKeyword.size()] ) );
+}
+
+/* */
+
+/** @brief Scans the sanitized source for a `void main (` declaration header. */
+Lumen::Bool HasShaderEntryPoint ( const Lumen::FStringView InSource ) noexcept
+{
+    Lumen::USize Cursor = 0U;
+    while ( true )
+    {
+        const Lumen::USize Void = InSource.find( "void", Cursor );
+        if ( Void == Lumen::FStringView::npos )
+        {
+            return false;
+        }
+
+        const Lumen::Bool bTokenStart = Void == 0U or not IsIdentifierContinuation( InSource[Void - 1U] );
+        Lumen::USize Offset           = Lumen::SkipWhitespace( InSource, Void + 4U );
+        if ( not bTokenStart or Offset >= InSource.size() )
+        {
+            Cursor = Void + 4U;
+            continue;
+        }
+
+        if ( Lumen::ReadIdentifier( InSource, Offset ) != "main" )
+        {
+            Cursor = Offset;
+            continue;
+        }
+
+        Offset = Lumen::SkipWhitespace( InSource, Offset );
+        if ( Offset < InSource.size() and InSource[Offset] == '(' )
+        {
+            return true;
+        }
+        Cursor = Offset;
+    }
+}
+
+/* */
+
+/**
+ * @brief Records one stage-interface declaration, rejecting duplicated locations and names.
+ * @details Unlocated declarations (empty InLocation) only participate in the name-duplicate
+ *          check, since any number of driver-assigned slots may exist.
+ */
+Lumen::FShaderCompileStatus
+RecordStageInterfaceAttribute ( const Lumen::Bool bIsInput,
+                                const Lumen::TOptional<Lumen::UInt32> InLocation,
+                                const Lumen::FStringView InType,
+                                const Lumen::FStringView InName,
+                                Lumen::TVector<Lumen::FShaderStageInterfaceAttribute> &OutInputs,
+                                Lumen::TVector<Lumen::FShaderStageInterfaceAttribute> &OutOutputs ) noexcept
+{
+    Lumen::TVector<Lumen::FShaderStageInterfaceAttribute> &Target = bIsInput ? OutInputs : OutOutputs;
+    const Lumen::Bool bDuplicate                                  = Lumen::Algo::AnyOf(
+        Target, [&InLocation, &InName] ( const Lumen::FShaderStageInterfaceAttribute &InExisting ) noexcept -> Lumen::Bool
+    {
+        return InExisting.Name == InName or ( InLocation and InExisting.Location and *InExisting.Location == *InLocation );
+    } );
+    if ( bDuplicate ) [[unlikely]]
+    {
+        return Lumen::MakeUnexpected( Lumen::MakeShaderError( Lumen::EShaderIssueCode::ReflectionFailed,
+                                                              "Duplicate reflected stage-interface declaration: ", InName ) );
+    }
+
+    Lumen::FShaderStageInterfaceAttribute Attribute;
+    Attribute.Location = InLocation;
+    Attribute.TypeName = Lumen::FString( InType );
+    Attribute.Name     = Lumen::FString( InName );
+    Target.push_back( std::move( Attribute ) );
+    return {};
+}
+
+/* */
+
+/**
+ * @brief Collects object-like `#define NAME <value>` values declared before InUpToPosition.
+ * @details Leading whitespace before `#` is allowed (GLSL permits it); decimal and
+ *          `0x` hexadecimal values are read, anything else (function-like macros,
+ *          expressions) stays unresolved instead of guessing a slot.
+ */
+Lumen::TMap<Lumen::FString, Lumen::UInt32> CollectLayoutDefines ( const Lumen::FStringView InSource,
+                                                                  const Lumen::USize InUpToPosition ) noexcept
+{
+    Lumen::TMap<Lumen::FString, Lumen::UInt32> Defines;
+    Lumen::USize Cursor = 0U;
+    while ( true )
+    {
+        const Lumen::USize Directive = InSource.find( "#define", Cursor );
+        if ( Directive == Lumen::FStringView::npos or Directive + 7U > InSource.size() or Directive >= InUpToPosition )
+        {
+            return Defines;
+        }
+        Cursor = Directive + 7U;
+
+        Lumen::USize LineStart = Directive;
+        while ( LineStart > 0U and ( InSource[LineStart - 1U] == ' ' or InSource[LineStart - 1U] == '\t' ) )
+        {
+            --LineStart;
+        }
+        if ( LineStart > 0U and InSource[LineStart - 1U] != '\n' )
+        {
+            continue;
+        }
+
+        Lumen::USize Offset           = Lumen::SkipWhitespace( InSource, Cursor );
+        const Lumen::FStringView Name = Lumen::ReadIdentifier( InSource, Offset );
+        if ( Name.empty() )
+        {
+            continue;
+        }
+
+        const Lumen::USize ValueOffset = Lumen::SkipWhitespace( InSource, Offset );
+        if ( ValueOffset + 1U < InSource.size() and InSource[ValueOffset] == '0' and
+             ( InSource[ValueOffset + 1U] == 'x' or InSource[ValueOffset + 1U] == 'X' ) )
+        {
+            Lumen::UInt32 Value      = 0U;
+            Lumen::USize DigitOffset = ValueOffset + 2U;
+            while ( DigitOffset < InSource.size() )
+            {
+                const Lumen::AnsiChar Character = InSource[DigitOffset];
+                Lumen::UInt32 Digit             = 0U;
+                if ( Character >= '0' and Character <= '9' )
+                {
+                    Digit = static_cast<Lumen::UInt32>( Character - '0' );
+                }
+                else if ( Character >= 'a' and Character <= 'f' )
+                {
+                    Digit = static_cast<Lumen::UInt32>( Character - 'a' + 10 );
+                }
+                else if ( Character >= 'A' and Character <= 'F' )
+                {
+                    Digit = static_cast<Lumen::UInt32>( Character - 'A' + 10 );
+                }
+                else
+                {
+                    break;
+                }
+                if ( Value > ( std::numeric_limits<Lumen::UInt32>::max() - Digit ) / 16U )
+                {
+                    Value = std::numeric_limits<Lumen::UInt32>::max();
+                    break;
+                }
+                Value = Value * 16U + Digit;
+                ++DigitOffset;
+            }
+            if ( DigitOffset > ValueOffset + 2U )
+            {
+                Defines.insert_or_assign( Lumen::FString( Name ), Value );
+            }
+            continue;
+        }
+
+        if ( const Lumen::TOptional<Lumen::UInt32> Value = Lumen::ReadUnsigned<Lumen::UInt32>( InSource, Offset ) )
+        {
+            Defines.insert_or_assign( Lumen::FString( Name ), *Value );
+        }
+    }
+}
+
+/* */
+
 /** @brief Advances the output-line counter once per source range, avoiding a rescan for every sampler. */
 void AdvanceLine ( const Lumen::FStringView InSource,
                    const Lumen::USize InTarget,
@@ -69,6 +240,9 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
                                                                     const EShaderCompileFlags InFlags,
                                                                     FShaderParameterMap &OutParameters,
                                                                     FShaderResourceTable &OutResources,
+                                                                    TVector<FShaderStageInterfaceAttribute> &OutInputs,
+                                                                    TVector<FShaderStageInterfaceAttribute> &OutOutputs,
+                                                                    Bool &OutHasEntryPoint,
                                                                     TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept
 {
     /**
@@ -78,9 +252,10 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
     const FString Sanitized = StripCStyleComments( InSource );
     const FStringView Source( Sanitized );
     const FShaderLineMap LineMap = BuildLineMap( InPreprocessed, OutDiagnostics );
+    OutHasEntryPoint             = HasShaderEntryPoint( Source );
 
     /**
-     * INFO: Scan the source for layout-qualified uniform declarations
+     * INFO: Scan the source for layout-qualified uniform and stage-interface declarations
      */
 
     FScanState State;
@@ -94,13 +269,53 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
         }
 
         /**
+         * INFO: Located in/out declarations contribute stage-interface attributes
+         */
+
+        if ( Declaration->Kind != ELayoutKind::Uniform )
+        {
+            const FStringView Name = ReadIdentifier( Source, Declaration->Offset );
+            if ( Name.empty() )
+            {
+                State.Cursor = Declaration->Offset;
+                continue;
+            }
+
+            /**
+             * INFO: Only the first declarator would be recorded, so multi-declarator and
+             *       array interface declarations are rejected instead of silently dropping
+             *       the trailing declarators the driver still assigns locations to.
+             */
+
+            const USize AfterName = SkipWhitespace( Source, Declaration->Offset );
+            if ( AfterName < Source.size() and ( Source[AfterName] == ',' or Source[AfterName] == '[' ) )
+            {
+                return MakeUnexpected(
+                    MakeShaderError( EShaderIssueCode::ReflectionFailed,
+                                     "Multi-declarator and array stage-interface declarations are not reflected: ", Name ) );
+            }
+            /**
+             * INFO: A layout qualifier without a location leaves the slot to the driver;
+             *       record the declaration unlocated so the forward validator can reject
+             *       it without failing generic compiles.
+             */
+
+            LUMEN_TRY( RecordStageInterfaceAttribute( Declaration->Kind == ELayoutKind::Input, Declaration->Location,
+                                                      Declaration->Type, Name, OutInputs, OutOutputs ) );
+
+            const USize Semicolon = Source.find( ';', Declaration->Offset );
+            State.Cursor          = ( Semicolon == FStringView::npos ) ? Declaration->Offset : Semicolon + 1U;
+            continue;
+        }
+
+        /**
          * INFO: Uniform blocks are reflected with their member layout
          */
 
         const USize Brace = SkipWhitespace( Source, Declaration->Offset );
         if ( Brace < Source.size() and Source[Brace] == '{' )
         {
-            LUMEN_TRY_EXPECT_ERROR( ReflectUniformBlock( Source, Brace, *Declaration, State, OutParameters, OutResources ) );
+            LUMEN_TRY( ReflectUniformBlock( Source, Brace, *Declaration, State, OutParameters, OutResources ) );
             continue;
         }
 
@@ -116,8 +331,7 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
         }
         if ( IsSamplerType( Declaration->Type ) )
         {
-            LUMEN_TRY_EXPECT_ERROR(
-                ReflectSampler( Name, *Declaration, Source, LineMap, InFlags, State, OutResources, OutDiagnostics ) );
+            LUMEN_TRY( ReflectSampler( Name, *Declaration, Source, LineMap, InFlags, State, OutResources, OutDiagnostics ) );
         }
 
         /**
@@ -196,29 +410,50 @@ Lumen::FShaderReflectionParser::FindNextLayoutDeclaration ( const FStringView In
         }
 
         const FStringView Qualifier( InSource.data() + AfterKeyword, Close - AfterKeyword + 1U );
-        const TOptional<UInt32> Slot = ParseShaderBindingSlot( Qualifier );
 
         /**
-         * INFO: Only uniform declarations are reflected
+         * INFO: Macro slots resolve against the defines visible at this declaration only,
+         *       so a later redefinition cannot retroactively change an earlier slot.
          */
 
-        USize Offset = SkipWhitespace( InSource, Close + 1U );
-        constexpr FStringView UniformKeyword{ "uniform" };
+        const TMap<FString, UInt32> DefinesAtDeclaration = CollectLayoutDefines( InSource, Layout );
+        const TOptional<UInt32> Slot                     = ParseShaderLayoutSlot( Qualifier, "binding", DefinesAtDeclaration );
+        const TOptional<UInt32> Location                 = ParseShaderLayoutSlot( Qualifier, "location", DefinesAtDeclaration );
+
+        /**
+         * INFO: Classify the storage qualifier following the layout qualifier list
+         */
+
+        USize Offset                = SkipWhitespace( InSource, Close + 1U );
         const FStringView Following = InSource.substr( Offset );
 
-        const Bool bIsUniform = Following.starts_with( UniformKeyword );
-        const Bool bIsType    = Following.size() > UniformKeyword.size();
-
-        if ( not bIsUniform or ( bIsType and IsIdentifierContinuation( Following[UniformKeyword.size()] ) ) )
+        ELayoutKind Kind;
+        FStringView Keyword;
+        if ( StartsWithKeyword( Following, "uniform" ) )
+        {
+            Kind    = ELayoutKind::Uniform;
+            Keyword = "uniform";
+        }
+        else if ( StartsWithKeyword( Following, "in" ) )
+        {
+            Kind    = ELayoutKind::Input;
+            Keyword = "in";
+        }
+        else if ( StartsWithKeyword( Following, "out" ) )
+        {
+            Kind    = ELayoutKind::Output;
+            Keyword = "out";
+        }
+        else
         {
             InOutState.Cursor = Close + 1U;
             continue;
         }
 
-        Offset += UniformKeyword.size();
+        Offset += Keyword.size();
 
         /**
-         * INFO: Read the shader type name after the uniform keyword
+         * INFO: Read the shader type name after the storage qualifier
          */
 
         const FStringView Type = ReadShaderTypeName( InSource, Offset );
@@ -233,6 +468,8 @@ Lumen::FShaderReflectionParser::FindNextLayoutDeclaration ( const FStringView In
             .Offset   = Offset,
             .Type     = Type,
             .Slot     = Slot,
+            .Location = Location,
+            .Kind     = Kind,
         };
 
         return TOptional<FLayoutDeclaration>( Declaration );
@@ -254,8 +491,8 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::ReflectUniformBlock 
      * INFO: Reflect block members into the parameter map and resource table
      */
 
-    LUMEN_EXPECT( BlockEnd, ReflectShaderUniformBlock( InSource, InBrace, InDeclaration.Type, InOutState.BufferIndex,
-                                                       OutParameters, OutResources ) );
+    LUMEN_EXPECT( BlockEnd, ReflectShaderUniformBlock( InSource, InBrace, InDeclaration.Type, InDeclaration.Slot,
+                                                       InOutState.BufferIndex, OutParameters, OutResources ) );
     ++InOutState.BufferIndex;
     InOutState.Cursor = BlockEnd + 1U;
     return {};
@@ -281,7 +518,6 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::ReflectSampler ( con
      * INFO: Record the sampler binding, emitting a diagnostic on conflicting slots
      */
 
-    LUMEN_TRY_EXPECT_ERROR(
-        RecordShaderSamplerBinding( InName, InDeclaration.Slot, Location, InFlags, OutResources, OutDiagnostics ) );
+    LUMEN_TRY( RecordShaderSamplerBinding( InName, InDeclaration.Slot, Location, InFlags, OutResources, OutDiagnostics ) );
     return {};
 }

@@ -144,7 +144,7 @@ namespace
         {
             const TOptional<FLifetimeValue> Moved( std::move( Source ) );
             LUMEN_CHECK_TRUE( Moved.HasValue() );
-            // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+            // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
             LUMEN_CHECK_TRUE( Source.HasValue() );
             LUMEN_CHECK_EQ( State.Alive, 2 );
             LUMEN_CHECK_EQ( State.Moves, 1 );

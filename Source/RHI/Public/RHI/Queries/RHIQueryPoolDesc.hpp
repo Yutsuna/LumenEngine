@@ -27,8 +27,6 @@ namespace RHI
 
         /** @return Success when the type, count, and queue combination is valid. */
         [[nodiscard]] FRHIExpected Validate () const noexcept;
-        /** @return Byte size of one result in this pool. */
-        [[nodiscard]] UInt32 GetResultSize () const noexcept;
     };
 
 } // namespace RHI

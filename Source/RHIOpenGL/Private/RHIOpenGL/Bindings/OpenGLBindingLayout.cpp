@@ -16,7 +16,7 @@ Lumen::RHIOpenGL::FOpenGLBindingLayout::Create ( TSharedRef<FOpenGLDeviceContext
                                                  const RHI::FRHIBindingLayoutDesc &InDesc,
                                                  const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     UInt64 DescriptorCount = 0ULL;
     for ( const RHI::FRHIBindingLayoutEntry &Entry : InDesc.Entries )

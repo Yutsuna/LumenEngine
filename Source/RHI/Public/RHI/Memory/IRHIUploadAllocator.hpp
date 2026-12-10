@@ -40,9 +40,11 @@ namespace RHI
         /** @brief Allocates and maps a staging range. */
         [[nodiscard]] virtual TExpected<FRHIUploadAllocation, FRHIError>
         Allocate ( const FRHIAllocationDesc &InDesc ) noexcept = 0;
+
         /** @brief Releases a completed staging range. */
         [[nodiscard]] virtual FRHIExpected Free ( const FRHIAllocation &InAllocation ) noexcept = 0;
     };
+
 } // namespace RHI
 
 } // namespace Lumen

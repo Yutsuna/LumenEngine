@@ -22,7 +22,7 @@ namespace
 
     public:
 
-        explicit FDeadLetterActor ( const ActorID InId ) noexcept : AActor( InId )
+        explicit FDeadLetterActor ( const FActorId InId ) noexcept : AActor( InId )
         {
         }
         void Receive ( const FMessage & ) noexcept override
@@ -37,14 +37,14 @@ LUMEN_TEST( FActorRegistry_DeadLetter, UnresolvedNonInvalidIdIsCounted )
 
     /**
      * INFO: Slot 0x0200'0000 >> 10 = 32'768, which exceeds MaxChunks (16'384).
-     *       FindSlot() therefore returns nullptr for this id — the "unresolved"
+     *       FindSlot() therefore returns nullptr for this id: the "unresolved"
      *       path. Id 0 is exempt, but this id is not.
      */
-    constexpr ActorID UnresolvedId = 0x0000'0000'0200'0000ULL;
-    static_assert( UnresolvedId != InvalidActorID );
+    constexpr FActorId UnresolvedId = 0x0000'0000'0200'0000ULL;
+    static_assert( UnresolvedId != InvalidActorId );
 
     const FActorRef Ref( UnresolvedId );
-    Ref.EnqueueMessage( FMessage::Make( 1U, 0ULL ) );
+    LUMEN_CHECK_HAS_ERROR( Ref.EnqueueMessage( FMessage::Make( 1U, 0ULL ) ) );
 
     LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount() - StartCount, 1ULL );
 }
@@ -57,21 +57,23 @@ LUMEN_TEST( FActorRegistry_DeadLetter, SendToDeadActorIncrementsCounter )
 
     {
         FWorld World;
-        auto Actor = World.SpawnActor<FDeadLetterActor>();
+        auto ActorSpawn = World.SpawnActor<FDeadLetterActor>();
+        LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+        auto Actor = *ActorSpawn;
         Ref        = Actor->GetRef();
 
         /** Live: no dead letter. */
-        Ref.EnqueueMessage( FMessage::Make( 1U, 0ULL ) );
+        LUMEN_CHECK_HAS_VALUE( Ref.EnqueueMessage( FMessage::Make( 1U, 0ULL ) ) );
         LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount() - StartCount, 0ULL );
     }
     /** World and Actor destroyed; ~AActor retired the slot. */
 
     /** Dead: one dead letter. */
-    Ref.EnqueueMessage( FMessage::Make( 2U, 0ULL ) );
+    LUMEN_CHECK_HAS_ERROR( Ref.EnqueueMessage( FMessage::Make( 2U, 0ULL ) ) );
     LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount() - StartCount, 1ULL );
 
     /** And again: another dead letter. */
-    Ref.EnqueueMessage( FMessage::Make( 3U, 0ULL ) );
+    LUMEN_CHECK_HAS_ERROR( Ref.EnqueueMessage( FMessage::Make( 3U, 0ULL ) ) );
     LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount() - StartCount, 2ULL );
 }
 
@@ -80,9 +82,9 @@ LUMEN_TEST( FActorRegistry_DeadLetter, InvalidIdIsNotCounted )
     const UInt64 StartCount = Internal::FActorRegistry::GetDeadLetterCount();
 
     const FActorRef Invalid;
-    Invalid.EnqueueMessage( FMessage::Make( 1U, 0ULL ) );
+    LUMEN_CHECK_HAS_ERROR( Invalid.EnqueueMessage( FMessage::Make( 1U, 0ULL ) ) );
 
-    /** Id=0 is not a "dead letter" — it's never a valid target. */
+    /** Id=0 is not a "dead letter": it's never a valid target. */
     LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount() - StartCount, 0ULL );
 }
 

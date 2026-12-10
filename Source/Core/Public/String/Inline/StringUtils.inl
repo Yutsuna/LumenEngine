@@ -77,6 +77,20 @@ constexpr Lumen::AnsiChar Lumen::ToLower ( const AnsiChar InChar ) noexcept
 
 /* */
 
+constexpr Lumen::Bool Lumen::IsAlpha ( const AnsiChar InChar ) noexcept
+{
+    return ( InChar >= 'a' and InChar <= 'z' ) or ( InChar >= 'A' and InChar <= 'Z' );
+}
+
+/* */
+
+constexpr Lumen::Bool Lumen::IsAlphaNumeric ( const AnsiChar InChar ) noexcept
+{
+    return IsAlpha( InChar ) or IsDecimalDigit( InChar );
+}
+
+/* */
+
 constexpr Lumen::Bool Lumen::IsAsciiIdentifierChar ( const AnsiChar InCharacter ) noexcept
 {
     return ( InCharacter >= 'a' and InCharacter <= 'z' ) or ( InCharacter >= 'A' and InCharacter <= 'Z' ) or

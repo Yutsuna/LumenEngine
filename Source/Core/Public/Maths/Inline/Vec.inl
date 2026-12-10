@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 #include <Maths/Vec.hpp>
 
 #include <Concepts/Numeric.hpp>

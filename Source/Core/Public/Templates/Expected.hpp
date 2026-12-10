@@ -544,7 +544,7 @@ private:
         Lumen::Internal::PropagateResultError( std::forward<decltype( Var##LumenExpectedPriv )>( Var##LumenExpectedPriv ) ) )
 
 /** @brief Evaluates a result expression and propagates its error on failure, discarding the value. */
-#define LUMEN_TRY_EXPECT_ERROR( Expr )                                                                                           \
+#define LUMEN_TRY( Expr )                                                                                                        \
     LUMEN_DETAIL_TRY_IMPL(                                                                                                       \
         LumenExpectedPriv, Expr,                                                                                                 \
         Lumen::Internal::PropagateResultError( std::forward<decltype( LumenExpectedPriv )>( LumenExpectedPriv ) ) )
@@ -552,3 +552,20 @@ private:
 /** @brief Unwraps a result value, or returns Error instead of the result's own error. */
 #define LUMEN_EXPECT_AS( Var, Expr, Error )                                                                                      \
     LUMEN_DETAIL_UNWRAP_IMPL( Var##LumenExpectedAsPriv, Var, Expr, Lumen::Internal::PropagateError( Error ) )
+
+/**
+ * @brief Assigns the unwrapped value into an existing lvalue, or propagates the result's own error.
+ * @details Repeatable (block-scoped temporary) and move-only compatible: an rvalue result is moved into the lvalue.
+ *          Value results only; use LUMEN_TRY to discard a void result. On failure the lvalue is left untouched.
+ */
+#define LUMEN_EXPECT_INTO( Lvalue, Expr )                                                                                        \
+    do                                                                                                                           \
+    {                                                                                                                            \
+        auto &&LumenExpectedIntoPriv = ( Expr );                                                                                 \
+        if ( not static_cast<::Lumen::Bool>( LumenExpectedIntoPriv ) ) [[unlikely]]                                              \
+        {                                                                                                                        \
+            return Lumen::Internal::PropagateResultError(                                                                        \
+                std::forward<decltype( LumenExpectedIntoPriv )>( LumenExpectedIntoPriv ) );                                      \
+        }                                                                                                                        \
+        Lvalue = Lumen::Internal::UnpackResult( std::forward<decltype( LumenExpectedIntoPriv )>( LumenExpectedIntoPriv ) );      \
+    } while ( false )

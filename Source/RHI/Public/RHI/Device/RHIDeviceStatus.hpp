@@ -21,14 +21,8 @@ namespace RHI
     {
         Ready,
         Lost,
-        Closed
+        Closed,
     };
-
-    /** @return True when new GPU work may be created in this state. */
-    [[nodiscard]] constexpr Bool IsRHIDeviceUsable ( const ERHIDeviceStatus InStatus ) noexcept
-    {
-        return InStatus == ERHIDeviceStatus::Ready;
-    }
 
 } // namespace RHI
 

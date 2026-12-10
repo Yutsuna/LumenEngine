@@ -105,7 +105,7 @@ Lumen::RHI::FRHIExpected ValidateQueues ( const Lumen::RHI::FRHIAdapterInfo &InA
 Lumen::RHI::FRHIExpected Lumen::RHI::CheckRHICapabilityGate ( const Lumen::RHI::FRHIAdapterInfo &InAdapter,
                                                               const Lumen::RHI::FRHIDeviceDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( _, InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     LUMEN_EXPECT( CapabilityValidation, InDesc.RequiredCapabilities.Validate() );
 
     LUMEN_EXPECT( AdapterIdCheck, ValidateAdapterId( InAdapter, InDesc ) );

@@ -21,13 +21,13 @@ Lumen::FRenderGraphCompiler::Compile ( FRenderGraph &&InGraph ) noexcept
 {
     FRenderGraph Graph( std::move( InGraph ) );
 
-    LUMEN_TRY_EXPECT_ERROR( FResourceDependencyBuilder( Graph ).Build() );
-    LUMEN_TRY_EXPECT_ERROR( FTopologicalSorter( Graph ).Run( false ) );
-    LUMEN_TRY_EXPECT_ERROR( FPassCuller( Graph ).Build() );
-    LUMEN_TRY_EXPECT_ERROR( FTopologicalSorter( Graph ).Run( true ) );
-    LUMEN_TRY_EXPECT_ERROR( FLifetimeBuilder( Graph ).Build() );
-    LUMEN_TRY_EXPECT_ERROR( FQueueSegmentBuilder( Graph ).Build() );
-    LUMEN_TRY_EXPECT_ERROR( FTransitionBuilder( Graph ).Build() );
+    LUMEN_TRY( FResourceDependencyBuilder( Graph ).Build() );
+    LUMEN_TRY( FTopologicalSorter( Graph ).Run( false ) );
+    LUMEN_TRY( FPassCuller( Graph ).Build() );
+    LUMEN_TRY( FTopologicalSorter( Graph ).Run( true ) );
+    LUMEN_TRY( FLifetimeBuilder( Graph ).Build() );
+    LUMEN_TRY( FQueueSegmentBuilder( Graph ).Build() );
+    LUMEN_TRY( FTransitionBuilder( Graph ).Build() );
 
     return FCompiledRenderGraph( std::move( Graph ) );
 }

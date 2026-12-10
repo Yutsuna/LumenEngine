@@ -25,7 +25,8 @@ namespace
 {
 
     static_assert( Concepts::CTriviallyCopyable<FRenderProxyId> );
-    static_assert( Concepts::CTriviallyCopyable<FRenderAssetId> );
+    static_assert( Concepts::CTriviallyCopyable<FRenderGeometryId> );
+    static_assert( Concepts::CTriviallyCopyable<FRenderMaterialId> );
     static_assert( Concepts::CTriviallyCopyable<FRenderSnapshotHeader> );
     static_assert( Concepts::CTriviallyCopyable<FRenderTransformRecord> );
     static_assert( Concepts::CTriviallyCopyable<FRenderMeshRecord> );
@@ -33,18 +34,25 @@ namespace
     static_assert( Concepts::CTriviallyCopyable<FRenderLightRecord> );
 
     static_assert( std::is_standard_layout_v<FRenderProxyId> );
-    static_assert( std::is_standard_layout_v<FRenderAssetId> );
+    static_assert( std::is_standard_layout_v<FRenderGeometryId> );
+    static_assert( std::is_standard_layout_v<FRenderMaterialId> );
     static_assert( std::is_standard_layout_v<FRenderTransformRecord> );
     static_assert( std::is_standard_layout_v<FRenderMeshRecord> );
     static_assert( std::is_standard_layout_v<FRenderCameraRecord> );
     static_assert( std::is_standard_layout_v<FRenderLightRecord> );
 
     static_assert( not Concepts::CConvertibleTo<UInt64, FRenderProxyId> );
-    static_assert( not Concepts::CConvertibleTo<UInt64, FRenderAssetId> );
+    static_assert( not Concepts::CConvertibleTo<UInt64, FRenderGeometryId> );
+    static_assert( not Concepts::CConvertibleTo<UInt64, FRenderMaterialId> );
     static_assert( not Concepts::CConvertibleTo<FRenderProxyId, UInt64> );
-    static_assert( not Concepts::CConvertibleTo<FRenderAssetId, UInt64> );
-    static_assert( not Concepts::CConstructibleFrom<FRenderProxyId, FRenderAssetId> );
-    static_assert( not Concepts::CConstructibleFrom<FRenderAssetId, FRenderProxyId> );
+    static_assert( not Concepts::CConvertibleTo<FRenderGeometryId, UInt64> );
+    static_assert( not Concepts::CConvertibleTo<FRenderMaterialId, UInt64> );
+    static_assert( not Concepts::CConstructibleFrom<FRenderProxyId, FRenderGeometryId> );
+    static_assert( not Concepts::CConstructibleFrom<FRenderGeometryId, FRenderProxyId> );
+    static_assert( not Concepts::CConstructibleFrom<FRenderGeometryId, FRenderMaterialId> );
+    static_assert( not Concepts::CConstructibleFrom<FRenderMaterialId, FRenderGeometryId> );
+    static_assert( not Concepts::CConvertibleTo<FRenderGeometryId, FRenderMaterialId> );
+    static_assert( not Concepts::CConvertibleTo<FRenderMaterialId, FRenderGeometryId> );
 
     static_assert( Concepts::CSameAs<decltype( FRenderSnapshotView::Transforms ), TSpan<const FRenderTransformRecord>> );
     static_assert( Concepts::CSameAs<decltype( FRenderSnapshotView::Meshes ), TSpan<const FRenderMeshRecord>> );
@@ -67,18 +75,24 @@ namespace
     LUMEN_TEST( FRenderIds, ZeroIsInvalidAndValuesDoNotOwnResources )
     {
         constexpr FRenderProxyId DefaultProxy;
-        constexpr FRenderAssetId DefaultAsset;
+        constexpr FRenderGeometryId DefaultGeometry;
+        constexpr FRenderMaterialId DefaultMaterial;
         constexpr FRenderProxyId Proxy{ 41ULL };
-        constexpr FRenderAssetId Asset{ 91ULL };
+        constexpr FRenderGeometryId Geometry{ 91ULL };
+        constexpr FRenderMaterialId Material{ 91ULL };
 
         static_assert( not DefaultProxy.IsValid() );
-        static_assert( not DefaultAsset.IsValid() );
+        static_assert( not DefaultGeometry.IsValid() );
+        static_assert( not DefaultMaterial.IsValid() );
         static_assert( Proxy.IsValid() );
-        static_assert( Asset.IsValid() );
+        static_assert( Geometry.IsValid() );
+        static_assert( Material.IsValid() );
         static_assert( Proxy.GetValue() == 41ULL );
-        static_assert( Asset.GetValue() == 91ULL );
+        static_assert( Geometry.GetValue() == 91ULL );
+        static_assert( Material.GetValue() == 91ULL );
         static_assert( InvalidRenderProxyId == DefaultProxy );
-        static_assert( InvalidRenderAssetId == DefaultAsset );
+        static_assert( InvalidRenderGeometryId == DefaultGeometry );
+        static_assert( InvalidRenderMaterialId == DefaultMaterial );
 
         LUMEN_CHECK_TRUE( Proxy != FRenderProxyId{ 42ULL } );
         LUMEN_CHECK_TRUE( FRenderProxyId{ 41ULL } < FRenderProxyId{ 42ULL } );

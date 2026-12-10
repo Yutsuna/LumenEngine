@@ -13,16 +13,16 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationDesc::Validate () const noexc
 {
     if ( Level >= ERHIValidationLevel::Count )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidDevice( "Unknown validation level" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidDevice( "Unknown validation level" ) );
     }
     constexpr UInt32 ValidFlags = static_cast<UInt32>( ERHIValidationFlags::All );
     if ( ( static_cast<UInt32>( Flags ) & ~ValidFlags ) != 0U )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidDevice( "Unknown validation flags" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidDevice( "Unknown validation flags" ) );
     }
     if ( MinimumSeverity >= ERHIDebugSeverity::Count )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidDevice( "Unknown validation severity" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidDevice( "Unknown validation severity" ) );
     }
     return {};
 }

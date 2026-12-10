@@ -29,7 +29,7 @@ LUMEN_BENCHMARK_ARGS( FReplicationApply, AllDirtyTransforms, 100, 1000, 10000 )
     Source.resize( Count );
     for ( Lumen::USize Index = 0ULL; Index < Count; ++Index )
     {
-        Source[Index].LocalId = static_cast<Lumen::ActorID>( Index + 1ULL );
+        Source[Index].LocalId = static_cast<Lumen::FActorId>( Index + 1ULL );
     }
     const Lumen::FReplicationSourceView View{ .Actors = Source, .FrameIndex = 1ULL };
 

@@ -22,17 +22,32 @@ constexpr Lumen::UInt64 Lumen::FRenderProxyId::GetValue () const noexcept
     return Value;
 }
 
-constexpr Lumen::FRenderAssetId::FRenderAssetId ( const UInt64 InValue ) noexcept : Value( InValue )
+constexpr Lumen::FRenderGeometryId::FRenderGeometryId ( const UInt64 InValue ) noexcept : Value( InValue )
 {
     /** Empty */
 }
 
-constexpr Lumen::Bool Lumen::FRenderAssetId::IsValid () const noexcept
+constexpr Lumen::Bool Lumen::FRenderGeometryId::IsValid () const noexcept
 {
     return Value != 0ULL;
 }
 
-constexpr Lumen::UInt64 Lumen::FRenderAssetId::GetValue () const noexcept
+constexpr Lumen::UInt64 Lumen::FRenderGeometryId::GetValue () const noexcept
+{
+    return Value;
+}
+
+constexpr Lumen::FRenderMaterialId::FRenderMaterialId ( const UInt64 InValue ) noexcept : Value( InValue )
+{
+    /** Empty */
+}
+
+constexpr Lumen::Bool Lumen::FRenderMaterialId::IsValid () const noexcept
+{
+    return Value != 0ULL;
+}
+
+constexpr Lumen::UInt64 Lumen::FRenderMaterialId::GetValue () const noexcept
 {
     return Value;
 }

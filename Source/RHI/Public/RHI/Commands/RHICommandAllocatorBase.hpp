@@ -41,11 +41,6 @@ namespace RHI
          * @param InList List being destroyed.
          */
         void UnregisterList ( IRHICommandList &InList ) noexcept;
-        /**
-         * @brief Returns the number of currently tracked live lists.
-         * @return Tracked list count.
-         */
-        [[nodiscard]] USize GetTrackedListCount () const noexcept;
 
     private:
 

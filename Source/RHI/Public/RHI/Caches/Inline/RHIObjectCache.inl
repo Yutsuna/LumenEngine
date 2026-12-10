@@ -60,7 +60,7 @@ Lumen::RHI::TRHIObjectCache<KeyType, ValueType, HashType>::GetOrCreate (
 
     if ( not MakeRoom() )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Cache, "Object cache capacity is exhausted" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Cache, "Object cache capacity is exhausted" ) );
     }
     ++Sequence;
 
@@ -87,7 +87,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::TRHIObjectCache<KeyType, ValueType, HashTyp
 
     if ( not MakeRoom() )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Cache, "Object cache capacity is exhausted" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Cache, "Object cache capacity is exhausted" ) );
     }
 
     ++Sequence;

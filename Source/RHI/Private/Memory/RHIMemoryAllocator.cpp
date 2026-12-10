@@ -32,7 +32,7 @@ Lumen::RHI::FRHIMemoryAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) n
 {
     if ( not Budget->TryReserve( InDesc.Size ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Memory budget exhausted" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Memory budget exhausted" ) );
     }
     return Allocator->Allocate( InDesc )
         .Inspect(

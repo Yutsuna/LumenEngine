@@ -53,8 +53,8 @@ struct SCENE_EXPORT FWorldIngressRecord
     UInt64 Sequence        = 0ULL;
     UInt64 TargetFrame     = 0ULL;
     EWorldIngressKind Kind = EWorldIngressKind::Message;
-    ActorID Target         = InvalidActorID;
-    ActorID Sender         = InvalidActorID;
+    FActorId Target        = InvalidActorId;
+    FActorId Sender        = InvalidActorId;
     FMessage Message;
 };
 
@@ -74,6 +74,10 @@ public:
 
     static constexpr USize DefaultCapacity = 256ULL;
 
+    /** @brief Binary layout version of the records retained by this journal (2 since FMessageType widened to 64 bits and the
+     * payload bound became 96). */
+    static constexpr UInt32 LayoutVersion = 2U;
+
     FWorldIngressJournal () noexcept;
 
     /** @brief Reserves the maximum number of retained records. Control operation. */
@@ -81,14 +85,14 @@ public:
 
     /** @brief Records a message addressed to one actor. */
     [[nodiscard]] TExpected<void, EWorldIngressError>
-    AppendMessage ( UInt64 InTargetFrame, ActorID InTarget, ActorID InSender, const FMessage &InMessage ) noexcept;
+    AppendMessage ( UInt64 InTargetFrame, FActorId InTarget, FActorId InSender, const FMessage &InMessage ) noexcept;
 
     /** @brief Records a message addressed to every active actor. */
     [[nodiscard]] TExpected<void, EWorldIngressError>
-    AppendBroadcast ( UInt64 InTargetFrame, ActorID InSender, const FMessage &InMessage ) noexcept;
+    AppendBroadcast ( UInt64 InTargetFrame, FActorId InSender, const FMessage &InMessage ) noexcept;
 
     /** @brief Records a logical destroy request for one actor. */
-    [[nodiscard]] TExpected<void, EWorldIngressError> AppendDestroy ( UInt64 InTargetFrame, ActorID InTarget ) noexcept;
+    [[nodiscard]] TExpected<void, EWorldIngressError> AppendDestroy ( UInt64 InTargetFrame, FActorId InTarget ) noexcept;
 
     /** @brief Returns the number of retained records under the journal lock. */
     [[nodiscard]] USize GetRecordCount () const noexcept;

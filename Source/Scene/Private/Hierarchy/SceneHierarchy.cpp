@@ -16,12 +16,12 @@
 
 struct Lumen::FSceneHierarchy::FNode
 {
-    ActorID Id                     = InvalidActorID;
-    ActorID ParentId               = InvalidActorID;
-    ActorID FirstChildId           = InvalidActorID;
-    ActorID LastChildId            = InvalidActorID;
-    ActorID PreviousSiblingId      = InvalidActorID;
-    ActorID NextSiblingId          = InvalidActorID;
+    FActorId Id                    = InvalidActorId;
+    FActorId ParentId              = InvalidActorId;
+    FActorId FirstChildId          = InvalidActorId;
+    FActorId LastChildId           = InvalidActorId;
+    FActorId PreviousSiblingId     = InvalidActorId;
+    FActorId NextSiblingId         = InvalidActorId;
     Maths::FMat4x4f LocalTransform = Maths::FMat4x4f::Identity();
     Maths::FMat4x4f WorldTransform = Maths::FMat4x4f::Identity();
     USize Depth                    = 0ULL;
@@ -71,14 +71,14 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Init
 }
 
 Lumen::TExpected<void, Lumen::ESceneHierarchyError>
-Lumen::FSceneHierarchy::Register ( const ActorID InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
+Lumen::FSceneHierarchy::Register ( const FActorId InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
 {
     if ( not IsInitialized() )
     {
         return MakeUnexpected( ESceneHierarchyError::NotInitialized );
     }
 
-    if ( InActorId == InvalidActorID )
+    if ( InActorId == InvalidActorId )
     {
         return MakeUnexpected( ESceneHierarchyError::InvalidActor );
     }
@@ -116,14 +116,14 @@ Lumen::FSceneHierarchy::Register ( const ActorID InActorId, const Maths::FMat4x4
     return {};
 }
 
-Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Unregister ( const ActorID InActorId ) noexcept
+Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Unregister ( const FActorId InActorId ) noexcept
 {
     if ( not IsInitialized() )
     {
         return MakeUnexpected( ESceneHierarchyError::NotInitialized );
     }
 
-    if ( InActorId == InvalidActorID )
+    if ( InActorId == InvalidActorId )
     {
         return MakeUnexpected( ESceneHierarchyError::InvalidActor );
     }
@@ -135,27 +135,27 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Unre
     }
 
     FNode &Node = Nodes[*NodeIndex];
-    if ( Node.FirstChildId != InvalidActorID )
+    if ( Node.FirstChildId != InvalidActorId )
     {
         static_cast<void>( UpdateWorldTransforms() );
 
-        ActorID ChildId = Node.FirstChildId;
-        while ( ChildId != InvalidActorID )
+        FActorId ChildId = Node.FirstChildId;
+        while ( ChildId != InvalidActorId )
         {
             const TOptional<USize> ChildIndex = FindNodeIndex( ChildId );
             LUMEN_ASSERT( ChildIndex.HasValue() );
-            FNode &Child              = Nodes[*ChildIndex];
-            const ActorID NextChildId = Child.NextSiblingId;
+            FNode &Child               = Nodes[*ChildIndex];
+            const FActorId NextChildId = Child.NextSiblingId;
 
             Child.LocalTransform = Child.WorldTransform;
-            Child.ParentId       = InvalidActorID;
+            Child.ParentId       = InvalidActorId;
             LinkNode( Child );
             MarkDirty( Child );
             ChildId = NextChildId;
         }
 
-        Node.FirstChildId = InvalidActorID;
-        Node.LastChildId  = InvalidActorID;
+        Node.FirstChildId = InvalidActorId;
+        Node.LastChildId  = InvalidActorId;
     }
 
     UnlinkNode( Node );
@@ -170,15 +170,15 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Unre
     return {};
 }
 
-Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Attach ( const ActorID InActorId,
-                                                                                     const ActorID InParentId ) noexcept
+Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Attach ( const FActorId InActorId,
+                                                                                     const FActorId InParentId ) noexcept
 {
     if ( not IsInitialized() )
     {
         return MakeUnexpected( ESceneHierarchyError::NotInitialized );
     }
 
-    if ( InActorId == InvalidActorID )
+    if ( InActorId == InvalidActorId )
     {
         return MakeUnexpected( ESceneHierarchyError::InvalidActor );
     }
@@ -194,7 +194,7 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Atta
         return MakeUnexpected( ESceneHierarchyError::UnknownActor );
     }
 
-    if ( InParentId == InvalidActorID )
+    if ( InParentId == InvalidActorId )
     {
         return Detach( InActorId );
     }
@@ -211,8 +211,8 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Atta
         return {};
     }
 
-    ActorID AncestorId = InParentId;
-    for ( USize Step = 0ULL; Step < NodeCount and AncestorId != InvalidActorID; ++Step )
+    FActorId AncestorId = InParentId;
+    for ( USize Step = 0ULL; Step < NodeCount and AncestorId != InvalidActorId; ++Step )
     {
         if ( AncestorId == InActorId )
         {
@@ -228,7 +228,7 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Atta
         AncestorId = Nodes[*AncestorIndex].ParentId;
     }
 
-    if ( AncestorId != InvalidActorID )
+    if ( AncestorId != InvalidActorId )
     {
         return MakeUnexpected( ESceneHierarchyError::CycleDetected );
     }
@@ -241,14 +241,14 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Atta
     return {};
 }
 
-Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Detach ( const ActorID InActorId ) noexcept
+Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Detach ( const FActorId InActorId ) noexcept
 {
     if ( not IsInitialized() )
     {
         return MakeUnexpected( ESceneHierarchyError::NotInitialized );
     }
 
-    if ( InActorId == InvalidActorID )
+    if ( InActorId == InvalidActorId )
     {
         return MakeUnexpected( ESceneHierarchyError::InvalidActor );
     }
@@ -262,7 +262,7 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Deta
     static_cast<void>( UpdateWorldTransforms() );
 
     FNode &Node = Nodes[*NodeIndex];
-    if ( Node.ParentId == InvalidActorID )
+    if ( Node.ParentId == InvalidActorId )
     {
         Node.LocalTransform = Node.WorldTransform;
         return {};
@@ -277,14 +277,14 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FSceneHierarchy::Deta
 }
 
 Lumen::TExpected<void, Lumen::ESceneHierarchyError>
-Lumen::FSceneHierarchy::SetLocalTransform ( const ActorID InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
+Lumen::FSceneHierarchy::SetLocalTransform ( const FActorId InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
 {
     if ( not IsInitialized() )
     {
         return MakeUnexpected( ESceneHierarchyError::NotInitialized );
     }
 
-    if ( InActorId == InvalidActorID )
+    if ( InActorId == InvalidActorId )
     {
         return MakeUnexpected( ESceneHierarchyError::InvalidActor );
     }
@@ -354,7 +354,7 @@ Lumen::TExpected<Lumen::FSceneHierarchyUpdateResult, Lumen::ESceneHierarchyError
     return UpdateWorld();
 }
 
-Lumen::TOptional<Lumen::Maths::FMat4x4f> Lumen::FSceneHierarchy::GetWorldTransform ( const ActorID InActorId ) const noexcept
+Lumen::TOptional<Lumen::Maths::FMat4x4f> Lumen::FSceneHierarchy::GetWorldTransform ( const FActorId InActorId ) const noexcept
 {
     const TOptional<USize> NodeIndex = FindNodeIndex( InActorId );
     if ( not NodeIndex )
@@ -365,7 +365,7 @@ Lumen::TOptional<Lumen::Maths::FMat4x4f> Lumen::FSceneHierarchy::GetWorldTransfo
     return TOptional<Maths::FMat4x4f>( Nodes[*NodeIndex].WorldTransform );
 }
 
-Lumen::TOptional<Lumen::Maths::FMat4x4f> Lumen::FSceneHierarchy::GetLocalTransform ( const ActorID InActorId ) const noexcept
+Lumen::TOptional<Lumen::Maths::FMat4x4f> Lumen::FSceneHierarchy::GetLocalTransform ( const FActorId InActorId ) const noexcept
 {
     const TOptional<USize> NodeIndex = FindNodeIndex( InActorId );
     if ( not NodeIndex )
@@ -376,7 +376,7 @@ Lumen::TOptional<Lumen::Maths::FMat4x4f> Lumen::FSceneHierarchy::GetLocalTransfo
     return TOptional<Maths::FMat4x4f>( Nodes[*NodeIndex].LocalTransform );
 }
 
-Lumen::TOptional<Lumen::ActorID> Lumen::FSceneHierarchy::GetParentId ( const ActorID InActorId ) const noexcept
+Lumen::TOptional<Lumen::FActorId> Lumen::FSceneHierarchy::GetParentId ( const FActorId InActorId ) const noexcept
 {
     const TOptional<USize> NodeIndex = FindNodeIndex( InActorId );
     if ( not NodeIndex )
@@ -384,10 +384,10 @@ Lumen::TOptional<Lumen::ActorID> Lumen::FSceneHierarchy::GetParentId ( const Act
         return {};
     }
 
-    return TOptional<ActorID>( Nodes[*NodeIndex].ParentId );
+    return TOptional<FActorId>( Nodes[*NodeIndex].ParentId );
 }
 
-Lumen::Bool Lumen::FSceneHierarchy::Contains ( const ActorID InActorId ) const noexcept
+Lumen::Bool Lumen::FSceneHierarchy::Contains ( const FActorId InActorId ) const noexcept
 {
     return FindNodeIndex( InActorId ).HasValue();
 }
@@ -422,7 +422,7 @@ Lumen::TSpan<const Lumen::FSceneHierarchyTransformRecord> Lumen::FSceneHierarchy
     return { PublishedTransforms.Get(), PublishedTransformCount };
 }
 
-Lumen::USize Lumen::FSceneHierarchy::GetRegisteredActorIds ( const TSpan<ActorID> OutActorIds ) const noexcept
+Lumen::USize Lumen::FSceneHierarchy::GetRegisteredActorIds ( const TSpan<FActorId> OutActorIds ) const noexcept
 {
     USize Written = 0ULL;
     for ( USize Index = 0ULL; Index < NodeCount and Written < OutActorIds.size(); ++Index )
@@ -432,7 +432,7 @@ Lumen::USize Lumen::FSceneHierarchy::GetRegisteredActorIds ( const TSpan<ActorID
     return Written;
 }
 
-Lumen::TOptional<Lumen::USize> Lumen::FSceneHierarchy::GetDepth ( const ActorID InActorId ) const noexcept
+Lumen::TOptional<Lumen::USize> Lumen::FSceneHierarchy::GetDepth ( const FActorId InActorId ) const noexcept
 {
     const TOptional<USize> NodeIndex = FindNodeIndex( InActorId );
     if ( not NodeIndex )
@@ -491,7 +491,7 @@ void Lumen::FSceneHierarchy::RebuildLevelOrder () noexcept
     }
 }
 
-Lumen::USize Lumen::FSceneHierarchy::LowerBound ( const ActorID InActorId ) const noexcept
+Lumen::USize Lumen::FSceneHierarchy::LowerBound ( const FActorId InActorId ) const noexcept
 {
     USize First = 0ULL;
     USize Last  = NodeCount;
@@ -512,9 +512,9 @@ Lumen::USize Lumen::FSceneHierarchy::LowerBound ( const ActorID InActorId ) cons
     return First;
 }
 
-Lumen::TOptional<Lumen::USize> Lumen::FSceneHierarchy::FindNodeIndex ( const ActorID InActorId ) const noexcept
+Lumen::TOptional<Lumen::USize> Lumen::FSceneHierarchy::FindNodeIndex ( const FActorId InActorId ) const noexcept
 {
-    if ( InActorId == InvalidActorID )
+    if ( InActorId == InvalidActorId )
     {
         return {};
     }
@@ -529,10 +529,10 @@ Lumen::TOptional<Lumen::USize> Lumen::FSceneHierarchy::FindNodeIndex ( const Act
 
 void Lumen::FSceneHierarchy::LinkNode ( FNode &InNode ) noexcept
 {
-    ActorID *FirstChildId = &RootFirstChildId;
-    ActorID *LastChildId  = &RootLastChildId;
+    FActorId *FirstChildId = &RootFirstChildId;
+    FActorId *LastChildId  = &RootLastChildId;
 
-    if ( InNode.ParentId != InvalidActorID )
+    if ( InNode.ParentId != InvalidActorId )
     {
         const TOptional<USize> ParentIndex = FindNodeIndex( InNode.ParentId );
         LUMEN_ASSERT( ParentIndex.HasValue() );
@@ -541,10 +541,10 @@ void Lumen::FSceneHierarchy::LinkNode ( FNode &InNode ) noexcept
         LastChildId   = &Parent.LastChildId;
     }
 
-    InNode.PreviousSiblingId = InvalidActorID;
-    InNode.NextSiblingId     = InvalidActorID;
+    InNode.PreviousSiblingId = InvalidActorId;
+    InNode.NextSiblingId     = InvalidActorId;
 
-    if ( *FirstChildId == InvalidActorID )
+    if ( *FirstChildId == InvalidActorId )
     {
         *FirstChildId = InNode.Id;
         *LastChildId  = InNode.Id;
@@ -571,8 +571,8 @@ void Lumen::FSceneHierarchy::LinkNode ( FNode &InNode ) noexcept
         return;
     }
 
-    ActorID CursorId = *FirstChildId;
-    for ( USize Step = 0ULL; Step < NodeCount and CursorId != InvalidActorID; ++Step )
+    FActorId CursorId = *FirstChildId;
+    for ( USize Step = 0ULL; Step < NodeCount and CursorId != InvalidActorId; ++Step )
     {
         const TOptional<USize> CursorIndex = FindNodeIndex( CursorId );
         LUMEN_ASSERT( CursorIndex.HasValue() );
@@ -580,7 +580,7 @@ void Lumen::FSceneHierarchy::LinkNode ( FNode &InNode ) noexcept
 
         if ( InNode.Id < Cursor.Id )
         {
-            const ActorID PreviousId             = Cursor.PreviousSiblingId;
+            const FActorId PreviousId            = Cursor.PreviousSiblingId;
             const TOptional<USize> PreviousIndex = FindNodeIndex( PreviousId );
             LUMEN_ASSERT( PreviousIndex.HasValue() );
 
@@ -599,10 +599,10 @@ void Lumen::FSceneHierarchy::LinkNode ( FNode &InNode ) noexcept
 
 void Lumen::FSceneHierarchy::UnlinkNode ( FNode &InNode ) noexcept
 {
-    ActorID *FirstChildId = &RootFirstChildId;
-    ActorID *LastChildId  = &RootLastChildId;
+    FActorId *FirstChildId = &RootFirstChildId;
+    FActorId *LastChildId  = &RootLastChildId;
 
-    if ( InNode.ParentId != InvalidActorID )
+    if ( InNode.ParentId != InvalidActorId )
     {
         const TOptional<USize> ParentIndex = FindNodeIndex( InNode.ParentId );
         LUMEN_ASSERT( ParentIndex.HasValue() );
@@ -611,7 +611,7 @@ void Lumen::FSceneHierarchy::UnlinkNode ( FNode &InNode ) noexcept
         LastChildId   = &Parent.LastChildId;
     }
 
-    if ( InNode.PreviousSiblingId == InvalidActorID )
+    if ( InNode.PreviousSiblingId == InvalidActorId )
     {
         *FirstChildId = InNode.NextSiblingId;
     }
@@ -622,7 +622,7 @@ void Lumen::FSceneHierarchy::UnlinkNode ( FNode &InNode ) noexcept
         Nodes[*PreviousIndex].NextSiblingId = InNode.NextSiblingId;
     }
 
-    if ( InNode.NextSiblingId == InvalidActorID )
+    if ( InNode.NextSiblingId == InvalidActorId )
     {
         *LastChildId = InNode.PreviousSiblingId;
     }
@@ -633,9 +633,9 @@ void Lumen::FSceneHierarchy::UnlinkNode ( FNode &InNode ) noexcept
         Nodes[*NextIndex].PreviousSiblingId = InNode.PreviousSiblingId;
     }
 
-    InNode.ParentId          = InvalidActorID;
-    InNode.PreviousSiblingId = InvalidActorID;
-    InNode.NextSiblingId     = InvalidActorID;
+    InNode.ParentId          = InvalidActorId;
+    InNode.PreviousSiblingId = InvalidActorId;
+    InNode.NextSiblingId     = InvalidActorId;
 }
 
 void Lumen::FSceneHierarchy::MarkDirty ( FNode &InNode ) noexcept
@@ -653,16 +653,16 @@ Lumen::USize Lumen::FSceneHierarchy::UpdateWorldTransforms () noexcept
 
     USize UpdatedCount = 0ULL;
     USize VisitedCount = 0ULL;
-    ActorID CurrentId  = RootFirstChildId;
+    FActorId CurrentId = RootFirstChildId;
 
-    while ( CurrentId != InvalidActorID and VisitedCount < NodeCount )
+    while ( CurrentId != InvalidActorId and VisitedCount < NodeCount )
     {
         const TOptional<USize> CurrentIndex = FindNodeIndex( CurrentId );
         LUMEN_ASSERT( CurrentIndex.HasValue() );
         FNode &Node = Nodes[*CurrentIndex];
 
         FNode *Parent = nullptr;
-        if ( Node.ParentId != InvalidActorID )
+        if ( Node.ParentId != InvalidActorId )
         {
             const TOptional<USize> ParentIndex = FindNodeIndex( Node.ParentId );
             LUMEN_ASSERT( ParentIndex.HasValue() );
@@ -693,20 +693,20 @@ Lumen::USize Lumen::FSceneHierarchy::UpdateWorldTransforms () noexcept
         }
 
         ++VisitedCount;
-        if ( Node.FirstChildId != InvalidActorID )
+        if ( Node.FirstChildId != InvalidActorId )
         {
             CurrentId = Node.FirstChildId;
             continue;
         }
 
-        ActorID CursorId = CurrentId;
-        CurrentId        = InvalidActorID;
-        while ( CursorId != InvalidActorID )
+        FActorId CursorId = CurrentId;
+        CurrentId         = InvalidActorId;
+        while ( CursorId != InvalidActorId )
         {
             const TOptional<USize> CursorIndex = FindNodeIndex( CursorId );
             LUMEN_ASSERT( CursorIndex.HasValue() );
             const FNode &Cursor = Nodes[*CursorIndex];
-            if ( Cursor.NextSiblingId != InvalidActorID )
+            if ( Cursor.NextSiblingId != InvalidActorId )
             {
                 CurrentId = Cursor.NextSiblingId;
                 break;

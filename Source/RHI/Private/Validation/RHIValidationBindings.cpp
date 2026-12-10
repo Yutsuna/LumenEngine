@@ -99,7 +99,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::ValidateWrite ( c
                                              "Buffer type does not match the layout entry", this );
                 }
 
-                LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Payload.Buffer, ERHIValidationObjectKind::Buffer ) );
+                LUMEN_TRY( State->ValidateObject( *Payload.Buffer, ERHIValidationObjectKind::Buffer ) );
 
                 const FRHIBufferDesc &Desc = Payload.Buffer->GetDesc();
 
@@ -134,8 +134,8 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::ValidateWrite ( c
                                              "Combined resource does not match the layout entry", this );
                 }
 
-                LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Payload.View, ERHIValidationObjectKind::TextureView ) );
-                LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Payload.Sampler, ERHIValidationObjectKind::Sampler ) );
+                LUMEN_TRY( State->ValidateObject( *Payload.View, ERHIValidationObjectKind::TextureView ) );
+                LUMEN_TRY( State->ValidateObject( *Payload.Sampler, ERHIValidationObjectKind::Sampler ) );
 
                 const TSharedPtr<IRHITexture> Texture = Payload.View->GetTexture();
                 if ( not Texture )
@@ -157,7 +157,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::ValidateWrite ( c
                                              "Texture type does not match the layout entry", this );
                 }
 
-                LUMEN_TRY_EXPECT_ERROR( State->ValidateObject( *Payload.View, ERHIValidationObjectKind::TextureView ) );
+                LUMEN_TRY( State->ValidateObject( *Payload.View, ERHIValidationObjectKind::TextureView ) );
 
                 const TSharedPtr<IRHITexture> Texture = Payload.View->GetTexture();
                 if ( not Texture )
@@ -196,18 +196,15 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::ValidateWrite ( c
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::Write ( const TSpan<const FRHIBindingWrite> InWrites ) noexcept
 {
     const Bool bValidate = State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::Bindings );
-    if ( bValidate )
-    {
-        for ( const FRHIBindingWrite &Write : InWrites )
-        {
-            LUMEN_TRY_EXPECT_ERROR( ValidateWrite( Write ) );
-        }
-    }
     TVector<FRHIBindingWrite> Unwrapped;
     Unwrapped.reserve( InWrites.size() );
 
     for ( FRHIBindingWrite Write : InWrites )
     {
+        if ( bValidate )
+        {
+            LUMEN_TRY( ValidateWrite( Write ) );
+        }
         try
         {
             std::visit( [] ( auto &Payload )
@@ -237,7 +234,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationBindingSet::Write ( const TSp
         }
         catch ( ... )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Failed to unwrap binding resource" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Failed to unwrap binding resource" ) );
         }
     }
     return Underlying->Write( Unwrapped );

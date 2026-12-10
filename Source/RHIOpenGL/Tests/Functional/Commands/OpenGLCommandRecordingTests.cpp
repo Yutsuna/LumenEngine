@@ -18,6 +18,8 @@
 #include <RHI/Resources/IRHITexture.hpp>
 #include <RHI/Resources/IRHITextureView.hpp>
 
+#include <RHIOpenGL/Commands/OpenGLCommandStreamOpcodes.hpp>
+
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
@@ -148,6 +150,57 @@ namespace
         LUMEN_CHECK_HAS_ERROR( List->SetBlendConstants( Constants ) );
         LUMEN_CHECK_HAS_ERROR( List->SetDepthBias( 1.0F, 1.0F ) );
         LUMEN_CHECK_HAS_ERROR( List->SetStencilReference( 1U ) );
+    }
+
+    LUMEN_TEST( OpenGLCommandRecording, BeginRenderingEncodesClearLoadOp )
+    {
+        const TExpected<TSharedRef<IRHIDevice>, FRHIError> Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice();
+        LUMEN_CHECK_TRUE( Device.HasValue() );
+
+        const TExpected<TSharedRef<IRHITexture>, FRHIError> Color =
+            ( *Device )->CreateTexture( { .Extent         = { 16U, 16U, 1U },
+                                          .Format         = ERHIFormat::RGBA8Unorm,
+                                          .Usage          = ERHIResourceUsage::RenderTarget | ERHIResourceUsage::CopySource,
+                                          .OptimizedClear = {} } );
+        LUMEN_CHECK_TRUE( Color.HasValue() );
+        FRHITextureViewDesc ViewDesc;
+        ViewDesc.Texture                                             = *Color;
+        const TExpected<TSharedRef<IRHITextureView>, FRHIError> View = ( *Device )->CreateTextureView( ViewDesc );
+        LUMEN_CHECK_TRUE( View.HasValue() );
+
+        TSharedRef<IRHICommandAllocator> Allocator = *( *Device )->CreateCommandAllocator( ERHIQueueType::Graphics );
+        TSharedRef<IRHICommandList> List           = *( *Device )->CreateCommandList( Allocator );
+        LUMEN_CHECK_TRUE( List->Begin().HasValue() );
+
+        FRHIRenderingDesc Rendering;
+        Rendering.Area = { 0, 0, 16U, 16U };
+        FRHIRenderingAttachment Attachment;
+        Attachment.View       = *View;
+        Attachment.LoadOp     = ERHIRenderingLoadOp::Clear;
+        Attachment.ClearValue = FRHIColorClearValue{ .Color = { 1.0F, 0.25F, 0.5F, 1.0F } };
+        Rendering.ColorAttachments.push_back( Attachment );
+        LUMEN_CHECK_TRUE( List->BeginRendering( Rendering ).HasValue() );
+        LUMEN_CHECK_TRUE( List->EndRendering().HasValue() );
+        LUMEN_CHECK_TRUE( List->End().HasValue() );
+
+        /** INFO: The clear request must survive encoding: dropping it renders over stale contents silently. */
+        const FRHICommandStream &Stream = List->GetStream();
+        Bool bFoundClear                = false;
+        for ( USize Index = 0U; Index < Stream.GetCommandCount(); ++Index )
+        {
+            const auto Decoded = Stream.ReadPayload<RHIOpenGL::FOpenGLRenderingPayload>(
+                Index, static_cast<UInt32>( RHIOpenGL::EOpenGLCommandOpcode::BeginRendering ) );
+            if ( not Decoded )
+            {
+                continue;
+            }
+            bFoundClear = Decoded->bClearColor;
+            LUMEN_CHECK_EQ( Decoded->ClearColor[0], 1.0F );
+            LUMEN_CHECK_EQ( Decoded->ClearColor[1], 0.25F );
+            LUMEN_CHECK_EQ( Decoded->ClearColor[2], 0.5F );
+            LUMEN_CHECK_EQ( Decoded->ClearColor[3], 1.0F );
+        }
+        LUMEN_CHECK_TRUE( bFoundClear );
     }
 
 } // namespace

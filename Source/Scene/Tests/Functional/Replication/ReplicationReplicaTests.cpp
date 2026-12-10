@@ -124,29 +124,29 @@ namespace
     {
     public:
 
-        [[nodiscard]] TExpected<ActorID, EReplicationError> TrySpawn ( const FPersistentActorId InId ) noexcept override
+        [[nodiscard]] TExpected<FActorId, EReplicationError> TrySpawn ( const FPersistentActorId InId ) noexcept override
         {
             SpawnedIds.push_back( InId.GetValue() );
-            const ActorID Local = NextLocalId++;
+            const FActorId Local = NextLocalId++;
             return Local;
         }
 
-        [[nodiscard]] TExpected<void, EReplicationError> TryDestroy ( const ActorID InLocalId ) noexcept override
+        [[nodiscard]] TExpected<void, EReplicationError> TryDestroy ( const FActorId InLocalId ) noexcept override
         {
             DestroyedLocals.push_back( InLocalId );
             return {};
         }
 
         [[nodiscard]] TExpected<void, EReplicationError>
-        TrySetLocalTransform ( const ActorID InLocalId, const Maths::FMat4x4f &InLocalTransform ) noexcept override
+        TrySetLocalTransform ( const FActorId InLocalId, const Maths::FMat4x4f &InLocalTransform ) noexcept override
         {
             TransformedLocals.push_back( InLocalId );
             Transforms.push_back( InLocalTransform );
             return {};
         }
 
-        [[nodiscard]] TExpected<void, EReplicationError> TrySetParent ( const ActorID InLocalId,
-                                                                        const ActorID InParentLocalId ) noexcept override
+        [[nodiscard]] TExpected<void, EReplicationError> TrySetParent ( const FActorId InLocalId,
+                                                                        const FActorId InParentLocalId ) noexcept override
         {
             ParentedLocals.push_back( InLocalId );
             ParentIds.push_back( InParentLocalId );
@@ -154,15 +154,15 @@ namespace
         }
 
         TVector<UInt64> SpawnedIds;
-        TVector<ActorID> DestroyedLocals;
-        TVector<ActorID> TransformedLocals;
+        TVector<FActorId> DestroyedLocals;
+        TVector<FActorId> TransformedLocals;
         TVector<Maths::FMat4x4f> Transforms;
-        TVector<ActorID> ParentedLocals;
-        TVector<ActorID> ParentIds;
+        TVector<FActorId> ParentedLocals;
+        TVector<FActorId> ParentIds;
 
     private:
 
-        ActorID NextLocalId = 100ULL;
+        FActorId NextLocalId = 100ULL;
     };
 
     /** @brief Serializes a frame with the public builder so tests feed real bytes to Tick. */
@@ -268,7 +268,7 @@ LUMEN_TEST( FReplicationReplica, BindPersistentIdRejectsDoubleBindAndRoleViolati
     LUMEN_CHECK( *System.FindPersistentId( 5ULL ) == FPersistentActorId( 100ULL ) );
     LUMEN_CHECK_FALSE( System.FindLocalId( FPersistentActorId( 101ULL ) ).HasValue() );
 
-    LUMEN_CHECK_HAS_ERROR( System.BindPersistentId( InvalidActorID, FPersistentActorId( 102ULL ) ) );
+    LUMEN_CHECK_HAS_ERROR( System.BindPersistentId( InvalidActorId, FPersistentActorId( 102ULL ) ) );
     LUMEN_CHECK_HAS_ERROR( System.BindPersistentId( 7ULL, InvalidPersistentActorId ) );
     const TExpected<void, EReplicationError> Assign = System.AssignPersistentId( 8ULL );
     LUMEN_CHECK_HAS_ERROR( Assign );
@@ -277,7 +277,7 @@ LUMEN_TEST( FReplicationReplica, BindPersistentIdRejectsDoubleBindAndRoleViolati
     LUMEN_CHECK_HAS_ERROR( Visibility );
     LUMEN_CHECK_EQ( Visibility.Error(), EReplicationError::AuthorityViolation );
 
-    for ( ActorID Local = 10ULL; Local < 17ULL; ++Local )
+    for ( FActorId Local = 10ULL; Local < 17ULL; ++Local )
     {
         const FPersistentActorId Id( 200ULL + Local );
         LUMEN_CHECK_HAS_VALUE( System.BindPersistentId( Local, Id ) );
@@ -328,11 +328,11 @@ LUMEN_TEST( FReplicationReplica, AppliesStateFrameSpawnTransformParentAndVisibil
     LUMEN_CHECK_EQ( Handler.TransformedLocals.size(), 1ULL );
     LUMEN_CHECK( Handler.Transforms[0ULL] == Transform );
     LUMEN_CHECK_EQ( Handler.ParentedLocals.size(), 1ULL );
-    LUMEN_CHECK( Handler.ParentIds[0ULL] == InvalidActorID );
+    LUMEN_CHECK( Handler.ParentIds[0ULL] == InvalidActorId );
     LUMEN_CHECK( System.GetStats().FramesApplied >= 1ULL );
     LUMEN_CHECK_EQ( System.GetStats().LastAppliedReliableSequence, 1ULL );
     LUMEN_CHECK_FALSE( System.GetVisibility( FPersistentActorId( 100ULL ) ) );
-    const TOptional<ActorID> Local = System.FindLocalId( FPersistentActorId( 100ULL ) );
+    const TOptional<FActorId> Local = System.FindLocalId( FPersistentActorId( 100ULL ) );
     LUMEN_CHECK_HAS_VALUE( Local );
     LUMEN_CHECK( *System.FindPersistentId( *Local ) == FPersistentActorId( 100ULL ) );
 }
@@ -435,7 +435,7 @@ LUMEN_TEST( FReplicationReplica, StaleBaselineEscalatesAfterResendAttemptsAreDro
 
     TVector<FReplicationActorSourceRecord> Actors;
     Actors.push_back( FReplicationActorSourceRecord{
-        .LocalId = 11ULL, .ParentLocalId = InvalidActorID, .LocalTransform = Maths::FMat4x4f::Identity() } );
+        .LocalId = 11ULL, .ParentLocalId = InvalidActorId, .LocalTransform = Maths::FMat4x4f::Identity() } );
     const FReplicationSourceView Source = FReplicationSourceView{
         .Actors = TSpan<const FReplicationActorSourceRecord>( Actors.data(), Actors.size() ), .FrameIndex = 1ULL };
 
@@ -465,7 +465,7 @@ LUMEN_TEST( FReplicationReplica, ResendRingOverflowDoesNotCorruptSystemState )
 
     TVector<FReplicationActorSourceRecord> Actors;
     Actors.push_back( FReplicationActorSourceRecord{
-        .LocalId = 12ULL, .ParentLocalId = InvalidActorID, .LocalTransform = Maths::FMat4x4f::Identity() } );
+        .LocalId = 12ULL, .ParentLocalId = InvalidActorId, .LocalTransform = Maths::FMat4x4f::Identity() } );
     const FReplicationSourceView Source = FReplicationSourceView{
         .Actors = TSpan<const FReplicationActorSourceRecord>( Actors.data(), Actors.size() ), .FrameIndex = 1ULL };
 

@@ -21,7 +21,7 @@ void Lumen::FWorldIngressJournal::Reserve ( const USize InCapacity )
 }
 
 Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FWorldIngressJournal::AppendMessage (
-    const UInt64 InTargetFrame, const ActorID InTarget, const ActorID InSender, const FMessage &InMessage ) noexcept
+    const UInt64 InTargetFrame, const FActorId InTarget, const FActorId InSender, const FMessage &InMessage ) noexcept
 {
     FWorldIngressRecord Record;
     Record.Kind        = EWorldIngressKind::Message;
@@ -33,11 +33,11 @@ Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FWorldIngressJournal::A
 }
 
 Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FWorldIngressJournal::AppendBroadcast (
-    const UInt64 InTargetFrame, const ActorID InSender, const FMessage &InMessage ) noexcept
+    const UInt64 InTargetFrame, const FActorId InSender, const FMessage &InMessage ) noexcept
 {
     FWorldIngressRecord Record;
     Record.Kind        = EWorldIngressKind::Broadcast;
-    Record.Target      = InvalidActorID;
+    Record.Target      = InvalidActorId;
     Record.Sender      = InSender;
     Record.Message     = InMessage;
     Record.TargetFrame = InTargetFrame;
@@ -45,12 +45,12 @@ Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FWorldIngressJournal::A
 }
 
 Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FWorldIngressJournal::AppendDestroy ( const UInt64 InTargetFrame,
-                                                                                               const ActorID InTarget ) noexcept
+                                                                                               const FActorId InTarget ) noexcept
 {
     FWorldIngressRecord Record;
     Record.Kind        = EWorldIngressKind::Destroy;
     Record.Target      = InTarget;
-    Record.Sender      = InvalidActorID;
+    Record.Sender      = InvalidActorId;
     Record.TargetFrame = InTargetFrame;
     return Append( Record );
 }

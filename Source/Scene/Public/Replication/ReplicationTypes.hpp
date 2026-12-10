@@ -37,7 +37,7 @@ inline constexpr SCENE_EXPORT USize MaxReplicationRecordsPerActor = 4ULL;
 /**
  * @struct FPersistentActorId
  * @brief Process-independent actor identity; zero is invalid.
- * @details Never derived from ActorID slot/generation values. Only the authority allocates new values.
+ * @details Never derived from FActorId slot/generation values. Only the authority allocates new values.
  */
 struct SCENE_EXPORT FPersistentActorId final
 {
@@ -272,8 +272,8 @@ struct SCENE_EXPORT FReplicationStats final
  */
 struct SCENE_EXPORT FReplicationActorSourceRecord final
 {
-    ActorID LocalId                = InvalidActorID;
-    ActorID ParentLocalId          = InvalidActorID;
+    FActorId LocalId               = InvalidActorId;
+    FActorId ParentLocalId         = InvalidActorId;
     Maths::FMat4x4f LocalTransform = Maths::FMat4x4f::Identity();
 };
 
@@ -328,18 +328,18 @@ public:
     virtual ~IReplicationActorHandler () noexcept = default;
 
     /** @brief Creates the local actor for one persistent identity. */
-    [[nodiscard]] virtual TExpected<ActorID, EReplicationError> TrySpawn ( FPersistentActorId InId ) noexcept = 0;
+    [[nodiscard]] virtual TExpected<FActorId, EReplicationError> TrySpawn ( FPersistentActorId InId ) noexcept = 0;
 
     /** @brief Retires the local actor of one persistent identity. */
-    [[nodiscard]] virtual TExpected<void, EReplicationError> TryDestroy ( ActorID InLocalId ) noexcept = 0;
+    [[nodiscard]] virtual TExpected<void, EReplicationError> TryDestroy ( FActorId InLocalId ) noexcept = 0;
 
     /** @brief Sets the absolute local transform before the serial hierarchy pass. */
     [[nodiscard]] virtual TExpected<void, EReplicationError>
-    TrySetLocalTransform ( ActorID InLocalId, const Maths::FMat4x4f &InLocalTransform ) noexcept = 0;
+    TrySetLocalTransform ( FActorId InLocalId, const Maths::FMat4x4f &InLocalTransform ) noexcept = 0;
 
-    /** @brief Sets the weak parent by local ID, or InvalidActorID for a root. */
-    [[nodiscard]] virtual TExpected<void, EReplicationError> TrySetParent ( ActorID InLocalId,
-                                                                            ActorID InParentLocalId ) noexcept = 0;
+    /** @brief Sets the weak parent by local ID, or InvalidActorId for a root. */
+    [[nodiscard]] virtual TExpected<void, EReplicationError> TrySetParent ( FActorId InLocalId,
+                                                                            FActorId InParentLocalId ) noexcept = 0;
 };
 
 /** @return Flat index of a direction/channel pair into FReplicationStats::Channels. */

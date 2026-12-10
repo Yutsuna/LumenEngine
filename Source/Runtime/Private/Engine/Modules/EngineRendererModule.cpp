@@ -5,11 +5,15 @@
 
 #include <Engine/Modules/EngineRenderSessionState.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
+#include <Errors/RuntimeErrorConversion.hpp>
+#include <Services/ShaderService.hpp>
 
 #include <Renderer/Execution/Renderer.hpp>
 
 #include <HAL/PlatformTime.hpp>
 #include <Logging/Logger.hpp>
+#include <Meta/Reflection.hpp>
+#include <String/StringUtils.hpp>
 
 /**
  * Private
@@ -20,13 +24,28 @@ namespace
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
 
-[[nodiscard]] Lumen::FRenderExtent3D MakeExtent ( const Lumen::UInt32 InWidth, const Lumen::UInt32 InHeight ) noexcept
+/**
+ * @brief Resolves a material shader name under the Shader.Load scoping contract.
+ * @details A name containing '/' is fully qualified; otherwise the caller's module scope
+ *          prefixes it. Empty means an unqualified name without a caller scope (rejected by
+ *          the handler with its own diagnostic before any request is issued).
+ */
+[[nodiscard]] Lumen::TOptional<Lumen::FString> ResolveMaterialShaderName ( const Lumen::FStringView InCaller,
+                                                                           const Lumen::FStringView InName ) noexcept
 {
-    return {
-        .Width  = InWidth,
-        .Height = InHeight,
-        .Depth  = 1U,
-    };
+    if ( InName.contains( '/' ) )
+    {
+        return Lumen::TOptional<Lumen::FString>( Lumen::FString( InName ) );
+    }
+    if ( InCaller.empty() )
+    {
+        return {};
+    }
+
+    Lumen::FString Qualified( InCaller );
+    Qualified += '/';
+    Qualified += InName;
+    return Lumen::TOptional<Lumen::FString>( std::move( Qualified ) );
 }
 
 } // namespace
@@ -38,7 +57,11 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
 Lumen::Runtime::FEngineRendererModule::FEngineRendererModule ( FEngineBus &InBus, const FEngineConfig &InConfig ) noexcept
     : FEngineModule( InBus, "Renderer" ), Config( InConfig )
 {
-    Extent = MakeExtent( Config.RenderingConfig.WindowWidth, Config.RenderingConfig.WindowHeight );
+    /**
+     * INFO: Seed the render extent from the configured window size.
+     */
+
+    Extent = MakeWindowExtent( Config.RenderingConfig.WindowWidth, Config.RenderingConfig.WindowHeight );
 }
 
 /* */
@@ -52,13 +75,27 @@ Lumen::Runtime::FEngineRendererModule::~FEngineRendererModule () noexcept
 
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnStartImpl () noexcept
 {
-    Advertise( Topics::Renderer::Status );
+    /**
+     * INFO: Advertise renderer status to the bus.
+     */
+
+    Advertise( Topics::Renderer::FrameCompleted );
+
+    /**
+     * INFO: Respond to session open, geometry registration and resize requests.
+     */
 
     Respond( Topics::Renderer::OpenSession, this, &FEngineRendererModule::OnOpenSession );
+    Respond( Topics::Renderer::CreateGeometry, this, &FEngineRendererModule::OnCreateGeometry );
+    Respond( Topics::Renderer::CreateMaterial, this, &FEngineRendererModule::OnCreateMaterial );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
 
-    Subscribe<&FEngineRendererModule::OnWindowState>( Topics::Window::State, this, EBusTopicNeed::Optional );
-    Subscribe<&FEngineRendererModule::OnTickPreRender>( Topics::Frame::PreRender, this );
+    /**
+     * INFO: Track window state (optional: absent in headless runs) and dispatch per-frame work.
+     */
+
+    Subscribe( Topics::Window::State, this, &FEngineRendererModule::OnWindowState, EBusTopicNeed::Optional );
+    Subscribe( Topics::Frame::PreRender, this, &FEngineRendererModule::OnTickPreRender );
 
     return {};
 }
@@ -67,10 +104,15 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
 
 void Lumen::Runtime::FEngineRendererModule::OnStopImpl () noexcept
 {
+    /**
+     * INFO: Close the active session, if any, so the renderer thread joins cleanly.
+     */
+
     if ( ActiveSession.IsValid() )
     {
         CloseSession( *ActiveSession );
     }
+    AssetRegistry.Clear();
 }
 
 /* */
@@ -78,24 +120,50 @@ void Lumen::Runtime::FEngineRendererModule::OnStopImpl () noexcept
 void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTick &InTick ) noexcept
 {
     static_cast<void>( InTick );
+
+    /**
+     * INFO: Skip dispatch when no session is open.
+     */
+
+    if ( ActiveSession.IsValid() and ActiveSession->IsCloseRequested() )
+    {
+        CloseSession( *ActiveSession );
+    }
+
+    /**
+     * INFO: Retired assets drain every tick, with or without a session: CPU erasure always
+     *       happens here; ordered renderer releases are enqueued only while one is active.
+     */
+
+    DrainRetiredAssets();
     if ( not ActiveSession.IsValid() )
     {
         return;
     }
+
     Internal::FRenderSessionState &Session = *ActiveSession;
+
+    /**
+     * INFO: Flush a pending resize first, so the frame renders at the current extent.
+     */
 
     if ( Session.PendingResize.HasValue() )
     {
         const FResizeResult Resized = FlushPendingResize( Session );
-        if ( not Resized and Resized.Error() != ERendererError::QueueFull )
+        if ( not Resized )
         {
-            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected with error {}.",
-                               static_cast<UInt32>( Resized.Error() ) );
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
+                               Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
         }
     }
 
+    /**
+     * INFO: Queue the latest frame, then publish any status change.
+     */
+
     FlushPendingFrame( Session );
     PublishStatusIfChanged( Session );
+    PublishAssetFailures( Session );
 }
 
 /* */
@@ -104,17 +172,39 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 {
     NativeWindow.Emplace( InHandles );
 
+    /**
+     * INFO: Ignore zero-sized extents (e.g. minimized window); the native window is never resized from here.
+     */
+
     if ( InHandles.Width > 0U and InHandles.Height > 0U )
     {
-        Extent = MakeExtent( InHandles.Width, InHandles.Height );
+        /**
+         * INFO: Update the extent from the native window size; an unchanged extent (e.g. a
+         *       WINDOWPOSCHANGED burst) forwards nothing to the session.
+         */
 
-        if ( ActiveSession.IsValid() )
+        const FRenderExtent3D NewExtent = MakeWindowExtent( InHandles.Width, InHandles.Height );
+        if ( NewExtent == Extent )
         {
-            const FResizeResult Resized = OnRequestResize( Extent );
-            if ( not Resized and Resized.Error() != ERendererError::QueueFull )
+            LUMEN_LOG_VERBOSE( LogRuntimeRenderer, "Window extent {}x{} unchanged; resize not forwarded.", NewExtent.Width,
+                               NewExtent.Height );
+        }
+        else
+        {
+            Extent = NewExtent;
+
+            /**
+             * INFO: Forward the new extent to the active session, if any.
+             */
+
+            if ( ActiveSession.IsValid() )
             {
-                LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected with error {}.",
-                                   static_cast<UInt32>( Resized.Error() ) );
+                const FResizeResult Resized = OnRequestResize( FBusRequestContext{}, Extent );
+                if ( not Resized )
+                {
+                    LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
+                                       Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
+                }
             }
         }
     }
@@ -122,23 +212,75 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 /* */
 
-Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FRenderSessionDesc &InDesc ) noexcept
+Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FBusRequestContext &,
+                                                                                 const FRenderSessionDesc &InDesc ) noexcept
 {
-    if ( ActiveSession.IsValid() )
+    if ( ActiveSession.IsValid() and ActiveSession->IsCloseRequested() )
     {
-        return MakeUnexpected( ERendererError::AlreadyRunning );
+        CloseSession( *ActiveSession );
     }
 
-    if ( InDesc.World == nullptr or not InDesc.World->IsValid() or not Extent.IsValid() )
+    /**
+     * INFO: Only one render session may be open at a time.
+     */
+
+    if ( ActiveSession.IsValid() )
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::AlreadyRunning, "A render session is already open." );
     }
+
+    /**
+     * INFO: A valid world lease and extent are required to open a session.
+     */
+
+    if ( not InDesc.World.IsValid() or not Extent.IsValid() )
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "Render session requires a valid world lease and extent." );
+    }
+
+    /**
+     * INFO: Create the session state and take the world lease.
+     */
 
     TSharedRef<Internal::FRenderSessionState> State = MakeShared<Internal::FRenderSessionState>();
     State->Owner                                    = this;
-    State->World                                    = InDesc.World->GetLease();
+    State->World                                    = InDesc.World.GetLease();
 
-    const Bool bReadback = InDesc.Readback == ERenderReadbackPolicy::WhenHeadless and not NativeWindow.HasValue();
+    /**
+     * INFO: Capacities are no longer descriptor fields: proxy capacity derives from the world's
+     *       authored mesh capacity, and the asset registry capacity and readback policy come from
+     *       the rendering configuration. Both frontiers fail here with the cause named, instead of
+     *       the generic non-zero-capacities rejection inside renderer start.
+     */
+    const USize AssetCapacity = Config.RenderingConfig.AssetCapacity;
+    const USize ProxyCapacity = State->World->World.GetMeshAttachmentCapacity();
+    if ( AssetCapacity == 0ULL ) [[unlikely]]
+    {
+        CloseSession( *State );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Rendering.AssetCapacity must be non-zero; the session asset registry is sized from it." );
+    }
+    if ( AssetCapacity > MaxWorldCapacity ) [[unlikely]]
+    {
+        FString Message = "Rendering.AssetCapacity exceeds the maximum supported capacity of ";
+        Message += ToString( static_cast<UInt64>( MaxWorldCapacity ) );
+        Message += ".";
+        CloseSession( *State );
+        return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
+    }
+    if ( ProxyCapacity == 0ULL ) [[unlikely]]
+    {
+        CloseSession( *State );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "World mesh capacity is zero (rendering extraction disabled or derived to zero); "
+                                "the session proxy capacity derives from it." );
+    }
+
+    /**
+     * INFO: Size readback only for headless rendering (no native window).
+     */
+
+    const Bool bReadback = Config.RenderingConfig.Readback == ERenderReadbackPolicy::WhenHeadless and not NativeWindow.HasValue();
     const FRendererDesc RendererDesc{
         .SnapshotStream  = &State->World->World.GetRenderSnapshotStream(),
         .Extent          = Extent,
@@ -146,20 +288,103 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         .Backend         = Config.RenderingConfig.Backend,
         .CommandCapacity = 8ULL,
         .Shaders         = {},
-        .ProxyCapacity   = 1ULL,
-        .AssetCapacity   = 1ULL,
+        .ProxyCapacity   = ProxyCapacity,
+        .AssetCapacity   = AssetCapacity,
         .Readback =
             {
                 .Capacity = bReadback ? static_cast<UInt64>( Extent.Width ) * static_cast<UInt64>( Extent.Height ) * 4ULL : 0ULL,
             },
         .Feature = InDesc.Feature,
     };
-    const TExpected<void, ERendererError> Started = State->Renderer.Start( RendererDesc );
+
+    /**
+     * INFO: Replay every live CPU asset into the fresh renderer: a new FRenderer is built per
+     *       open, so identifiers can never collide with a previous session's device registry,
+     *       including assets created dynamically during that session. Start uploads geometry
+     *       on the render thread before any feature initializes. The CPU registry is retained
+     *       on failure: correct the capacity and reopen.
+     */
+
+    /**
+     * INFO: Session capacities are known here, before replay: the first live asset beyond
+     *       capacity fails the open deterministically, naming its identifier, instead of
+     *       surfacing later as an anonymous upload failure inside Start.
+     */
+
+    const TVector<TSharedPtr<Internal::FGeometryLeaseState>> LiveGeometries = AssetRegistry.GetLiveGeometries();
+    if ( LiveGeometries.size() > AssetCapacity ) [[unlikely]]
+    {
+        FString Message = "Geometry asset capacity exceeded at asset ";
+        Message += ToString( LiveGeometries[AssetCapacity]->Id.GetValue() );
+        Message += ": session capacity is ";
+        Message += ToString( static_cast<UInt64>( AssetCapacity ) );
+        Message += ".";
+        CloseSession( *State );
+        return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
+    }
+
+    const TVector<TSharedPtr<Internal::FMaterialLeaseState>> LiveMaterials = AssetRegistry.GetLiveMaterials();
+    if ( LiveMaterials.size() > AssetCapacity ) [[unlikely]]
+    {
+        FString Message = "Material asset capacity exceeded at asset ";
+        Message += ToString( LiveMaterials[AssetCapacity]->Id.GetValue() );
+        Message += ": session capacity is ";
+        Message += ToString( static_cast<UInt64>( AssetCapacity ) );
+        Message += ".";
+        CloseSession( *State );
+        return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
+    }
+
+    for ( const TSharedPtr<Internal::FGeometryLeaseState> &Entry : LiveGeometries )
+    {
+        const FRenderGeometryAssetDesc GeometryDesc{
+            .Id        = Entry->Id,
+            .Positions = { Entry->Positions.data(), Entry->Positions.size() },
+            .Colors    = { Entry->Colors.data(), Entry->Colors.size() },
+            .Indices   = { Entry->Indices.data(), Entry->Indices.size() },
+        };
+        const TExpected<void, FRendererError> Registered = State->Renderer.RegisterGeometry( GeometryDesc );
+        if ( not Registered ) [[unlikely]]
+        {
+            FString Message = "Failed to register geometry asset ";
+            Message += ToString( Entry->Id.GetValue() );
+            Message += ": ";
+            Message += Registered.Error().Message;
+            CloseSession( *State );
+            return RendererFailure( Registered.Error().Code, std::move( Message ) );
+        }
+    }
+
+    for ( const TSharedPtr<Internal::FMaterialLeaseState> &Entry : LiveMaterials )
+    {
+        const FRenderMaterialAssetDesc MaterialDesc{ .Id = Entry->Id, .Shaders = Entry->Shaders, .Cull = Entry->Cull };
+        const TExpected<void, FRendererError> Registered = State->Renderer.RegisterMaterial( MaterialDesc );
+        if ( not Registered ) [[unlikely]]
+        {
+            FString Message = "Failed to register material asset ";
+            Message += ToString( Entry->Id.GetValue() );
+            Message += ": ";
+            Message += Registered.Error().Message;
+            CloseSession( *State );
+            return RendererFailure( Registered.Error().Code, std::move( Message ) );
+        }
+    }
+
+    /**
+     * INFO: Start the renderer; roll back the session state on failure.
+     */
+
+    const TExpected<void, FRendererError> Started = State->Renderer.Start( RendererDesc );
     if ( not Started )
     {
         CloseSession( *State );
         return MakeUnexpected( Started.Error() );
     }
+
+    /**
+     * INFO: Mark the session active and hand out its handle. The CPU registry keeps owning
+     *       the payloads so the next open replays them into a fresh renderer.
+     */
 
     ActiveSession = State;
     return FRenderSession( State );
@@ -167,15 +392,111 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 
 /* */
 
-Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::OnRequestResize ( const FRenderExtent3D &InExtent ) noexcept
+Lumen::FCreateGeometryResult Lumen::Runtime::FEngineRendererModule::OnCreateGeometry ( const FBusRequestContext &,
+                                                                                       const FGeometryDesc &InDesc ) noexcept
 {
+    /**
+     * INFO: Validation, copying and lease creation happen in the CPU registry first. With a
+     *       session active the copied payload is also queued as an ordered dynamic creation;
+     *       if that queueing is rejected the asset stays CPU-registered and replays at the
+     *       next open, so the CPU-side success stands and only the delay is logged.
+     */
+
+    LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateGeometry( InDesc ) );
+
+    if ( ActiveSession.IsValid() )
+    {
+        const Internal::FGeometryLeaseState &Entry = *CreatedHandle.State;
+        const FRenderGeometryAssetDesc GeometryDesc{
+            .Id        = Entry.Id,
+            .Positions = { Entry.Positions.data(), Entry.Positions.size() },
+            .Colors    = { Entry.Colors.data(), Entry.Colors.size() },
+            .Indices   = { Entry.Indices.data(), Entry.Indices.size() },
+        };
+        const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateGeometry( GeometryDesc );
+        if ( not Queued ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic geometry queueing rejected ({}): {}",
+                               Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+        }
+    }
+    return CreatedHandle;
+}
+
+/* */
+
+Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMaterial ( const FBusRequestContext &InContext,
+                                                                                       const FMaterialDesc &InDesc ) noexcept
+{
+    LUMEN_TRY( InDesc.Validate() );
+
+    const TOptional<FString> QualifiedName = ResolveMaterialShaderName( InContext.Caller, InDesc.Shader );
+    if ( not QualifiedName ) [[unlikely]]
+    {
+        FString Message = "Material shader name '";
+        Message += InDesc.Shader;
+        Message += "' is unqualified and the request carries no caller scope.";
+        return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
+    }
+
+    /**
+     * INFO: Resolve through the bus with the CALLER's context: never this module's own name,
+     *       which would scope the program under "Renderer/". The shader provider recomputes
+     *       the same qualified name; its located errors propagate unchanged (ShaderFailed).
+     */
+
+    TExpected<FLoadShaderResult, EBusError> Loaded = Bus->Request( Topics::Shader::Load, FString( InDesc.Shader ), InContext );
+    if ( not Loaded ) [[unlikely]]
+    {
+        FString Message = "Shader.Load request failed: ";
+        Message += Lumen::Meta::EnumName( Loaded.Error() );
+        Message += ".";
+        return RendererFailure( ERendererError::NotRunning, std::move( Message ) );
+    }
+
+    LUMEN_EXPECT( ShaderSet, std::move( *Loaded ) );
+
+    LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateMaterial( *QualifiedName, ShaderSet, InDesc.Cull ) );
+
+    if ( ActiveSession.IsValid() )
+    {
+        const Internal::FMaterialLeaseState &Entry = *CreatedHandle.State;
+        const FRenderMaterialAssetDesc MaterialDesc{ .Id = Entry.Id, .Shaders = Entry.Shaders, .Cull = Entry.Cull };
+        const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateMaterial( MaterialDesc );
+        if ( not Queued ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic material queueing rejected ({}): {}",
+                               Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+        }
+    }
+    return CreatedHandle;
+}
+
+/* */
+
+Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::OnRequestResize ( const FBusRequestContext &,
+                                                                              const FRenderExtent3D &InExtent ) noexcept
+{
+    /**
+     * INFO: Reject invalid extents (e.g. a minimized, zero-sized window).
+     */
+
     if ( not InExtent.IsValid() )
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc, "Invalid render extent." );
     }
+
+    /**
+     * INFO: Always cache the extent, even without a session, for the next open.
+     */
+
     Extent = InExtent;
     if ( ActiveSession.IsValid() )
     {
+        /**
+         * INFO: Stash the resize as pending and try to flush it immediately.
+         */
+
         ActiveSession->PendingResize.Emplace( Extent );
         return FlushPendingResize( *ActiveSession );
     }
@@ -186,8 +507,17 @@ Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::OnRequestResize ( co
 
 Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept
 {
+    /**
+     * INFO: Forward the pending resize to the renderer.
+     */
+
     const FResizeResult Result = InState.Renderer.RequestResize( *InState.PendingResize );
-    if ( Result or Result.Error() != ERendererError::QueueFull )
+
+    /**
+     * INFO: Keep the resize pending on QueueFull (retry next tick); drop it otherwise.
+     */
+
+    if ( Result or Result.Error().Code != ERendererError::QueueFull )
     {
         InState.PendingResize.Reset();
     }
@@ -196,15 +526,21 @@ Lumen::FResizeResult Lumen::Runtime::FEngineRendererModule::FlushPendingResize (
 
 /* */
 
-void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame ( Internal::FRenderSessionState &InState ) noexcept
+void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame /**<NOLINT(readability-convert-member-functions-to-static) */
+    ( Internal::FRenderSessionState &InState ) const noexcept
 {
+    /**
+     * INFO: Request frame 0 first, then only frames completed since the last request.
+     */
+
+    const UInt64 LastCompletedFrame = InState.World->LastCompletedFrame.load( std::memory_order_relaxed );
     if ( not InState.LastRequestedFrame.HasValue() )
     {
         InState.PendingFrame.Emplace( 0ULL );
     }
-    else if ( InState.World->LastCompletedFrame > *InState.LastRequestedFrame )
+    else if ( LastCompletedFrame > *InState.LastRequestedFrame )
     {
-        InState.PendingFrame.Emplace( InState.World->LastCompletedFrame );
+        InState.PendingFrame.Emplace( LastCompletedFrame );
     }
 
     if ( not InState.PendingFrame.HasValue() )
@@ -213,19 +549,23 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame ( Internal::FRende
     }
 
     /**
-     * INFO: Queue the pending frame for rendering.
+     * INFO: Queue the pending frame; keep it for retry only on QueueFull.
      */
 
-    const TExpected<void, ERendererError> Queued = InState.Renderer.RequestRender( *InState.PendingFrame );
+    const TExpected<void, FRendererError> Queued = InState.Renderer.RequestRender( *InState.PendingFrame );
     if ( Queued )
     {
         InState.LastRequestedFrame.Emplace( *InState.PendingFrame );
         InState.PendingFrame.Reset();
     }
-    else if ( Queued.Error() != ERendererError::QueueFull )
+    else
     {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected with error {}.", static_cast<UInt32>( Queued.Error() ) );
-        InState.PendingFrame.Reset();
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}", Lumen::Meta::EnumName( Queued.Error().Code ),
+                           Queued.Error().Message );
+        if ( Queued.Error().Code != ERendererError::QueueFull )
+        {
+            InState.PendingFrame.Reset();
+        }
     }
 }
 
@@ -234,16 +574,171 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame ( Internal::FRende
 void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept
 {
     /**
-     * INFO: Swap the status buffers and publish the updated status if it has changed.
+     * INFO: Swap status buffers so GetStatus reads the render thread's latest snapshot.
      */
 
     const FRenderFrameStatus Previous = InState.Renderer.GetStatus();
     InState.Renderer.SwapStatusBuffers();
     const FRenderFrameStatus &Current = InState.Renderer.GetStatus();
 
+    /**
+     * INFO: Publish only on change, to avoid redundant bus traffic.
+     */
+
     if ( Current != Previous )
     {
-        Publish( Topics::Renderer::Status, Current );
+        Publish( Topics::Renderer::FrameCompleted, Current );
+    }
+
+    /**
+     * INFO: The provider owns the first-frame log (once per session, on the first promoted
+     *       status with a presented frame) so clients never reimplement it.
+     */
+
+    if ( not InState.bFirstFrameLogged and Current.PresentCount > 0ULL )
+    {
+        InState.bFirstFrameLogged = true;
+        LUMEN_LOG_DISPLAY( LogRuntimeRenderer,
+                           "First frame presented at {}x{} (draws={}, proxies={}, meshes={}, camera={}, forward={}).",
+                           Current.Extent.Width, Current.Extent.Height, Current.DrawCallCount, Current.ProxyCount,
+                           Current.SnapshotMeshCount, Current.bHasActiveCamera, Current.bHasForwardPass );
+        if ( Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer,
+                               "First frame has visible proxies but no draw calls; the scene will be blank." );
+        }
+    }
+
+    /**
+     * INFO: Proxy validation rejection is observable, but deduplicated per episode. A scene whose mesh
+     *       cannot reach the forward pass must never look like a successful black frame in the logs.
+     */
+    if ( Current.RejectedProxyCount > 0ULL and not InState.bProxyRejectionLogged ) [[unlikely]]
+    {
+        InState.bProxyRejectionLogged = true;
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Snapshot proxy validation rejected {} of {} mesh records (active camera: {}).",
+                           Current.RejectedProxyCount, Current.SnapshotMeshCount, Current.bHasActiveCamera );
+    }
+    else if ( Current.RejectedProxyCount == 0ULL )
+    {
+        InState.bProxyRejectionLogged = false;
+    }
+
+    /**
+     * INFO: Same ownership as the first-frame log: the first completed headless readback is logged
+     *       once per session by the provider, never by clients.
+     */
+    if ( not InState.bFirstReadbackLogged and Current.ReadbackByteCount > 0ULL )
+    {
+        InState.bFirstReadbackLogged = true;
+        LUMEN_LOG_DISPLAY( LogRuntimeRenderer, "First headless readback completed ({} bytes, {} draw calls, {} proxies).",
+                           Current.ReadbackByteCount, Current.DrawCallCount, Current.ProxyCount );
+    }
+
+    if ( not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and not Current.bHasForwardPass and
+         not InState.bMissingForwardPassLogged ) [[unlikely]]
+    {
+        InState.bMissingForwardPassLogged = true;
+        LUMEN_LOG_WARNING( LogRuntimeRenderer,
+                           "Cannot draw {} snapshot meshes: no registered material can initialize the forward pass.",
+                           Current.SnapshotMeshCount );
+    }
+    else if ( Current.bHasForwardPass )
+    {
+        InState.bMissingForwardPassLogged = false;
+    }
+
+    /**
+     * INFO: Log each distinct frame failure once; reset the guard on recovery.
+     */
+
+    const Bool bFrameFailed =
+        Current.Result == ERenderFrameResult::DeviceLost or Current.Result == ERenderFrameResult::DeviceClosed or
+        Current.Result == ERenderFrameResult::RHIError or Current.Result == ERenderFrameResult::GraphError or
+        Current.Result == ERenderFrameResult::CapacityExceeded or Current.Result == ERenderFrameResult::SwapchainOutOfDate or
+        Current.Result == ERenderFrameResult::InvalidState;
+
+    if ( not bFrameFailed )
+    {
+        InState.LastLoggedFrameError.Reset();
+        return;
+    }
+    const TOptional<FRendererError> &Error = InState.Renderer.GetLastError();
+    if ( not Error or ( InState.LastLoggedFrameError and *InState.LastLoggedFrameError == *Error ) )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Device/RHI failures log as errors; other frame failures as warnings.
+     */
+
+    if ( Current.Result == ERenderFrameResult::DeviceLost or Current.Result == ERenderFrameResult::DeviceClosed or
+         Current.Result == ERenderFrameResult::RHIError )
+    {
+        LUMEN_LOG_ERROR( LogRuntimeRenderer, "Render frame failed ({}): {}", Lumen::Meta::EnumName( Error->Code ),
+                         Error->Message );
+    }
+    else
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render frame failed ({}): {}", Lumen::Meta::EnumName( Error->Code ),
+                           Error->Message );
+    }
+    InState.LastLoggedFrameError.Emplace( *Error );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::DrainRetiredAssets () noexcept
+{
+    /**
+     * INFO: CPU erasure always happens on this drain point; the ordered renderer releases
+     *       are enqueued only while a session is active (a closing session's device registry
+     *       dies with it, so its assets need no release commands).
+     */
+
+    const FEngineAssetRegistry::FDrainedAssetIds Drained = AssetRegistry.DrainRetired();
+    if ( not ActiveSession.IsValid() ) [[unlikely]]
+    {
+        return;
+    }
+
+    for ( const FRenderGeometryId GeometryId : Drained.Geometries )
+    {
+        const TExpected<void, FRendererError> Released = ActiveSession->Renderer.RequestReleaseGeometry( GeometryId );
+        if ( not Released ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Geometry release for asset {} rejected ({}): {}",
+                               ToString( GeometryId.GetValue() ), Lumen::Meta::EnumName( Released.Error().Code ),
+                               Released.Error().Message );
+        }
+    }
+    for ( const FRenderMaterialId MaterialId : Drained.Materials )
+    {
+        const TExpected<void, FRendererError> Released = ActiveSession->Renderer.RequestReleaseMaterial( MaterialId );
+        if ( not Released ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Material release for asset {} rejected ({}): {}",
+                               ToString( MaterialId.GetValue() ), Lumen::Meta::EnumName( Released.Error().Code ),
+                               Released.Error().Message );
+        }
+    }
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::PublishAssetFailures ( Internal::FRenderSessionState &InState ) noexcept
+{
+    /**
+     * INFO: Dynamic creation failures are diagnosed once, here: one structured event plus
+     *       one log line per drained failure. The render thread never logs them itself.
+     */
+
+    for ( const FRenderAssetFailure &Failure : InState.Renderer.DrainAssetFailures() )
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic {} asset creation failed (id {}): {}",
+                           Failure.Kind == ERenderAssetKind::Geometry ? "geometry" : "material", Failure.Id, Failure.Message );
+        Publish( Topics::Renderer::AssetFailed, Failure );
     }
 }
 
@@ -251,18 +746,40 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
 
 void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSessionState &InState ) noexcept
 {
+    /**
+     * INFO: Only the owning module may close this session.
+     */
+
     if ( InState.Owner != this )
     {
         return;
     }
+    InState.RequestClose();
+    PublishAssetFailures( InState );
+
+    /**
+     * INFO: Shut the renderer down fully, resources included, before releasing the world
+     *       lease: public session leases may outlive this provider, and the backend
+     *       resources must die while the native window and display are still alive.
+     */
+
     const Float64 StartedSeconds = HAL::FPlatformTime::Seconds();
-    InState.Renderer.RequestStop();
-    InState.Renderer.Join();
+    InState.Renderer.Shutdown();
     const Float64 JoinSeconds = HAL::FPlatformTime::Seconds() - StartedSeconds;
+
+    /**
+     * INFO: Warn when the join exceeds the shutdown budget.
+     */
+
     if ( JoinSeconds > JoinWarningSeconds )
     {
         LUMEN_LOG_WARNING( LogRuntimeRenderer, "Renderer shutdown join took {:.3f} ms.", JoinSeconds * 1000.0 );
     }
+
+    /**
+     * INFO: Release the world lease and clear the active session, if still current.
+     */
+
     InState.World.Reset();
     InState.Owner = nullptr;
     if ( ActiveSession.Get() == &InState )

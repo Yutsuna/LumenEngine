@@ -122,8 +122,8 @@ struct SCENE_EXPORT FRenderTransformRecord final
 struct SCENE_EXPORT FRenderMeshRecord final
 {
     FRenderProxyId ProxyId;
-    FRenderAssetId MeshAssetId;
-    FRenderAssetId MaterialAssetId;
+    FRenderGeometryId GeometryId;
+    FRenderMaterialId MaterialId;
     USize TransformIndex   = 0ULL;
     ERenderMeshFlags Flags = ERenderMeshFlags::Visible;
 };

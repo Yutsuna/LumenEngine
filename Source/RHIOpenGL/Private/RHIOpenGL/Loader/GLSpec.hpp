@@ -165,7 +165,7 @@ namespace RHIOpenGL
     inline constexpr GLenum GlUniformBuffer                    = 0x8A11U;
     inline constexpr GLenum GlShaderStorageBuffer              = 0x90D2U;
     inline constexpr GLenum GlPixelUnpackBuffer                = 0x88ECU;
-    inline constexpr GLenum GlPixelPackBuffer                  = 0x88EDU;
+    inline constexpr GLenum GlPixelPackBuffer                  = 0x88EBU;
     inline constexpr GLbitfield GlVertexAttribArrayBarrierBit  = 0x00000001U;
     inline constexpr GLbitfield GlElementArrayBarrierBit       = 0x00000002U;
     inline constexpr GLbitfield GlUniformBarrierBit            = 0x00000004U;
@@ -230,6 +230,12 @@ namespace RHIOpenGL
     inline constexpr GLenum GlDepthTest         = 0x0B71U;
     inline constexpr GLenum GlStencilTest       = 0x0B90U;
     inline constexpr GLenum GlPolygonOffsetFill = 0x8037U;
+    inline constexpr GLenum GlCullFace          = 0x0B44U;
+    inline constexpr GLenum GlFront             = 0x0404U;
+    inline constexpr GLenum GlBack              = 0x0405U;
+    inline constexpr GLenum GlFrontAndBack      = 0x0408U;
+    inline constexpr GLenum GlCw                = 0x0900U;
+    inline constexpr GLenum GlCcw               = 0x0901U;
     inline constexpr GLenum GlZero              = 0U;
     inline constexpr GLenum GlOne               = 0x0001U;
     inline constexpr GLenum GlSrcAlpha          = 0x0302U;
@@ -313,6 +319,7 @@ namespace RHIOpenGL
     using TGLCreateFramebuffers             = void ( * )( GLsizei, GLuint * );
     using TGLDeleteFramebuffers             = void ( * )( GLsizei, const GLuint * );
     using TGLBindFramebuffer                = void ( * )( GLenum, GLuint );
+    using TGLDrawBuffer                     = void ( * )( GLenum );
     using TGLNamedFramebufferTexture        = void ( * )( GLuint, GLenum, GLuint, GLint );
     using TGLNamedFramebufferTextureLayer   = void ( * )( GLuint, GLenum, GLuint, GLint, GLint );
     using TGLNamedFramebufferDrawBuffers    = void ( * )( GLuint, GLsizei, const GLenum * );
@@ -357,6 +364,8 @@ namespace RHIOpenGL
     using TGLBlendEquationSeparate = void ( * )( GLenum, GLenum );
     using TGLBlendFuncSeparate     = void ( * )( GLenum, GLenum, GLenum, GLenum );
     using TGLPolygonOffset         = void ( * )( GLfloat, GLfloat );
+    using TGLCullFace              = void ( * )( GLenum );
+    using TGLFrontFace             = void ( * )( GLenum );
     using TGLStencilFunc           = void ( * )( GLenum, GLint, GLuint );
     using TGLGetBufferSubData      = void ( * )( GLenum, GLintptr, GLsizeiptr, void * );
     using TGLBindBuffer            = void ( * )( GLenum, GLuint );

@@ -21,7 +21,7 @@ namespace RHI
     enum class ERHIPipelineType : UInt8
     {
         Graphics,
-        Compute
+        Compute,
     };
 
     /**

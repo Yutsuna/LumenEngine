@@ -6,6 +6,8 @@
 #include "RHIValidationTransientResourceAllocator.hpp"
 #include <RHI/Utilities/RHIAlignment.hpp>
 
+#include <Algo/Any.hpp>
+
 /**
  * Public
  */
@@ -43,20 +45,16 @@ Lumen::RHI::FRHIValidationTransientResourceAllocator::Allocate ( const FRHITrans
     const Bool bValidate = State->GetReporter()->GetDesc().IsEnabled( ERHIValidationFlags::TransientResources );
     if ( bValidate and not bInBatch )
     {
-        return TUnexpected<FRHIError>( State->GetReporter()
-                                           ->Reject( ERHIValidationMessageCode::InvalidTransientBatch, ERHIErrorCondition::Memory,
-                                                     "Transient batch is not active", this )
-                                           .Error() );
+        return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidTransientBatch, ERHIErrorCondition::Memory,
+                                             "Transient batch is not active", this );
     }
     if ( bValidate )
     {
         const FRHIExpected DescValid = InBatch.Validate();
         if ( not DescValid )
         {
-            return TUnexpected<FRHIError>( State->GetReporter()
-                                               ->Reject( ERHIValidationMessageCode::InvalidTransientBatch,
-                                                         ERHIErrorCondition::Memory, DescValid.Error().Message, this )
-                                               .Error() );
+            return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidTransientBatch, ERHIErrorCondition::Memory,
+                                                 DescValid.Error().Message, this );
         }
     }
     return Underlying->Allocate( InBatch ).AndThen(
@@ -65,11 +63,8 @@ Lumen::RHI::FRHIValidationTransientResourceAllocator::Allocate ( const FRHITrans
     {
         if ( bValidate and InAllocations.size() != InBatch.Requests.size() )
         {
-            return TUnexpected<FRHIError>( State->GetReporter()
-                                               ->Reject( ERHIValidationMessageCode::InvalidTransientBatch,
-                                                         ERHIErrorCondition::Memory,
-                                                         "Backend returned the wrong transient allocation count", this )
-                                               .Error() );
+            return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidTransientBatch, ERHIErrorCondition::Memory,
+                                                 "Backend returned the wrong transient allocation count", this );
         }
         if ( bValidate )
         {
@@ -79,24 +74,20 @@ Lumen::RHI::FRHIValidationTransientResourceAllocator::Allocate ( const FRHITrans
                 if ( not Allocation.Allocation.IsValid() or Allocation.Lifetime.Begin != InBatch.Requests[Index].Lifetime.Begin or
                      Allocation.Lifetime.End != InBatch.Requests[Index].Lifetime.End )
                 {
-                    return TUnexpected<FRHIError>( State->GetReporter()
-                                                       ->Reject( ERHIValidationMessageCode::InvalidTransientBatch,
-                                                                 ERHIErrorCondition::Memory,
-                                                                 "Backend returned an invalid transient lifetime", this )
-                                                       .Error() );
+                    return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidTransientBatch,
+                                                         ERHIErrorCondition::Memory,
+                                                         "Backend returned an invalid transient lifetime", this );
                 }
-                for ( const FRHITransientAllocation &Active : ActiveAllocations )
+                if ( Algo::AnyOf( ActiveAllocations, [&Allocation] ( const FRHITransientAllocation &InActive ) noexcept -> Bool
                 {
-                    if ( Active.Lifetime.Overlaps( Allocation.Lifetime ) and
-                         RHIRangesOverlap( Active.Allocation.Offset, Active.Allocation.Size, Allocation.Allocation.Offset,
-                                           Allocation.Allocation.Size ) )
-                    {
-                        return TUnexpected<FRHIError>( State->GetReporter()
-                                                           ->Reject( ERHIValidationMessageCode::InvalidTransientBatch,
-                                                                     ERHIErrorCondition::Memory,
-                                                                     "Overlapping transient lifetimes alias memory", this )
-                                                           .Error() );
-                    }
+                    return InActive.Lifetime.Overlaps( Allocation.Lifetime ) and
+                           RHIRangesOverlap( InActive.Allocation.Offset, InActive.Allocation.Size, Allocation.Allocation.Offset,
+                                             Allocation.Allocation.Size );
+                } ) )
+                {
+                    return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidTransientBatch,
+                                                         ERHIErrorCondition::Memory,
+                                                         "Overlapping transient lifetimes alias memory", this );
                 }
             }
         }

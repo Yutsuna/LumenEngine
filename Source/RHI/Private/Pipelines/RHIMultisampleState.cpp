@@ -8,7 +8,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIMultisampleState::Validate () const noe
 {
     if ( ToSampleCount( Count ) == 0U or SampleMask == 0U )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid multisample state" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Invalid multisample state" ) );
     }
     return {};
 }

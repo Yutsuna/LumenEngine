@@ -74,7 +74,7 @@ public:
 public:
 
     /**
-     * @brief Enqueues a message, keeping the legacy boolean contract.
+     * @brief Enqueues a message and reports acceptance as a boolean.
      * @param InMessage The message to send.
      * @return True when the message was accepted, false when the mailbox is full or uninitialized.
      * @note A rejection increments the saturation counter and is logged; use TryPush for structured handling.
@@ -138,7 +138,7 @@ public:
 private:
 
     /** @brief Sentinel stored in Boundary when no tick fence is active. */
-    static constexpr USize NoBoundary = ~USize( 0ULL );
+    static constexpr USize NoBoundary = ~static_cast<USize>( 0ULL );
 
     [[nodiscard]] TExpected<void, EActorMailboxError> Initialize ( USize InCapacity ) noexcept;
 

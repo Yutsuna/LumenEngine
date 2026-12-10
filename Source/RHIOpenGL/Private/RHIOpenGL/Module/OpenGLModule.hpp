@@ -34,8 +34,6 @@ namespace RHIOpenGL
         [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIModule>, RHI::FRHIError>
         Create ( const FOpenGLNativeWindowDesc *InNativeWindow = nullptr ) noexcept;
 
-        [[nodiscard]] RHI::FRHIApiVersion GetApiVersion () const noexcept override;
-
         [[nodiscard]] TExpected<TVector<RHI::FRHIAdapterInfo>, RHI::FRHIError> EnumerateAdapters () const noexcept override;
 
         [[nodiscard]] TExpected<TSharedRef<RHI::IRHIDevice>, RHI::FRHIError>

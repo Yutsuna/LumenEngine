@@ -95,6 +95,9 @@ namespace RHI
 
     private:
 
+        /** @brief Removes one entry from occupancy; the tracker mutex must be held. */
+        void DecrementOccupancy ( UInt64 InBytes ) noexcept;
+
         mutable HAL::FPlatformRecursiveSharedMutex Mutex;
         FRHICacheStats Stats;
     };

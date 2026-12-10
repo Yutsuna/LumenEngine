@@ -60,12 +60,6 @@ Lumen::RHI::ERHIDeviceStatus Lumen::RHI::FRHIDeviceBase::GetStatus () const noex
     return Status.load( std::memory_order_acquire );
 }
 
-Lumen::USize Lumen::RHI::FRHIDeviceBase::GetTrackedObjectCount () const noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
-    return Registry->Objects.size();
-}
-
 void Lumen::RHI::FRHIDeviceBase::SetStatus ( const ERHIDeviceStatus InStatus ) noexcept
 {
     ERHIDeviceStatus Current = Status.load( std::memory_order_acquire );
@@ -79,20 +73,6 @@ void Lumen::RHI::FRHIDeviceBase::SetStatus ( const ERHIDeviceStatus InStatus ) n
 Lumen::RHI::FRHIObjectId Lumen::RHI::FRHIDeviceBase::NextObjectId () noexcept
 {
     return Identifiers.Next<FRHIObjectIdTag>();
-}
-
-void Lumen::RHI::FRHIDeviceBase::UntrackObject ( IRHIObject &InObject ) noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
-    for ( USize Index = 0U; Index < Registry->Objects.size(); ++Index )
-    {
-        if ( Registry->Objects[Index] == &InObject )
-        {
-            Registry->Objects[Index] = Registry->Objects.back();
-            Registry->Objects.pop_back();
-            return;
-        }
-    }
 }
 
 Lumen::TOptional<Lumen::RHI::FRHIError>
@@ -111,6 +91,20 @@ Lumen::RHI::FRHIDeviceBase::GetUnavailableError ( const FStringView InOperation 
  * Private
  */
 
+void Lumen::RHI::FRHIDeviceBase::RemoveTrackedObject ( FObjectRegistry &InRegistry, IRHIObject *InObject ) noexcept
+{
+    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( InRegistry.Mutex );
+    for ( USize Index = 0U; Index < InRegistry.Objects.size(); ++Index )
+    {
+        if ( InRegistry.Objects[Index] == InObject )
+        {
+            InRegistry.Objects[Index] = InRegistry.Objects.back();
+            InRegistry.Objects.pop_back();
+            return;
+        }
+    }
+}
+
 void Lumen::RHI::FRHIDeviceBase::TrackObject ( IRHIObject &InObject, FRHIObjectBase &InBase ) noexcept
 {
     {
@@ -119,15 +113,6 @@ void Lumen::RHI::FRHIDeviceBase::TrackObject ( IRHIObject &InObject, FRHIObjectB
     }
     InBase.SetDestructionCallback( [Registry = Registry, &InObject]
     {
-        const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Registry->Mutex );
-        for ( USize Index = 0U; Index < Registry->Objects.size(); ++Index )
-        {
-            if ( Registry->Objects[Index] == &InObject )
-            {
-                Registry->Objects[Index] = Registry->Objects.back();
-                Registry->Objects.pop_back();
-                return;
-            }
-        }
+        RemoveTrackedObject( *Registry, &InObject );
     } );
 }

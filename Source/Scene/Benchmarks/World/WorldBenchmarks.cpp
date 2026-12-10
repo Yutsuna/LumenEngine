@@ -19,6 +19,7 @@
 #include <Memory/SharedPtr.hpp>
 #include <Messages/EngineMessageTypes.hpp>
 #include <Templates/Vector.hpp>
+#include <Tests/UnitTest.hpp>
 
 namespace
 {
@@ -36,7 +37,7 @@ constexpr Lumen::USize MaxSpawnActors = 4096U;
 
 /**
  * @class FBenchNullActor
- * @brief Actor with no behaviour — isolates the pure spawn/teardown path.
+ * @brief Actor with no behaviour: isolates the pure spawn/teardown path.
  */
 class FBenchNullActor final : public Lumen::AActor
 {
@@ -44,7 +45,7 @@ class FBenchNullActor final : public Lumen::AActor
 
 public:
 
-    explicit FBenchNullActor ( const Lumen::ActorID InId ) noexcept : Lumen::AActor( InId )
+    explicit FBenchNullActor ( const Lumen::FActorId InId ) noexcept : Lumen::AActor( InId )
     {
         /**
          *
@@ -62,7 +63,7 @@ public:
 /**
  * @class FBenchSceneActor
  * @brief Actor moving every frame: Receive counts, OnTick pushes the new
- *        transform into the spatial registry — the per-entity work of a
+ *        transform into the spatial registry: the per-entity work of a
  *        real scene frame, including the world's Publish.
  */
 class FBenchSceneActor final : public Lumen::AActor
@@ -71,9 +72,9 @@ class FBenchSceneActor final : public Lumen::AActor
 
 public:
 
-    explicit FBenchSceneActor ( const Lumen::ActorID InId ) noexcept : Lumen::AActor( InId )
+    explicit FBenchSceneActor ( const Lumen::FActorId InId ) noexcept : Lumen::AActor( InId )
     {
-        Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( InId );
+        static_cast<void>( Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( InId ) );
     }
 
     ~FBenchSceneActor () noexcept override
@@ -103,7 +104,7 @@ private:
 
     Lumen::Maths::FMat4x4f Transform    = Lumen::Maths::FMat4x4f::Identity();
     Lumen::UInt32 TickIndex             = 0U;
-    Lumen::UInt32 ProcessedMessageCount = 0U;
+    Lumen::UInt64 ProcessedMessageCount = 0ULL;
 };
 
 /** @brief Spawns Count null actors into the world (untimed setup helper). */
@@ -111,7 +112,9 @@ void PopulateWorldWithNullActors ( Lumen::FWorld &World, const Lumen::USize Acto
 {
     for ( Lumen::USize ActorIndex = 0U; ActorIndex < ActorCount; ++ActorIndex )
     {
-        Lumen::TSharedRef<FBenchNullActor> Spawned = World.SpawnActor<FBenchNullActor>();
+        auto SpawnedResult = World.SpawnActor<FBenchNullActor>();
+        LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+        Lumen::TSharedRef<FBenchNullActor> Spawned = *SpawnedResult;
         Lumen::Benchmarks::DoNotOptimize( Spawned );
     }
 }
@@ -121,21 +124,28 @@ void PopulateWorldWithSceneActors ( Lumen::FWorld &World, const Lumen::USize Act
 {
     for ( Lumen::USize ActorIndex = 0U; ActorIndex < ActorCount; ++ActorIndex )
     {
-        Lumen::TSharedRef<FBenchSceneActor> Spawned = World.SpawnActor<FBenchSceneActor>();
+        auto SpawnedResult = World.SpawnActor<FBenchSceneActor>();
+        LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+        Lumen::TSharedRef<FBenchSceneActor> Spawned = *SpawnedResult;
         Lumen::Benchmarks::DoNotOptimize( Spawned );
     }
 }
 
 /**
- * Micro
+ * Macro
  */
 
 /**
- * Micro: SpawnActor of Argument actors into a fresh world; world construction
+ * Macro: SpawnActor of Argument actors into a fresh world; world construction
  * and destruction are paused out, so the sample is the level-build path
  * itself (ID allocation, actor construction, world container inserts).
+ * Macro kind on purpose: the paused-out world construction/destruction is
+ * not free in wall time, and Micro calibration would multiply it by up to
+ * ~1e6 iterations (100k calibrated iterations x 10 samples at Argument=1)
+ * with no output until the size completes: it reads as an infinite loop.
+ * One iteration per sample keeps the same timed section at bounded cost.
  */
-LUMEN_BENCHMARK_RANGE( FWorld, SpawnActors, 1, MaxSpawnActors )
+LUMEN_MACRO_BENCHMARK_ARGS( FWorld, SpawnActors, 1, 8, 64, 512, MaxSpawnActors )
 {
     const Lumen::USize ActorCount = static_cast<Lumen::USize>( State.GetArgument() );
     State.SetItemsPerIteration( ActorCount );
@@ -144,7 +154,7 @@ LUMEN_BENCHMARK_RANGE( FWorld, SpawnActors, 1, MaxSpawnActors )
     {
         State.PauseTiming();
 
-        Lumen::FWorld World;
+        Lumen::FWorld World{ Lumen::FWorldDesc{ .MaxActors = ActorCount } };
 
         State.ResumeTiming();
 
@@ -155,11 +165,7 @@ LUMEN_BENCHMARK_RANGE( FWorld, SpawnActors, 1, MaxSpawnActors )
 }
 
 /**
- * Macro
- */
-
-/**
- * Macro: one full FWorld::Tick on a 100-actor scene — deferred-command sweep,
+ * Macro: one full FWorld::Tick on a 100-actor scene: deferred-command sweep,
  * parallel RunFrame over every actor (transform update + registry publish).
  */
 LUMEN_MACRO_BENCHMARK( FWorld, TickFrame100Actors )
@@ -167,13 +173,13 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame100Actors )
     Lumen::FWorld World;
     PopulateWorldWithSceneActors( World, SmallSceneActorCount );
 
-    /** INFO: Untimed warm-up — first Publish after registration does a full
+    /** INFO: Untimed warm-up: first Publish after registration does a full
      *        metadata copy, and the parallel executor needs a tick to spin up. */
-    World.Tick( FrameDeltaTime );
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
     {
-        World.Tick( FrameDeltaTime );
+        static_cast<void>( World.Tick( FrameDeltaTime ) );
     }
 }
 
@@ -185,36 +191,36 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActors )
     Lumen::FWorld World;
     PopulateWorldWithSceneActors( World, MediumSceneActorCount );
 
-    /** INFO: Untimed warm-up — see TickFrame100Actors. */
-    World.Tick( FrameDeltaTime );
+    /** INFO: Untimed warm-up: see TickFrame100Actors. */
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
     {
-        World.Tick( FrameDeltaTime );
+        static_cast<void>( World.Tick( FrameDeltaTime ) );
     }
 }
 
 /**
- * Macro: same full-frame tick as TickFrame100Actors, on a 10000-actor scene —
+ * Macro: same full-frame tick as TickFrame100Actors, on a 10000-actor scene:
  * measures how the parallel phase and the spatial publish scale.
  */
 LUMEN_MACRO_BENCHMARK( FWorld, TickFrame10kActors )
 {
-    Lumen::FWorld World;
+    Lumen::FWorld World{ Lumen::FWorldDesc{ .MaxActors = LargeSceneActorCount } };
     PopulateWorldWithSceneActors( World, LargeSceneActorCount );
 
-    /** INFO: Untimed warm-up — see TickFrame100Actors. */
-    World.Tick( FrameDeltaTime );
+    /** INFO: Untimed warm-up: see TickFrame100Actors. */
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
     {
-        World.Tick( FrameDeltaTime );
+        static_cast<void>( World.Tick( FrameDeltaTime ) );
     }
 }
 
 /**
  * Macro: a 1000-actor frame where every actor also receives one inbound
- * message (Broadcast + Tick) — exercises the mailbox fence, message
+ * message (Broadcast + Tick): exercises the mailbox fence, message
  * processing and the MaxMessagesPerTick path inside the world tick.
  */
 LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActorsWithMail )
@@ -222,16 +228,16 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActorsWithMail )
     Lumen::FWorld World;
     PopulateWorldWithSceneActors( World, MediumSceneActorCount );
 
-    const Lumen::FMessage Message = Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorID,
+    const Lumen::FMessage Message = Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorId,
                                                            Lumen::FTickPayload{ .DeltaTime = FrameDeltaTime } );
 
-    /** INFO: Untimed warm-up — see TickFrame100Actors. */
-    World.Tick( FrameDeltaTime );
+    /** INFO: Untimed warm-up: see TickFrame100Actors. */
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
     {
-        World.Broadcast( Message );
-        World.Tick( FrameDeltaTime );
+        static_cast<void>( World.Broadcast( Message ) );
+        static_cast<void>( World.Tick( FrameDeltaTime ) );
     }
 }
 

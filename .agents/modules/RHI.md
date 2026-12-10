@@ -77,15 +77,15 @@ it breaks static downcasts with Core smart pointers. Backends also use the publi
 
 ## Module, device and errors
 
-`IRHIModule` exposes the RHI API version, enumerates immutable
+`IRHIModule` enumerates immutable
 `FRHIAdapterInfo` values and creates a device from `FRHIDeviceDesc`. Adapter
 information includes backend identity, queue families, capabilities and limits.
 Unsupported requests are rejected before native allocation. `IRHIDevice` is the
 factory for all queues, resources, memory objects, binding objects, shaders,
 pipelines, command objects, semaphores, swapchains, query pools and caches.
 `FRHIDeviceBase` supplies common status, registry and retirement behavior;
-native creation stays pure virtual in derived devices. Public modules report
-contract version **1.1.0**. `FRHIDeviceDesc::DebugSink` is non-owning and must
+native creation stays pure virtual in derived devices.
+`FRHIDeviceDesc::DebugSink` is non-owning and must
 outlive device/native callback teardown; native debug enablement remains an
 independent flag.
 

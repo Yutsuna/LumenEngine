@@ -7,6 +7,8 @@
 
 #include <RHI/Types/RHIExtent.hpp>
 
+#include <bit>
+
 /**
  * Extent3D
  */
@@ -36,14 +38,9 @@ constexpr Lumen::UInt32 Lumen::RHI::FRHIExtent3D::GetMaxMipLevelCount () const n
 {
     UInt32 MaxDimension = Width > Height ? Width : Height;
     MaxDimension        = MaxDimension > Depth ? MaxDimension : Depth;
-    UInt32 Levels       = 1U;
 
-    while ( MaxDimension > 1U )
-    {
-        MaxDimension >>= 1U;
-        ++Levels;
-    }
-    return Levels;
+    const UInt32 Levels = static_cast<UInt32>( std::bit_width( MaxDimension ) );
+    return Levels == 0U ? 1U : Levels;
 }
 
 /**

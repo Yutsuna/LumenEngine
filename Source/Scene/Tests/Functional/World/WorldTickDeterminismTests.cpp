@@ -42,7 +42,7 @@ namespace
 
     public:
 
-        FPhaseActor ( const ActorID InId, const EActorTickPhase InPhase, FPhaseTrace *InTrace ) noexcept
+        FPhaseActor ( const FActorId InId, const EActorTickPhase InPhase, FPhaseTrace *InTrace ) noexcept
             : AActor( InId ), Phase( InPhase ), Trace( InTrace )
         {
         }
@@ -102,7 +102,7 @@ namespace
 
     public:
 
-        explicit FTickCountActor ( const ActorID InId ) noexcept : AActor( InId )
+        explicit FTickCountActor ( const FActorId InId ) noexcept : AActor( InId )
         {
         }
 
@@ -147,7 +147,7 @@ namespace
 
     public:
 
-        FEmittingActor ( const ActorID InId, const ActorID InTarget, const UInt32 InBurst ) noexcept
+        FEmittingActor ( const FActorId InId, const FActorId InTarget, const UInt32 InBurst ) noexcept
             : AActor( InId ), Target( InTarget ), Burst( InBurst )
         {
         }
@@ -161,7 +161,7 @@ namespace
             for ( UInt32 Index = 0U; Index < Burst; ++Index )
             {
                 const FMessage Message                  = FMessage::Make( MessageType, GetId(), static_cast<UInt32>( GetId() ) );
-                TExpected<void, EActorSendError> Result = TrySendMessage( Target, Message );
+                TExpected<void, EActorSendError> Result = SendMessage( Target, Message );
                 if ( Result )
                 {
                     EmittedCount.fetch_add( 1U, std::memory_order_relaxed );
@@ -187,8 +187,8 @@ namespace
 
     private:
 
-        ActorID Target = InvalidActorID;
-        UInt32 Burst   = 0U;
+        FActorId Target = InvalidActorId;
+        UInt32 Burst    = 0U;
 
         TAtomic<UInt32> EmittedCount = { 0U };
         TAtomic<UInt32> LastError    = { 0U };
@@ -204,13 +204,13 @@ namespace
 
     public:
 
-        FCollectingActor ( const ActorID InId, TVector<UInt32> *InTrace ) noexcept : AActor( InId ), Trace( InTrace )
+        FCollectingActor ( const FActorId InId, TVector<UInt32> *InTrace ) noexcept : AActor( InId ), Trace( InTrace )
         {
         }
 
         void Receive ( const FMessage &InMessage ) noexcept override
         {
-            Trace->push_back( InMessage.GetPayload<UInt32>() );
+            Trace->push_back( InMessage.GetPayloadUnchecked<UInt32>() );
         }
 
     private:
@@ -229,20 +229,31 @@ LUMEN_TEST( FWorld_DeterministicTick, PhasesExecuteInDeclaredOrder )
     FWorld World( Desc );
     FPhaseTrace Trace;
 
-    auto Fixed  = World.SpawnActor<FPhaseActor>( EActorTickPhase::FixedUpdate, &Trace );
-    auto Pre    = World.SpawnActor<FPhaseActor>( EActorTickPhase::PreUpdate, &Trace );
-    auto Update = World.SpawnActor<FPhaseActor>( EActorTickPhase::Update, &Trace );
-    auto Post   = World.SpawnActor<FPhaseActor>( EActorTickPhase::PostUpdate, &Trace );
+    auto FixedSpawn = World.SpawnActor<FPhaseActor>( EActorTickPhase::FixedUpdate, &Trace );
+    LUMEN_CHECK_HAS_VALUE( FixedSpawn );
+    auto Fixed = *FixedSpawn;
 
-    const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( 0.1 );
+    auto PreSpawn = World.SpawnActor<FPhaseActor>( EActorTickPhase::PreUpdate, &Trace );
+    LUMEN_CHECK_HAS_VALUE( PreSpawn );
+    auto Pre = *PreSpawn;
+
+    auto UpdateSpawn = World.SpawnActor<FPhaseActor>( EActorTickPhase::Update, &Trace );
+    LUMEN_CHECK_HAS_VALUE( UpdateSpawn );
+    auto Update = *UpdateSpawn;
+
+    auto PostSpawn = World.SpawnActor<FPhaseActor>( EActorTickPhase::PostUpdate, &Trace );
+    LUMEN_CHECK_HAS_VALUE( PostSpawn );
+    auto Post = *PostSpawn;
+
+    const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( 0.1 );
 
     LUMEN_CHECK_HAS_VALUE( Result );
-    LUMEN_CHECK_EQ( Fixed->GetId() != InvalidActorID, true );
-    LUMEN_CHECK_EQ( Pre->GetId() != InvalidActorID, true );
-    LUMEN_CHECK_EQ( Update->GetId() != InvalidActorID, true );
-    LUMEN_CHECK_EQ( Post->GetId() != InvalidActorID, true );
+    LUMEN_CHECK_EQ( Fixed->GetId() != InvalidActorId, true );
+    LUMEN_CHECK_EQ( Pre->GetId() != InvalidActorId, true );
+    LUMEN_CHECK_EQ( Update->GetId() != InvalidActorId, true );
+    LUMEN_CHECK_EQ( Post->GetId() != InvalidActorId, true );
 
-    /** INFO: One fixed step, then Pre/Update/Post — fenced in exactly that order. */
+    /** INFO: One fixed step, then Pre/Update/Post: fenced in exactly that order. */
     LUMEN_CHECK_EQ( Result->FixedStepsExecuted, 1U );
     LUMEN_CHECK_EQ( Result->DispatchedTaskCount, 4ULL );
     LUMEN_CHECK_EQ( Trace.FixedOrder.load( std::memory_order_acquire ), 1U );
@@ -266,13 +277,13 @@ LUMEN_TEST( FWorld_DeterministicTick, FixedStepsFollowAccumulatorAndExplicitStep
     FPhaseTrace NoFixedTrace;
     auto NoFixedActor = NoFixedWorld.SpawnActor<FPhaseActor>( EActorTickPhase::FixedUpdate, &NoFixedTrace );
 
-    const TExpected<FWorldTickResult, EWorldTickError> NoFixed = NoFixedWorld.TryTick( 0.016 );
+    const TExpected<FWorldTickResult, EWorldTickError> NoFixed = NoFixedWorld.Tick( 0.016 );
     LUMEN_CHECK_HAS_VALUE( NoFixed );
     LUMEN_CHECK_EQ( NoFixed->FixedStepsExecuted, 0U );
     LUMEN_CHECK_EQ( NoFixed->DispatchedTaskCount, 0ULL );
     LUMEN_CHECK_EQ( NoFixedTrace.FixedOrder.load( std::memory_order_acquire ), 0U );
 
-    const TExpected<FWorldTickResult, EWorldTickError> Explicit = NoFixedWorld.TryFixedTick( 0.016 );
+    const TExpected<FWorldTickResult, EWorldTickError> Explicit = NoFixedWorld.FixedTick( 0.016 );
     LUMEN_CHECK_HAS_VALUE( Explicit );
     LUMEN_CHECK_EQ( Explicit->FixedStepsExecuted, 1U );
     LUMEN_CHECK_EQ( Explicit->DispatchedTaskCount, 1ULL );
@@ -287,7 +298,7 @@ LUMEN_TEST( FWorld_DeterministicTick, FixedStepsFollowAccumulatorAndExplicitStep
     FPhaseTrace AccumulatingTrace;
     auto AccumulatingActor = AccumulatingWorld.SpawnActor<FPhaseActor>( EActorTickPhase::FixedUpdate, &AccumulatingTrace );
 
-    const TExpected<FWorldTickResult, EWorldTickError> TwoSteps = AccumulatingWorld.TryTick( 0.25 );
+    const TExpected<FWorldTickResult, EWorldTickError> TwoSteps = AccumulatingWorld.Tick( 0.25 );
     LUMEN_CHECK_HAS_VALUE( TwoSteps );
     LUMEN_CHECK_EQ( TwoSteps->FixedStepsExecuted, 2U );
     LUMEN_CHECK_EQ( TwoSteps->DispatchedTaskCount, 2ULL );
@@ -300,12 +311,23 @@ LUMEN_TEST( FWorld_DeterministicTick, OneTaskPerActorPerPhase )
     Desc.WorkerCount = 4U;
 
     FWorld World( Desc );
-    auto First  = World.SpawnActor<FTickCountActor>();
-    auto Second = World.SpawnActor<FTickCountActor>();
-    auto Third  = World.SpawnActor<FTickCountActor>();
-    auto Fourth = World.SpawnActor<FTickCountActor>();
+    auto FirstSpawn = World.SpawnActor<FTickCountActor>();
+    LUMEN_CHECK_HAS_VALUE( FirstSpawn );
+    auto First = *FirstSpawn;
 
-    const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( 0.0 );
+    auto SecondSpawn = World.SpawnActor<FTickCountActor>();
+    LUMEN_CHECK_HAS_VALUE( SecondSpawn );
+    auto Second = *SecondSpawn;
+
+    auto ThirdSpawn = World.SpawnActor<FTickCountActor>();
+    LUMEN_CHECK_HAS_VALUE( ThirdSpawn );
+    auto Third = *ThirdSpawn;
+
+    auto FourthSpawn = World.SpawnActor<FTickCountActor>();
+    LUMEN_CHECK_HAS_VALUE( FourthSpawn );
+    auto Fourth = *FourthSpawn;
+
+    const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( Result );
     LUMEN_CHECK_EQ( Result->DispatchedTaskCount, 4ULL );
 
@@ -320,16 +342,21 @@ LUMEN_TEST( FWorld_DeterministicTick, EmittedMessagesAreConsumedOnNextTick )
     FWorld World;
     TVector<UInt32> Received;
 
-    auto Receiver = World.SpawnActor<FCollectingActor>( &Received );
-    auto Sender   = World.SpawnActor<FEmittingActor>( Receiver->GetId(), 1U );
+    auto ReceiverSpawn = World.SpawnActor<FCollectingActor>( &Received );
+    LUMEN_CHECK_HAS_VALUE( ReceiverSpawn );
+    auto Receiver = *ReceiverSpawn;
 
-    const TExpected<FWorldTickResult, EWorldTickError> EmitTick = World.TryTick( 0.0 );
+    auto SenderSpawn = World.SpawnActor<FEmittingActor>( Receiver->GetId(), 1U );
+    LUMEN_CHECK_HAS_VALUE( SenderSpawn );
+    auto Sender = *SenderSpawn;
+
+    const TExpected<FWorldTickResult, EWorldTickError> EmitTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( EmitTick );
     LUMEN_CHECK_EQ( Sender->GetEmittedCount(), 1U );
     LUMEN_CHECK_EQ( Sender->GetLastError(), 0U );
     LUMEN_CHECK_EQ( Received.size(), 0ULL );
 
-    const TExpected<FWorldTickResult, EWorldTickError> ConsumeTick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> ConsumeTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( ConsumeTick );
     LUMEN_CHECK_EQ( EmitTick->RoutedMessageCount, 1ULL );
     LUMEN_CHECK_EQ( Received.size(), 1ULL );
@@ -339,7 +366,9 @@ LUMEN_TEST( FWorld_DeterministicTick, EmittedMessagesAreConsumedOnNextTick )
 LUMEN_TEST( FWorld_DeterministicTick, MessageBudgetCapsWorkPerTick )
 {
     FWorld World;
-    auto Receiver          = World.SpawnActor<FTickCountActor>();
+    auto ReceiverSpawn = World.SpawnActor<FTickCountActor>();
+    LUMEN_CHECK_HAS_VALUE( ReceiverSpawn );
+    auto Receiver          = *ReceiverSpawn;
     const FActorRef Sender = Receiver->GetRef();
 
     constexpr UInt32 MessageCount = 150U;
@@ -347,14 +376,14 @@ LUMEN_TEST( FWorld_DeterministicTick, MessageBudgetCapsWorkPerTick )
 
     for ( UInt32 Index = 0U; Index < MessageCount; ++Index )
     {
-        Sender.EnqueueMessage( FMessage::Make( 72U, 0ULL ) );
+        LUMEN_CHECK_HAS_VALUE( Sender.EnqueueMessage( FMessage::Make( 72U, 0ULL ) ) );
     }
 
-    const TExpected<FWorldTickResult, EWorldTickError> FirstTick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> FirstTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( FirstTick );
     LUMEN_CHECK_EQ( Receiver->GetReceiveCount(), FWorld::MaxMessagesPerTick );
 
-    const TExpected<FWorldTickResult, EWorldTickError> SecondTick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> SecondTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( SecondTick );
     LUMEN_CHECK_EQ( Receiver->GetReceiveCount(), MessageCount );
 }

@@ -26,7 +26,7 @@ class SCENE_EXPORT AActor : public FNonCopyable
 {
 public:
 
-    explicit AActor ( ActorID InId ) noexcept;
+    explicit AActor ( FActorId InId ) noexcept;
     virtual ~AActor () noexcept;
 
 public:
@@ -52,8 +52,8 @@ public:
     /** @brief Enqueues through this actor's mailbox, unless logically retired. */
     Bool EnqueueMessage ( const FMessage &InMessage ) noexcept;
 
-    /** @brief Emits through the world outbox during a task, or uses legacy routing outside one. */
-    [[nodiscard]] TExpected<void, EActorSendError> TrySendMessage ( ActorID InTarget, const FMessage &InMessage ) noexcept;
+    /** @brief Emits through the world outbox during a task, or routes directly outside one. */
+    [[nodiscard]] TExpected<void, EActorSendError> SendMessage ( FActorId InTarget, const FMessage &InMessage ) noexcept;
 
     /** @brief Freezes the mailbox tick boundary. Called by FWorld::Tick. */
     void BeginTick () noexcept;
@@ -61,14 +61,14 @@ public:
     /** @brief Clears the mailbox tick boundary. Called by FWorld::Tick. */
     void EndTick () noexcept;
 
-    /** @brief Standalone compatibility adapter processing mail then executing the selected tick. */
+    /** @brief Processes pending messages and executes the selected tick for a standalone actor. */
     void RunFrame ( Float64 InDeltaTime, UInt32 InMaxMessages = 0U ) noexcept;
 
     /** @brief Retrieves the unique type ID for this actor instance. */
     [[nodiscard]] virtual USize GetTypeID () const noexcept = 0;
 
     /** @brief Retrieves the generation-aware actor ID. */
-    [[nodiscard]] ActorID GetId () const noexcept;
+    [[nodiscard]] FActorId GetId () const noexcept;
 
     /** @brief Retrieves a non-owning communication handle. */
     [[nodiscard]] FActorRef GetRef () const noexcept;
@@ -80,6 +80,9 @@ protected:
 
     /** @brief Provides access to the mailbox for subclasses (e.g. for Reserve()). */
     [[nodiscard]] FMailBox &GetMailbox () noexcept;
+
+    /** @brief Provides access to the emission outbox for typed subclasses (event emission). */
+    [[nodiscard]] FActorEmitContext &GetEmitContext () noexcept;
 
 private:
 
@@ -96,7 +99,7 @@ private:
 
 private:
 
-    ActorID Id = 0ULL;
+    FActorId Id = 0ULL;
     FMailBox Mailbox;
     FActorEmitContext EmitContext;
     TAtomic<EActorLifecycle> Lifecycle = { EActorLifecycle::Spawning };

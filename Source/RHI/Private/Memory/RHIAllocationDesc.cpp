@@ -14,7 +14,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIAllocationDesc::Validate () const noexc
 {
     if ( Size == 0ULL or not RHIIsPowerOfTwo( Alignment ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Allocation size and alignment are invalid" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Allocation size and alignment are invalid" ) );
     }
     return {};
 }

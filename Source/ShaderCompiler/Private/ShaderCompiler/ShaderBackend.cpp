@@ -15,10 +15,14 @@ Lumen::FStringView Lumen::FShaderSourceBackend::GetName () const noexcept
     return "GLSLSource";
 }
 
+/* */
+
 Lumen::ERenderShaderFormat Lumen::FShaderSourceBackend::GetOutputFormat () const noexcept
 {
     return ERenderShaderFormat::Source;
 }
+
+/* */
 
 Lumen::Bool Lumen::FShaderSourceBackend::Supports ( const ERenderShaderStage InStage,
                                                     const EShaderLanguage InLanguage ) const noexcept
@@ -26,6 +30,8 @@ Lumen::Bool Lumen::FShaderSourceBackend::Supports ( const ERenderShaderStage InS
     return InLanguage == EShaderLanguage::GLSL and
            ( InStage == ERenderShaderStage::Vertex or InStage == ERenderShaderStage::Pixel );
 }
+
+/* */
 
 Lumen::FShaderCompileOwnedResult
 Lumen::FShaderSourceBackend::Translate ( const FShaderCompileInput &InInput,
@@ -37,14 +43,24 @@ Lumen::FShaderSourceBackend::Translate ( const FShaderCompileInput &InInput,
                                                 "GLSL source backend does not support this stage/language pair." ) );
     }
 
+    /**
+     * INFO: Translates the shader source into a GLSL source string.
+     */
+
     FShaderCompileOutput Owned;
-    Owned.Format      = ERenderShaderFormat::Source;
-    Owned.Stage       = InInput.Stage;
-    Owned.EntryPoint  = InInput.EntryPoint;
+    Owned.Format     = ERenderShaderFormat::Source;
+    Owned.Stage      = InInput.Stage;
+    Owned.EntryPoint = InInput.EntryPoint;
+
+    /**
+     * INFO: Copies the preprocessed source into the output code.
+     */
+
     const Byte *Begin = reinterpret_cast<const Byte *>( InPreprocessed.Source.data() );
     Owned.Code.assign( Begin, Begin + InPreprocessed.Source.size() );
     Owned.ContentHash       = FHash::StringHash( InPreprocessed.Source );
     Owned.Stats.SourceBytes = InPreprocessed.Source.size();
     Owned.Stats.OutputBytes = Owned.Code.size();
+
     return Owned;
 }

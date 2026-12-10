@@ -2,10 +2,11 @@
 # Source/Meson/Private/meson.build
 # Builds each module's target from its Private/ sources.
 #
-# Reads  : ModuleDefinitions, PublicIncludes, GlobalModules, ALL_WARNINGS, OSName,
-#          PythonInterpreter, SourceGlobber,
+# Reads  : ModuleDefinitions, PublicIncludes, GlobalModules, GlobalModuleTargets, ALL_WARNINGS, OSName,
+#          PythonInterpreter, SourceGlobber, ShaderManifestGenerator, ShaderFileCopier,
 #          ModuleDefinition.get('Depends'), ModuleDefinition.get('PrivateDepends'),
-#          ModuleDefinition.get('TestsExcludeFiles')
+#          ModuleDefinition.get('TestsExcludeFiles'), ModuleDefinition.get('ResourceFiles'),
+#          ModuleDefinition.get('ShaderFiles'), ModuleDefinition.get('ExtraCppArgs')
 # Writes : GlobalModules, GlobalTestModules, GlobalModuleTargets, RuntimeLibraries
 #}
 
@@ -115,16 +116,118 @@ foreach ModuleDefinition : ModuleDefinitions
     ResolvedDependencies += ModuleDefinition.get('ExternalDeps', [])
     TargetDependencies += ModuleDefinition.get('ExternalDeps', [])
 
-    CompileArguments = ALL_WARNINGS + ModuleDefinition.get('ExtraCppArgs', [])
+    ModuleCompileArguments = ModuleDefinition.get('ExtraCppArgs', [])
+    if ModuleType == 'Game'
+        ModuleCompileArguments += '-DLUMEN_MODULE_NAME="@0@"'.format(ModuleName)
+    endif
+    CompileArguments = ALL_WARNINGS + ModuleCompileArguments
+
+    ResourceTargets = []
+    foreach ResourceFile : ModuleDefinition.get('ResourceFiles', [])
+        ResourceTargets += FileSystem.copyfile(ResourceFile, FileSystem.name(ResourceFile.full_path()))
+    endforeach
+
+    # ShaderFiles: module-scoped program copies, build-time interface cooking and a generated
+    # manifest unit. ResourceFiles above stays the flat loose-file contract for existing modules.
+    ShaderTargets = []
+    ShaderManifestTargets = []
+    ShaderFiles = ModuleDefinition.get('ShaderFiles', [])
+
+    if ShaderFiles.length() > 0
+        if ModuleType == 'StaticLibrary'
+            error('Module @0@: ShaderFiles is not supported for StaticLibrary modules (the generated manifest registrar would be dropped by the linker); use SharedLibrary or Executable.'.format(ModuleName))
+        endif
+
+        DeclaredResourcePaths = []
+        foreach DeclaredResource : ModuleDefinition.get('ResourceFiles', [])
+            DeclaredResourcePaths += DeclaredResource.full_path()
+        endforeach
+
+        ShaderPrograms = {}
+        ShaderProgramKeys = []
+        foreach ShaderFile : ShaderFiles
+            if DeclaredResourcePaths.contains(ShaderFile.full_path())
+                error('Module @0@: @1@ is listed in both ShaderFiles and ResourceFiles.'.format(ModuleName, FileSystem.name(ShaderFile.full_path())))
+            endif
+
+            ShaderFileName = FileSystem.name(ShaderFile.full_path())
+            if ShaderFileName.endswith('.vert')
+                ShaderStem = FileSystem.replace_suffix(ShaderFileName, '')
+                ShaderKind = 'Vertex'
+            elif ShaderFileName.endswith('.frag')
+                ShaderStem = FileSystem.replace_suffix(ShaderFileName, '')
+                ShaderKind = 'Pixel'
+            else
+                error('Module @0@: ShaderFiles entry @1@ is neither a .vert nor a .frag file.'.format(ModuleName, ShaderFileName))
+            endif
+
+            ShaderProgramKey = ShaderStem + ':' + ShaderKind
+            if ShaderProgramKeys.contains(ShaderProgramKey)
+                error('Module @0@: duplicate @1@ shader for program @2@.'.format(ModuleName, ShaderKind, ShaderStem))
+            endif
+            ShaderProgramKeys += ShaderProgramKey
+            ShaderPrograms += { ShaderStem : ShaderPrograms.get(ShaderStem, {}) + { ShaderKind : ShaderFile } }
+        endforeach
+
+        ShaderPairParts = []
+        ShaderCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+        foreach ShaderStem, ShaderProgram : ShaderPrograms
+            if not ShaderProgramKeys.contains(ShaderStem + ':Vertex') or not ShaderProgramKeys.contains(ShaderStem + ':Pixel')
+                error('Module @0@: shader program @1@ must declare both a .vert and a .frag file.'.format(ModuleName, ShaderStem))
+            endif
+
+            ShaderPairParts += '{"name":"@0@","vertex":"@1@/@2@","pixel":"@1@/@3@"}'.format(
+                ShaderStem,
+                ModuleName + ShaderCopyDirSuffix,
+                FileSystem.name(ShaderProgram.get('Vertex').full_path()),
+                FileSystem.name(ShaderProgram.get('Pixel').full_path()),
+            )
+            ShaderCopyCommand += [
+                ShaderProgram.get('Vertex'),
+                meson.current_build_dir() / (ModuleName + ShaderCopyDirSuffix) / FileSystem.name(ShaderProgram.get('Vertex').full_path()),
+                ShaderProgram.get('Pixel'),
+                meson.current_build_dir() / (ModuleName + ShaderCopyDirSuffix) / FileSystem.name(ShaderProgram.get('Pixel').full_path()),
+            ]
+        endforeach
+
+        ShaderTargets += custom_target(
+            ModuleName + 'ShaderCopies',
+            input : ShaderFiles + [ ShaderFileCopier ],
+            output : ModuleName + 'ShaderCopies.stamp',
+            command : ShaderCopyCommand,
+            build_by_default : true,
+        )
+
+        if not GlobalModuleTargets.has_key('ShadersTests')
+            error('Module @0@: ShaderFiles requires the ShadersTests module to be built first.'.format(ModuleName))
+        endif
+        ShaderTestExe = GlobalModuleTargets.get('ShadersTests')
+        ForwardGlslPath = meson.project_source_root() / 'Source' / 'Shaders' / 'Public' / 'Lumen' / 'Forward.glsl'
+
+        foreach ShaderStem, ShaderProgram : ShaderPrograms
+            ShaderTargets += custom_target(
+                ModuleName + '_' + ShaderStem + '_cook',
+                input : [ ShaderProgram.get('Vertex'), ShaderProgram.get('Pixel'), files(ForwardGlslPath) ],
+                output : ModuleName + '_' + ShaderStem + '.cook',
+                command : [ ShaderTestExe, '--forward', ForwardGlslPath, '--name', ShaderStem, '@INPUT0@', '@INPUT1@', '--stamp', '@OUTPUT@' ],
+                build_by_default : true,
+            )
+        endforeach
+
+        ShaderManifestTargets += custom_target(
+            ModuleName + 'ShaderManifest',
+            input : [ ShaderManifestGenerator ] + ShaderFiles,
+            output : ModuleName + 'ShaderManifest.cpp',
+            command : [ PythonInterpreter, ShaderManifestGenerator, '--module', ModuleName, '--out', '@OUTPUT@', '--pairs', '[' + ','.join(ShaderPairParts) + ']' ],
+            build_by_default : true,
+        )
+    endif
 
     if ModuleType == 'Executable'
         MainFilePath = RelPrivatePath / 'Main.cpp'
         MainSources = []
         LibrarySources = PrivateSources
 
-        # An executable is not required to provide its own main: libLaunch
-        # exports one. files() fails on a missing path, so only look for
-        # Main.cpp when it actually exists.
         if FileSystem.is_file(MainFilePath)
             MainFile = files(MainFilePath)[0]
             foreach SourcePath : PrivateSources
@@ -147,7 +250,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
         if LibrarySources.length() > 0
             ModuleLibrary = static_library(
-                ModuleName + 'Lib', LibrarySources,
+                ModuleName + 'Lib', LibrarySources + ResourceTargets + ShaderTargets,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 cpp_args : CompileArguments,
@@ -155,8 +258,10 @@ foreach ModuleDefinition : ModuleDefinitions
                 install : false,
             )
 
+            # The manifest unit lives only in the executable: in the split topology the
+            # archive copy would be an unreferenced registrar the linker may drop or pull.
             ModuleTarget = executable(
-                ModuleName, MainSources,
+                ModuleName, MainSources + ResourceTargets + ShaderTargets + ShaderManifestTargets,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 link_with : ModuleLibrary,
@@ -171,7 +276,7 @@ foreach ModuleDefinition : ModuleDefinitions
             )
         else
             ModuleTarget = executable(
-                ModuleName, MainSources,
+                ModuleName, MainSources + ResourceTargets + ShaderTargets + ShaderManifestTargets,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 cpp_args : CompileArguments,
@@ -183,6 +288,45 @@ foreach ModuleDefinition : ModuleDefinitions
                 dependencies : ResolvedDependencies,
             )
         endif
+
+    elif ModuleType == 'Game'
+        GameMain = configure_file(
+            input : meson.project_source_root() / 'Scripts' / 'Meson' / 'GameMain.cpp.inl',
+            output : ModuleName + 'Main.cpp',
+            copy : true,
+        )
+        ModuleLibrary = static_library(
+            ModuleName + 'Module', PrivateSources + ResourceTargets + ShaderTargets + ShaderManifestTargets,
+            include_directories : IncludeDirectories,
+            dependencies : TargetDependencies,
+            cpp_args : CompileArguments,
+            c_args : CompileArguments,
+            install : false,
+        )
+
+        # Keep the bootstrap and shader manifest registrars in the executable, while
+        # consumers of the public game API link only the objects they reference.
+        ModuleTarget = executable(
+            ModuleName, [ GameMain ] + ResourceTargets + ShaderTargets,
+            include_directories : IncludeDirectories,
+            dependencies : TargetDependencies,
+            link_whole : ModuleLibrary,
+            cpp_args : CompileArguments,
+            c_args : CompileArguments,
+            install : true,
+        )
+        ModuleDependency = declare_dependency(
+            include_directories : PublicIncludeDirectories,
+            link_with : ModuleLibrary,
+            dependencies : ResolvedDependencies,
+            compile_args : ModuleCompileArguments,
+        )
+        ModuleTestDependency = declare_dependency(
+            include_directories : PublicIncludeDirectories,
+            link_whole : ModuleLibrary,
+            dependencies : TargetDependencies,
+            compile_args : ModuleCompileArguments,
+        )
 
     elif ModuleType == 'SharedLibrary'
         ExportConfiguration = configuration_data()
@@ -199,12 +343,10 @@ foreach ModuleDefinition : ModuleDefinitions
         PublicIncludeDirectories += ExportIncludeDirectories
         BuildDefines = ['-D' + ModuleName.to_upper() + '_BUILD_SHARED']
 
-        # On Windows the loader looks in the executable's directory first. Installing
-        # the DLLs next to the executables removes any PATH requirement.
         SharedLibraryInstallDir = OSName == 'windows' ? get_option('bindir') : []
 
         ModuleImpl = static_library(
-            ModuleName + 'Impl', PrivateSources,
+            ModuleName + 'Impl', PrivateSources + ResourceTargets + ShaderTargets + ShaderManifestTargets,
             include_directories : IncludeDirectories,
             dependencies : TargetDependencies,
             cpp_args : CompileArguments + BuildDefines,
@@ -240,7 +382,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
         if HasTestExclusions
             ModuleTestImpl = static_library(
-                ModuleName + 'TestImpl', TestPrivateSources,
+                ModuleName + 'TestImpl', TestPrivateSources + ResourceTargets + ShaderTargets + ShaderManifestTargets,
                 include_directories : IncludeDirectories,
                 dependencies : TargetDependencies,
                 cpp_args : CompileArguments + BuildDefines,
@@ -257,7 +399,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
     elif ModuleType == 'StaticLibrary'
         ModuleTarget = static_library(
-            ModuleName, PrivateSources,
+            ModuleName, PrivateSources + ResourceTargets + ShaderTargets + ShaderManifestTargets,
             include_directories : IncludeDirectories,
             dependencies : TargetDependencies,
             cpp_args : CompileArguments,
@@ -274,7 +416,7 @@ foreach ModuleDefinition : ModuleDefinitions
         error('Unknown module type: @0@'.format(ModuleType))
     endif
 
-    if ModuleType != 'SharedLibrary'
+    if ModuleType == 'Executable' or ModuleType == 'StaticLibrary'
         ModuleTestDependency = ModuleDependency
     endif
 

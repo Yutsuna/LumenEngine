@@ -6,7 +6,7 @@
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/RHITextureDesc.hpp>
 #include <RHI/Resources/RHITextureViewDesc.hpp>
-#include <Renderer/Execution/RenderExecutionError.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderTarget.hpp>
 #include <utility>
 
@@ -14,7 +14,7 @@
  * Public
  */
 
-Lumen::TExpected<Lumen::FRenderTarget, Lumen::ERendererError>
+Lumen::TExpected<Lumen::FRenderTarget, Lumen::FRendererError>
 Lumen::FRenderTarget::Create ( RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InExtent, const Bool bInCopySource ) noexcept
 {
     /**
@@ -49,7 +49,7 @@ const Lumen::RHI::FRHIExtent3D &Lumen::FRenderTarget::GetExtent () const noexcep
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRenderTarget::Resize ( RHI::IRHIDevice &InDevice,
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderTarget::Resize ( RHI::IRHIDevice &InDevice,
                                                                              const RHI::FRHIExtent3D &InExtent ) noexcept
 {
     LUMEN_EXPECT( Replacement, Create( InDevice, InExtent, bCopySource ) );
@@ -72,7 +72,7 @@ Lumen::FRenderTarget::FRenderTarget ( TSharedRef<RHI::IRHITexture> InTexture,
 
 /* */
 
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::ERendererError> Lumen::FRenderTarget::CreateTexture (
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::FRendererError> Lumen::FRenderTarget::CreateTexture (
     RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InExtent, const Bool bInCopySource ) noexcept
 {
     /**
@@ -89,23 +89,18 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::ERendererErr
      * INFO: Create the RGBA8 texture at the requested extent.
      */
 
-    const TExpected<TSharedRef<RHI::IRHITexture>, RHI::FRHIError> TextureResult = InDevice.CreateTexture( {
-        .Extent         = InExtent,
-        .Format         = RHI::ERHIFormat::RGBA8Unorm,
-        .Usage          = Usage,
-        .OptimizedClear = RHI::FRHIColorClearValue{},
-    } );
-
-    if ( not TextureResult ) [[unlikely]]
-    {
-        return RenderCreationFailed();
-    }
-    return *TextureResult;
+    LUMEN_EXPECT( Texture, InDevice.CreateTexture( {
+                               .Extent         = InExtent,
+                               .Format         = RHI::ERHIFormat::RGBA8Unorm,
+                               .Usage          = Usage,
+                               .OptimizedClear = RHI::FRHIColorClearValue{},
+                           } ) );
+    return Texture;
 }
 
 /* */
 
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITextureView>, Lumen::ERendererError>
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITextureView>, Lumen::FRendererError>
 Lumen::FRenderTarget::CreateView ( RHI::IRHIDevice &InDevice, const TSharedRef<RHI::IRHITexture> &InTexture ) noexcept
 {
     /**
@@ -113,11 +108,7 @@ Lumen::FRenderTarget::CreateView ( RHI::IRHIDevice &InDevice, const TSharedRef<R
      */
 
     RHI::FRHITextureViewDesc ViewDesc;
-    ViewDesc.Texture                                                             = InTexture;
-    const TExpected<TSharedRef<RHI::IRHITextureView>, RHI::FRHIError> ViewResult = InDevice.CreateTextureView( ViewDesc );
-    if ( not ViewResult ) [[unlikely]]
-    {
-        return RenderCreationFailed();
-    }
-    return *ViewResult;
+    ViewDesc.Texture = InTexture;
+    LUMEN_EXPECT( View, InDevice.CreateTextureView( ViewDesc ) );
+    return View;
 }

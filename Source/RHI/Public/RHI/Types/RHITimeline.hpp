@@ -1,6 +1,6 @@
 /**
  * @file RHITimeline.hpp
- * @brief Defines timeline values and frame completion tokens.
+ * @brief Defines timeline values.
  */
 #pragma once
 
@@ -27,16 +27,6 @@ namespace RHI
             return Value != 0ULL;
         }
         friend constexpr auto operator<=>( const FRHITimelineValue &, const FRHITimelineValue & ) = default;
-    };
-
-    /**
-     * @struct FRHIFrameToken
-     * @brief Associates a CPU frame index with GPU completion.
-     */
-    struct FRHIFrameToken
-    {
-        UInt64 FrameIndex            = 0ULL;
-        FRHITimelineValue Completion = {};
     };
 
     /** @return True when Completed reaches or exceeds Required. */

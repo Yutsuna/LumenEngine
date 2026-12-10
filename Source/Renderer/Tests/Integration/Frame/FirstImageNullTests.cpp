@@ -5,6 +5,9 @@
 
 #include <Renderer/Backend/StartWithTestDevice.hpp>
 #include <Renderer/Execution/Renderer.hpp>
+#include <Renderer/Execution/RendererSession.hpp>
+
+#include <Memory/SharedPtr.hpp>
 
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 
@@ -20,6 +23,7 @@
 #include <Rendering/RenderSnapshotStream.hpp>
 #include <Rendering/SceneExtractor.hpp>
 
+#include <Templates/Array.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <array>
@@ -31,7 +35,7 @@ namespace
 {
 
     constexpr UInt64 FirstWorldId = 90001ULL;
-    constexpr FRenderAssetId QuadAsset{ 7ULL };
+    constexpr FRenderGeometryId QuadAsset{ 7ULL };
     constexpr FRenderProxyId QuadProxy{ 11ULL };
     constexpr FRenderProxyId CameraProxy{ 3ULL };
 
@@ -39,8 +43,8 @@ namespace
     {
         return FRenderShaderSet{ .VertexBytecode   = { Byte{ 1U } },
                                  .PixelBytecode    = { Byte{ 1U } },
-                                 .VertexEntryPoint = "Main",
-                                 .PixelEntryPoint  = "Main",
+                                 .VertexEntryPoint = "main",
+                                 .PixelEntryPoint  = "main",
                                  .Format           = ERenderShaderFormat::Null };
     }
 
@@ -51,6 +55,16 @@ namespace
             Maths::FVec3f{ 0.5F, -0.5F, 0.0F },
             Maths::FVec3f{ 0.5F, 0.5F, 0.0F },
             Maths::FVec3f{ -0.5F, 0.5F, 0.0F },
+        };
+    }
+
+    [[nodiscard]] TArray<Maths::FVec3f, 4U> MakeQuadColors () noexcept
+    {
+        return {
+            Maths::FVec3f{ 1.0F, 0.0F, 0.0F },
+            Maths::FVec3f{ 0.0F, 1.0F, 0.0F },
+            Maths::FVec3f{ 0.0F, 0.0F, 1.0F },
+            Maths::FVec3f{ 1.0F, 1.0F, 1.0F },
         };
     }
 
@@ -65,11 +79,11 @@ namespace
             FRenderTransformRecord{ .ProxyId = CameraProxy, .Flags = ERenderTransformFlags::Visible },
             FRenderTransformRecord{ .ProxyId = QuadProxy, .Flags = ERenderTransformFlags::Visible },
         };
-        const FRenderMeshRecord Mesh{ .ProxyId         = QuadProxy,
-                                      .MeshAssetId     = QuadAsset,
-                                      .MaterialAssetId = FRenderAssetId( 8ULL ),
-                                      .TransformIndex  = 1ULL,
-                                      .Flags           = ERenderMeshFlags::Visible };
+        const FRenderMeshRecord Mesh{ .ProxyId        = QuadProxy,
+                                      .GeometryId     = QuadAsset,
+                                      .MaterialId     = FRenderMaterialId( 8ULL ),
+                                      .TransformIndex = 1ULL,
+                                      .Flags          = ERenderMeshFlags::Visible };
         const FRenderCameraRecord Camera{ .ProxyId = CameraProxy, .Flags = ERenderCameraFlags::Active };
         const std::array<FRenderMeshRecord, 1U> MeshStorage = { Mesh };
         const TSpan<const FRenderMeshRecord> Meshes =
@@ -121,9 +135,11 @@ namespace
                                               FRenderSnapshotStream &InStream,
                                               const TSharedPtr<RHI::IRHISwapchain> &InSwapchain = {} )
     {
-        const auto Vertices = MakeQuadVertices();
-        const auto Indices  = MakeQuadIndices();
-        LUMEN_CHECK_HAS_VALUE( InRenderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Indices = Indices } ) );
+        const auto Vertices                    = MakeQuadVertices();
+        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
+        const auto Indices                     = MakeQuadIndices();
+        LUMEN_CHECK_HAS_VALUE(
+            InRenderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
         const FRendererDesc Desc{
             .SnapshotStream  = &InStream,
             .Extent          = { 64U, 64U, 1U },
@@ -318,6 +334,242 @@ namespace
         Renderer.SwapStatusBuffers();
         LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::DeviceLost );
         LUMEN_CHECK_EQ( Renderer.GetStatus().PresentCount, 0ULL );
+        Renderer.RequestStop();
+        Renderer.Join();
+    }
+
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, MaterialsBootstrapForwardBeforeAndAfterStart )
+    {
+        const auto CheckBootstrap = [] ( const Bool bDynamic )
+        {
+            RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+            const auto DeviceResult                           = Factory.CreateDevice( false );
+            LUMEN_CHECK_HAS_VALUE( DeviceResult );
+            if ( not DeviceResult )
+            {
+                return;
+            }
+
+            FRenderSnapshotStream Stream(
+                { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+            FSceneExtractor Extractor( Stream );
+            LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
+
+            FRenderer Renderer;
+            const auto Vertices                    = MakeQuadVertices();
+            const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
+            const auto Indices                     = MakeQuadIndices();
+            LUMEN_CHECK_HAS_VALUE(
+                Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+
+            const TSharedPtr<const FRenderShaderSet> Shaders = MakeShared<const FRenderShaderSet>( MakeNullShaders() );
+            const FRenderMaterialAssetDesc Material{
+                .Id = FRenderMaterialId{ 8ULL }, .Shaders = Shaders, .Cull = ERenderCullMode::None };
+            if ( not bDynamic )
+            {
+                LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial( Material ) );
+            }
+
+            const FRendererDesc Desc{
+                .SnapshotStream  = &Stream,
+                .Extent          = { 64U, 64U, 1U },
+                .NativeWindow    = {},
+                .Backend         = ERendererBackend::Null,
+                .CommandCapacity = 64ULL,
+                .Shaders         = {},
+                .ProxyCapacity   = 32ULL,
+                .AssetCapacity   = 8ULL,
+                .Readback        = {},
+                .Feature         = {},
+            };
+            LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
+            if ( bDynamic )
+            {
+                LUMEN_CHECK_HAS_VALUE( Renderer.RequestCreateMaterial( Material ) );
+            }
+
+            RequestFrame( Renderer, 1ULL );
+            WaitForFrame( Renderer, 1ULL );
+            Renderer.SwapStatusBuffers();
+            const FRenderFrameStatus &Status = Renderer.GetStatus();
+            LUMEN_CHECK_EQ( Status.DrawCallCount, 1ULL );
+            LUMEN_CHECK_EQ( Status.ProxyCount, 1ULL );
+            LUMEN_CHECK_EQ( Status.SnapshotMeshCount, 1ULL );
+            LUMEN_CHECK_EQ( Status.RejectedProxyCount, 0ULL );
+            LUMEN_CHECK_TRUE( Status.bHasActiveCamera );
+            LUMEN_CHECK_TRUE( Status.bHasForwardPass );
+            LUMEN_CHECK_FALSE( Status.bHasCustomFeature );
+            Renderer.RequestStop();
+            Renderer.Join();
+        };
+
+        CheckBootstrap( false );
+        CheckBootstrap( true );
+    }
+
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, UndersizedInlineConstantsRejectStart )
+    {
+        /** A block too small for View, Projection and World is rejected before the renderer starts. */
+
+        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+        const auto DeviceResult                           = Factory.CreateDevice( false );
+        LUMEN_CHECK_HAS_VALUE( DeviceResult );
+        if ( not DeviceResult )
+        {
+            return;
+        }
+
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
+
+        FRenderer Renderer;
+        const auto Vertices                    = MakeQuadVertices();
+        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
+        const auto Indices                     = MakeQuadIndices();
+        LUMEN_CHECK_HAS_VALUE(
+            Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+
+        FRenderShaderSet UndersizedShaders    = MakeNullShaders();
+        UndersizedShaders.InlineConstantBytes = 128U;
+
+        const FRendererDesc Desc{
+            .SnapshotStream  = &Stream,
+            .Extent          = { 64U, 64U, 1U },
+            .NativeWindow    = {},
+            .Backend         = ERendererBackend::Null,
+            .CommandCapacity = 64ULL,
+            .Shaders         = UndersizedShaders,
+            .ProxyCapacity   = 32ULL,
+            .AssetCapacity   = 8ULL,
+            .Readback        = {},
+            .Feature         = {},
+        };
+        /**
+         * INFO: A failed check throws, and ~FRenderer stops/joins on unwinding, so no cleanup branch is needed here.
+         */
+        const auto Started = StartWithTestDevice( Renderer, *DeviceResult, Desc );
+        LUMEN_CHECK_HAS_ERROR( Started );
+        LUMEN_CHECK_EQ( Started.Error().Code, ERendererError::InvalidDesc );
+        LUMEN_CHECK_TRUE( Started.Error().Message.find( "192" ) != FString::npos );
+    }
+
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, PipelineCacheSharesByShaderAndCullAndEvictsOnRelease )
+    {
+        /**
+         * INFO: Three materials over one shared shader set: two share the (set, None) pipeline
+         *       key, one differs by culling. With the pinned session default the cache holds
+         *       three entries after the first frame; releasing both None materials evicts
+         *       their shared entry (proxies fall back to the default), and releasing the last
+         *       material leaves only the pinned default: churn cannot grow the cache.
+         */
+
+        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+        const auto DeviceResult                           = Factory.CreateDevice( true );
+        LUMEN_CHECK_HAS_VALUE( DeviceResult );
+        if ( not DeviceResult )
+        {
+            return;
+        }
+
+        constexpr FRenderProxyId SecondProxy{ 12ULL };
+        constexpr FRenderProxyId ThirdProxy{ 13ULL };
+        constexpr FRenderMaterialId MaterialNoneFirst{ 10ULL };
+        constexpr FRenderMaterialId MaterialNoneSecond{ 11ULL };
+        constexpr FRenderMaterialId MaterialBack{ 12ULL };
+
+        const auto PublishThreeProxies = [&] ( FSceneExtractor &InExtractor, const UInt64 InFrameIndex ) noexcept
+        {
+            const std::array<FRenderTransformRecord, 4U> Transforms = {
+                FRenderTransformRecord{ .ProxyId = CameraProxy, .Flags = ERenderTransformFlags::Visible },
+                FRenderTransformRecord{ .ProxyId = QuadProxy, .Flags = ERenderTransformFlags::Visible },
+                FRenderTransformRecord{ .ProxyId = SecondProxy, .Flags = ERenderTransformFlags::Visible },
+                FRenderTransformRecord{ .ProxyId = ThirdProxy, .Flags = ERenderTransformFlags::Visible },
+            };
+            const std::array<FRenderMeshRecord, 3U> Meshes = {
+                FRenderMeshRecord{ .ProxyId        = QuadProxy,
+                                   .GeometryId     = QuadAsset,
+                                   .MaterialId     = MaterialNoneFirst,
+                                   .TransformIndex = 1ULL,
+                                   .Flags          = ERenderMeshFlags::Visible },
+                FRenderMeshRecord{ .ProxyId        = SecondProxy,
+                                   .GeometryId     = QuadAsset,
+                                   .MaterialId     = MaterialNoneSecond,
+                                   .TransformIndex = 2ULL,
+                                   .Flags          = ERenderMeshFlags::Visible },
+                FRenderMeshRecord{ .ProxyId        = ThirdProxy,
+                                   .GeometryId     = QuadAsset,
+                                   .MaterialId     = MaterialBack,
+                                   .TransformIndex = 3ULL,
+                                   .Flags          = ERenderMeshFlags::Visible },
+            };
+            const FRenderCameraRecord Camera{ .ProxyId = CameraProxy, .Flags = ERenderCameraFlags::Active };
+            return InExtractor
+                .Publish( { .WorldId    = FirstWorldId,
+                            .FrameIndex = InFrameIndex,
+                            .Transforms = TSpan<const FRenderTransformRecord>( Transforms.data(), Transforms.size() ),
+                            .Meshes     = TSpan<const FRenderMeshRecord>( Meshes.data(), Meshes.size() ),
+                            .Cameras    = TSpan<const FRenderCameraRecord>( &Camera, 1U ) } )
+                .HasValue();
+        };
+
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_TRUE( PublishThreeProxies( Extractor, 1ULL ) );
+
+        const TSharedPtr<const FRenderShaderSet> SharedSet = MakeShared<const FRenderShaderSet>( MakeNullShaders() );
+
+        FRenderer Renderer;
+        const auto Vertices                    = MakeQuadVertices();
+        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
+        const auto Indices                     = MakeQuadIndices();
+        LUMEN_CHECK_HAS_VALUE(
+            Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            FRenderMaterialAssetDesc{ .Id = MaterialNoneFirst, .Shaders = SharedSet, .Cull = ERenderCullMode::None } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            FRenderMaterialAssetDesc{ .Id = MaterialNoneSecond, .Shaders = SharedSet, .Cull = ERenderCullMode::None } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            FRenderMaterialAssetDesc{ .Id = MaterialBack, .Shaders = SharedSet, .Cull = ERenderCullMode::Back } ) );
+
+        const FRendererDesc Desc{
+            .SnapshotStream  = &Stream,
+            .Extent          = { 64U, 64U, 1U },
+            .NativeWindow    = {},
+            .Backend         = ERendererBackend::Null,
+            .CommandCapacity = 64ULL,
+            .Shaders         = MakeNullShaders(),
+            .ProxyCapacity   = 32ULL,
+            .AssetCapacity   = 8ULL,
+            .Readback        = {},
+            .Feature         = {},
+        };
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
+
+        RequestFrame( Renderer, 1ULL );
+        WaitForFrame( Renderer, 1ULL );
+        Renderer.SwapStatusBuffers();
+        LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, 3ULL );
+        LUMEN_CHECK_EQ( FRendererInternalAccess::GetPipelineCacheSize( Renderer ), 3ULL );
+
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestReleaseMaterial( MaterialNoneFirst ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestReleaseMaterial( MaterialNoneSecond ) );
+        LUMEN_CHECK_TRUE( PublishThreeProxies( Extractor, 2ULL ) );
+        RequestFrame( Renderer, 2ULL );
+        WaitForFrame( Renderer, 2ULL );
+        Renderer.SwapStatusBuffers();
+        LUMEN_CHECK_EQ( FRendererInternalAccess::GetPipelineCacheSize( Renderer ), 2ULL );
+
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestReleaseMaterial( MaterialBack ) );
+        LUMEN_CHECK_TRUE( PublishThreeProxies( Extractor, 3ULL ) );
+        RequestFrame( Renderer, 3ULL );
+        WaitForFrame( Renderer, 3ULL );
+        Renderer.SwapStatusBuffers();
+        LUMEN_CHECK_EQ( FRendererInternalAccess::GetPipelineCacheSize( Renderer ), 1ULL );
+        LUMEN_CHECK_TRUE( Renderer.DrainAssetFailures().empty() );
+
         Renderer.RequestStop();
         Renderer.Join();
     }

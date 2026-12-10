@@ -53,13 +53,13 @@ Lumen::FShaderPreprocessResult Lumen::FShaderPreprocessor::Run ( const FShaderCo
      * INFO: Detect missing version directive and emit diagnostic if in strict mode
      */
 
-    LUMEN_TRY_EXPECT_ERROR( ValidateVersionDirective( Output, Context, InInput ) );
+    LUMEN_TRY( ValidateVersionDirective( Output, Context, InInput ) );
 
     /**
      * INFO: Expand root source into output
      */
 
-    LUMEN_TRY_EXPECT_ERROR( EmitExpandedSource( Output, std::move( Context ), InInput, InFileSystem ) );
+    LUMEN_TRY( EmitExpandedSource( Output, std::move( Context ), InInput, InFileSystem ) );
     return Output;
 }
 
@@ -163,6 +163,6 @@ Lumen::FShaderPreprocessor::EmitExpandedSource ( FShaderPreprocessOutput &InOutO
      */
 
     FShaderIncludeExpander Expander( InInput, InFileSystem, InOutOutput, Emitter );
-    LUMEN_TRY_EXPECT_ERROR( Expander.ExpandRoot( InContext.Normalized, InContext.Root.File.ResolvedPath, RootSourceId ) );
+    LUMEN_TRY( Expander.ExpandRoot( InContext.Normalized, InContext.Root.File.ResolvedPath, RootSourceId ) );
     return {};
 }

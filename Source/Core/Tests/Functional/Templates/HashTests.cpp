@@ -30,6 +30,22 @@ LUMEN_TEST( FHash, DifferentContentProducesDifferentHash )
     LUMEN_CHECK_NOT_EQ( FHash::StringHash( "Alpha" ), FHash::StringHash( "Beta" ) );
 }
 
+LUMEN_TEST( FHash, StringHashEvaluatesInConstantExpressions )
+{
+    /**
+     * INFO: Actor message schemas derive their stable identity from StringHash at compile time; the hash must
+     *       therefore be usable in constant expressions (it was not while its implementation reinterpreted the
+     *       character storage as bytes). The constant and runtime evaluations must agree bit for bit.
+     */
+    constexpr UInt64 ConstantHash = FHash::StringHash( "Lumen.Camera.SetPose" );
+
+    static_assert( ConstantHash != 0ULL );
+
+    const FString RuntimeName( "Lumen.Camera.SetPose" );
+
+    LUMEN_CHECK_EQ( ConstantHash, FHash::StringHash( FStringView( RuntimeName ) ) );
+}
+
 LUMEN_TEST( FHash, CombineIsOrderSensitive )
 {
     const UInt64 HashA = FHash::HashCombine( FHash::StringHash( "A" ), FHash::StringHash( "B" ) );

@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <LaunchExport.hpp>
+
 #include <Core/CoreTypes.hpp>
 #include <Logging/LoggingCategory.hpp>
 
@@ -51,7 +53,7 @@ namespace Launch
     /** @brief Builds the failure side of a TLaunchResult. */
     [[nodiscard]] inline TUnexpected<FLaunchError> LaunchFailure ( const ELaunchErrorCode InCode, FString InMessage ) noexcept;
 
-    extern const FLogCategory LaunchLog;
+    extern const LAUNCH_EXPORT FLogCategory LaunchLog;
 
 } // namespace Launch
 

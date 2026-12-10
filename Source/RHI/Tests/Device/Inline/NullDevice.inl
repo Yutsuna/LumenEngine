@@ -17,7 +17,7 @@ Lumen::RHI::Tests::FNullDevice::Unsupported ( const FStringView InOperation ) no
 {
     if ( TOptional<FRHIError> Error = CheckOperation( InOperation ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
-    return TUnexpected<FRHIError>( MakeRHIUnsupported( ERHIErrorCondition::Device, InOperation ) );
+    return MakeUnexpected<FRHIError>( MakeRHIUnsupported( ERHIErrorCondition::Device, InOperation ) );
 }

@@ -15,7 +15,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHILimits::Validate () const noexcept
                         RHIIsPowerOfTwo( MinBufferAlignment ) and RHIIsPowerOfTwo( MinTextureRowAlignment );
     if ( not bValid )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidArgument( ERHIErrorCondition::Limit, "RHI limits must be nonzero and alignments powers of two" ) );
     }
     return {};

@@ -1,6 +1,6 @@
 ---
 name: Core Abstractions
-description: How and when to use Lumen Core's Algo algorithms, TOptional, TExpected/TUnexpected, FMonadic and the LUMEN_* propagation macros — before/after cookbook for every important case, plus what cannot be simplified without a cost
+description: How and when to use Lumen Core's Algo algorithms, TOptional, TExpected/TUnexpected, FMonadic and the LUMEN_* propagation macros: before/after cookbook for every important case, plus what cannot be simplified without a cost
 ---
 
 # Core abstractions: before → after
@@ -11,7 +11,7 @@ layout) and `modules/Core.md` (what Core offers).
 
 **How to read this page.** Each section shows the code to avoid and the Lumen
 form to write instead. A file path after "After" points to an existing usage
-in the repository — open it for the surrounding context. Naming, typedefs and
+in the repository: open it for the surrounding context. Naming, typedefs and
 type conventions are those of `rules/coding-style.md`.
 
 Why bother: use the Lumen names throughout. Some of these types are
@@ -88,7 +88,7 @@ Algo::ForEach( Records, [] ( const FRecord &InRecord ) noexcept -> Bool
 ```
 
 Predicate comes **first**, action second. One pass, one predicate check per
-element — identical to the manual loop.
+element: identical to the manual loop.
 
 ## 1.4 `for` + `if` + `break` + pointer → `ForEachUntil( Range, Func )`
 
@@ -248,7 +248,7 @@ const Bool bClose = Algo::Equal( RangeA, RangeB,           // binary predicate o
     [] ( const FVec InA, const FVec InB ) noexcept -> Bool { return Equals( InA, InB ); } );
 ```
 
-`Sort` is in-place allocation-free introsort — prefer it. `StableSort` costs
+`Sort` is in-place allocation-free introsort: prefer it. `StableSort` costs
 O(n) memory. `Algo::Equal` is a single pass over both ranges and checks that
 both ended, so no separate `size()` comparison is needed.
 
@@ -361,11 +361,13 @@ TOptional<FStringView> GetTitle ( const WindowId InId ) const noexcept
 }
 ```
 
-Only valid in a function where `return {}` means empty — in practice a
+Only valid in a function where `return {}` means empty: in practice a
 `TOptional`-returning function. In `TExpected<void, E>`, `return {}` means
 **success** and would hide the miss. It declares two locals in the enclosing
 scope (`Var##LumenOptionalPriv` and `Var`), so terminate with `;` and do not
-reuse the name. Use `_` to discard the value: `LUMEN_OPTIONAL( _, Expr );`.
+reuse the name. To discard the value instead of binding it, use
+`LUMEN_TRY_OPTIONAL( Expr );`: same empty-optional return on absence, but no
+locals leak into the enclosing scope and it can be repeated.
 
 ## 2.6 Optional carries an error → `LUMEN_TRY_OPTIONAL_ERROR( Expr )`
 
@@ -387,7 +389,7 @@ LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "Queue::Submit" ) );
 Inverted check: **HasValue means error present**. It is a `do { … }
 while( false )` block (one local, `LumenOptionalError_`, no runtime loop)
 and returns `Internal::PropagateError( *Optional )` from the enclosing
-function — the optional's value, converted to the enclosing error type.
+function: the optional's value, converted to the enclosing error type.
 
 ---
 
@@ -415,7 +417,7 @@ TExpected<void, FError> Done;                        // default ctor = success
 return {};                                           // only for TExpected<void, E>
 ```
 
-## 3.2 Construct failure — every form
+## 3.2 Construct failure: every form
 
 Before:
 
@@ -438,7 +440,7 @@ return TExpected<Int32, FError>( Unexpect, FError{ MoveArgs... } );    // tag fo
 returns `TUnexpected<std::decay_t<E>>`, so construct `TUnexpected<E>`
 directly when the exact error type matters. `TExpected` also has a converting
 constructor from `TUnexpected<OtherErrorType>` requiring
-`CConstructibleFrom<ErrorType, OtherErrorType&&>` — useful for error upcasts.
+`CConstructibleFrom<ErrorType, OtherErrorType&&>`: useful for error upcasts.
 
 ## 3.3 Check / dereference / read the error
 
@@ -493,19 +495,21 @@ Config.Features12.pNext = &Config.Features13;
 Chain of validation calls (`RHI/Private/Device/RHIBackendSupport.cpp`):
 
 ```cpp
-LUMEN_EXPECT( _, InDesc.Validate() );                       // discard a void result
+LUMEN_TRY( InDesc.Validate() );                 // discard a void result: propagate, never bind it
 LUMEN_EXPECT( CapabilityValidation, InDesc.RequiredCapabilities.Validate() );
 LUMEN_EXPECT( ShaderFormatsCheck, ValidateShaderFormats( InAdapter, InDesc.RequiredCapabilities ) );
 return {};
 ```
 
-On failure it returns `Internal::PropagateResultError( Expr )` — the result's
+On failure it returns `Internal::PropagateResultError( Expr )`: the result's
 own error, converted to the enclosing error type; on success `Var` is an
 `auto&&` bound to the unwrapped value (for `TExpected<void, E>` an opaque
-placeholder — use the next macro for void results). Branch is marked
-`[[unlikely]]`; it is the same branch manual code needs, not an extra one.
+placeholder: bind it only if you need it; to discard a void result, use
+`LUMEN_TRY` in §3.5 instead of binding a throwaway name). Branch
+is marked `[[unlikely]]`; it is the same branch manual code needs, not an
+extra one.
 
-## 3.5 Propagate without unwrapping → `LUMEN_TRY_EXPECT_ERROR( Expr )`
+## 3.5 Propagate without unwrapping → `LUMEN_TRY( Expr )`
 
 Before / after (`RHI/Private/Commands/RHIRenderingDesc.cpp`):
 
@@ -517,12 +521,16 @@ auto Depth = DepthStencilAttachment.Validate( true );
 if ( not Depth ) { return MakeUnexpected( std::move( Depth ).Error() ); }
 
 // after
-LUMEN_TRY_EXPECT_ERROR( Attachment.Validate( false ) );
-LUMEN_TRY_EXPECT_ERROR( DepthStencilAttachment.Validate( true ) );
+LUMEN_TRY( Attachment.Validate( false ) );
+LUMEN_TRY( DepthStencilAttachment.Validate( true ) );
 ```
 
 `do { … } while( false )` block; no locals leak; use for void-valued
-validation results.
+validation results. Prefer it over unwrapping only to throw the payload away:
+the failure path is identical to `LUMEN_EXPECT`, but nothing is bound or
+unpacked, the temporary dies at the end of the statement (not the enclosing
+scope), and the macro can be repeated freely. The `TOptional` analogue is
+`LUMEN_TRY_OPTIONAL( Expr )`.
 
 ## 3.6 Map a value → `.Transform()`
 
@@ -665,7 +673,7 @@ return TExpected<UInt64, FError>( *Lookup )
 
 `AndThen` cannot turn `TOptional` into `TExpected`: there is no error to
 propagate on the empty path. Do not fake it with `ValueOr` (that would swallow
-the failure) — add the explicit branch.
+the failure): add the explicit branch.
 
 ---
 
@@ -677,12 +685,12 @@ the failure) — add the explicit branch.
 | `AndThen` | `TValueRef`, or none for `void` values | the callback's monadic container | empty / error |
 | `OrElse` | `Error()` for `TExpected`, none for `TOptional` | exact same container type | value present |
 | `Inspect` | `const T &`, or none for `void` values | same container (`Self&` for lvalue) | empty / error |
-| `ValueOr` | — | unwrapped `T` or fallback | (always evaluates fallback) |
-| `ValueOrElse` | — | unwrapped `T` or callback result | value present |
+| `ValueOr` | None | unwrapped `T` or fallback | (always evaluates fallback) |
+| `ValueOrElse` | None | unwrapped `T` or callback result | value present |
 
 All are `constexpr`; `Transform`, `AndThen`, `OrElse`, `ValueOr`, `ValueOrElse` are
 `[[nodiscard]]`; every success path is `[[likely]]`. `noexcept` is computed
-from the callbacks — mark them `noexcept`. `Transform` decays reference-return
+from the callbacks: mark them `noexcept`. `Transform` decays reference-return
 callbacks to values (no container of references). `Rebind<NewValueType>` is
 required on custom containers; hooks in `Templates/MonadicDetails.hpp` are
 `static MonadicFail( Src&& )`, `static MonadicEmplace( Func&&, Args&& )`,
@@ -699,7 +707,7 @@ Tests/contract: `Source/Core/Tests/Functional/Templates/MonadicTests.cpp`.
 Reported honestly, against the stated definition of slow: an unnecessary
 conditional, or a second pass where one pass sufficed.
 
-## 5.1 No extra cost — safe to adopt unconditionally
+## 5.1 No extra cost: safe to adopt unconditionally
 
 | Pattern | Why it is free |
 | --- | --- |
@@ -708,9 +716,9 @@ conditional, or a second pass where one pass sufficed.
 | `AnyOf` / `Find*` / `Algo::Equal` | One pass, early return where applicable. |
 | `LUMEN_EXPECT` / `LUMEN_TRY_*` | One `[[unlikely]]` branch (the one manual code needs); `do/while(false)` is optimized away. Success binds a reference without copying on lvalues and rvalues; failures forward `Error()`. |
 | `Transform` / `AndThen` / `Inspect` / `OrElse` on lvalues | One `Has()` check, then direct construction/return; no second pass. |
-| `not AnyOf( Range, not Pred )` for "all" | One pass, same predicate calls — no `AllOf` needed. |
+| `not AnyOf( Range, not Pred )` for "all" | One pass, same predicate calls: no `AllOf` needed. |
 
-## 5.2 Cannot be expressed with the current API — keep a manual loop
+## 5.2 Cannot be expressed with the current API: keep a manual loop
 
 | Case | Why | Do |
 | --- | --- | --- |
@@ -725,21 +733,21 @@ conditional, or a second pass where one pass sufficed.
 | Void-value `Transform` / `ValueOr` / `ValueOrElse` | Constraints exclude them. | `AndThen` with a zero-arg callback; `Inspect` for side effects. |
 | Container of references from `Transform` | Result references are deliberately decayed. | Store a pointer, or restructure the data flow. |
 
-## 5.3 Expressible, but has a measurable cost — measure before using in hot paths
+## 5.3 Expressible, but has a measurable cost: measure before using in hot paths
 
 | Case | Cost | Recommendation |
 | --- | --- | --- |
 | `Find*OrNone` on an **lvalue or borrowed range** | Returns `TOptional<ElementValue>` and copies the element (refcount bump for `TSharedRef`, string copy for `FString`). A non-borrowed rvalue range moves it instead. | Use the pointer overload (`FindIf`/`Find`) if identity suffices; see the real `LinuxApplication` example. |
 | `OrElse` on an **lvalue** | Success path copies the container (`CRecoverable` requires constructible-from-Self). | `std::move( Result ).OrElse( … )` when the source can be consumed. |
 | `ValueOr( ComputeFallback() )` | Fallback expression is evaluated **eagerly**, even on success. | Use `ValueOrElse( [] { return ComputeFallback(); } )` to produce it only on absence/error. |
-| `TOptional::Emplace()` on a known-empty optional | Calls `Reset()`, which checks `bHasValue` — one predictable extra branch. | Acceptable; only bypass if profiling says so. |
+| `TOptional::Emplace()` on a known-empty optional | Calls `Reset()`, which checks `bHasValue`: one predictable extra branch. | Acceptable; only bypass if profiling says so. |
 | `StableSort` | O(n) auxiliary memory and merge overhead vs `Sort`. | Use `Sort` unless stability is required. |
-| `Inspect`/`AndThen` with a throwing callback | `noexcept` is computed from the callback — the chain loses `noexcept`. | Mark callbacks `noexcept`. |
+| `Inspect`/`AndThen` with a throwing callback | `noexcept` is computed from the callback: the chain loses `noexcept`. | Mark callbacks `noexcept`. |
 
 None of the sanctioned patterns introduce an O(n²) algorithm or a second
 iteration over the same range. If you find yourself calling two `Algo`
 functions over one range to recover information the first discarded (index,
-position, both predicate and element), that composition is the regression —
+position, both predicate and element), that composition is the regression:
 write the single manual pass instead, or add a Core algorithm with tests.
 
 ---

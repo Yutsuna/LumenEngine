@@ -14,6 +14,7 @@ namespace Lumen
 
 namespace RHI
 {
+
     /**
      * @struct FRHIAllocationDesc
      * @brief Requested size, alignment, and memory class.
@@ -23,9 +24,11 @@ namespace RHI
         UInt64 Size                 = 0ULL;
         UInt64 Alignment            = 1ULL;
         ERHIMemoryClass MemoryClass = ERHIMemoryClass::DeviceLocal;
+
         /** @return Success for nonzero size and power-of-two alignment. */
         [[nodiscard]] FRHIExpected Validate () const noexcept;
     };
+
 } // namespace RHI
 
 } // namespace Lumen

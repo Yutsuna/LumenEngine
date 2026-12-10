@@ -22,7 +22,7 @@ namespace RHI
         Fifo,
         Immediate,
         Mailbox,
-        Count
+        Count,
     };
 
 } // namespace RHI

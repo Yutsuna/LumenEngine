@@ -52,7 +52,7 @@ Lumen::RHIOpenGL::FOpenGLQueryPool::Create ( TSharedRef<FOpenGLDeviceContext> In
                                              const RHI::FRHIQueryPoolDesc &InDesc,
                                              const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     if ( InDesc.Type == RHI::ERHIQueryType::PipelineStatistics )
     {
         return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Query,
@@ -65,8 +65,7 @@ Lumen::RHIOpenGL::FOpenGLQueryPool::Create ( TSharedRef<FOpenGLDeviceContext> In
     TVector<GLuint> NativeQueries( static_cast<USize>( InDesc.Count ), 0U );
     GLenum NativeError               = GlNoError;
     const FGLDispatchTable &Dispatch = Pool->Context->GetDispatch();
-    LUMEN_TRY_EXPECT_ERROR(
-        Pool->Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &NativeQueries, &NativeError, &InDesc] () noexcept
+    LUMEN_TRY( Pool->Context->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &NativeQueries, &NativeError, &InDesc] () noexcept
     {
         Dispatch.CreateQueries( MapQueryTarget( InDesc.Type ), static_cast<GLsizei>( InDesc.Count ), NativeQueries.data() );
         NativeError = Dispatch.GetError();

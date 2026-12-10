@@ -17,6 +17,8 @@ ModuleNames += [
     'Scene',
     'Renderer',
     'ShaderCompiler',
+    'ShadersTests',
+    'Shaders',
     'AppCore',
     'Runtime',
     'Launch',
@@ -38,6 +40,14 @@ endforeach
 ModuleDefinitions += [ExternalModuleDefinition + {
     'SourceDirRel' : FileSystem.relative_to(ExternalModuleDefinition.get('SourceDir'), SourceRoot)
 }]
+
+foreach Definition : ModuleDefinitions
+    foreach Key, Value : Definition
+        if not KnownModuleKeys.contains(Key)
+            error('Module @0@: unknown definition key @1@.'.format(Definition.get('Name', '<unnamed>'), Key))
+        endif
+    endforeach
+endforeach
 
 subdir('Meson/Public')
 subdir('Meson/Private')

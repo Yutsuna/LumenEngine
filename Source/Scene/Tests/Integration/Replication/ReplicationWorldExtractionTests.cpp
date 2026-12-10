@@ -27,7 +27,7 @@ namespace
 
     public:
 
-        explicit FReplicationWorldActor ( const ActorID InId ) noexcept : AActor( InId )
+        explicit FReplicationWorldActor ( const FActorId InId ) noexcept : AActor( InId )
         {
         }
 
@@ -50,7 +50,7 @@ namespace
         Desc.MaxActors         = ActorCount;
         Desc.HierarchyCapacity = ActorCount;
         Desc.WorldId           = 88011ULL;
-        Desc.RenderCapacities  = FRenderSnapshotCapacities{ .TransformCapacity = ActorCount };
+        Desc.Rendering.Emplace( FWorldRenderDesc{ .TransformCapacity = ActorCount } );
         Desc.ReplicationConfig = MakeConfig( ActorCount );
         Desc.ReplicationRole   = EActorRole::Authority;
         return Desc;
@@ -67,13 +67,15 @@ LUMEN_INTEGRATION_TEST( FReplicationWorldExtraction, ReplicatedVisibilityReaches
     LUMEN_CHECK_HAS_VALUE( World.InitializeReplication( StateTransport, Handler ) );
     LUMEN_CHECK_TRUE( World.IsReplicationEnabled() );
 
-    TSharedRef<FReplicationWorldActor> Actor = *World.TrySpawnActor<FReplicationWorldActor>();
-    const ActorID LocalId                    = Actor->GetId();
-    LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( LocalId ) );
-    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( LocalId ) );
+    auto ActorSpawn = World.SpawnActor<FReplicationWorldActor>();
+    LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+    TSharedRef<FReplicationWorldActor> Actor = *ActorSpawn;
+    const FActorId LocalId                   = Actor->GetId();
+    LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( LocalId ) );
+    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( LocalId ) );
     for ( UInt32 Frame = 0U; Frame < 4U; ++Frame )
     {
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
     }
 
     FReplicationSystem *Replication = World.GetReplicationSystem();
@@ -82,7 +84,7 @@ LUMEN_INTEGRATION_TEST( FReplicationWorldExtraction, ReplicatedVisibilityReaches
     LUMEN_CHECK_HAS_VALUE( Persistent );
     LUMEN_CHECK_HAS_VALUE( Replication->SetVisibility( *Persistent, false ) );
     LUMEN_CHECK_FALSE( Replication->GetVisibility( *Persistent ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
 
     LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );
     LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
@@ -108,10 +110,12 @@ LUMEN_INTEGRATION_TEST( FReplicationWorldExtraction, DisabledReplicationLeavesEx
     LUMEN_CHECK_TRUE( World.GetReplicationSystem() == nullptr );
     LUMEN_CHECK_FALSE( World.IsReplicationEnabled() );
 
-    TSharedRef<FReplicationWorldActor> Actor = *World.TrySpawnActor<FReplicationWorldActor>();
-    LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( Actor->GetId() ) );
-    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( Actor->GetId() ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+    auto ActorSpawn = World.SpawnActor<FReplicationWorldActor>();
+    LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+    TSharedRef<FReplicationWorldActor> Actor = *ActorSpawn;
+    LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( Actor->GetId() ) );
+    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( Actor->GetId() ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
     LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );
     LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
     const FRenderSnapshotView View = World.GetRenderSnapshot();

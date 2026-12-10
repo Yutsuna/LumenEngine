@@ -32,7 +32,7 @@ class FRenderFrameChannel final
 public:
 
     /** @brief Creates the queue, allocator, command list and timeline semaphore. */
-    [[nodiscard]] static TExpected<FRenderFrameChannel, ERendererError> Create ( RHI::IRHIDevice &InDevice ) noexcept;
+    [[nodiscard]] static TExpected<FRenderFrameChannel, FRendererError> Create ( RHI::IRHIDevice &InDevice ) noexcept;
 
     FRenderFrameChannel ( const FRenderFrameChannel & )           = delete;
     FRenderFrameChannel &operator=( const FRenderFrameChannel & ) = delete;
@@ -48,13 +48,13 @@ public:
     [[nodiscard]] UInt64 GetPreviousValue () const noexcept;
     [[nodiscard]] Bool HasSubmitted () const noexcept;
 
-    /** @brief Waits for the last accepted submission; false on timeout. */
-    [[nodiscard]] Bool WaitPrevious ( Float32 InTimeoutSeconds ) noexcept;
-    /** @brief Zero-timeout completion probe for one timeline value. */
-    [[nodiscard]] Bool IsComplete ( UInt64 InValue ) noexcept;
+    /** @brief Waits for the last accepted submission; a `Timeout` code means still pending, not failed. */
+    [[nodiscard]] RHI::FRHIExpected WaitPrevious ( Float32 InTimeoutSeconds ) noexcept;
+    /** @brief Zero-timeout completion probe for one timeline value; `Timeout` code means still pending. */
+    [[nodiscard]] RHI::FRHIExpected IsComplete ( UInt64 InValue ) noexcept;
 
     /** @brief Recycles the command allocator once the queue completed past it. */
-    [[nodiscard]] TExpected<void, ERendererError> ResetAllocator () noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> ResetAllocator () noexcept;
     /** @brief Adopts the queue progress after control-time uploads, before the first frame. */
     void SyncTimeline () noexcept;
 
@@ -63,7 +63,7 @@ public:
      * @param InAcquireSemaphore Optional swapchain acquire wait.
      * @param InPresentSemaphore Optional binary semaphore signaled for Present.
      */
-    [[nodiscard]] TExpected<UInt64, ERendererError> Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcquireSemaphore,
+    [[nodiscard]] TExpected<UInt64, FRendererError> Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcquireSemaphore,
                                                              const TSharedPtr<RHI::IRHISemaphore> &InPresentSemaphore ) noexcept;
 
 private:

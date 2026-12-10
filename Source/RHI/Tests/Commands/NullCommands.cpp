@@ -22,7 +22,7 @@ namespace RHI
     {
         FRHIExpected StateError ( FStringView InMessage ) noexcept
         {
-            return TUnexpected<FRHIError>( FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Command, InMessage ) );
+            return MakeUnexpected<FRHIError>( FRHIError( ERHIErrorCode::InvalidState, ERHIErrorCondition::Command, InMessage ) );
         }
         Bool HasUsage ( const ERHIResourceUsage InUsage, const ERHIResourceUsage InRequired ) noexcept
         {
@@ -142,7 +142,8 @@ namespace RHI
     {
         if ( not InCompletion.IsValid() )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Pending completion is zero" ) );
+            return MakeUnexpected<FRHIError>(
+                MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Pending completion is zero" ) );
         }
         return RHITransitionCommandList( State, ERHICommandListState::Pending )
             .Inspect( [this, InCompletion] () noexcept
@@ -205,21 +206,16 @@ namespace RHI
                 ERHIResourceState Before;
                 ERHIResourceState After;
             } Record{};
-            if ( const FRHIBufferTransition *Buffer = std::get_if<FRHIBufferTransition>( &Transition ) )
+            VisitTransition( Transition,
+                             [&] ( const FRHIBufferTransition &Buffer ) noexcept
             {
-                Record = { .Before = Buffer->Before, .After = Buffer->After };
-                Stream.Retain( StaticCastSharedPtr<IRHIObject>( Buffer->Buffer ) );
-            }
-            else if ( const FRHITextureTransition *Texture = std::get_if<FRHITextureTransition>( &Transition ) )
+                Record = { .Before = Buffer.Before, .After = Buffer.After };
+                Stream.Retain( StaticCastSharedPtr<IRHIObject>( Buffer.Buffer ) );
+            }, [&] ( const FRHITextureTransition &Texture ) noexcept
             {
-                Record = { .Before = Texture->Before, .After = Texture->After };
-                Stream.Retain( StaticCastSharedPtr<IRHIObject>( Texture->Texture ) );
-            }
-            else
-            {
-                return TUnexpected<FRHIError>(
-                    MakeRHICorrupted( ERHIErrorCondition::Command, "Transition variant has no active payload" ) );
-            }
+                Record = { .Before = Texture.Before, .After = Texture.After };
+                Stream.Retain( StaticCastSharedPtr<IRHIObject>( Texture.Texture ) );
+            } );
             const FRHIExpected Result = Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::Transition ), Record );
             if ( not Result )
             {
@@ -243,7 +239,7 @@ namespace RHI
         if ( not Valid or not HasUsage( InSource->GetDesc().Usage, ERHIResourceUsage::CopySource ) or
              not HasUsage( InDestination->GetDesc().Usage, ERHIResourceUsage::CopyDestination ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid buffer copy or usage" ) );
         }
         return Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::CopyBuffer ), InCopy )
@@ -271,7 +267,7 @@ namespace RHI
              not HasUsage( InSource->GetDesc().Usage, ERHIResourceUsage::CopySource ) or
              not HasUsage( InDestination->GetDesc().Usage, ERHIResourceUsage::CopyDestination ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid texture copy or usage" ) );
         }
         return Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::CopyTexture ), InCopy )
@@ -296,7 +292,7 @@ namespace RHI
              not HasUsage( InSource->GetDesc().Usage, ERHIResourceUsage::CopySource ) or
              not HasUsage( InDestination->GetDesc().Usage, ERHIResourceUsage::CopyDestination ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid buffer-to-texture copy" ) );
         }
         return Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::CopyBufferToTexture ), InCopy )
@@ -320,7 +316,7 @@ namespace RHI
              not HasUsage( InSource->GetDesc().Usage, ERHIResourceUsage::CopySource ) or
              not HasUsage( InDestination->GetDesc().Usage, ERHIResourceUsage::CopyDestination ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid texture-to-buffer copy" ) );
         }
         return Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::CopyTextureToBuffer ), InCopy )
@@ -424,13 +420,19 @@ namespace RHI
             return Valid;
         }
 
-        const TOptional<USize> PayloadSize = RHICheckedAdd( sizeof( FRHIInlineConstantCommand ), InValues.size() );
+        struct FInlineConstantRecord
+        {
+            ERHIShaderStage Stages;
+            UInt32 Offset;
+            UInt32 Size;
+        };
+        const TOptional<USize> PayloadSize = RHICheckedAdd( sizeof( FInlineConstantRecord ), InValues.size() );
         if ( not PayloadSize )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Inline constants are too large" ) );
         }
-        const FRHIInlineConstantCommand Record{
+        const FInlineConstantRecord Record{
             .Stages = InStages, .Offset = InOffset, .Size = static_cast<UInt32>( InValues.size() ) };
         const Byte *RecordBytes = reinterpret_cast<const Byte *>( std::addressof( Record ) );
         TVector<Byte> Payload( RecordBytes, RecordBytes + sizeof( Record ) );
@@ -453,7 +455,7 @@ namespace RHI
         }
         if ( InOffset > InBuffer->GetDesc().Size or not HasUsage( InBuffer->GetDesc().Usage, ERHIResourceUsage::VertexBuffer ) )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid vertex buffer" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid vertex buffer" ) );
         }
         struct FRecord
         {
@@ -479,7 +481,7 @@ namespace RHI
         if ( InFormat > ERHIIndexFormat::Index32 or InOffset > InBuffer->GetDesc().Size or
              not HasUsage( InBuffer->GetDesc().Usage, ERHIResourceUsage::IndexBuffer ) )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid index buffer" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid index buffer" ) );
         }
         struct FRecord
         {
@@ -591,7 +593,7 @@ namespace RHI
         }
         if ( not InViewport.IsValid() )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid viewport" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid viewport" ) );
         }
         return Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::SetViewport ), InViewport );
     }
@@ -605,7 +607,7 @@ namespace RHI
         }
         if ( not InScissor.IsValid() )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid scissor" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid scissor" ) );
         }
         return Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::SetScissor ), InScissor );
     }
@@ -623,7 +625,8 @@ namespace RHI
             Constants[Index] = InConstants[Index];
             if ( not std::isfinite( Constants[Index] ) )
             {
-                return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid blend constant" ) );
+                return MakeUnexpected<FRHIError>(
+                    MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid blend constant" ) );
             }
         }
         return Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::SetBlendConstants ), Constants );
@@ -639,7 +642,7 @@ namespace RHI
         }
         if ( not std::isfinite( InConstant ) or not std::isfinite( InSlope ) )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid depth bias" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid depth bias" ) );
         }
         const TArray<Float32, 2U> Values = { InConstant, InSlope };
         return Stream.Write( static_cast<UInt32>( ERHINullCommandOpcode::SetDepthBias ), Values );
@@ -720,7 +723,8 @@ namespace RHI
         }
         if ( InName.empty() )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Debug region name is empty" ) );
+            return MakeUnexpected<FRHIError>(
+                MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Debug region name is empty" ) );
         }
         const Byte *Bytes = reinterpret_cast<const Byte *>( InName.data() );
         return Stream

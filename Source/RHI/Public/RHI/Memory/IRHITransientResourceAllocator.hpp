@@ -25,6 +25,7 @@ namespace RHI
 
         /** @brief Begins a batch scope. */
         virtual void BeginBatch () noexcept = 0;
+
         /**
          * @brief Places a batch of transient requests in reusable memory.
          * @param InBatch Requests with compatible requirements and lifetimes.
@@ -32,9 +33,11 @@ namespace RHI
          */
         [[nodiscard]] virtual TExpected<TVector<FRHITransientAllocation>, FRHIError>
         Allocate ( const FRHITransientBatch &InBatch ) noexcept = 0;
+
         /** @brief Ends the current batch scope. */
         virtual void EndBatch () noexcept = 0;
     };
+
 } // namespace RHI
 
 } // namespace Lumen

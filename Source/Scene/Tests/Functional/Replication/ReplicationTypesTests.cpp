@@ -262,8 +262,8 @@ LUMEN_TEST( FReplicationTypes, PlainWirePodsHaveDocumentedDefaults )
     LUMEN_CHECK_EQ( Stats.Channels[1][1].AckedSequence, 0ULL );
 
     const FReplicationActorSourceRecord Source;
-    LUMEN_CHECK( Source.LocalId == InvalidActorID );
-    LUMEN_CHECK( Source.ParentLocalId == InvalidActorID );
+    LUMEN_CHECK( Source.LocalId == InvalidActorId );
+    LUMEN_CHECK( Source.ParentLocalId == InvalidActorId );
     LUMEN_CHECK( Source.LocalTransform == Maths::FMat4x4f::Identity() );
 
     const FReplicationSourceView View;

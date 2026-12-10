@@ -105,7 +105,7 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLContext>, Lumen::RHI
 Lumen::RHIOpenGL::FOpenGLContext::Create ( const Bool bEnableDebug, const FOpenGLNativeWindowDesc *InNativeWindow ) noexcept
 {
     TSharedRef<FOpenGLContext> Context = MakeShared<FOpenGLContext>( bEnableDebug, InNativeWindow );
-    LUMEN_TRY_EXPECT_ERROR( Context->Start() );
+    LUMEN_TRY( Context->Start() );
     return Context;
 }
 

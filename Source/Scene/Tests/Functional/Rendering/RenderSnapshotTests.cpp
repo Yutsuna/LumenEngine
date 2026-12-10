@@ -37,11 +37,11 @@ namespace
     FRenderMeshRecord MakeMesh ( const UInt64 InProxyId, const USize InTransformIndex ) noexcept
     {
         return FRenderMeshRecord{
-            .ProxyId         = FRenderProxyId{ InProxyId },
-            .MeshAssetId     = FRenderAssetId{ InProxyId + 1000ULL },
-            .MaterialAssetId = FRenderAssetId{ InProxyId + 2000ULL },
-            .TransformIndex  = InTransformIndex,
-            .Flags           = ERenderMeshFlags::Visible | ERenderMeshFlags::CastsShadow,
+            .ProxyId        = FRenderProxyId{ InProxyId },
+            .GeometryId     = FRenderGeometryId{ InProxyId + 1000ULL },
+            .MaterialId     = FRenderMaterialId{ InProxyId + 2000ULL },
+            .TransformIndex = InTransformIndex,
+            .Flags          = ERenderMeshFlags::Visible | ERenderMeshFlags::CastsShadow,
         };
     }
 
@@ -85,7 +85,7 @@ namespace
             LUMEN_CHECK_EQ( InView.Cameras[Index].ProxyId.GetValue(), ExpectedIds[Index] );
             LUMEN_CHECK_EQ( InView.Lights[Index].ProxyId.GetValue(), ExpectedIds[Index] );
             LUMEN_CHECK_EQ( InView.Meshes[Index].TransformIndex, Index );
-            LUMEN_CHECK_EQ( InView.Meshes[Index].MeshAssetId.GetValue(), ExpectedIds[Index] + 1000ULL );
+            LUMEN_CHECK_EQ( InView.Meshes[Index].GeometryId.GetValue(), ExpectedIds[Index] + 1000ULL );
             LUMEN_CHECK_TRUE( InView.Transforms[Index].WorldTransform ==
                               Maths::FMat4x4f::Translate(
                                   Maths::FVec3f{ ExpectedOffsets[Index], ExpectedOffsets[Index], ExpectedOffsets[Index] } ) );
@@ -140,7 +140,7 @@ namespace
         LUMEN_CHECK_EQ( View.Header.FrameIndex, 9ULL );
         LUMEN_CHECK_EQ( View.Header.SnapshotSequence, 1ULL );
         LUMEN_CHECK_EQ( View.Transforms[0].ProxyId.GetValue(), 42ULL );
-        LUMEN_CHECK_EQ( View.Meshes[0].MeshAssetId.GetValue(), 1042ULL );
+        LUMEN_CHECK_EQ( View.Meshes[0].GeometryId.GetValue(), 1042ULL );
         LUMEN_CHECK_EQ( View.Cameras[0].ProxyId.GetValue(), 42ULL );
         LUMEN_CHECK_EQ( View.Lights[0].ProxyId.GetValue(), 42ULL );
         LUMEN_CHECK_EQ( Stream.GetLastPublishedSequence(), 1ULL );
@@ -426,6 +426,87 @@ namespace
         auto ValidResult                  = Extractor.Publish( Input );
         LUMEN_CHECK_HAS_VALUE( ValidResult );
         LUMEN_CHECK_EQ( ValidResult->SnapshotSequence, 1ULL );
+    }
+
+    LUMEN_TEST( FRenderSnapshotView, FindActiveCameraReturnsLowestActiveProxy )
+    {
+        const TVector<FRenderCameraRecord> Cameras{ MakeCamera( 30ULL, true ), MakeCamera( 10ULL, true ), MakeCamera( 20ULL ),
+                                                    MakeCamera( 10ULL, true ) };
+
+        FRenderSnapshotView View;
+        View.Cameras = MakeSpan( Cameras );
+
+        const FRenderCameraRecord *Found = View.FindActiveCamera();
+        LUMEN_CHECK_TRUE( Found == &Cameras[1] );
+        LUMEN_CHECK_EQ( Found->ProxyId.GetValue(), 10ULL );
+    }
+
+    LUMEN_TEST( FRenderSnapshotView, FindActiveCameraReturnsNullWithoutActiveCamera )
+    {
+        const FRenderSnapshotView EmptyView;
+        LUMEN_CHECK_TRUE( EmptyView.FindActiveCamera() == nullptr );
+
+        const TVector<FRenderCameraRecord> Cameras{ MakeCamera( 10ULL ), MakeCamera( 20ULL ) };
+        FRenderSnapshotView View;
+        View.Cameras = MakeSpan( Cameras );
+        LUMEN_CHECK_TRUE( View.FindActiveCamera() == nullptr );
+    }
+
+    LUMEN_TEST( FRenderSnapshotView, FindMeshReturnsFirstVisibleMatch )
+    {
+        FRenderMeshRecord Hidden     = MakeMesh( 1ULL, 0ULL );
+        Hidden.GeometryId            = FRenderGeometryId{ 7ULL };
+        Hidden.Flags                 = ERenderMeshFlags::None;
+        FRenderMeshRecord First      = MakeMesh( 2ULL, 0ULL );
+        First.GeometryId             = FRenderGeometryId{ 7ULL };
+        FRenderMeshRecord Second     = MakeMesh( 3ULL, 0ULL );
+        Second.GeometryId            = FRenderGeometryId{ 7ULL };
+        FRenderMeshRecord Unauthored = MakeMesh( 5ULL, 0ULL );
+        Unauthored.GeometryId        = InvalidRenderGeometryId;
+        const TVector<FRenderMeshRecord> Meshes{ Hidden, First, Second, MakeMesh( 4ULL, 0ULL ), Unauthored };
+
+        FRenderSnapshotView View;
+        View.Meshes = MakeSpan( Meshes );
+
+        const FRenderMeshRecord *Found = View.FindMesh( FRenderGeometryId{ 7ULL } );
+        LUMEN_CHECK_TRUE( Found == &Meshes[1] );
+        LUMEN_CHECK_TRUE( View.FindMesh( FRenderGeometryId{ 999ULL } ) == nullptr );
+        /**
+         * INFO: Matching is by equality only: the invalid ID finds a mesh authored with that same ID.
+         */
+        LUMEN_CHECK_TRUE( View.FindMesh( InvalidRenderGeometryId ) == &Meshes[4] );
+    }
+
+    LUMEN_TEST( FRenderSnapshotView, GetTransformGuardsOutOfRangeIndex )
+    {
+        const TVector<FRenderTransformRecord> Transforms{ MakeTransform( 5ULL, 3.0F ) };
+        FRenderSnapshotView View;
+        View.Transforms = MakeSpan( Transforms );
+
+        const TOptional<FRenderTransformRecord> Transform = View.GetTransform( 0ULL );
+        LUMEN_CHECK_TRUE( Transform.HasValue() );
+        LUMEN_CHECK_TRUE( Transform->ProxyId == Transforms[0].ProxyId );
+        LUMEN_CHECK_TRUE( Transform->WorldTransform == Transforms[0].WorldTransform );
+        LUMEN_CHECK_FALSE( View.GetTransform( 1ULL ).HasValue() );
+
+        const FRenderSnapshotView EmptyView;
+        LUMEN_CHECK_FALSE( EmptyView.GetTransform( 0ULL ).HasValue() );
+    }
+
+    LUMEN_TEST( FRenderSnapshotView, ComputeMvpComposesProjectionViewWorld )
+    {
+        const TVector<FRenderTransformRecord> Transforms{ MakeTransform( 5ULL, 1.0F ) };
+        const TVector<FRenderMeshRecord> Meshes{ MakeMesh( 5ULL, 0ULL ) };
+        FRenderCameraRecord Camera = MakeCamera( 9ULL, true );
+        Camera.View                = Maths::FMat4x4f::Translate( Maths::FVec3f{ 4.0F, 5.0F, 6.0F } );
+        Camera.Projection          = Maths::FMat4x4f::Scale( Maths::FVec3f{ 2.0F, 3.0F, 4.0F } );
+
+        FRenderSnapshotView View;
+        View.Transforms = MakeSpan( Transforms );
+        View.Meshes     = MakeSpan( Meshes );
+
+        const Maths::FMat4x4f Expected = Camera.Projection * Camera.View * Transforms[0].WorldTransform;
+        LUMEN_CHECK_TRUE( View.ComputeMvp( Camera, Meshes[0] ) == Expected );
     }
 
 } // namespace

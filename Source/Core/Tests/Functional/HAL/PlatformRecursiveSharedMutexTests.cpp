@@ -321,7 +321,7 @@ namespace
     }
 
     /**
-     * RAII compatibility — nested guards on a recursive mutex must not deadlock
+     * RAII compatibility: nested guards on a recursive mutex must not deadlock
      */
 
     LUMEN_TEST( PlatformRecursiveMutex_LockGuard, NestedGuardsOnSameMutex )

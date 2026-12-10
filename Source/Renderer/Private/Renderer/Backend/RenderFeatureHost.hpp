@@ -97,9 +97,10 @@ struct FRenderPipelineLayoutObject final : IRenderOpaqueObject
  */
 struct FRenderPipelineObject final : IRenderOpaqueObject
 {
-    explicit FRenderPipelineObject ( TSharedRef<RHI::IRHIPipeline> InPipeline ) noexcept;
+    explicit FRenderPipelineObject ( TSharedRef<RHI::IRHIPipeline> InPipeline, USize InBindingLayoutCount ) noexcept;
 
     TSharedRef<RHI::IRHIPipeline> Pipeline;
+    USize BindingLayoutCount = 0ULL;
 };
 
 /**

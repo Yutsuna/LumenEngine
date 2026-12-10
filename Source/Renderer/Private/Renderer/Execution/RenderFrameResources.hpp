@@ -37,7 +37,7 @@ public:
 
 private:
 
-    friend TExpected<FRenderFrameResources, ERendererError>
+    friend TExpected<FRenderFrameResources, FRendererError>
     CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
                                  const FRendererDesc &InDesc,
                                  const RHI::FRHIExtent3D &InExtent,
@@ -55,7 +55,7 @@ private:
     [[nodiscard]] static Bool IsForwardPassEnabled ( const FRenderShaderSet &InShaders ) noexcept;
 
     /** @brief Creates the presenter into OutPresenter when enabled; leaves it empty otherwise. */
-    [[nodiscard]] static TExpected<void, ERendererError>
+    [[nodiscard]] static TExpected<void, FRendererError>
     CreatePresenterIfNeeded ( TOptional<FRenderPresenter> &OutPresenter,
                               RHI::IRHIDevice &InDevice,
                               const TSharedPtr<RHI::IRHISwapchain> &InSwapchain,
@@ -63,14 +63,14 @@ private:
                               Bool bInPresentation ) noexcept;
 
     /** @brief Creates the forward pass into OutForwardPass when enabled; leaves it empty otherwise. */
-    [[nodiscard]] static TExpected<void, ERendererError>
+    [[nodiscard]] static TExpected<void, FRendererError>
     CreateForwardPassIfNeeded ( TOptional<FRenderForwardPass> &OutForwardPass,
                                 RHI::IRHIDevice &InDevice,
                                 const FRenderShaderSet &InShaders,
                                 Bool bInForwardPass ) noexcept;
 
     /** @brief Creates the readback copy into OutReadback when enabled; leaves it empty otherwise. */
-    [[nodiscard]] static TExpected<void, ERendererError> CreateReadbackIfNeeded ( TOptional<FRenderReadback> &OutReadback,
+    [[nodiscard]] static TExpected<void, FRendererError> CreateReadbackIfNeeded ( TOptional<FRenderReadback> &OutReadback,
                                                                                   RHI::IRHIDevice &InDevice,
                                                                                   UInt64 InCapacity,
                                                                                   Bool bInReadback ) noexcept;
@@ -80,7 +80,7 @@ private:
  * @brief Creates the channel, the target and the optional presentation/forward/readback components.
  * @param InSwapchain Valid swapchain enables presentation and disables readback.
  */
-[[nodiscard]] TExpected<FRenderFrameResources, ERendererError>
+[[nodiscard]] TExpected<FRenderFrameResources, FRendererError>
 CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
                              const FRendererDesc &InDesc,
                              const RHI::FRHIExtent3D &InExtent,

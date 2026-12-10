@@ -44,7 +44,7 @@ namespace
     public:
 
         FHierarchyCommandActor (
-            const ActorID InId, FWorld *InWorld, const ActorID InChild, const ActorID InParent, const UInt32 InKind ) noexcept
+            const FActorId InId, FWorld *InWorld, const FActorId InChild, const FActorId InParent, const UInt32 InKind ) noexcept
             : AActor( InId ), World( InWorld ), Child( InChild ), Parent( InParent ), Kind( InKind )
         {
         }
@@ -60,16 +60,16 @@ namespace
             TExpected<void, ESceneHierarchyError> Result;
             if ( Kind == 0U )
             {
-                Result = World->TryHierarchyAttach( Child, Parent );
+                Result = World->HierarchyAttach( Child, Parent );
             }
             else if ( Kind == 1U )
             {
-                Result = World->TryHierarchyAttach( Child, InvalidActorID );
+                Result = World->HierarchyAttach( Child, InvalidActorId );
             }
             else
             {
-                Result = World->TrySetHierarchyLocalTransform( Child,
-                                                               Maths::FMat4x4f::Translate( Maths::FVec3f{ 3.0F, 0.0F, 0.0F } ) );
+                Result =
+                    World->SetHierarchyLocalTransform( Child, Maths::FMat4x4f::Translate( Maths::FVec3f{ 3.0F, 0.0F, 0.0F } ) );
             }
 
             if ( not Result )
@@ -91,10 +91,10 @@ namespace
 
     private:
 
-        FWorld *World  = nullptr;
-        ActorID Child  = InvalidActorID;
-        ActorID Parent = InvalidActorID;
-        UInt32 Kind    = 0U;
+        FWorld *World   = nullptr;
+        FActorId Child  = InvalidActorId;
+        FActorId Parent = InvalidActorId;
+        UInt32 Kind     = 0U;
 
         TAtomic<UInt32> LastError   = { 0U };
         TAtomic<UInt64> IssuedCount = { 0ULL };
@@ -106,7 +106,7 @@ namespace
         const FSceneHierarchy &Hierarchy                          = InWorld.GetHierarchy();
         const TSpan<const FSceneHierarchyTransformRecord> Records = Hierarchy.GetPublishedTransforms();
 
-        /** INFO: ActorIDs are process-wide generational slots; hash canonical ranks so separate worlds stay comparable. */
+        /** INFO: FActorIds are process-wide generational slots; hash canonical ranks so separate worlds stay comparable. */
         for ( USize Index = 0ULL; Index < Records.size(); ++Index )
         {
             Digest ^= static_cast<UInt64>( Index );
@@ -119,13 +119,13 @@ namespace
                 Digest *= 1099511628211ULL;
             }
 
-            USize ParentRank                = Records.size();
-            const TOptional<ActorID> Parent = Hierarchy.GetParentId( Records[Index].ActorId );
+            USize ParentRank                 = Records.size();
+            const TOptional<FActorId> Parent = Hierarchy.GetParentId( Records[Index].ActorId );
             if ( Parent.HasValue() )
             {
                 for ( USize Candidate = 0ULL; Candidate < Records.size(); ++Candidate )
                 {
-                    if ( Records[Candidate].ActorId == Parent.ValueOr( InvalidActorID ) )
+                    if ( Records[Candidate].ActorId == Parent.ValueOr( InvalidActorId ) )
                     {
                         ParentRank = Candidate;
                         break;
@@ -142,25 +142,25 @@ namespace
     {
         FWorld World( MakeHierarchyDesc( 1U, 16ULL ) );
 
-        auto ChildResult  = World.TrySpawnActor<FHierarchyCommandActor>( &World, InvalidActorID, InvalidActorID, 99U );
-        auto ParentResult = World.TrySpawnActor<FHierarchyCommandActor>( &World, InvalidActorID, InvalidActorID, 99U );
+        auto ChildResult  = World.SpawnActor<FHierarchyCommandActor>( &World, InvalidActorId, InvalidActorId, 99U );
+        auto ParentResult = World.SpawnActor<FHierarchyCommandActor>( &World, InvalidActorId, InvalidActorId, 99U );
         LUMEN_CHECK_HAS_VALUE( ChildResult );
         LUMEN_CHECK_HAS_VALUE( ParentResult );
 
-        const ActorID ChildId  = ( *ChildResult )->GetId();
-        const ActorID ParentId = ( *ParentResult )->GetId();
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ChildId ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ParentId ) );
+        const FActorId ChildId  = ( *ChildResult )->GetId();
+        const FActorId ParentId = ( *ParentResult )->GetId();
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ChildId ) );
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ParentId ) );
 
-        auto Commander = World.TrySpawnActor<FHierarchyCommandActor>( &World, ChildId, ParentId, 0U );
+        auto Commander = World.SpawnActor<FHierarchyCommandActor>( &World, ChildId, ParentId, 0U );
         LUMEN_CHECK_HAS_VALUE( Commander );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_EQ( ( *Commander )->GetIssuedCount(), 1ULL );
-        LUMEN_CHECK_EQ( World.GetHierarchy().GetParentId( ChildId ).ValueOr( InvalidActorID ), InvalidActorID );
+        LUMEN_CHECK_EQ( World.GetHierarchy().GetParentId( ChildId ).ValueOr( InvalidActorId ), InvalidActorId );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
-        LUMEN_CHECK_EQ( World.GetHierarchy().GetParentId( ChildId ).ValueOr( InvalidActorID ), ParentId );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
+        LUMEN_CHECK_EQ( World.GetHierarchy().GetParentId( ChildId ).ValueOr( InvalidActorId ), ParentId );
         LUMEN_CHECK_EQ( ( *Commander )->GetLastError(), 0U );
     }
 
@@ -168,18 +168,18 @@ namespace
     {
         FWorld World( MakeHierarchyDesc( 1U, 16ULL ) );
 
-        auto ChildResult  = World.TrySpawnActor<FHierarchyCommandActor>( &World, InvalidActorID, InvalidActorID, 99U );
-        auto ParentResult = World.TrySpawnActor<FHierarchyCommandActor>( &World, InvalidActorID, InvalidActorID, 99U );
+        auto ChildResult  = World.SpawnActor<FHierarchyCommandActor>( &World, InvalidActorId, InvalidActorId, 99U );
+        auto ParentResult = World.SpawnActor<FHierarchyCommandActor>( &World, InvalidActorId, InvalidActorId, 99U );
         LUMEN_CHECK_HAS_VALUE( ChildResult );
         LUMEN_CHECK_HAS_VALUE( ParentResult );
 
-        const ActorID ChildId  = ( *ChildResult )->GetId();
-        const ActorID ParentId = ( *ParentResult )->GetId();
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ChildId ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ParentId ) );
+        const FActorId ChildId  = ( *ChildResult )->GetId();
+        const FActorId ParentId = ( *ParentResult )->GetId();
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ChildId ) );
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ParentId ) );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryDestroyActor( ParentId ) );
-        const TExpected<void, ESceneHierarchyError> Stale = World.TryHierarchyAttach( ChildId, ParentId );
+        LUMEN_CHECK_HAS_VALUE( World.DestroyActor( ParentId ) );
+        const TExpected<void, ESceneHierarchyError> Stale = World.HierarchyAttach( ChildId, ParentId );
         LUMEN_CHECK_HAS_ERROR( Stale );
         LUMEN_CHECK_TRUE( Stale.Error() == ESceneHierarchyError::StaleParent );
     }
@@ -188,25 +188,25 @@ namespace
     {
         FWorld World( MakeHierarchyDesc( 1U, 1ULL ) );
 
-        auto ChildResult  = World.TrySpawnActor<FHierarchyCommandActor>( &World, InvalidActorID, InvalidActorID, 99U );
-        auto ParentResult = World.TrySpawnActor<FHierarchyCommandActor>( &World, InvalidActorID, InvalidActorID, 99U );
+        auto ChildResult  = World.SpawnActor<FHierarchyCommandActor>( &World, InvalidActorId, InvalidActorId, 99U );
+        auto ParentResult = World.SpawnActor<FHierarchyCommandActor>( &World, InvalidActorId, InvalidActorId, 99U );
         LUMEN_CHECK_HAS_VALUE( ChildResult );
         LUMEN_CHECK_HAS_VALUE( ParentResult );
 
-        const ActorID ChildId  = ( *ChildResult )->GetId();
-        const ActorID ParentId = ( *ParentResult )->GetId();
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ChildId ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ParentId ) );
+        const FActorId ChildId  = ( *ChildResult )->GetId();
+        const FActorId ParentId = ( *ParentResult )->GetId();
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ChildId ) );
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ParentId ) );
 
-        auto First  = World.TrySpawnActor<FHierarchyCommandActor>( &World, ChildId, ParentId, 0U );
-        auto Second = World.TrySpawnActor<FHierarchyCommandActor>( &World, ChildId, ParentId, 0U );
+        auto First  = World.SpawnActor<FHierarchyCommandActor>( &World, ChildId, ParentId, 0U );
+        auto Second = World.SpawnActor<FHierarchyCommandActor>( &World, ChildId, ParentId, 0U );
         LUMEN_CHECK_HAS_VALUE( First );
         LUMEN_CHECK_HAS_VALUE( Second );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( ( *First )->GetLastError() == 0U or ( *Second )->GetLastError() == 0U );
         LUMEN_CHECK_TRUE( ( *First )->GetLastError() != 0U or ( *Second )->GetLastError() != 0U );
-        LUMEN_CHECK_EQ( World.GetHierarchy().GetParentId( ChildId ).ValueOr( InvalidActorID ), InvalidActorID );
+        LUMEN_CHECK_EQ( World.GetHierarchy().GetParentId( ChildId ).ValueOr( InvalidActorId ), InvalidActorId );
     }
 
     LUMEN_INTEGRATION_TEST( FHierarchyDeferredCommands, CanonicalDigestIsStableAcrossRunsAndWorkers )
@@ -228,27 +228,26 @@ namespace
                     FWorld World( MakeHierarchyDesc( WorkerCount, 16ULL ) );
                     static_cast<void>( Seed );
 
-                    auto ChildResult = World.TrySpawnActor<FHierarchyCommandActor>( &World, InvalidActorID, InvalidActorID, 99U );
-                    auto ParentResult =
-                        World.TrySpawnActor<FHierarchyCommandActor>( &World, InvalidActorID, InvalidActorID, 99U );
+                    auto ChildResult  = World.SpawnActor<FHierarchyCommandActor>( &World, InvalidActorId, InvalidActorId, 99U );
+                    auto ParentResult = World.SpawnActor<FHierarchyCommandActor>( &World, InvalidActorId, InvalidActorId, 99U );
                     LUMEN_CHECK_HAS_VALUE( ChildResult );
                     LUMEN_CHECK_HAS_VALUE( ParentResult );
 
-                    const ActorID ChildId  = ( *ChildResult )->GetId();
-                    const ActorID ParentId = ( *ParentResult )->GetId();
-                    LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ChildId ) );
-                    LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ParentId ) );
+                    const FActorId ChildId  = ( *ChildResult )->GetId();
+                    const FActorId ParentId = ( *ParentResult )->GetId();
+                    LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ChildId ) );
+                    LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ParentId ) );
 
                     /** INFO: Conflicting reparenting commands are resolved by the canonical deferred-command order. */
-                    auto First  = World.TrySpawnActor<FHierarchyCommandActor>( &World, ChildId, ParentId, 0U );
-                    auto Second = World.TrySpawnActor<FHierarchyCommandActor>( &World, ParentId, ChildId, 0U );
+                    auto First  = World.SpawnActor<FHierarchyCommandActor>( &World, ChildId, ParentId, 0U );
+                    auto Second = World.SpawnActor<FHierarchyCommandActor>( &World, ParentId, ChildId, 0U );
                     LUMEN_CHECK_HAS_VALUE( First );
                     LUMEN_CHECK_HAS_VALUE( Second );
                     static_cast<void>( RunIndex );
 
                     for ( UInt32 TickIndex = 0U; TickIndex < TickCount; ++TickIndex )
                     {
-                        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+                        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
                     }
 
                     const UInt64 Digest = HierarchyDigest( World );

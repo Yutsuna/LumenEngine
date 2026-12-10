@@ -18,22 +18,24 @@ Lumen::RHI::FRHILinearAllocator::FRHILinearAllocator ( const UInt64 InCapacity )
     Stats.Capacity = InCapacity;
 }
 
+/* */
+
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHILinearAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( _, InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     const TOptional<UInt64> Offset = RHIAlignUp( Current, InDesc.Alignment );
     if ( not Offset )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Linear alignment overflow" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Linear alignment overflow" ) );
     }
 
     const TOptional<UInt64> End = RHICheckedAdd( *Offset, InDesc.Size );
     if ( not End or *End > Capacity )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Linear allocator exhausted" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Linear allocator exhausted" ) );
     }
 
     Current = *End;
@@ -46,14 +48,18 @@ Lumen::RHI::FRHILinearAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) n
                            .Heap        = nullptr };
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHILinearAllocator::Free ( const FRHIAllocation &InAllocation ) noexcept
 {
     if ( not InAllocation.IsValid() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid linear allocation" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid linear allocation" ) );
     }
     return {};
 }
+
+/* */
 
 void Lumen::RHI::FRHILinearAllocator::Reset () noexcept
 {
@@ -61,6 +67,8 @@ void Lumen::RHI::FRHILinearAllocator::Reset () noexcept
     Current    = 0ULL;
     Stats.Used = 0ULL;
 }
+
+/* */
 
 Lumen::RHI::FRHIAllocatorStats Lumen::RHI::FRHILinearAllocator::GetStats () const noexcept
 {

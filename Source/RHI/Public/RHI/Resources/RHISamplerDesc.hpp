@@ -22,7 +22,7 @@ namespace RHI
     enum class ERHISamplerFilter : UInt8
     {
         Nearest,
-        Linear
+        Linear,
     };
 
     /**
@@ -34,7 +34,7 @@ namespace RHI
         Repeat,
         MirroredRepeat,
         ClampToEdge,
-        ClampToBorder
+        ClampToBorder,
     };
 
     /**
@@ -50,7 +50,7 @@ namespace RHI
         Greater,
         NotEqual,
         GreaterEqual,
-        Always
+        Always,
     };
 
     /**
@@ -69,6 +69,7 @@ namespace RHI
         Float32 MaxLod                  = 1000.0F;
         UInt32 MaxAnisotropy            = 1U;
         TOptional<ERHICompareFunction> CompareFunction;
+
         /** @return Success for ordered LOD and valid anisotropy. */
         [[nodiscard]] FRHIExpected Validate () const noexcept;
     };

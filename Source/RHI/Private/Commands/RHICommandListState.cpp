@@ -35,7 +35,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::RHITransitionCommandList ( ERHICommandListS
 {
     if ( not CanRHITransitionCommandList( InOutState, InTo ) )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidState( ERHIErrorCondition::Command, "Illegal command-list lifecycle transition" ) );
     }
     InOutState = InTo;

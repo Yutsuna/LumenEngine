@@ -1,35 +1,39 @@
 /**
  * @file CameraActor.hpp
- * @brief Thin message adapter that writes generic camera state into the world registries.
+ * @brief Typed spatial actor translating camera messages into world pose and camera component updates.
  */
+
 #pragma once
 
 #include <SceneExport.hpp>
 
-#include <Actor/Actor.hpp>
-#include <Actor/ActorMessage.hpp>
+#include <Actor/ActorProtocol.hpp>
 #include <Camera/CameraRegistry.hpp>
 #include <Camera/CameraTypes.hpp>
-#include <World/WorldSpatialRegistry.hpp>
+#include <Messages/EngineMessageTypes.hpp>
+#include <World/SpatialActor.hpp>
 
 namespace Lumen
 {
 
 /**
  * @class ACameraActor
- * @brief Translates standard camera messages into spatial pose and camera component updates.
- * @details Deliberately contains no input mapping, orbit policy or camera constants. Every client supplies its own
- *          view/projection through messages; the actor only converts between WorldTransform and View.
+ * @brief Applies camera pose, look-at, projection and activation messages to the world registries.
  */
-class SCENE_EXPORT ACameraActor final : public AActor
+class SCENE_EXPORT ACameraActor final : public TSpatialActor<ACameraActor>
 {
 public:
 
-    ACameraActor ( ActorID InId, FSpatialRegistry &InRegistry, FCameraComponentRegistry &InCameras ) noexcept;
+    using Messages = TMessageList<FCameraPosePayload, FCameraLookAtPayload, FCameraParamsPayload, FCameraActivePayload>;
 
-    void Receive ( const FMessage &InMessage ) noexcept override;
+    ACameraActor ( const FActorContext &InContext, FCameraComponentRegistry &InCameras ) noexcept;
 
-    LUMEN_ACTOR_BODY( ACameraActor )
+public:
+
+    void Handle ( const FCameraPosePayload &InPose ) noexcept;
+    void Handle ( const FCameraLookAtPayload &InLookAt ) noexcept;
+    void Handle ( const FCameraParamsPayload &InParams ) noexcept;
+    void Handle ( const FCameraActivePayload &InActive ) noexcept;
 
 private:
 
@@ -38,7 +42,6 @@ private:
 
 private:
 
-    FSpatialRegistry *Registry        = nullptr;
     FCameraComponentRegistry *Cameras = nullptr;
 };
 

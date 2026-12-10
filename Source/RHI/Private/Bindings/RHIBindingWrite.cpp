@@ -39,12 +39,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBindingWrite::Validate () const noexcep
 
         if ( not bValid ) [[unlikely]]
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding write contains no resource" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding write contains no resource" ) );
         }
     }
     catch ( ... )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding write contains no resource" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Binding write contains no resource" ) );
     }
     return {};
 }

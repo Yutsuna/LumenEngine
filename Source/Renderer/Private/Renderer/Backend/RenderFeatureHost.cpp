@@ -6,6 +6,7 @@
 #include <Renderer/Backend/RenderBackendError.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
 #include <Renderer/Backend/RenderFrameBuilderAdapter.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderFrameBuilder.hpp>
 
 #include <RHI/Pipelines/RHIGraphicsPipelineDesc.hpp>
@@ -198,14 +199,9 @@ Lumen::FRenderFeatureHost::CreateShader ( const FRenderShaderDesc &InDesc ) noex
      * INFO: Create shader from RHI shader descriptor.
      */
 
-    TExpected<TSharedRef<RHI::IRHIShader>, RHI::FRHIError> Result = Device->CreateShader( Desc );
+    LUMEN_EXPECT( Created, Device->CreateShader( Desc ) );
 
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
-
-    return MakeShared<FRenderShaderObject>( FRenderShaderObject{ *Result } );
+    return MakeShared<FRenderShaderObject>( FRenderShaderObject{ Created } );
 }
 
 /* */
@@ -229,13 +225,9 @@ Lumen::FRenderFeatureHost::CreateSampler ( const FRenderSamplerDesc &InDesc ) no
      * INFO: Create sampler from RHI sampler descriptor.
      */
 
-    TExpected<TSharedRef<RHI::IRHISampler>, RHI::FRHIError> Result = Device->CreateSampler( Desc );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
+    LUMEN_EXPECT( Created, Device->CreateSampler( Desc ) );
 
-    return MakeShared<FRenderSamplerObject>( FRenderSamplerObject{ *Result } );
+    return MakeShared<FRenderSamplerObject>( FRenderSamplerObject{ Created } );
 }
 
 /* */
@@ -263,13 +255,9 @@ Lumen::FRenderFeatureHost::CreateBindingLayout ( const FRenderBindingLayoutDesc 
      * INFO: Create binding layout from RHI binding layout descriptor.
      */
 
-    TExpected<TSharedRef<RHI::IRHIBindingLayout>, RHI::FRHIError> Result = Device->CreateBindingLayout( Desc );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
+    LUMEN_EXPECT( Created, Device->CreateBindingLayout( Desc ) );
 
-    return MakeShared<FRenderBindingLayoutObject>( FRenderBindingLayoutObject{ *Result } );
+    return MakeShared<FRenderBindingLayoutObject>( FRenderBindingLayoutObject{ Created } );
 }
 
 /* */
@@ -288,7 +276,8 @@ Lumen::FRenderFeatureHost::CreatePipelineLayout ( const FRenderPipelineLayoutDes
         const FRenderBindingLayoutObject *const Layout = AsOpaque<FRenderBindingLayoutObject>( LayoutRef );
         if ( Layout == nullptr )
         {
-            return MakeUnexpected( FeatureError( "Invalid binding layout in pipeline layout." ) );
+            return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
+                                                          .Message = "Invalid binding layout in pipeline layout." } );
         }
         Desc.BindingLayouts.push_back( Layout->Layout );
     }
@@ -307,13 +296,9 @@ Lumen::FRenderFeatureHost::CreatePipelineLayout ( const FRenderPipelineLayoutDes
      * INFO: Create RHI pipeline layout from converted descriptor.
      */
 
-    TExpected<TSharedRef<RHI::IRHIPipelineLayout>, RHI::FRHIError> Result = Device->CreatePipelineLayout( Desc );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
+    LUMEN_EXPECT( Created, Device->CreatePipelineLayout( Desc ) );
 
-    return MakeShared<FRenderPipelineLayoutObject>( FRenderPipelineLayoutObject{ *Result } );
+    return MakeShared<FRenderPipelineLayoutObject>( FRenderPipelineLayoutObject{ Created } );
 }
 
 /* */
@@ -326,7 +311,8 @@ Lumen::FRenderFeatureHost::CreateGraphicsPipeline ( const FRenderGraphicsPipelin
     const FRenderPipelineLayoutObject *const Layout = AsOpaque<FRenderPipelineLayoutObject>( InDesc.Layout );
     if ( Vertex == nullptr or Pixel == nullptr or Layout == nullptr )
     {
-        return MakeUnexpected( FeatureError( "Invalid pipeline descriptor." ) );
+        return MakeUnexpected(
+            FRenderExtensionError{ .Code = ERenderExtensionErrorCode::InvalidDesc, .Message = "Invalid pipeline descriptor." } );
     }
 
     /**
@@ -348,13 +334,9 @@ Lumen::FRenderFeatureHost::CreateGraphicsPipeline ( const FRenderGraphicsPipelin
      * INFO: Create graphics pipeline from RHI graphics pipeline descriptor.
      */
 
-    TExpected<TSharedRef<RHI::IRHIPipeline>, RHI::FRHIError> Result = Device->CreateGraphicsPipeline( Desc );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
+    LUMEN_EXPECT( Created, Device->CreateGraphicsPipeline( Desc ) );
 
-    return MakeShared<FRenderPipelineObject>( FRenderPipelineObject{ *Result } );
+    return MakeShared<FRenderPipelineObject>( FRenderPipelineObject{ Created, Layout->Layout->GetDesc().BindingLayouts.size() } );
 }
 
 Lumen::TRenderExtensionExpected<Lumen::FRenderTextureRef>
@@ -374,13 +356,9 @@ Lumen::FRenderFeatureHost::CreateTexture ( const FRenderTextureDesc &InDesc ) no
      * INFO: Create texture from RHI texture descriptor.
      */
 
-    TExpected<TSharedRef<RHI::IRHITexture>, RHI::FRHIError> Result = Device->CreateTexture( Desc );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
+    LUMEN_EXPECT( Created, Device->CreateTexture( Desc ) );
 
-    return MakeShared<FRenderTextureObject>( FRenderTextureObject{ *Result } );
+    return MakeShared<FRenderTextureObject>( FRenderTextureObject{ Created } );
 }
 
 /* */
@@ -391,7 +369,8 @@ Lumen::FRenderFeatureHost::CreateTextureView ( const FRenderTextureRef &InTextur
     FRenderTextureObject *const Texture = AsOpaque<FRenderTextureObject>( InTexture );
     if ( Texture == nullptr )
     {
-        return MakeUnexpected( FeatureError( "Invalid texture in view creation." ) );
+        return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
+                                                      .Message = "Invalid texture in view creation." } );
     }
 
     /**
@@ -405,14 +384,10 @@ Lumen::FRenderFeatureHost::CreateTextureView ( const FRenderTextureRef &InTextur
      * INFO: Create texture view from RHI texture view descriptor.
      */
 
-    TExpected<TSharedRef<RHI::IRHITextureView>, RHI::FRHIError> Result = Device->CreateTextureView( Desc );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
+    LUMEN_EXPECT( Created, Device->CreateTextureView( Desc ) );
 
     return MakeShared<FRenderTextureViewObject>(
-        FRenderTextureViewObject{ *Result, StaticCastSharedPtr<FRenderTextureObject>( InTexture ) } );
+        FRenderTextureViewObject{ Created, StaticCastSharedPtr<FRenderTextureObject>( InTexture ) } );
 }
 
 /* */
@@ -423,20 +398,17 @@ Lumen::FRenderFeatureHost::CreateBindingSet ( const FRenderBindingLayoutRef &InL
     const FRenderBindingLayoutObject *const Layout = AsOpaque<FRenderBindingLayoutObject>( InLayout );
     if ( Layout == nullptr )
     {
-        return MakeUnexpected( FeatureError( "Invalid binding layout in binding set creation." ) );
+        return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
+                                                      .Message = "Invalid binding layout in binding set creation." } );
     }
 
     /**
      * INFO: Create binding set from RHI binding layout.
      */
 
-    TExpected<TSharedRef<RHI::IRHIBindingSet>, RHI::FRHIError> Result = Device->CreateBindingSet( Layout->Layout );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
+    LUMEN_EXPECT( Created, Device->CreateBindingSet( Layout->Layout ) );
 
-    return MakeShared<FRenderBindingSetObject>( FRenderBindingSetObject{ *Result } );
+    return MakeShared<FRenderBindingSetObject>( FRenderBindingSetObject{ Created } );
 }
 
 /* */
@@ -447,7 +419,8 @@ Lumen::FRenderExtensionExpected Lumen::FRenderFeatureHost::WriteBindingSet ( con
     FRenderBindingSetObject *const SetObject = AsOpaque<FRenderBindingSetObject>( InSet );
     if ( SetObject == nullptr )
     {
-        return MakeUnexpected( FeatureError( "Invalid binding set in write." ) );
+        return MakeUnexpected(
+            FRenderExtensionError{ .Code = ERenderExtensionErrorCode::InvalidDesc, .Message = "Invalid binding set in write." } );
     }
 
     /**
@@ -467,7 +440,8 @@ Lumen::FRenderExtensionExpected Lumen::FRenderFeatureHost::WriteBindingSet ( con
         const FRenderSamplerObject *const Sampler  = AsOpaque<FRenderSamplerObject>( Write.Sampler );
         if ( View == nullptr or Sampler == nullptr ) [[unlikely]]
         {
-            return MakeUnexpected( FeatureError( "Invalid combined texture/sampler binding." ) );
+            return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
+                                                          .Message = "Invalid combined texture/sampler binding." } );
         }
 
         RHI::FRHIBindingWrite BindingWrite = {
@@ -482,11 +456,7 @@ Lumen::FRenderExtensionExpected Lumen::FRenderFeatureHost::WriteBindingSet ( con
      * INFO: Write binding writes to binding set.
      */
 
-    const RHI::FRHIExpected Result = SetObject->Set->Write( Writes );
-    if ( not Result )
-    {
-        return MakeUnexpected( FeatureError( Result.Error().Message ) );
-    }
+    LUMEN_TRY( SetObject->Set->Write( Writes ) );
 
     return {};
 }

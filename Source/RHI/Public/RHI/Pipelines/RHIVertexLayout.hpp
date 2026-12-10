@@ -24,7 +24,7 @@ namespace RHI
     enum class ERHIVertexInputRate : UInt8
     {
         Vertex,
-        Instance
+        Instance,
     };
 
     /**

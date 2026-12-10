@@ -10,14 +10,14 @@
   `gdi32` and `user32` are added for WGL.
 - **Status:** built.
 - **Role:** OpenGL 4.6 core RHI backend. EGL surfaceless context on Linux/macOS
-  (Mesa `llvmpipe` in CI), WGL context on Windows — both on one dedicated GL
+  (Mesa `llvmpipe` in CI), WGL context on Windows: both on one dedicated GL
   Executor thread; implements the `IRHIDevice` factories on top of it.
 
 ## Public surface (`Source/RHIOpenGL/Public/`)
 
-- `RHIOpenGL/RHIOpenGLModule.hpp` — `CreateRHIOpenGLModule()`
+- `RHIOpenGL/RHIOpenGLModule.hpp`: `CreateRHIOpenGLModule()`
   (`RHIOPENGL_EXPORT`).
-- `RHIOpenGL/RHIOpenGLSurfaceBridge.hpp` — `CreateRHIOpenGLSurfaceBridge()`
+- `RHIOpenGL/RHIOpenGLSurfaceBridge.hpp`: `CreateRHIOpenGLSurfaceBridge()`
   (`RHIOPENGL_EXPORT`) plus `FOpenGLNativeWindowDesc` and
   `EOpenGLNativeWindowSystem`. The factory accepts X11, Wayland and Win32
   native handles (Win32 needs no `NativeDisplay`). These are the module's two
@@ -61,13 +61,19 @@ on failure.
   Never call `InvokeOnGLThread`/`ExecuteOnGLThread` while a ranked lock is
   held, and release `SchedulerMutex` before polling GL or signalling semaphores.
 - **Header isolation:** do not include `<GL/gl.h>`, `<GL/glx.h>`, `<EGL/egl.h>`
-  or `<X11/Xlib.h>` in general translation units — their macros (`None`, `Bool`,
+  or `<X11/Xlib.h>` in general translation units: their macros (`None`, `Bool`,
   `Success`, `Always`, `Status`) collide with Lumen names. Keep vendor headers
   in one `Private/` translation unit and go through `Loader/` everywhere else.
 - **Namespaces:** `.hpp` files use nested `namespace Lumen { namespace RHIOpenGL
   { … } }`; `.cpp` files qualify explicitly and put file-local helpers in an
   anonymous namespace; test files open `namespace Lumen { namespace { … } }`.
-- **Honest capabilities:** advertise only what has been functionally verified —
+- **Rasterizer state:** graphics pipeline culling/front-face authored in the RHI descriptor
+  is carried in the `SetPipeline` stream payload and applied at replay through
+  `FOpenGLStateCache` (`GL_CULL_FACE` enable/disable + `glCullFace` + `glFrontFace`, cached so
+  rebinding the same state is free); verified at pixel level by
+  `OpenGLCullMode.AuthoredCullingChangesRasterization` in `OpenGLReadbackTests.cpp`.
+  Native presentation explicitly selects `GL_BACK` before the swapchain blit.
+- **Honest capabilities:** advertise only what has been functionally verified:
   `AsyncCompute`, bindless resources, pipeline statistics, mesh/geometry/
   tessellation stages and Mailbox presentation are unsupported, and the only
   shader format is GLSL 460 source. Do not infer a capability from an extension
@@ -77,7 +83,7 @@ on failure.
   `PrivateDepends` (`Source/Renderer/meson.build:15`); clients must not
   declare or include it.
 - **EGL process lifetime:** the EGL library handle and default display are
-  cached for the process — repeated per-device `eglInitialize`/`eglTerminate`
+  cached for the process: repeated per-device `eglInitialize`/`eglTerminate`
   cycles exhaust Mesa's display slots in long conformance runs.
 - **Backend limits at M7:** the device still creates a surfaceless EGL context,
   so `CreateRHIOpenGLSurfaceBridge` rejects coherent native-window handles with
@@ -85,7 +91,11 @@ on failure.
   has no blit into a window-visible framebuffer. Windowed OpenGL presentation
   therefore needs native-display device initialization before it can be
   claimed. Conformance covers headless draw/dispatch and Null-surface rings;
-  it does not verify pixel values from the texture-to-buffer readback path.
+  the texture-to-buffer readback path is verified at pixel level by
+  `Tests/Functional/Commands/OpenGLReadbackTests.cpp` (clear -> copy -> map round
+  trip), which exposed and now locks a wrong `GL_PIXEL_PACK_BUFFER` constant
+  (`0x88ED`, the *_BINDING query token, instead of `0x88EB`) in `Loader/GLSpec.hpp`:
+  every readback copy failed with `GL_INVALID_ENUM` and returned zeros.
 - **Build/verification:** reconfigure the trees with
   `Scripts/Windows/BuildMeson.ps1` / `Scripts/Linux/BuildMeson.bash` when
   adding a `.cpp`; every configured

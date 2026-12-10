@@ -36,25 +36,24 @@ public:
 public:
 
     /** @brief Registers one camera or returns AlreadyRegistered / CapacityExceeded without partial insertion. */
-    [[nodiscard]] TExpected<void, ECameraComponentError> TryRegister ( ActorID InId,
-                                                                       const FCameraComponentDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, ECameraComponentError> Register ( FActorId InId, const FCameraComponentDesc &InDesc ) noexcept;
 
     /** @brief Removes one camera; UnknownActor is reported but is not a fatal condition. */
-    [[nodiscard]] TExpected<void, ECameraComponentError> TryUnregister ( ActorID InId ) noexcept;
+    [[nodiscard]] TExpected<void, ECameraComponentError> Unregister ( FActorId InId ) noexcept;
 
     /** @brief Replaces the world-to-camera view matrix of one camera. */
-    [[nodiscard]] TExpected<void, ECameraComponentError> TrySetView ( ActorID InId, const Maths::FMat4x4f &InView ) noexcept;
+    [[nodiscard]] TExpected<void, ECameraComponentError> SetView ( FActorId InId, const Maths::FMat4x4f &InView ) noexcept;
 
     /** @brief Replaces the camera-to-clip projection matrix of one camera. */
-    [[nodiscard]] TExpected<void, ECameraComponentError> TrySetProjection ( ActorID InId,
-                                                                            const Maths::FMat4x4f &InProjection ) noexcept;
+    [[nodiscard]] TExpected<void, ECameraComponentError> SetProjection ( FActorId InId,
+                                                                         const Maths::FMat4x4f &InProjection ) noexcept;
 
     /** @brief Replaces clipping planes and viewport of one camera. */
     [[nodiscard]] TExpected<void, ECameraComponentError>
-    TrySetClipping ( ActorID InId, Float32 InNearPlane, Float32 InFarPlane, const FRenderViewport &InViewport ) noexcept;
+    SetClipping ( FActorId InId, Float32 InNearPlane, Float32 InFarPlane, const FRenderViewport &InViewport ) noexcept;
 
     /** @brief Replaces the selection flags of one camera. */
-    [[nodiscard]] TExpected<void, ECameraComponentError> TrySetFlags ( ActorID InId, ERenderCameraFlags InFlags ) noexcept;
+    [[nodiscard]] TExpected<void, ECameraComponentError> SetFlags ( FActorId InId, ERenderCameraFlags InFlags ) noexcept;
 
     /**
      * @brief Appends one render record per registered camera to a pre-reserved output vector.
@@ -72,19 +71,19 @@ private:
 
     struct FCameraEntry
     {
-        ActorID Id = InvalidActorID;
+        FActorId Id = InvalidActorId;
         FCameraComponent Component;
     };
 
     /** @brief Returns the component of InId, or an empty optional when no camera is registered for it. */
-    [[nodiscard]] TOptional<FCameraComponent *> FindComponent ( ActorID InId ) noexcept;
+    [[nodiscard]] TOptional<FCameraComponent *> FindComponent ( FActorId InId ) noexcept;
 
 private:
 
     mutable HAL::FPlatformSharedMutex RegistryMutex;
     USize Capacity = 0ULL;
     TVector<FCameraEntry> Entries;
-    TMap<ActorID, USize> IdToIndex;
+    TMap<FActorId, USize> IdToIndex;
 };
 
 } // namespace Lumen

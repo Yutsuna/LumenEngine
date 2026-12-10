@@ -69,9 +69,6 @@ namespace RHI
          */
         [[nodiscard]] ERHIDeviceStatus GetStatus () const noexcept override;
 
-        /** @return Number of currently registered live children. */
-        [[nodiscard]] USize GetTrackedObjectCount () const noexcept;
-
     protected:
 
         /** @brief Initializes negotiated values and the concrete backend tag. */
@@ -91,9 +88,6 @@ namespace RHI
         /** @brief Adds an object directly derived from FRHIObjectBase. */
         LUMEN_FORCE_INLINE void TrackObject ( FRHIObjectBase &InObject ) noexcept;
 
-        /** @brief Removes a child during its destruction. */
-        void UntrackObject ( IRHIObject &InObject ) noexcept;
-
         /** @return DeviceLost/DeviceClosed error when the device is not ready. */
         [[nodiscard]] TOptional<FRHIError> GetUnavailableError ( FStringView InOperation ) const noexcept;
 
@@ -107,6 +101,9 @@ namespace RHI
 
         /** @brief Registers a child and its destruction callback under the registry lock. */
         void TrackObject ( IRHIObject &InObject, FRHIObjectBase &InBase ) noexcept;
+
+        /** @brief Removes a tracked child from the registry (linear scan + swap-pop, under the registry lock). */
+        static void RemoveTrackedObject ( FObjectRegistry &InRegistry, IRHIObject *InObject ) noexcept;
 
     private:
 

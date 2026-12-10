@@ -75,7 +75,7 @@ Lumen::EActorRole Lumen::FReplicationSystem::GetRole () const noexcept
 }
 
 Lumen::TExpected<void, Lumen::EReplicationError>
-Lumen::FReplicationSystem::AssignPersistentId ( const ActorID InLocalId ) noexcept
+Lumen::FReplicationSystem::AssignPersistentId ( const FActorId InLocalId ) noexcept
 {
     if ( not bInitialized )
     {
@@ -85,7 +85,7 @@ Lumen::FReplicationSystem::AssignPersistentId ( const ActorID InLocalId ) noexce
     {
         return TUnexpected<EReplicationError>{ EReplicationError::AuthorityViolation };
     }
-    if ( InLocalId == InvalidActorID )
+    if ( InLocalId == InvalidActorId )
     {
         return TUnexpected<EReplicationError>{ EReplicationError::InvalidPersistentId };
     }
@@ -105,7 +105,7 @@ Lumen::FReplicationSystem::AssignPersistentId ( const ActorID InLocalId ) noexce
 }
 
 Lumen::TExpected<void, Lumen::EReplicationError>
-Lumen::FReplicationSystem::BindPersistentId ( const ActorID InLocalId, const FPersistentActorId InPersistentId ) noexcept
+Lumen::FReplicationSystem::BindPersistentId ( const FActorId InLocalId, const FPersistentActorId InPersistentId ) noexcept
 {
     if ( not bInitialized )
     {
@@ -115,7 +115,7 @@ Lumen::FReplicationSystem::BindPersistentId ( const ActorID InLocalId, const FPe
     {
         return TUnexpected<EReplicationError>{ EReplicationError::AuthorityViolation };
     }
-    if ( InLocalId == InvalidActorID or not InPersistentId.IsValid() )
+    if ( InLocalId == InvalidActorId or not InPersistentId.IsValid() )
     {
         return TUnexpected<EReplicationError>{ EReplicationError::InvalidPersistentId };
     }
@@ -135,17 +135,18 @@ Lumen::FReplicationSystem::BindPersistentId ( const ActorID InLocalId, const FPe
     return {};
 }
 
-Lumen::TOptional<Lumen::ActorID> Lumen::FReplicationSystem::FindLocalId ( const FPersistentActorId InId ) const noexcept
+Lumen::TOptional<Lumen::FActorId> Lumen::FReplicationSystem::FindLocalId ( const FPersistentActorId InId ) const noexcept
 {
     const auto Found = LocalByPersistent.find( InId.GetValue() );
     if ( Found == LocalByPersistent.end() )
     {
         return {};
     }
-    return TOptional<ActorID>( Found->second );
+    return TOptional<FActorId>( Found->second );
 }
 
-Lumen::TOptional<Lumen::FPersistentActorId> Lumen::FReplicationSystem::FindPersistentId ( const ActorID InLocalId ) const noexcept
+Lumen::TOptional<Lumen::FPersistentActorId>
+Lumen::FReplicationSystem::FindPersistentId ( const FActorId InLocalId ) const noexcept
 {
     const auto Found = PersistentByLocal.find( InLocalId );
     if ( Found == PersistentByLocal.end() )
@@ -222,7 +223,10 @@ void Lumen::FReplicationSystem::BuildWorkingView ( const FReplicationSourceView 
     {
         if ( PersistentByLocal.find( Record.LocalId ) == PersistentByLocal.end() and Role == EActorRole::Authority )
         {
-            static_cast<void>( AssignPersistentId( Record.LocalId ) );
+            if ( const TExpected<void, EReplicationError> Assigned = AssignPersistentId( Record.LocalId ); not Assigned )
+            {
+                LastError.Emplace( Assigned.Error() );
+            }
         }
         const auto Found = PersistentByLocal.find( Record.LocalId );
         if ( Found == PersistentByLocal.end() )
@@ -230,7 +234,7 @@ void Lumen::FReplicationSystem::BuildWorkingView ( const FReplicationSourceView 
             continue;
         }
         UInt64 ParentValue = 0ULL;
-        if ( Record.ParentLocalId != InvalidActorID )
+        if ( Record.ParentLocalId != InvalidActorId )
         {
             const auto ParentFound = PersistentByLocal.find( Record.ParentLocalId );
             if ( ParentFound != PersistentByLocal.end() )
@@ -319,7 +323,10 @@ Lumen::TExpected<void, Lumen::EReplicationError> Lumen::FReplicationSystem::Send
     OutBuilder.Reset();
     for ( const FReplicationRecord &Record : PendingControl )
     {
-        static_cast<void>( OutBuilder.TryAppend( Record ) );
+        if ( const TExpected<void, EReplicationError> Appended = OutBuilder.TryAppend( Record ); not Appended )
+        {
+            return TUnexpected<EReplicationError>{ Appended.Error() };
+        }
     }
     if ( OutBuilder.GetRecords().empty() )
     {
@@ -373,6 +380,10 @@ Lumen::FReplicationSystem::ProcessControlRecord ( const FReplicationRecord &InRe
                         {
                             ApplyFrameToShadow( *Parsed, AckedShadow );
                         }
+                        else
+                        {
+                            LastError.Emplace( Parsed.Error() );
+                        }
                     }
                     ResendEntries.erase( ResendEntries.begin() + static_cast<ISize>( Index ) );
                 }
@@ -425,6 +436,7 @@ Lumen::FReplicationSystem::TryRecoverBufferedFrame ( const UInt64 InExpectedSequ
             GapEntries.erase( GapEntries.begin() + static_cast<ISize>( Index ) );
             return TOptional<FReplicationFrame>( *Parsed );
         }
+        LastError.Emplace( Parsed.Error() );
         return {};
     }
     return {};
@@ -438,21 +450,30 @@ void Lumen::FReplicationSystem::AppendAbsoluteFields ( const FWorkingActor &InAc
     Transform.Kind         = EActorReplicationKind::Transform;
     Transform.PropertyRank = static_cast<UInt8>( EActorReplicationProperty::LocalTransform );
     Transform.SetLocalTransform( InActor.LocalTransform );
-    static_cast<void>( InOutBuilder.TryAppend( Transform ) );
+    if ( const TExpected<void, EReplicationError> Appended = InOutBuilder.TryAppend( Transform ); not Appended )
+    {
+        LastError.Emplace( Appended.Error() );
+    }
 
     FReplicationRecord Parent;
     Parent.Actor        = InActor.PersistentId;
     Parent.Kind         = EActorReplicationKind::Parent;
     Parent.PropertyRank = static_cast<UInt8>( EActorReplicationProperty::Parent );
     Parent.SetParent( InActor.ParentId );
-    static_cast<void>( InOutBuilder.TryAppend( Parent ) );
+    if ( const TExpected<void, EReplicationError> Appended = InOutBuilder.TryAppend( Parent ); not Appended )
+    {
+        LastError.Emplace( Appended.Error() );
+    }
 
     FReplicationRecord VisibilityRecord;
     VisibilityRecord.Actor        = InActor.PersistentId;
     VisibilityRecord.Kind         = EActorReplicationKind::Visibility;
     VisibilityRecord.PropertyRank = static_cast<UInt8>( EActorReplicationProperty::Visibility );
     VisibilityRecord.SetVisibility( InActor.bVisible );
-    static_cast<void>( InOutBuilder.TryAppend( VisibilityRecord ) );
+    if ( const TExpected<void, EReplicationError> Appended = InOutBuilder.TryAppend( VisibilityRecord ); not Appended )
+    {
+        LastError.Emplace( Appended.Error() );
+    }
 }
 
 Lumen::TExpected<void, Lumen::EReplicationError>
@@ -470,12 +491,15 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
             {
                 break;
             }
-            TExpected<ActorID, EReplicationError> Spawned = Handler->TrySpawn( Persistent );
+            TExpected<FActorId, EReplicationError> Spawned = Handler->TrySpawn( Persistent );
             if ( not Spawned )
             {
                 return TUnexpected<EReplicationError>{ Spawned.Error() };
             }
-            static_cast<void>( BindPersistentId( *Spawned, Persistent ) );
+            if ( const TExpected<void, EReplicationError> Bound = BindPersistentId( *Spawned, Persistent ); not Bound )
+            {
+                return TUnexpected<EReplicationError>{ Bound.Error() };
+            }
             FActorState &State = AppliedShadow[Value];
             State              = FActorState{};
             State.bAlive       = true;
@@ -484,7 +508,7 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
         }
         case EActorReplicationKind::Destroy:
         {
-            const TOptional<ActorID> Local = FindLocalId( Persistent );
+            const TOptional<FActorId> Local = FindLocalId( Persistent );
             if ( Local )
             {
                 TExpected<void, EReplicationError> Destroyed = Handler->TryDestroy( *Local );
@@ -502,7 +526,7 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
         }
         case EActorReplicationKind::Transform:
         {
-            const TOptional<ActorID> Local = FindLocalId( Persistent );
+            const TOptional<FActorId> Local = FindLocalId( Persistent );
             if ( Local )
             {
                 TExpected<void, EReplicationError> Applied = Handler->TrySetLocalTransform( *Local, Record.GetLocalTransform() );
@@ -517,13 +541,13 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
         }
         case EActorReplicationKind::Parent:
         {
-            const TOptional<ActorID> Local = FindLocalId( Persistent );
+            const TOptional<FActorId> Local = FindLocalId( Persistent );
             if ( not Local )
             {
                 break;
             }
-            const FPersistentActorId Parent      = Record.GetParent();
-            const TOptional<ActorID> ParentLocal = Parent.IsValid() ? FindLocalId( Parent ) : TOptional<ActorID>{};
+            const FPersistentActorId Parent       = Record.GetParent();
+            const TOptional<FActorId> ParentLocal = Parent.IsValid() ? FindLocalId( Parent ) : TOptional<FActorId>{};
             if ( Parent.IsValid() and not ParentLocal )
             {
                 if ( PendingParents.size() >= PendingParents.capacity() )
@@ -534,7 +558,12 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
                 PendingParents.push_back( FPendingParent{ .Child = Persistent, .Parent = Parent, .Ticks = 0U } );
                 break;
             }
-            static_cast<void>( Handler->TrySetParent( *Local, ParentLocal ? *ParentLocal : InvalidActorID ) );
+            if ( const TExpected<void, EReplicationError> Applied =
+                     Handler->TrySetParent( *Local, ParentLocal ? *ParentLocal : InvalidActorId );
+                 not Applied )
+            {
+                return TUnexpected<EReplicationError>{ Applied.Error() };
+            }
             AppliedShadow[Value].Parent = Parent;
             ++OutResult.RecordsApplied;
             break;
@@ -692,9 +721,9 @@ void Lumen::FReplicationSystem::TryResolvePendingParents () noexcept
 {
     for ( USize Index = 0ULL; Index < PendingParents.size(); )
     {
-        FPendingParent &Pending         = PendingParents[Index];
-        const TOptional<ActorID> Child  = FindLocalId( Pending.Child );
-        const TOptional<ActorID> Parent = FindLocalId( Pending.Parent );
+        FPendingParent &Pending          = PendingParents[Index];
+        const TOptional<FActorId> Child  = FindLocalId( Pending.Child );
+        const TOptional<FActorId> Parent = FindLocalId( Pending.Parent );
         if ( not Child )
         {
             PendingParents.erase( PendingParents.begin() + static_cast<ISize>( Index ) );
@@ -702,7 +731,10 @@ void Lumen::FReplicationSystem::TryResolvePendingParents () noexcept
         }
         if ( Parent )
         {
-            static_cast<void>( Handler->TrySetParent( *Child, *Parent ) );
+            if ( const TExpected<void, EReplicationError> Applied = Handler->TrySetParent( *Child, *Parent ); not Applied )
+            {
+                LastError.Emplace( Applied.Error() );
+            }
             PendingParents.erase( PendingParents.begin() + static_cast<ISize>( Index ) );
             continue;
         }
@@ -741,7 +773,12 @@ Lumen::FReplicationSystem::TickAuthority ( const UInt64 InFrameIndex, FReplicati
         }
         if ( Entry.Length <= ResendBytes.size() )
         {
-            static_cast<void>( Transport->TrySend( { ResendBytes.data() + ( Index * Config.MaxPayloadBytes ), Entry.Length } ) );
+            if ( const TExpected<void, EReplicationError> Sent =
+                     Transport->TrySend( { ResendBytes.data() + ( Index * Config.MaxPayloadBytes ), Entry.Length } );
+                 not Sent )
+            {
+                LastError.Emplace( Sent.Error() );
+            }
         }
         ++Entry.Attempts;
         Entry.LastTick = CurrentTick;
@@ -787,7 +824,10 @@ Lumen::FReplicationSystem::TickAuthority ( const UInt64 InFrameIndex, FReplicati
         Destroy.Actor        = FPersistentActorId( Value );
         Destroy.Kind         = EActorReplicationKind::Destroy;
         Destroy.PropertyRank = static_cast<UInt8>( EActorReplicationProperty::Alive );
-        static_cast<void>( OutBuilder.TryAppend( Destroy ) );
+        if ( const TExpected<void, EReplicationError> Appended = OutBuilder.TryAppend( Destroy ); not Appended )
+        {
+            LastError.Emplace( Appended.Error() );
+        }
     }
 
     for ( const UInt64 Value : SortedIds )
@@ -813,7 +853,10 @@ Lumen::FReplicationSystem::TickAuthority ( const UInt64 InFrameIndex, FReplicati
             Spawn.Actor        = FoundActor->PersistentId;
             Spawn.Kind         = EActorReplicationKind::Spawn;
             Spawn.PropertyRank = static_cast<UInt8>( EActorReplicationProperty::Alive );
-            static_cast<void>( OutBuilder.TryAppend( Spawn ) );
+            if ( const TExpected<void, EReplicationError> Appended = OutBuilder.TryAppend( Spawn ); not Appended )
+            {
+                LastError.Emplace( Appended.Error() );
+            }
         }
         if ( bFullSnapshot or not bKnown )
         {
@@ -827,7 +870,10 @@ Lumen::FReplicationSystem::TickAuthority ( const UInt64 InFrameIndex, FReplicati
             Record.Kind         = EActorReplicationKind::Transform;
             Record.PropertyRank = static_cast<UInt8>( EActorReplicationProperty::LocalTransform );
             Record.SetLocalTransform( FoundActor->LocalTransform );
-            static_cast<void>( OutBuilder.TryAppend( Record ) );
+            if ( const TExpected<void, EReplicationError> Appended = OutBuilder.TryAppend( Record ); not Appended )
+            {
+                LastError.Emplace( Appended.Error() );
+            }
         }
         if ( FoundActor->ParentId != Shadow->second.Parent )
         {
@@ -836,7 +882,10 @@ Lumen::FReplicationSystem::TickAuthority ( const UInt64 InFrameIndex, FReplicati
             Record.Kind         = EActorReplicationKind::Parent;
             Record.PropertyRank = static_cast<UInt8>( EActorReplicationProperty::Parent );
             Record.SetParent( FoundActor->ParentId );
-            static_cast<void>( OutBuilder.TryAppend( Record ) );
+            if ( const TExpected<void, EReplicationError> Appended = OutBuilder.TryAppend( Record ); not Appended )
+            {
+                LastError.Emplace( Appended.Error() );
+            }
         }
         if ( FoundActor->bVisible != Shadow->second.bVisible )
         {
@@ -845,7 +894,10 @@ Lumen::FReplicationSystem::TickAuthority ( const UInt64 InFrameIndex, FReplicati
             Record.Kind         = EActorReplicationKind::Visibility;
             Record.PropertyRank = static_cast<UInt8>( EActorReplicationProperty::Visibility );
             Record.SetVisibility( FoundActor->bVisible );
-            static_cast<void>( OutBuilder.TryAppend( Record ) );
+            if ( const TExpected<void, EReplicationError> Appended = OutBuilder.TryAppend( Record ); not Appended )
+            {
+                LastError.Emplace( Appended.Error() );
+            }
         }
     }
 

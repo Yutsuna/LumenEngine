@@ -1,6 +1,6 @@
 /**
  * @file ActorBenchmarks.cpp
- * @brief Benchmarks for AActor frame processing and ActorID bookkeeping.
+ * @brief Benchmarks for AActor frame processing and FActorId bookkeeping.
  */
 
 #include <Actor/Actor.hpp>
@@ -25,9 +25,9 @@ namespace
 /** @brief Delta time used for every simulated frame. */
 constexpr Lumen::Float64 FrameDeltaTime = 0.016;
 
-[[nodiscard]] Lumen::ActorID AllocateActorIdForBenchmark ()
+[[nodiscard]] Lumen::FActorId AllocateActorIdForBenchmark ()
 {
-    const Lumen::TExpected<Lumen::ActorID, Lumen::EActorSpawnError> Result = Lumen::Internal::FActorRegistry::AllocateId();
+    const Lumen::TExpected<Lumen::FActorId, Lumen::EActorSpawnError> Result = Lumen::Internal::FActorRegistry::AllocateId();
     if ( not Result ) [[unlikely]]
     {
         LUMEN_LOG_ERROR( Lumen::LogActor, "Actor benchmark setup failed: actor registry exhausted." );
@@ -46,7 +46,7 @@ class FBenchActor final : public Lumen::AActor
 
 public:
 
-    explicit FBenchActor ( const Lumen::ActorID InId ) noexcept : Lumen::AActor( InId )
+    explicit FBenchActor ( const Lumen::FActorId InId ) noexcept : Lumen::AActor( InId )
     {
         /**
          *
@@ -68,14 +68,14 @@ public:
         }
     }
 
-    [[nodiscard]] Lumen::UInt32 GetProcessedMessageCount () const noexcept
+    [[nodiscard]] Lumen::UInt64 GetProcessedMessageCount () const noexcept
     {
         return ProcessedMessageCount;
     }
 
 private:
 
-    Lumen::UInt32 ProcessedMessageCount = 0U;
+    Lumen::UInt64 ProcessedMessageCount = 0ULL;
 };
 
 /**
@@ -96,7 +96,7 @@ LUMEN_BENCHMARK_ARGS( AActor, RunFrameProcessMessages, 1, 16, 100 )
     FBenchActor Actor{ AllocateActorIdForBenchmark() };
     Actor.ReserveMailbox( MessageCount );
 
-    const Lumen::FMessage Message = Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorID,
+    const Lumen::FMessage Message = Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorId,
                                                            Lumen::FTickPayload{ .DeltaTime = FrameDeltaTime } );
 
     for ( auto _ : State )
@@ -117,7 +117,7 @@ LUMEN_BENCHMARK_ARGS( AActor, RunFrameProcessMessages, 1, 16, 100 )
 }
 
 /**
- * Micro: lock-free ActorID allocation plus release of an unbound ID — the
+ * Micro: lock-free FActorId allocation plus release of an unbound ID: the
  * slot bookkeeping every spawn/despawn pays. Slots recycle through the free
  * list, so steady-state iterations do not allocate.
  */
@@ -125,7 +125,7 @@ LUMEN_BENCHMARK( FActorRegistry, AllocateReleaseId )
 {
     for ( auto _ : State )
     {
-        const Lumen::ActorID NewId = AllocateActorIdForBenchmark();
+        const Lumen::FActorId NewId = AllocateActorIdForBenchmark();
         Lumen::Benchmarks::DoNotOptimize( NewId );
         Lumen::Internal::FActorRegistry::ReleaseId( NewId );
     }

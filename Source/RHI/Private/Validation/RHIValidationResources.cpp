@@ -87,10 +87,8 @@ Lumen::RHI::FRHIValidationBuffer::Map ( const UInt64 InOffset, const UInt64 InSi
 {
     if ( bMapped )
     {
-        return TUnexpected<FRHIError>( State->GetReporter()
-                                           ->Reject( ERHIValidationMessageCode::InvalidCommandState, ERHIErrorCondition::Resource,
-                                                     "Buffer is already mapped", this )
-                                           .Error() );
+        return State->GetReporter()->Reject( ERHIValidationMessageCode::InvalidCommandState, ERHIErrorCondition::Resource,
+                                             "Buffer is already mapped", this );
     }
     return Underlying->Map( InOffset, InSize )
         .Inspect( [this] ( const TSpan<Byte> & ) noexcept

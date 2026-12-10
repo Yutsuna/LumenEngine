@@ -18,7 +18,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISwapchainDesc::Validate () const noexce
              not IsValidRHIResourceUsage( ImageUsage ) or not HasAnyFlags( ImageUsage, ERHIResourceUsage::RenderTarget ) or
              HasAnyFlags( ImageUsage, ERHIResourceUsage::DepthStencil ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIInvalidPresentation( "Invalid swapchain format, extent, image count, or usage" ) );
         }
         return {};
@@ -28,23 +28,17 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHISwapchainDesc::Validate () const noexce
 Lumen::RHI::FRHIExpected
 Lumen::RHI::FRHISwapchainDesc::Validate ( const FRHISwapchainCapabilities &InCapabilities ) const noexcept
 {
-    return Validate()
-        .AndThen(
-            [&InCapabilities] () noexcept -> FRHIExpected
+    LUMEN_TRY( Validate() );
+    LUMEN_TRY( InCapabilities.Validate() );
+
+    if ( not InCapabilities.Supports( Format, ColorSpace, PresentMode ) or ImageCount < InCapabilities.MinImageCount or
+         ImageCount > InCapabilities.MaxImageCount or Extent.Width < InCapabilities.MinExtent.Width or
+         Extent.Height < InCapabilities.MinExtent.Height or Extent.Depth < InCapabilities.MinExtent.Depth or
+         Extent.Width > InCapabilities.MaxExtent.Width or Extent.Height > InCapabilities.MaxExtent.Height or
+         Extent.Depth > InCapabilities.MaxExtent.Depth )
     {
-        return InCapabilities.Validate();
-    } )
-        .AndThen( [this, &InCapabilities] () noexcept -> FRHIExpected
-    {
-        if ( not InCapabilities.Supports( Format, ColorSpace, PresentMode ) or ImageCount < InCapabilities.MinImageCount or
-             ImageCount > InCapabilities.MaxImageCount or Extent.Width < InCapabilities.MinExtent.Width or
-             Extent.Height < InCapabilities.MinExtent.Height or Extent.Depth < InCapabilities.MinExtent.Depth or
-             Extent.Width > InCapabilities.MaxExtent.Width or Extent.Height > InCapabilities.MaxExtent.Height or
-             Extent.Depth > InCapabilities.MaxExtent.Depth )
-        {
-            return TUnexpected<FRHIError>(
-                MakeRHIUnsupported( ERHIErrorCondition::Presentation, "Requested swapchain configuration is not supported" ) );
-        }
-        return {};
-    } );
+        return MakeUnexpected<FRHIError>(
+            MakeRHIUnsupported( ERHIErrorCondition::Presentation, "Requested swapchain configuration is not supported" ) );
+    }
+    return {};
 }

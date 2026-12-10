@@ -33,7 +33,7 @@ Lumen::RHI::FRHICommandStream::ReadPayload ( const USize InIndex, const UInt32 I
     {
         if ( InView.Opcode != InExpectedOpcode or InView.Payload.size() != sizeof( PayloadType ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHICorrupted( ERHIErrorCondition::Command, "Command payload type or opcode mismatch" ) );
         }
 
@@ -47,5 +47,5 @@ template <typename ObjectType>
 
 void Lumen::RHI::FRHICommandStream::Retain ( const TSharedRef<ObjectType> &InObject ) noexcept
 {
-    RetainedObjects.push_back( StaticCastSharedRef<IRHIObject>( InObject ) );
+    RetainedObjects.emplace_back( StaticCastSharedRef<IRHIObject>( InObject ) );
 }

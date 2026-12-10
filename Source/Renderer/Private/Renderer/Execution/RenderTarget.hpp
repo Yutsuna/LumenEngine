@@ -29,7 +29,7 @@ class FRenderTarget final
 public:
 
     /** @brief Creates the target texture and view; bInCopySource adds the readback copy usage. */
-    [[nodiscard]] static TExpected<FRenderTarget, ERendererError>
+    [[nodiscard]] static TExpected<FRenderTarget, FRendererError>
     Create ( RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InExtent, Bool bInCopySource ) noexcept;
 
     FRenderTarget ( const FRenderTarget & )           = delete;
@@ -45,7 +45,7 @@ public:
     [[nodiscard]] const RHI::FRHIExtent3D &GetExtent () const noexcept;
 
     /** @brief Recreates the texture and view at the new extent through the creation path. */
-    [[nodiscard]] TExpected<void, ERendererError> Resize ( RHI::IRHIDevice &InDevice,
+    [[nodiscard]] TExpected<void, FRendererError> Resize ( RHI::IRHIDevice &InDevice,
                                                            const RHI::FRHIExtent3D &InExtent ) noexcept;
 
 private:
@@ -56,11 +56,11 @@ private:
                     Bool bInCopySource ) noexcept;
 
     /** @brief Creates the RGBA8 target texture; bInCopySource adds the readback copy usage. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHITexture>, ERendererError>
+    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHITexture>, FRendererError>
     CreateTexture ( RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InExtent, Bool bInCopySource ) noexcept;
 
     /** @brief Creates the default view over a target texture. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHITextureView>, ERendererError>
+    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHITextureView>, FRendererError>
     CreateView ( RHI::IRHIDevice &InDevice, const TSharedRef<RHI::IRHITexture> &InTexture ) noexcept;
 
 private:

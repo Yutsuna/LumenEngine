@@ -22,7 +22,7 @@ namespace
     static_assert( TSpan<Int32>::extent == std::dynamic_extent );
 
     /**
-     * Span — Construction
+     * Span: Construction
      */
 
     LUMEN_TEST( Span_Constructor, FromArrayDeducesTheLength )
@@ -80,7 +80,7 @@ namespace
     }
 
     /**
-     * Span — Access
+     * Span: Access
      */
 
     LUMEN_TEST( Span_Access, ElementsAreReadableAndWritable )
@@ -118,7 +118,7 @@ namespace
     }
 
     /**
-     * Span — Slicing
+     * Span: Slicing
      */
 
     LUMEN_TEST( Span_Slicing, SubViewsKeepTheUnderlyingStorage )

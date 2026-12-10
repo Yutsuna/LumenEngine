@@ -2,9 +2,12 @@
 # Source/Meson/Tests/meson.build
 # Discovers and registers each module's test suite.
 #
-# Reads  : ModuleDefinitions, GlobalTestModules, GlobalModuleTargets, PublicIncludes, ALL_WARNINGS,
-#          PythonInterpreter, SourceGlobber, ModuleDefinition.get('TestBuildDepends')
-# Writes : (nothing; only registers `test()` targets)
+# Reads  : ModuleDefinitions, GlobalTestModules, GlobalModuleTargets, GlobalTestResourceTargets,
+#          GlobalTestResourceInputs, PublicIncludes, ALL_WARNINGS,
+#          PythonInterpreter, SourceGlobber, ShaderFileCopier, ModuleDefinition.get('TestBuildDepends'),
+#          ModuleDefinition.get('ResourceFiles'), ModuleDefinition.get('TestResourceFiles'),
+#          ModuleDefinition.get('ShaderFiles'), ModuleDefinition.get('ExtraCppArgs'), ModuleDefinition.get('TestWorkdir')
+# Writes : GlobalTestResourceTargets, GlobalTestResourceInputs, test() targets
 #}
 
 if not get_option('enable_testing')
@@ -77,11 +80,57 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
             TestBuildDepends += GlobalModuleTargets.get(DependencyName)
         endforeach
 
-        CompileArguments = ALL_WARNINGS
+        ResourceTargets = []
+        foreach ResourceFile : ModuleDefinition.get('ResourceFiles', []) + ModuleDefinition.get('TestResourceFiles', [])
+            ResourceFileName = FileSystem.name(ResourceFile.full_path())
+            if GlobalTestResourceTargets.has_key(ResourceFileName)
+                if GlobalTestResourceInputs.get(ResourceFileName) != ResourceFile.full_path()
+                    error('Conflicting test resources named @0@: @1@ and @2@.'.format(
+                        ResourceFileName, GlobalTestResourceInputs.get(ResourceFileName), ResourceFile.full_path()))
+                endif
+            else
+                GlobalTestResourceTargets += {
+                    ResourceFileName : FileSystem.copyfile(ResourceFile, ResourceFileName),
+                }
+                GlobalTestResourceInputs += { ResourceFileName : ResourceFile.full_path() }
+            endif
+            ResourceTargets += GlobalTestResourceTargets.get(ResourceFileName)
+        endforeach
+        TestBuildDepends += ResourceTargets
+
+        # Tests resolve resources beside their own executable, not in the game's output directory.
+        ShaderFiles = ModuleDefinition.get('ShaderFiles', [])
+        if ShaderFiles.length() > 0
+            TestShaderCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+            foreach ShaderFile : ShaderFiles
+                TestShaderCopyCommand += [
+                    ShaderFile,
+                    meson.current_build_dir() / (ModuleName + ShaderCopyDirSuffix) / FileSystem.name(ShaderFile.full_path()),
+                ]
+            endforeach
+            TestBuildDepends += custom_target(
+                ModuleName + 'TestShaderCopies',
+                input : ShaderFiles + [ ShaderFileCopier ],
+                output : ModuleName + 'TestShaderCopies.stamp',
+                command : TestShaderCopyCommand,
+            )
+        endif
+
+        if ModuleDefinition.get('Type') == 'Game'
+            TestBuildDepends += GlobalModuleTargets.get(ModuleName)
+        endif
+
+        TestWorkdir = ModuleDefinition.get('TestWorkdir', meson.project_source_root())
+
+        TestCompileArguments = ModuleDefinition.get('ExtraCppArgs', [])
+        if ModuleDefinition.get('Type') == 'Game'
+            TestCompileArguments += '-DLUMEN_MODULE_NAME="@0@"'.format(ModuleName)
+        endif
+        CompileArguments = ALL_WARNINGS + TestCompileArguments
 
         TestTarget = executable(
             '@0@Tests'.format(ModuleName),
-            TestSources,
+            TestSources + ResourceTargets,
             include_directories : TestIncludeDirectories,
             dependencies : TestDependencies,
             cpp_args : CompileArguments,
@@ -92,7 +141,7 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
         test(
             '@0@Tests'.format(ModuleName),
             TestTarget,
-            workdir : meson.project_source_root(),
+            workdir : TestWorkdir,
             suite : ModuleName,
             env : TestEnvironment,
             depends : TestBuildDepends,

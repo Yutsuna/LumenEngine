@@ -54,9 +54,9 @@ Lumen::FRenderExpected Lumen::FQueueSegmentBuilder::Build () noexcept
      * INFO: Build the segments, add and deduplicate their dependencies, then build the dependency index.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( BuildSegments() );
-    LUMEN_TRY_EXPECT_ERROR( AddSegmentDependencies() );
-    LUMEN_TRY_EXPECT_ERROR( SortAndDeduplicateDependencies() );
+    LUMEN_TRY( BuildSegments() );
+    LUMEN_TRY( AddSegmentDependencies() );
+    LUMEN_TRY( SortAndDeduplicateDependencies() );
     BuildDependencyIndex();
     return {};
 }
@@ -75,7 +75,7 @@ Lumen::FRenderExpected Lumen::FQueueSegmentBuilder::BuildSegments () noexcept
     {
         const UInt32 Ordinal    = Graph.ExecutionOrder.at( Position );
         const FRenderPass &Pass = Graph.Passes.at( Ordinal );
-        LUMEN_TRY_EXPECT_ERROR( ExtendOrOpenSegment( Pass, Position ) );
+        LUMEN_TRY( ExtendOrOpenSegment( Pass, Position ) );
         /**
          * INFO: Record the current segment index for the pass.
          */
@@ -131,7 +131,7 @@ Lumen::FRenderExpected Lumen::FQueueSegmentBuilder::ExtendOrOpenSegment ( const 
 
     if ( LastSegments.at( QueueIndex ) != InvalidRenderQueueSegmentIndex )
     {
-        LUMEN_TRY_EXPECT_ERROR( AddQueueDependency( LastSegments.at( QueueIndex ), SegmentIndex ) );
+        LUMEN_TRY( AddQueueDependency( LastSegments.at( QueueIndex ), SegmentIndex ) );
     }
     LastSegments.at( QueueIndex ) = SegmentIndex;
     return {};
@@ -150,7 +150,7 @@ Lumen::FRenderExpected Lumen::FQueueSegmentBuilder::AddSegmentDependencies () no
         const UInt32 Destination = Graph.PassSegmentIndices.at( Ordinal );
         for ( const UInt32 Dependency : Graph.Passes.at( Ordinal ).Dependencies )
         {
-            LUMEN_TRY_EXPECT_ERROR( AddQueueDependency( Graph.PassSegmentIndices.at( Dependency ), Destination ) );
+            LUMEN_TRY( AddQueueDependency( Graph.PassSegmentIndices.at( Dependency ), Destination ) );
         }
     }
     return {};

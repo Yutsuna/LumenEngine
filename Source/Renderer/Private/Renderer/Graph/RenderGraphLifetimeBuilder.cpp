@@ -25,7 +25,7 @@ Lumen::FRenderExpected Lumen::FLifetimeBuilder::Build () noexcept
 {
     ResetResources();
     ScanLifetimes();
-    LUMEN_TRY_EXPECT_ERROR( CollectTransientRequests() );
+    LUMEN_TRY( CollectTransientRequests() );
     if ( not Graph.TransientBatch.Validate() )
     {
         return MakeCompileError( ERenderErrorCode::InvalidTransientBatch );
@@ -97,7 +97,7 @@ Lumen::FRenderExpected Lumen::FLifetimeBuilder::CollectTransientRequests () noex
 
         if ( not Resource.bActive )
         {
-            LUMEN_TRY_EXPECT_ERROR( ValidateIdleImportedResource( Resource ) );
+            LUMEN_TRY( ValidateIdleImportedResource( Resource ) );
             continue;
         }
 

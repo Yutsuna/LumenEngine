@@ -27,16 +27,16 @@ namespace
         Desc.MaxActors         = InCount + 16ULL;
         Desc.HierarchyCapacity = InCount;
         Desc.WorldId           = 99003ULL;
-        Desc.RenderCapacities  = FRenderSnapshotCapacities{
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = InCount,
             .MeshCapacity      = 0ULL,
             .CameraCapacity    = 0ULL,
             .LightCapacity     = 0ULL,
-        };
+        } );
         return Desc;
     }
 
-    [[nodiscard]] ActorID FrameEntity ( const USize InIndex ) noexcept
+    [[nodiscard]] FActorId FrameEntity ( const USize InIndex ) noexcept
     {
         return MakeActorId( static_cast<UInt32>( InIndex ) + 1U, 11U );
     }
@@ -45,8 +45,8 @@ namespace
     {
         for ( USize Index = 0ULL; Index < InCount; ++Index )
         {
-            const ActorID Id = FrameEntity( Index );
-            static_cast<void>( InWorld.GetSpatialRegistry().TryRegisterSpatialEntity( Id ) );
+            const FActorId Id = FrameEntity( Index );
+            static_cast<void>( InWorld.GetSpatialRegistry().RegisterSpatialEntity( Id ) );
             static_cast<void>( InWorld.GetHierarchy().Register( Id ) );
             if ( Index > 0ULL )
             {
@@ -73,7 +73,7 @@ LUMEN_BENCHMARK_ARGS( FHierarchyExtraction, BoundedFrame, 100, 1000, 10000 )
         const Float32 Offset = static_cast<Float32>( ++Sequence % 64U );
         static_cast<void>( World.GetHierarchy().SetLocalTransform(
             FrameEntity( 0ULL ), Maths::FMat4x4f::Translate( Maths::FVec3f{ Offset, 0.0F, 0.0F } ) ) );
-        const auto Result = World.TryTick( 0.016 );
+        const auto Result = World.Tick( 0.016 );
         Benchmarks::DoNotOptimize( Result );
     }
 }
@@ -94,7 +94,7 @@ LUMEN_BENCHMARK_ARGS( FHierarchyExtraction, LeafOnlyFrame, 100, 1000, 10000 )
         const Float32 Offset = static_cast<Float32>( ++Sequence % 64U );
         static_cast<void>( World.GetHierarchy().SetLocalTransform(
             FrameEntity( Count - 1ULL ), Maths::FMat4x4f::Translate( Maths::FVec3f{ 0.0F, 0.0F, Offset } ) ) );
-        const auto Result = World.TryTick( 0.016 );
+        const auto Result = World.Tick( 0.016 );
         Benchmarks::DoNotOptimize( Result );
     }
 }

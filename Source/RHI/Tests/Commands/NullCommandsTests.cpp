@@ -43,8 +43,8 @@ namespace RHI
                 { .View = View, .LoadOp = ERHIRenderingLoadOp::Load, .StoreOp = ERHIRenderingStoreOp::Store, .ClearValue = {} } );
             LUMEN_CHECK_TRUE( List.BeginRendering( Rendering ).HasValue() );
             LUMEN_CHECK_HAS_ERROR( List.BeginRendering( Rendering ) );
-            TSharedRef<Tests::FNullPipeline> Pipeline =
-                MakeShared<Tests::FNullPipeline>( ERHIPipelineType::Graphics, FRHIPipelineCompatibility{}, FRHIObjectId{ 5ULL } );
+            TSharedRef<Tests::FNullPipeline> Pipeline = MakeShared<Tests::FNullPipeline>(
+                ERHIPipelineType::Graphics, FRHIPipelineCompatibility{}, FRHIRasterizerState{}, FRHIObjectId{ 5ULL } );
             LUMEN_CHECK_TRUE( List.SetPipeline( Pipeline ).HasValue() );
             {
                 FRHIScopedDebugRegion Region( List, "Draw" );
@@ -88,8 +88,8 @@ namespace RHI
             TSharedRef<Tests::FNullCommandAllocator> Allocator =
                 MakeShared<Tests::FNullCommandAllocator>( ERHIQueueType::Compute, FRHIObjectId{ 1ULL } );
             Tests::FNullCommandList List( Allocator, FRHIObjectId{ 2ULL } );
-            TSharedRef<Tests::FNullPipeline> Pipeline =
-                MakeShared<Tests::FNullPipeline>( ERHIPipelineType::Compute, FRHIPipelineCompatibility{}, FRHIObjectId{ 3ULL } );
+            TSharedRef<Tests::FNullPipeline> Pipeline = MakeShared<Tests::FNullPipeline>(
+                ERHIPipelineType::Compute, FRHIPipelineCompatibility{}, FRHIRasterizerState{}, FRHIObjectId{ 3ULL } );
             LUMEN_CHECK_TRUE( List.Begin().HasValue() );
             LUMEN_CHECK_TRUE( List.SetPipeline( Pipeline ).HasValue() );
 
@@ -102,8 +102,14 @@ namespace RHI
             const TExpected<FRHICommandView, FRHIError> Command = List.GetStream().Read( 1U );
             LUMEN_CHECK_TRUE( Command.HasValue() );
             LUMEN_CHECK_EQ( Command->Opcode, static_cast<UInt32>( Tests::ERHINullCommandOpcode::SetInlineConstants ) );
-            LUMEN_CHECK_EQ( Command->Payload.size(), sizeof( FRHIInlineConstantCommand ) + 4U );
-            FRHIInlineConstantCommand Record;
+            struct FInlineConstantRecord
+            {
+                ERHIShaderStage Stages;
+                UInt32 Offset;
+                UInt32 Size;
+            };
+            LUMEN_CHECK_EQ( Command->Payload.size(), sizeof( FInlineConstantRecord ) + 4U );
+            FInlineConstantRecord Record;
             std::memcpy( std::addressof( Record ), Command->Payload.data(), sizeof( Record ) );
             LUMEN_CHECK_EQ( Record.Stages, ERHIShaderStage::Compute );
             LUMEN_CHECK_EQ( Record.Offset, 0U );

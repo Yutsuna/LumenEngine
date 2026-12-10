@@ -17,7 +17,7 @@
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLHeap>, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FOpenGLHeap::Create (
     TSharedRef<FOpenGLDeviceContext> InContext, const RHI::FRHIHeapDesc &InDesc, const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     if ( InDesc.Size > static_cast<UInt64>( ( std::numeric_limits<GLsizeiptr>::max )() ) )
     {
         return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Limit, "Heap exceeds the GL buffer size range." ) );
@@ -64,7 +64,7 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLHeap>, Lumen::RHI::F
             NativeError = Dispatch.GetError();
         }
     } );
-    LUMEN_TRY_EXPECT_ERROR( Created );
+    LUMEN_TRY( Created );
     if ( NativeError != GlNoError or Buffer == 0U or ( bCpuVisible and Mapped == nullptr ) )
     {
         if ( Buffer != 0U )

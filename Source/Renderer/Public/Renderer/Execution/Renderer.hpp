@@ -22,6 +22,7 @@
 #include <String/String.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -62,19 +63,22 @@ public:
 public:
 
     /** @brief Creates the private backend resources and starts one render thread. */
-    [[nodiscard]] TExpected<void, ERendererError> Start ( const FRendererDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> Start ( const FRendererDesc &InDesc ) noexcept;
 
     /** @brief Enqueues a latest-snapshot render request. */
-    [[nodiscard]] TExpected<void, ERendererError> RequestRender ( UInt64 InFrameIndex ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestRender ( UInt64 InFrameIndex ) noexcept;
 
     /** @brief Enqueues a resize applied on the render thread. */
-    [[nodiscard]] TExpected<void, ERendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
 
     /** @brief Drains queued commands, then stops the render thread. Idempotent. */
     void RequestStop () noexcept;
 
     /** @brief Requests stop if needed and joins the render thread. */
     void Join () noexcept;
+
+    /** @brief Requests stop, joins the render thread and releases every backend resource. */
+    void Shutdown () noexcept;
 
     /** @brief Returns whether the render thread is currently running. */
     [[nodiscard]] Bool IsRunning () const noexcept;
@@ -86,7 +90,34 @@ public:
      * @brief Registers indexed geometry for one opaque asset before Start.
      * @details Control-time operation on the caller thread; data is copied before the render thread exists.
      */
-    [[nodiscard]] TExpected<void, ERendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+
+    /**
+     * @brief Registers one material for this renderer before Start.
+     * @details Control-time operation on the caller thread, mirroring RegisterGeometry:
+     *          after Start, materials arrive through the ordered asset commands instead.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> RegisterMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
+
+    /**
+     * @brief Queues dynamic geometry creation after Start; the upload runs on the render thread.
+     * @details Success means the descriptor was validated and copied into the ordered asset
+     *          inbox, not that the upload completed: creation failures are drained through
+     *          DrainAssetFailures. Requires a running renderer (see RegisterGeometry before Start).
+     */
+    [[nodiscard]] TExpected<void, FRendererError> RequestCreateGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+
+    /** @brief Queues dynamic material registration after Start; same contract as RequestCreateGeometry. */
+    [[nodiscard]] TExpected<void, FRendererError> RequestCreateMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
+
+    /** @brief Queues ordered geometry removal after Start; recorded frames keep their retained buffers. */
+    [[nodiscard]] TExpected<void, FRendererError> RequestReleaseGeometry ( FRenderGeometryId InId ) noexcept;
+
+    /** @brief Queues ordered material removal after Start. */
+    [[nodiscard]] TExpected<void, FRendererError> RequestReleaseMaterial ( FRenderMaterialId InId ) noexcept;
+
+    /** @brief Returns (and clears) dynamic creation failures diagnosed on the render thread. */
+    [[nodiscard]] TVector<FRenderAssetFailure> DrainAssetFailures () noexcept;
 
     /** @brief Returns the last completed readback span; valid until the next consumed frame. */
     [[nodiscard]] TOptional<TSpan<const Byte>> GetReadbackData () const noexcept;
@@ -94,6 +125,12 @@ public:
     /** @brief Promotes the latest status. Only one reader thread may call this function. */
     void SwapStatusBuffers () noexcept;
     [[nodiscard]] const FRenderFrameStatus &GetStatus () const noexcept;
+    /**
+     * @brief Returns the diagnostic of the last failed frame phase, if any.
+     * @details Promoted together with the status by `SwapStatusBuffers()`; empty when the
+     *          last completed frame succeeded. Valid until the next promotion.
+     */
+    [[nodiscard]] const TOptional<FRendererError> &GetLastError () const noexcept;
 
 private:
 

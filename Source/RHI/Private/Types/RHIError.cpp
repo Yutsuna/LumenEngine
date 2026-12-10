@@ -23,5 +23,8 @@ Lumen::RHI::FRHIError Lumen::RHI::FRHIError::WithContext ( const FStringView InO
     FString Context( InOperation );
     Context += ": ";
     Context += Message;
-    return { Code, Condition, Context, NativeCode };
+
+    FRHIError Result{ Code, Condition, FStringView{}, NativeCode };
+    Result.Message = std::move( Context );
+    return Result;
 }

@@ -125,13 +125,13 @@ namespace ReplicationTests
 
         struct FRecordedState
         {
-            ActorID LocalId           = InvalidActorID;
+            FActorId LocalId          = InvalidActorId;
             Maths::FMat4x4f Transform = Maths::FMat4x4f::Identity();
-            ActorID Parent            = InvalidActorID;
+            FActorId Parent           = InvalidActorId;
             Bool bVisible             = true;
         };
 
-        [[nodiscard]] TExpected<ActorID, EReplicationError> TrySpawn ( const FPersistentActorId InId ) noexcept override
+        [[nodiscard]] TExpected<FActorId, EReplicationError> TrySpawn ( const FPersistentActorId InId ) noexcept override
         {
             const UInt64 Value = InId.GetValue();
             if ( States.find( Value ) != States.end() )
@@ -144,7 +144,7 @@ namespace ReplicationTests
             return State.LocalId;
         }
 
-        [[nodiscard]] TExpected<void, EReplicationError> TryDestroy ( const ActorID InLocalId ) noexcept override
+        [[nodiscard]] TExpected<void, EReplicationError> TryDestroy ( const FActorId InLocalId ) noexcept override
         {
             for ( auto It = States.begin(); It != States.end(); ++It )
             {
@@ -158,7 +158,7 @@ namespace ReplicationTests
         }
 
         [[nodiscard]] TExpected<void, EReplicationError>
-        TrySetLocalTransform ( const ActorID InLocalId, const Maths::FMat4x4f &InTransform ) noexcept override
+        TrySetLocalTransform ( const FActorId InLocalId, const Maths::FMat4x4f &InTransform ) noexcept override
         {
             FRecordedState *State = FindByLocal( InLocalId );
             if ( State == nullptr )
@@ -169,8 +169,8 @@ namespace ReplicationTests
             return {};
         }
 
-        [[nodiscard]] TExpected<void, EReplicationError> TrySetParent ( const ActorID InLocalId,
-                                                                        const ActorID InParentLocalId ) noexcept override
+        [[nodiscard]] TExpected<void, EReplicationError> TrySetParent ( const FActorId InLocalId,
+                                                                        const FActorId InParentLocalId ) noexcept override
         {
             FRecordedState *State = FindByLocal( InLocalId );
             if ( State == nullptr )
@@ -211,7 +211,7 @@ namespace ReplicationTests
                         Digest                  = Fold( Digest, static_cast<UInt64>( Bits ) );
                     }
                 }
-                Digest = Fold( Digest, State.Parent == InvalidActorID ? 0ULL : 1ULL );
+                Digest = Fold( Digest, State.Parent == InvalidActorId ? 0ULL : 1ULL );
                 Digest = Fold( Digest, State.bVisible ? 1ULL : 0ULL );
             }
             return Digest;
@@ -219,7 +219,7 @@ namespace ReplicationTests
 
     private:
 
-        [[nodiscard]] FRecordedState *FindByLocal ( const ActorID InLocalId ) noexcept
+        [[nodiscard]] FRecordedState *FindByLocal ( const FActorId InLocalId ) noexcept
         {
             for ( auto &Entry : States )
             {
@@ -238,7 +238,7 @@ namespace ReplicationTests
         }
 
         TMap<UInt64, FRecordedState> States;
-        ActorID NextLocal = 1ULL;
+        FActorId NextLocal = 1ULL;
     };
 
 } // namespace ReplicationTests

@@ -22,30 +22,30 @@ namespace Lumen
 {
 
 /**
- * @typedef ActorID
+ * @typedef FActorId
  * @brief A unique identifier for an actor.
  */
-using ActorID = UInt64;
+using FActorId = UInt64;
 
 /**
  * @brief The invalid actor ID value.
  */
-inline constexpr SCENE_EXPORT ActorID InvalidActorID = 0ULL;
+inline constexpr SCENE_EXPORT FActorId InvalidActorId = 0ULL;
 
 /**
  * @brief Computes the slot index from an actor ID.
  */
-[[nodiscard]] constexpr UInt32 ActorIdSlotIndex ( ActorID InId ) noexcept;
+[[nodiscard]] constexpr UInt32 ActorIdSlotIndex ( FActorId InId ) noexcept;
 
 /**
  * @brief Computes the generation from an actor ID.
  */
-[[nodiscard]] constexpr UInt32 ActorIdGeneration ( ActorID InId ) noexcept;
+[[nodiscard]] constexpr UInt32 ActorIdGeneration ( FActorId InId ) noexcept;
 
 /**
  * @brief Constructs an actor ID from a slot index and generation.
  */
-[[nodiscard]] constexpr ActorID MakeActorId ( UInt32 InSlotIndex, UInt32 InGeneration ) noexcept;
+[[nodiscard]] constexpr FActorId MakeActorId ( UInt32 InSlotIndex, UInt32 InGeneration ) noexcept;
 
 struct FMessage;
 class AActor;
@@ -102,7 +102,7 @@ public:
     FActorRef () noexcept = default;
 
     /** @brief Constructs an actor reference from an actor ID. */
-    explicit FActorRef ( ActorID InId ) noexcept;
+    explicit FActorRef ( FActorId InId ) noexcept;
 
     /** @brief Constructs an actor reference from an actor pointer. */
     explicit FActorRef ( AActor *InActor ) noexcept;
@@ -113,26 +113,20 @@ public:
 public:
 
     /** @brief Returns the actor ID of the referenced actor. */
-    [[nodiscard]] ActorID GetId () const noexcept;
+    [[nodiscard]] FActorId GetId () const noexcept;
 
     /** @brief Returns whether the referenced actor is valid. */
     [[nodiscard]] Bool IsValid () const noexcept;
 
-    /**
-     * @brief Enqueues a message to the referenced actor.
-     * @param InMessage The message to deliver.
-     */
-    void EnqueueMessage ( const FMessage &InMessage ) const noexcept;
-
     /** @brief Enqueues a message and reports why delivery was rejected. */
-    [[nodiscard]] TExpected<void, EActorSendError> TryEnqueueMessage ( const FMessage &InMessage ) const noexcept;
+    [[nodiscard]] TExpected<void, EActorSendError> EnqueueMessage ( const FMessage &InMessage ) const noexcept;
 
     /** Comparison Operators */
     auto operator<=>( const FActorRef & ) const = default;
 
 private:
 
-    ActorID Id = 0ULL;
+    FActorId Id = 0ULL;
 };
 
 extern const SCENE_EXPORT FLogCategory LogActor;

@@ -59,8 +59,10 @@ namespace RHI
 
         /** @return True when every bit in InRequired is present. */
         [[nodiscard]] Bool Supports ( ERHICapabilityFlags InRequired ) const noexcept;
+
         /** @return True when the advertised formats contain InFormat. */
         [[nodiscard]] Bool Supports ( ERHIShaderFormat InFormat ) const noexcept;
+
         /** @return Success, or the first unsupported feature group. */
         [[nodiscard]] FRHIExpected Validate () const noexcept;
     };

@@ -9,6 +9,8 @@
 #include <RHI/Utilities/RHIAlignment.hpp>
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
+#include <Algo/Any.hpp>
+
 /**
  * Public
  */
@@ -18,10 +20,12 @@ Lumen::RHI::FRHIRingAllocator::FRHIRingAllocator ( const UInt64 InCapacity ) noe
     Stats.Capacity = InCapacity;
 }
 
+/* */
+
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIRingAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( _, InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     UInt64 Start = Cursor;
@@ -35,18 +39,13 @@ Lumen::RHI::FRHIRingAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
         }
 
         const TOptional<UInt64> End = RHICheckedAdd( *Aligned, InDesc.Size );
-        Bool bOverlaps              = false;
 
         if ( End and *End <= Capacity )
         {
-            for ( const FRHIAllocation &Other : Active )
+            const Bool bOverlaps = Algo::AnyOf( Active, [&Aligned, &InDesc] ( const FRHIAllocation &InOther ) noexcept -> Bool
             {
-                if ( RHIRangesOverlap( *Aligned, InDesc.Size, Other.Offset, Other.Size ) )
-                {
-                    bOverlaps = true;
-                    break;
-                }
-            }
+                return RHIRangesOverlap( *Aligned, InDesc.Size, InOther.Offset, InOther.Size );
+            } );
             if ( not bOverlaps )
             {
                 FRHIAllocation Result{ .Id          = FRHIAllocationId{ NextId++ },
@@ -63,8 +62,11 @@ Lumen::RHI::FRHIRingAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
         }
         Start = 0ULL;
     }
-    return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Ring has no completed contiguous range" ) );
+    return MakeUnexpected<FRHIError>(
+        MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Ring has no completed contiguous range" ) );
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRingAllocator::Free ( const FRHIAllocation &InAllocation ) noexcept
 {
@@ -74,13 +76,16 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIRingAllocator::Free ( const FRHIAllocat
     {
         if ( Active[Index].Id == InAllocation.Id )
         {
-            Active.erase( Active.begin() + static_cast<ISize>( Index ) );
+            Active[Index] = Active.back();
+            Active.pop_back();
             Stats.OnFree( InAllocation.Size );
             return {};
         }
     }
-    return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Ring allocation is not active" ) );
+    return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Ring allocation is not active" ) );
 }
+
+/* */
 
 void Lumen::RHI::FRHIRingAllocator::Reset () noexcept
 {
@@ -89,6 +94,8 @@ void Lumen::RHI::FRHIRingAllocator::Reset () noexcept
     Cursor     = 0ULL;
     Stats.Used = 0ULL;
 }
+
+/* */
 
 Lumen::RHI::FRHIAllocatorStats Lumen::RHI::FRHIRingAllocator::GetStats () const noexcept
 {

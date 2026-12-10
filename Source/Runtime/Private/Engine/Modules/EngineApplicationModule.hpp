@@ -14,6 +14,7 @@
 
 #include <Memory/SharedPtr.hpp>
 #include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -46,6 +47,9 @@ namespace Runtime
         /** @brief Called when the window is resized.*/
         void OnWindowResized ( const TSharedRef<FGenericWindow> &InWindow ) noexcept override;
 
+        /** @brief Called when the window gains or loses keyboard focus; loss releases every held input synthetically.*/
+        void OnWindowFocusChanged ( const TSharedRef<FGenericWindow> &InWindow, Bool bFocused ) noexcept override;
+
         /** @brief Called when a key is pressed.*/
         void OnKeyDown ( EKeys::Type InKey, Bool bIsRepeated ) noexcept override;
 
@@ -69,7 +73,18 @@ namespace Runtime
 
     private:
 
+        /**
+         * INFO: Held inputs in press order, so focus-loss synthesis is deterministic. This set
+         *       exists only to know what to release; action evaluation keeps its own derived
+         *       state in the Input provider from the same event stream.
+         */
+        TVector<EKeys::Type> PressedKeys;
+        TVector<EMouseButton::Type> PressedButtons;
+
         FEngineApplicationModule *Owner = nullptr;
+        Int32 LastMouseX                = 0;
+        Int32 LastMouseY                = 0;
+        Bool bHasLastMousePosition      = false;
     };
 
     /**
@@ -92,7 +107,7 @@ namespace Runtime
 
         void OnTickInput ( const FBusFrameTick &InTick ) noexcept;
         [[nodiscard]] TSharedPtr<FGenericWindow>
-        OnCreateNativeWindow ( const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept;
+        OnCreateNativeWindow ( const FBusRequestContext &, const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept;
 
     private:
 

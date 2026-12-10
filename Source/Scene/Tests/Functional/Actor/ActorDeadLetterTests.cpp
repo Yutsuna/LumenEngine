@@ -17,7 +17,7 @@ namespace Lumen
 namespace
 {
 
-    constexpr ActorID DiagnosticTarget = 1ULL;
+    constexpr FActorId DiagnosticTarget = 1ULL;
 
     constexpr EActorSendError AllReasons[] = {
         EActorSendError::InvalidActor,      EActorSendError::UnknownActor, EActorSendError::StaleActor,
@@ -72,14 +72,14 @@ LUMEN_TEST( FActorRegistry_DeadLetters, InvalidAndUnknownTargetsUseDistinctReaso
     const UInt64 UnknownBefore = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::UnknownActor );
 
     const FActorRef Invalid;
-    const TExpected<void, EActorSendError> InvalidResult = Invalid.TryEnqueueMessage( FMessage::Make( 80U, 0ULL ) );
+    const TExpected<void, EActorSendError> InvalidResult = Invalid.EnqueueMessage( FMessage::Make( 80U, 0ULL ) );
     LUMEN_CHECK_HAS_ERROR( InvalidResult );
     LUMEN_CHECK_EQ( InvalidResult.Error(), EActorSendError::InvalidActor );
 
     /** INFO: Slot 0x0200'0000 is outside the allocated chunk range. */
-    constexpr ActorID UnresolvedId = 0x0000'0000'0200'0000ULL;
+    constexpr FActorId UnresolvedId = 0x0000'0000'0200'0000ULL;
     const FActorRef Unknown( UnresolvedId );
-    const TExpected<void, EActorSendError> UnknownResult = Unknown.TryEnqueueMessage( FMessage::Make( 81U, 0ULL ) );
+    const TExpected<void, EActorSendError> UnknownResult = Unknown.EnqueueMessage( FMessage::Make( 81U, 0ULL ) );
     LUMEN_CHECK_HAS_ERROR( UnknownResult );
     LUMEN_CHECK_EQ( UnknownResult.Error(), EActorSendError::UnknownActor );
 

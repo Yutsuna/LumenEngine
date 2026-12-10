@@ -3,7 +3,7 @@
  * @brief Implements subresource range containment and intersection.
  */
 
-#include <Maths/Macros.hpp>
+#include <Maths/Scalar.hpp>
 
 #include <RHI/Resources/RHISubresourceRange.hpp>
 #include <RHI/Utilities/RHICheckedMath.hpp>

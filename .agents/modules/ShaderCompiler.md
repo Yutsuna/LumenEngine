@@ -8,12 +8,12 @@
 
 One module with an internal layering by dependency direction, not by size:
 
-- `Parser/` — source loading/emission, virtual-file `#include` expansion and a
+- `Parser/`: source loading/emission, virtual-file `#include` expansion and a
   deterministic `#define` prelude, line mapping, GLSL binding and std140
   uniform-block reflection.
-- `Cache/` — bounded, content-addressed in-memory cache.
-- `Backends/` — GLSL-source backend (the real compile stays in the driver).
-- `Program/` — declarative named programs mapped to neutral Renderer pipelines.
+- `Cache/`: bounded, content-addressed in-memory cache.
+- `Backends/`: GLSL-source backend (the real compile stays in the driver).
+- `Program/`: declarative named programs mapped to neutral Renderer pipelines.
 - `Jobs/` is deliberately absent: with one consumer and a source backend,
   asynchronous compilation would only move text concatenation to workers.
 
@@ -29,9 +29,31 @@ assembler consumes `IRenderFeatureHost`.
   `FShaderCompileCache` alias of Core's `TCache`; filesystem injection uses Core's
   `Filesystem::IFileSystem`. Renderer types are used
   directly (`ERenderShaderStage`, `ERenderShaderFormat`,
-  `ERenderBindingType`) — there is no duplicate enum or glue translation.
+  `ERenderBindingType`): there is no duplicate enum or glue translation.
 - `FShaderCompiler` is synchronous and PIMPL-based. `FShaderProgramLibrary` is
   also PIMPL-based and owns the `FShaderCompiler` instance.
+- `FShaderProgramLoader` is the same mold for CPU-side loading: PIMPL, owns one
+  `FShaderCompiler` (cache lives with the loader), configured once with
+  `FShaderProgramLoaderConfig` (compiler services, shared environment, ordered
+  `SearchRoots`). The description's `TargetFormat` is ignored by the loader
+  (pipeline creation only). `LoadShaderSet` is generic (any `LumenForward` size);
+  `LoadForwardPassShaderSet` additionally runs `ValidateForwardShaderProgram`
+  (entry points, `LumenForward`/`Frame`/binding 0 identity, View/Projection/World
+  at offsets 0/64/128 in one block, at least the renderer's
+  `FRenderShaderSet::ForwardPassInlineConstantBytes`, attributes exactly
+  location 0/1 `vec3`, fragment inputs matched by vertex outputs): the size
+  constant and layout live in Renderer, the loader only consumes them. Source files
+  resolve by `<Name>.vert/.frag` convention under the roots (explicit file fields
+  win), roots also append to each input's include directories, and loaded sets
+  register by name (`FindShaderSet` / `FindDependencies`, deduplicated) only on
+  full success. Owner-thread only: the compiler cache is thread-safe, the
+  registry is not.
+- The engine forward header `<Lumen/Forward.glsl>` belongs to the `Shaders`
+  module, not to this one: consumers either add `Source/Shaders/Public` to the
+  loader search roots (in-repo) or register the packaged `Forward.glsl` text
+  under that virtual name (installed games). See `modules/Shaders.md`;
+  `ForwardShaderContractTests.cpp` pins the header against the real example
+  program.
 - The preprocessor expands `#include` only; `#if`, functional macros and token
   pasting stay in the GLSL driver. Defines are injected as a sorted `#define`
   prelude after `#version`. A commented-out `#include` is ignored.
@@ -39,8 +61,17 @@ assembler consumes `IRenderFeatureHost`.
   `FShaderPreprocessOutput::SourceStringTable` decodes ids back to virtual
   paths when an info-log is parsed.
 - Reflection recognises `layout(binding = N) uniform [precision] sampler2D Name;`
-  and the block named `UniformBlock0` (named constant in `ShaderUniformBlock.cpp`). Its
-  std140 size (aligned to 16) becomes `FShaderResourceTable::InlineConstantBytes`.
+  and the block named `LumenForward` (named constant in `ShaderUniformBlock.cpp`). Its
+  std140 size (aligned to 16) becomes `FShaderResourceTable::InlineConstantBytes`, and
+  its instance identifier and layout binding are recorded next to the size
+  (`InlineBlockName`/`InlineBlockInstance`/`InlineBlockBinding`).
+- Stage-interface reflection records located `layout(location = N) in|out`
+  declarations per stage (`FShaderCompileOutput::Inputs`/`Outputs`, duplicates rejected;
+  multi-declarator and array interface declarations are rejected outright)
+  plus `bHasEntryPoint` for a `void main (` header. Unlocated varyings are not recorded.
+  Object-like `#define NAME <decimal>` values in the preprocessed source resolve
+  macro-named `binding`/`location` slots (the engine header names its attribute
+  locations that way).
   Layout keys are matched as whole identifiers, and all offset/size arithmetic is checked.
   Unsupported types/structs and malformed arrays fail with `ReflectionFailed`;
   supported scalars, vectors, `mat2/3/4` and 1-D arrays get their real std140
@@ -55,7 +86,7 @@ assembler consumes `IRenderFeatureHost`.
   `FFile::ReadAllText(IFileSystem&, FPath)` overload. Core supplies
   `Filesystem::FMemoryFileSystem` for virtual files and tests; the module owns
   neither a filesystem implementation nor a path resolver.
-- The loaded file carries a resolved path: it — not the written include name —
+- The loaded file carries a resolved path: it (not the written include name)
   keys the include stack, `IncludeMap`, `SourceStringTable`, `Dependencies` and
   nested include resolution. Root and included paths are both reported in
   `Dependencies` for hot reload. `ResolveExistingPath` tries the parent
@@ -68,7 +99,7 @@ assembler consumes `IRenderFeatureHost`.
   parent's line is restored after each include. Diagnostics carry the original
   file/line decoded through `SourceStringTable`.
 - Cache keys use only `Lumen::FHash::{StringHash, HashCombine}` from Core and
-  cover the preprocessed source plus backend/stage/entry/flags — the define
+  cover the preprocessed source plus backend/stage/entry/flags: the define
   prelude and includes are already inside that source. `FShaderCompileCache`
   directly aliases Core's bounded `TCache`; the cache is an extension point:
   with the source backend it saves only reflection and one copy, so its benefit
@@ -81,15 +112,44 @@ assembler consumes `IRenderFeatureHost`.
 - Program assembly merges vertex/pixel bindings by slot (both stages ⇒
   `ERenderShaderStage::AllGraphics`), sorts slots and requires them to be
   contiguous in one O(N) pass. It reconciles vertex/pixel constant blocks
-  (equal when both non-zero), deduplicates binding layouts by their content
-  signature, and exposes `FindBindingLayout(ProgramName)` so clients cannot
-  obtain a layout divergent from the assembled pipeline. `FindSampler` is
-  intentionally absent.
+  (equal when both non-zero) and fills the binding layout descriptor from the
+  merged bindings (slot/type/stages). A program with sampler bindings gets a
+  binding set (`FindBindingSet`); a sampler-less program creates neither layout
+  nor set and declares none in its pipeline layout, so clients cannot obtain a
+  layout divergent from the assembled pipeline. `FindSampler` is
+  intentionally absent. `Initialize` accepts an `FShaderCompilerConfig` for
+  filesystem/backend/cache injection.
+- Error reporting contract: no ShaderCompiler failure is silently dropped.
+  Fallible APIs return `TExpected<…, FShaderCompileError>` (or
+  `FRenderExtensionExpected` at the program-library boundary) and every site
+  propagates through the `LUMEN_*` macros; there are no bare discards and no
+  empty messages. Runtime's Shader provider is the production loader owner;
+  errors propagate through `Shader.Load` and material creation to its caller.
+  `ConvertError` to `FRenderExtensionError` is lossless: the issue code maps
+  exhaustively onto the closest extension category and the located
+  diagnostics are folded into the message, which C9 then forwards to
+  `FRendererError`. Warnings of a successful compile are not logged per
+  occurrence: they are recorded in `FShaderCompileOutput::Diagnostics`.
 
 ## Tests and benchmarks
 
+- `Tests/Functional/ShaderCompiler/ShaderProgramLoaderTests.cpp` covers the loader
+  contract on an in-memory filesystem: name convention, explicit-file override, root
+  order, cross-root includes, environment merge, duplicate/empty/missing failures,
+  generic-vs-forward-pass block acceptance, forward-interface rejection (missing
+  colour attribute), and cache hits shared across loads.
+- `ShaderCompilerTests.cpp` also covers stage-interface/entry-point reflection,
+  macro-named locations, and `ValidateForwardShaderProgram` (valid program plus one
+  precise rejection per contracted property).
+- `Tests/Functional/ShaderCompiler/ForwardShaderContractTests.cpp` pins the
+  `Shaders` module's real `Lumen/Forward.glsl` and the `Examples` triangle
+  program: virtual-include and search-root resolution, reflected offsets
+  0/64/128, the double-inclusion reflection rejection, and the missing-header
+  error code.
 - `Tests/Functional/ShaderCompiler/ShaderCompilerTests.cpp` uses an in-memory
-  filesystem (17 tests): include expansion and define prelude, cycle detection,
+  filesystem (17 tests) plus 2 program-library tests (fake capturing host:
+  reflected sampler creates layout+set with exact entries, sampler-less program
+  exposes neither): include expansion and define prelude, cycle detection,
   std140 offsets (6×vec4 = 96 bytes), cache invalidation and hit/miss counters,
   missing/overflowing/precision-qualified binding slots, single root `#version`,
   nested includes relative to a resolved parent, same-named includes in two

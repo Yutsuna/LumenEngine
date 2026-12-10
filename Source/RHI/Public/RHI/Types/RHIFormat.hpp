@@ -71,7 +71,7 @@ namespace RHI
         BC3RGBASrgb,
         BC7RGBAUnorm,
         BC7RGBASrgb,
-        Count
+        Count,
     };
 
 } // namespace RHI

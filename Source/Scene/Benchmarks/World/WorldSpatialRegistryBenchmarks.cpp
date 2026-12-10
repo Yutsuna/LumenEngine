@@ -25,9 +25,9 @@ namespace
 /** @brief Background entity population shared by every benchmark here (power of two). */
 constexpr Lumen::USize EntityCount = 1024U;
 
-[[nodiscard]] Lumen::ActorID AllocateActorIdForBenchmark ()
+[[nodiscard]] Lumen::FActorId AllocateActorIdForBenchmark ()
 {
-    const Lumen::TExpected<Lumen::ActorID, Lumen::EActorSpawnError> Result = Lumen::Internal::FActorRegistry::AllocateId();
+    const Lumen::TExpected<Lumen::FActorId, Lumen::EActorSpawnError> Result = Lumen::Internal::FActorRegistry::AllocateId();
     if ( not Result ) [[unlikely]]
     {
         LUMEN_LOG_ERROR( Lumen::LogActor, "Spatial registry benchmark setup failed: actor registry exhausted." );
@@ -37,23 +37,23 @@ constexpr Lumen::USize EntityCount = 1024U;
 }
 
 /** @brief Allocates Count unique IDs and registers them as spatial entities. */
-void RegisterEntities ( Lumen::TVector<Lumen::ActorID> &OutEntityIds, const Lumen::USize Count )
+void RegisterEntities ( Lumen::TVector<Lumen::FActorId> &OutEntityIds, const Lumen::USize Count )
 {
     OutEntityIds.reserve( Count );
 
     for ( Lumen::USize EntityIndex = 0U; EntityIndex < Count; ++EntityIndex )
     {
-        const Lumen::ActorID NewEntityId = AllocateActorIdForBenchmark();
+        const Lumen::FActorId NewEntityId = AllocateActorIdForBenchmark();
         OutEntityIds.push_back( NewEntityId );
 
-        Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( NewEntityId );
+        static_cast<void>( Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( NewEntityId ) );
     }
 }
 
 /** @brief Unregisters and releases every ID, leaving the singleton clean for the next benchmark. */
-void ReleaseEntities ( const Lumen::TVector<Lumen::ActorID> &EntityIds )
+void ReleaseEntities ( const Lumen::TVector<Lumen::FActorId> &EntityIds )
 {
-    for ( const Lumen::ActorID EntityId : EntityIds )
+    for ( const Lumen::FActorId EntityId : EntityIds )
     {
         Lumen::FSpatialRegistry::Get().UnregisterSpatialEntity( EntityId );
         Lumen::Internal::FActorRegistry::ReleaseId( EntityId );
@@ -71,13 +71,13 @@ void ReleaseEntities ( const Lumen::TVector<Lumen::ActorID> &EntityIds )
  */
 
 /**
- * Micro: UpdateTransform cycling over 1024 registered entities — the
+ * Micro: UpdateTransform cycling over 1024 registered entities: the
  * per-entity hot path actors hit every frame (exclusive lock, IDToIndex
  * lookup, transform write, dirty-bit RMW).
  */
 LUMEN_BENCHMARK( FSpatialRegistry, UpdateTransforms )
 {
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     RegisterEntities( EntityIds, EntityCount );
 
     const Lumen::TVector<Lumen::Maths::FMat4x4f> Transforms = MakeTransforms( EntityCount );
@@ -96,13 +96,13 @@ LUMEN_BENCHMARK( FSpatialRegistry, UpdateTransforms )
 }
 
 /**
- * Micro: per-frame Publish on an idle scene — after the first (metadata)
+ * Micro: per-frame Publish on an idle scene: after the first (metadata)
  * pass, nothing is dirty, so this is the standing cost of the renderer
  * bridge when no entity moved.
  */
 LUMEN_BENCHMARK( FSpatialRegistry, PublishIdle )
 {
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     RegisterEntities( EntityIds, EntityCount );
 
     Lumen::FSpatialRegistry::Get().Publish();
@@ -116,13 +116,13 @@ LUMEN_BENCHMARK( FSpatialRegistry, PublishIdle )
 }
 
 /**
- * Micro: Publish after every entity moved — re-dirtying 1024 transforms is
+ * Micro: Publish after every entity moved: re-dirtying 1024 transforms is
  * paused out; the measured span is the publish itself (pending-bit drain
  * into all three trackers, granular transform copy into the write buffer).
  */
 LUMEN_BENCHMARK( FSpatialRegistry, PublishAllDirty )
 {
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     RegisterEntities( EntityIds, EntityCount );
 
     const Lumen::TVector<Lumen::Maths::FMat4x4f> Transforms = MakeTransforms( EntityCount );
@@ -146,20 +146,20 @@ LUMEN_BENCHMARK( FSpatialRegistry, PublishAllDirty )
 }
 
 /**
- * Micro: register + unregister a probe entity against a populated registry —
+ * Micro: register + unregister a probe entity against a populated registry:
  * the structural path (exclusive lock, swap-erase, per-component tracker
  * resize) paid by spawn/despawn storms.
  */
 LUMEN_BENCHMARK( FSpatialRegistry, RegisterUnregisterEntity )
 {
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     RegisterEntities( EntityIds, EntityCount );
 
-    const Lumen::ActorID ProbeEntityId = AllocateActorIdForBenchmark();
+    const Lumen::FActorId ProbeEntityId = AllocateActorIdForBenchmark();
 
     for ( auto _ : State )
     {
-        Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( ProbeEntityId );
+        static_cast<void>( Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( ProbeEntityId ) );
         Lumen::FSpatialRegistry::Get().UnregisterSpatialEntity( ProbeEntityId );
     }
 

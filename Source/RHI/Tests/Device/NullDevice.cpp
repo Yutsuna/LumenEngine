@@ -38,27 +38,28 @@ Lumen::RHI::FRHIExpected ValidateNullPlacement ( const Lumen::RHI::FRHIResourceR
 
     if ( not InAllocation.IsValid() or InAllocation.Heap != InHeap.Get() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource allocation does not identify the supplied heap" ) );
+        return MakeUnexpected<FRHIError>(
+            MakeRHIInvalidMemory( "Placed resource allocation does not identify the supplied heap" ) );
     }
     const TOptional<Tests::FNullHeap *> NullHeap = TryRHIBackendCast<Tests::FNullHeap>( static_cast<IRHIObject &>( *InHeap ) );
     if ( not NullHeap or ( *NullHeap )->GetOwnerId() != InOwnerId )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource heap belongs to another device" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource heap belongs to another device" ) );
     }
     const FRHIHeapDesc &HeapDesc = ( *NullHeap )->GetDesc();
     if ( InAllocation.MemoryClass != InMemoryClass or HeapDesc.MemoryClass != InMemoryClass )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource memory classes do not match" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource memory classes do not match" ) );
     }
     if ( InRequirements.Alignment == 0ULL or InAllocation.Alignment < InRequirements.Alignment or
          InAllocation.Offset % InRequirements.Alignment != 0ULL )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource alignment is insufficient" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource alignment is insufficient" ) );
     }
     if ( InAllocation.Size < InRequirements.Size or InAllocation.Offset > HeapDesc.Size or
          InAllocation.Size > HeapDesc.Size - InAllocation.Offset )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource range exceeds its heap or allocation" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Placed resource range exceeds its heap or allocation" ) );
     }
     return {};
 }
@@ -141,7 +142,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullDevice::WaitIdle () noexcept
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "WaitIdle" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     for ( const auto &Queue : Queues )
     {
@@ -159,7 +160,7 @@ Lumen::RHI::Tests::FNullDevice::GetQueue ( const ERHIQueueType InType, const UIn
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "GetQueue" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     UInt32 CurrentIndex = 0U;
     for ( const auto &Queue : Queues )
@@ -173,22 +174,22 @@ Lumen::RHI::Tests::FNullDevice::GetQueue ( const ERHIQueueType InType, const UIn
             ++CurrentIndex;
         }
     }
-    return TUnexpected<FRHIError>( MakeRHINotFound( ERHIErrorCondition::Queue, "Null queue was not requested" ) );
+    return MakeUnexpected<FRHIError>( MakeRHINotFound( ERHIErrorCondition::Queue, "Null queue was not requested" ) );
 }
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
 Lumen::RHI::Tests::FNullDevice::CreateBuffer ( const FRHIBufferDesc &InDesc ) noexcept
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateBuffer" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     if ( InDesc.Size > GetLimits().MaxBufferSize )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Limit, "Buffer exceeds the published size limit" ) );
     }
     TSharedRef<FNullBuffer> Result = MakeShared<FNullBuffer>( InDesc, NextObjectId() );
@@ -202,15 +203,15 @@ Lumen::RHI::Tests::FNullDevice::CreatePlacedBuffer ( const FRHIBufferDesc &InDes
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreatePlacedBuffer" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     if ( InDesc.Size > GetLimits().MaxBufferSize )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Limit, "Buffer exceeds the published size limit" ) );
     }
     const FRHIResourceRequirements Requirements{
@@ -218,7 +219,7 @@ Lumen::RHI::Tests::FNullDevice::CreatePlacedBuffer ( const FRHIBufferDesc &InDes
     const FRHIExpected Placement = ValidateNullPlacement( Requirements, InDesc.MemoryClass, InHeap, InAllocation, GetId() );
     if ( not Placement )
     {
-        return TUnexpected<FRHIError>( Placement.Error() );
+        return MakeUnexpected<FRHIError>( Placement.Error() );
     }
     TSharedRef<FNullBuffer> Result = MakeShared<FNullBuffer>( InDesc, NextObjectId(), InHeap, InAllocation );
     TrackObject( *Result );
@@ -230,23 +231,23 @@ Lumen::RHI::Tests::FNullDevice::CreateTexture ( const FRHITextureDesc &InDesc ) 
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateTexture" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     if ( InDesc.Extent.Width > GetLimits().MaxTextureDimension2D or InDesc.Extent.Height > GetLimits().MaxTextureDimension2D or
          InDesc.Extent.Depth > GetLimits().MaxTextureDimension3D or InDesc.LayerCount > GetLimits().MaxTextureArrayLayers )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Limit, "Texture exceeds a published dimension limit" ) );
     }
     const TExpected<FRHICopyFootprint, FRHIError> Footprint =
         ComputeRHICopyFootprint( InDesc.Format, InDesc.Extent, 0ULL, GetLimits().MinTextureRowAlignment );
     if ( not Footprint )
     {
-        return TUnexpected<FRHIError>( Footprint.Error() );
+        return MakeUnexpected<FRHIError>( Footprint.Error() );
     }
     FRHIResourceRequirements Requirements{
         .Size = Footprint->TotalSize, .Alignment = GetLimits().MinTextureRowAlignment, .PreferredMemoryClass = {} };
@@ -262,23 +263,23 @@ Lumen::RHI::Tests::FNullDevice::CreatePlacedTexture ( const FRHITextureDesc &InD
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreatePlacedTexture" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     if ( InDesc.Extent.Width > GetLimits().MaxTextureDimension2D or InDesc.Extent.Height > GetLimits().MaxTextureDimension2D or
          InDesc.Extent.Depth > GetLimits().MaxTextureDimension3D or InDesc.LayerCount > GetLimits().MaxTextureArrayLayers )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Limit, "Texture exceeds a published dimension limit" ) );
     }
     const TExpected<FRHICopyFootprint, FRHIError> Footprint =
         ComputeRHICopyFootprint( InDesc.Format, InDesc.Extent, 0ULL, GetLimits().MinTextureRowAlignment );
     if ( not Footprint )
     {
-        return TUnexpected<FRHIError>( Footprint.Error() );
+        return MakeUnexpected<FRHIError>( Footprint.Error() );
     }
     FRHIResourceRequirements Requirements{
         .Size = Footprint->TotalSize, .Alignment = GetLimits().MinTextureRowAlignment, .PreferredMemoryClass = {} };
@@ -286,7 +287,7 @@ Lumen::RHI::Tests::FNullDevice::CreatePlacedTexture ( const FRHITextureDesc &InD
     const FRHIExpected Placement = ValidateNullPlacement( Requirements, InDesc.MemoryClass, InHeap, InAllocation, GetId() );
     if ( not Placement )
     {
-        return TUnexpected<FRHIError>( Placement.Error() );
+        return MakeUnexpected<FRHIError>( Placement.Error() );
     }
     TSharedRef<FNullTexture> Result = MakeShared<FNullTexture>( InDesc, Requirements, NextObjectId(), InHeap, InAllocation );
     TrackObject( *Result );
@@ -298,11 +299,11 @@ Lumen::RHI::Tests::FNullDevice::CreateTextureView ( const FRHITextureViewDesc &I
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateTextureView" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     TSharedRef<FNullTextureView> Result = MakeShared<FNullTextureView>( InDesc, NextObjectId() );
     TrackObject( *Result );
@@ -313,11 +314,11 @@ Lumen::RHI::Tests::FNullDevice::CreateSampler ( const FRHISamplerDesc &InDesc ) 
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateSampler" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     TSharedRef<FNullSampler> Result = MakeShared<FNullSampler>( InDesc, NextObjectId() );
     TrackObject( *Result );
@@ -328,11 +329,11 @@ Lumen::RHI::Tests::FNullDevice::CreateHeap ( const FRHIHeapDesc &InDesc ) noexce
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateHeap" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     TSharedRef<FNullHeap> Result = MakeShared<FNullHeap>( InDesc, NextObjectId(), GetId() );
     TrackObject( *Result );
@@ -343,7 +344,7 @@ Lumen::RHI::Tests::FNullDevice::CreateBufferPool () noexcept
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateBufferPool" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     TSharedRef<FRHIBufferPool> Result = MakeShared<FRHIBufferPool>( *this, NextObjectId() );
     TrackObject( *Result );
@@ -354,11 +355,11 @@ Lumen::RHI::Tests::FNullDevice::CreateUploadAllocator ( const UInt64 InCapacity 
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateUploadAllocator" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( InCapacity == 0ULL )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Upload capacity is zero" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Upload capacity is zero" ) );
     }
     const FRHIBufferDesc BufferDesc{
         .Size = InCapacity, .Usage = ERHIResourceUsage::CopySource, .MemoryClass = ERHIMemoryClass::Upload };
@@ -374,11 +375,11 @@ Lumen::RHI::Tests::FNullDevice::CreateReadbackAllocator ( const UInt64 InCapacit
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateReadbackAllocator" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( InCapacity == 0ULL )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback capacity is zero" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Readback capacity is zero" ) );
     }
     const FRHIBufferDesc BufferDesc{
         .Size = InCapacity, .Usage = ERHIResourceUsage::CopyDestination, .MemoryClass = ERHIMemoryClass::Readback };
@@ -394,7 +395,7 @@ Lumen::RHI::Tests::FNullDevice::CreateTransientResourceAllocator () noexcept
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateTransientResourceAllocator" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     TSharedRef<FRHITransientResourceAllocator> Result = MakeShared<FRHITransientResourceAllocator>( NextObjectId() );
     TrackObject( *Result );
@@ -405,7 +406,7 @@ Lumen::RHI::Tests::FNullDevice::CreateDefragmenter () noexcept
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateDefragmenter" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     TSharedRef<FRHIDefragmenter> Result = MakeShared<FRHIDefragmenter>( NextObjectId() );
     TrackObject( *Result );
@@ -416,17 +417,17 @@ Lumen::RHI::Tests::FNullDevice::CreateBindingLayout ( const FRHIBindingLayoutDes
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateBindingLayout" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     for ( const FRHIBindingLayoutEntry &Entry : InDesc.Entries )
     {
         if ( Entry.bBindless and not GetCapabilities().Supports( ERHICapabilityFlags::BindlessResources ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIUnsupported( ERHIErrorCondition::Capability, "Bindless resources were not negotiated" ) );
         }
     }
@@ -439,7 +440,7 @@ Lumen::RHI::Tests::FNullDevice::CreateBindingSet ( const TSharedRef<IRHIBindingL
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateBindingSet" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     TSharedRef<FNullBindingSet> Result = MakeShared<FNullBindingSet>( InLayout, NextObjectId() );
     TrackObject( *Result );
@@ -450,11 +451,11 @@ Lumen::RHI::Tests::FNullDevice::CreateDescriptorAllocator ( const FRHIDescriptor
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateDescriptorAllocator" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     TSharedRef<FNullDescriptorAllocator> Result =
         MakeShared<FNullDescriptorAllocator>( InDesc, *DescriptorBackend, NextObjectId() );
@@ -466,15 +467,15 @@ Lumen::RHI::Tests::FNullDevice::CreateShader ( const FRHIShaderDesc &InDesc ) no
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateShader" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     if ( not GetCapabilities().Supports( InDesc.Format ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIUnsupported( ERHIErrorCondition::Shader, "Shader format was not negotiated" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIUnsupported( ERHIErrorCondition::Shader, "Shader format was not negotiated" ) );
     }
     TSharedRef<FNullShader> Result = MakeShared<FNullShader>( InDesc, NextObjectId() );
     TrackObject( *Result );
@@ -485,11 +486,11 @@ Lumen::RHI::Tests::FNullDevice::CreatePipelineLayout ( const FRHIPipelineLayoutD
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreatePipelineLayout" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     TSharedRef<FNullPipelineLayout> Result = MakeShared<FNullPipelineLayout>( InDesc, NextObjectId() );
     TrackObject( *Result );
@@ -500,11 +501,11 @@ Lumen::RHI::Tests::FNullDevice::CreateGraphicsPipeline ( const FRHIGraphicsPipel
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateGraphicsPipeline" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     FRHIPipelineCompatibility Compatibility{ .ColorFormats       = InDesc.ColorFormats,
                                              .DepthStencilFormat = InDesc.DepthStencilFormat,
@@ -515,7 +516,7 @@ Lumen::RHI::Tests::FNullDevice::CreateGraphicsPipeline ( const FRHIGraphicsPipel
         Compatibility.LayoutHash = RHIHashCombine( Compatibility.LayoutHash, Layout->GetDesc().GetHash() );
     }
     TSharedRef<FNullPipeline> Result =
-        MakeShared<FNullPipeline>( ERHIPipelineType::Graphics, std::move( Compatibility ), NextObjectId() );
+        MakeShared<FNullPipeline>( ERHIPipelineType::Graphics, std::move( Compatibility ), InDesc.Rasterizer, NextObjectId() );
     TrackObject( *Result );
     return Result;
 }
@@ -524,18 +525,19 @@ Lumen::RHI::Tests::FNullDevice::CreateComputePipeline ( const FRHIComputePipelin
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateComputePipeline" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     FRHIPipelineCompatibility Compatibility;
     for ( const auto &Layout : InDesc.Layout->GetDesc().BindingLayouts )
     {
         Compatibility.LayoutHash = RHIHashCombine( Compatibility.LayoutHash, Layout->GetDesc().GetHash() );
     }
-    TSharedRef<FNullPipeline> Result = MakeShared<FNullPipeline>( ERHIPipelineType::Compute, Compatibility, NextObjectId() );
+    TSharedRef<FNullPipeline> Result =
+        MakeShared<FNullPipeline>( ERHIPipelineType::Compute, Compatibility, FRHIRasterizerState{}, NextObjectId() );
     TrackObject( *Result );
     return Result;
 }
@@ -544,16 +546,16 @@ Lumen::RHI::Tests::FNullDevice::CreatePipelineCache ( const FRHIPipelineCacheDes
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreatePipelineCache" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     TSharedRef<FNullPipelineCache> Result = MakeShared<FNullPipelineCache>( InDesc, Desc.FaultPlan, NextObjectId() );
     if ( const FRHIExpected Initialized = Result->Initialize(); not Initialized )
     {
-        return TUnexpected<FRHIError>( Initialized.Error() );
+        return MakeUnexpected<FRHIError>( Initialized.Error() );
     }
     TrackObject( *Result );
     return Result;
@@ -563,11 +565,11 @@ Lumen::RHI::Tests::FNullDevice::CreateCommandAllocator ( const ERHIQueueType InQ
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateCommandAllocator" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( InQueueType >= ERHIQueueType::Count )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid command queue type" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Invalid command queue type" ) );
     }
     TSharedRef<FNullCommandAllocator> Result = MakeShared<FNullCommandAllocator>( InQueueType, NextObjectId() );
     TrackObject( *Result );
@@ -578,13 +580,13 @@ Lumen::RHI::Tests::FNullDevice::CreateCommandList ( const TSharedRef<IRHICommand
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateCommandList" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     TOptional<TSharedPtr<FNullCommandAllocator>> Allocator =
         TryRHIBackendCast<FNullCommandAllocator>( StaticCastSharedRef<IRHIObject>( InAllocator ) );
     if ( not Allocator )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidArgument( ERHIErrorCondition::Command, "Allocator belongs to another backend" ) );
     }
     TSharedRef<FNullCommandList> Result = MakeShared<FNullCommandList>( *Allocator, NextObjectId() );
@@ -596,16 +598,16 @@ Lumen::RHI::Tests::FNullDevice::CreateSemaphore ( const FRHISemaphoreDesc &InDes
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateSemaphore" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     if ( InDesc.Type == ERHISemaphoreType::Timeline and
          not GetCapabilities().Supports( ERHICapabilityFlags::TimelineSemaphores ) )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Capability, "Timeline semaphores were not negotiated" ) );
     }
     TSharedRef<FNullSemaphore> Result = MakeShared<FNullSemaphore>( InDesc, NextObjectId() );
@@ -617,23 +619,23 @@ Lumen::RHI::Tests::FNullDevice::CreateSwapchain ( const FRHISwapchainDesc &InDes
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateSwapchain" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( not GetCapabilities().Supports( ERHICapabilityFlags::Presentation ) )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Presentation, "Presentation was not negotiated" ) );
     }
     const FRHISwapchainCapabilities SurfaceCapabilities = MakeNullSwapchainCapabilities();
     if ( const FRHIExpected Valid = InDesc.Validate( SurfaceCapabilities ); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     TSharedRef<FNullSwapchain> Result =
         MakeShared<FNullSwapchain>( InDesc, SurfaceCapabilities, *this, Desc.FaultPlan, NextObjectId() );
     if ( const FRHIExpected Initialized = Result->Initialize(); not Initialized )
     {
-        return TUnexpected<FRHIError>( Initialized.Error() );
+        return MakeUnexpected<FRHIError>( Initialized.Error() );
     }
     TrackObject( *Result );
     return Result;
@@ -643,11 +645,11 @@ Lumen::RHI::Tests::FNullDevice::CreateQueryPool ( const FRHIQueryPoolDesc &InDes
 {
     if ( TOptional<FRHIError> Error = CheckOperation( "CreateQueryPool" ) )
     {
-        return TUnexpected<FRHIError>( *Error );
+        return MakeUnexpected<FRHIError>( *Error );
     }
     if ( const FRHIExpected Valid = InDesc.Validate(); not Valid )
     {
-        return TUnexpected<FRHIError>( Valid.Error() );
+        return MakeUnexpected<FRHIError>( Valid.Error() );
     }
     ERHICapabilityFlags Required = ERHICapabilityFlags::None;
     if ( InDesc.Type == ERHIQueryType::Occlusion )
@@ -664,7 +666,7 @@ Lumen::RHI::Tests::FNullDevice::CreateQueryPool ( const FRHIQueryPoolDesc &InDes
     }
     if ( not GetCapabilities().Supports( Required ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIUnsupported( ERHIErrorCondition::Query, "Query type was not negotiated" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIUnsupported( ERHIErrorCondition::Query, "Query type was not negotiated" ) );
     }
     TSharedRef<FNullQueryPool> Result = MakeShared<FNullQueryPool>( InDesc, Desc.FaultPlan, NextObjectId() );
     TrackObject( *Result );

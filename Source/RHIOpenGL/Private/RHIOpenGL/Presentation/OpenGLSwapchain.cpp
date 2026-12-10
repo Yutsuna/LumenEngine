@@ -30,7 +30,6 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::Create ( TSharedRef<FOpenGLDeviceContext> In
                                              const RHI::FRHIObjectId InId ) noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( InContext->GetUnavailableError( "Swapchain::Create" ) );
-    LUMEN_EXPECT( Validated, InDesc.Validate() );
     LUMEN_EXPECT( Negotiated, InDesc.Validate( InCapabilities ) );
     if ( InDesc.PresentMode == RHI::ERHIPresentMode::Mailbox )
     {
@@ -49,7 +48,7 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::Create ( TSharedRef<FOpenGLDeviceContext> In
         LUMEN_EXPECT( Surface, InDesc.Surface.Bridge->CreateNativeSurface( InDesc.Surface.NativeWindow ) );
         Swapchain->NativeSurface = TOptional<RHI::FRHINativeSurface>( Surface );
     }
-    LUMEN_TRY_EXPECT_ERROR( Swapchain->RebuildImages() );
+    LUMEN_TRY( Swapchain->RebuildImages() );
     return Swapchain;
 }
 
@@ -142,9 +141,9 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::AcquireNextImage () noexcept
     FSlot &Slot = Slots[Selected];
     if ( Slot.PresentSemaphore->GetValue() != 0ULL )
     {
-        LUMEN_TRY_EXPECT_ERROR( Slot.PresentSemaphore->Wait( 1ULL, 0.0 ) );
+        LUMEN_TRY( Slot.PresentSemaphore->Wait( 1ULL, 0.0 ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( Slot.AcquireSemaphore->Signal( 1ULL ) );
+    LUMEN_TRY( Slot.AcquireSemaphore->Signal( 1ULL ) );
 
     Slot.bAcquired = true;
     Cursor         = static_cast<UInt32>( ( Selected + 1U ) % Count );
@@ -218,17 +217,17 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::Present ( RHI::IRHI
         return TUnexpected( RHI::MakeRHIOutOfDate( RHI::ERHIErrorCondition::Presentation, "OpenGL swapchain is out of date." ) );
     }
 
-    LUMEN_TRY_EXPECT_ERROR( PresentToBridge( *InImage.Image ) );
+    LUMEN_TRY( PresentToBridge( *InImage.Image ) );
 
     if ( InRenderComplete != nullptr )
     {
-        LUMEN_TRY_EXPECT_ERROR( InRenderComplete->Wait( 1ULL, 0.0 ) );
+        LUMEN_TRY( InRenderComplete->Wait( 1ULL, 0.0 ) );
     }
     if ( bWaitAcquire )
     {
-        LUMEN_TRY_EXPECT_ERROR( Slot.AcquireSemaphore->Wait( 1ULL, 0.0 ) );
+        LUMEN_TRY( Slot.AcquireSemaphore->Wait( 1ULL, 0.0 ) );
     }
-    LUMEN_TRY_EXPECT_ERROR( Slot.PresentSemaphore->Signal( 1ULL ) );
+    LUMEN_TRY( Slot.PresentSemaphore->Signal( 1ULL ) );
     Slot.bAcquired = false;
     return {};
 }
@@ -329,7 +328,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( R
         return {};
     }
 
-    LUMEN_TRY_EXPECT_ERROR( Desc.Surface.Bridge->MakeCurrent( *NativeSurface ) );
+    LUMEN_TRY( Desc.Surface.Bridge->MakeCurrent( *NativeSurface ) );
 
     /**
      * INFO: The GL blit targets framebuffer zero, which only the native EGL bridge makes drawable. A synthetic bridge has no
@@ -348,8 +347,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( R
         const GLint Width                = static_cast<GLint>( Desc.Extent.Width );
         const GLint Height               = static_cast<GLint>( Desc.Extent.Height );
         RHI::FRHIExpected Result{};
-        LUMEN_TRY_EXPECT_ERROR(
-            Context->GetExecutor()->ExecuteOnGLThread( [this, &Dispatch, Texture, Width, Height, &Result] () noexcept
+        LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( [this, &Dispatch, Texture, Width, Height, &Result] () noexcept
         {
             ( void )Dispatch.GetError();
             if ( PresentationFramebuffer == 0U )
@@ -375,6 +373,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( R
             Dispatch.Disable( GlFramebufferSrgb );
             Dispatch.BindFramebuffer( GlReadFramebuffer, PresentationFramebuffer );
             Dispatch.BindFramebuffer( GlDrawFramebuffer, 0U );
+            Dispatch.DrawBuffer( GlBack ); // Native WGL presentation targets the back buffer of the window.
             Dispatch.BlitFramebuffer( 0, 0, Width, Height, 0, 0, Width, Height, GlColorBufferBit, GlNearest );
             Dispatch.BindFramebuffer( GlReadFramebuffer, 0U );
             Dispatch.BindFramebuffer( GlDrawFramebuffer, 0U );

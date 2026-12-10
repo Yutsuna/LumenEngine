@@ -451,7 +451,6 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateSwapchain ( const RHI::FRHISwapchainDesc 
                                                      "Presentation was not negotiated by this adapter." ) );
     }
     const RHI::FRHISwapchainCapabilities Negotiated = MakeSwapchainCapabilities();
-    LUMEN_EXPECT( Validated, InDesc.Validate( Negotiated ) );
     LUMEN_EXPECT( Swapchain, FOpenGLSwapchain::Create( Context, InDesc, Negotiated, NextObjectId() ) );
     TrackObject( *Swapchain );
     return Swapchain;

@@ -5,6 +5,7 @@
 
 #include <RHI/Bindings/RHIDescriptorAllocatorBase.hpp>
 
+#include <Algo/Find.hpp>
 #include <Algo/ForEach.hpp>
 #include <HAL/LockGuard.hpp>
 
@@ -24,21 +25,25 @@ Lumen::RHI::FRHIDescriptorAllocatorBase::FRHIDescriptorAllocatorBase ( const FRH
     } );
 }
 
+/* */
+
 Lumen::RHI::FRHIDescriptorAllocatorBase::~FRHIDescriptorAllocatorBase () noexcept
 {
     ReleasePools();
 }
+
+/* */
 
 Lumen::TExpected<Lumen::RHI::FRHIDescriptorAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIDescriptorAllocatorBase::Allocate ( const UInt32 InCount ) noexcept
 {
     if ( InCount == 0U )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Descriptor count is zero" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Descriptor count is zero" ) );
     }
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
 
-    /** NOTE: Algo::ForEachUntil does not fit here — the allocation is both probe and result. */
+    /** NOTE: Algo::ForEachUntil does not fit here: the allocation is both probe and result. */
     for ( FPool &Pool : Pools )
     {
         const TOptional<FIndiceAllocation> Allocation = Pool.Indices->Allocate( InCount );
@@ -58,7 +63,7 @@ Lumen::RHI::FRHIDescriptorAllocatorBase::Allocate ( const UInt32 InCount ) noexc
     }
     if ( BaseOffset >= Desc.MaximumCapacity or InCount > Desc.MaximumCapacity - BaseOffset )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Binding, "Descriptor allocator exhausted" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Binding, "Descriptor allocator exhausted" ) );
     }
 
     const UInt32 Remaining = Desc.MaximumCapacity - BaseOffset;
@@ -73,7 +78,7 @@ Lumen::RHI::FRHIDescriptorAllocatorBase::Allocate ( const UInt32 InCount ) noexc
     const TOptional<FIndiceAllocation> Allocation = Pools.back().Indices->Allocate( InCount );
     if ( not Allocation )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Binding, "Descriptor pool growth failed" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Binding, "Descriptor pool growth failed" ) );
     }
 
     const FRHIDescriptorAllocation Result{ .Offset = BaseOffset + Allocation->Start, .Count = Allocation->Count };
@@ -82,28 +87,24 @@ Lumen::RHI::FRHIDescriptorAllocatorBase::Allocate ( const UInt32 InCount ) noexc
     return Result;
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDescriptorAllocatorBase::Free ( const FRHIDescriptorAllocation InAllocation ) noexcept
 {
     if ( InAllocation.Count == 0U )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid descriptor range" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Invalid descriptor range" ) );
     }
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    Bool bActive = false;
-
-    for ( USize Index = 0U; Index < Active.size(); ++Index )
+    const auto It = Algo::FindIf( Active.begin(), Active.end(), [&InAllocation] ( const auto &InActive ) noexcept -> Bool
     {
-        if ( Active[Index].Offset == InAllocation.Offset and Active[Index].Count == InAllocation.Count )
-        {
-            Active.erase( Active.begin() + static_cast<ISize>( Index ) );
-            bActive = true;
-            break;
-        }
-    }
-    if ( not bActive )
+        return InActive.Offset == InAllocation.Offset and InActive.Count == InAllocation.Count;
+    } );
+    if ( It == Active.end() )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Descriptor range is not active" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Descriptor range is not active" ) );
     }
+    Active.erase( It );
     for ( FPool &Pool : Pools )
     {
         if ( InAllocation.Offset < Pool.BaseOffset )
@@ -118,8 +119,10 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDescriptorAllocatorBase::Free ( const F
             return {};
         }
     }
-    return TUnexpected<FRHIError>( MakeRHIInvalidBinding( "Descriptor pool is not present" ) );
+    return MakeUnexpected<FRHIError>( MakeRHIInvalidBinding( "Descriptor pool is not present" ) );
 }
+
+/* */
 
 void Lumen::RHI::FRHIDescriptorAllocatorBase::Reset () noexcept
 {
@@ -136,6 +139,8 @@ void Lumen::RHI::FRHIDescriptorAllocatorBase::Reset () noexcept
             FPool{ .BaseOffset = 0U, .BackendPool = *Pool, .Indices = MakeUnique<FIndiceAllocator>( Desc.InitialCapacity ) } );
     }
 }
+
+/* */
 
 void Lumen::RHI::FRHIDescriptorAllocatorBase::ReleasePools () noexcept
 {

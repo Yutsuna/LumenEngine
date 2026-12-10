@@ -4,28 +4,31 @@
  */
 
 #include <RHI/Pipelines/RHIVertexLayout.hpp>
+
+#include <Algo/Any.hpp>
+#include <Algo/ForEach.hpp>
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIVertexLayout::Validate () const noexcept
 {
     for ( USize First = 0U; First < Attributes.size(); ++First )
     {
         if ( Attributes[First].Format == ERHIFormat::Unknown or Attributes[First].Format >= ERHIFormat::Count )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Unknown vertex format" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Unknown vertex format" ) );
         }
-        Bool bHasBuffer = false;
-        for ( const auto &Buffer : Buffers )
+        const UInt32 BufferSlot = Attributes[First].BufferSlot;
+        const Bool bHasBuffer   = Algo::AnyOf( Buffers, [BufferSlot] ( const auto &InBuffer ) noexcept -> Bool
         {
-            bHasBuffer = bHasBuffer or Buffer.Slot == Attributes[First].BufferSlot;
-        }
+            return InBuffer.Slot == BufferSlot;
+        } );
         if ( not bHasBuffer )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex attribute has no buffer" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex attribute has no buffer" ) );
         }
         for ( USize Second = First + 1U; Second < Attributes.size(); ++Second )
         {
             if ( Attributes[First].Location == Attributes[Second].Location )
             {
-                return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Duplicate vertex location" ) );
+                return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Duplicate vertex location" ) );
             }
         }
     }
@@ -33,13 +36,13 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIVertexLayout::Validate () const noexcep
     {
         if ( Buffers[First].Stride == 0U )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex buffer stride is zero" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Vertex buffer stride is zero" ) );
         }
         for ( USize Second = First + 1U; Second < Buffers.size(); ++Second )
         {
             if ( Buffers[First].Slot == Buffers[Second].Slot )
             {
-                return TUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Duplicate vertex buffer slot" ) );
+                return MakeUnexpected<FRHIError>( MakeRHIInvalidPipeline( "Duplicate vertex buffer slot" ) );
             }
         }
     }
@@ -49,18 +52,18 @@ Lumen::UInt64 Lumen::RHI::FRHIVertexLayout::GetHash () const noexcept
 {
     /** NOTE: Hash declared fields only; struct padding is indeterminate and must not affect identity. */
     UInt64 Hash = 0ULL;
-    for ( const auto &Buffer : Buffers )
+    Algo::ForEach( Buffers, [&Hash] ( const auto &Buffer ) noexcept
     {
         Hash = RHIHashCombine( Hash, RHIHashValue( Buffer.Slot ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Buffer.Stride ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Buffer.Rate ) );
-    }
-    for ( const auto &Attribute : Attributes )
+    } );
+    Algo::ForEach( Attributes, [&Hash] ( const auto &Attribute ) noexcept
     {
         Hash = RHIHashCombine( Hash, RHIHashValue( Attribute.Location ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Attribute.BufferSlot ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Attribute.Format ) );
         Hash = RHIHashCombine( Hash, RHIHashValue( Attribute.Offset ) );
-    }
+    } );
     return Hash;
 }

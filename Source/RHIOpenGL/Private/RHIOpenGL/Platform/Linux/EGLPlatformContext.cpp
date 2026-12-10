@@ -375,7 +375,7 @@ Lumen::RHIOpenGL::FEGLPlatformContext::SwapBuffers ( const UPtr InSurface, const
     {
         return EglFailure( "EGL native presentation entry points are unavailable." );
     }
-    LUMEN_TRY_EXPECT_ERROR( MakeSurfaceCurrent( InSurface ) );
+    LUMEN_TRY( MakeSurfaceCurrent( InSurface ) );
     if ( SwapIntervalProc( Display, InSwapInterval ) == EglFalse )
     {
         return EglFailure( "eglSwapInterval rejected the requested presentation mode." );

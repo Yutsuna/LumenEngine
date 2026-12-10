@@ -1,6 +1,6 @@
 /**
  * @file EngineRenderSessionState.hpp
- * @brief Private shared state of one Runtime render session.
+ * @brief Private shared state and deferred-closure bookkeeping of one Runtime render session.
  */
 
 #pragma once
@@ -19,14 +19,35 @@ namespace Runtime
 
     namespace Internal
     {
+        /**
+         * @struct FRenderSessionState
+         * @brief Owns renderer resources until the provider drains the last public lease release.
+         */
         struct FRenderSessionState
         {
+            void RetainPublicLease () noexcept;
+            void ReleasePublicLease () noexcept;
+            void RequestClose () noexcept;
+            [[nodiscard]] Bool IsCloseRequested () const noexcept;
+
             FEngineRendererModule *Owner = nullptr;
             FRenderer Renderer;
             TSharedPtr<FWorldLease> World;
+            TAtomic<UInt64> PublicLeases{ 0ULL };
+            TAtomic<Bool> bCloseRequested{ false };
             TOptional<UInt64> PendingFrame;
             TOptional<FRenderExtent3D> PendingResize;
             TOptional<UInt64> LastRequestedFrame;
+            /** @brief Signature of the last frame failure already logged, for deduplication. */
+            TOptional<FRendererError> LastLoggedFrameError;
+            /** @brief Whether the provider already logged this session's first presented frame. */
+            Bool bFirstFrameLogged = false;
+            /** @brief Whether the provider already logged a missing forward pass for this mesh-bearing session. */
+            Bool bMissingForwardPassLogged = false;
+            /** @brief Whether the provider already logged the current proxy-rejection episode. */
+            Bool bProxyRejectionLogged = false;
+            /** @brief Whether the provider already logged this session's first headless readback. */
+            Bool bFirstReadbackLogged = false;
         };
     } // namespace Internal
 

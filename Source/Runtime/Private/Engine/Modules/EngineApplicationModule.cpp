@@ -5,10 +5,17 @@
 
 #include <Engine/Modules/EngineApplicationModule.hpp>
 
+#include <Algo/Any.hpp>
+#include <Algo/ForEach.hpp>
+
 #include <Core/CoreDefinitions.hpp>
 #include <Generic/GenericApplication.hpp>
 #include <Generic/GenericWindow.hpp>
+#include <Maths/Scalar.hpp>
 #include <Services/InputService.hpp>
+
+#include <limits>
+#include <utility>
 
 #if defined( LUMEN_PLATFORM_LINUX )
     #include <Linux/LinuxApplication.hpp>
@@ -29,7 +36,7 @@ Lumen::Runtime::FEngineMessageHandler::FEngineMessageHandler ( FEngineApplicatio
 
 void Lumen::Runtime::FEngineMessageHandler::OnRequestExit () noexcept
 {
-    Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
+    Owner->Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
 }
 
 /* */
@@ -53,7 +60,19 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey,
 {
     if ( InKey == EKeys::Escape )
     {
-        Owner->Publish( Topics::Engine::ExitRequested, FBusExitRequested{} );
+        Owner->Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
+    }
+
+    /**
+     * INFO: Only the press edge enters the held set: repeats are published raw for consumers that
+     *       care, but must never double-track a key (focus synthesis would release it twice).
+     */
+    if ( not bIsRepeated and not Algo::AnyOf( PressedKeys, [InKey] ( const EKeys::Type InPressed ) noexcept -> Bool
+    {
+        return InPressed == InKey;
+    } ) )
+    {
+        PressedKeys.push_back( InKey );
     }
     Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }
@@ -62,6 +81,18 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey,
 
 void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
 {
+    /**
+     * INFO: Erasure needs the index, which Algo does not hand back (core-abstractions §5.2): one
+     *       manual pass over a press-ordered set that stays tiny.
+     */
+    for ( USize Index = 0ULL; Index < PressedKeys.size(); ++Index )
+    {
+        if ( PressedKeys[Index] == InKey )
+        {
+            PressedKeys.erase( PressedKeys.begin() + static_cast<ISize>( Index ) );
+            break;
+        }
+    }
     Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = bIsRepeated } );
 }
 
@@ -69,6 +100,13 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, c
 
 void Lumen::Runtime::FEngineMessageHandler::OnMouseDown ( const EMouseButton::Type InMouseButton ) noexcept
 {
+    if ( not Algo::AnyOf( PressedButtons, [InMouseButton] ( const EMouseButton::Type InPressed ) noexcept -> Bool
+    {
+        return InPressed == InMouseButton;
+    } ) )
+    {
+        PressedButtons.push_back( InMouseButton );
+    }
     Owner->Publish( Topics::Input::MouseDown, FInputMouseDown{ InMouseButton } );
 }
 
@@ -76,7 +114,57 @@ void Lumen::Runtime::FEngineMessageHandler::OnMouseDown ( const EMouseButton::Ty
 
 void Lumen::Runtime::FEngineMessageHandler::OnMouseUp ( const EMouseButton::Type InMouseButton ) noexcept
 {
+    for ( USize Index = 0ULL; Index < PressedButtons.size(); ++Index )
+    {
+        if ( PressedButtons[Index] == InMouseButton )
+        {
+            PressedButtons.erase( PressedButtons.begin() + static_cast<ISize>( Index ) );
+            break;
+        }
+    }
     Owner->Publish( Topics::Input::MouseUp, FInputMouseUp{ InMouseButton } );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnWindowFocusChanged ( const TSharedRef<FGenericWindow> &,
+                                                                   const Bool bFocused ) noexcept
+{
+    if ( bFocused )
+    {
+        Owner->Publish( Topics::Input::FocusChanged, FInputFocusChanged{ .bFocused = true } );
+        return;
+    }
+
+    /**
+     * INFO: The platform will deliver no KeyUp/MouseUp for inputs held across the loss, so the
+     *       provider synthesizes them in press order: every raw consumer stays consistent,
+     *       axes recompute to zero from the releases, and a later physical release is an
+     *       idempotent no-op in the (now empty) held set. FocusChanged comes last. Both sets
+     *       are snapshotted and cleared before any publish: a subscriber may stop this module
+     *       mid-synthesis, destroying this handler under the loop.
+     */
+    TVector<EKeys::Type> ReleasedKeys           = std::move( PressedKeys );
+    TVector<EMouseButton::Type> ReleasedButtons = std::move( PressedButtons );
+    PressedKeys.clear();
+    PressedButtons.clear();
+    bHasLastMousePosition = false;
+
+    /**
+     * INFO: Owner is hoisted before the loop: a subscriber may stop the Application module
+     *       mid-synthesis, destroying this handler: the remaining publishes must not read
+     *       through the freed `this`.
+     */
+    FEngineApplicationModule *const PublishingOwner = Owner;
+    Algo::ForEach( ReleasedKeys, [PublishingOwner] ( const EKeys::Type InKey ) noexcept
+    {
+        PublishingOwner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = false } );
+    } );
+    Algo::ForEach( ReleasedButtons, [PublishingOwner] ( const EMouseButton::Type InButton ) noexcept
+    {
+        PublishingOwner->Publish( Topics::Input::MouseUp, FInputMouseUp{ .Button = InButton } );
+    } );
+    PublishingOwner->Publish( Topics::Input::FocusChanged, FInputFocusChanged{ .bFocused = false } );
 }
 
 /* */
@@ -90,7 +178,30 @@ void Lumen::Runtime::FEngineMessageHandler::OnMouseDoubleClick ( const EMouseBut
 
 void Lumen::Runtime::FEngineMessageHandler::OnMouseMove ( const Int32 InX, const Int32 InY ) noexcept
 {
-    Owner->Publish( Topics::Input::MouseMove, FInputMouseMove{ InX, InY } );
+    /**
+     * INFO: The provider owns the absolute-position history, so published deltas are raw and unscaled;
+     *       the first move only establishes the baseline and reports a zero delta. Consumers apply their
+     *       own sensitivity to the deltas.
+     */
+    Int32 DeltaX = 0;
+    Int32 DeltaY = 0;
+    if ( bHasLastMousePosition )
+    {
+        /**
+         * INFO: Compute in 64-bit and saturate: platform coordinates are `Int32`, and a plain `Int32`
+         *       subtraction could overflow (undefined behavior) at extreme positions.
+         */
+        const Int64 DeltaXWide = static_cast<Int64>( InX ) - static_cast<Int64>( LastMouseX );
+        const Int64 DeltaYWide = static_cast<Int64>( InY ) - static_cast<Int64>( LastMouseY );
+        DeltaX = static_cast<Int32>( Lumen::Maths::Clamp( DeltaXWide, static_cast<Int64>( std::numeric_limits<Int32>::min() ),
+                                                          static_cast<Int64>( std::numeric_limits<Int32>::max() ) ) );
+        DeltaY = static_cast<Int32>( Lumen::Maths::Clamp( DeltaYWide, static_cast<Int64>( std::numeric_limits<Int32>::min() ),
+                                                          static_cast<Int64>( std::numeric_limits<Int32>::max() ) ) );
+    }
+    LastMouseX            = InX;
+    LastMouseY            = InY;
+    bHasLastMousePosition = true;
+    Owner->Publish( Topics::Input::MouseMove, FInputMouseMove{ .X = InX, .Y = InY, .DeltaX = DeltaX, .DeltaY = DeltaY } );
 }
 
 /* */
@@ -139,6 +250,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::O
     Advertise( Topics::Input::MouseDoubleClick );
     Advertise( Topics::Input::MouseMove );
     Advertise( Topics::Input::MouseWheel );
+    Advertise( Topics::Input::FocusChanged );
 
     /**
      * INFO: Respond to Native Window Create requests from the bus.
@@ -150,7 +262,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::O
      * INFO: Subscribe to Frame Input events from the bus.
      */
 
-    Subscribe<&FEngineApplicationModule::OnTickInput>( Topics::Frame::Input, this );
+    Subscribe( Topics::Frame::Input, this, &FEngineApplicationModule::OnTickInput );
 
 #if defined( LUMEN_PLATFORM_LINUX )
     Application = FLinuxApplication::MakeLinuxApplication();
@@ -209,7 +321,7 @@ void Lumen::Runtime::FEngineApplicationModule::OnTickInput ( const FBusFrameTick
 /* */
 
 Lumen::TSharedPtr<Lumen::FGenericWindow> Lumen::Runtime::FEngineApplicationModule::OnCreateNativeWindow (
-    const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept
+    const FBusRequestContext &, const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept
 {
     if ( not Application.IsValid() ) [[unlikely]]
     {

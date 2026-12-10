@@ -16,6 +16,8 @@
 
 const Lumen::FLogCategory Lumen::LogCamera( "Camera" );
 
+/* */
+
 Lumen::FCameraComponentRegistry::FCameraComponentRegistry ( const USize InCapacity ) noexcept : Capacity( InCapacity )
 {
     /** INFO: Every slot and index bucket is reserved once here; registration and mutation never allocate. */
@@ -23,8 +25,10 @@ Lumen::FCameraComponentRegistry::FCameraComponentRegistry ( const USize InCapaci
     IdToIndex.reserve( Capacity );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
-Lumen::FCameraComponentRegistry::TryRegister ( const ActorID InId, const FCameraComponentDesc &InDesc ) noexcept
+Lumen::FCameraComponentRegistry::Register ( const FActorId InId, const FCameraComponentDesc &InDesc ) noexcept
 {
     const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
 
@@ -51,11 +55,12 @@ Lumen::FCameraComponentRegistry::TryRegister ( const ActorID InId, const FCamera
     return {};
 }
 
-Lumen::TExpected<void, Lumen::ECameraComponentError>
-Lumen::FCameraComponentRegistry::TryUnregister ( const ActorID InId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::ECameraComponentError> Lumen::FCameraComponentRegistry::Unregister ( const FActorId InId ) noexcept
 {
     const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
-    const TMap<ActorID, USize>::const_iterator It = IdToIndex.find( InId );
+    const TMap<FActorId, USize>::const_iterator It = IdToIndex.find( InId );
 
     if ( It == IdToIndex.end() )
     {
@@ -67,7 +72,7 @@ Lumen::FCameraComponentRegistry::TryUnregister ( const ActorID InId ) noexcept
 
     if ( IndexToRemove != LastIndex )
     {
-        const ActorID LastId   = Entries[LastIndex].Id;
+        const FActorId LastId  = Entries[LastIndex].Id;
         Entries[IndexToRemove] = Entries[LastIndex];
         IdToIndex[LastId]      = IndexToRemove;
     }
@@ -77,8 +82,10 @@ Lumen::FCameraComponentRegistry::TryUnregister ( const ActorID InId ) noexcept
     return {};
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
-Lumen::FCameraComponentRegistry::TrySetView ( const ActorID InId, const Maths::FMat4x4f &InView ) noexcept
+Lumen::FCameraComponentRegistry::SetView ( const FActorId InId, const Maths::FMat4x4f &InView ) noexcept
 {
     const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     return FindComponent( InId )
@@ -89,8 +96,10 @@ Lumen::FCameraComponentRegistry::TrySetView ( const ActorID InId, const Maths::F
     } ).ValueOr( MakeUnexpected( ECameraComponentError::UnknownActor ) );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
-Lumen::FCameraComponentRegistry::TrySetProjection ( const ActorID InId, const Maths::FMat4x4f &InProjection ) noexcept
+Lumen::FCameraComponentRegistry::SetProjection ( const FActorId InId, const Maths::FMat4x4f &InProjection ) noexcept
 {
     const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     return FindComponent( InId )
@@ -101,8 +110,10 @@ Lumen::FCameraComponentRegistry::TrySetProjection ( const ActorID InId, const Ma
     } ).ValueOr( MakeUnexpected( ECameraComponentError::UnknownActor ) );
 }
 
-Lumen::TExpected<void, Lumen::ECameraComponentError> Lumen::FCameraComponentRegistry::TrySetClipping (
-    const ActorID InId, const Float32 InNearPlane, const Float32 InFarPlane, const FRenderViewport &InViewport ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::ECameraComponentError> Lumen::FCameraComponentRegistry::SetClipping (
+    const FActorId InId, const Float32 InNearPlane, const Float32 InFarPlane, const FRenderViewport &InViewport ) noexcept
 {
     const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     return FindComponent( InId )
@@ -116,8 +127,10 @@ Lumen::TExpected<void, Lumen::ECameraComponentError> Lumen::FCameraComponentRegi
     } ).ValueOr( MakeUnexpected( ECameraComponentError::UnknownActor ) );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
-Lumen::FCameraComponentRegistry::TrySetFlags ( const ActorID InId, const ERenderCameraFlags InFlags ) noexcept
+Lumen::FCameraComponentRegistry::SetFlags ( const FActorId InId, const ERenderCameraFlags InFlags ) noexcept
 {
     const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     return FindComponent( InId )
@@ -127,6 +140,8 @@ Lumen::FCameraComponentRegistry::TrySetFlags ( const ActorID InId, const ERender
         return {};
     } ).ValueOr( MakeUnexpected( ECameraComponentError::UnknownActor ) );
 }
+
+/* */
 
 void Lumen::FCameraComponentRegistry::CollectRecords ( TVector<FRenderCameraRecord> &OutRecords ) const noexcept
 {
@@ -146,10 +161,14 @@ void Lumen::FCameraComponentRegistry::CollectRecords ( TVector<FRenderCameraReco
     } );
 }
 
+/* */
+
 Lumen::USize Lumen::FCameraComponentRegistry::GetCapacity () const noexcept
 {
     return Capacity;
 }
+
+/* */
 
 Lumen::USize Lumen::FCameraComponentRegistry::GetCount () const noexcept
 {
@@ -157,9 +176,13 @@ Lumen::USize Lumen::FCameraComponentRegistry::GetCount () const noexcept
     return Entries.size();
 }
 
-Lumen::TOptional<Lumen::FCameraComponent *> Lumen::FCameraComponentRegistry::FindComponent ( const ActorID InId ) noexcept
+/**
+ * Private
+ */
+
+Lumen::TOptional<Lumen::FCameraComponent *> Lumen::FCameraComponentRegistry::FindComponent ( const FActorId InId ) noexcept
 {
-    const TMap<ActorID, USize>::const_iterator It = IdToIndex.find( InId );
+    const TMap<FActorId, USize>::const_iterator It = IdToIndex.find( InId );
     if ( It == IdToIndex.end() )
     {
         return {};

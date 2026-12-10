@@ -5,7 +5,11 @@
 
 #include <Actor/ActorMessage.hpp>
 
-Lumen::FMessage Lumen::FMessage::Make ( const UInt32 InType, const ActorID InSender ) noexcept
+/**
+ * Public
+ */
+
+Lumen::FMessage Lumen::FMessage::Make ( const FMessageId InType, const FActorId InSender ) noexcept
 {
     FMessage Msg;
     Msg.Type   = InType;

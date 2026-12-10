@@ -66,7 +66,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLBindingSet::Write ( const TSpa
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     for ( const RHI::FRHIBindingWrite &Write : InWrites )
     {
-        LUMEN_TRY_EXPECT_ERROR( ValidateWrite( Write ) );
+        LUMEN_TRY( ValidateWrite( Write ) );
     }
     Writes.assign( InWrites.begin(), InWrites.end() );
     bDirty = true;
@@ -125,7 +125,7 @@ Lumen::RHIOpenGL::FOpenGLBindingSet::ValidateWrite ( const RHI::FRHIBindingWrite
     using RHI::FRHIError;
     using RHI::MakeRHIInvalidBinding;
 
-    LUMEN_TRY_EXPECT_ERROR( InWrite.Validate() );
+    LUMEN_TRY( InWrite.Validate() );
 
     const RHI::FRHIBindingLayoutEntry *Entry =
         Algo::FindIf( Layout->GetDesc().Entries, [&] ( const RHI::FRHIBindingLayoutEntry &Candidate )

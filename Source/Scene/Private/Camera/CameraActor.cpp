@@ -1,83 +1,96 @@
 /**
  * @file CameraActor.cpp
- * @brief Implements the generic camera message adapter.
+ * @brief Implements the generic typed camera actor.
  */
 
 #include <Camera/CameraActor.hpp>
 
-#include <Maths/Macros.hpp>
-#include <Messages/EngineMessageTypes.hpp>
-#include <Templates/Unexpected.hpp>
+#include <Logging/Logger.hpp>
+#include <Maths/Scalar.hpp>
+#include <Meta/Reflection.hpp>
 
 /**
  * Public
  */
 
-Lumen::ACameraActor::ACameraActor ( const ActorID InId,
-                                    FSpatialRegistry &InRegistry,
-                                    FCameraComponentRegistry &InCameras ) noexcept
-    : AActor( InId ), Registry( &InRegistry ), Cameras( &InCameras )
+Lumen::ACameraActor::ACameraActor ( const FActorContext &InContext, FCameraComponentRegistry &InCameras ) noexcept
+    : TSpatialActor( InContext ), Cameras( &InCameras )
 {
     /* */
 }
 
-void Lumen::ACameraActor::Receive ( const FMessage &InMessage ) noexcept
+/* */
+
+void Lumen::ACameraActor::Handle ( const FCameraPosePayload &InPose ) noexcept
 {
-    switch ( static_cast<EEngineMessage::Type>( InMessage.Type ) )
-    {
+    PublishPose( InPose.WorldTransform );
+}
 
-    case EEngineMessage::CameraSetPose:
-    {
-        PublishPose( InMessage.GetPayload<FCameraPosePayload>().WorldTransform );
-        break;
-    }
+/* */
 
-    case EEngineMessage::CameraSetLookAt:
-    {
-        const FCameraLookAtPayload LookAt = InMessage.GetPayload<FCameraLookAtPayload>();
-        const Maths::FVec3f Forward       = ( LookAt.Target - LookAt.Eye ).Normalize();
-        const Maths::FVec3f Right         = LookAt.Up.Cross( Forward ).Normalize();
-        const Maths::FVec3f Up            = Forward.Cross( Right );
+void Lumen::ACameraActor::Handle ( const FCameraLookAtPayload &InLookAt ) noexcept
+{
+    const Maths::FVec3f Forward = ( InLookAt.Target - InLookAt.Eye ).Normalize();
+    const Maths::FVec3f Right   = Forward.Cross( InLookAt.Up ).Normalize();
+    const Maths::FVec3f Up      = Right.Cross( Forward );
 
-        /** INFO: LookAt stores R, U, F as rows. The rigid inverse stores them as columns plus Eye in column 3. */
-        Maths::FMat4x4f WorldTransform = Maths::FMat4x4f::Identity();
-        WorldTransform[0].Data[0]      = Right.X;
-        WorldTransform[0].Data[1]      = Right.Y;
-        WorldTransform[0].Data[2]      = Right.Z;
-        WorldTransform[1].Data[0]      = Up.X;
-        WorldTransform[1].Data[1]      = Up.Y;
-        WorldTransform[1].Data[2]      = Up.Z;
-        WorldTransform[2].Data[0]      = Forward.X;
-        WorldTransform[2].Data[1]      = Forward.Y;
-        WorldTransform[2].Data[2]      = Forward.Z;
-        WorldTransform[3].Data[0]      = LookAt.Eye.X;
-        WorldTransform[3].Data[1]      = LookAt.Eye.Y;
-        WorldTransform[3].Data[2]      = LookAt.Eye.Z;
+    /**
+     * INFO: The camera basis stores R, U and F as columns plus Eye in column 3 (same basis as the orbit
+     *       controller).
+     */
+    Maths::FMat4x4f WorldTransform = Maths::FMat4x4f::Identity();
+    WorldTransform[0].Data[0]      = Right.X;
+    WorldTransform[0].Data[1]      = Right.Y;
+    WorldTransform[0].Data[2]      = Right.Z;
+    WorldTransform[1].Data[0]      = Up.X;
+    WorldTransform[1].Data[1]      = Up.Y;
+    WorldTransform[1].Data[2]      = Up.Z;
+    WorldTransform[2].Data[0]      = Forward.X;
+    WorldTransform[2].Data[1]      = Forward.Y;
+    WorldTransform[2].Data[2]      = Forward.Z;
+    WorldTransform[3].Data[0]      = InLookAt.Eye.X;
+    WorldTransform[3].Data[1]      = InLookAt.Eye.Y;
+    WorldTransform[3].Data[2]      = InLookAt.Eye.Z;
 
-        PublishPose( WorldTransform );
-        break;
-    }
-    case EEngineMessage::CameraSetParams:
+    PublishPose( WorldTransform );
+}
+
+/* */
+
+void Lumen::ACameraActor::Handle ( const FCameraParamsPayload &InParams ) noexcept
+{
+    const Float32 FovRadians = InParams.FieldOfViewDegrees * Maths::DegToRad<Float32>;
+    const Maths::FMat4x4f Projection =
+        Maths::FMat4x4f::Perspective( FovRadians, InParams.AspectRatio, InParams.NearPlane, InParams.FarPlane );
+    if ( const TExpected<void, ECameraComponentError> Result = Cameras->SetProjection( GetId(), Projection ); not Result )
     {
-        const FCameraParamsPayload Params = InMessage.GetPayload<FCameraParamsPayload>();
-        const Float32 FovRadians          = Params.FieldOfViewDegrees * Maths::DegToRad<Float32>;
-        const Maths::FMat4x4f Projection =
-            Maths::FMat4x4f::Perspective( FovRadians, Params.AspectRatio, Params.NearPlane, Params.FarPlane );
-        static_cast<void>( Cameras->TrySetProjection( GetId(), Projection ) );
-        static_cast<void>( Cameras->TrySetClipping( GetId(), Params.NearPlane, Params.FarPlane, FRenderViewport{} ) );
-        break;
+        LUMEN_LOG_WARNING( LogCamera, "ACameraActor: projection update rejected (error {}).",
+                           Lumen::Meta::EnumName( Result.Error() ) );
     }
-    case EEngineMessage::CameraSetActive:
+    if ( const TExpected<void, ECameraComponentError> Result =
+             Cameras->SetClipping( GetId(), InParams.NearPlane, InParams.FarPlane, FRenderViewport{} );
+         not Result )
     {
-        const FCameraActivePayload Active = InMessage.GetPayload<FCameraActivePayload>();
-        const ERenderCameraFlags Flags    = Active.bActive ? ERenderCameraFlags::Active : ERenderCameraFlags::None;
-        static_cast<void>( Cameras->TrySetFlags( GetId(), Flags ) );
-        break;
-    }
-    default:
-        break;
+        LUMEN_LOG_WARNING( LogCamera, "ACameraActor: clipping update rejected (error {}).",
+                           Lumen::Meta::EnumName( Result.Error() ) );
     }
 }
+
+/* */
+
+void Lumen::ACameraActor::Handle ( const FCameraActivePayload &InActive ) noexcept
+{
+    const ERenderCameraFlags Flags = InActive.bActive ? ERenderCameraFlags::Active : ERenderCameraFlags::None;
+    if ( const TExpected<void, ECameraComponentError> Result = Cameras->SetFlags( GetId(), Flags ); not Result )
+    {
+        LUMEN_LOG_WARNING( LogCamera, "ACameraActor: flags update rejected (error {}).",
+                           Lumen::Meta::EnumName( Result.Error() ) );
+    }
+}
+
+/**
+ * Private
+ */
 
 void Lumen::ACameraActor::PublishPose ( const Maths::FMat4x4f &InWorldTransform ) noexcept
 {
@@ -86,6 +99,10 @@ void Lumen::ACameraActor::PublishPose ( const Maths::FMat4x4f &InWorldTransform 
     const Maths::FVec3f Up      = { InWorldTransform[1].Data[0], InWorldTransform[1].Data[1], InWorldTransform[1].Data[2] };
     const Maths::FMat4x4f View  = Maths::FMat4x4f::LookAt( Eye, Eye + Forward, Up );
 
-    Registry->UpdateTransform( GetId(), InWorldTransform );
-    static_cast<void>( Cameras->TrySetView( GetId(), View ) );
+    SetTransform( InWorldTransform );
+    if ( const TExpected<void, ECameraComponentError> Result = Cameras->SetView( GetId(), View ); not Result )
+    {
+        LUMEN_LOG_WARNING( LogCamera, "ACameraActor: view publication rejected (error {}).",
+                           Lumen::Meta::EnumName( Result.Error() ) );
+    }
 }

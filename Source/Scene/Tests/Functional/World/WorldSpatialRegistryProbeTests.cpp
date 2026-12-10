@@ -30,11 +30,11 @@ namespace
     struct FProbeSession
     {
         FSpatialRegistry &Registry = FSpatialRegistry::Get();
-        TVector<ActorID> TrackedIds;
+        TVector<FActorId> TrackedIds;
 
         ~FProbeSession ()
         {
-            for ( const ActorID EntityId : TrackedIds )
+            for ( const FActorId EntityId : TrackedIds )
             {
                 Registry.UnregisterSpatialEntity( EntityId );
             }
@@ -46,9 +46,9 @@ namespace
             }
         }
 
-        void Track ( const ActorID InId )
+        void Track ( const FActorId InId )
         {
-            Registry.RegisterSpatialEntity( InId );
+            LUMEN_CHECK_HAS_VALUE( Registry.RegisterSpatialEntity( InId ) );
             TrackedIds.push_back( InId );
         }
 
@@ -101,7 +101,7 @@ LUMEN_TEST( FSpatialRegistry_Probe, DuplicateRegistrationCollapses )
 
     /** INFO: The first registration is tracked; the duplicate goes through the plain API. */
     Session.Track( 8811ULL );
-    Session.Registry.RegisterSpatialEntity( 8811ULL );
+    LUMEN_CHECK_HAS_VALUE( Session.Registry.RegisterSpatialEntity( 8811ULL ) );
     Session.Registry.Publish();
     Session.Registry.SwapReadBuffers();
 

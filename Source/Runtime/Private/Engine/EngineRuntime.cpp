@@ -3,16 +3,19 @@
  * @brief Runtime provider composition.
  */
 
-#include "Generic/GenericApplicationInput.hpp"
-#include "Templates/Expected.hpp"
 #include <Engine/EngineModule.hpp>
 #include <Engine/EngineRuntime.hpp>
 #include <Engine/EngineRuntimeLoop.hpp>
 
 #include <Engine/Modules/EngineApplicationModule.hpp>
+#include <Engine/Modules/EngineInputModule.hpp>
+#include <Engine/Modules/EngineOrbitModule.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
+#include <Engine/Modules/EngineShaderModule.hpp>
 #include <Engine/Modules/EngineWindowModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
+
+#include <cmath>
 
 /**
  * Private
@@ -54,7 +57,7 @@ Lumen::Runtime::Run ( FEngineConfig InConfig, const TDelegateCallback<FEngineRun
         Invoke( InConfigure.Function, InConfigure.Context, Engine );
     }
 
-    LUMEN_TRY_EXPECT_ERROR( Engine.Start() );
+    LUMEN_TRY( Engine.Start() );
     return Engine.Run();
 }
 
@@ -97,6 +100,19 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::AddModule (
 
 /* */
 
+Lumen::Runtime::TRuntimeResult<void>
+Lumen::Runtime::FEngineRuntime::RegisterShaderManifest ( FShaderManifest InManifest ) noexcept
+{
+    if ( ShaderProvider == nullptr ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::InvalidState,
+                               "Shader provider was not populated by this Runtime." );
+    }
+    return ShaderProvider->AddManifest( std::move( InManifest ) );
+}
+
+/* */
+
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () noexcept
 {
     if ( bStarted )
@@ -113,6 +129,11 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
         return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::InvalidState,
                                "Runtime timing values must be positive." );
     }
+    if ( not std::isfinite( Config.InputConfig.MouseSensitivity ) or Config.InputConfig.MouseSensitivity < 0.0F ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::InvalidState,
+                               "Mouse sensitivity must be finite and non-negative." );
+    }
 
     bExitRequested = false;
     bInterrupted   = false;
@@ -124,6 +145,22 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
 
     ExitSubscription = Bus.Subscribe<&FEngineRuntime::OnExitRequested>( Topics::Engine::ExitRequested, this, "Runtime",
                                                                         EBusTopicNeed::Optional );
+
+    /**
+     * INFO: Drain the bootstrap shader-manifest registry into the provider before any module
+     *       starts, so generated module manifests are loadable from the first game OnStart.
+     */
+
+    if ( not GetShaderManifests().empty() )
+    {
+        TRuntimeResult<void> Registered = ShaderProvider->AddManifests( GetShaderManifests() );
+        if ( not Registered ) [[unlikely]]
+        {
+            FRuntimeError Error = std::move( Registered ).Error();
+            Stop();
+            return MakeUnexpected( std::move( Error ) );
+        }
+    }
 
     TRuntimeResult<void> StartedResult = StartModules();
     if ( not StartedResult ) [[unlikely]]
@@ -141,6 +178,12 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WiringError, std::move( Message ) );
     }
 
+    /**
+     * INFO: The registry is cleared only now that the whole Start succeeded, so a failed
+     *       Start (modules or wiring) leaves the manifests drainable by a new Runtime.
+     */
+
+    ClearShaderManifests();
     bStarted = true;
     return {};
 }
@@ -149,7 +192,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
 
 Lumen::Runtime::TRuntimeResult<Lumen::Runtime::FEngineRunSummary> Lumen::Runtime::FEngineRuntime::Run () noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( Start() );
+    LUMEN_TRY( Start() );
 
     Internal::FEngineRuntimeLoop Loop( Bus, Config.RuntimeConfig, Config.RenderingConfig.MaxFrameRate, bExitRequested,
                                        bInterrupted );
@@ -164,6 +207,7 @@ void Lumen::Runtime::FEngineRuntime::Stop () noexcept
 {
     StopModules();
 
+    ShaderProvider = nullptr;
     Modules.clear();
     ExitSubscription.Reset();
     Bus.Detach( "Runtime" );
@@ -207,8 +251,22 @@ void Lumen::Runtime::FEngineRuntime::PopulateModules ()
         Modules.emplace_back( MakeUnique<FEngineWindowModule>( Bus, Config ) );
     }
 
+    /**
+     * INFO: Start/stop ordering contract for action registrations: the Input provider starts
+     *       before every subscribing module (providers precede clients in this list) and stops
+     *       after them (reverse order), so register/unregister requests always find it alive in
+     *       the stock composition. Manual compositions own the same ordering.
+     */
+    Modules.emplace_back( MakeUnique<FEngineInputModule>( Bus, Config ) );
+
     Modules.emplace_back( MakeUnique<FEngineWorldModule>( Bus ) );
+
+    TUniquePtr<FEngineShaderModule> ShaderModule = MakeUnique<FEngineShaderModule>( Bus );
+    ShaderProvider                               = ShaderModule.Get();
+    Modules.emplace_back( std::move( ShaderModule ) );
+
     Modules.emplace_back( MakeUnique<FEngineRendererModule>( Bus, Config ) );
+    Modules.emplace_back( MakeUnique<FEngineOrbitModule>( Bus, Config ) );
 }
 
 /* */

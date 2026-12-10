@@ -32,9 +32,6 @@ namespace RHIVulkan
         /** @brief Creates a Vulkan RHI module instance */
         [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIModule>, RHI::FRHIError> Create () noexcept;
 
-        /** @return API version implemented by this module. */
-        [[nodiscard]] RHI::FRHIApiVersion GetApiVersion () const noexcept override;
-
         /** @return All currently visible adapters, or a discovery failure. */
         [[nodiscard]] TExpected<TVector<RHI::FRHIAdapterInfo>, RHI::FRHIError> EnumerateAdapters () const noexcept override;
 

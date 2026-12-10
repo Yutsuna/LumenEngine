@@ -30,9 +30,9 @@ namespace
     };
 
     constexpr UInt32 TestMessageType = 7777U;
-    constexpr ActorID TestSenderId   = 31415ULL;
+    constexpr FActorId TestSenderId  = 31415ULL;
 
-    [[nodiscard]] FMessage MakeTestMessage ( const UInt32 InIndex, const ActorID InSender, const Int32 InValue ) noexcept
+    [[nodiscard]] FMessage MakeTestMessage ( const UInt32 InIndex, const FActorId InSender, const Int32 InValue ) noexcept
     {
         return FMessage::Make( TestMessageType + InIndex, InSender, InValue );
     }
@@ -81,7 +81,7 @@ LUMEN_TEST( FMailBox_PushPop, SingleRoundTrip )
     LUMEN_CHECK_TRUE( Popped.HasValue() );
     LUMEN_CHECK_EQ( ( *Popped ).Sender, TestSenderId );
     LUMEN_CHECK_EQ( ( *Popped ).Type, TestMessageType );
-    LUMEN_CHECK_EQ( ( *Popped ).GetPayload<Int32>(), 1 );
+    LUMEN_CHECK_EQ( ( *Popped ).GetPayloadUnchecked<Int32>(), 1 );
 
     /** INFO: The queue must be empty again once the message is consumed. */
     LUMEN_CHECK_TRUE( Mailbox.IsEmpty() );
@@ -106,7 +106,7 @@ LUMEN_TEST( FMailBox_PushPop, BatchPreservesFifoOrder )
 
         LUMEN_CHECK_TRUE( Popped.HasValue() );
         LUMEN_CHECK_EQ( ( *Popped ).Type, TestMessageType + ExpectedIndex );
-        LUMEN_CHECK_EQ( ( *Popped ).GetPayload<Int32>(), static_cast<Int32>( ExpectedIndex ) );
+        LUMEN_CHECK_EQ( ( *Popped ).GetPayloadUnchecked<Int32>(), static_cast<Int32>( ExpectedIndex ) );
     }
 
     LUMEN_CHECK_TRUE( Mailbox.IsEmpty() );
@@ -137,7 +137,7 @@ LUMEN_TEST( FMailBox_QueueGap, PopBetweenPushesRelinksStub )
 
     LUMEN_CHECK_TRUE( SecondPop.HasValue() );
     LUMEN_CHECK_EQ( ( *SecondPop ).Type, TestMessageType + 1U );
-    LUMEN_CHECK_EQ( ( *SecondPop ).GetPayload<Int32>(), 20 );
+    LUMEN_CHECK_EQ( ( *SecondPop ).GetPayloadUnchecked<Int32>(), 20 );
 }
 
 LUMEN_TEST( FMailBox_QueueGap, RepeatedDrainCyclesStayConsistent )
@@ -152,7 +152,7 @@ LUMEN_TEST( FMailBox_QueueGap, RepeatedDrainCyclesStayConsistent )
 
         LUMEN_CHECK_TRUE( Popped.HasValue() );
         LUMEN_CHECK_EQ( ( *Popped ).Type, TestMessageType + Cycle );
-        LUMEN_CHECK_EQ( ( *Popped ).GetPayload<Int32>(), static_cast<Int32>( Cycle ) );
+        LUMEN_CHECK_EQ( ( *Popped ).GetPayloadUnchecked<Int32>(), static_cast<Int32>( Cycle ) );
         LUMEN_CHECK_TRUE( Mailbox.IsEmpty() );
     }
 }
@@ -177,8 +177,8 @@ LUMEN_TEST( FMailBox_Payload, QueuedMessageIsIndependentFromSource )
 
     LUMEN_CHECK_TRUE( Popped.HasValue() );
     LUMEN_CHECK_EQ( ( *Popped ).Sender, TestSenderId );
-    LUMEN_CHECK_TRUE( ( *Popped ).GetPayload<FBooleanPayload>().bFlag );
-    LUMEN_CHECK_EQ( ( *Popped ).GetPayload<FBooleanPayload>().Value, 5 );
+    LUMEN_CHECK_TRUE( ( *Popped ).GetPayloadUnchecked<FBooleanPayload>().bFlag );
+    LUMEN_CHECK_EQ( ( *Popped ).GetPayloadUnchecked<FBooleanPayload>().Value, 5 );
 }
 
 LUMEN_TEST( FMailBox_Payload, DuplicatedPushYieldsIndependentCopies )
@@ -197,8 +197,8 @@ LUMEN_TEST( FMailBox_Payload, DuplicatedPushYieldsIndependentCopies )
 
     LUMEN_CHECK_TRUE( First.HasValue() );
     LUMEN_CHECK_TRUE( Second.HasValue() );
-    LUMEN_CHECK_EQ( ( *First ).GetPayload<FBooleanPayload>().Value, 5 );
-    LUMEN_CHECK_EQ( ( *Second ).GetPayload<FBooleanPayload>().Value, 5 );
+    LUMEN_CHECK_EQ( ( *First ).GetPayloadUnchecked<FBooleanPayload>().Value, 5 );
+    LUMEN_CHECK_EQ( ( *Second ).GetPayloadUnchecked<FBooleanPayload>().Value, 5 );
     LUMEN_CHECK_TRUE( Mailbox.IsEmpty() );
 }
 
@@ -236,7 +236,7 @@ LUMEN_TEST( FMailBox_Load, ReservedCapacitySustainsLargeBurst )
         }
 
         LUMEN_CHECK_EQ( ( *Popped ).Type, TestMessageType + ReceivedCount );
-        LUMEN_CHECK_EQ( ( *Popped ).GetPayload<Int32>(), static_cast<Int32>( ReceivedCount ) );
+        LUMEN_CHECK_EQ( ( *Popped ).GetPayloadUnchecked<Int32>(), static_cast<Int32>( ReceivedCount ) );
 
         ++ReceivedCount;
     }
@@ -270,7 +270,7 @@ LUMEN_TEST( FMailBox_Reserve, SupportsBurstWithoutAllocation )
             break;
         }
 
-        LUMEN_CHECK_EQ( ( *Popped ).GetPayload<Int32>(), static_cast<Int32>( ReceivedCount ) );
+        LUMEN_CHECK_EQ( ( *Popped ).GetPayloadUnchecked<Int32>(), static_cast<Int32>( ReceivedCount ) );
 
         ++ReceivedCount;
     }
@@ -369,7 +369,7 @@ LUMEN_TEST( FMailBox_Threading, AllProducedMessagesAreReceived )
             for ( UInt32 Message = 0U; Message < MessagesPerProducer; ++Message )
             {
                 if ( not Mailbox.Push(
-                         MakeTestMessage( 0U, static_cast<ActorID>( Index ) + 1ULL, static_cast<Int32>( Index ) ) ) )
+                         MakeTestMessage( 0U, static_cast<FActorId>( Index ) + 1ULL, static_cast<Int32>( Index ) ) ) )
                 {
                     FailedPushes.fetch_add( 1U, std::memory_order_relaxed );
                 }

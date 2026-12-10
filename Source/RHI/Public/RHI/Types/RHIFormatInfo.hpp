@@ -32,7 +32,7 @@ namespace RHI
 
     /**
      * @struct FRHIFormatInfo
-     * @brief Size, channels, aspects, and compression metadata.
+     * @brief Size, aspects, and compression metadata.
      */
     struct FRHIFormatInfo
     {
@@ -40,12 +40,9 @@ namespace RHI
         UInt16 BytesPerBlock     = 0U;
         UInt8 BlockWidth         = 1U;
         UInt8 BlockHeight        = 1U;
-        UInt8 ChannelCount       = 0U;
         ERHIFormatAspect Aspects = ERHIFormatAspect::None;
         Bool bIsCompressed       = false;
         Bool bIsSrgb             = false;
-        Bool bIsSigned           = false;
-        Bool bIsFloatingPoint    = false;
 
         /** @return True when color data is present. */
         [[nodiscard]] constexpr Bool HasColor () const noexcept

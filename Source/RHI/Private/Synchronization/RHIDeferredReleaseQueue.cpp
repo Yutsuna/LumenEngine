@@ -5,6 +5,8 @@
 
 #include <HAL/LockGuard.hpp>
 #include <RHI/Synchronization/RHIDeferredReleaseQueue.hpp>
+
+#include <Algo/ForEach.hpp>
 Lumen::RHI::FRHIDeferredReleaseQueue::~FRHIDeferredReleaseQueue () noexcept
 {
     Shutdown();
@@ -14,12 +16,12 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDeferredReleaseQueue::Enqueue ( const F
 {
     if ( not InRelease )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidSynchronization( "Release callback is empty" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidSynchronization( "Release callback is empty" ) );
     }
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     if ( bShutdown )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIInvalidState( ERHIErrorCondition::Synchronization, "Deferred release queue is shut down" ) );
     }
     Entries.push_back( { InRequired, std::move( InRelease ) } );
@@ -30,24 +32,28 @@ Lumen::USize Lumen::RHI::FRHIDeferredReleaseQueue::Poll ( const FRHITimelineValu
     TVector<FEntry> Ready;
     {
         const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-        TVector<FEntry> Remaining;
-        for ( auto &Entry : Entries )
+        USize Write = 0U;
+        for ( USize Index = 0U; Index < Entries.size(); ++Index )
         {
-            if ( IsRHICompletionReached( InCompleted, Entry.Required ) )
+            if ( IsRHICompletionReached( InCompleted, Entries[Index].Required ) )
             {
-                Ready.push_back( std::move( Entry ) );
+                Ready.push_back( std::move( Entries[Index] ) );
             }
             else
             {
-                Remaining.push_back( std::move( Entry ) );
+                if ( Write != Index )
+                {
+                    Entries[Write] = std::move( Entries[Index] );
+                }
+                ++Write;
             }
         }
-        Entries = std::move( Remaining );
+        Entries.resize( Write );
     }
-    for ( auto &Entry : Ready )
+    Algo::ForEach( Ready, [] ( FEntry &InEntry ) noexcept
     {
-        Entry.Release();
-    }
+        InEntry.Release();
+    } );
     return Ready.size();
 }
 Lumen::USize Lumen::RHI::FRHIDeferredReleaseQueue::Drain () noexcept
@@ -58,10 +64,10 @@ Lumen::USize Lumen::RHI::FRHIDeferredReleaseQueue::Drain () noexcept
         Ready = std::move( Entries );
         Entries.clear();
     }
-    for ( auto &Entry : Ready )
+    Algo::ForEach( Ready, [] ( FEntry &InEntry ) noexcept
     {
-        Entry.Release();
-    }
+        InEntry.Release();
+    } );
     return Ready.size();
 }
 void Lumen::RHI::FRHIDeferredReleaseQueue::Shutdown () noexcept
@@ -75,14 +81,4 @@ void Lumen::RHI::FRHIDeferredReleaseQueue::Shutdown () noexcept
         bShutdown = true;
     }
     Drain();
-}
-Lumen::USize Lumen::RHI::FRHIDeferredReleaseQueue::GetSize () const noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    return Entries.size();
-}
-Lumen::Bool Lumen::RHI::FRHIDeferredReleaseQueue::IsShutdown () const noexcept
-{
-    const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
-    return bShutdown;
 }

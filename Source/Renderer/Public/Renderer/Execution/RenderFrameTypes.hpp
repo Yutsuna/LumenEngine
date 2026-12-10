@@ -8,6 +8,11 @@
 #include <Concepts/TriviallyCopyable.hpp>
 #include <Core/CoreTypes.hpp>
 
+#include <String/String.hpp>
+#include <Templates/Unexpected.hpp>
+
+#include <utility>
+
 namespace Lumen
 {
 
@@ -39,6 +44,7 @@ enum class ERenderCommandType : UInt8
     Resize,
     RecreateDevice,
     Shutdown,
+    AssetsChanged,
 };
 
 /**
@@ -112,10 +118,34 @@ enum class ERendererError : UInt8
     QueueFull,
     GeometryFailed,
     CapacityExceeded,
-    RHIError,           // Runtime RHI failure (record, submit, acquire, present).
-    SwapchainOutOfDate, // Presentation surface must be recreated.
-    GraphFailed,        // Frame graph declaration or compilation rejected.
+    RHIError,           /**< Runtime RHI failure (record, submit, acquire, present). */
+    SwapchainOutOfDate, /**< Presentation surface must be recreated. */
+    GraphFailed,        /**< Frame graph declaration or compilation rejected. */
+    InvalidState,       /**< Operation is not valid in the current lifecycle state. */
+    ShaderFailed,       /**< Shader service rejected a program; the message carries its located diagnostic. */
 };
+
+/**
+ * @struct FRendererError
+ * @brief Structured facade failure: stable category plus the original diagnostic message.
+ * @details Internal layers keep their structured errors (FRHIError, FRenderError, …) and convert
+ *          exactly once into this type at the facade boundary (see the `ConvertError` overloads
+ *          used by `LUMEN_EXPECT`). Compare `Code` for category checks; `Message` carries the
+ *          operation context and the origin diagnostic.
+ */
+struct FRendererError final
+{
+    ERendererError Code = ERendererError::RHIError;
+    FString Message;
+
+    friend bool operator==( const FRendererError &, const FRendererError & ) = default;
+};
+
+/** @brief Creates a facade failure at its point of origin (validation, state checks). */
+[[nodiscard]] inline TUnexpected<FRendererError> RendererFailure ( const ERendererError InCode, FString InMessage ) noexcept
+{
+    return MakeUnexpected<FRendererError>( { .Code = InCode, .Message = std::move( InMessage ) } );
+}
 
 /**
  * @enum ERenderFrameResult
@@ -158,6 +188,11 @@ struct FRenderFrameStatus
     UInt64 PresentCount          = 0ULL;
     UInt64 DrawCallCount         = 0ULL;
     UInt64 ProxyCount            = 0ULL;
+    UInt64 SnapshotMeshCount     = 0ULL;
+    UInt64 RejectedProxyCount    = 0ULL;
+    Bool bHasActiveCamera        = false;
+    Bool bHasForwardPass         = false;
+    Bool bHasCustomFeature       = false;
     UInt64 ReadbackByteCount     = 0ULL;
     UInt64 ExtensionFrameCount   = 0ULL;
     FRenderExtent3D Extent{};

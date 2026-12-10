@@ -17,6 +17,7 @@
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineConfig.hpp>
 #include <Errors/RuntimeError.hpp>
+#include <Services/ShaderService.hpp>
 
 namespace Lumen
 {
@@ -25,6 +26,7 @@ namespace Runtime
 {
 
     class FEngineModule;
+    class FEngineShaderModule;
 
     /**
      * @struct FEngineRunSummary
@@ -53,6 +55,13 @@ namespace Runtime
         /** @brief Adds a module to the runtime. */
         [[nodiscard]] TRuntimeResult<void> AddModule ( TUniquePtr<FEngineModule> InModule ) noexcept;
 
+        /**
+         * @brief Registers one shader manifest with the Shader provider.
+         * @details May be called before or after Start; manifests accumulated through the
+         *          bootstrap registry are drained by Start through this same entry point.
+         */
+        [[nodiscard]] TRuntimeResult<void> RegisterShaderManifest ( FShaderManifest InManifest ) noexcept;
+
         /** @brief Starts the runtime. */
         [[nodiscard]] TRuntimeResult<void> Start () noexcept;
 
@@ -79,6 +88,7 @@ namespace Runtime
         FEngineConfig Config;
         FEngineBus Bus;
         TVector<TUniquePtr<FEngineModule>> Modules;
+        FEngineShaderModule *ShaderProvider = nullptr;
         FSubscription ExitSubscription;
         Bool bStarted       = false;
         Bool bStopped       = false;

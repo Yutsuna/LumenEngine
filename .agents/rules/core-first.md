@@ -2,7 +2,7 @@
 
 **Before writing any function, class, container, string helper, locking
 primitive, or platform call: check `Source/Core/Public/` first.** If Core
-already provides it, use it — do not rewrite it, do not wrap a std type to
+already provides it, use it: do not rewrite it, do not wrap a std type to
 avoid Core.
 
 That's your index reference for what Core offers and when to use each part:
@@ -37,7 +37,7 @@ Use the right-hand name whenever the left-hand facility is needed. Several
 Core types are still aliases over `std` (`TVector`, `TArray`, `TMap`, `TPair`,
 `TQueue`, `TVariant`, `TFunction` in `Templates/`; `TSpan` in
 `Memory/Span.hpp`; `TAtomic`/`FAtomicFlag` in `Core/CoreTypes.hpp`); that does
-not change the rule — use the Lumen name. Hand-written replacements live in
+not change the rule: use the Lumen name. Hand-written replacements live in
 the same headers (`TOptional`, `TExpected`, ownership, threads, stop tokens,
 condition variables, locks, the HAL and the algorithms).
 
@@ -74,13 +74,13 @@ condition variables, locks, the HAL and the algorithms).
 | Mutex | `std::mutex` | `HAL::FPlatformMutex` (`HAL/PlatformMutex.hpp`) |
 | Shared mutex | `std::shared_mutex` | `HAL::FPlatformSharedMutex` |
 | Recursive mutex | `std::recursive_mutex` | `HAL::FPlatformRecursiveSharedMutex` |
-| Spin lock | — (hand-rolled) | `HAL::FPlatformSpinLockMutex` |
+| Spin lock |: (hand-rolled) | `HAL::FPlatformSpinLockMutex` |
 | Condition variable | `std::condition_variable` | `FConditionVariable` (`Templates/ConditionVariable.hpp`) |
 | RAII lock | `std::lock_guard` / `std::unique_lock` / `std::shared_lock` | `HAL::TLockGuard` / `HAL::TUniqueLock` / `HAL::TSharedLock` |
 | Atomic | `std::atomic<T>` / `std::atomic_flag` | `TAtomic<T>` / `FAtomicFlag` (`Core/CoreTypes.hpp`) |
 | Atomic bitset | `std::bitset` + manual locks | `FAtomicBitset` (`Templates/AtomicBitset.hpp`) |
 | Address-based wait/wake | `std::atomic::wait` / raw futex syscalls | `HAL::FPlatformFutex` (`HAL/PlatformFutex.hpp`) |
-| Native thread backend | `pthread_*` / Win32 threads | `HAL::FPlatformThread` (`HAL/PlatformThread.hpp`) — prefer `FThread` |
+| Native thread backend | `pthread_*` / Win32 threads | `HAL::FPlatformThread` (`HAL/PlatformThread.hpp`): prefer `FThread` |
 | Timing / sleeping | `std::chrono`, `std::this_thread::sleep_for` | `HAL::FPlatformTime` (`HAL/PlatformTime.hpp`) |
 | OS signal handling | `std::signal` | `HAL::FPlatformSignal` / `HAL::FSignal` (`HAL/PlatformSignal.hpp`) |
 | Dynamic library loading | raw `dlopen` / `LoadLibrary` / `GetProcAddress` | `HAL::FPlatformDynamicLibrary`, `HAL::FDynamicLibraryError` (`HAL/PlatformDynamicLibrary.hpp`) |
@@ -136,14 +136,14 @@ constraints instead of spelling out `std::constructible_from`,
 | `Templates/Invoke.hpp` | `CIsInvocable` (in `Lumen`, companion to `Invoke`) |
 | `Templates/Monadic.hpp` | `CMonadic`, `CTransformable`, `CBindable`, `CRecoverable` |
 | `Meta/Reflection.hpp` | `CReflected` |
-| `Templates/MonadicDetails.hpp` | `CHasValueMember`, `CBoolTestable`, `CHasError`, `CHasFailHook`, `CHasEmplaceHook` — hooks for custom monadic containers, not call sites |
-| `Tests/UnitTestsAssert.hpp` | `CFormattableOrEnum` — test framework only |
+| `Templates/MonadicDetails.hpp` | `CHasValueMember`, `CBoolTestable`, `CHasError`, `CHasFailHook`, `CHasEmplaceHook`: hooks for custom monadic containers, not call sites |
+| `Tests/UnitTestsAssert.hpp` | `CFormattableOrEnum`: test framework only |
 
 Concept names follow `rules/coding-style.md`: PascalCase with a `C` prefix.
 
 ## TOptional / TExpected / Monadic are mandatory
 
-**Lumen is `noexcept` by definition — no exceptions are tolerated anywhere
+**Lumen is `noexcept` by definition: no exceptions are tolerated anywhere
 in engine code.** Absence and failure therefore cannot be signalled by
 throwing; they are part of the type system:
 
@@ -163,13 +163,13 @@ the section below and `.agents/skills/core-abstractions.md`.
 
 Why this is enforced:
 
-- **Paradigm** — error handling and absence are explicit in signatures;
+- **Paradigm**: error handling and absence are explicit in signatures;
   `Transform`/`AndThen`/`OrElse`/`Inspect`/`ValueOr`/`ValueOrElse` compose
   failure handling once, instead of repeating checks at every call site.
-- **Safety** — nothing can escape a `noexcept` frame or an actor boundary;
+- **Safety**: nothing can escape a `noexcept` frame or an actor boundary;
   the compiler forces callers to consume the `TOptional`/expected value, so
   ignored error states become review findings rather than runtime surprises.
-- **Performance** — no exception machinery, no unwinding paths; monadic
+- **Performance**: no exception machinery, no unwinding paths; monadic
   chains keep hot paths allocation-free, inline-friendly, and
   branch-predictable.
 
@@ -177,7 +177,7 @@ Banned in engine code (non-test): `throw`, `std::expected`, `std::optional`
 (use Core's), and std APIs defined to throw (`std::stoi`, growth-`throwing`
 std containers in public paths, …). The single allowed throw site is the test
 framework (`LUMEN_CHECK*` throws `FUnitTestAssertionFailure`, caught and
-reported by the test runner — see `rules/testing.md`). `try`/`catch` are
+reported by the test runner: see `rules/testing.md`). `try`/`catch` are
 allowed only at boundaries that translate a throwing std call (e.g.
 `std::visit`) into a structured error (RHI binding and transition validation)
 or report console output failure (`FLogger`); they are never control flow.
@@ -196,14 +196,15 @@ the result and marks the failure branch `[[unlikely]]`.
 | Macro | Only valid in a function returning | Success path | Failure path |
 | --- | --- | --- | --- |
 | `LUMEN_EXPECT( Var, Expr )` | `TExpected<T, E>` | binds `Var` to the payload, preserving value category (`void` payload → unused stand-in) | `return PropagateResultError( Expr )`: the result's own error, converted to `E` |
-| `LUMEN_TRY_EXPECT_ERROR( Expr )` | `TExpected<T, E>` | nothing, execution continues | same as `LUMEN_EXPECT`, payload discarded |
+| `LUMEN_TRY( Expr )` | `TExpected<T, E>` | nothing, execution continues | same as `LUMEN_EXPECT`, payload discarded |
 | `LUMEN_EXPECT_AS( Var, Expr, Error )` | `TExpected<T, E>` | binds `Var` | `return PropagateError( Error )`: explicit error, not the result's |
+| `LUMEN_EXPECT_INTO( Lvalue, Expr )` | `TExpected<T, E>` | assigns the payload into the existing lvalue (moved from an rvalue result); repeatable, block-scoped | `return PropagateResultError( Expr )`; the lvalue is left untouched |
 | `LUMEN_OPTIONAL( Var, Expr )` | `TOptional<T>` | binds `Var` | `return {}`: empty optional |
 | `LUMEN_OPTIONAL_AS( Var, Expr, Error )` | `TExpected<T, E>` | binds `Var` | `return PropagateError( Error )`: absence becomes a structured error |
 | `LUMEN_TRY_OPTIONAL( Expr )` | `TOptional<T>` | nothing, execution continues | `return {}` |
-| `LUMEN_TRY_OPTIONAL_ERROR( Expr )` | `TExpected<T, E>` | nothing — the optional is **empty** | `return PropagateError( *Optional )` — the optional **has a value** |
+| `LUMEN_TRY_OPTIONAL_ERROR( Expr )` | `TExpected<T, E>` | nothing: the optional is **empty** | `return PropagateError( *Optional )`: the optional **has a value** |
 
-### Use cases — correct patterns
+### Use cases: correct patterns
 
 ```cpp
 // Expected: unwrap a payload, or forward the callee's error unchanged.
@@ -216,7 +217,7 @@ TExpected<Int32, ERenderError> Double ( const TExpected<Int32, ERenderError> &In
 // Expected<void>: validation step whose payload has no meaning.
 TExpected<void, ERenderError> Validate ( const FDesc &InDesc ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     return {};
 }
 
@@ -242,10 +243,11 @@ TExpected<void, FError> Submit ( FContext &InContext ) noexcept
     return {};
 }
 
-// Discard a void payload with `_` (the macro declares it `[[maybe_unused]]`).
+// Discard a payload: propagate the error without binding or unpacking it.
+// No locals leak into the enclosing scope, and the macro can be repeated.
 TExpected<void, E> Apply ( const TExpected<void, E> &InStep ) noexcept
 {
-    LUMEN_EXPECT( _, InStep );
+    LUMEN_TRY( InStep );
     return {};
 }
 ```
@@ -257,12 +259,12 @@ conversion; for cross-layer mappings, declare a **non-template** overload in
 the namespace of either error type so ADL finds it, e.g.
 `FRenderExtensionError ConvertError ( Internal::TErrorTag<FRenderExtensionError>, FShaderCompileError && )`.
 
-### Anti-patterns — do not do this
+### Anti-patterns: do not do this
 
 - **Wrong container**: `LUMEN_OPTIONAL( Var, Expr )` in a `TExpected`-returning
-  function: `return {}` means *success* there and silently hides the miss —
+  function: `return {}` means *success* there and silently hides the miss:
   use `LUMEN_OPTIONAL_AS`. Conversely, `LUMEN_EXPECT` in a `TOptional`-returning
-  function cannot convert the error carrier to an optional — use
+  function cannot convert the error carrier to an optional: use
   `LUMEN_TRY_OPTIONAL_ERROR` when the optional carries the error, or handle it
   explicitly.
 - **Inverted error channel**: `LUMEN_TRY_OPTIONAL_ERROR` on a `TOptional<T>`
@@ -279,18 +281,48 @@ the namespace of either error type so ADL finds it, e.g.
   `Var##Lumen*Priv` locals; two expansions with the same `Var` in one scope
   collide. Use distinct names (or a nested scope), and do not declare locals
   named `LumenExpectedPriv`, `LumenOptionalPriv` or `LumenOptionalError_`.
+- **Discarding via `_` when a `TRY_` macro exists**: binding a throwaway name
+  with `LUMEN_EXPECT`/`LUMEN_OPTIONAL` leaks that name and its `*Priv`
+  temporary into the enclosing scope, keeps the temporary alive until the end
+  of the scope, and cannot be repeated under the same name. Use
+  `LUMEN_TRY` / `LUMEN_TRY_OPTIONAL` instead: identical failure
+  path, payload never unpacked, no locals leak. (The `*_AS` macros have no
+  `TRY_` form, so a throwaway binding remains legitimate there when the
+  payload is genuinely discarded under a custom error.)
 - **Chained `if` without braces / multiple macros on one line**: these macros
   expand to several statements and a `do { … } while( false )` block. Always
   terminate with `;` and give each expansion its own statement.
 - **Manual `HasValue()`/`Error()` chains across a public API**: prefer the
-  macro for early exit, or `Transform`/`AndThen`/`OrElse` for a pipeline —
+  macro for early exit, or `Transform`/`AndThen`/`OrElse` for a pipeline:
   both express the failure policy once and keep the `noexcept` contract.
+- **Dropping the source error at a layer boundary**: writing
+  `if ( not Result ) { return MakeUnexpected( GenericCode ); }` destroys the
+  source code, message and context. Declare a non-template `ConvertError`
+  overload for the pair instead (reference set:
+  `Renderer/Private/Renderer/Execution/RenderErrorConversion.hpp`: `FRHIError`,
+  `FRenderError`, `ERenderProxyError`, `ERenderExecutorError` and
+  `FRenderExtensionError` into `FRendererError`, exhaustive switches, message
+  moved) and propagate with `LUMEN_TRY`. Helpers that take no
+  error argument (`RenderCreationFailed()`-style) institutionalize the loss:
+  delete them.
+- **Empty diagnostic messages**: `RendererFailure( Code, "" )` (or any
+  error built with an empty message at its origin) forfeits the message
+  channel the structured error exists to carry. Origin sites must supply the
+  validation/operation context; enum-to-enum conversions must supply a
+  descriptive message per code.
+- **Logging instead of propagating**: logging `Error().Message` and then
+  returning a generic code loses the diagnostic for the caller and duplicates
+  the terminal log. Propagate the structured error and log exactly once where
+  it is converted to a different type or becomes fatal (the Launch sink for
+  `FRuntimeError`, the deduplicated `EngineRendererModule` frame log). The
+  only exception is an interface with no error channel at all (e.g. a
+  `TUniquePtr`-returning `Compile()`): there, the log is the terminal.
 
 ## Non-negotiables behind the rule
 
 - Public APIs accept/return Lumen types (`Int32`, `USize`, `FStringView`,
   `TVector<T>`), not raw `int`/`size_t`/C++ std types.
-- No per-message/object hidden allocation in actor/concurrency code — Core
+- No per-message/object hidden allocation in actor/concurrency code: Core
   provides `Thread::TSPMCQueue<T>` (`Thread/SPMCQueue.hpp`) and
   `Thread::TTripleBuffer<T>` (`Thread/TripleBuffer.hpp`) for that (see
   `modules/Core.md`).

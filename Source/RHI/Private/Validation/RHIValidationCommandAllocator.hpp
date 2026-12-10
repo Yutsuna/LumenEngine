@@ -52,8 +52,6 @@ namespace RHI
 
         void UnregisterList ( FRHIValidationCommandList &InList ) noexcept;
 
-        [[nodiscard]] USize GetTrackedListCount () const noexcept;
-
     private:
 
         TSharedRef<IRHICommandAllocator> Underlying;

@@ -47,7 +47,7 @@ namespace Benchmarks
             }
         }
 
-        /** INFO: The buffer copy is deliberate — this is the cost under measurement. */
+        /** INFO: The buffer copy is deliberate: this is the cost under measurement. */
         FHeavyPayload ( const FHeavyPayload &Other ) noexcept = default;
 
         /** INFO: std::array move is an element-wise copy for Int32, i.e. a real 512-byte move. */

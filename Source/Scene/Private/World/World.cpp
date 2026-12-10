@@ -16,18 +16,41 @@
 #include <Actor/Actor.hpp>
 #include <Actor/ActorRegistry.hpp>
 
+#include <Logging/Logger.hpp>
 #include <Meta/Overloaded.hpp>
+#include <Meta/Reflection.hpp>
 #include <Templates/Optional.hpp>
+
+#include <Maths/Scalar.hpp>
+
+/**
+ * Private
+ */
 
 namespace
 {
 
+LUMEN_LOG_DEFINE_CATEGORY( LogWorld, "World" );
+
 /** @brief Process-wide fallback identities; explicit FWorldDesc::WorldId values remain untouched. */
 Lumen::TAtomic<Lumen::UInt64> GNextWorldId{ 1ULL };
 
-[[nodiscard]] Lumen::FRenderSnapshotError MakeCapacityError ( const Lumen::ERenderSnapshotRecordType InRecordType,
-                                                              const Lumen::USize InRequiredCount,
-                                                              const Lumen::USize InCapacity ) noexcept
+/* */
+
+/**
+ * INFO: The one resolution point of a descriptor's render capacities: engaged descriptors resolve
+ *       their zero fields, disengaged ones store the all-zero snapshot capacities.
+ */
+[[nodiscard]] Lumen::FRenderSnapshotCapacities ResolveRenderCapacities ( const Lumen::FWorldDesc &InDesc ) noexcept
+{
+    return InDesc.Rendering.HasValue() ? InDesc.Rendering->Resolve( InDesc.MaxActors ) : Lumen::FRenderSnapshotCapacities{};
+}
+
+/* */
+
+Lumen::FRenderSnapshotError MakeCapacityError ( const Lumen::ERenderSnapshotRecordType InRecordType,
+                                                const Lumen::USize InRequiredCount,
+                                                const Lumen::USize InCapacity ) noexcept
 {
     return Lumen::FRenderSnapshotError{
         .Code          = Lumen::ERenderSnapshotErrorCode::CapacityExceeded,
@@ -41,8 +64,8 @@ Lumen::TAtomic<Lumen::UInt64> GNextWorldId{ 1ULL };
  * @brief Rank of a proxy in the already canonical transform array.
  * @return The rank, or the array size when the proxy has no committed transform.
  */
-[[nodiscard]] Lumen::USize FindProxyRank ( const Lumen::TVector<Lumen::FRenderTransformRecord> &InTransforms,
-                                           const Lumen::FRenderProxyId InProxyId ) noexcept
+Lumen::USize FindProxyRank ( const Lumen::TVector<Lumen::FRenderTransformRecord> &InTransforms,
+                             const Lumen::FRenderProxyId InProxyId ) noexcept
 {
     Lumen::USize Lower = 0ULL;
     Lumen::USize Upper = InTransforms.size();
@@ -63,21 +86,27 @@ Lumen::TAtomic<Lumen::UInt64> GNextWorldId{ 1ULL };
     return Lower < InTransforms.size() and InTransforms[Lower].ProxyId == InProxyId ? Lower : InTransforms.size();
 }
 
-[[nodiscard]] Lumen::Bool SortRenderTransforms ( const Lumen::FRenderTransformRecord &InLeft,
-                                                 const Lumen::FRenderTransformRecord &InRight ) noexcept
+/* */
+
+Lumen::Bool SortRenderTransforms ( const Lumen::FRenderTransformRecord &InLeft,
+                                   const Lumen::FRenderTransformRecord &InRight ) noexcept
 {
     return InLeft.ProxyId < InRight.ProxyId;
 }
 
-[[nodiscard]] Lumen::Bool SortActiveActors ( const Lumen::TSharedPtr<Lumen::AActor> &InLeft,
-                                             const Lumen::TSharedPtr<Lumen::AActor> &InRight ) noexcept
+/* */
+
+Lumen::Bool SortActiveActors ( const Lumen::TSharedPtr<Lumen::AActor> &InLeft,
+                               const Lumen::TSharedPtr<Lumen::AActor> &InRight ) noexcept
 {
     const Lumen::USize LeftType  = InLeft->GetTypeID();
     const Lumen::USize RightType = InRight->GetTypeID();
     return LeftType != RightType ? LeftType < RightType : InLeft->GetId() < InRight->GetId();
 }
 
-[[nodiscard]] Lumen::Bool SortEmissions ( const Lumen::FActorEmission &InLeft, const Lumen::FActorEmission &InRight ) noexcept
+/* */
+
+Lumen::Bool SortEmissions ( const Lumen::FActorEmission &InLeft, const Lumen::FActorEmission &InRight ) noexcept
 {
     if ( InLeft.Target != InRight.Target )
     {
@@ -92,17 +121,70 @@ Lumen::TAtomic<Lumen::UInt64> GNextWorldId{ 1ULL };
 
 } // namespace
 
-Lumen::FWorld::FWorld () noexcept : FWorld( FWorldDesc{} )
+/**
+ * Public
+ */
+
+Lumen::TExpected<void, Lumen::EWorldDescError> Lumen::FWorldDesc::Validate () const noexcept
 {
+    /**
+     * INFO: The constructor cannot fail, so the reserve bound is enforced here and gated by the
+     *       Runtime World.Create request in every configuration; direct FWorld construction asserts
+     *       it in debug builds only.
+     */
+    const FRenderSnapshotCapacities Resolved = ResolveRenderCapacities( *this );
+
+    /**
+     * INFO: Every scalar the constructor reserves from is bounded, not only the resolved render
+     *       set: deferred/emission/hierarchy/outbox storages and the scratch sized from them are
+     *       taken unguarded in the noexcept constructor, exactly like the snapshot records.
+     */
+    const Bool bCapacitiesBounded =
+        MaxActors <= MaxWorldCapacity and Resolved.TransformCapacity <= MaxWorldCapacity and
+        Resolved.MeshCapacity <= MaxWorldCapacity and Resolved.CameraCapacity <= MaxWorldCapacity and
+        Resolved.LightCapacity <= MaxWorldCapacity and DeferredCommandCapacity <= MaxWorldCapacity and
+        EmissionCapacity <= MaxWorldCapacity and HierarchyCapacity <= MaxWorldCapacity and
+        ActorOutboxCapacity <= MaxWorldCapacity and WorkerCount <= MaxWorldWorkers and
+        PartitionConfig.MaxCells <= MaxWorldCapacity and PartitionConfig.MaxAssignedActors <= MaxWorldCapacity and
+        PartitionConfig.MaxJournalRecords <= MaxWorldCapacity and ReplicationConfig.MaxActors <= MaxWorldCapacity and
+        ReplicationConfig.MaxRecordsPerFrame <= MaxWorldCapacity and ReplicationConfig.MaxPayloadBytes <= MaxWorldCapacity and
+        ReplicationConfig.ResendWindow <= MaxWorldCapacity and ReplicationConfig.MaxBufferedFrames <= MaxWorldCapacity and
+        ReplicationConfig.MaxPendingControlRecords <= MaxWorldCapacity and
+        ReplicationConfig.MaxPendingParents <= MaxWorldCapacity and ReplicationConfig.MaxPendingInputs <= MaxWorldCapacity;
+    if ( not bCapacitiesBounded ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldDescError::CapacityOutOfRange );
+    }
+    if ( TickFailurePolicy != ETickFailurePolicy::RequestExit and TickFailurePolicy != ETickFailurePolicy::Continue ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldDescError::InvalidTickFailurePolicy );
+    }
+    return {};
 }
 
+/* */
+
+Lumen::FWorld::FWorld () noexcept : FWorld( FWorldDesc{} )
+{
+    /* */
+}
+
+/* */
+
 Lumen::FWorld::FWorld ( const FWorldDesc &InDesc ) noexcept
-    : Desc( InDesc ), Registry( FSpatialRegistryCapacities{ .EntityCapacity = InDesc.MaxActors } ),
-      CameraRegistry( InDesc.RenderCapacities.CameraCapacity ),
+    : Desc( InDesc ), ResolvedRenderCapacities( ResolveRenderCapacities( InDesc ) ),
+      Registry( FSpatialRegistryCapacities{ .EntityCapacity = InDesc.MaxActors } ),
+      CameraRegistry( ResolvedRenderCapacities.CameraCapacity ),
       Executor( MakeUnique<FWorldExecutor>( InDesc.WorkerCount, InDesc.MaxActors ) ),
-      RenderSnapshotStream( InDesc.RenderCapacities ), RenderExtractor( RenderSnapshotStream ),
+      RenderSnapshotStream( ResolvedRenderCapacities ), RenderExtractor( RenderSnapshotStream ),
       WorldId( InDesc.WorldId != 0ULL ? InDesc.WorldId : GNextWorldId.fetch_add( 1ULL, std::memory_order_relaxed ) )
 {
+    /**
+     * INFO: Debug-only guard for direct Scene construction: the compiled-in guarantee is the
+     *       Runtime World.Create validation, because this constructor cannot fail.
+     */
+    LUMEN_ASSERT( InDesc.Validate() );
+
     Actors.reserve( Desc.MaxActors );
     ActiveActors.reserve( Desc.MaxActors );
     DeferredCommands.reserve( Desc.DeferredCommandCapacity );
@@ -110,34 +192,53 @@ Lumen::FWorld::FWorld ( const FWorldDesc &InDesc ) noexcept
     PhaseActors.reserve( Desc.MaxActors );
     VariableActors.reserve( Desc.MaxActors );
     MergedEmissions.reserve( Desc.EmissionCapacity );
+    PendingWorldEvents.reserve( Desc.EmissionCapacity );
     IngressBatch.reserve( FWorldIngressJournal::DefaultCapacity );
 
-    /** INFO: Publication itself must never allocate; all record arrays are reserved once at construction. */
-    RenderTransforms.reserve( Desc.RenderCapacities.TransformCapacity );
-    RenderMeshes.reserve( Desc.RenderCapacities.MeshCapacity );
-    RenderContent.Meshes.reserve( Desc.RenderCapacities.MeshCapacity );
-    RenderContent.Lights.reserve( Desc.RenderCapacities.LightCapacity );
-    RenderCameras.reserve( Desc.RenderCapacities.CameraCapacity );
-    RenderLights.reserve( Desc.RenderCapacities.LightCapacity );
+    /**
+     * INFO: Publication itself must never allocate; all record arrays are reserved once at construction.
+     */
+    RenderTransforms.reserve( ResolvedRenderCapacities.TransformCapacity );
+    RenderMeshes.reserve( ResolvedRenderCapacities.MeshCapacity );
+    MeshRecords.reserve( ResolvedRenderCapacities.MeshCapacity );
+    LightRecords.reserve( ResolvedRenderCapacities.LightCapacity );
+    RenderCameras.reserve( ResolvedRenderCapacities.CameraCapacity );
+    RenderLights.reserve( ResolvedRenderCapacities.LightCapacity );
     ReplicationSourceScratch.reserve( Desc.MaxActors );
     PartitionScratch.reserve( Desc.MaxActors > Desc.HierarchyCapacity ? Desc.MaxActors : Desc.HierarchyCapacity );
 
-    /** INFO: Hierarchy is opt-in; a failed reservation leaves it disabled and never terminates the world. */
+    /**
+     * INFO: Hierarchy is opt-in; a failed reservation leaves it disabled and never terminates the world.
+     */
     if ( Desc.HierarchyCapacity > 0ULL )
     {
-        static_cast<void>( Hierarchy.Initialize( Desc.HierarchyCapacity ) );
+        if ( const TExpected<void, ESceneHierarchyError> Result = Hierarchy.Initialize( Desc.HierarchyCapacity ); not Result )
+        {
+            LUMEN_LOG_WARNING( LogWorld, "FWorld: hierarchy initialization failed (error {}); hierarchy stays disabled.",
+                               Lumen::Meta::EnumName( Result.Error() ) );
+        }
     }
 
-    /** INFO: Partitioning is opt-in; a failed or partial reservation leaves the world unpartitioned. */
+    /**
+     * INFO: Partitioning is opt-in; a failed or partial reservation leaves the world unpartitioned.
+     */
     if ( Desc.PartitionConfig.MaxCells > 0ULL )
     {
-        TUniquePtr<FWorldPartition> Reserved = MakeUnique<FWorldPartition>();
-        if ( Reserved->Initialize( Desc.PartitionConfig ) )
+        TUniquePtr<FWorldPartition> Reserved                    = MakeUnique<FWorldPartition>();
+        const TExpected<void, EWorldPartitionError> Initialized = Reserved->Initialize( Desc.PartitionConfig );
+        if ( Initialized )
         {
             Partition = std::move( Reserved );
         }
+        else
+        {
+            LUMEN_LOG_WARNING( LogWorld, "FWorld: partition initialization failed (error {}); world stays unpartitioned.",
+                               Lumen::Meta::EnumName( Initialized.Error() ) );
+        }
     }
 }
+
+/* */
 
 Lumen::FWorld::~FWorld () noexcept
 {
@@ -146,12 +247,9 @@ Lumen::FWorld::~FWorld () noexcept
     ShutdownActors();
 }
 
-void Lumen::FWorld::Broadcast ( const FMessage &InMessage ) noexcept
-{
-    static_cast<void>( TryBroadcast( InMessage ) );
-}
+/* */
 
-Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FWorld::TryBroadcast ( const FMessage &InMessage ) noexcept
+Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FWorld::Broadcast ( const FMessage &InMessage ) noexcept
 {
     if ( bShuttingDown )
     {
@@ -160,7 +258,7 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FWorld::TryBroadcast ( con
 
     if ( bInParallelPhase )
     {
-        if ( not QueueDeferredCommand( InvalidActorID, FDeferredBroadcastCommand{ .Message = InMessage } ) )
+        if ( not QueueDeferredCommand( InvalidActorId, FDeferredBroadcastCommand{ .Message = InMessage } ) )
         {
             return MakeUnexpected( EActorSendError::DeferredQueueFull );
         }
@@ -176,7 +274,7 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FWorld::TryBroadcast ( con
         }
 
         TExpected<void, EActorSendError> Result =
-            Internal::FActorRegistry::TryEnqueueMessage( Actor->GetId(), InMessage, FrameIndex );
+            Internal::FActorRegistry::EnqueueMessage( Actor->GetId(), InMessage, FrameIndex );
         if ( not Result and not FirstError )
         {
             FirstError.Emplace( Result.Error() );
@@ -190,18 +288,15 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FWorld::TryBroadcast ( con
     return {};
 }
 
-void Lumen::FWorld::DestroyActor ( const ActorID InId ) noexcept
-{
-    static_cast<void>( TryDestroyActor( InId ) );
-}
+/* */
 
-Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::TryDestroyActor ( const ActorID InId ) noexcept
+Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActor ( const FActorId InId ) noexcept
 {
     if ( bShuttingDown )
     {
         return MakeUnexpected( EActorDestroyError::WorldClosed );
     }
-    if ( InId == InvalidActorID )
+    if ( InId == InvalidActorId )
     {
         return MakeUnexpected( EActorDestroyError::InvalidActor );
     }
@@ -218,19 +313,29 @@ Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::TryDestroyActor
     return DestroyActorImpl( InId );
 }
 
-void Lumen::FWorld::Tick ( const Float64 InDeltaTime ) noexcept
-{
-    static_cast<void>( TryTick( InDeltaTime ) );
-}
+/* */
 
-Lumen::TExpected<Lumen::FWorldTickResult, Lumen::EWorldTickError> Lumen::FWorld::TryTick ( const Float64 InDeltaTime ) noexcept
+Lumen::TExpected<Lumen::FWorldTickResult, Lumen::EWorldTickError> Lumen::FWorld::Tick ( const Float64 InDeltaTime ) noexcept
 {
     if ( bShuttingDown or not Executor.IsValid() )
     {
         return MakeUnexpected( EWorldTickError::ExecutorUnavailable );
     }
+    if ( not Maths::IsFinite( InDeltaTime ) or Maths::Abs( InDeltaTime ) > static_cast<Float64>( Maths::MaxValue<Float32> ) )
+        [[unlikely]]
+    {
+        return MakeUnexpected( EWorldTickError::InvalidDeltaTime );
+    }
 
     ++FrameIndex;
+
+    /**
+     * INFO: Pending world events are cleared once per tick, here at tick entry: MergeEmissions runs at every
+     *       phase fence (each fixed step and the variable phases), and drained events must accumulate across
+     *       those merges so no fence silently discards events an earlier fence already produced.
+     */
+    PendingWorldEvents.clear();
+
     FWorldTickResult Result{ .FrameIndex = FrameIndex, .LastPhase = {} };
     TOptional<EWorldTickError> FirstError;
 
@@ -353,16 +458,28 @@ Lumen::TExpected<Lumen::FWorldTickResult, Lumen::EWorldTickError> Lumen::FWorld:
     return Result;
 }
 
-Lumen::TExpected<Lumen::FWorldTickResult, Lumen::EWorldTickError>
-Lumen::FWorld::TryFixedTick ( const Float64 InDeltaTime ) noexcept
+/* */
+
+Lumen::TExpected<Lumen::FWorldTickResult, Lumen::EWorldTickError> Lumen::FWorld::FixedTick ( const Float64 InDeltaTime ) noexcept
 {
     if ( bShuttingDown or not Executor.IsValid() )
     {
         return MakeUnexpected( EWorldTickError::ExecutorUnavailable );
     }
+    if ( not Maths::IsFinite( InDeltaTime ) or Maths::Abs( InDeltaTime ) > static_cast<Float64>( Maths::MaxValue<Float32> ) )
+        [[unlikely]]
+    {
+        return MakeUnexpected( EWorldTickError::InvalidDeltaTime );
+    }
 
     ++FrameIndex;
-    ApplyDeferredCommands();
+
+    /**
+     * INFO: Same once-per-tick reset as Tick: the single fixed step drains into an empty accumulation.
+     */
+    PendingWorldEvents.clear();
+
+    const Bool bDeferredCapacityExceeded = ApplyDeferredCommands();
     ApplyIngressJournal();
     SortActorsIfNeeded();
     TickReplication();
@@ -386,8 +503,14 @@ Lumen::FWorld::TryFixedTick ( const Float64 InDeltaTime ) noexcept
         static_cast<void>( PublishRenderSnapshot() );
     }
 
+    if ( bDeferredCapacityExceeded )
+    {
+        return MakeUnexpected( EWorldTickError::WorldCapacityExceeded );
+    }
     return Result;
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::EReplicationError>
 Lumen::FWorld::InitializeReplication ( IReplicationTransport &InTransport, IReplicationActorHandler &InHandler ) noexcept
@@ -411,28 +534,38 @@ Lumen::FWorld::InitializeReplication ( IReplicationTransport &InTransport, IRepl
     return {};
 }
 
+/* */
+
 Lumen::FReplicationSystem *Lumen::FWorld::GetReplicationSystem () const noexcept
 {
     return Replication.Get();
 }
+
+/* */
 
 Lumen::Bool Lumen::FWorld::IsReplicationEnabled () const noexcept
 {
     return Replication.IsValid() and Replication->IsInitialized();
 }
 
+/* */
+
 Lumen::FWorldPartition *Lumen::FWorld::GetPartition () const noexcept
 {
     return Partition.Get();
 }
+
+/* */
 
 Lumen::Bool Lumen::FWorld::IsPartitionEnabled () const noexcept
 {
     return Partition.IsValid() and Partition->IsInitialized();
 }
 
-Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryAssignActorToCell (
-    const ActorID InActorId, const FWorldCellId InCellId, const FPersistentActorId InPersistentId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::AssignActorToCell (
+    const FActorId InActorId, const FWorldCellId InCellId, const FPersistentActorId InPersistentId ) noexcept
 {
     if ( bShuttingDown )
     {
@@ -454,7 +587,7 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryAssignActo
      * INFO: Validate every non-label failure before the authority allocates a persistent ID. Replication has no
      *       unbind API, so a later cell/capacity/journal rejection would leak an irreversible binding.
      */
-    LUMEN_TRY_EXPECT_ERROR( Partition->CanAssignActor( InActorId, InCellId ) );
+    LUMEN_TRY( Partition->CanAssignActor( InActorId, InCellId ) );
 
     FPersistentActorId Label = InPersistentId;
     if ( IsReplicationEnabled() )
@@ -503,12 +636,15 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryAssignActo
         return MakeUnexpected( EWorldPartitionError::InvalidPersistentId );
     }
 
-    TExpected<void, EWorldPartitionError> Assigned = Partition->TryAssignActor( InActorId, InCellId, Label );
+    TExpected<void, EWorldPartitionError> Assigned = Partition->AssignActor( InActorId, InCellId, Label );
     if ( not Assigned )
     {
         return Assigned;
     }
-    /** INFO: New cells start unloaded, so assignment alone must close routing until the cell is loaded. */
+    /**
+     * INFO: New cells start unloaded, so assignment alone must close routing until the cell is loaded.
+     */
+
     if ( IsActorDormant( InActorId ) )
     {
         const auto ActorFound = Actors.find( InActorId );
@@ -520,7 +656,9 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryAssignActo
     return {};
 }
 
-Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryUnassignActorFromCell ( const ActorID InActorId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::UnassignActorFromCell ( const FActorId InActorId ) noexcept
 {
     if ( bShuttingDown )
     {
@@ -535,7 +673,7 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryUnassignAc
         return MakeUnexpected( EWorldPartitionError::ControlPhaseRequired );
     }
     const Bool bWasDormant                        = IsActorDormant( InActorId );
-    TExpected<void, EWorldPartitionError> Removed = Partition->TryUnassignActor( InActorId );
+    TExpected<void, EWorldPartitionError> Removed = Partition->UnassignActor( InActorId );
     if ( not Removed )
     {
         return Removed;
@@ -552,7 +690,9 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryUnassignAc
     return {};
 }
 
-Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryPartitionLoadCell ( const FWorldCellId InCellId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::PartitionLoadCell ( const FWorldCellId InCellId ) noexcept
 {
     if ( bShuttingDown )
     {
@@ -564,7 +704,7 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryPartitionL
     }
     if ( IsInParallelPhase() )
     {
-        if ( not QueueDeferredCommand( InvalidActorID, FDeferredPartitionLoadCommand{ .CellId = InCellId } ) )
+        if ( not QueueDeferredCommand( InvalidActorId, FDeferredPartitionLoadCommand{ .CellId = InCellId } ) )
         {
             return MakeUnexpected( EWorldPartitionError::DeferredQueueFull );
         }
@@ -573,7 +713,9 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryPartitionL
     return ApplyPartitionLoadCell( InCellId, 0ULL );
 }
 
-Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryPartitionUnloadCell ( const FWorldCellId InCellId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::PartitionUnloadCell ( const FWorldCellId InCellId ) noexcept
 {
     if ( bShuttingDown )
     {
@@ -585,7 +727,7 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryPartitionU
     }
     if ( IsInParallelPhase() )
     {
-        if ( not QueueDeferredCommand( InvalidActorID, FDeferredPartitionUnloadCommand{ .CellId = InCellId } ) )
+        if ( not QueueDeferredCommand( InvalidActorId, FDeferredPartitionUnloadCommand{ .CellId = InCellId } ) )
         {
             return MakeUnexpected( EWorldPartitionError::DeferredQueueFull );
         }
@@ -594,10 +736,14 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorld::TryPartitionU
     return ApplyPartitionUnloadCell( InCellId, 0ULL );
 }
 
-Lumen::Bool Lumen::FWorld::IsActorDormant ( const ActorID InActorId ) const noexcept
+/* */
+
+Lumen::Bool Lumen::FWorld::IsActorDormant ( const FActorId InActorId ) const noexcept
 {
     return IsPartitionEnabled() and Partition->IsActorDormant( InActorId );
 }
+
+/* */
 
 void Lumen::FWorld::TickReplication () noexcept
 {
@@ -614,7 +760,7 @@ void Lumen::FWorld::TickReplication () noexcept
         {
             continue;
         }
-        const ActorID LocalId = Actor->GetId();
+        const FActorId LocalId = Actor->GetId();
         /**
          * INFO: Dormancy is filtered only at snapshot extraction. Keeping bound actors in the replication source
          *       view prevents M9 from emitting a Destroy tombstone once the state was acked by a replica; replicated
@@ -622,7 +768,7 @@ void Lumen::FWorld::TickReplication () noexcept
          */
         FReplicationActorSourceRecord Record;
         Record.LocalId        = LocalId;
-        Record.ParentLocalId  = Hierarchy.GetParentId( LocalId ).ValueOr( InvalidActorID );
+        Record.ParentLocalId  = Hierarchy.GetParentId( LocalId ).ValueOr( InvalidActorId );
         Record.LocalTransform = Hierarchy.GetLocalTransform( LocalId ).ValueOr( Maths::FMat4x4f::Identity() );
         ReplicationSourceScratch.push_back( Record );
     }
@@ -630,8 +776,18 @@ void Lumen::FWorld::TickReplication () noexcept
     const FReplicationSourceView View{
         .Actors = TSpan<const FReplicationActorSourceRecord>( ReplicationSourceScratch.data(), ReplicationSourceScratch.size() ),
         .FrameIndex = FrameIndex };
-    static_cast<void>( Replication->Tick( FrameIndex, View ) );
+    const TExpected<FReplicationTickResult, EReplicationError> TickResult = Replication->Tick( FrameIndex, View );
+    if ( not TickResult ) [[unlikely]]
+    {
+        LastReplicationError.Emplace( TickResult.Error() );
+    }
+    else if ( const TOptional<EReplicationError> SystemError = Replication->GetLastError(); SystemError.HasValue() )
+    {
+        LastReplicationError = SystemError;
+    }
 }
+
+/* */
 
 void Lumen::FWorld::SetIngressJournal ( const FWorldIngressJournal *InJournal ) noexcept
 {
@@ -648,15 +804,28 @@ void Lumen::FWorld::SetIngressJournal ( const FWorldIngressJournal *InJournal ) 
     }
 }
 
+/* */
+
 Lumen::UInt64 Lumen::FWorld::GetLastIngressRecordCount () const noexcept
 {
     return LastIngressRecordCount;
 }
 
+/* */
+
 Lumen::UInt64 Lumen::FWorld::GetFrameIndex () const noexcept
 {
     return FrameIndex;
 }
+
+/* */
+
+Lumen::TSpan<const Lumen::FMessage> Lumen::FWorld::GetPendingEvents () const noexcept
+{
+    return { PendingWorldEvents.data(), PendingWorldEvents.size() };
+}
+
+/* */
 
 void Lumen::FWorld::ApplyIngressJournal () noexcept
 {
@@ -683,7 +852,7 @@ void Lumen::FWorld::ApplyIngressJournal () noexcept
         {
         case EWorldIngressKind::Message:
             static_cast<void>(
-                Internal::FActorRegistry::TryEnqueueMessage( Record.Target, Record.Message, FrameIndex, Record.Sequence ) );
+                Internal::FActorRegistry::EnqueueMessage( Record.Target, Record.Message, FrameIndex, Record.Sequence ) );
             break;
         case EWorldIngressKind::Broadcast:
             for ( const TSharedPtr<AActor> &Actor : ActiveActors )
@@ -693,11 +862,15 @@ void Lumen::FWorld::ApplyIngressJournal () noexcept
                     continue;
                 }
                 static_cast<void>(
-                    Internal::FActorRegistry::TryEnqueueMessage( Actor->GetId(), Record.Message, FrameIndex, Record.Sequence ) );
+                    Internal::FActorRegistry::EnqueueMessage( Actor->GetId(), Record.Message, FrameIndex, Record.Sequence ) );
             }
             break;
         case EWorldIngressKind::Destroy:
-            static_cast<void>( TryDestroyActor( Record.Target ) );
+            if ( const TExpected<void, EActorDestroyError> Result = DestroyActor( Record.Target ); not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: ingress destroy failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
             break;
         }
 
@@ -706,49 +879,65 @@ void Lumen::FWorld::ApplyIngressJournal () noexcept
     }
 }
 
+/* */
+
 Lumen::Bool Lumen::FWorld::IsInParallelPhase () const noexcept
 {
     return bInParallelPhase;
 }
+
+/* */
 
 Lumen::FWorldPhaseCompletion Lumen::FWorld::GetLastPhaseCompletion () const noexcept
 {
     return LastPhase;
 }
 
+/* */
+
 Lumen::FSpatialRegistry &Lumen::FWorld::GetSpatialRegistry () noexcept
 {
     return Registry;
 }
+
+/* */
 
 Lumen::FCameraComponentRegistry &Lumen::FWorld::GetCameraRegistry () noexcept
 {
     return CameraRegistry;
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ECameraComponentError>
-Lumen::FWorld::TryAddCameraComponent ( const ActorID InActorId, const FCameraComponentDesc &InDesc ) noexcept
+Lumen::FWorld::AddCameraComponent ( const FActorId InActorId, const FCameraComponentDesc &InDesc ) noexcept
 {
-    const TMap<ActorID, TSharedPtr<AActor>>::const_iterator It = Actors.find( InActorId );
+    const TMap<FActorId, TSharedPtr<AActor>>::const_iterator It = Actors.find( InActorId );
     if ( It == Actors.end() or It->second->GetLifecycle() == EActorLifecycle::PendingKill )
     {
         return MakeUnexpected( ECameraComponentError::UnknownActor );
     }
-    return CameraRegistry.TryRegister( InActorId, InDesc );
+    return CameraRegistry.Register( InActorId, InDesc );
 }
 
-Lumen::TExpected<void, Lumen::ECameraComponentError> Lumen::FWorld::TryRemoveCameraComponent ( const ActorID InActorId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::ECameraComponentError> Lumen::FWorld::RemoveCameraComponent ( const FActorId InActorId ) noexcept
 {
-    return CameraRegistry.TryUnregister( InActorId );
+    return CameraRegistry.Unregister( InActorId );
 }
+
+/* */
 
 Lumen::FSceneHierarchy &Lumen::FWorld::GetHierarchy () noexcept
 {
     return Hierarchy;
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ESceneHierarchyError>
-Lumen::FWorld::TryRegisterHierarchyActor ( const ActorID InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
+Lumen::FWorld::RegisterHierarchyActor ( const FActorId InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
 {
     if ( not Hierarchy.IsInitialized() )
     {
@@ -768,8 +957,8 @@ Lumen::FWorld::TryRegisterHierarchyActor ( const ActorID InActorId, const Maths:
     return ApplyHierarchyRegister( InActorId, InLocalTransform );
 }
 
-Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::TryHierarchyAttach ( const ActorID InActorId,
-                                                                                        const ActorID InParentId ) noexcept
+Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::HierarchyAttach ( const FActorId InActorId,
+                                                                                     const FActorId InParentId ) noexcept
 {
     if ( not Hierarchy.IsInitialized() )
     {
@@ -789,7 +978,9 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::TryHierarchyA
     return ApplyHierarchyAttach( InActorId, InParentId );
 }
 
-Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::TryHierarchyDetach ( const ActorID InActorId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::HierarchyDetach ( const FActorId InActorId ) noexcept
 {
     if ( not Hierarchy.IsInitialized() )
     {
@@ -808,8 +999,10 @@ Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::TryHierarchyD
     return ApplyHierarchyDetach( InActorId );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ESceneHierarchyError>
-Lumen::FWorld::TrySetHierarchyLocalTransform ( const ActorID InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
+Lumen::FWorld::SetHierarchyLocalTransform ( const FActorId InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
 {
     if ( not Hierarchy.IsInitialized() )
     {
@@ -829,27 +1022,35 @@ Lumen::FWorld::TrySetHierarchyLocalTransform ( const ActorID InActorId, const Ma
     return ApplyHierarchyLocalTransform( InActorId, InLocalTransform );
 }
 
+/* */
+
 Lumen::UInt64 Lumen::FWorld::GetWorldId () const noexcept
 {
     return WorldId;
 }
 
+/* */
+
 Lumen::Bool Lumen::FWorld::IsRenderExtractionEnabled () const noexcept
 {
-    const FRenderSnapshotCapacities &Capacities = Desc.RenderCapacities;
+    const FRenderSnapshotCapacities &Capacities = ResolvedRenderCapacities;
     return Capacities.TransformCapacity != 0ULL or Capacities.MeshCapacity != 0ULL or Capacities.CameraCapacity != 0ULL or
            Capacities.LightCapacity != 0ULL;
 }
+
+/* */
 
 Lumen::FRenderSnapshotStream &Lumen::FWorld::GetRenderSnapshotStream () noexcept
 {
     return RenderSnapshotStream;
 }
 
+/* */
+
 Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lumen::FWorld::PublishRenderSnapshot () noexcept
 {
     const FSpatialCommittedView Committed       = Registry.GetCommittedView();
-    const FRenderSnapshotCapacities &Capacities = Desc.RenderCapacities;
+    const FRenderSnapshotCapacities &Capacities = ResolvedRenderCapacities;
 
     const auto Fail =
         [this] ( const FRenderSnapshotError &InError ) noexcept -> TExpected<FRenderSnapshotHeader, FRenderSnapshotError>
@@ -860,7 +1061,7 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     };
 
     USize VisibleEntityCount = 0ULL;
-    for ( const ActorID Entity : Committed.EntityIDs )
+    for ( const FActorId Entity : Committed.EntityIDs )
     {
         if ( not IsActorDormant( Entity ) )
         {
@@ -870,14 +1071,14 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     USize VisibleMeshCount  = 0ULL;
     const USize CameraCount = CameraRegistry.GetCount();
     USize VisibleLightCount = 0ULL;
-    for ( const FRenderMeshRecord &Mesh : RenderContent.Meshes )
+    for ( const FRenderMeshRecord &Mesh : MeshRecords )
     {
         if ( not IsRenderProxyDormant( Mesh.ProxyId ) )
         {
             ++VisibleMeshCount;
         }
     }
-    for ( const FRenderLightRecord &Light : RenderContent.Lights )
+    for ( const FRenderLightRecord &Light : LightRecords )
     {
         if ( not IsRenderProxyDormant( Light.ProxyId ) )
         {
@@ -885,7 +1086,9 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
         }
     }
 
-    /** INFO: Validate filtered counts before touching any scratch array so an oversized input cannot force an allocation. */
+    /**
+     * INFO: Validate filtered counts before touching any scratch array so an oversized input cannot force an allocation.
+     */
     if ( VisibleEntityCount > Capacities.TransformCapacity ) [[unlikely]]
     {
         return Fail(
@@ -907,7 +1110,7 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     RenderTransforms.clear();
     for ( USize Index = 0ULL; Index < Committed.EntityIDs.size(); ++Index )
     {
-        const ActorID Proxy = Committed.EntityIDs[Index];
+        const FActorId Proxy = Committed.EntityIDs[Index];
         if ( IsActorDormant( Proxy ) )
         {
             continue;
@@ -931,7 +1134,7 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     Algo::Sort( RenderTransforms, &SortRenderTransforms );
 
     RenderMeshes.clear();
-    for ( const FRenderMeshRecord &Mesh : RenderContent.Meshes )
+    for ( const FRenderMeshRecord &Mesh : MeshRecords )
     {
         if ( IsRenderProxyDormant( Mesh.ProxyId ) )
         {
@@ -955,7 +1158,7 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     }
     RenderCameras.resize( VisibleCameraIndex );
     RenderLights.clear();
-    for ( const FRenderLightRecord &Light : RenderContent.Lights )
+    for ( const FRenderLightRecord &Light : LightRecords )
     {
         if ( not IsRenderProxyDormant( Light.ProxyId ) )
         {
@@ -986,32 +1189,214 @@ Lumen::TExpected<Lumen::FRenderSnapshotHeader, Lumen::FRenderSnapshotError> Lume
     return Result;
 }
 
+/* */
+
 Lumen::Bool Lumen::FWorld::SwapRenderSnapshotReadBuffers () noexcept
 {
     return RenderSnapshotStream.SwapReadBuffers();
 }
+
+/* */
 
 Lumen::FRenderSnapshotView Lumen::FWorld::GetRenderSnapshot () const noexcept
 {
     return RenderSnapshotStream.GetReadSnapshot();
 }
 
+/* */
+
 Lumen::TOptional<Lumen::FRenderSnapshotError> Lumen::FWorld::GetLastRenderError () const noexcept
 {
     return bHasRenderError ? TOptional<FRenderSnapshotError>( LastRenderError ) : TOptional<FRenderSnapshotError>{};
 }
+
+/* */
+
+Lumen::TOptional<Lumen::EReplicationError> Lumen::FWorld::GetLastReplicationError () const noexcept
+{
+    return LastReplicationError;
+}
+
+/* */
 
 Lumen::UInt64 Lumen::FWorld::GetRenderPublishCount () const noexcept
 {
     return RenderPublishCount;
 }
 
-Lumen::FWorldRenderContent &Lumen::FWorld::GetRenderContent () noexcept
+/* */
+
+Lumen::Bool Lumen::FWorld::HasActor ( const FActorId InActorId ) const noexcept
 {
-    return RenderContent;
+    return Actors.contains( InActorId );
 }
 
-Lumen::TExpected<void, Lumen::EActorSpawnError> Lumen::FWorld::InsertSpawnedActor ( const TSharedPtr<AActor> &InActor ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorld::AttachMesh (
+    const FActorId InActorId, const FRenderGeometryId InGeometryId, const FRenderMaterialId InMaterialId ) noexcept
+{
+    /**
+     * INFO: Control-time authored content. The POD geometry guard is defense in depth only:
+     *       lease liveness is validated by the Runtime layer before ids reach this world.
+     */
+
+    LUMEN_ASSERT( not bInParallelPhase );
+
+    if ( bShuttingDown ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
+    }
+    if ( not Actors.contains( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::UnknownActor );
+    }
+    if ( not InGeometryId.IsValid() ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::InvalidGeometry );
+    }
+    if ( not Registry.HasSpatialEntity( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::NotSpatial );
+    }
+
+    const Bool bReplaced = Algo::ForEachUntil( MeshRecords,
+                                               [InActorId] ( const FRenderMeshRecord &InMesh ) noexcept
+    {
+        return InMesh.ProxyId.GetValue() == InActorId;
+    }, [InGeometryId, InMaterialId] ( FRenderMeshRecord &InMesh ) noexcept -> Bool
+    {
+        InMesh.GeometryId = InGeometryId;
+        InMesh.MaterialId = InMaterialId;
+        return true;
+    } );
+    if ( bReplaced )
+    {
+        return {};
+    }
+
+    if ( MeshRecords.size() >= ResolvedRenderCapacities.MeshCapacity ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::CapacityExceeded );
+    }
+
+    MeshRecords.push_back( FRenderMeshRecord{ .ProxyId        = FRenderProxyId{ InActorId },
+                                              .GeometryId     = InGeometryId,
+                                              .MaterialId     = InMaterialId,
+                                              .TransformIndex = 0ULL,
+                                              .Flags          = ERenderMeshFlags::Visible } );
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorld::DetachMesh ( const FActorId InActorId ) noexcept
+{
+    LUMEN_ASSERT( not bInParallelPhase );
+
+    if ( not Actors.contains( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::UnknownActor );
+    }
+    RemoveMeshRecord( InActorId );
+    return {};
+}
+
+/* */
+
+Lumen::USize Lumen::FWorld::GetAttachedMeshCount () const noexcept
+{
+    return MeshRecords.size();
+}
+
+/* */
+
+Lumen::USize Lumen::FWorld::GetMeshAttachmentCapacity () const noexcept
+{
+    return ResolvedRenderCapacities.MeshCapacity;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError>
+Lumen::FWorld::AddLightRecord ( const FRenderLightRecord &InRecord ) noexcept
+{
+    LUMEN_ASSERT( not bInParallelPhase );
+
+    if ( bShuttingDown ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
+    }
+
+    const FActorId InActorId = InRecord.ProxyId.GetValue();
+    if ( not Actors.contains( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::UnknownActor );
+    }
+
+    const Bool bReplaced = Algo::ForEachUntil( LightRecords,
+                                               [InActorId] ( const FRenderLightRecord &InLight ) noexcept
+    {
+        return InLight.ProxyId.GetValue() == InActorId;
+    }, [&InRecord] ( FRenderLightRecord &InLight ) noexcept -> Bool
+    {
+        InLight = InRecord;
+        return true;
+    } );
+    if ( bReplaced )
+    {
+        return {};
+    }
+
+    if ( LightRecords.size() >= ResolvedRenderCapacities.LightCapacity ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::CapacityExceeded );
+    }
+
+    LightRecords.push_back( InRecord );
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorld::RemoveLightRecord ( const FActorId InActorId ) noexcept
+{
+    LUMEN_ASSERT( not bInParallelPhase );
+
+    if ( not Actors.contains( InActorId ) ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::UnknownActor );
+    }
+    EraseLightRecord( InActorId );
+    return {};
+}
+
+/* */
+
+Lumen::EActorSpawnError Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::EActorSpawnError> LUMEN_UNUSED InTag,
+                                              Lumen::EWorldRenderContentError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case Lumen::EWorldRenderContentError::WorldClosed:
+        return Lumen::EActorSpawnError::WorldClosed;
+    case Lumen::EWorldRenderContentError::CapacityExceeded:
+        return Lumen::EActorSpawnError::MeshCapacityExceeded;
+    case Lumen::EWorldRenderContentError::UnknownActor:
+    case Lumen::EWorldRenderContentError::NotSpatial:
+    case Lumen::EWorldRenderContentError::InvalidGeometry:
+        return Lumen::EActorSpawnError::InvalidSpawnDesc;
+    }
+    return Lumen::EActorSpawnError::InvalidSpawnDesc;
+}
+
+/**
+ * Private
+ */
+
+/* */
+
+Lumen::TExpected<void, Lumen::EActorSpawnError> Lumen::FWorld::InsertActorOnly ( const TSharedPtr<AActor> &InActor ) noexcept
 {
     if ( bShuttingDown )
     {
@@ -1026,7 +1411,7 @@ Lumen::TExpected<void, Lumen::EActorSpawnError> Lumen::FWorld::InsertSpawnedActo
         return MakeUnexpected( EActorSpawnError::WorldCapacityExceeded );
     }
 
-    const ActorID NewId = InActor->GetId();
+    const FActorId NewId = InActor->GetId();
     if ( not Actors.emplace( NewId, InActor ).second )
     {
         return MakeUnexpected( EActorSpawnError::RegistrationFailed );
@@ -1034,11 +1419,31 @@ Lumen::TExpected<void, Lumen::EActorSpawnError> Lumen::FWorld::InsertSpawnedActo
 
     ActiveActors.push_back( InActor );
     bNeedsSorting = true;
-    InActor->BeginPlay();
+
     return {};
 }
 
-Lumen::Bool Lumen::FWorld::QueueDeferredCommand ( const ActorID InTarget, FDeferredCommandPayload &&InPayload ) noexcept
+/* */
+
+void Lumen::FWorld::ActivateActor ( const TSharedPtr<AActor> &InActor ) noexcept
+{
+    InActor->BeginPlay();
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EActorSpawnError> Lumen::FWorld::InsertSpawnedActor ( const TSharedPtr<AActor> &InActor ) noexcept
+{
+    LUMEN_EXPECT( Inserted, InsertActorOnly( InActor ) );
+
+    ActivateActor( InActor );
+
+    return {};
+}
+
+/* */
+
+Lumen::Bool Lumen::FWorld::QueueDeferredCommand ( const FActorId InTarget, FDeferredCommandPayload &&InPayload ) noexcept
 {
     FActorEmitContext *const EmitContext = AActor::GetCurrentEmitContext();
 
@@ -1059,14 +1464,16 @@ Lumen::Bool Lumen::FWorld::QueueDeferredCommand ( const ActorID InTarget, FDefer
 
     if ( EmitContext == nullptr )
     {
-        Command.Sender         = InvalidActorID;
+        Command.Sender         = InvalidActorId;
         Command.SenderSequence = NextExternalCommandSequence++;
     }
     DeferredCommands.push_back( std::move( Command ) );
     return true;
 }
 
-Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActorImpl ( const ActorID InId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActorImpl ( const FActorId InId ) noexcept
 {
     const auto ActorIterator = Actors.find( InId );
     if ( ActorIterator == Actors.end() )
@@ -1082,7 +1489,7 @@ Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActorImp
 
     /**
      * INFO: Refuse destruction while the partition journal cannot record the unassignment; otherwise a destroyed
-     *       ActorID would remain registered with stale dormancy and counters.
+     *       FActorId would remain registered with stale dormancy and counters.
      */
     if ( IsPartitionEnabled() )
     {
@@ -1094,20 +1501,43 @@ Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActorImp
         }
     }
 
-    Actor->MarkPendingKill();
+    TeardownActor( Actor );
+    return {};
+}
+
+/* */
+
+void Lumen::FWorld::TeardownActor ( const TSharedPtr<AActor> &InActor ) noexcept
+{
+    const FActorId InId = InActor->GetId();
+    if ( not Actors.contains( InId ) )
+    {
+        return;
+    }
+
+    InActor->MarkPendingKill();
     Registry.UnregisterSpatialEntity( InId );
-    static_cast<void>( CameraRegistry.TryUnregister( InId ) );
+    static_cast<void>( CameraRegistry.Unregister( InId ) );
     if ( IsPartitionEnabled() )
     {
-        static_cast<void>( Partition->TryUnassignActor( InId ) );
+        static_cast<void>( Partition->UnassignActor( InId ) );
     }
     if ( Hierarchy.IsInitialized() )
     {
-        /** INFO: Default destruction policy detaches children; the hierarchy never owns or cascades actor lifetimes. */
+        /**
+         * INFO: Default destruction policy detaches children; the hierarchy never owns or cascades actor lifetimes.
+         */
         static_cast<void>( Hierarchy.Unregister( InId ) );
     }
 
-    Actors.erase( ActorIterator );
+    /**
+     * INFO: Authored render content dies with its actor: a stale record would publish a mesh or light
+     *       whose proxy has no committed transform (rejected downstream as an out-of-range index).
+     */
+    RemoveMeshRecord( InId );
+    EraseLightRecord( InId );
+
+    Actors.erase( InId );
     for ( auto ActiveIterator = ActiveActors.begin(); ActiveIterator != ActiveActors.end(); ++ActiveIterator )
     {
         if ( ( *ActiveIterator )->GetId() == InId )
@@ -1117,14 +1547,43 @@ Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorld::DestroyActorImp
         }
     }
 
-    Actor->EndPlay();
-    Actor->Retire();
+    InActor->EndPlay();
+    InActor->Retire();
     bNeedsSorting = true;
-    return {};
 }
 
+/* */
+
+void Lumen::FWorld::RemoveMeshRecord ( const FActorId InActorId ) noexcept
+{
+    for ( USize Index = 0ULL; Index < MeshRecords.size(); ++Index )
+    {
+        if ( MeshRecords[Index].ProxyId.GetValue() == InActorId )
+        {
+            MeshRecords.erase( MeshRecords.begin() + static_cast<TVector<FRenderMeshRecord>::difference_type>( Index ) );
+            return;
+        }
+    }
+}
+
+/* */
+
+void Lumen::FWorld::EraseLightRecord ( const FActorId InActorId ) noexcept
+{
+    for ( USize Index = 0ULL; Index < LightRecords.size(); ++Index )
+    {
+        if ( LightRecords[Index].ProxyId.GetValue() == InActorId )
+        {
+            LightRecords.erase( LightRecords.begin() + static_cast<TVector<FRenderLightRecord>::difference_type>( Index ) );
+            return;
+        }
+    }
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::ESceneHierarchyError>
-Lumen::FWorld::ApplyHierarchyRegister ( const ActorID InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
+Lumen::FWorld::ApplyHierarchyRegister ( const FActorId InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
 {
     if ( not Actors.contains( InActorId ) )
     {
@@ -1133,26 +1592,34 @@ Lumen::FWorld::ApplyHierarchyRegister ( const ActorID InActorId, const Maths::FM
     return Hierarchy.Register( InActorId, InLocalTransform );
 }
 
-Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::ApplyHierarchyAttach ( const ActorID InActorId,
-                                                                                          const ActorID InParentId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::ApplyHierarchyAttach ( const FActorId InActorId,
+                                                                                          const FActorId InParentId ) noexcept
 {
-    if ( InParentId != InvalidActorID and not Actors.contains( InParentId ) )
+    if ( InParentId != InvalidActorId and not Actors.contains( InParentId ) )
     {
         return MakeUnexpected( ESceneHierarchyError::StaleParent );
     }
     return Hierarchy.Attach( InActorId, InParentId );
 }
 
-Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::ApplyHierarchyDetach ( const ActorID InActorId ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::ESceneHierarchyError> Lumen::FWorld::ApplyHierarchyDetach ( const FActorId InActorId ) noexcept
 {
     return Hierarchy.Detach( InActorId );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::ESceneHierarchyError>
-Lumen::FWorld::ApplyHierarchyLocalTransform ( const ActorID InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
+Lumen::FWorld::ApplyHierarchyLocalTransform ( const FActorId InActorId, const Maths::FMat4x4f &InLocalTransform ) noexcept
 {
     return Hierarchy.SetLocalTransform( InActorId, InLocalTransform );
 }
+
+/* */
 
 void Lumen::FWorld::ApplyHierarchyWorldTransforms () noexcept
 {
@@ -1162,6 +1629,8 @@ void Lumen::FWorld::ApplyHierarchyWorldTransforms () noexcept
     }
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::EWorldPartitionError>
 Lumen::FWorld::ApplyPartitionLoadCell ( const FWorldCellId InCellId, const UInt64 InSenderSequence ) noexcept
 {
@@ -1169,10 +1638,12 @@ Lumen::FWorld::ApplyPartitionLoadCell ( const FWorldCellId InCellId, const UInt6
     {
         return MakeUnexpected( EWorldPartitionError::NotInitialized );
     }
-    LUMEN_TRY_EXPECT_ERROR( Partition->TryLoadCell( InCellId, FrameIndex, InSenderSequence ) );
+    LUMEN_TRY( Partition->LoadCell( InCellId, FrameIndex, InSenderSequence ) );
     SetCellActorRouting( InCellId, true );
     return {};
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::EWorldPartitionError>
 Lumen::FWorld::ApplyPartitionUnloadCell ( const FWorldCellId InCellId, const UInt64 InSenderSequence ) noexcept
@@ -1181,11 +1652,13 @@ Lumen::FWorld::ApplyPartitionUnloadCell ( const FWorldCellId InCellId, const UIn
     {
         return MakeUnexpected( EWorldPartitionError::NotInitialized );
     }
-    LUMEN_TRY_EXPECT_ERROR( Partition->TryUnloadCell( InCellId, FrameIndex, InSenderSequence ) );
+    LUMEN_TRY( Partition->UnloadCell( InCellId, FrameIndex, InSenderSequence ) );
     DetachExternalChildrenOfCell( InCellId );
     SetCellActorRouting( InCellId, false );
     return {};
 }
+
+/* */
 
 void Lumen::FWorld::DetachExternalChildrenOfCell ( const FWorldCellId InCellId ) noexcept
 {
@@ -1194,13 +1667,16 @@ void Lumen::FWorld::DetachExternalChildrenOfCell ( const FWorldCellId InCellId )
         return;
     }
     PartitionScratch.resize( PartitionScratch.capacity() );
-    const TSpan<ActorID> Registered( PartitionScratch.data(), PartitionScratch.size() );
+    const TSpan<FActorId> Registered( PartitionScratch.data(), PartitionScratch.size() );
     const USize Count = Hierarchy.GetRegisteredActorIds( Registered );
-    /** INFO: Working nodes are authoritative even before the next publication; only external children are detached. */
+
+    /**
+     * INFO: Working nodes are authoritative even before the next publication; only external children are detached.
+     */
     for ( USize Index = 0ULL; Index < Count; ++Index )
     {
-        const ActorID Child             = PartitionScratch[Index];
-        const TOptional<ActorID> Parent = Hierarchy.GetParentId( Child );
+        const FActorId Child             = PartitionScratch[Index];
+        const TOptional<FActorId> Parent = Hierarchy.GetParentId( Child );
         if ( not Parent )
         {
             continue;
@@ -1219,10 +1695,12 @@ void Lumen::FWorld::DetachExternalChildrenOfCell ( const FWorldCellId InCellId )
     }
 }
 
+/* */
+
 void Lumen::FWorld::SetCellActorRouting ( const FWorldCellId InCellId, const Bool bInRoutable ) noexcept
 {
     PartitionScratch.resize( PartitionScratch.capacity() );
-    const TSpan<ActorID> Candidates( PartitionScratch.data(), PartitionScratch.size() );
+    const TSpan<FActorId> Candidates( PartitionScratch.data(), PartitionScratch.size() );
     const USize Count = Partition->GetCellActors( InCellId, Candidates );
     for ( USize Index = 0ULL; Index < Count; ++Index )
     {
@@ -1242,15 +1720,19 @@ void Lumen::FWorld::SetCellActorRouting ( const FWorldCellId InCellId, const Boo
     }
 }
 
+/* */
+
 Lumen::Bool Lumen::FWorld::IsRenderProxyDormant ( const FRenderProxyId InProxyId ) const noexcept
 {
     if ( not IsPartitionEnabled() )
     {
         return false;
     }
-    const ActorID Proxy = InProxyId.GetValue();
+    const FActorId Proxy = InProxyId.GetValue();
     return Partition->IsActorDormant( Proxy );
 }
+
+/* */
 
 Lumen::TExpected<Lumen::FWorldPhaseCompletion, Lumen::EWorldTickError>
 Lumen::FWorld::RunPhase ( const TSpan<AActor *const> InActors,
@@ -1267,6 +1749,8 @@ Lumen::FWorld::RunPhase ( const TSpan<AActor *const> InActors,
     bInParallelPhase = false;
     return Completion;
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::EWorldTickError>
 Lumen::FWorld::RunFixedStep ( const UInt64 InFixedStepIndex, const Float64 InDeltaTime, FWorldTickResult &OutResult ) noexcept
@@ -1305,10 +1789,13 @@ Lumen::FWorld::RunFixedStep ( const UInt64 InFixedStepIndex, const Float64 InDel
     return {};
 }
 
+/* */
+
 Lumen::Bool Lumen::FWorld::MergeEmissions ( const TSpan<AActor *const> InActors, FWorldTickResult &OutResult ) noexcept
 {
     MergedEmissions.clear();
-    Bool bCapacityExceeded = false;
+    Bool bCapacityExceeded  = false;
+    USize DroppedEventCount = 0ULL;
 
     for ( AActor *Actor : InActors )
     {
@@ -1324,13 +1811,35 @@ Lumen::Bool Lumen::FWorld::MergeEmissions ( const TSpan<AActor *const> InActors,
             MergedEmissions.push_back( Emission );
         }
         Actor->EmitContext.Emissions.clear();
+
+        /**
+         * INFO: Actor events drain here, at the same serial fence as routed emissions, in canonical actor order.
+         *       They accumulate in PendingWorldEvents across every merge of the tick (cleared at tick entry).
+         */
+        for ( const FMessage &Event : Actor->EmitContext.GetPendingEvents() )
+        {
+            if ( PendingWorldEvents.size() >= Desc.EmissionCapacity )
+            {
+                bCapacityExceeded = true;
+                ++DroppedEventCount;
+                continue;
+            }
+            PendingWorldEvents.push_back( Event );
+        }
+        Actor->EmitContext.ClearPendingEvents();
+    }
+
+    if ( DroppedEventCount > 0ULL ) [[unlikely]]
+    {
+        LUMEN_LOG_ERROR( LogWorld, "FWorld: {} actor event(s) dropped at the phase fence (emission capacity {}).",
+                         DroppedEventCount, Desc.EmissionCapacity );
     }
 
     Algo::Sort( MergedEmissions, &SortEmissions );
     for ( const FActorEmission &Emission : MergedEmissions )
     {
         TExpected<void, EActorSendError> Routed =
-            Internal::FActorRegistry::TryEnqueueMessage( Emission.Target, Emission.Message, FrameIndex, Emission.SenderSequence );
+            Internal::FActorRegistry::EnqueueMessage( Emission.Target, Emission.Message, FrameIndex, Emission.SenderSequence );
         if ( Routed )
         {
             ++OutResult.RoutedMessageCount;
@@ -1338,6 +1847,8 @@ Lumen::Bool Lumen::FWorld::MergeEmissions ( const TSpan<AActor *const> InActors,
     }
     return not bCapacityExceeded;
 }
+
+/* */
 
 Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
 {
@@ -1370,42 +1881,88 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
         std::visit( Meta::FOverloaded{ [this, &bWorldCapacityExceeded] ( FDeferredSpawnCommand &InSpawn ) noexcept
         {
             TExpected<void, EActorSpawnError> Inserted = InsertSpawnedActor( InSpawn.Actor );
-            if ( not Inserted and Inserted.Error() == EActorSpawnError::WorldCapacityExceeded )
+            if ( not Inserted )
             {
-                bWorldCapacityExceeded = true;
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred spawn rejected (error {}).",
+                                   Lumen::Meta::EnumName( Inserted.Error() ) );
+                if ( Inserted.Error() == EActorSpawnError::WorldCapacityExceeded )
+                {
+                    bWorldCapacityExceeded = true;
+                }
             }
         },
                                        [this] ( FDeferredDestroyCommand &InDestroy ) noexcept
         {
-            static_cast<void>( DestroyActorImpl( InDestroy.Target ) );
+            if ( const TExpected<void, EActorDestroyError> Result = DestroyActorImpl( InDestroy.Target ); not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred destroy failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredBroadcastCommand &InBroadcast ) noexcept
         {
-            static_cast<void>( TryBroadcast( InBroadcast.Message ) );
+            if ( const TExpected<void, EActorSendError> Result = Broadcast( InBroadcast.Message ); not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred broadcast failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredHierarchyRegisterCommand &InRegister ) noexcept
         {
-            static_cast<void>( ApplyHierarchyRegister( InRegister.ActorId, InRegister.Local ) );
+            if ( const TExpected<void, ESceneHierarchyError> Result =
+                     ApplyHierarchyRegister( InRegister.ActorId, InRegister.Local );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy register failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredHierarchyAttachCommand &InAttach ) noexcept
         {
-            static_cast<void>( ApplyHierarchyAttach( InAttach.ActorId, InAttach.ParentId ) );
+            if ( const TExpected<void, ESceneHierarchyError> Result = ApplyHierarchyAttach( InAttach.ActorId, InAttach.ParentId );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy attach failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredHierarchyDetachCommand &InDetach ) noexcept
         {
-            static_cast<void>( ApplyHierarchyDetach( InDetach.ActorId ) );
+            if ( const TExpected<void, ESceneHierarchyError> Result = ApplyHierarchyDetach( InDetach.ActorId ); not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy detach failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
         },
                                        [this] ( FDeferredHierarchyLocalTransformCommand &InTransform ) noexcept
         {
-            static_cast<void>( ApplyHierarchyLocalTransform( InTransform.ActorId, InTransform.Local ) );
+            if ( const TExpected<void, ESceneHierarchyError> Result =
+                     ApplyHierarchyLocalTransform( InTransform.ActorId, InTransform.Local );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred hierarchy local transform failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
         },
                                        [this, &Command] ( FDeferredPartitionLoadCommand &InLoad ) noexcept
         {
-            static_cast<void>( ApplyPartitionLoadCell( InLoad.CellId, Command.SenderSequence ) );
+            if ( const TExpected<void, EWorldPartitionError> Result =
+                     ApplyPartitionLoadCell( InLoad.CellId, Command.SenderSequence );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred partition load failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
         },
                                        [this, &Command] ( FDeferredPartitionUnloadCommand &InUnload ) noexcept
         {
-            static_cast<void>( ApplyPartitionUnloadCell( InUnload.CellId, Command.SenderSequence ) );
+            if ( const TExpected<void, EWorldPartitionError> Result =
+                     ApplyPartitionUnloadCell( InUnload.CellId, Command.SenderSequence );
+                 not Result )
+            {
+                LUMEN_LOG_WARNING( LogWorld, "FWorld: deferred partition unload failed (error {}).",
+                                   Lumen::Meta::EnumName( Result.Error() ) );
+            }
         } },
                     Command.Payload );
     }
@@ -1413,6 +1970,8 @@ Lumen::Bool Lumen::FWorld::ApplyDeferredCommands () noexcept
     DeferredCommandBatch.clear();
     return bWorldCapacityExceeded;
 }
+
+/* */
 
 void Lumen::FWorld::SortActorsIfNeeded () noexcept
 {
@@ -1422,6 +1981,8 @@ void Lumen::FWorld::SortActorsIfNeeded () noexcept
         bNeedsSorting = false;
     }
 }
+
+/* */
 
 void Lumen::FWorld::ShutdownActors () noexcept
 {
@@ -1445,7 +2006,7 @@ void Lumen::FWorld::ShutdownActors () noexcept
     Algo::ForEach( ActiveActors, [&] ( const TSharedPtr<AActor> &Actor ) noexcept -> void
     {
         Registry.UnregisterSpatialEntity( Actor->GetId() );
-        static_cast<void>( CameraRegistry.TryUnregister( Actor->GetId() ) );
+        static_cast<void>( CameraRegistry.Unregister( Actor->GetId() ) );
         Actor->MarkPendingKill();
         Actor->EndPlay();
     } );

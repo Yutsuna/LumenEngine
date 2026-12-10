@@ -32,7 +32,7 @@ namespace
  */
 
 /**
- * Micro: F5 reference — ForEach accumulating Int32 with no branch. GCC is
+ * Micro: F5 reference: ForEach accumulating Int32 with no branch. GCC is
  * expected to auto-vectorise this loop; compare it with Find/AnyOf scans.
  */
 LUMEN_BENCHMARK_ARGS( AlgoForEach, SumInt32, 4096, 262144, 4194304 )
@@ -59,7 +59,7 @@ LUMEN_BENCHMARK_ARGS( AlgoForEach, SumInt32, 4096, 262144, 4194304 )
 }
 
 /**
- * Micro: F5 — predicate-filtered ForEach: branch per element, no early exit.
+ * Micro: F5: predicate-filtered ForEach: branch per element, no early exit.
  */
 LUMEN_BENCHMARK_ARGS( AlgoForEach, FilteredSumInt32, 4096, 262144, 4194304 )
 {
@@ -89,7 +89,7 @@ LUMEN_BENCHMARK_ARGS( AlgoForEach, FilteredSumInt32, 4096, 262144, 4194304 )
 }
 
 /**
- * Micro: F5 — ForEachUntil over a full miss: same early-exit shape as FindIf,
+ * Micro: F5: ForEachUntil over a full miss: same early-exit shape as FindIf,
  * returning nullptr after testing every element.
  */
 LUMEN_BENCHMARK_ARGS( AlgoForEach, UntilNoMatch, 4096, 262144, 4194304 )

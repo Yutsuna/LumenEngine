@@ -414,7 +414,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue /**<
             return {};
         }
         std::remove_cvref_t<decltype( *OutValue )> Inner{};
-        LUMEN_TRY_EXPECT_ERROR( DeserializeValue( InNode, Inner, InPath, InOptions ) );
+        LUMEN_TRY( DeserializeValue( InNode, Inner, InPath, InOptions ) );
         OutValue.Emplace( std::move( Inner ) );
         return {};
     }
@@ -469,7 +469,7 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue /**<
         {
             const FString ElementPath = std::format( "{}[{}]", InPath, Index );
             Algo::Internal::TRangeElementValue<Bare> Element{};
-            LUMEN_TRY_EXPECT_ERROR( DeserializeValue( Child, Element, ElementPath, InOptions ) );
+            LUMEN_TRY( DeserializeValue( Child, Element, ElementPath, InOptions ) );
             Bound.push_back( std::move( Element ) );
             ++Index;
         }

@@ -64,8 +64,9 @@ inline Lumen::FRenderPipelineLayoutObject::FRenderPipelineLayoutObject ( TShared
 
 /* */
 
-inline Lumen::FRenderPipelineObject::FRenderPipelineObject ( TSharedRef<RHI::IRHIPipeline> InPipeline ) noexcept
-    : Pipeline( std::move( InPipeline ) )
+inline Lumen::FRenderPipelineObject::FRenderPipelineObject ( TSharedRef<RHI::IRHIPipeline> InPipeline,
+                                                             const USize InBindingLayoutCount ) noexcept
+    : Pipeline( std::move( InPipeline ) ), BindingLayoutCount( InBindingLayoutCount )
 {
     /* */
 }

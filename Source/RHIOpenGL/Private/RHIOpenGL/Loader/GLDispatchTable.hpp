@@ -94,6 +94,7 @@ namespace RHIOpenGL
         TGLCreateFramebuffers CreateFramebuffers                         = nullptr;
         TGLDeleteFramebuffers DeleteFramebuffers                         = nullptr;
         TGLBindFramebuffer BindFramebuffer                               = nullptr;
+        TGLDrawBuffer DrawBuffer                                         = nullptr;
         TGLNamedFramebufferTexture NamedFramebufferTexture               = nullptr;
         TGLNamedFramebufferTextureLayer NamedFramebufferTextureLayer     = nullptr;
         TGLNamedFramebufferDrawBuffers NamedFramebufferDrawBuffers       = nullptr;
@@ -137,6 +138,8 @@ namespace RHIOpenGL
         TGLBlendEquationSeparate BlendEquationSeparate = nullptr;
         TGLBlendFuncSeparate BlendFuncSeparate         = nullptr;
         TGLPolygonOffset PolygonOffset                 = nullptr;
+        TGLCullFace CullFace                           = nullptr;
+        TGLFrontFace FrontFace                         = nullptr;
         TGLStencilFunc StencilFunc                     = nullptr;
         TGLBindBuffer BindBuffer                       = nullptr;
         TGLGetBufferSubData GetBufferSubData           = nullptr;

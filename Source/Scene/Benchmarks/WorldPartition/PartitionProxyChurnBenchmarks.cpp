@@ -47,9 +47,9 @@ LUMEN_BENCHMARK_ARGS( FPartitionProxyChurn, Snapshot, 100, 1000, 10000 )
     {
         Transforms.emplace_back( FRenderTransformRecord{ .ProxyId = FRenderProxyId{ Index + 1ULL } } );
         Meshes.emplace_back( FRenderMeshRecord{
-            .ProxyId         = FRenderProxyId{ Index + 1ULL },
-            .MeshAssetId     = FRenderAssetId{ Index + 1ULL },
-            .MaterialAssetId = FRenderAssetId{ Index + 2ULL },
+            .ProxyId    = FRenderProxyId{ Index + 1ULL },
+            .GeometryId = FRenderGeometryId{ Index + 1ULL },
+            .MaterialId = FRenderMaterialId{ Index + 2ULL },
         } );
     }
 

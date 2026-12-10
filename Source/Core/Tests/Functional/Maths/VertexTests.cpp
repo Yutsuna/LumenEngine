@@ -5,8 +5,8 @@
 
 #include <Concepts/TriviallyCopyable.hpp>
 
-#include <Maths/Macros.hpp>
 #include <Maths/Matrix.hpp>
+#include <Maths/Scalar.hpp>
 #include <Maths/Vec.hpp>
 #include <Maths/Vertex.hpp>
 #include <Tests/UnitTest.hpp>
@@ -112,7 +112,7 @@ namespace
     LUMEN_TEST( Vertex_Ctor, AggregateInitNotAvailable )
     {
         /** FVertex has user-declared constructors, so it is not an aggregate. */
-        /** This static_assert locks in that fact — a future change that removes */
+        /** This static_assert locks in that fact: a future change that removes */
         /** the constructors would silently change ABI/semantics for consumers. */
         static_assert( !std::is_aggregate_v<Maths::FVertex> );
     }
@@ -266,7 +266,7 @@ namespace
 
     LUMEN_TEST( Vertex_Layout, RawByteEqualityImpliesVertexEquality )
     {
-        /** Two vertices with identical memory contents are equal — this is the */
+        /** Two vertices with identical memory contents are equal: this is the */
         /** property graphics pipelines rely on when hashing vertex buffers. */
         Maths::FVertex A;
         A.Position = Maths::FVec3f( 1.0F, 2.0F, 3.0F );

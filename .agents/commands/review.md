@@ -21,7 +21,7 @@ Give your harness the prompt below, adjusting `<base>`:
 Use the reviewer agent on the current diff against <base> (or on the working
 tree if uncommitted). Follow .agents/agents/reviewer.md strictly: dispatch
 reviewer-safety and reviewer-norme, consolidate their findings into one
-report ordered by severity — each finding with path:line, quoted evidence,
+report ordered by severity: each finding with path:line, quoted evidence,
 and the rule (or defect) it violates. End with a verdict:
 approve / needs changes / fails the rules.
 ```

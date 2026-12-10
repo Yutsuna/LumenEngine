@@ -6,7 +6,12 @@
 #include <Actor/Actor.hpp>
 #include <Actor/ActorRegistry.hpp>
 #include <Actor/ActorTypes.hpp>
+#include <Logging/Logger.hpp>
 #include <World/WorldTypes.hpp>
+
+/**
+ * Private
+ */
 
 namespace
 {
@@ -15,36 +20,61 @@ thread_local Lumen::FActorEmitContext *GCurrentEmitContext = nullptr;
 
 }
 
-Lumen::AActor::AActor ( const ActorID InId ) noexcept : Id( InId )
+/**
+ * Public
+ */
+
+Lumen::AActor::AActor ( const FActorId InId ) noexcept : Id( InId ), bRegistered( Internal::FActorRegistry::Register( this ) )
 {
-    bRegistered = Internal::FActorRegistry::Register( this );
+    if ( not bRegistered ) [[unlikely]]
+    {
+        LUMEN_LOG_ERROR( LogActor, "AActor construction: registry registration failed." );
+    }
 }
+
+/* */
 
 Lumen::AActor::~AActor () noexcept
 {
     Retire();
 }
 
+/* */
+
 void Lumen::AActor::OnBeginPlay () noexcept
 {
+    /* */
 }
+
+/* */
 
 void Lumen::AActor::OnEndPlay () noexcept
 {
+    /* */
 }
+
+/* */
 
 void Lumen::AActor::OnTick ( const Float64 LUMEN_UNUSED InDeltaTime ) noexcept
 {
+    /* */
 }
+
+/* */
 
 void Lumen::AActor::OnFixedTick ( const Float64 LUMEN_UNUSED InDeltaTime ) noexcept
 {
+    /* */
 }
+
+/* */
 
 Lumen::EActorTickPhase Lumen::AActor::GetTickPhase () const noexcept
 {
     return EActorTickPhase::Update;
 }
+
+/* */
 
 void Lumen::AActor::RunFrame ( const Float64 InDeltaTime, const UInt32 InMaxMessages ) noexcept
 {
@@ -69,6 +99,8 @@ void Lumen::AActor::RunFrame ( const Float64 InDeltaTime, const UInt32 InMaxMess
     }
 }
 
+/* */
+
 Lumen::Bool Lumen::AActor::EnqueueMessage ( const FMessage &InMessage ) noexcept
 {
     const EActorLifecycle State = Lifecycle.load( std::memory_order_acquire );
@@ -79,8 +111,10 @@ Lumen::Bool Lumen::AActor::EnqueueMessage ( const FMessage &InMessage ) noexcept
     return Mailbox.Push( InMessage );
 }
 
-Lumen::TExpected<void, Lumen::EActorSendError> Lumen::AActor::TrySendMessage ( const ActorID InTarget,
-                                                                               const FMessage &InMessage ) noexcept
+/* */
+
+Lumen::TExpected<void, Lumen::EActorSendError> Lumen::AActor::SendMessage ( const FActorId InTarget,
+                                                                            const FMessage &InMessage ) noexcept
 {
     const EActorLifecycle State = Lifecycle.load( std::memory_order_acquire );
     if ( State == EActorLifecycle::PendingKill or State == EActorLifecycle::Retired )
@@ -102,38 +136,61 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::AActor::TrySendMessage ( c
 
     FMessage RoutedMessage = InMessage;
     RoutedMessage.Sender   = Id;
-    return Internal::FActorRegistry::TryEnqueueMessage( InTarget, RoutedMessage );
+    return Internal::FActorRegistry::EnqueueMessage( InTarget, RoutedMessage );
 }
+
+/* */
 
 void Lumen::AActor::BeginTick () noexcept
 {
     Mailbox.BeginTick();
 }
 
+/* */
+
 void Lumen::AActor::EndTick () noexcept
 {
     Mailbox.EndTick();
 }
 
-Lumen::ActorID Lumen::AActor::GetId () const noexcept
+/* */
+
+Lumen::FActorId Lumen::AActor::GetId () const noexcept
 {
     return Id;
 }
+
+/* */
 
 Lumen::FActorRef Lumen::AActor::GetRef () const noexcept
 {
     return FActorRef{ Id };
 }
 
+/* */
+
 Lumen::EActorLifecycle Lumen::AActor::GetLifecycle () const noexcept
 {
     return Lifecycle.load( std::memory_order_acquire );
 }
 
+/* */
+
 Lumen::FMailBox &Lumen::AActor::GetMailbox () noexcept
 {
     return Mailbox;
 }
+
+/* */
+
+Lumen::FActorEmitContext &Lumen::AActor::GetEmitContext () noexcept
+{
+    return EmitContext;
+}
+
+/**
+ * Private
+ */
 
 void Lumen::AActor::BeginPlay () noexcept
 {
@@ -152,6 +209,8 @@ void Lumen::AActor::BeginPlay () noexcept
     OnBeginPlay();
 }
 
+/* */
+
 void Lumen::AActor::SuspendRouting () noexcept
 {
     if ( bRegistered )
@@ -159,6 +218,8 @@ void Lumen::AActor::SuspendRouting () noexcept
         Internal::FActorRegistry::CloseRouting( this );
     }
 }
+
+/* */
 
 void Lumen::AActor::MarkPendingKill () noexcept
 {
@@ -178,6 +239,8 @@ void Lumen::AActor::MarkPendingKill () noexcept
     }
 }
 
+/* */
+
 void Lumen::AActor::EndPlay () noexcept
 {
     if ( bBegunPlay and not bEndedPlay )
@@ -186,6 +249,8 @@ void Lumen::AActor::EndPlay () noexcept
         OnEndPlay();
     }
 }
+
+/* */
 
 void Lumen::AActor::Retire () noexcept
 {
@@ -205,10 +270,14 @@ void Lumen::AActor::Retire () noexcept
     Lifecycle.store( EActorLifecycle::Retired, std::memory_order_release );
 }
 
+/* */
+
 void Lumen::AActor::ReserveOutbox ( const USize InCapacity )
 {
     EmitContext.Reserve( InCapacity );
 }
+
+/* */
 
 void Lumen::AActor::RunWorldFrame ( const FWorldFrameContext &InContext,
                                     const Float64 InDeltaTime,
@@ -236,6 +305,8 @@ void Lumen::AActor::RunWorldFrame ( const FWorldFrameContext &InContext,
     GCurrentEmitContext = PreviousContext;
 }
 
+/* */
+
 void Lumen::AActor::ProcessMailbox ( const UInt32 InMaxMessages ) noexcept
 {
     UInt32 ProcessedCount = 0U;
@@ -252,6 +323,8 @@ void Lumen::AActor::ProcessMailbox ( const UInt32 InMaxMessages ) noexcept
         ++ProcessedCount;
     }
 }
+
+/* */
 
 Lumen::FActorEmitContext *Lumen::AActor::GetCurrentEmitContext () noexcept
 {

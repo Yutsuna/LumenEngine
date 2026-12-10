@@ -54,8 +54,9 @@ Lumen::Runtime::FEngineWindowModule::~FEngineWindowModule () noexcept
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStartImpl () noexcept
 {
     Advertise( Topics::Window::State );
+    Advertise( Topics::Window::Extent );
     Respond( Topics::Window::SetTitle, this, &FEngineWindowModule::OnSetTitle );
-    Subscribe<&FEngineWindowModule::OnNativeWindowResized>( Topics::NativeWindow::Resized, this );
+    Subscribe( Topics::NativeWindow::Resized, this, &FEngineWindowModule::OnNativeWindowResized );
 
     /**
      * INFO: Creates a shared reference to the window description and sets its properties from the engine config.
@@ -101,6 +102,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStar
 void Lumen::Runtime::FEngineWindowModule::OnStopImpl () noexcept
 {
     Withdraw( Topics::Window::State );
+    Withdraw( Topics::Window::Extent );
 
     if ( Window.IsValid() )
     {
@@ -121,7 +123,7 @@ void Lumen::Runtime::FEngineWindowModule::OnNativeWindowResized ( const FGeneric
 
 /* */
 
-void Lumen::Runtime::FEngineWindowModule::OnSetTitle ( const FStringView &InTitle ) noexcept
+void Lumen::Runtime::FEngineWindowModule::OnSetTitle ( const FBusRequestContext &, const FStringView &InTitle ) noexcept
 {
     if ( Window.IsValid() ) [[likely]]
     {
@@ -140,6 +142,7 @@ void Lumen::Runtime::FEngineWindowModule::PublishState () noexcept
         if ( Handles.HasValue() )
         {
             Publish( Topics::Window::State, *Handles );
+            Publish( Topics::Window::Extent, MakeWindowExtent( Handles->Width, Handles->Height ) );
         }
     }
 }

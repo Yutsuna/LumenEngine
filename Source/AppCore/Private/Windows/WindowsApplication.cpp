@@ -545,7 +545,7 @@ LRESULT Lumen::FWindowsApplication::ProcessMessage ( HWND InWindowHandle,
     }
 
     case WM_ACTIVATE:
-        MessageHandler->OnWindowActivationChanged( Window );
+        MessageHandler->OnWindowFocusChanged( Window, LOWORD( InWParam ) != WA_INACTIVE );
         break;
 
     case WM_KEYDOWN:

@@ -39,7 +39,7 @@ Lumen::RHIOpenGL::FOpenGLSurfaceBridge::CreateNativeSurface ( const UPtr InBacke
 
     TExpected<RHI::FRHINativeSurface, RHI::FRHIError> Result =
         TUnexpected( RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Presentation, "EGL surface creation did not run." ) );
-    LUMEN_TRY_EXPECT_ERROR( Context->ExecuteOnGLThread( [this, InBackendHandle, &Result] () noexcept
+    LUMEN_TRY( Context->ExecuteOnGLThread( [this, InBackendHandle, &Result] () noexcept
     {
         const TExpected<EGLSurface, RHI::FRHIError> Surface = Context->GetNativeContext().CreateWindowSurface();
         if ( not Surface )
@@ -70,7 +70,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSurfaceBridge::MakeCurrent ( c
         return TUnexpected( RHI::MakeRHIInvalidPresentation( "The native OpenGL surface is not initialized." ) );
     }
     RHI::FRHIExpected Result{};
-    LUMEN_TRY_EXPECT_ERROR( Context->ExecuteOnGLThread( [this, &InSurface, &Result] () noexcept
+    LUMEN_TRY( Context->ExecuteOnGLThread( [this, &InSurface, &Result] () noexcept
     {
         Result = Context->GetNativeContext().MakeSurfaceCurrent( InSurface.SurfaceHandle );
     } ) );
@@ -85,7 +85,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSurfaceBridge::Present ( const
         return TUnexpected( RHI::MakeRHIInvalidPresentation( "The native OpenGL surface is not initialized." ) );
     }
     RHI::FRHIExpected Result{};
-    LUMEN_TRY_EXPECT_ERROR( Context->ExecuteOnGLThread( [this, &InSurface, InSwapInterval, &Result] () noexcept
+    LUMEN_TRY( Context->ExecuteOnGLThread( [this, &InSurface, InSwapInterval, &Result] () noexcept
     {
         Result = Context->GetNativeContext().SwapBuffers( InSurface.SurfaceHandle, InSwapInterval );
     } ) );

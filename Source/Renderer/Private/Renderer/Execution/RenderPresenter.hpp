@@ -36,7 +36,7 @@ class FRenderPresenter final
 public:
 
     /** @brief Creates the per-image views and the binary present semaphore. */
-    [[nodiscard]] static TExpected<FRenderPresenter, ERendererError>
+    [[nodiscard]] static TExpected<FRenderPresenter, FRendererError>
     Create ( RHI::IRHIDevice &InDevice, TSharedPtr<RHI::IRHISwapchain> InSwapchain, const RHI::FRHIExtent3D &InExtent ) noexcept;
 
 public:
@@ -50,13 +50,13 @@ public:
 public:
 
     /** @brief Acquires the next image; recreates the swapchain once on OutOfDate. */
-    [[nodiscard]] TExpected<void, ERendererError> Acquire () noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> Acquire () noexcept;
 
     /** @brief Presents the acquired image and releases it; no-op without an acquired image. */
-    [[nodiscard]] TExpected<void, ERendererError> Present ( RHI::IRHIQueue &InQueue ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> Present ( RHI::IRHIQueue &InQueue ) noexcept;
 
     /** @brief Resizes the swapchain and recreates its views; the caller must have drained the GPU. */
-    [[nodiscard]] TExpected<void, ERendererError> Resize ( const RHI::FRHIExtent3D &InExtent ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> Resize ( const RHI::FRHIExtent3D &InExtent ) noexcept;
 
     /** @brief Returns whether the presenter has acquired an image. */
     [[nodiscard]] Bool HasAcquired () const noexcept;
@@ -84,7 +84,7 @@ private:
                        TVector<TSharedRef<RHI::IRHITextureView>> InViews,
                        const RHI::FRHIExtent3D &InExtent ) noexcept;
 
-    [[nodiscard]] static TExpected<TVector<TSharedRef<RHI::IRHITextureView>>, ERendererError>
+    [[nodiscard]] static TExpected<TVector<TSharedRef<RHI::IRHITextureView>>, FRendererError>
     CreateViews ( RHI::IRHIDevice &InDevice, const TSharedPtr<RHI::IRHISwapchain> &InSwapchain ) noexcept;
 
 private:

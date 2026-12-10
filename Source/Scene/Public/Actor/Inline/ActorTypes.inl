@@ -8,22 +8,26 @@
 #include <Actor/ActorTypes.hpp>
 
 /**
- * ActorID
+ * FActorId
  */
 
-constexpr Lumen::UInt32 Lumen::ActorIdSlotIndex ( const ActorID InId ) noexcept
+constexpr Lumen::UInt32 Lumen::ActorIdSlotIndex ( const FActorId InId ) noexcept
 {
     return static_cast<UInt32>( InId & 0xFFFFFFFFULL );
 }
 
-constexpr Lumen::UInt32 Lumen::ActorIdGeneration ( const ActorID InId ) noexcept
+/* */
+
+constexpr Lumen::UInt32 Lumen::ActorIdGeneration ( const FActorId InId ) noexcept
 {
     return static_cast<UInt32>( InId >> 32 );
 }
 
-constexpr Lumen::ActorID Lumen::MakeActorId ( const UInt32 InSlotIndex, const UInt32 InGeneration ) noexcept
+/* */
+
+constexpr Lumen::FActorId Lumen::MakeActorId ( const UInt32 InSlotIndex, const UInt32 InGeneration ) noexcept
 {
-    return ( static_cast<ActorID>( InGeneration ) << 32 ) | static_cast<ActorID>( InSlotIndex );
+    return ( static_cast<FActorId>( InGeneration ) << 32 ) | static_cast<FActorId>( InSlotIndex );
 }
 
 /**

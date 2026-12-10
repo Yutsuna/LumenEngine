@@ -32,18 +32,20 @@ Lumen::RHI::FRHIPoolAllocator::FRHIPoolAllocator ( const UInt64 InSlotSize, cons
     Slots          = MakeUnique<FIndiceHeapAllocator>( InSlotCount );
 }
 
+/* */
+
 Lumen::TExpected<Lumen::RHI::FRHIAllocation, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIPoolAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noexcept
 {
-    LUMEN_EXPECT( _, InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
 
     if ( SlotSize == 0ULL )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidState( ERHIErrorCondition::Memory, "Pool allocator is disabled" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidState( ERHIErrorCondition::Memory, "Pool allocator is disabled" ) );
     }
     if ( InDesc.Size > SlotSize or InDesc.Alignment > SlotSize )
     {
-        return TUnexpected<FRHIError>(
+        return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Memory, "Allocation exceeds the pool slot class" ) );
     }
 
@@ -52,17 +54,13 @@ Lumen::RHI::FRHIPoolAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
 
     if ( not Slot )
     {
-        return TUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Pool exhausted" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIOutOfMemory( ERHIErrorCondition::Memory, "Pool exhausted" ) );
     }
 
-    /** INFO: A power-of-two SlotSize with Alignment <= SlotSize keeps every slot offset aligned. */
+    /**
+     * INFO: A power-of-two SlotSize with Alignment <= SlotSize keeps every slot offset aligned.
+     */
     const UInt64 Offset = static_cast<UInt64>( Slot->Start ) * SlotSize;
-    if ( Offset % InDesc.Alignment != 0ULL )
-    {
-        Slots->Free( *Slot );
-        return TUnexpected<FRHIError>(
-            MakeRHIInvalidState( ERHIErrorCondition::Memory, "Pool offset violates requested alignment" ) );
-    }
 
     Stats.OnAllocate( SlotSize );
     const FRHIAllocation Result{ .Id          = FRHIAllocationId{ NextId++ },
@@ -75,26 +73,31 @@ Lumen::RHI::FRHIPoolAllocator::Allocate ( const FRHIAllocationDesc &InDesc ) noe
     return Result;
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIPoolAllocator::Free ( const FRHIAllocation &InAllocation ) noexcept
 {
     if ( not InAllocation.IsValid() or SlotSize == 0ULL or InAllocation.Offset % SlotSize != 0ULL or
          InAllocation.Offset / SlotSize >= Stats.Capacity / SlotSize )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid pool allocation" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid pool allocation" ) );
     }
     const HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     for ( USize Index = 0U; Index < ActiveAllocations.size(); ++Index )
     {
         if ( ActiveAllocations[Index] == InAllocation.Id )
         {
-            ActiveAllocations.erase( ActiveAllocations.begin() + static_cast<ISize>( Index ) );
+            ActiveAllocations[Index] = ActiveAllocations.back();
+            ActiveAllocations.pop_back();
             Slots->Free( FIndiceAllocation( static_cast<UInt32>( InAllocation.Offset / SlotSize ), 1U ) );
             Stats.OnFree( SlotSize );
             return {};
         }
     }
-    return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Pool allocation is not active" ) );
+    return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Pool allocation is not active" ) );
 }
+
+/* */
 
 void Lumen::RHI::FRHIPoolAllocator::Reset () noexcept
 {
@@ -105,6 +108,8 @@ void Lumen::RHI::FRHIPoolAllocator::Reset () noexcept
     ActiveAllocations.clear();
     Stats.Used = 0ULL;
 }
+
+/* */
 
 Lumen::RHI::FRHIAllocatorStats Lumen::RHI::FRHIPoolAllocator::GetStats () const noexcept
 {

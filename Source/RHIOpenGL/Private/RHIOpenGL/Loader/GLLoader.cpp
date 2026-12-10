@@ -53,7 +53,7 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
            VertexArrayAttribFormat != nullptr and VertexArrayAttribBinding != nullptr and EnableVertexArrayAttrib != nullptr and
            VertexArrayBindingDivisor != nullptr and VertexArrayVertexBuffer != nullptr and VertexArrayElementBuffer != nullptr and
            CreateFramebuffers != nullptr and DeleteFramebuffers != nullptr and BindFramebuffer != nullptr and
-           NamedFramebufferTexture != nullptr and NamedFramebufferTextureLayer != nullptr and
+           DrawBuffer != nullptr and NamedFramebufferTexture != nullptr and NamedFramebufferTextureLayer != nullptr and
            NamedFramebufferDrawBuffers != nullptr and NamedFramebufferReadBuffer != nullptr and
            CheckNamedFramebufferStatus != nullptr and ClearNamedFramebufferfv != nullptr and
            ClearNamedFramebufferiv != nullptr and ClearNamedFramebufferuiv != nullptr and ClearNamedFramebufferfi != nullptr and
@@ -65,8 +65,9 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
            EndQuery != nullptr and QueryCounter != nullptr and GetQueryObjectuiv != nullptr and GetQueryObjectui64v != nullptr and
            GetQueryiv != nullptr and FenceSync != nullptr and DeleteSync != nullptr and ClientWaitSync != nullptr and
            Flush != nullptr and NamedBufferSubData != nullptr and BlendColor != nullptr and BlendEquationSeparate != nullptr and
-           BlendFuncSeparate != nullptr and PolygonOffset != nullptr and StencilFunc != nullptr and BindBuffer != nullptr and
-           GetBufferSubData != nullptr and GetTextureImage != nullptr and BlitFramebuffer != nullptr;
+           BlendFuncSeparate != nullptr and PolygonOffset != nullptr and CullFace != nullptr and FrontFace != nullptr and
+           StencilFunc != nullptr and BindBuffer != nullptr and GetBufferSubData != nullptr and GetTextureImage != nullptr and
+           BlitFramebuffer != nullptr;
 }
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
@@ -142,6 +143,7 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
     ResolveProcedure( OutDispatch.CreateFramebuffers, InContext, "glCreateFramebuffers" );
     ResolveProcedure( OutDispatch.DeleteFramebuffers, InContext, "glDeleteFramebuffers" );
     ResolveProcedure( OutDispatch.BindFramebuffer, InContext, "glBindFramebuffer" );
+    ResolveProcedure( OutDispatch.DrawBuffer, InContext, "glDrawBuffer" );
     ResolveProcedure( OutDispatch.NamedFramebufferTexture, InContext, "glNamedFramebufferTexture" );
     ResolveProcedure( OutDispatch.NamedFramebufferTextureLayer, InContext, "glNamedFramebufferTextureLayer" );
     ResolveProcedure( OutDispatch.NamedFramebufferDrawBuffers, InContext, "glNamedFramebufferDrawBuffers" );
@@ -182,6 +184,8 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
     ResolveProcedure( OutDispatch.BlendEquationSeparate, InContext, "glBlendEquationSeparate" );
     ResolveProcedure( OutDispatch.BlendFuncSeparate, InContext, "glBlendFuncSeparate" );
     ResolveProcedure( OutDispatch.PolygonOffset, InContext, "glPolygonOffset" );
+    ResolveProcedure( OutDispatch.CullFace, InContext, "glCullFace" );
+    ResolveProcedure( OutDispatch.FrontFace, InContext, "glFrontFace" );
     ResolveProcedure( OutDispatch.StencilFunc, InContext, "glStencilFunc" );
     ResolveProcedure( OutDispatch.BindBuffer, InContext, "glBindBuffer" );
     ResolveProcedure( OutDispatch.GetBufferSubData, InContext, "glGetBufferSubData" );

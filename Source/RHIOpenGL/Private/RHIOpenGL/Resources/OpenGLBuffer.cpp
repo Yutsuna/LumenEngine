@@ -21,7 +21,7 @@ Lumen::RHIOpenGL::FOpenGLBuffer::Create ( TSharedRef<FOpenGLDeviceContext> InCon
                                           const RHI::FRHIBufferDesc &InDesc,
                                           const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     if ( InDesc.Size > InContext->GetLimits().MaxBufferSize )
     {
         return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Limit, "Buffer exceeds MaxBufferSize." ) );
@@ -29,7 +29,7 @@ Lumen::RHIOpenGL::FOpenGLBuffer::Create ( TSharedRef<FOpenGLDeviceContext> InCon
 
     TSharedRef<FOpenGLBuffer> Buffer =
         MakeShared<FOpenGLBuffer>( static_cast<TSharedRef<FOpenGLDeviceContext> &&>( InContext ), InDesc, InId );
-    LUMEN_TRY_EXPECT_ERROR( Buffer->AllocateStorage() );
+    LUMEN_TRY( Buffer->AllocateStorage() );
     return Buffer;
 }
 
@@ -40,8 +40,8 @@ Lumen::RHIOpenGL::FOpenGLBuffer::CreatePlaced ( TSharedRef<FOpenGLDeviceContext>
                                                 const RHI::FRHIAllocation &InAllocation,
                                                 const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
-    LUMEN_TRY_EXPECT_ERROR( ValidatePlacement( *InContext, InDesc, *InHeap, InAllocation ) );
+    LUMEN_TRY( InDesc.Validate() );
+    LUMEN_TRY( ValidatePlacement( *InContext, InDesc, *InHeap, InAllocation ) );
 
     TSharedRef<FOpenGLBuffer> Buffer =
         MakeShared<FOpenGLBuffer>( static_cast<TSharedRef<FOpenGLDeviceContext> &&>( InContext ), InDesc, InId );

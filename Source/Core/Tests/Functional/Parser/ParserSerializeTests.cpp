@@ -106,7 +106,7 @@ namespace
 
     LUMEN_TEST( ParserSerialize_Enum, UnknownValueFallsBackToInteger )
     {
-        // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) — deliberate out-of-range value
+        // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): deliberate out-of-range value
         const FParserValue Node = Serialize( static_cast<ESerializeBackend>( 99U ) );
 
         LUMEN_CHECK_EQ( Node.Kind, EValueKind::Integer );

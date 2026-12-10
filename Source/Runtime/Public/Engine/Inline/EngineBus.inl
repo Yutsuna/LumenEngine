@@ -5,19 +5,67 @@
 
 #pragma once
 
+#include <Actor/ActorMessage.hpp>
 #include <Concepts/IsVoid.hpp>
 #include <Engine/EngineBus.hpp>
+#include <Templates/Hash.hpp>
 #include <Templates/Invoke.hpp>
+
+inline Lumen::USize std::hash<Lumen::Runtime::Internal::FActorEventCacheKey>::operator()(
+    const Lumen::Runtime::Internal::FActorEventCacheKey &InKey ) const noexcept
+{
+    return static_cast<Lumen::USize>(
+        Lumen::FHash::HashCombine( Lumen::FHash::Mix64( static_cast<Lumen::UInt64>( InKey.SlotIndex ) ), InKey.EventId ) );
+}
 
 /**
  * Internal
  */
 
-template <typename TPayload> const void *Lumen::Runtime::Internal::GetBusTypeToken () noexcept
+template <typename TPayload> Lumen::UInt64 Lumen::Runtime::Internal::GetBusTypeToken () noexcept
 {
-    static const UInt8 Token = 0U;
-    return &Token;
+    return FHash::TypeHash<TPayload>();
 }
+
+/* */
+
+template <auto InFunction, typename TPayload, typename TContext>
+void Lumen::Runtime::Internal::InvokeBusFunction ( void *InContext, const TPayload &InPayload ) noexcept
+{
+    Invoke( InFunction, static_cast<TContext *>( InContext ), InPayload );
+}
+
+/* */
+
+/**
+ * @struct TRelayBinding
+ * @brief Relay binding owning one event topic; publishes checked event payloads on it.
+ */
+template <typename TEvent> struct Lumen::Runtime::Internal::TRelayBinding final : Lumen::Runtime::Internal::FRelayBinding
+{
+    Lumen::Runtime::FEngineBus *Bus = nullptr;
+    Lumen::Runtime::TBusEventTopic<TEvent> Topic;
+
+    TRelayBinding ( Lumen::Runtime::FEngineBus *InBus, const Lumen::Runtime::TBusEventTopic<TEvent> &InTopic ) noexcept
+        : Bus( InBus ), Topic( InTopic )
+    {
+        /* */
+    }
+
+    /* */
+
+    void PublishEvent ( const Lumen::FMessage &InEvent ) const noexcept override
+    {
+        /**
+         * INFO: Checked extraction only: a forged or misrouted drain entry (same sender and
+         *       type family, wrong size) is skipped here instead of being reinterpreted.
+         */
+        if ( const TOptional<TEvent> Payload = InEvent.GetEvent<TEvent>() )
+        {
+            Bus->Publish( Topic, *Payload );
+        }
+    }
+};
 
 /**
  * TBusRequestState
@@ -34,10 +82,10 @@ Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::TBusReq
 
 template <typename TRequest, typename TReply, typename TCallback>
 void Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::InvokeCallback (
-    void *InErasedContext, const TRequest &InRequest, TOptional<TReply> &OutReply ) noexcept
+    void *InErasedContext, const FBusRequestContext &InContext, const TRequest &InRequest, TOptional<TReply> &OutReply ) noexcept
 {
     TBusRequestState *Self = static_cast<TBusRequestState *>( InErasedContext );
-    OutReply.Emplace( Self->Callback( InRequest ) );
+    OutReply.Emplace( Self->Callback( InContext, InRequest ) );
 }
 
 /* */
@@ -45,7 +93,7 @@ void Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::In
 template <typename TRequest, typename TReply, typename TCallback>
 Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::MakeSubscription () noexcept
 {
-    return Subscribers.Subscribe( TDelegateCallback<const TRequest &, TOptional<TReply> &>{
+    return Subscribers.Subscribe( TDelegateCallback<const FBusRequestContext &, const TRequest &, TOptional<TReply> &>{
         .Context  = this,
         .Function = &TBusRequestState::InvokeCallback,
     } );
@@ -54,11 +102,13 @@ Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply
 /* */
 
 template <typename TRequest, typename TReply, typename TCallback>
-Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::Invoke ( const void *InRequest,
-                                                                                              void *OutReply ) noexcept
+Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, TReply, TCallback>::Invoke (
+    const void *InRequest, void *OutReply, const FBusRequestContext &InContext ) noexcept
 {
     TOptional<TReply> Reply;
-    Subscribers.Broadcast( *static_cast<const TRequest *>( InRequest ), Reply );
+    ++DispatchDepth;
+    Subscribers.Broadcast( InContext, *static_cast<const TRequest *>( InRequest ), Reply );
+    --DispatchDepth;
     if ( not Reply.HasValue() ) [[unlikely]]
     {
         return false;
@@ -90,10 +140,11 @@ Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::TBusReque
 
 template <typename TRequest, typename TCallback>
 void Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::InvokeCallback ( void *InErasedContext,
+                                                                                             const FBusRequestContext &InContext,
                                                                                              const TRequest &InRequest ) noexcept
 {
     TBusRequestState *Self = static_cast<TBusRequestState *>( InErasedContext );
-    Self->Callback( InRequest );
+    Self->Callback( InContext, InRequest );
 }
 
 /* */
@@ -101,7 +152,7 @@ void Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::Invo
 template <typename TRequest, typename TCallback>
 Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::MakeSubscription () noexcept
 {
-    return Subscribers.Subscribe( TDelegateCallback<const TRequest &>{
+    return Subscribers.Subscribe( TDelegateCallback<const FBusRequestContext &, const TRequest &>{
         .Context  = this,
         .Function = &TBusRequestState::InvokeCallback,
     } );
@@ -110,11 +161,13 @@ Lumen::FSubscription Lumen::Runtime::Internal::TBusRequestState<TRequest, void, 
 /* */
 
 template <typename TRequest, typename TCallback>
-Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::Invoke ( const void *InRequest,
-                                                                                            void *OutReply ) noexcept
+Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback>::Invoke (
+    const void *InRequest, void *OutReply, const FBusRequestContext &InContext ) noexcept
 {
     static_cast<void>( OutReply );
-    Subscribers.Broadcast( *static_cast<const TRequest *>( InRequest ) );
+    ++DispatchDepth;
+    Subscribers.Broadcast( InContext, *static_cast<const TRequest *>( InRequest ) );
+    --DispatchDepth;
     return true;
 }
 
@@ -131,18 +184,18 @@ Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback
  */
 
 template <typename TPayload>
-void Lumen::Runtime::FEngineBus::Advertise ( const TBusTopic<TPayload> &InTopic, FStringView InOwner ) noexcept
+void Lumen::Runtime::FEngineBus::Advertise ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept
 {
     if ( Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic ) ) [[likely]]
     {
-        Topic->Advertisers.push_back( InOwner );
+        AddAdvertiser( *Topic, InOwner );
     }
 }
 
 /* */
 
 template <typename TPayload>
-void Lumen::Runtime::FEngineBus::Publish ( const TBusTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+void Lumen::Runtime::FEngineBus::Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
 {
     DebugCheckAdvertised( InTopic.Name );
     Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic );
@@ -171,7 +224,7 @@ void Lumen::Runtime::FEngineBus::Publish ( const TBusTopic<TPayload> &InTopic, c
 
 /* */
 
-template <typename TPayload> void Lumen::Runtime::FEngineBus::Withdraw ( const TBusTopic<TPayload> &InTopic ) noexcept
+template <typename TPayload> void Lumen::Runtime::FEngineBus::Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept
 {
     if ( Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic ) )
     {
@@ -182,70 +235,147 @@ template <typename TPayload> void Lumen::Runtime::FEngineBus::Withdraw ( const T
 /* */
 
 template <typename TPayload>
-Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusTopic<TPayload> &InTopic,
+void Lumen::Runtime::FEngineBus::Advertise ( const TBusCommandTopic<TPayload> &InTopic, FStringView InOwner ) noexcept
+{
+    if ( Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic ) ) [[likely]]
+    {
+        AddAdvertiser( *Topic, InOwner );
+    }
+}
+
+/* */
+
+template <typename TPayload>
+void Lumen::Runtime::FEngineBus::Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+{
+    Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic );
+    if ( not Topic ) [[unlikely]]
+    {
+        return;
+    }
+
+    /**
+     * INFO: A command with no subscriber is dropped, never queued and never retained: the loss is
+     *       counted on the topic state and terminally logged once until a subscriber arrives.
+     */
+    if ( Topic->Subscribers.Count() == 0ULL ) [[unlikely]]
+    {
+        ++Topic->DroppedCommandCount;
+        LogCommandDropOnce( *Topic, InTopic.Name );
+        return;
+    }
+
+    Topic->Subscribers.Broadcast( InValue );
+}
+
+/* */
+
+template <typename TPayload>
+const TPayload *
+Lumen::Runtime::FEngineBus::GetReplayValue ( const Internal::TBusTopicState<TPayload> *InTopicState ) const noexcept
+{
+    return ( InTopicState != nullptr and InTopicState->Retention == EBusTopicRetention::Latest and
+             InTopicState->Retained.HasValue() )
+               ? &*InTopicState->Retained
+               : nullptr;
+}
+
+/* */
+
+template <typename TState>
+Lumen::FSubscription
+Lumen::Runtime::FEngineBus::SubscribeToState ( TState *InTopicState,
+                                               const TDelegateCallback<const typename TState::FPayload &> &InCallback,
+                                               FStringView InOwner,
+                                               const EBusTopicNeed InNeed,
+                                               const typename TState::FPayload *InReplayValue ) noexcept
+{
+    if ( not InTopicState or InCallback.Function == nullptr ) [[unlikely]]
+    {
+        return {};
+    }
+
+    if ( InNeed == EBusTopicNeed::Required )
+    {
+        InTopicState->RequiredOwners.push_back( InOwner );
+    }
+
+    /**
+     * INFO: A subscriber now exists: the next command-drop episode must be terminally logged again.
+     */
+    InTopicState->bNoSubscriberLogged = false;
+
+    /**
+     * INFO: Notify the subscriber immediately if a retained value is replayed (event topics only;
+     *       command topics pass no replay value and therefore never replay).
+     */
+    if ( InReplayValue != nullptr )
+    {
+        InCallback.Function( InCallback.Context, *InReplayValue );
+    }
+
+    return InTopicState->Subscribers.Subscribe( InCallback );
+}
+
+/* */
+
+template <typename TPayload>
+Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusEventTopic<TPayload> &InTopic,
                                                              const TDelegateCallback<const TPayload &> &InCallback,
                                                              FStringView InOwner,
                                                              const EBusTopicNeed InNeed ) noexcept
 {
     Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic );
-    if ( not Topic or InCallback.Function == nullptr ) [[unlikely]]
-    {
-        return {};
-    }
-
-    /**
-     * INFO: Store the required owner if the topic needs it.
-     */
-
-    if ( InNeed == EBusTopicNeed::Required )
-    {
-        Topic->RequiredOwners.push_back( InOwner );
-    }
-
-    /**
-     * INFO: Notify the subscriber immediately if the topic has a retained value.
-     */
-
-    if ( Topic->Retention == EBusTopicRetention::Latest and Topic->Retained.HasValue() )
-    {
-        InCallback.Function( InCallback.Context, *Topic->Retained );
-    }
-
-    return Topic->Subscribers.Subscribe( InCallback );
+    return SubscribeToState( Topic, InCallback, InOwner, InNeed, GetReplayValue( Topic ) );
 }
 
 /* */
 
 template <auto InFunction, typename TPayload, typename TContext>
-Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusTopic<TPayload> &InTopic,
+Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusEventTopic<TPayload> &InTopic,
                                                              TContext *InContext,
                                                              FStringView InOwner,
                                                              const EBusTopicNeed InNeed ) noexcept
 {
     Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic );
-    if ( not Topic or InContext == nullptr ) [[unlikely]]
+    if ( InContext == nullptr ) [[unlikely]]
     {
         return {};
     }
+    return SubscribeToState( Topic,
+                             TDelegateCallback<const TPayload &>{
+                                 .Context = InContext, .Function = &Internal::InvokeBusFunction<InFunction, TPayload, TContext> },
+                             InOwner, InNeed, GetReplayValue( Topic ) );
+}
 
-    /**
-     * INFO: Store the required owner if the topic needs it.
-     */
+/* */
 
-    if ( InNeed == EBusTopicNeed::Required )
+template <typename TPayload>
+Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusCommandTopic<TPayload> &InTopic,
+                                                             const TDelegateCallback<const TPayload &> &InCallback,
+                                                             FStringView InOwner,
+                                                             const EBusTopicNeed InNeed ) noexcept
+{
+    return SubscribeToState( EnsureCommand( InTopic ), InCallback, InOwner, InNeed, nullptr );
+}
+
+/* */
+
+template <auto InFunction, typename TPayload, typename TContext>
+Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusCommandTopic<TPayload> &InTopic,
+                                                             TContext *InContext,
+                                                             FStringView InOwner,
+                                                             const EBusTopicNeed InNeed ) noexcept
+{
+    Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic );
+    if ( InContext == nullptr ) [[unlikely]]
     {
-        Topic->RequiredOwners.push_back( InOwner );
+        return {};
     }
-
-    /**
-     * INFO: Notify the subscriber immediately if the topic has a retained value.
-     */
-
-    if ( Topic->Retention == EBusTopicRetention::Latest and Topic->Retained.HasValue() )
-    {
-        Invoke( InFunction, InContext, *Topic->Retained );
-    }
-    return Topic->Subscribers.template Subscribe<InFunction>( InContext );
+    return SubscribeToState( Topic,
+                             TDelegateCallback<const TPayload &>{
+                                 .Context = InContext, .Function = &Internal::InvokeBusFunction<InFunction, TPayload, TContext> },
+                             InOwner, InNeed, nullptr );
 }
 
 /* */
@@ -255,20 +385,36 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Respond ( const TBusRequestTopi
                                                            TCallback &&InHandler,
                                                            const FStringView InOwner ) noexcept
 {
-    const void *RequestToken = Internal::GetBusTypeToken<TRequest>();
-    const void *ReplyToken   = Internal::GetBusTypeToken<TReply>();
+    const UInt64 RequestToken = Internal::GetBusTypeToken<TRequest>();
+    const UInt64 ReplyToken   = Internal::GetBusTypeToken<TReply>();
 
     if ( Internal::FBusRequest *Existing = FindRequest( InTopic.Name ) )
     {
         if ( Existing->RequestToken != RequestToken or Existing->ReplyToken != ReplyToken )
         {
             Existing->bPayloadMismatch = true;
+            return {};
         }
-        else if ( not Existing->bDetached and Existing->HasResponder() )
+
+        /**
+         * INFO: Same-owner resurrection: an entry left detached (module stop/rollback) or
+         *       idle (its subscription released) is replaced by the fresh registration
+         *       below instead of leaving the topic permanently unanswerable.
+         */
+
+        if ( Existing->Owner == InOwner and Existing->DispatchDepth == 0U and
+             ( Existing->bDetached or not Existing->HasResponder() ) )
         {
-            Existing->ExtraResponders.push_back( InOwner );
+            EraseRequest( Existing );
         }
-        return {};
+        else
+        {
+            if ( not Existing->bDetached and Existing->HasResponder() )
+            {
+                Existing->ExtraResponders.push_back( InOwner );
+            }
+            return {};
+        }
     }
 
     using FRequestState                  = Internal::TBusRequestState<TRequest, TReply, TCallback>;
@@ -286,8 +432,8 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Respond ( const TBusRequestTopi
 /* */
 
 template <typename TRequest, typename TReply>
-Lumen::TExpected<TReply, Lumen::Runtime::EBusError>
-Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &InTopic, const TRequest &InRequest ) noexcept
+Lumen::TExpected<TReply, Lumen::Runtime::EBusError> Lumen::Runtime::FEngineBus::Request (
+    const TBusRequestTopic<TRequest, TReply> &InTopic, const TRequest &InRequest, const FBusRequestContext &InContext ) noexcept
 {
     Internal::FBusRequest *Entry = FindRequest( InTopic.Name );
     if ( Entry == nullptr or Entry->bDetached or not Entry->HasResponder() ) [[unlikely]]
@@ -303,7 +449,7 @@ Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &
 
     if constexpr ( Concepts::CIsVoid<TReply> )
     {
-        const Bool bInvoked = Entry->Invoke( &InRequest, nullptr );
+        const Bool bInvoked = Entry->Invoke( &InRequest, nullptr, InContext );
         if ( not bInvoked ) [[unlikely]]
         {
             return MakeUnexpected( EBusError::NoResponder );
@@ -317,7 +463,7 @@ Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &
          */
 
         alignas( TReply ) UInt8 Storage[sizeof( TReply )];
-        const Bool bInvoked = Entry->Invoke( &InRequest, Storage );
+        const Bool bInvoked = Entry->Invoke( &InRequest, Storage, InContext );
         if ( not bInvoked ) [[unlikely]]
         {
             return MakeUnexpected( EBusError::NoResponder );
@@ -337,40 +483,137 @@ Lumen::Runtime::FEngineBus::Request ( const TBusRequestTopic<TRequest, TReply> &
 
 /* */
 
-template <typename TPayload>
-Lumen::Runtime::Internal::TBusTopicState<TPayload> *
-Lumen::Runtime::FEngineBus::EnsureTopic ( const TBusTopic<TPayload> &InTopic ) noexcept
+template <typename TState, typename TFind, typename TInsert>
+TState *Lumen::Runtime::FEngineBus::EnsureChannel ( FStringView InName,
+                                                    const EBusTopicRetention InRetention,
+                                                    TFind &&InFind,
+                                                    TInsert &&InInsert ) noexcept
 {
-    const void *Token = Internal::GetBusTypeToken<TPayload>();
+    const UInt64 Token = Internal::GetBusTypeToken<typename TState::FPayload>();
 
-    if ( Internal::FBusTopic *Existing = FindTopic( InTopic.Name ) )
+    if ( Internal::FBusTopic *Existing = InFind( InName ) )
     {
         /**
-         * INFO: If the topic already exists, check if the payload type matches.
+         * INFO: If the channel already exists, check if the payload type matches.
          */
-
         if ( Existing->TypeToken != Token )
         {
             Existing->bPayloadMismatch = true;
             return nullptr;
         }
-        return static_cast<Internal::TBusTopicState<TPayload> *>( Existing );
+        return static_cast<TState *>( Existing );
     }
 
     /**
-     * INFO: Otherwise, create a new topic
+     * INFO: Otherwise, create the channel state and insert it into its registry.
      */
+    auto NewState       = MakeUnique<TState>();
+    NewState->TypeToken = Token;
+    NewState->Retention = InRetention;
 
-    auto NewTopic       = MakeUnique<Internal::TBusTopicState<TPayload>>();
-    NewTopic->TypeToken = Token;
-    NewTopic->Retention = InTopic.Retention;
+    TState *Result = NewState.Get();
+    InInsert( InName, std::move( NewState ) );
+    return Result;
+}
+
+/* */
+
+template <typename TPayload>
+Lumen::Runtime::Internal::TBusTopicState<TPayload> *
+Lumen::Runtime::FEngineBus::EnsureTopic ( const TBusEventTopic<TPayload> &InTopic ) noexcept
+{
+    return EnsureChannel<Internal::TBusTopicState<TPayload>>(
+        InTopic.Name, InTopic.Retention,
+        [this] ( const FStringView InName ) noexcept -> Internal::FBusTopic *
+    {
+        return FindTopic( InName );
+    }, [this] ( const FStringView InName, TUniquePtr<Internal::TBusTopicState<TPayload>> InState ) noexcept
+    {
+        InsertTopic( InName, std::move( InState ) );
+    } );
+}
+
+/* */
+
+template <typename TPayload>
+Lumen::Runtime::Internal::TBusCommandTopicState<TPayload> *
+Lumen::Runtime::FEngineBus::EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic ) noexcept
+{
+    return EnsureChannel<Internal::TBusCommandTopicState<TPayload>>(
+        InTopic.Name, EBusTopicRetention::None,
+        [this] ( const FStringView InName ) noexcept -> Internal::FBusTopic *
+    {
+        return FindCommand( InName );
+    }, [this] ( const FStringView InName, TUniquePtr<Internal::TBusCommandTopicState<TPayload>> InState ) noexcept
+    {
+        InsertCommand( InName, std::move( InState ) );
+    } );
+}
+
+/* */
+
+template <typename TActorType, typename TEvent>
+void Lumen::Runtime::FEngineBus::Relay ( const TActorRef<TActorType> &InActor,
+                                         const TBusEventTopic<TEvent> &InTopic,
+                                         FStringView InOwner ) noexcept
+{
+    static_assert( Concepts::CActorEvent<TEvent>, "FEngineBus::Relay: TEvent must carry an EventName schema (CActorEvent)." );
+    static_assert( Concepts::CEventListed<TActorType, TEvent>,
+                   "FEngineBus::Relay: TActorType does not list TEvent in its Events." );
+
+    const UInt64 WorldId = InActor.GetWorldId();
+    const UInt64 ActorId = static_cast<UInt64>( InActor.GetId() );
+    const UInt64 EventId = static_cast<UInt64>( TEvent::EventName.Id );
+    if ( WorldId == 0ULL or ActorId == 0ULL ) [[unlikely]]
+    {
+        LogInvalidRelay( InOwner );
+        return;
+    }
+
+    if ( HasRelay( WorldId, ActorId, EventId, InTopic.Name ) ) [[unlikely]]
+    {
+        LogDuplicateRelay( InOwner, InTopic.Name );
+        return;
+    }
 
     /**
-     * INFO: And insert it into the bus.
+     * INFO: Relay implies advertising the event topic, like Publish does at module level:
+     *       the relay is the publisher of this channel.
      */
+    Advertise( InTopic, InOwner );
 
-    Internal::TBusTopicState<TPayload> *Result = NewTopic.Get();
-    InsertTopic( InTopic.Name, std::move( NewTopic ) );
+    using FBinding = Internal::TRelayBinding<TEvent>;
+    auto Binding   = MakeUnique<FBinding>( this, InTopic );
 
-    return Result;
+    Internal::FRelayEntry Entry;
+    Entry.Owner     = FString( InOwner );
+    Entry.TopicName = FString( InTopic.Name );
+    Entry.WorldId   = WorldId;
+    Entry.ActorId   = ActorId;
+    Entry.EventId   = EventId;
+    Entry.Retention = InTopic.Retention;
+    Entry.Binding   = std::move( Binding );
+
+    /**
+     * INFO: The entry is inserted BEFORE the Latest replay, and the replay runs under the
+     *       publication guard: a subscriber detaching its owner during the replay tombstones
+     *       the entry instead of leaving a zombie relay behind (EndRelayPublication then
+     *       compacts it), and a recursive re-registration of the same relay sees the pending
+     *       entry and is rejected as a duplicate instead of recursing unboundedly.
+     */
+    Internal::FRelayBinding *const BindingPtr = Entry.Binding.Get();
+    if ( not InsertRelay( std::move( Entry ) ) ) [[unlikely]]
+    {
+        return;
+    }
+
+    if ( InTopic.Retention == EBusTopicRetention::Latest )
+    {
+        if ( const TOptional<FMessage> Cached = FindCachedEvent( WorldId, ActorId, EventId ) )
+        {
+            BeginRelayPublication();
+            BindingPtr->PublishEvent( *Cached );
+            EndRelayPublication();
+        }
+    }
 }

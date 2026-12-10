@@ -7,7 +7,7 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIBufferDesc::Validate () const noexcept
 {
     if ( Size == 0ULL or not IsValidRHIResourceUsage( Usage ) or not IsValidRHIResourceState( InitialState ) )
     {
-        return TUnexpected<FRHIError>( MakeRHIInvalidResource( "Invalid buffer description" ) );
+        return MakeUnexpected<FRHIError>( MakeRHIInvalidResource( "Invalid buffer description" ) );
     }
     return {};
 }

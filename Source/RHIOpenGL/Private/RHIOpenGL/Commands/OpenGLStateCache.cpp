@@ -210,6 +210,32 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetEnabled ( const GLenum InCapability
     }
 }
 
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetCullFace ( const GLenum InMode ) noexcept
+{
+    if ( CurrentCullMode == InMode )
+    {
+        return;
+    }
+    if ( Dispatch.CullFace != nullptr )
+    {
+        Dispatch.CullFace( InMode );
+    }
+    CurrentCullMode = InMode;
+}
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetFrontFace ( const GLenum InMode ) noexcept
+{
+    if ( CurrentFrontFace == InMode )
+    {
+        return;
+    }
+    if ( Dispatch.FrontFace != nullptr )
+    {
+        Dispatch.FrontFace( InMode );
+    }
+    CurrentFrontFace = InMode;
+}
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::MemoryBarrier ( const GLbitfield InBarrierBits ) noexcept
 {
     if ( InBarrierBits == 0U or Dispatch.MemoryBarrier == nullptr )

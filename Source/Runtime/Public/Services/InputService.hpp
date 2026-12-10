@@ -10,6 +10,9 @@
 #include <Generic/GenericApplicationInput.hpp>
 
 #include <Engine/EngineBus.hpp>
+#include <Errors/RuntimeError.hpp>
+#include <Memory/Span.hpp>
+#include <String/String.hpp>
 
 namespace Lumen
 {
@@ -71,8 +74,10 @@ struct FInputMouseDoubleClick
  */
 struct FInputMouseMove
 {
-    Int32 X = 0;
-    Int32 Y = 0;
+    Int32 X      = 0; /**< Absolute position on the X axis. */
+    Int32 Y      = 0; /**< Absolute position on the Y axis. */
+    Int32 DeltaX = 0; /**< Raw, unscaled displacement on the X axis. */
+    Int32 DeltaY = 0; /**< Raw, unscaled displacement on the Y axis. */
 };
 
 /**
@@ -81,7 +86,72 @@ struct FInputMouseMove
  */
 struct FInputMouseWheel
 {
-    Int32 Delta = 0;
+    Int32 Delta = 0; /**< Raw, unscaled wheel delta. */
+};
+
+/**
+ * @struct FInputFocusChanged
+ * @brief Window keyboard-focus transition, published after any synthetic releases on focus loss.
+ */
+struct FInputFocusChanged
+{
+    Bool bFocused = false;
+};
+
+/**
+ * @struct FInputAxis2D
+ * @brief Instantaneous 2D axis value: each component in [-1, +1], opposites cancel, no diagonal normalization.
+ */
+struct FInputAxis2D final
+{
+    Float32 X = 0.0F;
+    Float32 Y = 0.0F;
+
+    constexpr Bool operator==( const FInputAxis2D & ) const noexcept = default;
+};
+
+/**
+ * @struct FInputButtonPressed
+ * @brief Empty payload of a button action topic: publication means the press edge happened.
+ */
+struct FInputButtonPressed final
+{
+    /* */
+};
+
+/**
+ * @struct FInputAxis2DAction
+ * @brief Named axis binding as data; subscribing through FEngineModule registers it with the provider.
+ * @details The key spans are borrowed for the subscription call only: the Input provider copies
+ *          them into owned, override-resolved storage before the registration reply. The topic
+ *          materialized from Name is a Latest event topic carrying FInputAxis2D.
+ */
+struct FInputAxis2DAction final
+{
+    FStringView Name;
+    TSpan<const EKeys::Type> Left;
+    TSpan<const EKeys::Type> Right;
+    TSpan<const EKeys::Type> Up;
+    TSpan<const EKeys::Type> Down;
+};
+
+/**
+ * @struct FInputButtonAction
+ * @brief Named button binding as data; fires on the press edge of any bound key, repeats filtered.
+ */
+struct FInputButtonAction final
+{
+    FStringView Name;
+    TSpan<const EKeys::Type> Keys;
+};
+
+/**
+ * @struct FInputUnregisterOwner
+ * @brief Command payload releasing every action registration of one module.
+ */
+struct FInputUnregisterOwner final
+{
+    FString Owner;
 };
 
 namespace Topics
@@ -95,25 +165,39 @@ namespace Topics
     {
 
         /** @brief Topic for key down events. */
-        inline constexpr Runtime::TBusTopic<FInputKeyDown> KeyDown{ .Name = "Input.KeyDown" };
+        inline constexpr Runtime::TBusEventTopic<FInputKeyDown> KeyDown{ .Name = "Input.KeyDown" };
 
         /** @brief Topic for key up events. */
-        inline constexpr Runtime::TBusTopic<FInputKeyUp> KeyUp{ .Name = "Input.KeyUp" };
+        inline constexpr Runtime::TBusEventTopic<FInputKeyUp> KeyUp{ .Name = "Input.KeyUp" };
 
         /** @brief Topic for mouse down events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseDown> MouseDown{ .Name = "Input.MouseDown" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseDown> MouseDown{ .Name = "Input.MouseDown" };
 
         /** @brief Topic for mouse up events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseUp> MouseUp{ .Name = "Input.MouseUp" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseUp> MouseUp{ .Name = "Input.MouseUp" };
 
         /** @brief Topic for mouse double click events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseDoubleClick> MouseDoubleClick{ .Name = "Input.MouseDoubleClick" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseDoubleClick> MouseDoubleClick{ .Name = "Input.MouseDoubleClick" };
 
         /** @brief Topic for mouse move events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseMove> MouseMove{ .Name = "Input.MouseMove" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseMove> MouseMove{ .Name = "Input.MouseMove" };
 
         /** @brief Topic for mouse wheel events. */
-        inline constexpr Runtime::TBusTopic<FInputMouseWheel> MouseWheel{ .Name = "Input.MouseWheel" };
+        inline constexpr Runtime::TBusEventTopic<FInputMouseWheel> MouseWheel{ .Name = "Input.MouseWheel" };
+
+        /** @brief Topic for window focus transitions; follows the synthetic releases on focus loss. */
+        inline constexpr Runtime::TBusEventTopic<FInputFocusChanged> FocusChanged{ .Name = "Input.FocusChanged" };
+
+        /** @brief Registers one axis action binding (owned copy) for the calling module. */
+        inline constexpr Runtime::TBusRequestTopic<FInputAxis2DAction, Runtime::TRuntimeResult<void>> RegisterAxis{
+            .Name = "Input.RegisterAxis" };
+
+        /** @brief Registers one button action binding (owned copy) for the calling module. */
+        inline constexpr Runtime::TBusRequestTopic<FInputButtonAction, Runtime::TRuntimeResult<void>> RegisterButton{
+            .Name = "Input.RegisterButton" };
+
+        /** @brief Releases every action registration of the named module (sent on module stop). */
+        inline constexpr Runtime::TBusCommandTopic<FInputUnregisterOwner> UnregisterOwner{ .Name = "Input.UnregisterOwner" };
 
     } // namespace Input
 

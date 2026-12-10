@@ -31,7 +31,7 @@ namespace
 {
 
     constexpr UInt64 BenchmarkWorldId = 71001ULL;
-    constexpr FRenderAssetId BenchmarkAsset{ 5ULL };
+    constexpr FRenderGeometryId BenchmarkAsset{ 5ULL };
 
     [[nodiscard]] FRenderSnapshotCapacities MakeStreamCapacities ( const USize InProxyCount ) noexcept
     {
@@ -55,11 +55,11 @@ namespace
             {
                 const FRenderProxyId Proxy( static_cast<UInt64>( Index + 2ULL ) );
                 Transforms.push_back( { .ProxyId = Proxy, .Flags = ERenderTransformFlags::Visible } );
-                Meshes.push_back( { .ProxyId         = Proxy,
-                                    .MeshAssetId     = BenchmarkAsset,
-                                    .MaterialAssetId = FRenderAssetId( 6ULL ),
-                                    .TransformIndex  = Index + 1ULL,
-                                    .Flags           = ERenderMeshFlags::Visible } );
+                Meshes.push_back( { .ProxyId        = Proxy,
+                                    .GeometryId     = BenchmarkAsset,
+                                    .MaterialId     = FRenderMaterialId( 6ULL ),
+                                    .TransformIndex = Index + 1ULL,
+                                    .Flags          = ERenderMeshFlags::Visible } );
             }
         }
     };
@@ -138,8 +138,8 @@ namespace
                                   .CommandCapacity = 64ULL,
                                   .Shaders         = FRenderShaderSet{ .VertexBytecode   = { Byte{ 1U } },
                                                                        .PixelBytecode    = { Byte{ 1U } },
-                                                                       .VertexEntryPoint = "Main",
-                                                                       .PixelEntryPoint  = "Main",
+                                                                       .VertexEntryPoint = "main",
+                                                                       .PixelEntryPoint  = "main",
                                                                        .Format           = ERenderShaderFormat::Null },
                                   .ProxyCapacity   = ProxyCount + 1ULL,
                                   .AssetCapacity   = 1ULL,

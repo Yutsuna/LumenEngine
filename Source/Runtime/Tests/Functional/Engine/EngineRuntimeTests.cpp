@@ -3,8 +3,12 @@
  * @brief Functional tests for the headless Runtime frame loop.
  */
 
+#include <Engine/EngineModule.hpp>
 #include <Engine/EngineRuntime.hpp>
+#include <Services/RendererService.hpp>
 #include <Tests/UnitTest.hpp>
+
+#include <limits>
 
 namespace Lumen
 {
@@ -35,7 +39,65 @@ namespace
 
         void OnUpdate ( const Runtime::FBusFrameTick & ) noexcept
         {
-            Bus->Publish( Topics::Engine::ExitRequested, Runtime::FBusExitRequested{} );
+            Bus->Send( Topics::Engine::ExitRequested, Runtime::FBusExitRequested{} );
+        }
+    };
+
+    class FLifetimeClientModule final : public Runtime::FEngineModule
+    {
+    public:
+
+        FLifetimeClientModule ( Runtime::FEngineBus &InBus,
+                                FWorldHandle &InExternalWorld,
+                                FRenderSession &InExternalSession ) noexcept
+            : FEngineModule( InBus, "LifetimeClient" ), ExternalWorld( &InExternalWorld ), ExternalSession( &InExternalSession )
+        {
+        }
+
+    protected:
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
+        {
+            LUMEN_EXPECT( CreatedWorld, CallService( Topics::World::Create, FWorldDesc{ .MaxActors = 1ULL } ) );
+            World          = std::move( CreatedWorld );
+            *ExternalWorld = World;
+
+            const FRenderSessionDesc Desc{ .World = World };
+            LUMEN_EXPECT( CreatedSession, CallService( Topics::Renderer::OpenSession, Desc ) );
+            Session          = std::move( CreatedSession );
+            *ExternalSession = Session;
+            return {};
+        }
+
+    private:
+
+        FWorldHandle *ExternalWorld     = nullptr;
+        FRenderSession *ExternalSession = nullptr;
+        FWorldOwner World;
+        FRenderSession Session;
+    };
+
+    struct FLifetimeBootstrap
+    {
+        FWorldHandle *ExternalWorld     = nullptr;
+        FRenderSession *ExternalSession = nullptr;
+        TOptional<Runtime::FRuntimeError> AddError;
+        Bool bAdded = false;
+
+        static void Configure ( void *const InContext, Runtime::FEngineRuntime &InEngine )
+        {
+            FLifetimeBootstrap &Bootstrap = *static_cast<FLifetimeBootstrap *>( InContext );
+            auto Module =
+                MakeUnique<FLifetimeClientModule>( InEngine.GetBus(), *Bootstrap.ExternalWorld, *Bootstrap.ExternalSession );
+            auto Added = InEngine.AddModule( std::move( Module ) );
+            if ( Added )
+            {
+                Bootstrap.bAdded = true;
+            }
+            else
+            {
+                Bootstrap.AddError.Emplace( std::move( Added.Error() ) );
+            }
         }
     };
 
@@ -98,6 +160,47 @@ LUMEN_TEST( FEngineRuntime_Lifecycle, RejectsRestartAfterStop )
     const auto Restarted = Engine.Start();
     LUMEN_CHECK_HAS_ERROR( Restarted );
     LUMEN_CHECK_EQ( Restarted.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+}
+
+LUMEN_TEST( FEngineRuntime_Lifecycle, StopsProvidersWithExternalWorldAndSessionLeases )
+{
+    FWorldHandle ExternalWorld;
+    FRenderSession ExternalSession;
+    FLifetimeBootstrap Bootstrap{
+        .ExternalWorld = &ExternalWorld, .ExternalSession = &ExternalSession, .AddError = {}, .bAdded = false };
+    Runtime::FEngineConfig Config  = MakeHeadlessConfig();
+    Config.RuntimeConfig.MaxFrames = 2ULL;
+
+    const auto Ran = Runtime::Run( Config, TDelegateCallback<Runtime::FEngineRuntime &>{
+                                               .Context  = &Bootstrap,
+                                               .Function = &FLifetimeBootstrap::Configure,
+                                           } );
+    LUMEN_CHECK_HAS_VALUE( Ran );
+    LUMEN_CHECK_EQ( Ran->FrameCount, 2ULL );
+    LUMEN_CHECK_TRUE( Bootstrap.bAdded );
+    LUMEN_CHECK_FALSE( Bootstrap.AddError.HasValue() );
+    LUMEN_CHECK_FALSE( ExternalWorld.IsValid() );
+    LUMEN_CHECK_FALSE( ExternalSession.IsActive() );
+
+    ExternalSession.Reset();
+    ExternalWorld.Reset();
+}
+
+LUMEN_TEST( FEngineRuntime_Config, RejectsInvalidMouseSensitivity )
+{
+    Runtime::FEngineConfig Negative       = MakeHeadlessConfig();
+    Negative.InputConfig.MouseSensitivity = -1.0F;
+    Runtime::FEngineRuntime NegativeEngine( Negative );
+    const Runtime::TRuntimeResult<void> NegativeStarted = NegativeEngine.Start();
+    LUMEN_CHECK_HAS_ERROR( NegativeStarted );
+    LUMEN_CHECK_EQ( NegativeStarted.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+
+    Runtime::FEngineConfig NotFinite       = MakeHeadlessConfig();
+    NotFinite.InputConfig.MouseSensitivity = std::numeric_limits<Float32>::quiet_NaN();
+    Runtime::FEngineRuntime NotFiniteEngine( NotFinite );
+    const Runtime::TRuntimeResult<void> NotFiniteStarted = NotFiniteEngine.Start();
+    LUMEN_CHECK_HAS_ERROR( NotFiniteStarted );
+    LUMEN_CHECK_EQ( NotFiniteStarted.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
 }
 
 } // namespace Lumen

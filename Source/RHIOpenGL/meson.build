@@ -30,6 +30,7 @@ ModuleDefinition = {
     'Tests' : 'Tests',
     'Depends' : ['Core', 'RHI'],
     'ExternalDeps' : OpenGLDependencies,
+    'BenchmarkTestDependency' : true,
 
     'ExtraTestSources' : [
         RHIConformanceSources[0],

@@ -5,7 +5,7 @@
   `dl` on Linux.
 - **Status:** built; everything else depends on it (auto-linked into every
   benchmark target; test targets list `Core` in `Depends` explicitly).
-- **Role:** engine foundation — containers, strings, memory, algorithms,
+- **Role:** engine foundation: containers, strings, memory, algorithms,
   threading, synchronization, filesystem, HAL, reflection, parsing, logging,
   math types (vectors/matrices/SIMD), the in-house test and benchmark
   frameworks.
@@ -37,7 +37,7 @@ locks, the HAL, the algorithms and the math types.
 | `Templates/Function.hpp` | `TFunction<Signature>` | type-erased callable (`std::function` equivalent) |
 | `Services/MulticastDelegate.hpp`, `Services/Subscription.hpp` | `TMulticastDelegate`, `FSubscription`, `TDelegateCallback` | single-thread ordered events; capacity must be reserved with `Reserve` before `Subscribe`, move-only subscriptions, tombstones during dispatch, no allocation in `Broadcast` |
 | `String/String.hpp`, `String/StringView.hpp`, `String/StringUtils.hpp`, `String/TextScanner.hpp` | `FString`, `FStringView` (aliases); `IsSpace`, `ToLower`/`ToLowerInline`, `EqualsIgnoreCase`, `TrimBlanks`, `StripParam`/`StripDashes`/`AsOption`; `FTextScanner`, line/identifier/unsigned scanning, newline normalization and C-style comment stripping | all text handling and shared text cursors |
-| `Memory/UniquePtr.hpp`, `Memory/SharedPtr.hpp`, `Memory/Span.hpp` | `TUniquePtr`/`MakeUnique`, `TSharedPtr`/`TSharedRef`, `MakeShared` (returns `TSharedRef`)/`MakeSharedRef`/`MakeShareable`, `StaticCastSharedPtr`/`StaticCastSharedRef`, `TSpan` | memory ownership (no raw `new`) |
+| `Memory/UniquePtr.hpp`, `Memory/SharedPtr.hpp`, `Memory/Span.hpp` | `TUniquePtr`/`MakeUnique`, `TSharedPtr`/`TSharedRef` (both expose `GetSharedReferenceCount`), `MakeShared` (returns `TSharedRef`)/`MakeSharedRef`/`MakeShareable`, `StaticCastSharedPtr`/`StaticCastSharedRef`, `TSpan` | memory ownership (no raw `new`) |
 | `Memory/IndiceAllocator.hpp` | `FIndiceAllocator` (free-list, first-fit), `FIndiceHeapAllocator` (bitmap), `FIndiceAllocation`, `FIndiceAllocatorRange` | thread-safe index/descriptor allocation, variable-size or fixed-size |
 | `Memory/Cache.hpp` | bounded, sharded, thread-safe content-addressed cache of immutable values (`FCacheStats` counters) | caching expensive immutable results by key |
 | `Core/CoreTypes.hpp` | `Int8`…`UInt64`, `Float32/64`, `AnsiChar`, `WideChar`, `Byte`, `Bool`, `USize`, `ISize`, `UPtr/IPtr`, `NullPtrType`, `AlwaysFalseV`, `TVoid`/`TVoidT`, `TAtomic<T>`, `FAtomicFlag` | Lumen typedefs, compile-time helpers and atomics |
@@ -53,7 +53,7 @@ locks, the HAL, the algorithms and the math types.
 | `Algo/Any.hpp` | `Algo::AnyOf` | any element matches a predicate, without `std::any_of` |
 | `Algo/Equal.hpp` | `Algo::Equal` (with optional binary predicate) | comparing two ranges, without `std::equal` |
 | `Algo/Range.hpp` (`RangeTraits.hpp` compatibility header) | `Algo::Begin`/`End`/`IterMove`; `Concepts::CRange`, `CInputRange`, `CRandomAccessRange`, `CCommonRange`, `CBorrowedRange`; range type traits (`Algo::Internal`) | range access and introspection without `std::ranges`; `EnableBorrowedRangeV` marks non-owning views |
-| `Templates/Hash.hpp` | `FHash::TypeHash<T>()`, `FHash::BytesHash`, `FHash::StringHash`, `FHash::HashCombine` | compile-time type hashing and FNV-1a content hashing |
+| `Templates/Hash.hpp` | `FHash::TypeHash<T>()`, `FHash::BytesHash`, `FHash::StringHash` (constant-expression usable), `FHash::HashCombine` | compile-time type hashing and FNV-1a content hashing |
 | `Templates/Invoke.hpp` | `Invoke`, `TInvokeResult`/`TInvokeResultT`, `TIsInvocable`/`TIsInvocableV`, `CIsInvocable` (in `Lumen`) | invoking callables/member pointers without `std::invoke` |
 | `Templates/AtomicBitset.hpp` | `FAtomicBitset` (`Resize`/`ClearAll`/`GetNumBits`, `Set`/`Clear`/`Test`/`ForEachSetBitAndClear`) | concurrent dirty tracking / flag sets |
 | `Core/EnumFlags.hpp`, `Core/NonCopyable.hpp`, `Core/NonMovable.hpp` | `LUMEN_ENUM_FLAGS`, `FNonCopyable`, `FNonMovable` | bitmask enums, reuse control |
@@ -63,7 +63,7 @@ locks, the HAL, the algorithms and the math types.
 
 | Area / header | Provides | Use when |
 | --- | --- | --- |
-| `Thread/Thread.hpp` | `FThread` — move-only thread with cooperative stop + automatic join; accepts a callable taking `FStopToken` as first argument; `GetStopToken`/`RequestStop`, `Join`/`Detach`, `GetCurrentId`, `HardwareConcurrency`, `Yield` | any thread creation (never `std::thread`/`std::jthread`) |
+| `Thread/Thread.hpp` | `FThread`: move-only thread with cooperative stop + automatic join; accepts a callable taking `FStopToken` as first argument; `GetStopToken`/`RequestStop`, `Join`/`Detach`, `GetCurrentId`, `HardwareConcurrency`, `Yield` | any thread creation (never `std::thread`/`std::jthread`) |
 | `Templates/StopToken.hpp` | `FStopToken`, `FStopSource`, `FStopCallback` | cooperative cancellation; register cleanup callbacks |
 | `Templates/ConditionVariable.hpp` | `FConditionVariable::Wait`/`WaitFor`/`WaitUntil` (with optional predicate), `NotifyOne`/`NotifyAll`; futex-backed, works with any `CIsLockable` | waiting/signalling on shared state |
 | `HAL/PlatformMutex.hpp` (+ `Unix/`, `Windows/` implementations) | `HAL::FPlatformMutex`, `FPlatformSharedMutex`, `FPlatformRecursiveSharedMutex`, `FPlatformSpinLockMutex` | mutex/rwlock/spinlock (never `std::mutex`, `std::shared_mutex`, `std::recursive_mutex`) |
@@ -98,9 +98,9 @@ Maths is part of Core (`Public/Maths/`), not a separate module.
 
 | Area / header | Provides | Use when |
 | --- | --- | --- |
-| `Maths/Vec.hpp`, `Maths/Matrix.hpp`, `Maths/Vertex.hpp` | `TVec<Type, Dimension>` (aliases `FVec2f`…`FVec4f`, `FVec2d`…, `FVec2i`…, `FVec2u`…), matrix and vertex math types | vector/matrix math |
-| `Maths/SIMD/SIMD.hpp`, `SIMD/SIMDTypes.hpp`, `SIMD/Backend/` (`SIMDSSE`, `SIMDNeon`) | SIMD abstraction with per-architecture backends | hot math paths — wire vectorized ops through `SIMD.hpp`, never call intrinsics at call sites |
-| `Maths/Macros.hpp` | `Concepts::CIsFloatingPoint`; constants `Pi<Type>`, `TwoPi<Type>`, `HalfPi<Type>`, `DegToRad<Type>`, `RadToDeg<Type>`, `Epsilon<Type>`; `IsEqual` (`Float32`/`Float64` overloads); `Max`/`Min`/`Clamp`/`Abs`/`Sin`/`Cos`/`Tan`/`Exp` — `constexpr`, `noexcept`, implementations in `Inline/Macros.inl` | scalar math helpers and angle constants |
+| `Maths/Vec.hpp`, `Maths/Matrix.hpp`, `Maths/Vertex.hpp` | `TVec<Type, Dimension>` (aliases `FVec2f`…`FVec4f`, `FVec2d`…, `FVec2i`…, `FVec2u`…), matrix and vertex math types, `Maths::AsBytes` (contiguous `TSpan<const Byte>` view over a trivially copyable, padding-free matrix; borrowing, for constant uploads) | vector/matrix math |
+| `Maths/SIMD/SIMD.hpp`, `SIMD/SIMDTypes.hpp`, `SIMD/Backend/` (`SIMDSSE`, `SIMDNeon`) | SIMD abstraction with per-architecture backends | hot math paths: wire vectorized ops through `SIMD.hpp`, never call intrinsics at call sites |
+| `Maths/Scalar.hpp` | `Concepts::CIsFloatingPoint`; constants `Pi<Type>`, `TwoPi<Type>`, `HalfPi<Type>`, `DegToRad<Type>`, `RadToDeg<Type>`, `Epsilon<Type>`; `IsEqual` (`Float32`/`Float64` overloads); `IsFinite` (constexpr, any floating `Type`); `WrapAngle` (canonical `[-Pi, Pi)`); `Max`/`Min`/`Clamp`/`Abs`/`Sin`/`Cos`/`Tan`/`Exp`: `constexpr`, `noexcept`, implementations in `Inline/Scalar.inl` | scalar math helpers and angle constants |
 
 ## Layout
 
@@ -112,7 +112,7 @@ live in `Source/Core/Tests/Functional/`.
 
 ## Notes for agents
 
-- Core is the reference implementation of the coding standard — when unsure
+- Core is the reference implementation of the coding standard: when unsure
   how to write Lumen code, mimic Core's headers.
 - For how and when to use `Algo` plus `TOptional`/`TExpected`/`FMonadic` at
   call sites, see `.agents/skills/core-abstractions.md`; the full std → Core

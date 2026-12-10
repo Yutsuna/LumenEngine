@@ -40,7 +40,7 @@ Lumen::RHIOpenGL::FOpenGLShader::Create ( TSharedRef<FOpenGLDeviceContext> InCon
                                           const RHI::FRHIShaderDesc &InDesc,
                                           const RHI::FRHIObjectId InId ) noexcept
 {
-    LUMEN_TRY_EXPECT_ERROR( InDesc.Validate() );
+    LUMEN_TRY( InDesc.Validate() );
     if ( not InContext->GetCapabilities().Supports( InDesc.Format ) )
     {
         return TUnexpected(
@@ -83,7 +83,7 @@ Lumen::RHIOpenGL::FOpenGLShader::Create ( TSharedRef<FOpenGLDeviceContext> InCon
         }
         NativeError = Dispatch.GetError();
     } );
-    LUMEN_TRY_EXPECT_ERROR( Compiled );
+    LUMEN_TRY( Compiled );
     if ( NativeError != GlNoError or NativeShader == 0U or CompileStatus == 0 )
     {
         const FString Message = InfoLog.empty() ? FString( "OpenGL refused shader compilation." ) : FString( InfoLog.data() );

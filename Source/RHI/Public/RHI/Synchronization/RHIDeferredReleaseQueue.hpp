@@ -44,18 +44,6 @@ namespace RHI
         /** @brief Drains and rejects subsequent Enqueue calls. */
         void Shutdown () noexcept;
 
-        /**
-         * @brief Returns the number of entries awaiting completion.
-         * @return Pending entry count.
-         */
-        [[nodiscard]] USize GetSize () const noexcept;
-
-        /**
-         * @brief Reports whether the queue has been shut down.
-         * @return True after Shutdown; Enqueue is then rejected.
-         */
-        [[nodiscard]] Bool IsShutdown () const noexcept;
-
     private:
 
         struct FEntry

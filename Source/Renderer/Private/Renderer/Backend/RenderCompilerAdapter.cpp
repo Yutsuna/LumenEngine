@@ -7,6 +7,7 @@
 #include <Renderer/Backend/RenderCompilerAdapter.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
 #include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 
 #include <Algo/ForEach.hpp>
 
@@ -28,13 +29,14 @@ Lumen::FRenderCompiledFrameAdapter::FRenderCompiledFrameAdapter ( FRenderFeature
 
 /* */
 
-Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
-                                                                                 const UInt32 InPassOrdinal,
-                                                                                 const FRenderPipelineRef &InPipeline,
-                                                                                 const FRenderBindingSetRef &InBindingSet,
-                                                                                 const FRenderTextureViewRef &InTargetView,
-                                                                                 const FRenderExtent3D &InTargetExtent,
-                                                                                 const TSpan<const Byte> InConstants ) noexcept
+Lumen::FRenderExtensionExpected
+Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
+                                                 const UInt32 InPassOrdinal,
+                                                 const FRenderPipelineRef &InPipeline,
+                                                 const TOptional<FRenderBindingSetRef> &InBindingSet,
+                                                 const FRenderTextureViewRef &InTargetView,
+                                                 const FRenderExtent3D &InTargetExtent,
+                                                 const TSpan<const Byte> InConstants ) noexcept
 {
     FRenderPassEncoderAdapter *const Adapter               = dynamic_cast<FRenderPassEncoderAdapter *>( &InEncoder );
     const FRenderTextureViewObject *const TargetViewObject = AsOpaque<FRenderTextureViewObject>( InTargetView );
@@ -53,10 +55,7 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass (
      * INFO: Record pre-pass transitions.
      */
 
-    if ( not RecordTransitions( CommandList, ERenderTransitionRecordPoint::BeforePass, InPassOrdinal ) )
-    {
-        return MakeUnexpected( RecordError( "Failed to record pre-pass transitions." ) );
-    }
+    LUMEN_TRY( RecordTransitions( CommandList, ERenderTransitionRecordPoint::BeforePass, InPassOrdinal ) );
 
     /**
      * INFO: Begin rendering.
@@ -65,28 +64,40 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass (
     RHI::FRHIRenderingDesc RenderingDesc;
     RenderingDesc.Area = RHI::FRHIRect2D{ 0, 0, InTargetExtent.Width, InTargetExtent.Height };
     RHI::FRHIRenderingAttachment Attachment;
-    Attachment.View    = TargetViewObject->View;
-    Attachment.LoadOp  = RHI::ERHIRenderingLoadOp::DontCare;
-    Attachment.StoreOp = RHI::ERHIRenderingStoreOp::Store;
+    Attachment.View       = TargetViewObject->View;
+    Attachment.LoadOp     = RHI::ERHIRenderingLoadOp::Clear;
+    Attachment.StoreOp    = RHI::ERHIRenderingStoreOp::Store;
+    Attachment.ClearValue = RHI::FRHIColorClearValue{ .Color = { 0.0F, 0.0F, 0.0F, 1.0F } };
     RenderingDesc.ColorAttachments.push_back( Attachment );
-    if ( not CommandList.BeginRendering( RenderingDesc ).HasValue() ) [[unlikely]]
+    const RHI::FRHIExpected BeginResult = CommandList.BeginRendering( RenderingDesc );
+    if ( not BeginResult ) [[unlikely]]
     {
-        return MakeUnexpected( RecordError( "Failed to begin rendering." ) );
+        return MakeUnexpected( RecordError( BeginResult.Error() ) );
     }
 
     /**
-     * INFO: Set pipeline and binding set.
+     * INFO: Set pipeline, then the binding set only when the caller supplied one. An empty optional on a
+     *       pipeline whose layout declares binding sets fails instead of drawing with a stale or absent set.
      */
 
+    const FRenderPipelineObject *const PipelineObject = AsOpaque<FRenderPipelineObject>( InPipeline );
+    if ( PipelineObject != nullptr and not InBindingSet and PipelineObject->BindingLayoutCount > 0ULL ) [[unlikely]]
+    {
+        return MakeUnexpected( RecordError( "Pass pipeline declares binding sets but no binding set was supplied." ) );
+    }
     LUMEN_EXPECT( PipelineResult, Adapter->SetPipeline( InPipeline ) );
-    LUMEN_EXPECT( SetResult, Adapter->BindSet( 0U, InBindingSet ) );
+    if ( InBindingSet )
+    {
+        LUMEN_EXPECT( SetResult, Adapter->BindSet( 0U, *InBindingSet ) );
+    }
     LUMEN_EXPECT( ConstantsResult, Adapter->SetConstants( ERenderShaderStage::Pixel, 0U, InConstants ) );
     LUMEN_EXPECT( DrawResult, Adapter->Draw( 3U ) );
-    if ( not CommandList.EndRendering().HasValue() or
-         not RecordTransitions( CommandList, ERenderTransitionRecordPoint::AfterPass, InPassOrdinal ) ) [[unlikely]]
+    const RHI::FRHIExpected EndResult = CommandList.EndRendering();
+    if ( not EndResult ) [[unlikely]]
     {
-        return MakeUnexpected( RecordError( "Failed to end rendering or record post-pass transitions." ) );
+        return MakeUnexpected( RecordError( EndResult.Error() ) );
     }
+    LUMEN_TRY( RecordTransitions( CommandList, ERenderTransitionRecordPoint::AfterPass, InPassOrdinal ) );
 
     /**
      * INFO: Queue texture state transitions.
@@ -107,9 +118,8 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPass (
  * Private
  */
 
-Lumen::Bool Lumen::FRenderCompiledFrameAdapter::RecordTransitions ( RHI::IRHICommandList &InCommandList,
-                                                                    const ERenderTransitionRecordPoint InPoint,
-                                                                    const UInt32 InPassOrdinal ) noexcept
+Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordTransitions (
+    RHI::IRHICommandList &InCommandList, const ERenderTransitionRecordPoint InPoint, const UInt32 InPassOrdinal ) noexcept
 {
     for ( USize Index = 0U; Index < Transitions.size(); ++Index )
     {
@@ -128,10 +138,12 @@ Lumen::Bool Lumen::FRenderCompiledFrameAdapter::RecordTransitions ( RHI::IRHICom
          * INFO: Resolve the transition and apply it to the command list.
          */
 
-        const TExpected<RHI::FRHITransition, FRenderError> Resolved = Context.ResolveTransition( Index );
+        TExpected<RHI::FRHITransition, FRenderError> Resolved = Context.ResolveTransition( Index );
         if ( not Resolved )
         {
-            return false;
+            return MakeUnexpected(
+                FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::RecordFailed,
+                                       .Message = RenderErrorConversionDetail::RenderErrorMessage( Resolved.Error() ) } );
         }
 
         /**
@@ -139,10 +151,11 @@ Lumen::Bool Lumen::FRenderCompiledFrameAdapter::RecordTransitions ( RHI::IRHICom
          */
 
         const RHI::FRHITransition &Values = *Resolved;
-        if ( not InCommandList.Transition( TSpan<const RHI::FRHITransition>( &Values, 1U ) ) )
+        RHI::FRHIExpected Transitioned    = InCommandList.Transition( TSpan<const RHI::FRHITransition>( &Values, 1U ) );
+        if ( not Transitioned )
         {
-            return false;
+            return MakeUnexpected( RecordError( std::move( Transitioned ).Error() ) );
         }
     }
-    return true;
+    return {};
 }

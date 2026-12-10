@@ -31,36 +31,10 @@ namespace RHI
     };
 
     struct FRHIObjectIdTag;
-    struct FRHIDeviceIdTag;
-    struct FRHIBufferIdTag;
-    struct FRHITextureIdTag;
-    struct FRHITextureViewIdTag;
-    struct FRHISamplerIdTag;
-    struct FRHIHeapIdTag;
-    struct FRHIBindingIdTag;
-    struct FRHIPipelineIdTag;
-    struct FRHIShaderIdTag;
-    struct FRHICommandIdTag;
-    struct FRHISemaphoreIdTag;
-    struct FRHISwapchainIdTag;
-    struct FRHIQueryIdTag;
     struct FRHIAllocationIdTag;
 
-    using FRHIObjectId      = TRHIId<FRHIObjectIdTag>;
-    using FRHIDeviceId      = TRHIId<FRHIDeviceIdTag>;
-    using FRHIBufferId      = TRHIId<FRHIBufferIdTag>;
-    using FRHITextureId     = TRHIId<FRHITextureIdTag>;
-    using FRHITextureViewId = TRHIId<FRHITextureViewIdTag>;
-    using FRHISamplerId     = TRHIId<FRHISamplerIdTag>;
-    using FRHIHeapId        = TRHIId<FRHIHeapIdTag>;
-    using FRHIBindingId     = TRHIId<FRHIBindingIdTag>;
-    using FRHIPipelineId    = TRHIId<FRHIPipelineIdTag>;
-    using FRHIShaderId      = TRHIId<FRHIShaderIdTag>;
-    using FRHICommandId     = TRHIId<FRHICommandIdTag>;
-    using FRHISemaphoreId   = TRHIId<FRHISemaphoreIdTag>;
-    using FRHISwapchainId   = TRHIId<FRHISwapchainIdTag>;
-    using FRHIQueryId       = TRHIId<FRHIQueryIdTag>;
-    using FRHIAllocationId  = TRHIId<FRHIAllocationIdTag>;
+    using FRHIObjectId     = TRHIId<FRHIObjectIdTag>;
+    using FRHIAllocationId = TRHIId<FRHIAllocationIdTag>;
 
     /**
      * @class FRHIIdentifierGenerator

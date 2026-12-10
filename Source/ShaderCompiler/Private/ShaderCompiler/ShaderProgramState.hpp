@@ -21,6 +21,7 @@ struct FProgramEntry final
     FRenderShaderRef VertexShader;
     FRenderShaderRef PixelShader;
     FRenderBindingLayoutRef BindingLayout;
+    FRenderBindingSetRef BindingSet;
     FShaderCompileOutputRef CompiledVertex;
     FShaderCompileOutputRef CompiledPixel;
 };
@@ -35,7 +36,6 @@ public:
 
     TUniquePtr<FShaderCompiler> Compiler;
     TMap<FString, FProgramEntry> Programs;
-    TMap<UInt64, FRenderBindingLayoutRef> Layouts;
 };
 
 } // namespace Lumen

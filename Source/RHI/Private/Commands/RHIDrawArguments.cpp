@@ -61,10 +61,16 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHIIndirectArguments::Validate ( const UIn
         return InvalidArguments( "Indirect arguments have invalid count, stride, or alignment" );
     }
 
-    const TOptional<UInt64> CommandsSize = RHICheckedMultiply( static_cast<UInt64>( Count - 1U ), static_cast<UInt64>( Stride ) );
-    const TOptional<UInt64> RequiredSize =
-        CommandsSize ? RHICheckedAdd( *CommandsSize, static_cast<UInt64>( InMinimumStride ) ) : TOptional<UInt64>{};
-    const TOptional<UInt64> End = RequiredSize ? RHICheckedAdd( Offset, *RequiredSize ) : TOptional<UInt64>{};
+    const TOptional<UInt64> End = RHICheckedMultiply( static_cast<UInt64>( Count - 1U ), static_cast<UInt64>( Stride ) )
+                                      .AndThen(
+                                          [InMinimumStride] ( const UInt64 InCommandsSize ) noexcept
+    {
+        return RHICheckedAdd( InCommandsSize, static_cast<UInt64>( InMinimumStride ) );
+    } )
+                                      .AndThen( [this] ( const UInt64 InRequiredSize ) noexcept
+    {
+        return RHICheckedAdd( Offset, InRequiredSize );
+    } );
 
     if ( not End or *End > InBufferSize )
     {

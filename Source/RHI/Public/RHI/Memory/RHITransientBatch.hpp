@@ -22,9 +22,11 @@ namespace RHI
     struct RHI_EXPORT FRHITransientBatch
     {
         TVector<FRHITransientDesc> Requests;
+
         /** @return Success when every request is valid. */
         [[nodiscard]] FRHIExpected Validate () const noexcept;
     };
+
 } // namespace RHI
 
 } // namespace Lumen

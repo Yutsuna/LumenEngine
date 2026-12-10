@@ -17,6 +17,8 @@
 
 #include <Templates/Vector.hpp>
 
+#include <Tests/UnitTest.hpp>
+
 namespace Lumen
 {
 
@@ -38,7 +40,7 @@ namespace
 
     public:
 
-        FBenchPhaseActor ( const ActorID InId, const EActorTickPhase InPhase, TAtomic<UInt64> *InCounter ) noexcept
+        FBenchPhaseActor ( const FActorId InId, const EActorTickPhase InPhase, TAtomic<UInt64> *InCounter ) noexcept
             : AActor( InId ), Phase( InPhase ), Counter( InCounter )
         {
         }
@@ -78,7 +80,7 @@ namespace
 
     public:
 
-        explicit FBenchSinkActor ( const ActorID InId ) noexcept : AActor( InId )
+        explicit FBenchSinkActor ( const FActorId InId ) noexcept : AActor( InId )
         {
         }
 
@@ -87,14 +89,14 @@ namespace
             ProcessedTypes += InMessage.Type;
         }
 
-        [[nodiscard]] UInt32 GetProcessedTypes () const noexcept
+        [[nodiscard]] UInt64 GetProcessedTypes () const noexcept
         {
             return ProcessedTypes;
         }
 
     private:
 
-        UInt32 ProcessedTypes = 0U;
+        UInt64 ProcessedTypes = 0ULL;
     };
 
     /**
@@ -107,7 +109,7 @@ namespace
 
     public:
 
-        FBenchEmitterActor ( const ActorID InId, const ActorID InTarget ) noexcept : AActor( InId ), Target( InTarget )
+        FBenchEmitterActor ( const FActorId InId, const FActorId InTarget ) noexcept : AActor( InId ), Target( InTarget )
         {
         }
 
@@ -120,7 +122,7 @@ namespace
             const FMessage Message = FMessage::Make( 86U, GetId() );
             for ( UInt32 Index = 0U; Index < MessagesPerActorTick + 1U; ++Index )
             {
-                TExpected<void, EActorSendError> Result = TrySendMessage( Target, Message );
+                TExpected<void, EActorSendError> Result = SendMessage( Target, Message );
                 if ( not Result )
                 {
                     RejectedCount.fetch_add( 1U, std::memory_order_relaxed );
@@ -135,7 +137,7 @@ namespace
 
     private:
 
-        ActorID Target                = InvalidActorID;
+        FActorId Target               = InvalidActorId;
         TAtomic<UInt64> RejectedCount = { 0ULL };
     };
 
@@ -152,7 +154,9 @@ namespace
         for ( USize ActorIndex = 0ULL; ActorIndex < PhasedActorCount; ++ActorIndex )
         {
             const EActorTickPhase Phase = Phases[ActorIndex % 4ULL];
-            TSharedRef<AActor> Spawned  = InWorld.SpawnActor<FBenchPhaseActor>( Phase, InCounter );
+            auto SpawnedResult          = InWorld.SpawnActor<FBenchPhaseActor>( Phase, InCounter );
+            LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+            TSharedRef<AActor> Spawned = *SpawnedResult;
             Benchmarks::DoNotOptimize( Spawned );
         }
     }
@@ -175,13 +179,13 @@ LUMEN_BENCHMARK_ARGS( FWorldExecutor, MultiPhaseTick, 1, 2, 4 )
     TAtomic<UInt64> Counter = { 0ULL };
     PopulatePhasedActors( World, &Counter );
 
-    /** INFO: Untimed warm-up — the executor threads start on the first phase. */
-    static_cast<void>( World.TryTick( FrameDeltaTime ) );
+    /** INFO: Untimed warm-up: the executor threads start on the first phase. */
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     State.SetItemsPerIteration( PhasedActorCount );
     for ( auto _ : State )
     {
-        const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( FrameDeltaTime );
+        const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( FrameDeltaTime );
         Benchmarks::DoNotOptimize( Result );
     }
 
@@ -201,20 +205,22 @@ LUMEN_BENCHMARK_ARGS( FWorldExecutor, MessageFanOut, 1, 2, 4 )
     FWorld World( Desc );
     for ( USize ActorIndex = 0ULL; ActorIndex < FanOutActorCount; ++ActorIndex )
     {
-        TSharedRef<FBenchSinkActor> Sink = World.SpawnActor<FBenchSinkActor>();
+        auto SinkResult = World.SpawnActor<FBenchSinkActor>();
+        LUMEN_CHECK_HAS_VALUE( SinkResult );
+        TSharedRef<FBenchSinkActor> Sink = *SinkResult;
         Benchmarks::DoNotOptimize( Sink );
     }
 
-    const FMessage Message = FMessage::Make( 87U, InvalidActorID );
-    static_cast<void>( World.TryTick( FrameDeltaTime ) );
+    const FMessage Message = FMessage::Make( 87U, InvalidActorId );
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     State.SetItemsPerIteration( FanOutActorCount );
     for ( auto _ : State )
     {
-        const TExpected<void, EActorSendError> Routed = World.TryBroadcast( Message );
+        const TExpected<void, EActorSendError> Routed = World.Broadcast( Message );
         Benchmarks::DoNotOptimize( Routed );
 
-        const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( FrameDeltaTime );
+        const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( FrameDeltaTime );
         Benchmarks::DoNotOptimize( Result );
     }
 }
@@ -231,15 +237,20 @@ LUMEN_BENCHMARK_ARGS( FWorldExecutor, SaturatedOutbox, 1, 2, 4 )
     Desc.EmissionCapacity    = MessagesPerActorTick;
 
     FWorld World( Desc );
-    auto Sink    = World.SpawnActor<FBenchSinkActor>();
-    auto Emitter = World.SpawnActor<FBenchEmitterActor>( Sink->GetId() );
+    auto SinkResult = World.SpawnActor<FBenchSinkActor>();
+    LUMEN_CHECK_HAS_VALUE( SinkResult );
+    auto Sink = *SinkResult;
 
-    static_cast<void>( World.TryTick( FrameDeltaTime ) );
+    auto EmitterResult = World.SpawnActor<FBenchEmitterActor>( Sink->GetId() );
+    LUMEN_CHECK_HAS_VALUE( EmitterResult );
+    auto Emitter = *EmitterResult;
+
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
     State.SetItemsPerIteration( MessagesPerActorTick );
 
     for ( auto _ : State )
     {
-        const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( FrameDeltaTime );
+        const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( FrameDeltaTime );
         Benchmarks::DoNotOptimize( Result );
     }
 

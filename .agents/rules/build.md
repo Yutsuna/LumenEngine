@@ -24,7 +24,7 @@ setup script so no global tool can be picked up:
 .\Scripts\Windows\Setup.ps1 -Command "meson test -C Build"
 ```
 
-**Up to three build trees — compile every configured tree at the end of a task:**
+**Up to three build trees: compile every configured tree at the end of a task:**
 
 | Tree | Config |
 | --- | --- |
@@ -49,7 +49,7 @@ meson test -C Build SceneTests              # one named test target
 ./Build/Source/Meson/Tests/SceneTests       # test binary directly (filter = argv[1])
 ```
 
-**Gotcha — reconfigure after source changes:** `Private/`, `Tests/`, and
+**Gotcha: reconfigure after source changes:** `Private/`, `Tests/`, and
 `Benchmarks/` sources are discovered at configure time by
 `Scripts/Meson/MesonRGlobSourceFiles.py`
 (`Source/Meson/{Private,Tests,Benchmarks}/meson.build`). After adding,
@@ -78,8 +78,13 @@ The script runs `meson setup` for the available trees in parallel (`Build`,
 only to trees that already have a `build.ninja`. Only fall back to a manual reconfigure (e.g.
 `meson setup Build --reconfigure`) when you intentionally want to touch a
 single tree or need different flags. On a **fresh, unconfigured** tree, drop
-`--reconfigure` (it errors there — `commands/build-debug.md:24-25`); configure
-once, then use the script for later reconfigures.
+`--reconfigure` (the scripts add it only to trees that already have a
+`build.ninja`); configure once, then use the script for later reconfigures.
+
+**Hard rule (learned the hard way):** never hand-run `meson setup <tree> --reconfigure`
+as the routine refresh, and never wrap it in ad-hoc one-off commands: reconfiguring
+is the scripts' job, from an activated environment. A manual reconfigure is only for
+intentionally touching one tree with different flags.
 
 ## Toolchain (do not assume defaults)
 
@@ -95,7 +100,7 @@ once, then use the script for later reconfigures.
 - clangd cannot parse reflection code; `.clangd` strips `-freflection` for
   tooling. Don't "fix" that config by adding it back.
 - `meson.options`: `enable_testing`, `enable_benchmarking` (default true),
-  `enable_lto` (declared, release-oriented, default false — but **no meson
+  `enable_lto` (declared, release-oriented, default false: but **no meson
   file consumes it yet**, so `-Denable_lto` currently changes nothing; see
   `skills/meson-build-customization.md`).
 - The project default is `b_ndebug=if-release`: `LUMEN_ASSERT` traps in Debug

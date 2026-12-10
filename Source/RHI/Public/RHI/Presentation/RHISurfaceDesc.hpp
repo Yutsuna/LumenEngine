@@ -28,7 +28,7 @@ namespace RHI
         None,   ///< No payload.
         Null,   ///< Synthetic payload for headless and test backends.
         Window, ///< Opaque window handle, optionally paired with a display handle.
-        Count
+        Count,
     };
 
     /**

@@ -25,15 +25,15 @@ namespace
     [[nodiscard]] FWorldDesc MakeWorldDesc ( const UInt64 InWorldId ) noexcept
     {
         FWorldDesc Desc;
-        Desc.WorkerCount      = 1U;
-        Desc.MaxActors        = 16ULL;
-        Desc.WorldId          = InWorldId;
-        Desc.RenderCapacities = FRenderSnapshotCapacities{
+        Desc.WorkerCount = 1U;
+        Desc.MaxActors   = 16ULL;
+        Desc.WorldId     = InWorldId;
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = 16ULL,
             .MeshCapacity      = 16ULL,
             .CameraCapacity    = 16ULL,
             .LightCapacity     = 16ULL,
-        };
+        } );
         return Desc;
     }
 
@@ -42,7 +42,7 @@ namespace
     {
         auto Result = InRenderer.RequestRender( InFrameIndex );
         USize Spins = 0ULL;
-        while ( not Result and Result.Error() == ERendererError::QueueFull and Spins < 500000ULL )
+        while ( not Result and Result.Error().Code == ERendererError::QueueFull and Spins < 500000ULL )
         {
             ++Spins;
             FThread::Yield();
@@ -106,7 +106,7 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, CompletesOneThousandFramesWithoutLe
 
     for ( UInt64 FrameIndex = 1ULL; FrameIndex <= 1000ULL; ++FrameIndex )
     {
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 1.0 / 60.0 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
         RequestFrameOrWait( Renderer, FrameIndex );
     }
 
@@ -157,14 +157,14 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, ValidationOnReportsDeviceLossAndShu
         return;
     }
 
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 1.0 / 60.0 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
     RequestFrameOrWait( Renderer, 1ULL );
     WaitForSubmitted( Renderer, 1ULL );
     Renderer.SwapStatusBuffers();
     LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::Completed );
 
     LUMEN_CHECK_TRUE( Factory.InjectDeviceLost( **Device ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 1.0 / 60.0 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
     RequestFrameOrWait( Renderer, 2ULL );
 
     USize Spins        = 0ULL;

@@ -2,6 +2,7 @@
  * @file IRHIBufferPool.hpp
  * @brief Declares buffer recycling by compatible descriptor.
  */
+
 #pragma once
 
 #include <Memory/SharedPtr.hpp>
@@ -28,11 +29,14 @@ namespace RHI
 
         /** @brief Acquires a buffer matching InDesc. */
         [[nodiscard]] virtual TExpected<TSharedRef<IRHIBuffer>, FRHIError> Acquire ( const FRHIBufferDesc &InDesc ) noexcept = 0;
+
         /** @brief Returns a buffer for reuse after its completion value. */
         [[nodiscard]] virtual FRHIExpected Release ( TSharedRef<IRHIBuffer> InBuffer,
                                                      FRHITimelineValue InCompletion ) noexcept = 0;
+
         /** @brief Publishes the current GPU completion value so finished entries become reusable. */
         virtual void AdvanceCompleted ( FRHITimelineValue InCompleted ) noexcept = 0;
+
         /** @return Number of released entries still waiting for their completion value. */
         [[nodiscard]] virtual USize GetPendingCount () const noexcept = 0;
     };

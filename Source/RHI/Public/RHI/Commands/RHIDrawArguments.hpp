@@ -18,7 +18,7 @@ namespace RHI
     enum class ERHIIndexFormat : UInt8
     {
         Index16,
-        Index32
+        Index32,
     };
     struct RHI_EXPORT FRHIDrawArguments
     {

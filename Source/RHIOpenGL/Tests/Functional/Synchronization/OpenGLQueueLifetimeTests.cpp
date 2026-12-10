@@ -98,7 +98,7 @@ namespace
 
     /**
      * @brief First submissions on distinct queues create their replay executors concurrently,
-     *         outside the rank-1 SubmitMutex (module plan D5 / §1.4). */
+     *         outside the rank-1 SubmitMutex. */
     LUMEN_TEST( OpenGLQueueLifetime, ConcurrentFirstSubmissionsOnDistinctQueues )
     {
         const TExpected<TSharedRef<IRHIDevice>, FRHIError> Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice();

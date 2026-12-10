@@ -17,11 +17,12 @@ meson test -C Build SceneTests                         # one test target
 
 Notes:
 
-- Tests are in-house (`LUMEN_TEST`, `LUMEN_INTEGRATION_TEST` — no gtest);
+- Tests are in-house (`LUMEN_TEST`, `LUMEN_INTEGRATION_TEST`: no gtest);
   a failure exits **84**, not 1 (`Scripts/Meson/TestRunner.cpp`).
-- New/deleted/renamed test `.cpp` files need `meson setup Build --reconfigure`
-  before they are visible to the build (`rules/build.md`).
+- New/deleted/renamed test `.cpp` files need a reconfigure before they are
+  visible to the build: use the `BuildMeson` scripts, never a hand-run
+  `meson setup --reconfigure` as the routine refresh (`rules/build.md`).
 - Test binaries also see their module's `Private/` headers. Test dependencies
   come from `GlobalTestModules` (`Source/Meson/Tests/meson.build`), which
-  inherits the module's `Depends` — modules list `Core` there explicitly.
+  inherits the module's `Depends`: modules list `Core` there explicitly.
   Automatic Core injection is benchmark-only (`rules/testing.md`).

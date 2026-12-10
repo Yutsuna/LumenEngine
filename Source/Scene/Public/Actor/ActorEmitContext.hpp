@@ -18,18 +18,20 @@ namespace Lumen
 
 /**
  * @struct FActorEmission
- * @brief Message plus its deterministic routing key. */
+ * @brief Message plus its deterministic routing key.
+ */
 struct SCENE_EXPORT FActorEmission
 {
-    ActorID Target        = 0ULL;
-    ActorID Sender        = 0ULL;
+    FActorId Target       = 0ULL;
+    FActorId Sender       = 0ULL;
     UInt64 SenderSequence = 0ULL;
     FMessage Message;
 };
 
 /**
  * @class FActorEmitContext
- * @brief Actor-confined outbox merged only after a world phase fence. */
+ * @brief Actor-confined outbox merged only after a world phase fence.
+ */
 class SCENE_EXPORT FActorEmitContext final
 {
 public:
@@ -40,23 +42,31 @@ public:
     void Reserve ( USize InCapacity );
 
     /** @brief Appends an emission without growing the reserved outbox. */
-    [[nodiscard]] TExpected<void, EActorSendError> Emit ( ActorID InTarget, const FMessage &InMessage ) noexcept;
+    [[nodiscard]] TExpected<void, EActorSendError> Emit ( FActorId InTarget, const FMessage &InMessage ) noexcept;
 
     /** @brief Returns the emissions waiting for the serial world commit. */
     [[nodiscard]] TSpan<const FActorEmission> GetEmissions () const noexcept;
+
+    /** @brief Appends one actor event to the pending event outbox without growing the reserved storage.*/
+    [[nodiscard]] TExpected<void, EActorSendError> EmitEvent ( const FMessage &InMessage ) noexcept;
+
+    /** @brief Returns the events waiting for the serial world drain. */
+    [[nodiscard]] TSpan<const FMessage> GetPendingEvents () const noexcept;
 
     /** @brief Returns the frame associated with this outbox. */
     [[nodiscard]] UInt64 GetFrameIndex () const noexcept;
 
 private:
 
-    void Begin ( ActorID InSender, UInt64 InFrameIndex ) noexcept;
+    void Begin ( FActorId InSender, UInt64 InFrameIndex ) noexcept;
     [[nodiscard]] UInt64 AllocateCommandSequence () noexcept;
+    void ClearPendingEvents () noexcept;
 
 private:
 
     TVector<FActorEmission> Emissions;
-    ActorID Sender             = 0ULL;
+    TVector<FMessage> PendingEvents;
+    FActorId Sender            = 0ULL;
     UInt64 FrameIndex          = 0ULL;
     UInt64 NextSenderSequence  = 0ULL;
     UInt64 NextCommandSequence = 0ULL;

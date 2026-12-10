@@ -6,32 +6,19 @@
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Types/RHICapabilities.hpp>
 
+#include <HAL/LockGuard.hpp>
+#include <Logging/Logger.hpp>
+
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RendererSession.hpp>
 #include <Rendering/RenderSnapshotStream.hpp>
 
 #include <Templates/Unexpected.hpp>
 
-/**
- * Private
- */
-
 namespace
 {
 
-/** @brief Converts an executor failure into the facade's error set. */
-[[nodiscard]] Lumen::ERendererError ToRendererError ( const Lumen::ERenderExecutorError InError ) noexcept
-{
-    switch ( InError )
-    {
-    case Lumen::ERenderExecutorError::QueueFull:
-        return Lumen::ERendererError::QueueFull;
-    case Lumen::ERenderExecutorError::NotRunning:
-    case Lumen::ERenderExecutorError::AlreadyRunning:
-        return Lumen::ERendererError::NotRunning;
-    default:
-        return Lumen::ERendererError::ExecutorFailed;
-    }
-}
+LUMEN_LOG_DEFINE_CATEGORY( LogRendererSession, "RendererSession" );
 
 } // namespace
 
@@ -39,11 +26,11 @@ namespace
  * Public
  */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( const FRendererDesc &InDesc ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( const FRendererDesc &InDesc ) noexcept
 {
     if ( Executor.IsRunning() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::AlreadyRunning );
+        return RendererFailure( ERendererError::AlreadyRunning, "Renderer is already running." );
     }
 
     /**
@@ -53,7 +40,8 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( c
     if ( InDesc.SnapshotStream == nullptr or not InDesc.Extent.IsValid() or InDesc.CommandCapacity == 0ULL or
          InDesc.ProxyCapacity == 0ULL or InDesc.AssetCapacity == 0ULL ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Renderer desc requires a snapshot stream, a valid extent and non-zero capacities." );
     }
 
     /**
@@ -70,7 +58,7 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( c
     Backend = std::move( Selected );
     if ( not( *Backend.Device )->GetCapabilities().Supports( RHI::ERHICapabilityFlags::DynamicRendering ) ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::CapabilityUnsupported );
+        return RendererFailure( ERendererError::CapabilityUnsupported, "Device does not support dynamic rendering." );
     }
 
     /**
@@ -94,12 +82,18 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( c
      */
 
     Assets.Reset( InDesc.ProxyCapacity, InDesc.AssetCapacity );
-    LUMEN_TRY_EXPECT_ERROR( Assets.UploadPending( *Device, Resources->Channel.GetQueue() ) );
+    {
+        const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+        AssetInbox.clear();
+        AssetFailures.clear();
+    }
+    LUMEN_TRY( Assets.UploadPending( *Device, Resources->Channel.GetQueue() ) );
+    LUMEN_TRY( Assets.ActivatePendingMaterials() );
     Resources->Channel.SyncTimeline();
 
-    if ( InDesc.Feature and not InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ).HasValue() ) [[unlikely]]
+    if ( InDesc.Feature )
     {
-        return MakeUnexpected( ERendererError::RHICreationFailed );
+        LUMEN_TRY( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
     }
     Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device );
 
@@ -109,20 +103,17 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::Start ( c
 
     const TExpected<void, ERenderExecutorError> Started =
         Executor.Start( FRenderExecutorDesc{ .CommandCapacity = InDesc.CommandCapacity, .InitialExtent = InDesc.Extent }, *this );
-    if ( not Started ) [[unlikely]]
-    {
-        return MakeUnexpected( ToRendererError( Started.Error() ) );
-    }
+    LUMEN_TRY( Started );
     return {};
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::RequestRender ( const UInt64 InFrameIndex ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::RequestRender ( const UInt64 InFrameIndex ) noexcept
 {
     if ( not Executor.IsRunning() or SnapshotStream == nullptr ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::NotRunning );
+        return RendererFailure( ERendererError::NotRunning, "Renderer is not running." );
     }
 
     const FRenderFrameRequest Request{
@@ -131,31 +122,34 @@ Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::RequestRe
     };
 
     const TExpected<void, ERenderExecutorError> Result = Executor.Enqueue( FRenderCommand::MakeRender( Request ) );
-    if ( not Result ) [[unlikely]]
-    {
-        return MakeUnexpected( ToRendererError( Result.Error() ) );
-    }
+    LUMEN_TRY( Result );
     return {};
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError> Lumen::FRendererSession::RequestResize ( const FRenderExtent3D &InExtent ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::RequestResize ( const FRenderExtent3D &InExtent ) noexcept
 {
     if ( not InExtent.IsValid() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc, "Invalid extent." );
     }
     if ( not Executor.IsRunning() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::NotRunning );
+        return RendererFailure( ERendererError::NotRunning, "Renderer is not running." );
+    }
+
+    /**
+     * INFO: Record the latest extent before enqueueing: queued commands coalesce onto it when drained,
+     *       so a burst of intermediate extents (e.g. a maximize animation) rebuilds once, at the final size.
+     */
+    {
+        const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ ResizeMutex };
+        PendingResizeExtent.Emplace( InExtent );
     }
 
     const TExpected<void, ERenderExecutorError> Result = Executor.Enqueue( FRenderCommand::MakeResize( InExtent ) );
-    if ( not Result ) [[unlikely]]
-    {
-        return MakeUnexpected( ToRendererError( Result.Error() ) );
-    }
+    LUMEN_TRY( Result );
     return {};
 }
 
@@ -191,13 +185,49 @@ void Lumen::FRendererSession::SwapStatusBuffers () noexcept
 
 void Lumen::FRendererSession::HandleRenderCommand ( const FRenderCommand &InCommand, FRenderFrameStatus &InOutStatus ) noexcept
 {
+    /**
+     * INFO: Dynamic asset operations drain before the command itself, whatever its type:
+     *       a create enqueued before a frame is uploaded before that frame records, and a
+     *       release enqueued before a frame is erased before it records.
+     */
+
+    DrainAssetInbox();
+
     switch ( InCommand.Type )
     {
     case ERenderCommandType::RenderLatest:
         Loop->Render( InCommand.Frame, InOutStatus );
         break;
     case ERenderCommandType::Resize:
-        Loop->Resize( InCommand.Extent, InOutStatus );
+    {
+        /**
+         * INFO: Drain the latest requested extent: superseded commands queued behind a newer request
+         *       re-apply LastResizeExtent and dedup-hit in the loop instead of rebuilding at stale sizes.
+         */
+        FRenderExtent3D AppliedExtent = InCommand.Extent;
+        {
+            const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ ResizeMutex };
+            if ( PendingResizeExtent )
+            {
+                AppliedExtent = *PendingResizeExtent;
+                PendingResizeExtent.Reset();
+            }
+            else if ( LastResizeExtent )
+            {
+                AppliedExtent = *LastResizeExtent;
+            }
+            LastResizeExtent.Emplace( AppliedExtent );
+        }
+        if ( AppliedExtent != InCommand.Extent )
+        {
+            LUMEN_LOG_WARNING( LogRendererSession,
+                               "Resize to {}x{} superseded by {}x{}: intermediate extent dropped (coalesced).",
+                               InCommand.Extent.Width, InCommand.Extent.Height, AppliedExtent.Width, AppliedExtent.Height );
+        }
+        Loop->Resize( AppliedExtent, InOutStatus );
+        break;
+    }
+    case ERenderCommandType::AssetsChanged:
         break;
     case ERenderCommandType::Shutdown:
         Loop->Shutdown( InOutStatus );
@@ -205,6 +235,11 @@ void Lumen::FRendererSession::HandleRenderCommand ( const FRenderCommand &InComm
     case ERenderCommandType::RecreateDevice:
         InOutStatus.Result = ERenderFrameResult::InvalidState;
         break;
+    }
+
+    if ( Loop )
+    {
+        Executor.SetLastError( Loop->TakeLastError() );
     }
 }
 
@@ -224,14 +259,116 @@ const Lumen::FString &Lumen::FRendererSession::GetDeviceName () const noexcept
 
 /* */
 
-Lumen::TExpected<void, Lumen::ERendererError>
+Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRendererSession::RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
 {
     if ( Executor.IsRunning() ) [[unlikely]]
     {
-        return MakeUnexpected( ERendererError::InvalidDesc );
+        return RendererFailure( ERendererError::InvalidDesc, "Geometry must be registered before the renderer starts." );
     }
     return Assets.RegisterGeometry( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RegisterMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept
+{
+    if ( Executor.IsRunning() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "Materials must be registered before the renderer starts." );
+    }
+    return Assets.RegisterPendingMaterial( InDesc );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestCreateGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
+{
+    if ( not InDesc.Id.IsValid() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "Dynamic geometry creation requires a valid geometry id." );
+    }
+    LUMEN_TRY( ValidateRenderGeometry( InDesc.Positions, InDesc.Colors, InDesc.Indices ) );
+
+    FAssetInboxItem Item;
+    Item.Kind       = EAssetInboxKind::CreateGeometry;
+    Item.GeometryId = InDesc.Id;
+    Item.Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
+    if ( not InDesc.Colors.empty() )
+    {
+        Item.Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
+    }
+    Item.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestCreateMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept
+{
+    /**
+     * INFO: Identity and retained set are programming-error checks answered synchronously;
+     *       culling definition, duplicates and capacity are registry decisions diagnosed on
+     *       the render thread through DrainAssetFailures.
+     */
+
+    if ( not InDesc.Id.IsValid() or InDesc.Shaders.Get() == nullptr ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Dynamic material creation requires a valid material id and a shader set." );
+    }
+
+    FAssetInboxItem Item;
+    Item.Kind       = EAssetInboxKind::CreateMaterial;
+    Item.MaterialId = InDesc.Id;
+    Item.Shaders    = InDesc.Shaders;
+    Item.Cull       = InDesc.Cull;
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestReleaseGeometry ( const FRenderGeometryId InId ) noexcept
+{
+    if ( not InId.IsValid() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "Dynamic geometry release requires a valid geometry id." );
+    }
+
+    FAssetInboxItem Item;
+    Item.Kind       = EAssetInboxKind::ReleaseGeometry;
+    Item.GeometryId = InId;
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestReleaseMaterial ( const FRenderMaterialId InId ) noexcept
+{
+    if ( not InId.IsValid() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "Dynamic material release requires a valid material id." );
+    }
+
+    FAssetInboxItem Item;
+    Item.Kind       = EAssetInboxKind::ReleaseMaterial;
+    Item.MaterialId = InId;
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
+Lumen::TVector<Lumen::FRenderAssetFailure> Lumen::FRendererSession::DrainAssetFailures () noexcept
+{
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+    TVector<FRenderAssetFailure> Failures;
+    Failures.swap( AssetFailures );
+    return Failures;
 }
 
 /* */
@@ -248,9 +385,143 @@ const Lumen::FRenderFrameStatus &Lumen::FRendererSession::GetStatus () const noe
     return Executor.GetStatus();
 }
 
+/* */
+
+const Lumen::TOptional<Lumen::FRendererError> &Lumen::FRendererSession::GetLastError () const noexcept
+{
+    return Executor.GetLastError();
+}
+
 /**
  * Private
  */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::PublishAssetItem ( FAssetInboxItem InItem ) noexcept
+{
+    if ( not Executor.IsRunning() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::NotRunning, "Dynamic asset requests require a running renderer." );
+    }
+
+    /**
+     * INFO: The item stays in the inbox until the render thread drains it; the executor marker
+     *       is only a wake-up hint. Enqueue is non-blocking and a full queue rejects (and loses)
+     *       the marker without retry, so QueueFull must never drop or roll back the item: any
+     *       later accepted command drains the inbox at its head. Only NotRunning rolls back,
+     *       because no later command can ever arrive. The mutex is held across push+enqueue so
+     *       the recorded index stays exact; the render thread never holds AssetMutex while
+     *       touching the executor, so the lock order cannot invert.
+     */
+
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+    const USize ItemIndex = AssetInbox.size();
+    AssetInbox.push_back( std::move( InItem ) );
+
+    const TExpected<void, ERenderExecutorError> Enqueued =
+        Executor.Enqueue( FRenderCommand::MakeSimple( ERenderCommandType::AssetsChanged ) );
+    if ( not Enqueued and Enqueued.Error() == ERenderExecutorError::NotRunning ) [[unlikely]]
+    {
+        AssetInbox.erase( AssetInbox.begin() + static_cast<ISize>( ItemIndex ) );
+        return RendererFailure( ERendererError::ExecutorFailed,
+                                "Renderer executor stopped before the asset request was queued." );
+    }
+    return {};
+}
+
+/* */
+
+void Lumen::FRendererSession::DrainAssetInbox () noexcept
+{
+    /**
+     * INFO: Swap the queue out under the mutex, then process without holding it: uploads submit
+     *       to the device and must never block control-thread producers. Runs at the head of
+     *       every dequeued command, so progress needs only one later accepted command.
+     */
+
+    TVector<FAssetInboxItem> Items;
+    {
+        const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+        Items.swap( AssetInbox );
+    }
+    if ( Items.empty() ) [[unlikely]]
+    {
+        return;
+    }
+    if ( not Backend.Device or not Resources )
+    {
+        /**
+         * INFO: Unreachable in the current lifecycle (commands only run post-Start, when both
+         *       exist), but swapped items must never be silently destroyed: re-queue them at
+         *       the front so the no-loss invariant survives any future lifecycle change.
+         */
+
+        const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+        AssetInbox.insert( AssetInbox.begin(), std::make_move_iterator( Items.begin() ), std::make_move_iterator( Items.end() ) );
+        return;
+    }
+
+    RHI::IRHIDevice &Device  = **Backend.Device;
+    RHI::IRHIQueue &Queue    = Resources->Channel.GetQueue();
+    const auto RecordFailure = [this] ( const FRenderAssetFailure &InFailure ) noexcept
+    {
+        const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+        AssetFailures.push_back( InFailure );
+    };
+
+    for ( FAssetInboxItem &Item : Items )
+    {
+        switch ( Item.Kind )
+        {
+        case EAssetInboxKind::CreateGeometry:
+        {
+            const FRenderGeometryAssetDesc Desc{
+                .Id        = Item.GeometryId,
+                .Positions = { Item.Positions.data(), Item.Positions.size() },
+                .Colors    = { Item.Colors.data(), Item.Colors.size() },
+                .Indices   = { Item.Indices.data(), Item.Indices.size() },
+            };
+            const TExpected<void, FRendererError> Uploaded = Assets.UploadGeometryNow( Device, Queue, Desc );
+            if ( not Uploaded ) [[unlikely]]
+            {
+                RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::Geometry,
+                                                    .Id      = Item.GeometryId.GetValue(),
+                                                    .Message = std::move( Uploaded ).Error().Message } );
+            }
+            break;
+        }
+        case EAssetInboxKind::CreateMaterial:
+        {
+            const FRenderMaterialAssetDesc Desc{ .Id = Item.MaterialId, .Shaders = Item.Shaders, .Cull = Item.Cull };
+            const TExpected<void, FRendererError> Registered = Assets.RegisterMaterial( Desc );
+            if ( not Registered ) [[unlikely]]
+            {
+                RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::Material,
+                                                    .Id      = Item.MaterialId.GetValue(),
+                                                    .Message = std::move( Registered ).Error().Message } );
+            }
+            break;
+        }
+        case EAssetInboxKind::ReleaseGeometry:
+            static_cast<void>( Assets.ReleaseGeometry( Item.GeometryId ) );
+            break;
+        case EAssetInboxKind::ReleaseMaterial:
+            static_cast<void>( Assets.ReleaseMaterial( Item.MaterialId ) );
+            break;
+        }
+    }
+
+    /**
+     * INFO: The pipeline cache lives in the forward pass; the drain is its eviction trigger.
+     *       Same (render) thread on both sides, so this is plain wiring, no synchronization.
+     */
+
+    if ( Loop )
+    {
+        Loop->EvictUnusedPipelines();
+    }
+}
+
+/* */
 
 Lumen::FRendererSession &Lumen::FRendererInternalAccess::Get ( FRenderer &InRenderer ) noexcept
 {
@@ -265,4 +536,12 @@ void Lumen::FRendererInternalAccess::SetInjectedDevice ( FRenderer &InRenderer,
 {
     InRenderer.Session->InjectedDevice.Emplace( std::move( InDevice ) );
     InRenderer.Session->InjectedSwapchain = std::move( InSwapchain );
+}
+
+/* */
+
+Lumen::USize Lumen::FRendererInternalAccess::GetPipelineCacheSize ( FRenderer &InRenderer ) noexcept
+{
+    FRendererSession &Session = Get( InRenderer );
+    return Session.Loop ? Session.Loop->GetPipelineCacheSize() : 0ULL;
 }

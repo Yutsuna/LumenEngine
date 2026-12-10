@@ -12,7 +12,7 @@
 namespace
 {
 
-Lumen::Launch::FLaunchGameBootstrap &GameBootstrapStorage () noexcept
+inline Lumen::Launch::FLaunchGameBootstrap &GameBootstrapStorage () noexcept
 {
 
     /**

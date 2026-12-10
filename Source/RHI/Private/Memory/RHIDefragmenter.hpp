@@ -27,6 +27,8 @@ namespace RHI
         /** @brief Creates a defragmenter identity. */
         explicit FRHIDefragmenter ( FRHIObjectId InId ) noexcept;
 
+    public:
+
         TExpected<FRHIDefragPlan, FRHIError> BuildPlan ( TSpan<const FRHIAllocation> InAllocations ) noexcept override;
 
         FRHIExpected Execute ( const FRHIDefragPlan &InPlan ) noexcept override;

@@ -3,33 +3,11 @@
  * @brief Single-thread render command executor implementation.
  */
 
+#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderExecutor.hpp>
 
 #include <HAL/LockGuard.hpp>
 #include <Thread/MPSCQueue.hpp>
-
-/**
- * Private
- */
-
-namespace
-{
-
-/** @brief Translates the bounded queue's capacity failure into the public executor error set. */
-[[nodiscard]] Lumen::ERenderExecutorError ToExecutorError ( const Lumen::Thread::EMPSCQueueError InError ) noexcept
-{
-    switch ( InError )
-    {
-    case Lumen::Thread::EMPSCQueueError::QueueFull:
-        return Lumen::ERenderExecutorError::QueueFull;
-    case Lumen::Thread::EMPSCQueueError::NotInitialized:
-        return Lumen::ERenderExecutorError::NotRunning;
-    default:
-        return Lumen::ERenderExecutorError::QueueFull;
-    }
-}
-
-} // namespace
 
 /**
  * Public
@@ -65,10 +43,7 @@ Lumen::TExpected<void, Lumen::ERenderExecutorError> Lumen::FRenderExecutor::Star
 
     TUniquePtr<Thread::TMPSCQueue<FRenderCommand>> Queue       = MakeUnique<Thread::TMPSCQueue<FRenderCommand>>();
     const TExpected<void, Thread::EMPSCQueueError> Initialized = Queue->Initialize( InDesc.CommandCapacity );
-    if ( not Initialized ) [[unlikely]]
-    {
-        return MakeUnexpected( ERenderExecutorError::QueueCreationFailed );
-    }
+    LUMEN_TRY( Initialized );
 
     {
         /**
@@ -159,7 +134,7 @@ Lumen::TExpected<void, Lumen::ERenderExecutorError> Lumen::FRenderExecutor::Enqu
 
         ActiveProducers.fetch_sub( 1ULL, std::memory_order_release );
         RejectedCommandCount.fetch_add( 1ULL, std::memory_order_relaxed );
-        return MakeUnexpected( ToExecutorError( Result.Error() ) );
+        return MakeUnexpected( ConvertError( Internal::TErrorTag<ERenderExecutorError>{}, Result.Error() ) );
     }
 
     SignalWork();
@@ -220,6 +195,7 @@ Lumen::Bool Lumen::FRenderExecutor::IsRunning () const noexcept
 void Lumen::FRenderExecutor::SwapStatusBuffers () noexcept
 {
     StatusBuffer.SwapReadBuffers();
+    LastErrorBuffer.SwapReadBuffers();
 }
 
 /* */
@@ -227,6 +203,20 @@ void Lumen::FRenderExecutor::SwapStatusBuffers () noexcept
 const Lumen::FRenderFrameStatus &Lumen::FRenderExecutor::GetStatus () const noexcept
 {
     return StatusBuffer.ReadBuffer();
+}
+
+/* */
+
+void Lumen::FRenderExecutor::SetLastError ( TOptional<FRendererError> InError ) noexcept
+{
+    LastErrorBuffer.WriteBuffer( std::move( InError ) );
+}
+
+/* */
+
+const Lumen::TOptional<Lumen::FRendererError> &Lumen::FRenderExecutor::GetLastError () const noexcept
+{
+    return LastErrorBuffer.ReadBuffer();
 }
 
 /* */

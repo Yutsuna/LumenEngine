@@ -23,9 +23,9 @@ namespace Lumen
 namespace
 {
 
-    [[nodiscard]] ActorID AllocateActorIdForTest ()
+    [[nodiscard]] FActorId AllocateActorIdForTest ()
     {
-        const TExpected<ActorID, EActorSpawnError> Result = Internal::FActorRegistry::AllocateId();
+        const TExpected<FActorId, EActorSpawnError> Result = Internal::FActorRegistry::AllocateId();
         LUMEN_CHECK_HAS_VALUE( Result );
         return *Result;
     }
@@ -43,7 +43,7 @@ class FTestActor final : public AActor
 
 public:
 
-    explicit FTestActor ( const ActorID InId ) noexcept : AActor( InId )
+    explicit FTestActor ( const FActorId InId ) noexcept : AActor( InId )
     {
         /**
          *
@@ -78,7 +78,7 @@ class FAltTestActor final : public AActor
 
 public:
 
-    explicit FAltTestActor ( const ActorID InId ) noexcept : AActor( InId )
+    explicit FAltTestActor ( const FActorId InId ) noexcept : AActor( InId )
     {
         /**
          *
@@ -87,7 +87,7 @@ public:
 
     void Receive ( const FMessage &InMessage ) noexcept override
     {
-        ReceivedTypes.push_back( InMessage.Type );
+        ReceivedTypes.push_back( static_cast<UInt32>( InMessage.Type ) );
     }
 
     [[nodiscard]] const TVector<UInt32> &GetReceivedTypes () const noexcept
@@ -117,7 +117,7 @@ struct FInvalidActor
 
 LUMEN_TEST( AActor_Construct, AssignsProvidedId )
 {
-    const ActorID ActorId = AllocateActorIdForTest();
+    const FActorId ActorId = AllocateActorIdForTest();
 
     const FTestActor Actor( ActorId );
 
@@ -126,7 +126,7 @@ LUMEN_TEST( AActor_Construct, AssignsProvidedId )
 
 LUMEN_TEST( AActor_Construct, GetRefMatchesActorId )
 {
-    const ActorID ActorId = AllocateActorIdForTest();
+    const FActorId ActorId = AllocateActorIdForTest();
 
     const FTestActor Actor( ActorId );
     const FActorRef ActorRef = Actor.GetRef();
@@ -217,7 +217,7 @@ LUMEN_TEST( AActor_MailboxProcessing, DeliversEveryPendingMessageInOrder )
     for ( UInt32 ExpectedIndex = 0U; ExpectedIndex < 16U; ++ExpectedIndex )
     {
         LUMEN_CHECK_EQ( Received[ExpectedIndex].Type, ExpectedIndex );
-        LUMEN_CHECK_EQ( Received[ExpectedIndex].GetPayload<Int32>(), static_cast<Int32>( ExpectedIndex ) );
+        LUMEN_CHECK_EQ( Received[ExpectedIndex].GetPayloadUnchecked<Int32>(), static_cast<Int32>( ExpectedIndex ) );
     }
 }
 
@@ -275,7 +275,7 @@ LUMEN_TEST( AActor_MailboxProcessing, DeliversTypedPayload )
     LUMEN_CHECK_EQ( Received.size(), 1ULL );
     LUMEN_CHECK_EQ( Received[0].Sender, 400ULL );
     LUMEN_CHECK_EQ( Received[0].Type, TickType );
-    LUMEN_CHECK_TRUE( Received[0].GetPayload<FTickPayload>().DeltaTime == 33.3 );
+    LUMEN_CHECK_TRUE( Received[0].GetPayloadUnchecked<FTickPayload>().DeltaTime == 33.3 );
 }
 
 /**
@@ -300,7 +300,7 @@ LUMEN_TEST( AActor_MailboxQueuing, QueuedCopyDetachesFromSource )
     LUMEN_CHECK_EQ( Received.size(), 1ULL );
     LUMEN_CHECK_EQ( Received[0].Sender, 22ULL );
     LUMEN_CHECK_EQ( Received[0].Type, 11U );
-    LUMEN_CHECK_EQ( Received[0].GetPayload<Int32>(), 44 );
+    LUMEN_CHECK_EQ( Received[0].GetPayloadUnchecked<Int32>(), 44 );
     LUMEN_CHECK_EQ( Mutable.Sender, 1ULL );
     LUMEN_CHECK_EQ( Mutable.Type, 99U );
 }
@@ -327,7 +327,7 @@ LUMEN_TEST( AActor_MailboxQueuing, ReserveHandlesBurstWithoutAllocation )
 
 LUMEN_TEST( AActor_Lifetime, DestructionWithPendingMessagesIsSound )
 {
-    const ActorID ActorId = AllocateActorIdForTest();
+    const FActorId ActorId = AllocateActorIdForTest();
 
     {
         FTestActor Actor( ActorId );
@@ -341,7 +341,7 @@ LUMEN_TEST( AActor_Lifetime, DestructionWithPendingMessagesIsSound )
      *       ID can never be respawned as-is: a fresh allocation hands back the same
      *       slot carrying the bumped generation.
      */
-    const ActorID RebornId = AllocateActorIdForTest();
+    const FActorId RebornId = AllocateActorIdForTest();
 
     FTestActor RebornActor( RebornId );
 

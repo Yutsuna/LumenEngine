@@ -31,21 +31,22 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICapabilities::Validate () const noexcep
 
     if ( ( RawFeatures & ~KnownMask ) != 0ULL ) [[unlikely]]
     {
-        return TUnexpected<FRHIError>( MakeRHIUnsupported( ERHIErrorCondition::Capability, "Unknown capability bits are set" ) );
+        return MakeUnexpected<FRHIError>(
+            MakeRHIUnsupported( ERHIErrorCondition::Capability, "Unknown capability bits are set" ) );
     }
 
     for ( USize First = 0U; First < ShaderFormats.size(); ++First )
     {
         if ( not IsKnownRHIShaderFormat( ShaderFormats[First] ) )
         {
-            return TUnexpected<FRHIError>(
+            return MakeUnexpected<FRHIError>(
                 MakeRHIUnsupported( ERHIErrorCondition::Shader, "Unknown shader format is advertised" ) );
         }
         for ( USize Second = First + 1U; Second < ShaderFormats.size(); ++Second )
         {
             if ( ShaderFormats[First] == ShaderFormats[Second] )
             {
-                return TUnexpected<FRHIError>(
+                return MakeUnexpected<FRHIError>(
                     MakeRHIUnsupported( ERHIErrorCondition::Shader, "Shader formats must not contain duplicates" ) );
             }
         }

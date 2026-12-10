@@ -19,11 +19,20 @@ struct FAssembledProgram final
     FRenderShaderRef VertexShader;
     FRenderShaderRef PixelShader;
     FRenderBindingLayoutRef BindingLayout;
+    FRenderBindingSetRef BindingSet;
     FRenderPipelineRef Pipeline;
-    UInt32 SlotCount     = 0U;
     UInt32 ConstantBytes = 0U;
-    UInt64 LayoutKey     = 0ULL;
 };
+
+/**
+ * @brief Reconciles the format and inline-constant block of one compiled vertex/pixel pair.
+ * @details Single implementation shared by the program loader and the program assembler:
+ *          both stages must share one format, and their inline-constant blocks must agree
+ *          whenever both stages declare one (the larger size wins otherwise).
+ */
+[[nodiscard]] FShaderCompileStatus ReconcileProgramOutputs ( const FShaderCompileOutput &InVertex,
+                                                             const FShaderCompileOutput &InPixel,
+                                                             UInt32 &OutConstantBytes ) noexcept;
 
 /**
  * @class FShaderProgramAssembler

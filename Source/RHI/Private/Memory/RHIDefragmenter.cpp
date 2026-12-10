@@ -9,6 +9,7 @@
 #include <RHI/Utilities/RHIAlignment.hpp>
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
+#include <Algo/Any.hpp>
 #include <Algo/Sort.hpp>
 #include <Templates/Hash.hpp>
 
@@ -22,27 +23,38 @@ Lumen::RHI::FRHIDefragmenter::FRHIDefragmenter ( const FRHIObjectId InId ) noexc
     /* */
 }
 
+/* */
+
 LUMEN_RHI_OBJECT_FORWARDERS( RHI, FRHIDefragmenter )
+
+/* */
+
 Lumen::TExpected<Lumen::RHI::FRHIDefragPlan, Lumen::RHI::FRHIError>
 Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAllocations ) noexcept
 {
     TVector<FRHIAllocation> Sorted;
     Sorted.reserve( InAllocations.size() );
+
     for ( const FRHIAllocation &Allocation : InAllocations )
     {
         if ( not Allocation.IsValid() )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid live allocation" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid live allocation" ) );
         }
         Sorted.push_back( Allocation );
     }
+
     if ( Sorted.empty() )
     {
         return FRHIDefragPlan{};
     }
-    Algo::StableSort( Sorted, [] ( const FRHIAllocation &InLeft, const FRHIAllocation &InRight ) noexcept
+    Algo::Sort( Sorted, [] ( const FRHIAllocation &InLeft, const FRHIAllocation &InRight ) noexcept
     {
-        return InLeft.Offset < InRight.Offset;
+        if ( InLeft.Offset != InRight.Offset )
+        {
+            return InLeft.Offset < InRight.Offset;
+        }
+        return InLeft.Id.GetValue() < InRight.Id.GetValue();
     } );
 
     Bool bHasPrevious  = false;
@@ -52,11 +64,11 @@ Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAl
         const TOptional<UInt64> End = RHICheckedAdd( Allocation.Offset, Allocation.Size );
         if ( not End )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Live allocation range overflows" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Live allocation range overflows" ) );
         }
         if ( bHasPrevious and Allocation.Offset < PreviousEnd )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Overlapping live allocations" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Overlapping live allocations" ) );
         }
         PreviousEnd  = *End;
         bHasPrevious = true;
@@ -69,12 +81,12 @@ Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAl
         const TOptional<UInt64> AlignedOffset = RHIAlignUp( Cursor, Allocation.Alignment );
         if ( not AlignedOffset )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid defragmentation alignment" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Invalid defragmentation alignment" ) );
         }
         const TOptional<UInt64> End = RHICheckedAdd( *AlignedOffset, Allocation.Size );
         if ( not End )
         {
-            return TUnexpected<FRHIError>( MakeRHIInvalidMemory( "Defragmentation range overflows" ) );
+            return MakeUnexpected<FRHIError>( MakeRHIInvalidMemory( "Defragmentation range overflows" ) );
         }
         FRHIAllocation Destination = Allocation;
         Destination.Offset         = *AlignedOffset;
@@ -93,20 +105,25 @@ Lumen::RHI::FRHIDefragmenter::BuildPlan ( const TSpan<const FRHIAllocation> InAl
     return Plan;
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIDefragmenter::Execute ( const FRHIDefragPlan &InPlan ) noexcept
 {
-    LUMEN_EXPECT( _, InPlan.Validate() );
-    for ( const FRHIDefragMove &Move : InPlan.Moves )
+    LUMEN_TRY( InPlan.Validate() );
+
+    if ( Algo::AnyOf( InPlan.Moves, [&InPlan] ( const FRHIDefragMove &InMove ) noexcept -> Bool
     {
-        if ( not IsRHICompletionReached( InPlan.ObservedCompletion, Move.Completion ) )
-        {
-            return TUnexpected<FRHIError>(
-                MakeRHIInvalidState( ERHIErrorCondition::Memory, "Defragmentation source is still in use by the GPU" ) );
-        }
+        return not IsRHICompletionReached( InPlan.ObservedCompletion, InMove.Completion );
+    } ) )
+    {
+        return MakeUnexpected<FRHIError>(
+            MakeRHIInvalidState( ERHIErrorCondition::Memory, "Defragmentation source is still in use by the GPU" ) );
     }
-    for ( const FRHIDefragMove &Move : InPlan.Moves )
+
+    Algo::ForEach( InPlan.Moves, [] ( const FRHIDefragMove &Move )
     {
         GetRHIAllocationObserverRegistry().NotifyMoved( Move.Source, Move.Destination );
-    }
+    } );
+
     return {};
 }

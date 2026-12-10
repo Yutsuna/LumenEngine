@@ -176,7 +176,7 @@ namespace
     }
 
     /**
-     *  Named components (X/Y/Z/W, R/G/B/A, S/T/P/Q, Width/Height)  — same storage
+     *  Named components (X/Y/Z/W, R/G/B/A, S/T/P/Q, Width/Height) : same storage
      */
 
     LUMEN_TEST( Vec_Components, XAliasesRAndS )

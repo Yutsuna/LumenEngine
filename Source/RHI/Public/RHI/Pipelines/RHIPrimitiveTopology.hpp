@@ -24,7 +24,7 @@ namespace RHI
         LineStrip,
         TriangleList,
         TriangleStrip,
-        PatchList
+        PatchList,
     };
 
 } // namespace RHI

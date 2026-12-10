@@ -2,6 +2,7 @@
  * @file RHILinearAllocator.hpp
  * @brief Declares a bounded bump allocator.
  */
+
 #pragma once
 
 #include <HAL/PlatformMutex.hpp>
@@ -33,6 +34,8 @@ namespace RHI
          * @param InCapacity Total number of bytes available before exhaustion.
          */
         explicit FRHILinearAllocator ( UInt64 InCapacity ) noexcept;
+
+    public:
 
         /**
          * @brief Reserves the next available aligned range.

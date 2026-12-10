@@ -44,11 +44,11 @@ struct SCENE_EXPORT FCameraComponentDesc final
 
 /**
  * @struct FCameraComponent
- * @brief One camera component owned by a weak ActorID, never by an actor object.
+ * @brief One camera component owned by a weak FActorId, never by an actor object.
  */
 struct SCENE_EXPORT FCameraComponent final
 {
-    ActorID Id = InvalidActorID;
+    FActorId Id = InvalidActorId;
 
     Maths::FMat4x4f View       = Maths::FMat4x4f::Identity();
     Maths::FMat4x4f Projection = Maths::FMat4x4f::Identity();

@@ -155,8 +155,7 @@ Lumen::RHIVulkan::FVulkanTransientResourceAllocator::Allocate ( const RHI::FRHIT
                                                         .Alignment   = Request.Requirements.Alignment,
                                                         .MemoryClass = ArenaClass } ) );
         Allocation.Heap = Heap.Get();
-        Result.push_back(
-            RHI::FRHITransientAllocation{ .Allocation = Allocation, .ResourceId = {}, .Lifetime = Request.Lifetime } );
+        Result.push_back( RHI::FRHITransientAllocation{ .Allocation = Allocation, .Lifetime = Request.Lifetime } );
     }
     return Result;
 }

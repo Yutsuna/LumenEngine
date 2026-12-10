@@ -12,5 +12,5 @@ ModuleDefinition = {
     'Tests' : 'Tests',
     'Benchmarks' : 'Benchmarks',
     'BenchmarkTestDependency' : true,
-    'Depends' : ['Core', 'Scene', 'Renderer', 'AppCore'],
+    'Depends' : ['Core', 'Scene', 'Renderer', 'ShaderCompiler', 'AppCore'],
 }

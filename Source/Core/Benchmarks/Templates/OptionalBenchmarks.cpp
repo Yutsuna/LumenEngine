@@ -36,7 +36,7 @@ LUMEN_NO_INLINE Lumen::Int32 PassRaw ( const Lumen::Int32 InValue ) noexcept
  */
 
 /**
- * Micro: F2 — copy-construct TOptional<Int32> across a non-inlined boundary.
+ * Micro: F2: copy-construct TOptional<Int32> across a non-inlined boundary.
  * The comparison includes harness and call costs; it is not a pure ABI ratio.
  */
 LUMEN_BENCHMARK( TOptional, ReturnByValue )
@@ -59,7 +59,7 @@ LUMEN_BENCHMARK( TOptional, ReturnByValue )
 }
 
 /**
- * Micro: baseline for ReturnByValue — same boundary, trivial payload.
+ * Micro: baseline for ReturnByValue: same boundary, trivial payload.
  */
 LUMEN_BENCHMARK( TOptional, RawReturnByValue )
 {

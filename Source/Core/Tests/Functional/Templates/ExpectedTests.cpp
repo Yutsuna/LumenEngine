@@ -137,7 +137,7 @@ namespace
 
     TExpected<void, EExpectedTestError> ExpectVoid ( const TExpected<void, EExpectedTestError> &InExpected )
     {
-        LUMEN_EXPECT( _, InExpected );
+        LUMEN_TRY( InExpected );
         return {};
     }
 
@@ -157,7 +157,7 @@ namespace
                                                           Int32 &InOutCalls )
     {
         ++InOutCalls;
-        LUMEN_TRY_EXPECT_ERROR( InExpected );
+        LUMEN_TRY( InExpected );
         ++InOutCalls;
         return 21;
     }
@@ -165,7 +165,7 @@ namespace
     TExpected<void, EExpectedTestError> TryExpectVoid ( const TExpected<void, EExpectedTestError> &InExpected, Int32 &InOutCalls )
     {
         ++InOutCalls;
-        LUMEN_TRY_EXPECT_ERROR( InExpected );
+        LUMEN_TRY( InExpected );
         ++InOutCalls;
         return {};
     }
@@ -174,6 +174,55 @@ namespace
     {
         LUMEN_EXPECT_AS( Value, InExpected, EExpectedTestError::ErrorB );
         return Value;
+    }
+
+    struct FMoveOnlyValue
+    {
+        Int32 Value = 0;
+
+        FMoveOnlyValue () = default;
+        explicit FMoveOnlyValue ( const Int32 InValue ) noexcept : Value( InValue )
+        {
+            /* */
+        }
+
+        FMoveOnlyValue ( const FMoveOnlyValue & )           = delete;
+        FMoveOnlyValue &operator=( const FMoveOnlyValue & ) = delete;
+        FMoveOnlyValue ( FMoveOnlyValue && )                = default;
+        FMoveOnlyValue &operator=( FMoveOnlyValue && )      = default;
+    };
+
+    TExpected<void, EExpectedTestError> AssignThroughExpectInto ( Int32 &OutValue,
+                                                                  const TExpected<Int32, EExpectedTestError> &InExpected )
+    {
+        LUMEN_EXPECT_INTO( OutValue, InExpected );
+        return {};
+    }
+
+    TExpected<void, EExpectedTestError> MoveThroughExpectInto ( FMoveOnlyValue &OutValue,
+                                                                TExpected<FMoveOnlyValue, EExpectedTestError> &&InExpected )
+    {
+        LUMEN_EXPECT_INTO( OutValue, std::move( InExpected ) );
+        return {};
+    }
+
+    TExpected<void, EExpectedTestError> AssignTwiceThroughExpectInto ( Int32 &OutValue,
+                                                                       const TExpected<Int32, EExpectedTestError> &InFirst,
+                                                                       const TExpected<Int32, EExpectedTestError> &InSecond )
+    {
+        LUMEN_EXPECT_INTO( OutValue, InFirst );
+        LUMEN_EXPECT_INTO( OutValue, InSecond );
+        return {};
+    }
+
+    TExpected<void, EExpectedTestError> AssignFromProducer ( Int32 &OutValue, Int32 &InOutCalls )
+    {
+        LUMEN_EXPECT_INTO( OutValue, ( [&InOutCalls] () -> TExpected<Int32, EExpectedTestError>
+        {
+            ++InOutCalls;
+            return 21;
+        } )() );
+        return {};
     }
 
     TOptional<Int32> OptionalValue ( const TOptional<Int32> &InOptional )
@@ -220,7 +269,7 @@ namespace
 
         LUMEN_CHECK_TRUE( Exp.HasValue() );
         LUMEN_CHECK_EQ( *Exp, "HelloLumen" );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( SourceText.empty() );
     }
 
@@ -240,7 +289,7 @@ namespace
 
         LUMEN_CHECK_FALSE( Exp.HasValue() );
         LUMEN_CHECK_EQ( Exp.Error(), "CustomError" );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( ErrorText.empty() );
     }
 
@@ -253,10 +302,44 @@ namespace
         LUMEN_CHECK_EQ( Exp.Error(), EExpectedTestError::ErrorB );
     }
 
+    LUMEN_TEST( MakeUnexpected, DeducedAndExplicitLValueCopy )
+    {
+        FString ErrorText = "LValueError";
+
+        const TUnexpected<FString> DeducedUnexp  = MakeUnexpected( ErrorText );
+        const TUnexpected<FString> ExplicitUnexp = MakeUnexpected<FString>( ErrorText );
+        const FString ConstErrorText             = "ConstError";
+        const TUnexpected<FString> ConstUnexp    = MakeUnexpected<FString>( ConstErrorText );
+
+        static_assert( std::same_as<decltype( DeducedUnexp ), const TUnexpected<FString>> );
+        LUMEN_CHECK_EQ( DeducedUnexp.Error(), "LValueError" );
+        LUMEN_CHECK_EQ( ExplicitUnexp.Error(), "LValueError" );
+        LUMEN_CHECK_EQ( ConstUnexp.Error(), "ConstError" );
+        LUMEN_CHECK_EQ( ErrorText, "LValueError" );
+        LUMEN_CHECK_EQ( ConstErrorText, "ConstError" );
+    }
+
+    LUMEN_TEST( MakeUnexpected, ExplicitRValueMoves )
+    {
+        FString ErrorText                = "MovedError";
+        const TUnexpected<FString> Unexp = MakeUnexpected<FString>( std::move( ErrorText ) );
+
+        LUMEN_CHECK_EQ( Unexp.Error(), "MovedError" );
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
+        LUMEN_CHECK_TRUE( ErrorText.empty() );
+    }
+
+    LUMEN_TEST( MakeUnexpected, ExplicitBracedInitList )
+    {
+        const TUnexpected<FSourceError> Unexp = MakeUnexpected<FSourceError>( { .Code = 42 } );
+
+        LUMEN_CHECK_EQ( Unexp.Error().Code, 42 );
+    }
+
     LUMEN_TEST( Expected_Copy, Value )
     {
         constexpr TExpected<Int32, EExpectedTestError> Original( 42 );
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         constexpr TExpected<Int32, EExpectedTestError> Copy( Original );
 
         LUMEN_CHECK_TRUE( Copy.HasValue() );
@@ -266,7 +349,7 @@ namespace
     LUMEN_TEST( Expected_Copy, Error )
     {
         constexpr TExpected<Int32, EExpectedTestError> Original( FUnexpect{}, EExpectedTestError::ErrorA );
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         constexpr TExpected<Int32, EExpectedTestError> Copy( Original );
 
         LUMEN_CHECK_FALSE( Copy.HasValue() );
@@ -696,7 +779,7 @@ namespace
 
         LUMEN_CHECK_FALSE( Exp.HasValue() );
         LUMEN_CHECK_EQ( Exp.Error(), "VoidError" );
-        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move) — moved-from check
+        // NOLINTNEXTLINE(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move): moved-from check
         LUMEN_CHECK_TRUE( ErrorText.empty() );
     }
 
@@ -712,7 +795,7 @@ namespace
     LUMEN_TEST( ExpectedVoid_Copy, Value )
     {
         const TExpected<void, EExpectedTestError> Original;
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         const TExpected<void, EExpectedTestError> Copy( Original );
 
         LUMEN_CHECK_TRUE( Copy.HasValue() );
@@ -721,7 +804,7 @@ namespace
     LUMEN_TEST( ExpectedVoid_Copy, Error )
     {
         constexpr TExpected<void, EExpectedTestError> Original( FUnexpect{}, EExpectedTestError::ErrorA );
-        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization) — copy under test
+        // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): copy under test
         constexpr TExpected<void, EExpectedTestError> Copy( Original );
 
         LUMEN_CHECK_FALSE( Copy.HasValue() );
@@ -973,6 +1056,66 @@ namespace
 
         LUMEN_CHECK_HAS_ERROR( Result );
         LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorB );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, SuccessAssignsValue )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( 21 );
+        Int32 OutValue    = 0;
+        const auto Result = AssignThroughExpectInto( OutValue, Source );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( OutValue, 21 );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, FailurePropagatesAndLeavesLvalueUntouched )
+    {
+        const TExpected<Int32, EExpectedTestError> Source( FUnexpect{}, EExpectedTestError::ErrorA );
+        Int32 OutValue    = 7;
+        const auto Result = AssignThroughExpectInto( OutValue, Source );
+
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error(), EExpectedTestError::ErrorA );
+        LUMEN_CHECK_EQ( OutValue, 7 );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, MovesMoveOnlyValue )
+    {
+        FMoveOnlyValue OutValue{ 1 };
+        const auto Result =
+            MoveThroughExpectInto( OutValue, TExpected<FMoveOnlyValue, EExpectedTestError>( FMoveOnlyValue{ 42 } ) );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( OutValue.Value, 42 );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, IsRepeatable )
+    {
+        const TExpected<Int32, EExpectedTestError> First( 21 );
+        const TExpected<Int32, EExpectedTestError> Second( 42 );
+        const TExpected<Int32, EExpectedTestError> Failure( FUnexpect{}, EExpectedTestError::ErrorB );
+
+        Int32 OutValue     = 0;
+        const auto Success = AssignTwiceThroughExpectInto( OutValue, First, Second );
+        LUMEN_CHECK_HAS_VALUE( Success );
+        LUMEN_CHECK_EQ( OutValue, 42 );
+
+        OutValue                  = 0;
+        const auto ShortCircuited = AssignTwiceThroughExpectInto( OutValue, First, Failure );
+        LUMEN_CHECK_HAS_ERROR( ShortCircuited );
+        LUMEN_CHECK_EQ( ShortCircuited.Error(), EExpectedTestError::ErrorB );
+        LUMEN_CHECK_EQ( OutValue, 21 );
+    }
+
+    LUMEN_TEST( Expected_ExpectIntoMacro, EvaluatesExpressionOnce )
+    {
+        Int32 OutValue    = 0;
+        Int32 Calls       = 0;
+        const auto Result = AssignFromProducer( OutValue, Calls );
+
+        LUMEN_CHECK_HAS_VALUE( Result );
+        LUMEN_CHECK_EQ( OutValue, 21 );
+        LUMEN_CHECK_EQ( Calls, 1 );
     }
 
     LUMEN_TEST( ResultMacros_OptionalMacro, ExpectUnwrapsValue )

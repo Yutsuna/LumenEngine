@@ -28,7 +28,7 @@ namespace RHI
 
         TSharedRef<Tests::FNullPipeline> MakePipeline ( const FRHIPipelineCacheKey &InKey ) noexcept
         {
-            return MakeShared<Tests::FNullPipeline>( ERHIPipelineType::Graphics, InKey.Compatibility,
+            return MakeShared<Tests::FNullPipeline>( ERHIPipelineType::Graphics, InKey.Compatibility, FRHIRasterizerState{},
                                                      FRHIObjectId{ InKey.Compatibility.LayoutHash + 1ULL } );
         }
 

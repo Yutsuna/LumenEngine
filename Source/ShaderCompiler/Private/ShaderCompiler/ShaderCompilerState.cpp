@@ -70,8 +70,9 @@ Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShader
      */
 
     FShaderCompileOutput Output;
-    LUMEN_TRY_EXPECT_ERROR( FShaderReflectionParser::Parse( Preprocessed.Source, Preprocessed, InInput.Stage, InInput.Flags,
-                                                            Output.ParameterMap, Output.ResourceTable, Output.Diagnostics ) );
+    LUMEN_TRY( FShaderReflectionParser::Parse( Preprocessed.Source, Preprocessed, InInput.Stage, InInput.Flags,
+                                               Output.ParameterMap, Output.ResourceTable, Output.Inputs, Output.Outputs,
+                                               Output.bHasEntryPoint, Output.Diagnostics ) );
 
     /**
      * INFO: Translate shader
@@ -85,8 +86,11 @@ Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShader
      * INFO: Populate translated output
      */
 
-    Translated.ParameterMap  = std::move( Output.ParameterMap );
-    Translated.ResourceTable = std::move( Output.ResourceTable );
+    Translated.ParameterMap   = std::move( Output.ParameterMap );
+    Translated.ResourceTable  = std::move( Output.ResourceTable );
+    Translated.Inputs         = std::move( Output.Inputs );
+    Translated.Outputs        = std::move( Output.Outputs );
+    Translated.bHasEntryPoint = Output.bHasEntryPoint;
     Algo::ForEach( Preprocessed.Diagnostics, [&Translated] ( const FShaderDiagnostic &InDiagnostic ) noexcept
     {
         Translated.Diagnostics.push_back( InDiagnostic );

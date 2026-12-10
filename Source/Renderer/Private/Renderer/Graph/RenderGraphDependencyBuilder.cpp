@@ -40,7 +40,7 @@ Lumen::FRenderExpected Lumen::FResourceDependencyBuilder::Build () noexcept
 
     for ( FRenderPass &Pass : Graph.Passes )
     {
-        LUMEN_TRY_EXPECT_ERROR( AddPassAccesses( Pass ) );
+        LUMEN_TRY( AddPassAccesses( Pass ) );
     }
     return {};
 }
@@ -57,11 +57,11 @@ Lumen::FRenderExpected Lumen::FResourceDependencyBuilder::AddPassAccesses ( FRen
 
     for ( const FRenderResourceAccess &Access : InPass.Reads )
     {
-        LUMEN_TRY_EXPECT_ERROR( AddAccessDependency( InPass, Access, false ) );
+        LUMEN_TRY( AddAccessDependency( InPass, Access, false ) );
     }
     for ( const FRenderResourceAccess &Access : InPass.Writes )
     {
-        LUMEN_TRY_EXPECT_ERROR( AddAccessDependency( InPass, Access, true ) );
+        LUMEN_TRY( AddAccessDependency( InPass, Access, true ) );
     }
     return {};
 }
@@ -86,19 +86,18 @@ Lumen::FRenderExpected Lumen::FResourceDependencyBuilder::AddAccessDependency ( 
 
     if ( bWrite )
     {
-        LUMEN_TRY_EXPECT_ERROR( AddWriteDependencies( InPass, ResourceState.FirstAccess, LastWriteIndex ) );
+        LUMEN_TRY( AddWriteDependencies( InPass, ResourceState.FirstAccess, LastWriteIndex ) );
     }
     else
     {
-        LUMEN_TRY_EXPECT_ERROR(
-            AddReadDependency( InPass, InAccess, Graph.Resources.at( InAccess.Resource.Index ), LastWriteIndex ) );
+        LUMEN_TRY( AddReadDependency( InPass, InAccess, Graph.Resources.at( InAccess.Resource.Index ), LastWriteIndex ) );
     }
 
     /**
      * INFO: Add any state-change dependency, then record this access in the chain.
      */
 
-    LUMEN_TRY_EXPECT_ERROR( AddStateChangeDependency( InPass, InAccess, PreviousIndex ) );
+    LUMEN_TRY( AddStateChangeDependency( InPass, InAccess, PreviousIndex ) );
     AppendAccessNode( InPass, InAccess, bWrite, PreviousIndex );
     return {};
 }
@@ -117,7 +116,7 @@ Lumen::FRenderExpected Lumen::FResourceDependencyBuilder::AddWriteDependencies (
 
     if ( InLastWriteAccess != InvalidRenderResourceIndex )
     {
-        LUMEN_TRY_EXPECT_ERROR( AddDependency( Graph.AccessNodes.at( InLastWriteAccess ).PassOrdinal, InPass.Ordinal ) );
+        LUMEN_TRY( AddDependency( Graph.AccessNodes.at( InLastWriteAccess ).PassOrdinal, InPass.Ordinal ) );
         AccessIndex = Graph.AccessNodes.at( InLastWriteAccess ).Next;
     }
 
@@ -130,7 +129,7 @@ Lumen::FRenderExpected Lumen::FResourceDependencyBuilder::AddWriteDependencies (
         const FRenderGraph::FAccessNode &Node = Graph.AccessNodes.at( AccessIndex );
         if ( not Node.bWrite )
         {
-            LUMEN_TRY_EXPECT_ERROR( AddDependency( Node.PassOrdinal, InPass.Ordinal ) );
+            LUMEN_TRY( AddDependency( Node.PassOrdinal, InPass.Ordinal ) );
         }
         AccessIndex = Node.Next;
     }

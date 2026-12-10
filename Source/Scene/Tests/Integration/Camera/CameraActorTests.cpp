@@ -19,12 +19,12 @@ namespace
     [[nodiscard]] FWorldDesc MakeDesc () noexcept
     {
         FWorldDesc Desc;
-        Desc.WorkerCount      = 1U;
-        Desc.MaxActors        = 4ULL;
-        Desc.RenderCapacities = FRenderSnapshotCapacities{
+        Desc.WorkerCount = 1U;
+        Desc.MaxActors   = 4ULL;
+        Desc.Rendering.Emplace( FWorldRenderDesc{
             .TransformCapacity = 4ULL,
             .CameraCapacity    = 2ULL,
-        };
+        } );
         return Desc;
     }
 
@@ -34,20 +34,18 @@ LUMEN_INTEGRATION_TEST( ACameraActor, PublishesLookAtPoseAndCameraRecord )
 {
     FWorld World( MakeDesc() );
     const FCameraComponentDesc CameraDesc{ .Flags = ERenderCameraFlags::Active };
-    const auto Spawned = World.TrySpawnActor<ACameraActor>( World.GetSpatialRegistry(), World.GetCameraRegistry() );
+    const auto Spawned = World.SpawnActor<ACameraActor>( World.GetCameraRegistry() );
     LUMEN_CHECK_HAS_VALUE( Spawned );
-    const ActorID CameraId = ( *Spawned )->GetId();
-    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( CameraId ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryAddCameraComponent( CameraId, CameraDesc ) );
+    const FActorId CameraId = ( *Spawned )->GetId();
+    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( CameraId ) );
+    LUMEN_CHECK_HAS_VALUE( World.AddCameraComponent( CameraId, CameraDesc ) );
     LUMEN_CHECK_EQ( World.GetCameraRegistry().GetCount(), 1ULL );
 
     const FCameraLookAtPayload LookAt{ .Eye    = Maths::FVec3f{ 1.0F, 2.0F, 5.0F },
                                        .Target = Maths::FVec3f{ 0.0F, 0.0F, 0.0F },
                                        .Up     = Maths::FVec3f{ 0.0F, 1.0F, 0.0F } };
-    LUMEN_CHECK_TRUE( ( *Spawned )
-                          ->EnqueueMessage( FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetLookAt ),
-                                                            InvalidActorID, LookAt ) ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+    LUMEN_CHECK_TRUE( ( *Spawned )->EnqueueMessage( FMessage::Make<FCameraLookAtPayload>( InvalidActorId, LookAt ) ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
     LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
 
     const FRenderSnapshotView View = World.GetRenderSnapshot();
@@ -71,22 +69,20 @@ LUMEN_INTEGRATION_TEST( ACameraActor, PublishesLookAtPoseAndCameraRecord )
 LUMEN_INTEGRATION_TEST( ACameraActor, SetParamsAndDestroyUpdateThenRemoveTheComponent )
 {
     FWorld World( MakeDesc() );
-    const auto Spawned = World.TrySpawnActor<ACameraActor>( World.GetSpatialRegistry(), World.GetCameraRegistry() );
+    const auto Spawned = World.SpawnActor<ACameraActor>( World.GetCameraRegistry() );
     LUMEN_CHECK_HAS_VALUE( Spawned );
-    const ActorID CameraId = ( *Spawned )->GetId();
-    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( CameraId ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryAddCameraComponent( CameraId, FCameraComponentDesc{} ) );
+    const FActorId CameraId = ( *Spawned )->GetId();
+    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( CameraId ) );
+    LUMEN_CHECK_HAS_VALUE( World.AddCameraComponent( CameraId, FCameraComponentDesc{} ) );
 
     const FCameraParamsPayload Params{
         .FieldOfViewDegrees = 46.0F, .AspectRatio = 16.0F / 9.0F, .NearPlane = 0.5F, .FarPlane = 100.0F };
-    LUMEN_CHECK_TRUE( ( *Spawned )
-                          ->EnqueueMessage( FMessage::Make( static_cast<UInt32>( EEngineMessage::CameraSetParams ),
-                                                            InvalidActorID, Params ) ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+    LUMEN_CHECK_TRUE( ( *Spawned )->EnqueueMessage( FMessage::Make<FCameraParamsPayload>( InvalidActorId, Params ) ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
 
-    LUMEN_CHECK_HAS_VALUE( World.TryDestroyActor( CameraId ) );
+    LUMEN_CHECK_HAS_VALUE( World.DestroyActor( CameraId ) );
     LUMEN_CHECK_EQ( World.GetCameraRegistry().GetCount(), 0ULL );
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
     LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
     LUMEN_CHECK_EQ( World.GetRenderSnapshot().Cameras.size(), 0ULL );
 }

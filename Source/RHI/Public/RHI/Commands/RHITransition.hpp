@@ -46,6 +46,18 @@ namespace RHI
     using FRHITransition = TVariant<FRHIBufferTransition, FRHITextureTransition>;
     /** @return Success when the active barrier is valid. */
     [[nodiscard]] RHI_EXPORT FRHIExpected ValidateRHITransition ( const FRHITransition &InTransition ) noexcept;
+
+    /**
+     * @brief Dispatches a transition to the callback matching its active alternative.
+     * @details The callbacks must not throw; this dispatch itself never throws.
+     * @param InTransition Transition to inspect.
+     * @param InBufferFn Called with the buffer transition when it is active.
+     * @param InTextureFn Called with the texture transition when it is active.
+     * @return True when a callback ran, false when the transition has no active alternative.
+     */
+    template <typename TBufferFn, typename TTextureFn>
+    Bool VisitTransition ( const FRHITransition &InTransition, TBufferFn &&InBufferFn, TTextureFn &&InTextureFn ) noexcept;
 } // namespace RHI
 
 } // namespace Lumen
+#include "Inline/RHITransition.inl"

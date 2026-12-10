@@ -19,7 +19,7 @@ namespace Lumen
 namespace
 {
 
-    [[nodiscard]] ActorID HierarchyActor ( const UInt32 InSlot ) noexcept
+    [[nodiscard]] FActorId HierarchyActor ( const UInt32 InSlot ) noexcept
     {
         return MakeActorId( InSlot, 1U );
     }
@@ -57,9 +57,9 @@ namespace
         FSceneHierarchy Hierarchy;
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Initialize( 8ULL ) );
 
-        const ActorID Root    = HierarchyActor( 1U );
-        const ActorID Child   = HierarchyActor( 2U );
-        const ActorID Outside = HierarchyActor( 9U );
+        const FActorId Root    = HierarchyActor( 1U );
+        const FActorId Child   = HierarchyActor( 2U );
+        const FActorId Outside = HierarchyActor( 9U );
 
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Register( Root ) );
         const TExpected<void, ESceneHierarchyError> Duplicate = Hierarchy.Register( Root );
@@ -75,9 +75,9 @@ namespace
         LUMEN_CHECK_HAS_ERROR( Unknown );
         LUMEN_CHECK_TRUE( Unknown.Error() == ESceneHierarchyError::UnknownParent );
 
-        const TOptional<ActorID> Parent = Hierarchy.GetParentId( Root );
+        const TOptional<FActorId> Parent = Hierarchy.GetParentId( Root );
         LUMEN_CHECK_TRUE( Parent.HasValue() );
-        LUMEN_CHECK_EQ( Parent.ValueOr( InvalidActorID ), InvalidActorID );
+        LUMEN_CHECK_EQ( Parent.ValueOr( InvalidActorId ), InvalidActorId );
         LUMEN_CHECK_TRUE( Hierarchy.Contains( Child ) );
     }
 
@@ -86,9 +86,9 @@ namespace
         FSceneHierarchy Hierarchy;
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Initialize( 8ULL ) );
 
-        const ActorID Root       = HierarchyActor( 1U );
-        const ActorID Child      = HierarchyActor( 2U );
-        const ActorID GrandChild = HierarchyActor( 3U );
+        const FActorId Root       = HierarchyActor( 1U );
+        const FActorId Child      = HierarchyActor( 2U );
+        const FActorId GrandChild = HierarchyActor( 3U );
 
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Register( Root ) );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Register( Child, Maths::FMat4x4f::Translate( Maths::FVec3f{ 2.0F, 0.0F, 0.0F } ) ) );
@@ -97,7 +97,7 @@ namespace
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Attach( GrandChild, Child ) );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.UpdateWorld() );
 
-        const TOptional<ActorID> RootParentBefore    = Hierarchy.GetParentId( Root );
+        const TOptional<FActorId> RootParentBefore   = Hierarchy.GetParentId( Root );
         const TOptional<Maths::FMat4x4f> WorldBefore = Hierarchy.GetWorldTransform( Root );
         const TArray<UInt32, 16ULL> BitsBefore       = MatrixBits( WorldBefore.ValueOr( Maths::FMat4x4f::Identity() ) );
 
@@ -105,9 +105,9 @@ namespace
         LUMEN_CHECK_HAS_ERROR( Cycle );
         LUMEN_CHECK_TRUE( Cycle.Error() == ESceneHierarchyError::CycleDetected );
 
-        const TOptional<ActorID> RootParentAfter    = Hierarchy.GetParentId( Root );
+        const TOptional<FActorId> RootParentAfter   = Hierarchy.GetParentId( Root );
         const TOptional<Maths::FMat4x4f> WorldAfter = Hierarchy.GetWorldTransform( Root );
-        LUMEN_CHECK_EQ( RootParentBefore.ValueOr( InvalidActorID ), RootParentAfter.ValueOr( InvalidActorID ) );
+        LUMEN_CHECK_EQ( RootParentBefore.ValueOr( InvalidActorId ), RootParentAfter.ValueOr( InvalidActorId ) );
         LUMEN_CHECK_TRUE( MatrixBits( WorldAfter.ValueOr( Maths::FMat4x4f::Identity() ) ) == BitsBefore );
         LUMEN_CHECK_EQ( Hierarchy.GetDepth( Root ).ValueOr( 99ULL ), 0ULL );
         LUMEN_CHECK_EQ( Hierarchy.GetDepth( Child ).ValueOr( 99ULL ), 1ULL );
@@ -119,9 +119,9 @@ namespace
         FSceneHierarchy Hierarchy;
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Initialize( 8ULL ) );
 
-        const ActorID Root       = HierarchyActor( 1U );
-        const ActorID Child      = HierarchyActor( 2U );
-        const ActorID GrandChild = HierarchyActor( 3U );
+        const FActorId Root       = HierarchyActor( 1U );
+        const FActorId Child      = HierarchyActor( 2U );
+        const FActorId GrandChild = HierarchyActor( 3U );
 
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Register( Root, Maths::FMat4x4f::Translate( Maths::FVec3f{ 10.0F, 0.0F, 0.0F } ) ) );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Register( Child, Maths::FMat4x4f::Translate( Maths::FVec3f{ 1.0F, 0.0F, 0.0F } ) ) );
@@ -136,13 +136,13 @@ namespace
         const TOptional<Maths::FMat4x4f> ChildLocal = Hierarchy.GetLocalTransform( Child );
         LUMEN_CHECK_TRUE( MatrixBits( ChildLocal.ValueOr( Maths::FMat4x4f::Identity() ) ) ==
                           MatrixBits( ExpectedChildWorld.ValueOr( Maths::FMat4x4f::Identity() ) ) );
-        LUMEN_CHECK_EQ( Hierarchy.GetParentId( Child ).ValueOr( InvalidActorID ), InvalidActorID );
+        LUMEN_CHECK_EQ( Hierarchy.GetParentId( Child ).ValueOr( InvalidActorId ), InvalidActorId );
 
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Attach( Child, Root ) );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.UpdateWorld() );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Unregister( Root ) );
         LUMEN_CHECK_FALSE( Hierarchy.Contains( Root ) );
-        LUMEN_CHECK_EQ( Hierarchy.GetParentId( Child ).ValueOr( InvalidActorID ), InvalidActorID );
+        LUMEN_CHECK_EQ( Hierarchy.GetParentId( Child ).ValueOr( InvalidActorId ), InvalidActorId );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.UpdateWorld() );
         LUMEN_CHECK_EQ( Hierarchy.GetDepth( Child ).ValueOr( 99ULL ), 0ULL );
     }
@@ -152,9 +152,9 @@ namespace
         FSceneHierarchy Hierarchy;
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Initialize( 8ULL ) );
 
-        const ActorID LowId  = HierarchyActor( 1U );
-        const ActorID MidId  = HierarchyActor( 5U );
-        const ActorID HighId = HierarchyActor( 9U );
+        const FActorId LowId  = HierarchyActor( 1U );
+        const FActorId MidId  = HierarchyActor( 5U );
+        const FActorId HighId = HierarchyActor( 9U );
 
         /** INFO: Reverse registration order must not leak into either published view. */
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Register( HighId ) );
@@ -181,7 +181,7 @@ namespace
         LUMEN_CHECK_EQ( Starts[1ULL], 1ULL );
         LUMEN_CHECK_EQ( Starts[2ULL], 3ULL );
 
-        TVector<ActorID> VisitedIds;
+        TVector<FActorId> VisitedIds;
         VisitedIds.reserve( 2ULL );
         Hierarchy.ForEachLevel( 1ULL, [&VisitedIds] ( const FSceneHierarchyTransformRecord &InRecord ) noexcept
         {

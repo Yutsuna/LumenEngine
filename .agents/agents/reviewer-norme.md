@@ -49,7 +49,7 @@ file is missing. If a tool or command is denied, report it explicitly.
 
 ## What to load first (mandatory sources of truth)
 
-1. `.agents/rules/coding-style.md` — prefixes `A`/`F`/`T`/`E`/`I`/`b`,
+1. `.agents/rules/coding-style.md`: prefixes `A`/`F`/`T`/`E`/`I`/`b`,
    PascalCase everywhere, no single-letter variable names, doxygen
    `/** */` + `NOTE:`/`INFO:`/`TODO:`/`WARN:` tags (`INFO:` never one-line:
    multi-line block at the statement's indentation), file split
@@ -62,12 +62,12 @@ file is missing. If a tool or command is denied, report it explicitly.
    `namespace Lumen { namespace RHI { ... } }` blocks (never the shortened
    `namespace Lumen::RHI { }`), and RHI production `.cpp`/`.inl` qualify with
    `Lumen::RHI::` while keeping Core/Maths types under `Lumen::`.
-2. `.agents/rules/core-first.md` + `.agents/modules/Core.md` — flag any
+2. `.agents/rules/core-first.md` + `.agents/modules/Core.md`: flag any
    re-implementation of what Core already provides (`std::vector` instead of
    `TVector`, `std::thread`/`std::jthread` instead of `FThread`, `std::mutex`
    instead of `HAL::FPlatformMutex`, hand-rolled strings, …). Using `std` when
    Core has no equivalent yet is allowed.
-3. Module exports & boundaries — flag Public symbols missing `<MODULE>_EXPORT`
+3. Module exports & boundaries: flag Public symbols missing `<MODULE>_EXPORT`
    and `#include <SceneExport.hpp>`-style generated-export includes, and
    internals that should not be exported (see `.agents/AGENTS.md` module
    table and `.agents/modules/<Module>.md` for module-specific architecture).
@@ -97,7 +97,7 @@ file is missing. If a tool or command is denied, report it explicitly.
   between consecutive definitions (`rules/coding-style.md § Files`).
 - Core-first violations: third-party/std utils duplicating Core inventory
   (threads, stop tokens, condition variables, mutexes/locks, containers,
-  algorithms — see `rules/core-first.md § std → Core map`).
+  algorithms: see `rules/core-first.md § std → Core map`).
 - **noexcept / paradigm violations**: `throw` in non-test engine code,
   or `try`/`catch` outside the documented containment sites
   (`rules/coding-style.md § Error handling`: RHI validation bindings and
@@ -115,7 +115,7 @@ file is missing. If a tool or command is denied, report it explicitly.
 A list, each item:
 
 ```
-[rules-violation|improvement] path:line — short title
+[rules-violation|improvement] path:line: short title
 rule: <exact rule cited, e.g. rules/coding-style.md § Namespaces>
 suggestion: <one sentence>  # optional for obvious fixes
 ```

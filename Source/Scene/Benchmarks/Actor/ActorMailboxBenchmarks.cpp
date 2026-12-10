@@ -29,7 +29,7 @@ constexpr Lumen::USize MaxDrainBatch = 4096U;
 /** @brief Builds the representative per-frame tick message used by every benchmark here. */
 [[nodiscard]] Lumen::FMessage MakeTickMessage () noexcept
 {
-    return Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorID, Lumen::FTickPayload{ .DeltaTime = 0.016 } );
+    return Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorId, Lumen::FTickPayload{ .DeltaTime = 0.016 } );
 }
 
 /**
@@ -37,7 +37,7 @@ constexpr Lumen::USize MaxDrainBatch = 4096U;
  */
 
 /**
- * Micro: one Push immediately consumed by one Pop — the steady-state
+ * Micro: one Push immediately consumed by one Pop: the steady-state
  * send/receive pair every actor exchange goes through. The node free-list
  * recycles the same node each iteration, so no allocation is measured.
  */
@@ -107,7 +107,7 @@ LUMEN_BENCHMARK_ARGS( FMailBox, SaturatedTryPush, 8, 64, 512 )
 }
 
 /**
- * Micro: push a batch of Argument messages, then drain it — enqueue and
+ * Micro: push a batch of Argument messages, then drain it: enqueue and
  * consumer-drain cost across batch sizes. Capacity is reserved once, so
  * steady-state iterations do not allocate.
  */
@@ -155,7 +155,7 @@ LUMEN_BENCHMARK_RANGE( FMailBox, DrainBatch, 1, MaxDrainBatch )
  */
 
 /**
- * Macro: one full multi-producer exchange per sample — ProducerCount threads
+ * Macro: one full multi-producer exchange per sample: ProducerCount threads
  * push MessagesPerProducer messages each while the single consumer (this
  * thread) drains every message. Thread spawn/join is inside the sample on
  * purpose: the macro kind measures the whole exchange stage.

@@ -11,6 +11,8 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
+#include <Templates/Optional.hpp>
+
 #include <format>
 
 namespace Lumen
@@ -73,6 +75,13 @@ namespace Filesystem
 
         FString PathString;
     };
+
+    /**
+     * @brief Returns the directory containing the running executable.
+     * @details Absolute and normalized on success; empty optional when the platform cannot
+     *          provide one. Independent of the process working directory.
+     */
+    [[nodiscard]] CORE_EXPORT TOptional<FPath> GetExecutableDirectory () noexcept;
 
 } // namespace Filesystem
 
