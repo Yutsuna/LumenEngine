@@ -1,0 +1,26 @@
+# DESCRIPTION:
+#   ThreadSanitizer suppressions for known third-party false positives.
+#
+# USAGE:
+#   TSAN_OPTIONS=suppressions=$PWD/Scripts/CI/TSanSuppressions.supp \
+#       ./Build-TSAN/Source/Meson/Private/TriangleGame --RuntimeConfig.MaxFrames=100
+#
+# WHY:
+#   Mesa llvmpipe fence teardown (libgallium, not instrumented).
+#   lp_fence_destroy runs on the single Lumen GL thread from the eglMakeCurrent
+#   flush; the racing previous accesses are llvmpipe worker threads signaling
+#   the fence (mtx_lock / cnd_broadcast). Fence lifetime is governed by a
+#   gallium atomic refcount that TSan cannot see, so it reports no
+#   happens-before between the worker broadcast and the destroy of the fence
+#   mutex/condition on the GL thread. Both stacks are inside Mesa; Lumen
+#   serializes every GL call on its one GL worker thread.
+
+race:lp_fence_destroy
+
+# WHY:
+#   SDL_Init creates a D-Bus connection acquiring libdbus' two global mutexes
+#   in one nested order; SDL_Quit acquires them in the opposite order inside
+#   _dbus_lock. Both acquisitions happen sequentially on the main thread
+#   (init versus shutdown) and no Lumen lock is held across either call.
+deadlock:_dbus_connection_new_for_transport
+deadlock:_dbus_lock
