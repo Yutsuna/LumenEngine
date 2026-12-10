@@ -74,6 +74,9 @@ private:
                                          FRenderFrameStatus &InOutStatus,
                                          FRenderSnapshotView &OutView ) noexcept;
 
+    /** @brief Creates the forward pass from the first live material when no default shaders were supplied. */
+    [[nodiscard]] TExpected<void, FRendererError> EnsureForwardPass () noexcept;
+
     /** @brief Syncs proxies from the snapshot for the forward pass; false on capacity overflow. */
     [[nodiscard]] Bool SyncProxies ( const FRenderSnapshotView &InView, FRenderFrameStatus &InOutStatus ) noexcept;
 

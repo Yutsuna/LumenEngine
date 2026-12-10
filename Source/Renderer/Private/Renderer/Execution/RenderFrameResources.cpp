@@ -80,7 +80,8 @@ Lumen::Bool Lumen::FRenderFrameResources::IsReadbackEnabled ( const Bool bInPres
 Lumen::Bool Lumen::FRenderFrameResources::IsForwardPassEnabled ( const FRenderShaderSet &InShaders ) noexcept
 {
     /**
-     * INFO: Both stages need bytecode; empty shaders keep the clear-only slice.
+     * INFO: Both stages need bytecode for the eager default; without one, the frame loop
+     *       initializes the pass lazily from the first registered material.
      */
 
     return not InShaders.VertexBytecode.empty() and not InShaders.PixelBytecode.empty();

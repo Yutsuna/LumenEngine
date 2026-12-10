@@ -188,6 +188,11 @@ struct FRenderFrameStatus
     UInt64 PresentCount          = 0ULL;
     UInt64 DrawCallCount         = 0ULL;
     UInt64 ProxyCount            = 0ULL;
+    UInt64 SnapshotMeshCount     = 0ULL;
+    UInt64 RejectedProxyCount    = 0ULL;
+    Bool bHasActiveCamera        = false;
+    Bool bHasForwardPass         = false;
+    Bool bHasCustomFeature       = false;
     UInt64 ReadbackByteCount     = 0ULL;
     UInt64 ExtensionFrameCount   = 0ULL;
     FRenderExtent3D Extent{};

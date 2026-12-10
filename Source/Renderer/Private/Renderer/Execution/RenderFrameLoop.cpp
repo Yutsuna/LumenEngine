@@ -42,6 +42,7 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
 {
     LastError.Reset();
     InOutStatus.LastRequestedFrame = InFrame.FrameIndex;
+    InOutStatus.bHasCustomFeature  = Feature.IsValid();
 
     /**
      * INFO: Refuse the frame outright when the device is lost or closed.
@@ -269,22 +270,58 @@ Lumen::Bool Lumen::FRenderFrameLoop::ConsumeSnapshot ( const FRenderFrameRequest
 
 Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &InView, FRenderFrameStatus &InOutStatus ) noexcept
 {
-    /**
-     * INFO: Proxies only feed the forward pass; the clear and feature paths skip the sync.
-     */
+    const TExpected<void, FRendererError> Initialized = EnsureForwardPass();
+    if ( not Initialized ) [[unlikely]]
+    {
+        InOutStatus.Result = ToFrameResult( Initialized.Error().Code );
+        SetError( std::move( Initialized ).Error() );
+        return false;
+    }
 
+    InOutStatus.SnapshotMeshCount  = static_cast<UInt64>( InView.Meshes.size() );
+    InOutStatus.RejectedProxyCount = 0ULL;
+    InOutStatus.bHasActiveCamera   = InView.FindActiveCamera() != nullptr;
+    InOutStatus.bHasForwardPass    = Resources.ForwardPass.HasValue();
     if ( Resources.ForwardPass )
     {
-        TExpected<void, FRendererError> Synced = Assets.SyncProxies( InView );
+        UInt32 RejectedCount                   = 0U;
+        TExpected<void, FRendererError> Synced = Assets.SyncProxies( InView, RejectedCount );
         if ( not Synced ) [[unlikely]]
         {
             InOutStatus.Result = ToFrameResult( Synced.Error().Code );
             SetError( std::move( Synced ).Error() );
             return false;
         }
-        InOutStatus.ProxyCount = static_cast<UInt64>( Assets.GetSize() );
+        InOutStatus.ProxyCount         = static_cast<UInt64>( Assets.GetSize() );
+        InOutStatus.RejectedProxyCount = RejectedCount;
     }
     return true;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::EnsureForwardPass () noexcept
+{
+    /**
+     * INFO: An explicit shader set keeps its eagerly created default. Without one, the first
+     *       registered material seeds the built-in pass on the render thread; a material created
+     *       after Start therefore enables the same path without any client-owned shader loader.
+     */
+
+    if ( Feature or Resources.ForwardPass )
+    {
+        return {};
+    }
+    const TSpan<const FRenderMaterialAsset> Materials = Assets.GetMaterials();
+    if ( Materials.empty() )
+    {
+        return {};
+    }
+
+    LUMEN_ASSERT( Materials.front().Shaders.IsValid() );
+    LUMEN_EXPECT( ForwardPass, FRenderForwardPass::Create( Device, *Materials.front().Shaders ) );
+    Resources.ForwardPass.Emplace( std::move( ForwardPass ) );
+    return {};
 }
 
 /* */

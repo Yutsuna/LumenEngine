@@ -106,7 +106,7 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, CompletesOneThousandFramesWithoutLe
 
     for ( UInt64 FrameIndex = 1ULL; FrameIndex <= 1000ULL; ++FrameIndex )
     {
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 1.0 / 60.0 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
         RequestFrameOrWait( Renderer, FrameIndex );
     }
 
@@ -157,14 +157,14 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, ValidationOnReportsDeviceLossAndShu
         return;
     }
 
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 1.0 / 60.0 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
     RequestFrameOrWait( Renderer, 1ULL );
     WaitForSubmitted( Renderer, 1ULL );
     Renderer.SwapStatusBuffers();
     LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::Completed );
 
     LUMEN_CHECK_TRUE( Factory.InjectDeviceLost( **Device ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 1.0 / 60.0 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
     RequestFrameOrWait( Renderer, 2ULL );
 
     USize Spins        = 0ULL;

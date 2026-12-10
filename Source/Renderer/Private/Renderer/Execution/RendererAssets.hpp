@@ -70,7 +70,8 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> ActivatePendingMaterials () noexcept;
     [[nodiscard]] Bool ReleaseGeometry ( FRenderGeometryId InId ) noexcept;
     [[nodiscard]] TOptional<FRenderMaterialAsset> ReleaseMaterial ( FRenderMaterialId InId ) noexcept;
-    [[nodiscard]] TExpected<void, FRendererError> SyncProxies ( const FRenderSnapshotView &InView ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> SyncProxies ( const FRenderSnapshotView &InView,
+                                                                UInt32 &OutRejectedCount ) noexcept;
 
     [[nodiscard]] TSpan<const FRenderProxyEntry> GetEntries () const noexcept;
     [[nodiscard]] USize GetSize () const noexcept;

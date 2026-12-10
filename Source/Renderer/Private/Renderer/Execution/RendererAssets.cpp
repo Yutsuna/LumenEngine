@@ -268,10 +268,12 @@ Lumen::TOptional<Lumen::FRenderMaterialAsset> Lumen::FRendererAssets::ReleaseMat
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::SyncProxies ( const FRenderSnapshotView &InView ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::SyncProxies ( const FRenderSnapshotView &InView,
+                                                                                    UInt32 &OutRejectedCount ) noexcept
 {
     FRenderProxyStats Stats;
     LUMEN_TRY( Proxies.Sync( InView.Meshes, InView.Transforms, InView.Header.SnapshotSequence, Stats ) );
+    OutRejectedCount = Stats.Rejected;
 
     return {};
 }

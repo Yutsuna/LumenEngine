@@ -338,15 +338,78 @@ namespace
         Renderer.Join();
     }
 
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, MaterialsBootstrapForwardBeforeAndAfterStart )
+    {
+        const auto CheckBootstrap = [] ( const Bool bDynamic )
+        {
+            RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+            const auto DeviceResult                           = Factory.CreateDevice( false );
+            LUMEN_CHECK_HAS_VALUE( DeviceResult );
+            if ( not DeviceResult )
+            {
+                return;
+            }
+
+            FRenderSnapshotStream Stream(
+                { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+            FSceneExtractor Extractor( Stream );
+            LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
+
+            FRenderer Renderer;
+            const auto Vertices                    = MakeQuadVertices();
+            const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
+            const auto Indices                     = MakeQuadIndices();
+            LUMEN_CHECK_HAS_VALUE(
+                Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+
+            const TSharedPtr<const FRenderShaderSet> Shaders = MakeShared<const FRenderShaderSet>( MakeNullShaders() );
+            const FRenderMaterialAssetDesc Material{
+                .Id = FRenderMaterialId{ 8ULL }, .Shaders = Shaders, .Cull = ERenderCullMode::None };
+            if ( not bDynamic )
+            {
+                LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial( Material ) );
+            }
+
+            const FRendererDesc Desc{
+                .SnapshotStream  = &Stream,
+                .Extent          = { 64U, 64U, 1U },
+                .NativeWindow    = {},
+                .Backend         = ERendererBackend::Null,
+                .CommandCapacity = 64ULL,
+                .Shaders         = {},
+                .ProxyCapacity   = 32ULL,
+                .AssetCapacity   = 8ULL,
+                .Readback        = {},
+                .Feature         = {},
+            };
+            LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
+            if ( bDynamic )
+            {
+                LUMEN_CHECK_HAS_VALUE( Renderer.RequestCreateMaterial( Material ) );
+            }
+
+            RequestFrame( Renderer, 1ULL );
+            WaitForFrame( Renderer, 1ULL );
+            Renderer.SwapStatusBuffers();
+            const FRenderFrameStatus &Status = Renderer.GetStatus();
+            LUMEN_CHECK_EQ( Status.DrawCallCount, 1ULL );
+            LUMEN_CHECK_EQ( Status.ProxyCount, 1ULL );
+            LUMEN_CHECK_EQ( Status.SnapshotMeshCount, 1ULL );
+            LUMEN_CHECK_EQ( Status.RejectedProxyCount, 0ULL );
+            LUMEN_CHECK_TRUE( Status.bHasActiveCamera );
+            LUMEN_CHECK_TRUE( Status.bHasForwardPass );
+            LUMEN_CHECK_FALSE( Status.bHasCustomFeature );
+            Renderer.RequestStop();
+            Renderer.Join();
+        };
+
+        CheckBootstrap( false );
+        CheckBootstrap( true );
+    }
+
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, UndersizedInlineConstantsRejectStart )
     {
-        /**
-         * INFO: Characterization (Phase 0 of the Game SDK pivot): a shader set
-         *       whose inline-constant block cannot hold View/Projection/World
-         *       (192 bytes) is rejected at start with InvalidDesc. The pivot
-         *       keeps this single-block contract and only strengthens the
-         *       validation around it (plan §6.3).
-         */
+        /** A block too small for View, Projection and World is rejected before the renderer starts. */
 
         RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
         const auto DeviceResult                           = Factory.CreateDevice( false );

@@ -156,14 +156,7 @@ LUMEN_TEST( FRendererError, MacroPropagationPreservesRHIOutOfDate )
 
 LUMEN_TEST( FRenderShaderSet, DefaultInlineConstantBlockSpansThreeMatrices )
 {
-    /**
-     * INFO: Characterization (Phase 0 of the Game SDK pivot): the forward
-     *       pass writes one inline block — View @0, Projection @64, World
-     *       @128 (RenderForwardPass.cpp, pinned shader-side by the
-     *       ShaderCompiler forward contract tests). The total stays at
-     *       exactly 192 bytes in the pivot (§6.3): no split Frame/Object
-     *       UBOs. A shader set below this size is rejected at pass creation.
-     */
+    /** The forward inline constants contain View, Projection and World at fixed 64-byte intervals. */
 
     static_assert( sizeof( Maths::FMat4x4f ) == 64U );
     static_assert( FRenderShaderSet::ForwardPassInlineConstantBytes == 192U );

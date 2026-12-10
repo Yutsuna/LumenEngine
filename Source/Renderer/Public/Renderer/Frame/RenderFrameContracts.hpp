@@ -54,8 +54,8 @@ static_assert( offsetof( FForwardInlineConstants, World ) == 128U );
 /**
  * @struct FRenderShaderSet
  * @brief Portable shader bytes for the opaque forward pass; no backend object is carried.
- * @details Empty bytecode disables the forward pass and keeps the clear-only slice.
- *          InlineConstantBytes sizes the whole block and must cover at least
+ * @details Empty bytecode defers the built-in pass until the first registered material seeds its
+ *          default pipeline. InlineConstantBytes sizes the whole block and must cover at least
  *          ForwardPassInlineConstantBytes (the FForwardInlineConstants layout); the forward
  *          pass writes the camera pair once per pass and the world matrix before every
  *          proxy draw, and never writes beyond those bytes. Clients loading shader files
