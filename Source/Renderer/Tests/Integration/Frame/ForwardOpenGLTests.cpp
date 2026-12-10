@@ -164,6 +164,13 @@ LUMEN_INTEGRATION_TEST( FForward_OpenGL, MaterialOnlyTriangleProducesColoredPixe
     LUMEN_CHECK_TRUE( Status.DrawCallCount >= 1ULL );
     LUMEN_CHECK_EQ( Status.ReadbackByteCount, 64ULL * 64ULL * 4ULL );
 
+    /**
+     * INFO: Requests still queued may rewrite the single readback buffer while it drains.
+     *       Stop and join first so no writer remains when the pixels are read below.
+     */
+    Renderer.RequestStop();
+    Renderer.Join();
+
     const auto Readback = Renderer.GetReadbackData();
     LUMEN_CHECK_HAS_VALUE( Readback );
     USize ColoredPixels = 0ULL;
@@ -182,8 +189,6 @@ LUMEN_INTEGRATION_TEST( FForward_OpenGL, MaterialOnlyTriangleProducesColoredPixe
     LUMEN_CHECK_TRUE( ColoredPixels > 16ULL );
     LUMEN_CHECK_TRUE( ( *Readback )[Center] != Byte{ 0U } or ( *Readback )[Center + 1ULL] != Byte{ 0U } or
                       ( *Readback )[Center + 2ULL] != Byte{ 0U } );
-    Renderer.RequestStop();
-    Renderer.Join();
 }
 
 } // namespace Lumen
