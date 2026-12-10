@@ -60,6 +60,16 @@ void Lumen::FRenderer::Join () noexcept
 
 /* */
 
+void Lumen::FRenderer::Shutdown () noexcept
+{
+    RequestStop();
+    Join();
+    Session.Reset();
+    Session = MakeUnique<FRendererSession>();
+}
+
+/* */
+
 Lumen::Bool Lumen::FRenderer::IsRunning () const noexcept
 {
     return Session->IsRunning();

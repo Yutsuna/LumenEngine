@@ -77,6 +77,9 @@ public:
     /** @brief Requests stop if needed and joins the render thread. */
     void Join () noexcept;
 
+    /** @brief Requests stop, joins the render thread and releases every backend resource. */
+    void Shutdown () noexcept;
+
     /** @brief Returns whether the render thread is currently running. */
     [[nodiscard]] Bool IsRunning () const noexcept;
 
