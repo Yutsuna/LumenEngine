@@ -40,7 +40,7 @@ locks, the HAL, the algorithms and the math types.
 | `Memory/UniquePtr.hpp`, `Memory/SharedPtr.hpp`, `Memory/Span.hpp` | `TUniquePtr`/`MakeUnique`, `TSharedPtr`/`TSharedRef` (both expose `GetSharedReferenceCount`), `MakeShared` (returns `TSharedRef`)/`MakeSharedRef`/`MakeShareable`, `StaticCastSharedPtr`/`StaticCastSharedRef`, `TSpan` | memory ownership (no raw `new`) |
 | `Memory/IndiceAllocator.hpp` | `FIndiceAllocator` (free-list, first-fit), `FIndiceHeapAllocator` (bitmap), `FIndiceAllocation`, `FIndiceAllocatorRange` | thread-safe index/descriptor allocation, variable-size or fixed-size |
 | `Memory/Cache.hpp` | bounded, sharded, thread-safe content-addressed cache of immutable values (`FCacheStats` counters) | caching expensive immutable results by key |
-| `Core/CoreTypes.hpp` | `Int8`…`UInt64`, `Float32/64`, `AnsiChar`, `WideChar`, `Byte`, `Bool`, `USize`, `ISize`, `UPtr/IPtr`, `NullPtrType`, `AlwaysFalseV`, `TVoid`/`TVoidT`, `TAtomic<T>`, `FAtomicFlag` | Lumen typedefs, compile-time helpers and atomics |
+| `Core/CoreTypes.hpp` | `Int8`…`UInt64`, `Float32/64`, `LongDouble`, `AnsiChar`, `WideChar`, `Byte`, `Bool`, `USize`, `ISize`, `UPtr/IPtr`, `NullPtrType`, `AlwaysFalseV`, `TVoid`/`TVoidT`, `TAtomic<T>`, `FAtomicFlag` | Lumen typedefs, compile-time helpers and atomics |
 | `Core/CoreDefinitions.hpp` | `LUMEN_PLATFORM_{UNIX,WINDOWS,LINUX,MACOS}`, `LUMEN_ARCH_*`, `LUMEN_COMPILER_*`, `LUMEN_PATH_SEPARATOR`, `LUMEN_NEWLINE`, `LUMEN_SHARED_LIB_EXTENSION`, `LUMEN_EXIT_SUCCESS`/`LUMEN_EXIT_FAILURE`, `LUMEN_FORCE_INLINE`/`LUMEN_NO_INLINE`, `LUMEN_ASSERT`, `LUMEN_UNUSED`, `LUMEN_DISABLE_UBSAN` | platform/compiler gating, path/exit constants and inline attributes |
 
 ### Algorithms and utilities
@@ -71,7 +71,7 @@ locks, the HAL, the algorithms and the math types.
 | `HAL/PlatformAtomic.hpp` | `HAL::CpuRelax()` | spin-wait relax hint |
 | `HAL/PlatformFutex.hpp` (+ `Linux/`, `MacOS/`, `Windows/`) | `HAL::FPlatformFutex::{Wait, WaitFor, WakeOne, WakeAll}` | address-based wait/wake under condition variables |
 | `HAL/PlatformThread.hpp` (+ `Unix/`, `Windows/`) | `HAL::FPlatformThread` with `FId`, `FNativeHandle` | low-level native thread backend (prefer `FThread`) |
-| `HAL/PlatformTime.hpp` | `HAL::FPlatformTime::{Seconds, NowNanoseconds, Sleep}` | timing and sleeping |
+| `HAL/PlatformTime.hpp` (+ `HAL/Generic/GenericTime.hpp`) | `HAL::FPlatformTime::{Seconds, NowNanoseconds, Sleep}`; `HAL::FDuration` (strong signed ns duration, saturating `FromSeconds`, `H`/`M`/`S` literals in `PlatformTime.hpp`), `HAL::FTimeOfDay` (24h clock, signed-midnight wrap) | timing, sleeping, clock arithmetic |
 | `HAL/NativeWindowHandles.hpp` | `FNativeWindowHandles`, `ENativeWindowSystem` | shared non-owning native handles used by AppCore and Renderer |
 | `Thread/MPSCQueue.hpp` | `Lumen::Thread::TMPSCQueue<T>`, `EMPSCQueueError::{InvalidCapacity,AlreadyInitialized,NotInitialized,OutOfMemory,QueueFull}` | bounded preallocated multi-producer/single-consumer queue; `Initialize` is serial and allocates all nodes once, `Push`/`Pop`/recycle never allocate or release |
 | `Thread/SPMCQueue.hpp` | `Lumen::Thread::TSPMCQueue<T>` | lock-free bounded single-producer/multi-consumer queue (e.g. free lists) |
@@ -100,7 +100,7 @@ Maths is part of Core (`Public/Maths/`), not a separate module.
 | --- | --- | --- |
 | `Maths/Vec.hpp`, `Maths/Matrix.hpp`, `Maths/Vertex.hpp` | `TVec<Type, Dimension>` (aliases `FVec2f`…`FVec4f`, `FVec2d`…, `FVec2i`…, `FVec2u`…), matrix and vertex math types, `Maths::AsBytes` (contiguous `TSpan<const Byte>` view over a trivially copyable, padding-free matrix; borrowing, for constant uploads) | vector/matrix math |
 | `Maths/SIMD/SIMD.hpp`, `SIMD/SIMDTypes.hpp`, `SIMD/Backend/` (`SIMDSSE`, `SIMDNeon`) | SIMD abstraction with per-architecture backends | hot math paths: wire vectorized ops through `SIMD.hpp`, never call intrinsics at call sites |
-| `Maths/Scalar.hpp` | `Concepts::CIsFloatingPoint`; constants `Pi<Type>`, `TwoPi<Type>`, `HalfPi<Type>`, `DegToRad<Type>`, `RadToDeg<Type>`, `Epsilon<Type>`; `IsEqual` (`Float32`/`Float64` overloads); `IsFinite` (constexpr, any floating `Type`); `WrapAngle` (canonical `[-Pi, Pi)`); `Max`/`Min`/`Clamp`/`Abs`/`Sin`/`Cos`/`Tan`/`Exp`: `constexpr`, `noexcept`, implementations in `Inline/Scalar.inl` | scalar math helpers and angle constants |
+| `Maths/Scalar.hpp` | `Concepts::CIsFloatingPoint`; constants `Pi<Type>`, `TwoPi<Type>`, `HalfPi<Type>`, `DegToRad<Type>`, `RadToDeg<Type>`, `Epsilon<Type>`; `IsEqual` (`Float32`/`Float64` overloads); `IsFinite` (constexpr, any floating `Type`); `WrapAngle` (canonical `[-Pi, Pi)`); `Max`/`Min`/`Clamp`/`Abs`/`Sin`/`Cos`/`Atan2`/`Tan`/`Exp`, `MaxValue`/`MinValue`: `constexpr`, `noexcept`, implementations in `Inline/Scalar.inl` (`Atan2(0, 0)` is defined as 0) | scalar math helpers and angle constants |
 
 ## Layout
 
