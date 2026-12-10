@@ -137,8 +137,9 @@ namespace
         };
         const auto MakeShader = [&Device, &MakeSourceBytes] ( const ERHIShaderStage InStage, const FStringView InSource )
         {
+            const TVector<Byte> SourceBytes = MakeSourceBytes( InSource );
             FRHIShaderDesc Desc;
-            Desc.Bytecode                                             = MakeSourceBytes( InSource );
+            Desc.Bytecode                                             = SourceBytes;
             Desc.Stage                                                = InStage;
             Desc.EntryPoint                                           = "main";
             Desc.Format                                               = ERHIShaderFormat::Source;
