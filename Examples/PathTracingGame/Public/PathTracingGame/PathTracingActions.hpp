@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <Services/InputService.hpp>
+
 namespace Lumen
 {
 
@@ -37,7 +39,9 @@ namespace topics
             };
 
         } // namespace Action
+
     } // namespace Showcase
+
 } // namespace topics
 
 } // namespace Lumen
