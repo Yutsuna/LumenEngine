@@ -24,7 +24,7 @@ thread_local Lumen::FActorEmitContext *GCurrentEmitContext = nullptr;
  * Public
  */
 
-Lumen::AActor::AActor ( const ActorID InId ) noexcept : Id( InId ), bRegistered( Internal::FActorRegistry::Register( this ) )
+Lumen::AActor::AActor ( const FActorId InId ) noexcept : Id( InId ), bRegistered( Internal::FActorRegistry::Register( this ) )
 {
     if ( not bRegistered ) [[unlikely]]
     {
@@ -113,8 +113,8 @@ Lumen::Bool Lumen::AActor::EnqueueMessage ( const FMessage &InMessage ) noexcept
 
 /* */
 
-Lumen::TExpected<void, Lumen::EActorSendError> Lumen::AActor::TrySendMessage ( const ActorID InTarget,
-                                                                               const FMessage &InMessage ) noexcept
+Lumen::TExpected<void, Lumen::EActorSendError> Lumen::AActor::SendMessage ( const FActorId InTarget,
+                                                                            const FMessage &InMessage ) noexcept
 {
     const EActorLifecycle State = Lifecycle.load( std::memory_order_acquire );
     if ( State == EActorLifecycle::PendingKill or State == EActorLifecycle::Retired )
@@ -136,7 +136,7 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::AActor::TrySendMessage ( c
 
     FMessage RoutedMessage = InMessage;
     RoutedMessage.Sender   = Id;
-    return Internal::FActorRegistry::TryEnqueueMessage( InTarget, RoutedMessage );
+    return Internal::FActorRegistry::EnqueueMessage( InTarget, RoutedMessage );
 }
 
 /* */
@@ -155,7 +155,7 @@ void Lumen::AActor::EndTick () noexcept
 
 /* */
 
-Lumen::ActorID Lumen::AActor::GetId () const noexcept
+Lumen::FActorId Lumen::AActor::GetId () const noexcept
 {
     return Id;
 }

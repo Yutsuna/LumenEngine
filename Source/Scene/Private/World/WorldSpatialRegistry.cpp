@@ -31,7 +31,7 @@ void Lumen::FSpatialRegistryStorage::Reset () noexcept
 
 Lumen::FSpatialSnapshotView Lumen::FSpatialRegistryStorage::GetView () const noexcept
 {
-    return FSpatialSnapshotView{ .EntityIDs  = TSpan<const ActorID>{ EntityIDs.data(), EntityIDs.size() },
+    return FSpatialSnapshotView{ .EntityIDs  = TSpan<const FActorId>{ EntityIDs.data(), EntityIDs.size() },
                                  .Transforms = TSpan<const Maths::FMat4x4f>{ Transforms.data(), Transforms.size() } };
 }
 
@@ -102,15 +102,8 @@ Lumen::FSpatialRegistry &Lumen::FSpatialRegistry::Get () noexcept
 
 /* */
 
-void Lumen::FSpatialRegistry::RegisterSpatialEntity ( const ActorID InId ) noexcept
-{
-    static_cast<void>( TryRegisterSpatialEntity( InId ) );
-}
-
-Lumen::
-    /* */
-    TExpected<void, Lumen::ESpatialRegistryError>
-    Lumen::FSpatialRegistry::TryRegisterSpatialEntity ( const ActorID InId ) noexcept
+Lumen::TExpected<void, Lumen::ESpatialRegistryError>
+Lumen::FSpatialRegistry::RegisterSpatialEntity ( const FActorId InId ) noexcept
 {
     HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
 
@@ -137,7 +130,7 @@ Lumen::
 
 /* */
 
-Lumen::Bool Lumen::FSpatialRegistry::HasSpatialEntity ( const ActorID InId ) const noexcept
+Lumen::Bool Lumen::FSpatialRegistry::HasSpatialEntity ( const FActorId InId ) const noexcept
 {
     const HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     return WorkingData.IDToIndex.contains( InId );
@@ -145,7 +138,7 @@ Lumen::Bool Lumen::FSpatialRegistry::HasSpatialEntity ( const ActorID InId ) con
 
 /* */
 
-void Lumen::FSpatialRegistry::UnregisterSpatialEntity ( const ActorID InId ) noexcept
+void Lumen::FSpatialRegistry::UnregisterSpatialEntity ( const FActorId InId ) noexcept
 {
     HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     const FWorkingData::FMapIterator It = WorkingData.IDToIndex.find( InId );
@@ -160,11 +153,11 @@ void Lumen::FSpatialRegistry::UnregisterSpatialEntity ( const ActorID InId ) noe
 
     if ( IndexToRemove != LastIndex )
     {
-        const ActorID LastActorID = WorkingData.EntityIDs[LastIndex];
+        const FActorId LastFActorId = WorkingData.EntityIDs[LastIndex];
 
         WorkingData.EntityIDs[IndexToRemove]  = WorkingData.EntityIDs[LastIndex];
         WorkingData.Transforms[IndexToRemove] = WorkingData.Transforms[LastIndex];
-        WorkingData.IDToIndex[LastActorID]    = IndexToRemove;
+        WorkingData.IDToIndex[LastFActorId]   = IndexToRemove;
     }
 
     WorkingData.EntityIDs.pop_back();
@@ -176,7 +169,7 @@ void Lumen::FSpatialRegistry::UnregisterSpatialEntity ( const ActorID InId ) noe
 
 /* */
 
-Lumen::Bool Lumen::FSpatialRegistry::UpdateTransform ( const ActorID InId, const Maths::FMat4x4f &InTransform ) noexcept
+Lumen::Bool Lumen::FSpatialRegistry::UpdateTransform ( const FActorId InId, const Maths::FMat4x4f &InTransform ) noexcept
 {
     HAL::TSharedUniqueLock<HAL::FPlatformSharedMutex> Lock( RegistryMutex );
     const FWorkingData::FMapIterator It = WorkingData.IDToIndex.find( InId );
@@ -226,7 +219,7 @@ void Lumen::FSpatialRegistry::Publish () noexcept
         {
             /** INFO: Every slot was reserved at construction, so these appends never allocate. */
             OutStorage.Reset();
-            for ( const ActorID EntityId : WorkingData.EntityIDs )
+            for ( const FActorId EntityId : WorkingData.EntityIDs )
             {
                 OutStorage.EntityIDs.emplace_back( EntityId );
             }
@@ -287,7 +280,7 @@ Lumen::FSpatialSnapshotView Lumen::FSpatialRegistry::GetReadSnapshot () const no
 Lumen::FSpatialCommittedView Lumen::FSpatialRegistry::GetCommittedView () const noexcept
 {
     return FSpatialCommittedView{
-        .EntityIDs  = TSpan<const ActorID>{ WorkingData.EntityIDs.data(), WorkingData.EntityIDs.size() },
+        .EntityIDs  = TSpan<const FActorId>{ WorkingData.EntityIDs.data(), WorkingData.EntityIDs.size() },
         .Transforms = TSpan<const Maths::FMat4x4f>{ WorkingData.Transforms.data(), WorkingData.Transforms.size() } };
 }
 

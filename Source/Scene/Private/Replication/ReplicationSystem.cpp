@@ -75,7 +75,7 @@ Lumen::EActorRole Lumen::FReplicationSystem::GetRole () const noexcept
 }
 
 Lumen::TExpected<void, Lumen::EReplicationError>
-Lumen::FReplicationSystem::AssignPersistentId ( const ActorID InLocalId ) noexcept
+Lumen::FReplicationSystem::AssignPersistentId ( const FActorId InLocalId ) noexcept
 {
     if ( not bInitialized )
     {
@@ -85,7 +85,7 @@ Lumen::FReplicationSystem::AssignPersistentId ( const ActorID InLocalId ) noexce
     {
         return TUnexpected<EReplicationError>{ EReplicationError::AuthorityViolation };
     }
-    if ( InLocalId == InvalidActorID )
+    if ( InLocalId == InvalidActorId )
     {
         return TUnexpected<EReplicationError>{ EReplicationError::InvalidPersistentId };
     }
@@ -105,7 +105,7 @@ Lumen::FReplicationSystem::AssignPersistentId ( const ActorID InLocalId ) noexce
 }
 
 Lumen::TExpected<void, Lumen::EReplicationError>
-Lumen::FReplicationSystem::BindPersistentId ( const ActorID InLocalId, const FPersistentActorId InPersistentId ) noexcept
+Lumen::FReplicationSystem::BindPersistentId ( const FActorId InLocalId, const FPersistentActorId InPersistentId ) noexcept
 {
     if ( not bInitialized )
     {
@@ -115,7 +115,7 @@ Lumen::FReplicationSystem::BindPersistentId ( const ActorID InLocalId, const FPe
     {
         return TUnexpected<EReplicationError>{ EReplicationError::AuthorityViolation };
     }
-    if ( InLocalId == InvalidActorID or not InPersistentId.IsValid() )
+    if ( InLocalId == InvalidActorId or not InPersistentId.IsValid() )
     {
         return TUnexpected<EReplicationError>{ EReplicationError::InvalidPersistentId };
     }
@@ -135,17 +135,18 @@ Lumen::FReplicationSystem::BindPersistentId ( const ActorID InLocalId, const FPe
     return {};
 }
 
-Lumen::TOptional<Lumen::ActorID> Lumen::FReplicationSystem::FindLocalId ( const FPersistentActorId InId ) const noexcept
+Lumen::TOptional<Lumen::FActorId> Lumen::FReplicationSystem::FindLocalId ( const FPersistentActorId InId ) const noexcept
 {
     const auto Found = LocalByPersistent.find( InId.GetValue() );
     if ( Found == LocalByPersistent.end() )
     {
         return {};
     }
-    return TOptional<ActorID>( Found->second );
+    return TOptional<FActorId>( Found->second );
 }
 
-Lumen::TOptional<Lumen::FPersistentActorId> Lumen::FReplicationSystem::FindPersistentId ( const ActorID InLocalId ) const noexcept
+Lumen::TOptional<Lumen::FPersistentActorId>
+Lumen::FReplicationSystem::FindPersistentId ( const FActorId InLocalId ) const noexcept
 {
     const auto Found = PersistentByLocal.find( InLocalId );
     if ( Found == PersistentByLocal.end() )
@@ -233,7 +234,7 @@ void Lumen::FReplicationSystem::BuildWorkingView ( const FReplicationSourceView 
             continue;
         }
         UInt64 ParentValue = 0ULL;
-        if ( Record.ParentLocalId != InvalidActorID )
+        if ( Record.ParentLocalId != InvalidActorId )
         {
             const auto ParentFound = PersistentByLocal.find( Record.ParentLocalId );
             if ( ParentFound != PersistentByLocal.end() )
@@ -490,7 +491,7 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
             {
                 break;
             }
-            TExpected<ActorID, EReplicationError> Spawned = Handler->TrySpawn( Persistent );
+            TExpected<FActorId, EReplicationError> Spawned = Handler->TrySpawn( Persistent );
             if ( not Spawned )
             {
                 return TUnexpected<EReplicationError>{ Spawned.Error() };
@@ -507,7 +508,7 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
         }
         case EActorReplicationKind::Destroy:
         {
-            const TOptional<ActorID> Local = FindLocalId( Persistent );
+            const TOptional<FActorId> Local = FindLocalId( Persistent );
             if ( Local )
             {
                 TExpected<void, EReplicationError> Destroyed = Handler->TryDestroy( *Local );
@@ -525,7 +526,7 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
         }
         case EActorReplicationKind::Transform:
         {
-            const TOptional<ActorID> Local = FindLocalId( Persistent );
+            const TOptional<FActorId> Local = FindLocalId( Persistent );
             if ( Local )
             {
                 TExpected<void, EReplicationError> Applied = Handler->TrySetLocalTransform( *Local, Record.GetLocalTransform() );
@@ -540,13 +541,13 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
         }
         case EActorReplicationKind::Parent:
         {
-            const TOptional<ActorID> Local = FindLocalId( Persistent );
+            const TOptional<FActorId> Local = FindLocalId( Persistent );
             if ( not Local )
             {
                 break;
             }
-            const FPersistentActorId Parent      = Record.GetParent();
-            const TOptional<ActorID> ParentLocal = Parent.IsValid() ? FindLocalId( Parent ) : TOptional<ActorID>{};
+            const FPersistentActorId Parent       = Record.GetParent();
+            const TOptional<FActorId> ParentLocal = Parent.IsValid() ? FindLocalId( Parent ) : TOptional<FActorId>{};
             if ( Parent.IsValid() and not ParentLocal )
             {
                 if ( PendingParents.size() >= PendingParents.capacity() )
@@ -558,7 +559,7 @@ Lumen::FReplicationSystem::ApplyStateFrame ( const FReplicationFrame &InFrame, F
                 break;
             }
             if ( const TExpected<void, EReplicationError> Applied =
-                     Handler->TrySetParent( *Local, ParentLocal ? *ParentLocal : InvalidActorID );
+                     Handler->TrySetParent( *Local, ParentLocal ? *ParentLocal : InvalidActorId );
                  not Applied )
             {
                 return TUnexpected<EReplicationError>{ Applied.Error() };
@@ -720,9 +721,9 @@ void Lumen::FReplicationSystem::TryResolvePendingParents () noexcept
 {
     for ( USize Index = 0ULL; Index < PendingParents.size(); )
     {
-        FPendingParent &Pending         = PendingParents[Index];
-        const TOptional<ActorID> Child  = FindLocalId( Pending.Child );
-        const TOptional<ActorID> Parent = FindLocalId( Pending.Parent );
+        FPendingParent &Pending          = PendingParents[Index];
+        const TOptional<FActorId> Child  = FindLocalId( Pending.Child );
+        const TOptional<FActorId> Parent = FindLocalId( Pending.Parent );
         if ( not Child )
         {
             PendingParents.erase( PendingParents.begin() + static_cast<ISize>( Index ) );

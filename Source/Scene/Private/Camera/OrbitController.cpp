@@ -18,14 +18,14 @@
 namespace
 {
 
-void RollbackSpawnedCamera ( Lumen::FWorld &InWorld, const Lumen::ActorID InCamera ) noexcept
+void RollbackSpawnedCamera ( Lumen::FWorld &InWorld, const Lumen::FActorId InCamera ) noexcept
 {
     /**
      * INFO: A failed initialization must not leave the spawned camera registered, or a caller retry
      *       would spawn a second active camera. The rollback failure has no error channel of its own,
      *       so its warning is the terminal log for that sub-operation only.
      */
-    const Lumen::TExpected<void, Lumen::EActorDestroyError> Destroyed = InWorld.TryDestroyActor( InCamera );
+    const Lumen::TExpected<void, Lumen::EActorDestroyError> Destroyed = InWorld.DestroyActor( InCamera );
     if ( not Destroyed ) [[unlikely]]
     {
         LUMEN_LOG_WARNING( Lumen::LogCamera, "FOrbitController::Initialize: spawned camera rollback destroy failed (error {}).",
@@ -98,7 +98,7 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
     Desc        = InDesc;
     State       = InDesc.InitialState;
     CameraActor = nullptr;
-    Camera      = InvalidActorID;
+    Camera      = InvalidActorId;
 
     const FOrbitCameraBasis Basis = ComputeOrbitCamera( State );
     const FCameraComponentDesc CameraDesc{
@@ -111,27 +111,27 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
     };
 
     const TExpected<TSharedRef<ACameraActor>, EActorSpawnError> SpawnedCamera =
-        World->TrySpawnActor<ACameraActor>( World->GetCameraRegistry() );
+        World->SpawnActor<ACameraActor>( World->GetCameraRegistry() );
     if ( not SpawnedCamera )
     {
         return MakeUnexpected( EOrbitControllerError::SpawnFailed );
     }
     CameraActor = ( *SpawnedCamera ).Get();
     Camera      = CameraActor->GetId();
-    if ( const TExpected<void, ESpatialRegistryError> Registered = World->GetSpatialRegistry().TryRegisterSpatialEntity( Camera );
+    if ( const TExpected<void, ESpatialRegistryError> Registered = World->GetSpatialRegistry().RegisterSpatialEntity( Camera );
          not Registered )
     {
         RollbackSpawnedCamera( InWorld, Camera );
         return MakeUnexpected( EOrbitControllerError::TransformRegistrationFailed );
     }
-    if ( const TExpected<void, ECameraComponentError> Added = World->TryAddCameraComponent( Camera, CameraDesc ); not Added )
+    if ( const TExpected<void, ECameraComponentError> Added = World->AddCameraComponent( Camera, CameraDesc ); not Added )
     {
         RollbackSpawnedCamera( InWorld, Camera );
         return MakeUnexpected( EOrbitControllerError::CameraRegistrationFailed );
     }
 
     const FCameraLookAtPayload InitialLookAt{ .Eye = Basis.Position, .Target = State.Target, .Up = Basis.Up };
-    CameraActor->Receive( FMessage::Make<FCameraLookAtPayload>( InvalidActorID, InitialLookAt ) );
+    CameraActor->Receive( FMessage::Make<FCameraLookAtPayload>( InvalidActorId, InitialLookAt ) );
     if ( const TExpected<FRenderSnapshotHeader, FRenderSnapshotError> Snapshot = World->PublishRenderSnapshot(); not Snapshot )
     {
         RollbackSpawnedCamera( InWorld, Camera );
@@ -144,9 +144,9 @@ Lumen::TExpected<void, Lumen::EOrbitControllerError> Lumen::FOrbitController::In
 
 void Lumen::FOrbitController::Shutdown () noexcept
 {
-    if ( World != nullptr and Camera != InvalidActorID )
+    if ( World != nullptr and Camera != InvalidActorId )
     {
-        if ( const TExpected<void, Lumen::EActorDestroyError> Destroyed = World->TryDestroyActor( Camera ); not Destroyed )
+        if ( const TExpected<void, Lumen::EActorDestroyError> Destroyed = World->DestroyActor( Camera ); not Destroyed )
         {
             LUMEN_LOG_WARNING( Lumen::LogCamera, "FOrbitController::Shutdown: camera destroy failed (error {}).",
                                Lumen::Meta::EnumName( Destroyed.Error() ) );
@@ -155,7 +155,7 @@ void Lumen::FOrbitController::Shutdown () noexcept
     World       = nullptr;
     Journal     = nullptr;
     CameraActor = nullptr;
-    Camera      = InvalidActorID;
+    Camera      = InvalidActorId;
 }
 
 /* */
@@ -203,7 +203,7 @@ const Lumen::FOrbitCameraState &Lumen::FOrbitController::GetState () const noexc
 
 /* */
 
-Lumen::ActorID Lumen::FOrbitController::GetCameraId () const noexcept
+Lumen::FActorId Lumen::FOrbitController::GetCameraId () const noexcept
 {
     return Camera;
 }
@@ -218,8 +218,8 @@ Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FOrbitController::Publi
     }
     const FOrbitCameraBasis Basis = ComputeOrbitCamera( State );
     const FCameraLookAtPayload LookAt{ .Eye = Basis.Position, .Target = State.Target, .Up = Basis.Up };
-    return Journal->AppendMessage( World->GetFrameIndex() + 1ULL, Camera, InvalidActorID,
-                                   FMessage::Make<FCameraLookAtPayload>( InvalidActorID, LookAt ) );
+    return Journal->AppendMessage( World->GetFrameIndex() + 1ULL, Camera, InvalidActorId,
+                                   FMessage::Make<FCameraLookAtPayload>( InvalidActorId, LookAt ) );
 }
 
 /* */
@@ -234,6 +234,6 @@ Lumen::TExpected<void, Lumen::EWorldIngressError> Lumen::FOrbitController::Publi
                                        .AspectRatio        = InAspectRatio,
                                        .NearPlane          = Desc.NearPlane,
                                        .FarPlane           = Desc.FarPlane };
-    return Journal->AppendMessage( World->GetFrameIndex() + 1ULL, Camera, InvalidActorID,
-                                   FMessage::Make<FCameraParamsPayload>( InvalidActorID, Params ) );
+    return Journal->AppendMessage( World->GetFrameIndex() + 1ULL, Camera, InvalidActorId,
+                                   FMessage::Make<FCameraParamsPayload>( InvalidActorId, Params ) );
 }

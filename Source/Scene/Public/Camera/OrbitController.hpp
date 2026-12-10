@@ -103,7 +103,7 @@ public:
     [[nodiscard]] TExpected<void, EWorldIngressError> Resize ( Float32 InAspectRatio ) noexcept;
 
     [[nodiscard]] const FOrbitCameraState &GetState () const noexcept;
-    [[nodiscard]] ActorID GetCameraId () const noexcept;
+    [[nodiscard]] FActorId GetCameraId () const noexcept;
 
 private:
 
@@ -115,7 +115,7 @@ private:
     FWorld *World                 = nullptr;
     FWorldIngressJournal *Journal = nullptr;
     ACameraActor *CameraActor     = nullptr;
-    ActorID Camera                = InvalidActorID;
+    FActorId Camera               = InvalidActorId;
     FOrbitControllerDesc Desc;
     FOrbitCameraState State;
 };

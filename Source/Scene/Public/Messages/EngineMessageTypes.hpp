@@ -49,20 +49,6 @@ namespace EEngineMessage
 
         /** Sent when a material resource has been updated (hot-reload). Payload: FMaterialUpdatedPayload */
         MaterialUpdated,
-
-        /** Replaces the full camera world transform. Payload: FCameraPosePayload.
-         *  NOTE: Legacy numeric identities retained until the Phase 10 cleanup; camera payloads
-         *        now carry their own message schemas and are sent through the typed FMessage::Make<T>. */
-        CameraSetPose,
-
-        /** Aims a camera from an eye point. Payload: FCameraLookAtPayload */
-        CameraSetLookAt,
-
-        /** Rebuilds the projection from field of view, aspect and clipping planes. Payload: FCameraParamsPayload */
-        CameraSetParams,
-
-        /** Enables or disables camera selection. Payload: FCameraActivePayload */
-        CameraSetActive,
     };
 
 } // namespace EEngineMessage
@@ -128,7 +114,7 @@ struct SCENE_EXPORT FMaterialUpdatedPayload final
  */
 struct SCENE_EXPORT FSubmitDrawPayload final
 {
-    ActorID Id = 0ULL;
+    FActorId Id = 0ULL;
 };
 
 /**
@@ -137,13 +123,13 @@ struct SCENE_EXPORT FSubmitDrawPayload final
  */
 struct SCENE_EXPORT FSetCameraTargetPayload final
 {
-    ActorID TargetId           = 0;
+    FActorId TargetId          = 0;
     Maths::FVec3f TargetOffset = { 0.0F, 0.0F, 0.0F };
 };
 
 /**
  * @struct FCameraPosePayload
- * @brief Payload for EEngineMessage::CameraSetPose; Camera-to-World, never View.
+ * @brief Camera pose command; Camera-to-World, never View.
  */
 struct SCENE_EXPORT FCameraPosePayload final
 {
@@ -154,7 +140,7 @@ struct SCENE_EXPORT FCameraPosePayload final
 
 /**
  * @struct FCameraLookAtPayload
- * @brief Payload for EEngineMessage::CameraSetLookAt.
+ * @brief Camera look-at command.
  */
 struct SCENE_EXPORT FCameraLookAtPayload final
 {
@@ -167,7 +153,7 @@ struct SCENE_EXPORT FCameraLookAtPayload final
 
 /**
  * @struct FCameraParamsPayload
- * @brief Payload for EEngineMessage::CameraSetParams.
+ * @brief Camera projection command.
  */
 struct SCENE_EXPORT FCameraParamsPayload final
 {
@@ -181,7 +167,7 @@ struct SCENE_EXPORT FCameraParamsPayload final
 
 /**
  * @struct FCameraActivePayload
- * @brief Payload for EEngineMessage::CameraSetActive.
+ * @brief Camera selection command.
  */
 struct SCENE_EXPORT FCameraActivePayload final
 {

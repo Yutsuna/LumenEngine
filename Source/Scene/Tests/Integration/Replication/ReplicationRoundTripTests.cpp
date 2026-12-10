@@ -44,7 +44,7 @@ LUMEN_INTEGRATION_TEST( FReplicationRoundTrip, AbsoluteStateAndVisibilityConverg
     Source.resize( ActorCount );
     for ( USize Index = 0ULL; Index < ActorCount; ++Index )
     {
-        Source[Index].LocalId        = static_cast<ActorID>( Index + 1ULL );
+        Source[Index].LocalId        = static_cast<FActorId>( Index + 1ULL );
         Source[Index].LocalTransform = Maths::FMat4x4f::Translate( Maths::FVec3f{ static_cast<Float32>( Index ), 0.0F, 0.0F } );
     }
     const FReplicationSourceView View{ .Actors = Source, .FrameIndex = 1ULL };
@@ -86,7 +86,7 @@ LUMEN_INTEGRATION_TEST( FReplicationRoundTrip, DestroyTombstoneSurvivesSkippedFr
     Source.resize( ActorCount );
     for ( USize Index = 0ULL; Index < ActorCount; ++Index )
     {
-        Source[Index].LocalId = static_cast<ActorID>( Index + 1ULL );
+        Source[Index].LocalId = static_cast<FActorId>( Index + 1ULL );
     }
     const FReplicationSourceView FullView{ .Actors = Source, .FrameIndex = 1ULL };
     for ( UInt64 Frame = 1ULL; Frame <= 6ULL; ++Frame )

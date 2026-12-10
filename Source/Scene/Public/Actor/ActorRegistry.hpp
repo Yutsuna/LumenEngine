@@ -1,6 +1,6 @@
 /**
  * @file ActorRegistry.hpp
- * @brief Internal registry for mapping ActorIDs to AActor pointers.
+ * @brief Internal registry for mapping FActorIds to AActor pointers.
  */
 
 #pragma once
@@ -21,8 +21,8 @@ namespace Lumen
  */
 struct SCENE_EXPORT FDeadLetterRecord
 {
-    ActorID Target         = 0ULL;
-    ActorID Sender         = 0ULL;
+    FActorId Target        = 0ULL;
+    FActorId Sender        = 0ULL;
     UInt64 FrameIndex      = 0ULL;
     UInt64 SenderSequence  = 0ULL;
     FMessageId Type        = InvalidMessageId;
@@ -42,8 +42,8 @@ namespace Internal
 
         static constexpr USize DeadLetterCapacity = 256ULL;
 
-        /** @brief Allocates a fresh ActorID or returns RegistryExhausted. Safe from any thread. */
-        [[nodiscard]] static TExpected<ActorID, EActorSpawnError> AllocateId () noexcept;
+        /** @brief Allocates a fresh FActorId or returns RegistryExhausted. Safe from any thread. */
+        [[nodiscard]] static TExpected<FActorId, EActorSpawnError> AllocateId () noexcept;
 
         /** @brief Total number of dead letters, preserving the historical counter contract. */
         [[nodiscard]] static UInt64 GetDeadLetterCount () noexcept;
@@ -72,24 +72,21 @@ namespace Internal
         /** @brief Nulls the slot and bumps its generation. Serial phase only. */
         static void Unregister ( AActor *InActor ) noexcept;
 
-        /** @brief Legacy fire-and-forget delivery adapter. */
-        static void EnqueueMessage ( ActorID InId, const FMessage &InMessage ) noexcept;
-
         /** @brief Lock-free lookup + fallible delivery with structured dead-lettering. */
-        [[nodiscard]] static TExpected<void, EActorSendError> TryEnqueueMessage ( ActorID InId,
-                                                                                  const FMessage &InMessage,
-                                                                                  UInt64 InFrameIndex     = 0ULL,
-                                                                                  UInt64 InSenderSequence = 0ULL ) noexcept;
+        [[nodiscard]] static TExpected<void, EActorSendError> EnqueueMessage ( FActorId InId,
+                                                                               const FMessage &InMessage,
+                                                                               UInt64 InFrameIndex     = 0ULL,
+                                                                               UInt64 InSenderSequence = 0ULL ) noexcept;
 
-        /** @brief Records a delivery failure without changing the legacy invalid-ID exception. */
+        /** @brief Records a delivery failure; an invalid target id is not counted as a dead letter. */
         static void RecordDeadLetter ( EActorSendError InReason,
-                                       ActorID InTarget,
+                                       FActorId InTarget,
                                        const FMessage &InMessage,
                                        UInt64 InFrameIndex     = 0ULL,
                                        UInt64 InSenderSequence = 0ULL ) noexcept;
 
         /** @brief Retires an unbound ID whose deferred spawn was cancelled. */
-        static void ReleaseId ( ActorID InId ) noexcept;
+        static void ReleaseId ( FActorId InId ) noexcept;
     };
 
 } // namespace Internal

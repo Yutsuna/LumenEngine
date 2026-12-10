@@ -115,7 +115,7 @@ struct SCENE_EXPORT FPartitionJournalRecord final
     UInt64 FrameIndex          = 0ULL;
     EPartitionCommandKind Kind = EPartitionCommandKind::LoadCell;
     FWorldCellId CellId;
-    ActorID ActorId = InvalidActorID;
+    FActorId ActorId = InvalidActorId;
     FPersistentActorId PersistentId;
     UInt64 SenderSequence = 0ULL;
 };

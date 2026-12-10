@@ -62,13 +62,13 @@ void Lumen::ACameraActor::Handle ( const FCameraParamsPayload &InParams ) noexce
     const Float32 FovRadians = InParams.FieldOfViewDegrees * Maths::DegToRad<Float32>;
     const Maths::FMat4x4f Projection =
         Maths::FMat4x4f::Perspective( FovRadians, InParams.AspectRatio, InParams.NearPlane, InParams.FarPlane );
-    if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetProjection( GetId(), Projection ); not Result )
+    if ( const TExpected<void, ECameraComponentError> Result = Cameras->SetProjection( GetId(), Projection ); not Result )
     {
         LUMEN_LOG_WARNING( LogCamera, "ACameraActor: projection update rejected (error {}).",
                            Lumen::Meta::EnumName( Result.Error() ) );
     }
     if ( const TExpected<void, ECameraComponentError> Result =
-             Cameras->TrySetClipping( GetId(), InParams.NearPlane, InParams.FarPlane, FRenderViewport{} );
+             Cameras->SetClipping( GetId(), InParams.NearPlane, InParams.FarPlane, FRenderViewport{} );
          not Result )
     {
         LUMEN_LOG_WARNING( LogCamera, "ACameraActor: clipping update rejected (error {}).",
@@ -81,7 +81,7 @@ void Lumen::ACameraActor::Handle ( const FCameraParamsPayload &InParams ) noexce
 void Lumen::ACameraActor::Handle ( const FCameraActivePayload &InActive ) noexcept
 {
     const ERenderCameraFlags Flags = InActive.bActive ? ERenderCameraFlags::Active : ERenderCameraFlags::None;
-    if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetFlags( GetId(), Flags ); not Result )
+    if ( const TExpected<void, ECameraComponentError> Result = Cameras->SetFlags( GetId(), Flags ); not Result )
     {
         LUMEN_LOG_WARNING( LogCamera, "ACameraActor: flags update rejected (error {}).",
                            Lumen::Meta::EnumName( Result.Error() ) );
@@ -100,7 +100,7 @@ void Lumen::ACameraActor::PublishPose ( const Maths::FMat4x4f &InWorldTransform 
     const Maths::FMat4x4f View  = Maths::FMat4x4f::LookAt( Eye, Eye + Forward, Up );
 
     SetTransform( InWorldTransform );
-    if ( const TExpected<void, ECameraComponentError> Result = Cameras->TrySetView( GetId(), View ); not Result )
+    if ( const TExpected<void, ECameraComponentError> Result = Cameras->SetView( GetId(), View ); not Result )
     {
         LUMEN_LOG_WARNING( LogCamera, "ACameraActor: view publication rejected (error {}).",
                            Lumen::Meta::EnumName( Result.Error() ) );

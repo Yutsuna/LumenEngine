@@ -36,7 +36,7 @@ namespace
 
     public:
 
-        FPartitionCommandActor ( const ActorID InId, FWorld *InWorld, const FWorldCellId InCell ) noexcept
+        FPartitionCommandActor ( const FActorId InId, FWorld *InWorld, const FWorldCellId InCell ) noexcept
             : AActor( InId ), World( InWorld ), Cell( InCell )
         {
         }
@@ -53,7 +53,7 @@ namespace
             {
                 return;
             }
-            const TExpected<void, EWorldPartitionError> Result = World->TryPartitionUnloadCell( Cell );
+            const TExpected<void, EWorldPartitionError> Result = World->PartitionUnloadCell( Cell );
             if ( not Result )
             {
                 LastError.store( static_cast<UInt32>( Result.Error() ), std::memory_order_release );
@@ -81,7 +81,7 @@ namespace
 
         public:
 
-            explicit FIdleActor ( const ActorID InId ) noexcept : AActor( InId )
+            explicit FIdleActor ( const FActorId InId ) noexcept : AActor( InId )
             {
             }
 
@@ -91,7 +91,7 @@ namespace
             }
         };
 
-        auto Spawned = InWorld.TrySpawnActor<FIdleActor>();
+        auto Spawned = InWorld.SpawnActor<FIdleActor>();
         LUMEN_CHECK_HAS_VALUE( Spawned );
         return *Spawned;
     }
@@ -130,14 +130,14 @@ namespace
         for ( UInt64 CellValue = 1ULL; CellValue <= 3ULL; ++CellValue )
         {
             const TSharedRef<AActor> Member = SpawnIdleActor( World );
-            LUMEN_CHECK_HAS_VALUE( World.TryAssignActorToCell( Member->GetId(), FWorldCellId{ CellValue },
-                                                               FPersistentActorId{ 600ULL + CellValue } ) );
-            LUMEN_CHECK_HAS_VALUE( World.TryPartitionLoadCell( FWorldCellId{ CellValue } ) );
+            LUMEN_CHECK_HAS_VALUE(
+                World.AssignActorToCell( Member->GetId(), FWorldCellId{ CellValue }, FPersistentActorId{ 600ULL + CellValue } ) );
+            LUMEN_CHECK_HAS_VALUE( World.PartitionLoadCell( FWorldCellId{ CellValue } ) );
         }
-        auto Commander = World.TrySpawnActor<FPartitionCommandActor>( &World, Target );
+        auto Commander = World.SpawnActor<FPartitionCommandActor>( &World, Target );
         LUMEN_CHECK_HAS_VALUE( Commander );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         return PartitionDigest( World );
     }
 
@@ -149,19 +149,19 @@ LUMEN_TEST( FPartitionDeferredCommand, UnloadIsAppliedAtNextSerialCommit )
     LUMEN_CHECK_TRUE( World.IsPartitionEnabled() );
     const FWorldCellId Cell{ 1ULL };
     const TSharedRef<AActor> Member = SpawnIdleActor( World );
-    LUMEN_CHECK_HAS_VALUE( World.TryAssignActorToCell( Member->GetId(), Cell, FPersistentActorId{ 500ULL } ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryPartitionLoadCell( Cell ) );
+    LUMEN_CHECK_HAS_VALUE( World.AssignActorToCell( Member->GetId(), Cell, FPersistentActorId{ 500ULL } ) );
+    LUMEN_CHECK_HAS_VALUE( World.PartitionLoadCell( Cell ) );
     LUMEN_CHECK_FALSE( World.IsActorDormant( Member->GetId() ) );
 
-    auto Commander = World.TrySpawnActor<FPartitionCommandActor>( &World, Cell );
+    auto Commander = World.SpawnActor<FPartitionCommandActor>( &World, Cell );
     LUMEN_CHECK_HAS_VALUE( Commander );
 
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
     LUMEN_CHECK_EQ( ( *Commander )->GetLastError(), 0U );
     LUMEN_CHECK_FALSE( World.IsActorDormant( Member->GetId() ) );
     LUMEN_CHECK_EQ( World.GetPartition()->FindCellState( Cell ).ValueOr( EWorldCellState::Unloaded ), EWorldCellState::Loaded );
 
-    LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
     LUMEN_CHECK_TRUE( World.IsActorDormant( Member->GetId() ) );
     LUMEN_CHECK_EQ( World.GetPartition()->FindCellState( Cell ).ValueOr( EWorldCellState::Unloaded ), EWorldCellState::Unloaded );
 }
@@ -171,12 +171,12 @@ LUMEN_TEST( FPartitionDeferredCommand, DuplicateCommandAndPhaseGuardAreStructure
     FWorld World( MakeDesc( 1U ) );
     const FWorldCellId Cell{ 2ULL };
     const TSharedRef<AActor> Member = SpawnIdleActor( World );
-    LUMEN_CHECK_HAS_VALUE( World.TryAssignActorToCell( Member->GetId(), Cell, FPersistentActorId{ 501ULL } ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryPartitionLoadCell( Cell ) );
-    LUMEN_CHECK_HAS_ERROR( World.TryPartitionLoadCell( Cell ) );
-    LUMEN_CHECK_HAS_VALUE( World.TryPartitionUnloadCell( Cell ) );
-    LUMEN_CHECK_HAS_ERROR( World.TryPartitionUnloadCell( Cell ) );
-    LUMEN_CHECK_HAS_ERROR( World.TryAssignActorToCell( InvalidActorID, Cell, FPersistentActorId{ 502ULL } ) );
+    LUMEN_CHECK_HAS_VALUE( World.AssignActorToCell( Member->GetId(), Cell, FPersistentActorId{ 501ULL } ) );
+    LUMEN_CHECK_HAS_VALUE( World.PartitionLoadCell( Cell ) );
+    LUMEN_CHECK_HAS_ERROR( World.PartitionLoadCell( Cell ) );
+    LUMEN_CHECK_HAS_VALUE( World.PartitionUnloadCell( Cell ) );
+    LUMEN_CHECK_HAS_ERROR( World.PartitionUnloadCell( Cell ) );
+    LUMEN_CHECK_HAS_ERROR( World.AssignActorToCell( InvalidActorId, Cell, FPersistentActorId{ 502ULL } ) );
 }
 
 LUMEN_TEST( FPartitionReplay, DigestIsStableAcrossSeedsRunsAndWorkers )

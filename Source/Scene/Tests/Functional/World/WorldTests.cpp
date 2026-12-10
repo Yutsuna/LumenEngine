@@ -29,7 +29,7 @@ class FWorldTestActor final : public AActor
 
 public:
 
-    explicit FWorldTestActor ( const ActorID InId ) noexcept : AActor( InId )
+    explicit FWorldTestActor ( const FActorId InId ) noexcept : AActor( InId )
     {
         /* */
     }
@@ -37,7 +37,7 @@ public:
     void Receive ( const FMessage &InMessage ) noexcept override
     {
         ReceivedTypes.push_back( static_cast<UInt32>( InMessage.Type ) );
-        ReceivedPayloads.push_back( InMessage.GetPayload<Int32>() );
+        ReceivedPayloads.push_back( InMessage.GetPayloadUnchecked<Int32>() );
     }
 
     void OnTick ( const Float64 InDeltaTime ) noexcept override
@@ -86,7 +86,7 @@ class FWorldAltActor final : public AActor
 
 public:
 
-    explicit FWorldAltActor ( const ActorID InId ) noexcept : AActor( InId )
+    explicit FWorldAltActor ( const FActorId InId ) noexcept : AActor( InId )
     {
         /**
          *
@@ -115,7 +115,7 @@ class FForwardTestActor final : public AActor
 
 public:
 
-    FForwardTestActor ( const ActorID InId, const UInt32 InConstant ) noexcept : AActor( InId ), ForwardedConstant( InConstant )
+    FForwardTestActor ( const FActorId InId, const UInt32 InConstant ) noexcept : AActor( InId ), ForwardedConstant( InConstant )
     {
         /**
          *
@@ -167,9 +167,9 @@ LUMEN_TEST( FWorld_EmptyWorld, BroadcastAndTickAreHarmless )
 {
     FWorld World;
 
-    World.Broadcast( FMessage::Make( 1U, 0ULL ) );
-    World.Tick( 0.0 );
-    World.Tick( -1.0 );
+    LUMEN_CHECK_HAS_VALUE( World.Broadcast( FMessage::Make( 1U, 0ULL ) ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( -1.0 ) );
 }
 
 /**
@@ -180,17 +180,23 @@ LUMEN_TEST( FWorld_SpawnActor, AssignsSequentialIds )
 {
     FWorld World;
 
-    const TSharedRef<FWorldTestActor> First  = World.SpawnActor<FWorldTestActor>();
-    const TSharedRef<FWorldTestActor> Second = World.SpawnActor<FWorldTestActor>();
-    const TSharedRef<FWorldTestActor> Third  = World.SpawnActor<FWorldTestActor>();
+    auto FirstSpawn = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( FirstSpawn );
+    const TSharedRef<FWorldTestActor> First = *FirstSpawn;
+    auto SecondSpawn                        = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( SecondSpawn );
+    const TSharedRef<FWorldTestActor> Second = *SecondSpawn;
+    auto ThirdSpawn                          = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( ThirdSpawn );
+    const TSharedRef<FWorldTestActor> Third = *ThirdSpawn;
 
     /**
      * INFO: Actor ids come from the process-wide registry counter; only the
      *       relative order within one world is deterministic.
      */
-    const ActorID FirstId  = First->GetId();
-    const ActorID SecondId = Second->GetId();
-    const ActorID ThirdId  = Third->GetId();
+    const FActorId FirstId  = First->GetId();
+    const FActorId SecondId = Second->GetId();
+    const FActorId ThirdId  = Third->GetId();
 
     LUMEN_CHECK_NOT_EQ( FirstId, 0ULL );
     LUMEN_CHECK_NOT_EQ( SecondId, 0ULL );
@@ -210,11 +216,13 @@ LUMEN_TEST( FWorld_SpawnActor, SharesOwnershipWithWorld )
 {
     FWorld World;
 
-    const TSharedRef<FWorldTestActor> SpawnedRef = World.SpawnActor<FWorldTestActor>();
+    auto SpawnedResult = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+    const TSharedRef<FWorldTestActor> &SpawnedRef = *SpawnedResult;
 
     /**
-     * INFO: Three strong owners exist: the test reference plus the two entries
-     *       the world stores in its Actors map and ActiveActors vector.
+     * INFO: The spawn result holds the test's strong reference; the world owns the other two.
+     *       Borrowing the result adds no fourth owner.
      */
     LUMEN_CHECK_EQ( SpawnedRef.GetSharedReferenceCount(), 3ULL );
 }
@@ -224,7 +232,9 @@ LUMEN_TEST( FWorld_SpawnActor, ExternalReferenceKeepsOnlyRetiredStorageAlive )
     const TSharedRef<FWorldTestActor> FloatingActor = [] () -> TSharedRef<FWorldTestActor>
     {
         FWorld World;
-        const TSharedRef<FWorldTestActor> Spawned = World.SpawnActor<FWorldTestActor>();
+        auto SpawnedResult = World.SpawnActor<FWorldTestActor>();
+        LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+        const TSharedRef<FWorldTestActor> &Spawned = *SpawnedResult;
         Spawned->EnqueueMessage( FMessage::Make( 7U, 0ULL ) );
         LUMEN_CHECK_EQ( Spawned.GetSharedReferenceCount(), 3ULL );
         return Spawned;
@@ -247,7 +257,9 @@ LUMEN_TEST( FWorld_SpawnActor, ForwardsCustomConstructorArguments )
      */
     FWorld World;
 
-    const TSharedRef<FForwardTestActor> Spawned = World.SpawnActor<FForwardTestActor>( 41U );
+    auto SpawnedResult = World.SpawnActor<FForwardTestActor>( 41U );
+    LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+    const TSharedRef<FForwardTestActor> Spawned = *SpawnedResult;
 
     LUMEN_CHECK_NOT_EQ( Spawned->GetId(), 0ULL );
     LUMEN_CHECK_EQ( Spawned->GetForwardedConstant(), 41U );
@@ -261,15 +273,21 @@ LUMEN_TEST( FWorld_Broadcast, QueuesForEverySpawnedActor )
 {
     FWorld World;
 
-    const TSharedRef<FWorldTestActor> First  = World.SpawnActor<FWorldTestActor>();
-    const TSharedRef<FWorldTestActor> Second = World.SpawnActor<FWorldTestActor>();
-    const TSharedRef<FWorldAltActor> Alt     = World.SpawnActor<FWorldAltActor>();
+    auto FirstSpawn = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( FirstSpawn );
+    const TSharedRef<FWorldTestActor> First = *FirstSpawn;
+    auto SecondSpawn                        = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( SecondSpawn );
+    const TSharedRef<FWorldTestActor> Second = *SecondSpawn;
+    auto AltSpawn                            = World.SpawnActor<FWorldAltActor>();
+    LUMEN_CHECK_HAS_VALUE( AltSpawn );
+    const TSharedRef<FWorldAltActor> Alt = *AltSpawn;
 
     constexpr UInt32 BroadcastType = 4242U;
     constexpr Int32 BroadcastMark  = 9;
 
     const FMessage BroadcastMsg = FMessage::Make( BroadcastType, 111ULL, BroadcastMark );
-    World.Broadcast( BroadcastMsg );
+    LUMEN_CHECK_HAS_VALUE( World.Broadcast( BroadcastMsg ) );
 
     /** INFO: Enqueueing does not process; the mailbox holds the message. */
     LUMEN_CHECK_EQ( First->GetReceivedTypes().size(), 0ULL );
@@ -300,9 +318,11 @@ LUMEN_TEST( FWorld_Tick, DeliversTickPayloadToActors )
 {
     FWorld World;
 
-    const TSharedRef<FWorldTestActor> Actor = World.SpawnActor<FWorldTestActor>();
+    auto ActorSpawn = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+    const TSharedRef<FWorldTestActor> Actor = *ActorSpawn;
 
-    World.Tick( 16.0 );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 16.0 ) );
 
     LUMEN_CHECK_EQ( Actor->GetTickDelta(), 16.0 );
     LUMEN_CHECK_EQ( Actor->GetTickCount(), 1U );
@@ -313,7 +333,9 @@ LUMEN_TEST( FWorld_Tick, ThrottlesMailboxThroughputPerActor )
 {
     FWorld World;
 
-    const TSharedRef<FWorldTestActor> Actor = World.SpawnActor<FWorldTestActor>();
+    auto ActorSpawn = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+    const TSharedRef<FWorldTestActor> Actor = *ActorSpawn;
 
     constexpr UInt32 PreloadedCount = 150U;
     Actor->ReserveMailbox( static_cast<USize>( PreloadedCount ) );
@@ -324,11 +346,11 @@ LUMEN_TEST( FWorld_Tick, ThrottlesMailboxThroughputPerActor )
     }
 
     /** INFO: First Tick is capped at MaxMessagesPerTick — no tick message inflates the count. */
-    World.Tick( 0.0 );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
     LUMEN_CHECK_EQ( Actor->GetReceivedTypes().size(), static_cast<USize>( FWorld::MaxMessagesPerTick ) );
 
     /** INFO: Second Tick drains the remaining 50. */
-    World.Tick( 0.0 );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
     LUMEN_CHECK_EQ( Actor->GetReceivedTypes().size(), static_cast<USize>( PreloadedCount ) );
 
     /** INFO: OnTick still fires every frame. */
@@ -339,11 +361,17 @@ LUMEN_TEST( FWorld_Tick, ProcessesDiverseActorTypesInOnePass )
 {
     FWorld World;
 
-    const TSharedRef<FWorldTestActor> First = World.SpawnActor<FWorldTestActor>();
-    const TSharedRef<FWorldAltActor> Alt    = World.SpawnActor<FWorldAltActor>();
-    const TSharedRef<FWorldTestActor> Third = World.SpawnActor<FWorldTestActor>();
+    auto FirstSpawn = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( FirstSpawn );
+    const TSharedRef<FWorldTestActor> First = *FirstSpawn;
+    auto AltSpawn                           = World.SpawnActor<FWorldAltActor>();
+    LUMEN_CHECK_HAS_VALUE( AltSpawn );
+    const TSharedRef<FWorldAltActor> Alt = *AltSpawn;
+    auto ThirdSpawn                      = World.SpawnActor<FWorldTestActor>();
+    LUMEN_CHECK_HAS_VALUE( ThirdSpawn );
+    const TSharedRef<FWorldTestActor> Third = *ThirdSpawn;
 
-    World.Tick( 1.0 / 120.0 );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 120.0 ) );
 
     /** INFO: No message was enqueued — Receive stays empty. */
     LUMEN_CHECK_EQ( First->GetReceivedTypes().size(), 0ULL );

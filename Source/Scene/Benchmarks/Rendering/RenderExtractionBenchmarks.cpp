@@ -7,6 +7,7 @@
 
 #include <Actor/Actor.hpp>
 #include <Templates/Vector.hpp>
+#include <Tests/UnitTest.hpp>
 
 #include <Benchmarks/Benchmark.hpp>
 #include <Benchmarks/BenchmarkOptimizer.hpp>
@@ -41,7 +42,7 @@ class FBenchmarkActor final : public Lumen::AActor
 
 public:
 
-    explicit FBenchmarkActor ( const Lumen::ActorID InId ) noexcept : AActor( InId )
+    explicit FBenchmarkActor ( const Lumen::FActorId InId ) noexcept : AActor( InId )
     {
         /* */
     }
@@ -56,8 +57,8 @@ void RegisterRawEntities ( Lumen::FWorld &InWorld, const Lumen::USize InCount ) 
 {
     for ( Lumen::USize Index = 0ULL; Index < InCount; ++Index )
     {
-        const Lumen::ActorID EntityId = 1ULL + static_cast<Lumen::ActorID>( Index );
-        static_cast<void>( InWorld.GetSpatialRegistry().TryRegisterSpatialEntity( EntityId ) );
+        const Lumen::FActorId EntityId = 1ULL + static_cast<Lumen::FActorId>( Index );
+        static_cast<void>( InWorld.GetSpatialRegistry().RegisterSpatialEntity( EntityId ) );
     }
 }
 
@@ -93,15 +94,17 @@ LUMEN_BENCHMARK_ARGS( FWorldRenderExtraction, AllDirty, 100, 1000, 10000 )
     const Lumen::USize Count = static_cast<Lumen::USize>( State.GetArgument() );
     Lumen::FWorld World( MakeDesc( Count ) );
 
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     EntityIds.reserve( Count );
     for ( Lumen::USize Index = 0ULL; Index < Count; ++Index )
     {
-        const Lumen::TSharedRef<FBenchmarkActor> Actor = World.SpawnActor<FBenchmarkActor>();
-        const Lumen::ActorID EntityId                  = Actor->GetId();
-        static_cast<void>( World.GetSpatialRegistry().TryRegisterSpatialEntity( EntityId ) );
-        static_cast<void>( World.TryAttachMesh( EntityId, Lumen::FRenderGeometryId{ EntityId + 100000ULL },
-                                                Lumen::FRenderMaterialId{ EntityId + 200000ULL } ) );
+        auto ActorResult = World.SpawnActor<FBenchmarkActor>();
+        LUMEN_CHECK_HAS_VALUE( ActorResult );
+        const Lumen::TSharedRef<FBenchmarkActor> Actor = *ActorResult;
+        const Lumen::FActorId EntityId                 = Actor->GetId();
+        static_cast<void>( World.GetSpatialRegistry().RegisterSpatialEntity( EntityId ) );
+        static_cast<void>( World.AttachMesh( EntityId, Lumen::FRenderGeometryId{ EntityId + 100000ULL },
+                                             Lumen::FRenderMaterialId{ EntityId + 200000ULL } ) );
         EntityIds.push_back( EntityId );
     }
 
@@ -131,8 +134,8 @@ LUMEN_BENCHMARK_ARGS( FWorldRenderExtraction, StructuralChurn, 100, 1000, 10000 
     Lumen::FWorld World( MakeDesc( Count ) );
     RegisterRawEntities( World, Count );
 
-    Lumen::ActorID RotatingId = 1ULL;
-    Lumen::UInt64 NextId      = static_cast<Lumen::UInt64>( Count ) + 1ULL;
+    Lumen::FActorId RotatingId = 1ULL;
+    Lumen::UInt64 NextId       = static_cast<Lumen::UInt64>( Count ) + 1ULL;
 
     State.SetItemsPerIteration( 1ULL );
     State.SetBytesPerIteration( CopiedBytes( Count, false ) );
@@ -140,7 +143,7 @@ LUMEN_BENCHMARK_ARGS( FWorldRenderExtraction, StructuralChurn, 100, 1000, 10000 
     for ( auto _ : State )
     {
         World.GetSpatialRegistry().UnregisterSpatialEntity( RotatingId );
-        static_cast<void>( World.GetSpatialRegistry().TryRegisterSpatialEntity( NextId ) );
+        static_cast<void>( World.GetSpatialRegistry().RegisterSpatialEntity( NextId ) );
         RotatingId = NextId;
         ++NextId;
 

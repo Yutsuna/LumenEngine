@@ -53,7 +53,7 @@ namespace
 
         public:
 
-            explicit FHierarchyProbeActor ( const ActorID InId ) noexcept : AActor( InId )
+            explicit FHierarchyProbeActor ( const FActorId InId ) noexcept : AActor( InId )
             {
             }
 
@@ -63,7 +63,7 @@ namespace
             }
         };
 
-        auto Spawned = InWorld.TrySpawnActor<FHierarchyProbeActor>();
+        auto Spawned = InWorld.SpawnActor<FHierarchyProbeActor>();
         LUMEN_CHECK_HAS_VALUE( Spawned );
         return *Spawned;
     }
@@ -74,32 +74,32 @@ namespace
 
         const TSharedRef<AActor> Parent = SpawnProbe( World );
         const TSharedRef<AActor> Child  = SpawnProbe( World );
-        const ActorID ParentId          = Parent->GetId();
-        const ActorID ChildId           = Child->GetId();
+        const FActorId ParentId         = Parent->GetId();
+        const FActorId ChildId          = Child->GetId();
 
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ParentId ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ChildId ) );
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ParentId ) );
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ChildId ) );
         LUMEN_CHECK_HAS_VALUE(
-            World.TrySetHierarchyLocalTransform( ParentId, Maths::FMat4x4f::Translate( Maths::FVec3f{ 10.0F, 0.0F, 0.0F } ) ) );
+            World.SetHierarchyLocalTransform( ParentId, Maths::FMat4x4f::Translate( Maths::FVec3f{ 10.0F, 0.0F, 0.0F } ) ) );
         LUMEN_CHECK_HAS_VALUE(
-            World.TrySetHierarchyLocalTransform( ChildId, Maths::FMat4x4f::Translate( Maths::FVec3f{ 1.0F, 0.0F, 0.0F } ) ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryHierarchyAttach( ChildId, ParentId ) );
-        LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( ParentId ) );
-        LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( ChildId ) );
+            World.SetHierarchyLocalTransform( ChildId, Maths::FMat4x4f::Translate( Maths::FVec3f{ 1.0F, 0.0F, 0.0F } ) ) );
+        LUMEN_CHECK_HAS_VALUE( World.HierarchyAttach( ChildId, ParentId ) );
+        LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( ParentId ) );
+        LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( ChildId ) );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
         const FRenderSnapshotView View = World.GetRenderSnapshot();
 
         LUMEN_CHECK_EQ( View.Transforms.size(), 2ULL );
-        const ActorID FirstId  = static_cast<ActorID>( View.Transforms[0ULL].ProxyId.GetValue() );
-        const ActorID SecondId = static_cast<ActorID>( View.Transforms[1ULL].ProxyId.GetValue() );
+        const FActorId FirstId  = static_cast<FActorId>( View.Transforms[0ULL].ProxyId.GetValue() );
+        const FActorId SecondId = static_cast<FActorId>( View.Transforms[1ULL].ProxyId.GetValue() );
         LUMEN_CHECK_TRUE( FirstId < SecondId );
 
         const FSceneHierarchy &Hierarchy = World.GetHierarchy();
         for ( const FRenderTransformRecord &Record : View.Transforms )
         {
-            const ActorID Id                          = static_cast<ActorID>( Record.ProxyId.GetValue() );
+            const FActorId Id                         = static_cast<FActorId>( Record.ProxyId.GetValue() );
             const TOptional<Maths::FMat4x4f> Expected = Hierarchy.GetWorldTransform( Id );
             LUMEN_CHECK_TRUE( Expected.HasValue() );
             LUMEN_CHECK_TRUE( MatrixBits( Record.WorldTransform ) ==
@@ -118,19 +118,19 @@ namespace
 
         const TSharedRef<AActor> Parent = SpawnProbe( World );
         const TSharedRef<AActor> Child  = SpawnProbe( World );
-        const ActorID ParentId          = Parent->GetId();
-        const ActorID ChildId           = Child->GetId();
+        const FActorId ParentId         = Parent->GetId();
+        const FActorId ChildId          = Child->GetId();
 
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ParentId ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryRegisterHierarchyActor( ChildId ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryHierarchyAttach( ChildId, ParentId ) );
-        LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( ParentId ) );
-        LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( ChildId ) );
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ParentId ) );
+        LUMEN_CHECK_HAS_VALUE( World.RegisterHierarchyActor( ChildId ) );
+        LUMEN_CHECK_HAS_VALUE( World.HierarchyAttach( ChildId, ParentId ) );
+        LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( ParentId ) );
+        LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( ChildId ) );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryDestroyActor( ChildId ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.DestroyActor( ChildId ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
 
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
         const FRenderSnapshotView View = World.GetRenderSnapshot();

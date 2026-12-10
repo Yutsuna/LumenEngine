@@ -11,7 +11,7 @@
  * Public
  */
 
-inline Lumen::FActorContext::FActorContext ( const ActorID InId, FSpatialRegistry &InSpatialRegistry ) noexcept
+inline Lumen::FActorContext::FActorContext ( const FActorId InId, FSpatialRegistry &InSpatialRegistry ) noexcept
     : Id( InId ), SpatialRegistry( InSpatialRegistry )
 {
     /* */
@@ -41,7 +41,7 @@ template <typename TDerived> void Lumen::TSpatialActor<TDerived>::SetTransform (
 
     /**
      * INFO: Record the deduplication state only when the registry accepted the write: a transform published
-     *       before spatial registration (plain TrySpawnActor of a TSpatialActor, registered manually later)
+     *       before spatial registration (plain SpawnActor of a TSpatialActor, registered manually later)
      *       must be re-publishable instead of being suppressed as an identical duplicate.
      */
     if ( Registry.UpdateTransform( this->GetId(), InTransform ) )

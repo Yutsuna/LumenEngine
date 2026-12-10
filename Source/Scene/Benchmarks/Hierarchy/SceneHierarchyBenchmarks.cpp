@@ -16,7 +16,7 @@ namespace Lumen
 namespace
 {
 
-    [[nodiscard]] ActorID BenchmarkActor ( const USize InIndex ) noexcept
+    [[nodiscard]] FActorId BenchmarkActor ( const USize InIndex ) noexcept
     {
         return MakeActorId( static_cast<UInt32>( InIndex ) + 1U, 3U );
     }

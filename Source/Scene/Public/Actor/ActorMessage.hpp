@@ -27,7 +27,7 @@ struct alignas( 64 ) SCENE_EXPORT FMessage
     static constexpr USize MaxPayloadSize   = FMessageMaxPayloadSize;
     static constexpr USize PayloadAlignment = FMessagePayloadAlignment;
 
-    ActorID Sender     = 0ULL;
+    FActorId Sender    = 0ULL;
     FMessageId Type    = InvalidMessageId;
     UInt16 PayloadSize = 0U; /** sizeof(PayloadType) when Make<T> was used, 0 otherwise */
     UInt16 Flags       = 0U;
@@ -45,10 +45,10 @@ struct alignas( 64 ) SCENE_EXPORT FMessage
         requires( Concepts::CTriviallyCopyablePayload<TPayloadType> and
                   sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
                   alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-    [[nodiscard]] static FMessage Make ( ActorID InSender, const TPayloadType &InPayload ) noexcept;
+    [[nodiscard]] static FMessage Make ( FActorId InSender, const TPayloadType &InPayload ) noexcept;
 
     /**
-     * @brief Creates a message with the given type, sender, and payload. Legacy untyped adapter.
+     * @brief Creates a raw-transport message with an explicit numeric identity for untyped actors and protocol tests.
      * @param InType The type of the message.
      * @param InSender The sender of the message.
      * @param InPayload The payload of the message.
@@ -57,15 +57,15 @@ struct alignas( 64 ) SCENE_EXPORT FMessage
     template <Concepts::CTriviallyCopyablePayload TPayloadType>
         requires( sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
                   alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-    [[nodiscard]] static FMessage Make ( FMessageId InType, ActorID InSender, const TPayloadType &InPayload ) noexcept;
+    [[nodiscard]] static FMessage Make ( FMessageId InType, FActorId InSender, const TPayloadType &InPayload ) noexcept;
 
     /**
-     * @brief Creates a message with the given type and sender. Legacy untyped adapter.
+     * @brief Creates a raw-transport header with an explicit numeric identity and no payload.
      * @param InType The type of the message.
      * @param InSender The sender of the message.
      * @return A message with the given type and sender.
      */
-    [[nodiscard]] static FMessage Make ( FMessageId InType, ActorID InSender ) noexcept;
+    [[nodiscard]] static FMessage Make ( FMessageId InType, FActorId InSender ) noexcept;
 
     /**
      * @brief Creates an event message from a schema-carrying event payload; the type identity is the event schema id.
@@ -76,16 +76,16 @@ struct alignas( 64 ) SCENE_EXPORT FMessage
         requires( Concepts::CTriviallyCopyablePayload<TPayloadType> and
                   sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
                   alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-    [[nodiscard]] static FMessage MakeEvent ( ActorID InSender, const TPayloadType &InPayload ) noexcept;
+    [[nodiscard]] static FMessage MakeEvent ( FActorId InSender, const TPayloadType &InPayload ) noexcept;
 
     /**
-     * @brief Gets the payload of the message.
+     * @brief Copies a raw payload for low-level transport tests; no schema check is performed.
      * @return The payload of the message.
      */
     template <Concepts::CTriviallyCopyablePayload TPayloadType>
         requires( sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
                   alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-    [[nodiscard]] TPayloadType GetPayload () const noexcept;
+    [[nodiscard]] TPayloadType GetPayloadUnchecked () const noexcept;
 
     /**
      * @brief Gets the payload when the message carries this exact schema identity and payload size.
@@ -95,7 +95,7 @@ struct alignas( 64 ) SCENE_EXPORT FMessage
         requires( Concepts::CTriviallyCopyablePayload<TPayloadType> and
                   sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
                   alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-    [[nodiscard]] TOptional<TPayloadType> TryGetPayload () const noexcept;
+    [[nodiscard]] TOptional<TPayloadType> GetPayload () const noexcept;
 
     /**
      * @brief Gets the payload when the message carries this exact event schema identity and payload size.
@@ -105,7 +105,7 @@ struct alignas( 64 ) SCENE_EXPORT FMessage
         requires( Concepts::CTriviallyCopyablePayload<TPayloadType> and
                   sizeof( TPayloadType ) <= Lumen::FMessageMaxPayloadSize and
                   alignof( TPayloadType ) <= Lumen::FMessagePayloadAlignment )
-    [[nodiscard]] TOptional<TPayloadType> TryGetEvent () const noexcept;
+    [[nodiscard]] TOptional<TPayloadType> GetEvent () const noexcept;
 };
 
 static_assert( sizeof( FMessage ) == 128, "FMessage should be exactly 128 bytes." );

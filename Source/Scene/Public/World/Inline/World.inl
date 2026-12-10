@@ -11,33 +11,13 @@
 #include <World/World.hpp>
 
 #include <Concepts/ConstructibleFrom.hpp>
-#include <Logging/Logger.hpp>
-#include <Meta/Reflection.hpp>
-
-#include <exception>
-
-[[noreturn]] inline void Lumen::Internal::TerminateOnSpawnFailure ( const EActorSpawnError InError ) noexcept
-{
-    LUMEN_LOG_FATAL( LogActor, "Legacy actor spawn failed with error {}.", Lumen::Meta::EnumName( InError ) );
-    std::terminate();
-}
-
-template <typename ActorType, typename... Args> Lumen::TSharedRef<ActorType> Lumen::FWorld::SpawnActor ( Args &&...InArgs )
-{
-    TExpected<TSharedRef<ActorType>, EActorSpawnError> Result = TrySpawnActor<ActorType>( std::forward<Args>( InArgs )... );
-    if ( not Result ) [[unlikely]]
-    {
-        Internal::TerminateOnSpawnFailure( Result.Error() );
-    }
-    return std::move( *Result );
-}
 
 template <typename ActorType, typename... Args>
 Lumen::TSharedRef<ActorType> Lumen::FWorld::MakeActorForSpawn ( const FActorContext &InContext, Args &&...InArgs )
 {
     /**
      * INFO: Spatial actors receive the world-built context (identity + spatial registry); legacy actors keep
-     *       their historical (ActorID, Args...) construction. The check is on the decayed call, so an actor with
+     *       their historical (FActorId, Args...) construction. The check is on the decayed call, so an actor with
      *       a (FActorContext, ExtraArgs...) constructor is detected without touching the legacy ones.
      */
     if constexpr ( Concepts::CConstructibleFrom<ActorType, const FActorContext &, Args...> )
@@ -59,12 +39,12 @@ Lumen::FWorld::SpawnActorCore ( const Bool bActivateImmediately, Args &&...InArg
         return MakeUnexpected( EActorSpawnError::WorldClosed );
     }
 
-    TExpected<ActorID, EActorSpawnError> AllocatedId = Internal::FActorRegistry::AllocateId();
+    TExpected<FActorId, EActorSpawnError> AllocatedId = Internal::FActorRegistry::AllocateId();
     if ( not AllocatedId ) [[unlikely]]
     {
         return MakeUnexpected( AllocatedId.Error() );
     }
-    const ActorID NewId = *AllocatedId;
+    const FActorId NewId = *AllocatedId;
 
     TSharedRef<ActorType> NewActor =
         MakeActorForSpawn<ActorType>( FActorContext{ NewId, Registry }, std::forward<Args>( InArgs )... );
@@ -89,14 +69,14 @@ Lumen::FWorld::SpawnActorCore ( const Bool bActivateImmediately, Args &&...InArg
 }
 
 template <typename ActorType, typename... Args>
-Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError> Lumen::FWorld::TrySpawnActor ( Args &&...InArgs ) noexcept
+Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError> Lumen::FWorld::SpawnActor ( Args &&...InArgs ) noexcept
 {
     return SpawnActorCore<ActorType>( true, std::forward<Args>( InArgs )... );
 }
 
 template <typename ActorType, typename... Args>
 Lumen::TExpected<Lumen::TSharedRef<ActorType>, Lumen::EActorSpawnError>
-Lumen::FWorld::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept
+Lumen::FWorld::SpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform, Args &&...InArgs ) noexcept
 {
     LUMEN_ASSERT( not bInParallelPhase );
 
@@ -108,7 +88,7 @@ Lumen::FWorld::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform,
     LUMEN_EXPECT( Spawned, SpawnActorCore<ActorType>( false, std::forward<Args>( InArgs )... ) );
     const TSharedPtr<AActor> StoredActor = Spawned;
 
-    const TExpected<void, ESpatialRegistryError> Registered = Registry.TryRegisterSpatialEntity( Spawned->GetId() );
+    const TExpected<void, ESpatialRegistryError> Registered = Registry.RegisterSpatialEntity( Spawned->GetId() );
     if ( not Registered ) [[unlikely]]
     {
         TeardownActor( StoredActor );
@@ -131,30 +111,20 @@ Lumen::FWorld::TrySpawnSpatialActor ( const Maths::FMat4x4f &InInitialTransform,
     return Spawned;
 }
 
-template <typename ActorType, typename... Args> Lumen::FActorRef Lumen::FWorld::SpawnActorDeferred ( Args &&...InArgs )
-{
-    TExpected<FActorRef, EActorSpawnError> Result = TrySpawnActorDeferred<ActorType>( std::forward<Args>( InArgs )... );
-    if ( not Result ) [[unlikely]]
-    {
-        Internal::TerminateOnSpawnFailure( Result.Error() );
-    }
-    return *Result;
-}
-
 template <typename ActorType, typename... Args>
-Lumen::TExpected<Lumen::FActorRef, Lumen::EActorSpawnError> Lumen::FWorld::TrySpawnActorDeferred ( Args &&...InArgs ) noexcept
+Lumen::TExpected<Lumen::FActorRef, Lumen::EActorSpawnError> Lumen::FWorld::SpawnActorDeferred ( Args &&...InArgs ) noexcept
 {
     if ( bShuttingDown )
     {
         return MakeUnexpected( EActorSpawnError::WorldClosed );
     }
 
-    TExpected<ActorID, EActorSpawnError> AllocatedId = Internal::FActorRegistry::AllocateId();
+    TExpected<FActorId, EActorSpawnError> AllocatedId = Internal::FActorRegistry::AllocateId();
     if ( not AllocatedId ) [[unlikely]]
     {
         return MakeUnexpected( AllocatedId.Error() );
     }
-    const ActorID NewId = *AllocatedId;
+    const FActorId NewId = *AllocatedId;
 
     TSharedRef<ActorType> NewActor =
         MakeActorForSpawn<ActorType>( FActorContext{ NewId, Registry }, std::forward<Args>( InArgs )... );

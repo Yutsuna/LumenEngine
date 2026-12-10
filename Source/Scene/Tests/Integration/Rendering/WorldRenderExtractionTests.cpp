@@ -30,7 +30,7 @@ namespace
 
     public:
 
-        explicit FExtractionActor ( const ActorID InId ) noexcept : AActor( InId )
+        explicit FExtractionActor ( const FActorId InId ) noexcept : AActor( InId )
         {
             /* */
         }
@@ -59,8 +59,10 @@ namespace
 
     TSharedRef<FExtractionActor> SpawnRegistered ( FWorld &InWorld, const Float32 InOffset )
     {
-        TSharedRef<FExtractionActor> Actor = InWorld.SpawnActor<FExtractionActor>();
-        LUMEN_CHECK_HAS_VALUE( InWorld.GetSpatialRegistry().TryRegisterSpatialEntity( Actor->GetId() ) );
+        auto ActorSpawn = InWorld.SpawnActor<FExtractionActor>();
+        LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+        TSharedRef<FExtractionActor> Actor = *ActorSpawn;
+        LUMEN_CHECK_HAS_VALUE( InWorld.GetSpatialRegistry().RegisterSpatialEntity( Actor->GetId() ) );
         InWorld.GetSpatialRegistry().UpdateTransform( Actor->GetId(), Maths::FMat4x4f::Translate( Maths::FVec3f{ InOffset } ) );
         return Actor;
     }
@@ -80,13 +82,13 @@ namespace
         TSharedRef<FExtractionActor> First  = SpawnRegistered( World, 10.0F );
         TSharedRef<FExtractionActor> Second = SpawnRegistered( World, 20.0F );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Second->GetId(), FRenderGeometryId{ 900ULL }, FRenderMaterialId{ 901ULL } ) );
+        LUMEN_CHECK_HAS_VALUE( World.AttachMesh( Second->GetId(), FRenderGeometryId{ 900ULL }, FRenderMaterialId{ 901ULL } ) );
         LUMEN_CHECK_HAS_VALUE(
-            World.TryAddCameraComponent( First->GetId(), FCameraComponentDesc{ .Flags = ERenderCameraFlags::Active } ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryAddLightRecord(
+            World.AddCameraComponent( First->GetId(), FCameraComponentDesc{ .Flags = ERenderCameraFlags::Active } ) );
+        LUMEN_CHECK_HAS_VALUE( World.AddLightRecord(
             FRenderLightRecord{ .ProxyId = FRenderProxyId{ Third->GetId() }, .Intensity = 3.0F, .Position = {} } ) );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.GetRenderSnapshotStream().HasPendingSnapshot() );
 
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
@@ -124,10 +126,10 @@ namespace
         TSharedRef<FExtractionActor> Removed = SpawnRegistered( World, 1.0F );
         TSharedRef<FExtractionActor> Kept    = SpawnRegistered( World, 2.0F );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryDestroyActor( Removed->GetId() ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.DestroyActor( Removed->GetId() ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
 
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
         const FRenderSnapshotView View = World.GetRenderSnapshot();
@@ -144,15 +146,15 @@ namespace
         TSharedRef<FExtractionActor> Removed = SpawnRegistered( World, 1.0F );
         TSharedRef<FExtractionActor> Kept    = SpawnRegistered( World, 2.0F );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
         const FRenderSnapshotView HeldView           = World.GetRenderSnapshot();
         const FRenderTransformRecord *const HeldData = HeldView.Transforms.data();
         LUMEN_CHECK_EQ( HeldView.Transforms.size(), 2ULL );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryDestroyActor( Removed->GetId() ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.DestroyActor( Removed->GetId() ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
 
         LUMEN_CHECK_EQ( HeldView.Transforms.size(), 2ULL );
         LUMEN_CHECK_TRUE( HeldView.Transforms.data() == HeldData );
@@ -171,8 +173,8 @@ namespace
         TSharedRef<FExtractionActor> FirstEntity  = SpawnRegistered( FirstWorld, 1.0F );
         TSharedRef<FExtractionActor> SecondEntity = SpawnRegistered( SecondWorld, 2.0F );
 
-        LUMEN_CHECK_HAS_VALUE( FirstWorld.TryTick( 0.016 ) );
-        LUMEN_CHECK_HAS_VALUE( SecondWorld.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( FirstWorld.Tick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( SecondWorld.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( FirstWorld.SwapRenderSnapshotReadBuffers() );
         LUMEN_CHECK_TRUE( SecondWorld.SwapRenderSnapshotReadBuffers() );
 
@@ -181,8 +183,8 @@ namespace
         LUMEN_CHECK_EQ( FirstWorld.GetRenderSnapshot().Transforms[0].ProxyId.GetValue(), FirstEntity->GetId() );
         LUMEN_CHECK_EQ( SecondWorld.GetRenderSnapshot().Transforms[0].ProxyId.GetValue(), SecondEntity->GetId() );
 
-        LUMEN_CHECK_HAS_VALUE( FirstWorld.TryTick( 0.016 ) );
-        LUMEN_CHECK_HAS_VALUE( FirstWorld.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( FirstWorld.Tick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( FirstWorld.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( FirstWorld.SwapRenderSnapshotReadBuffers() );
         CheckPublishedSequence( FirstWorld, 3ULL );
         CheckPublishedSequence( SecondWorld, 1ULL );
@@ -196,7 +198,7 @@ namespace
         TSharedRef<FExtractionActor> First  = SpawnRegistered( World, 1.0F );
         TSharedRef<FExtractionActor> Second = SpawnRegistered( World, 2.0F );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
         const FRenderSnapshotView Consumed               = World.GetRenderSnapshot();
         const FRenderTransformRecord *const ConsumedData = Consumed.Transforms.data();
@@ -204,7 +206,7 @@ namespace
         TSharedRef<FExtractionActor> Overflow = SpawnRegistered( World, 3.0F );
         static_cast<void>( Overflow );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         const TOptional<FRenderSnapshotError> Error = World.GetLastRenderError();
         LUMEN_CHECK_TRUE( Error.HasValue() );
         LUMEN_CHECK_TRUE( Error->Code == ERenderSnapshotErrorCode::CapacityExceeded );
@@ -216,7 +218,7 @@ namespace
         CheckPublishedSequence( World, 1ULL );
 
         World.GetSpatialRegistry().UnregisterSpatialEntity( Overflow->GetId() );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_FALSE( World.GetLastRenderError().HasValue() );
         CheckPublishedSequence( World, 2ULL );
         static_cast<void>( First );
@@ -231,7 +233,7 @@ namespace
         TSharedRef<FExtractionActor> Third  = SpawnRegistered( World, 3.0F );
         TSharedRef<FExtractionActor> Fourth = SpawnRegistered( World, 4.0F );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Fourth->GetId(), FRenderGeometryId{ 42ULL }, FRenderMaterialId{} ) );
+        LUMEN_CHECK_HAS_VALUE( World.AttachMesh( Fourth->GetId(), FRenderGeometryId{ 42ULL }, FRenderMaterialId{} ) );
 
         /** INFO: Warm up every scratch array and the triple-buffer slot before measuring. */
         LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );
@@ -261,7 +263,7 @@ namespace
          */
         FWorld World;
         LUMEN_CHECK_TRUE( World.IsRenderExtractionEnabled() );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.GetRenderSnapshotStream().HasPendingSnapshot() );
         LUMEN_CHECK_EQ( World.GetRenderPublishCount(), 1ULL );
     }
@@ -272,7 +274,7 @@ namespace
         Desc.Rendering.Reset();
         FWorld World( Desc );
         LUMEN_CHECK_FALSE( World.IsRenderExtractionEnabled() );
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_FALSE( World.GetRenderSnapshotStream().HasPendingSnapshot() );
         LUMEN_CHECK_EQ( World.GetRenderSnapshotStream().GetLastPublishedSequence(), 0ULL );
         LUMEN_CHECK_EQ( World.GetRenderPublishCount(), 0ULL );
@@ -290,32 +292,34 @@ namespace
         Desc.Rendering.Emplace(
             FWorldRenderDesc{ .TransformCapacity = 4ULL, .MeshCapacity = 1ULL, .CameraCapacity = 1ULL, .LightCapacity = 1ULL } );
         FWorld World( Desc );
-        TSharedRef<FExtractionActor> Spatial    = SpawnRegistered( World, 1.0F );
-        TSharedRef<FExtractionActor> Other      = SpawnRegistered( World, 2.0F );
-        TSharedRef<FExtractionActor> NonSpatial = World.SpawnActor<FExtractionActor>();
+        TSharedRef<FExtractionActor> Spatial = SpawnRegistered( World, 1.0F );
+        TSharedRef<FExtractionActor> Other   = SpawnRegistered( World, 2.0F );
+        auto NonSpatialSpawn                 = World.SpawnActor<FExtractionActor>();
+        LUMEN_CHECK_HAS_VALUE( NonSpatialSpawn );
+        TSharedRef<FExtractionActor> NonSpatial = *NonSpatialSpawn;
 
-        const auto UnknownResult = World.TryAttachMesh( NonSpatial->GetId(), FRenderGeometryId{ 10ULL }, {} );
+        const auto UnknownResult = World.AttachMesh( NonSpatial->GetId(), FRenderGeometryId{ 10ULL }, {} );
         LUMEN_CHECK_TRUE( not UnknownResult and UnknownResult.Error() == EWorldRenderContentError::NotSpatial );
-        const auto InvalidActorResult = World.TryAttachMesh( InvalidActorID, FRenderGeometryId{ 10ULL }, {} );
+        const auto InvalidActorResult = World.AttachMesh( InvalidActorId, FRenderGeometryId{ 10ULL }, {} );
         LUMEN_CHECK_TRUE( not InvalidActorResult and InvalidActorResult.Error() == EWorldRenderContentError::UnknownActor );
-        const auto InvalidGeometryResult = World.TryAttachMesh( Spatial->GetId(), FRenderGeometryId{}, {} );
+        const auto InvalidGeometryResult = World.AttachMesh( Spatial->GetId(), FRenderGeometryId{}, {} );
         LUMEN_CHECK_TRUE( not InvalidGeometryResult and
                           InvalidGeometryResult.Error() == EWorldRenderContentError::InvalidGeometry );
 
         LUMEN_CHECK_EQ( World.GetMeshAttachmentCapacity(), 1ULL );
-        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Spatial->GetId(), FRenderGeometryId{ 10ULL }, FRenderMaterialId{ 11ULL } ) );
+        LUMEN_CHECK_HAS_VALUE( World.AttachMesh( Spatial->GetId(), FRenderGeometryId{ 10ULL }, FRenderMaterialId{ 11ULL } ) );
         LUMEN_CHECK_EQ( World.GetAttachedMeshCount(), 1ULL );
 
-        const auto Overflow = World.TryAttachMesh( Other->GetId(), FRenderGeometryId{ 20ULL }, {} );
+        const auto Overflow = World.AttachMesh( Other->GetId(), FRenderGeometryId{ 20ULL }, {} );
         LUMEN_CHECK_TRUE( not Overflow and Overflow.Error() == EWorldRenderContentError::CapacityExceeded );
 
         /**
          * INFO: Re-attaching the same actor replaces its record instead of accumulating a second one.
          */
-        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Spatial->GetId(), FRenderGeometryId{ 12ULL }, FRenderMaterialId{ 13ULL } ) );
+        LUMEN_CHECK_HAS_VALUE( World.AttachMesh( Spatial->GetId(), FRenderGeometryId{ 12ULL }, FRenderMaterialId{ 13ULL } ) );
         LUMEN_CHECK_EQ( World.GetAttachedMeshCount(), 1ULL );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
         const FRenderSnapshotView View = World.GetRenderSnapshot();
         LUMEN_CHECK_EQ( View.Meshes.size(), 1ULL );
@@ -325,10 +329,10 @@ namespace
         /**
          * INFO: Detach is idempotent for a live actor and frees the authored slot.
          */
-        LUMEN_CHECK_HAS_VALUE( World.TryDetachMesh( Spatial->GetId() ) );
-        LUMEN_CHECK_HAS_VALUE( World.TryDetachMesh( Spatial->GetId() ) );
+        LUMEN_CHECK_HAS_VALUE( World.DetachMesh( Spatial->GetId() ) );
+        LUMEN_CHECK_HAS_VALUE( World.DetachMesh( Spatial->GetId() ) );
         LUMEN_CHECK_EQ( World.GetAttachedMeshCount(), 0ULL );
-        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Other->GetId(), FRenderGeometryId{ 20ULL }, {} ) );
+        LUMEN_CHECK_HAS_VALUE( World.AttachMesh( Other->GetId(), FRenderGeometryId{ 20ULL }, {} ) );
 
         static_cast<void>( NonSpatial );
     }
@@ -338,19 +342,19 @@ namespace
         FWorld World( MakeDesc( 7007ULL, 2ULL ) );
         TSharedRef<FExtractionActor> Actor = SpawnRegistered( World, 1.0F );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryAttachMesh( Actor->GetId(), FRenderGeometryId{ 30ULL }, {} ) );
+        LUMEN_CHECK_HAS_VALUE( World.AttachMesh( Actor->GetId(), FRenderGeometryId{ 30ULL }, {} ) );
         LUMEN_CHECK_HAS_VALUE(
-            World.TryAddLightRecord( FRenderLightRecord{ .ProxyId = FRenderProxyId{ Actor->GetId() }, .Position = {} } ) );
+            World.AddLightRecord( FRenderLightRecord{ .ProxyId = FRenderProxyId{ Actor->GetId() }, .Position = {} } ) );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
         LUMEN_CHECK_EQ( World.GetRenderSnapshot().Meshes.size(), 1ULL );
         LUMEN_CHECK_EQ( World.GetRenderSnapshot().Lights.size(), 1ULL );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryDestroyActor( Actor->GetId() ) );
+        LUMEN_CHECK_HAS_VALUE( World.DestroyActor( Actor->GetId() ) );
         LUMEN_CHECK_EQ( World.GetAttachedMeshCount(), 0ULL );
 
-        LUMEN_CHECK_HAS_VALUE( World.TryTick( 0.016 ) );
+        LUMEN_CHECK_HAS_VALUE( World.Tick( 0.016 ) );
         LUMEN_CHECK_TRUE( World.SwapRenderSnapshotReadBuffers() );
         LUMEN_CHECK_EQ( World.GetRenderSnapshot().Meshes.size(), 0ULL );
         LUMEN_CHECK_EQ( World.GetRenderSnapshot().Lights.size(), 0ULL );

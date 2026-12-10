@@ -14,6 +14,8 @@
 #include <Tests/UnitTest.hpp>
 #include <Thread/Thread.hpp>
 
+#include <AllocationTracking.hpp>
+
 namespace Lumen
 {
 
@@ -30,13 +32,13 @@ namespace
 
     public:
 
-        FIngressCollector ( const ActorID InId, TVector<UInt32> *InReceived ) noexcept : AActor( InId ), Received( InReceived )
+        FIngressCollector ( const FActorId InId, TVector<UInt32> *InReceived ) noexcept : AActor( InId ), Received( InReceived )
         {
         }
 
         void Receive ( const FMessage &InMessage ) noexcept override
         {
-            Received->push_back( InMessage.GetPayload<UInt32>() );
+            Received->push_back( InMessage.GetPayloadUnchecked<UInt32>() );
         }
 
     private:
@@ -51,8 +53,9 @@ namespace
         for ( UInt32 Index = 0U; Index < EntriesPerProducer; ++Index )
         {
             const UInt32 Payload = ( InRank * EntriesPerProducer ) + Index;
-            static_cast<void>( InJournal.AppendMessage( 1ULL, 77ULL, static_cast<ActorID>( InRank ) + 1ULL,
-                                                        FMessage::Make( 32U, static_cast<ActorID>( InRank ) + 1ULL, Payload ) ) );
+            static_cast<void>(
+                InJournal.AppendMessage( 1ULL, 77ULL, static_cast<FActorId>( InRank ) + 1ULL,
+                                         FMessage::Make( 32U, static_cast<FActorId>( InRank ) + 1ULL, Payload ) ) );
         }
     }
 
@@ -89,7 +92,7 @@ LUMEN_TEST( FWorldIngressJournal, AppendsCanonicalSequenceAndRejectsOverflow )
         LUMEN_CHECK_EQ( Snapshot[Index].Kind, EWorldIngressKind::Message );
         LUMEN_CHECK_EQ( Snapshot[Index].Target, 7ULL );
         LUMEN_CHECK_EQ( Snapshot[Index].Sender, 9ULL );
-        LUMEN_CHECK_EQ( Snapshot[Index].Message.GetPayload<UInt32>(), static_cast<UInt32>( Index ) );
+        LUMEN_CHECK_EQ( Snapshot[Index].Message.GetPayloadUnchecked<UInt32>(), static_cast<UInt32>( Index ) );
     }
 
     const TExpected<void, EWorldIngressError> Overflow =
@@ -99,6 +102,29 @@ LUMEN_TEST( FWorldIngressJournal, AppendsCanonicalSequenceAndRejectsOverflow )
     LUMEN_CHECK_EQ( Journal.GetDroppedCount(), 1ULL );
     LUMEN_CHECK_EQ( Journal.GetRecordCount(), 3ULL );
     LUMEN_CHECK_EQ( Journal.GetNextSequence(), 4ULL );
+}
+
+LUMEN_TEST( FWorldIngressJournal, ReservedPostSequencePerformsNoAllocation )
+{
+    FWorldIngressJournal Journal;
+    constexpr USize MessageCount = 1000ULL;
+    Journal.Reserve( MessageCount );
+    const FMessage Message = FMessage::Make( 30U, 9ULL, 7U );
+
+    UInt64 AllocationCount = 0ULL;
+    {
+        const FAllocationTrackingScope Tracking;
+        for ( USize Index = 0ULL; Index < MessageCount; ++Index )
+        {
+            LUMEN_CHECK_HAS_VALUE( Journal.AppendMessage( 1ULL, 7ULL, 9ULL, Message ) );
+        }
+        AllocationCount = Tracking.GetCount();
+    }
+
+    LUMEN_CHECK_EQ( AllocationCount, 0ULL );
+    LUMEN_CHECK_EQ( Journal.GetRecordCount(), MessageCount );
+    LUMEN_CHECK_EQ( Journal.GetNextSequence(), MessageCount + 1ULL );
+    LUMEN_CHECK_EQ( Journal.GetDroppedCount(), 0ULL );
 }
 
 LUMEN_TEST( FWorldIngressJournal, RejectsOutOfOrderFramesAndClearRestartsGeneration )
@@ -161,7 +187,7 @@ LUMEN_TEST( FWorldIngressJournal, ConcurrentProducersReceiveUniqueCanonicalSeque
     for ( USize Index = 0ULL; Index < ExpectedCount; ++Index )
     {
         LUMEN_CHECK_EQ( Snapshot[Index].Sequence, Index + 1ULL );
-        Payloads.push_back( Snapshot[Index].Message.GetPayload<UInt32>() );
+        Payloads.push_back( Snapshot[Index].Message.GetPayloadUnchecked<UInt32>() );
     }
     for ( UInt32 Rank = 0U; Rank < 4U; ++Rank )
     {
@@ -186,15 +212,20 @@ LUMEN_TEST( FWorldIngressJournal, WorldAppliesMessagesBroadcastsAndDestroyByTarg
 
     TVector<UInt32> PrimaryReceived;
     TVector<UInt32> SecondaryReceived;
-    auto Primary   = World.SpawnActor<FIngressCollector>( &PrimaryReceived );
-    auto Secondary = World.SpawnActor<FIngressCollector>( &SecondaryReceived );
+    auto PrimarySpawn = World.SpawnActor<FIngressCollector>( &PrimaryReceived );
+    LUMEN_CHECK_HAS_VALUE( PrimarySpawn );
+    auto Primary = *PrimarySpawn;
+
+    auto SecondarySpawn = World.SpawnActor<FIngressCollector>( &SecondaryReceived );
+    LUMEN_CHECK_HAS_VALUE( SecondarySpawn );
+    auto Secondary = *SecondarySpawn;
 
     LUMEN_CHECK_HAS_VALUE( Journal.AppendMessage( 1ULL, Primary->GetId(), 0ULL, FMessage::Make( 30U, 0ULL, 11U ) ) );
     LUMEN_CHECK_HAS_VALUE( Journal.AppendBroadcast( 1ULL, 0ULL, FMessage::Make( 31U, 0ULL, 22U ) ) );
     LUMEN_CHECK_HAS_VALUE( Journal.AppendDestroy( 2ULL, Secondary->GetId() ) );
     World.SetIngressJournal( &Journal );
 
-    const TExpected<FWorldTickResult, EWorldTickError> FirstTick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> FirstTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( FirstTick );
     LUMEN_CHECK_EQ( World.GetLastIngressRecordCount(), 2ULL );
     LUMEN_CHECK_EQ( PrimaryReceived.size(), 2ULL );
@@ -204,16 +235,16 @@ LUMEN_TEST( FWorldIngressJournal, WorldAppliesMessagesBroadcastsAndDestroyByTarg
     LUMEN_CHECK_EQ( SecondaryReceived[0], 22U );
 
     /** INFO: Records for a later frame stay pending until that frame is reached. */
-    const TExpected<FWorldTickResult, EWorldTickError> SecondTick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> SecondTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( SecondTick );
     LUMEN_CHECK_EQ( World.GetLastIngressRecordCount(), 1ULL );
     LUMEN_CHECK_EQ( Secondary->GetLifecycle(), EActorLifecycle::Retired );
-    const TExpected<void, EActorDestroyError> Repeated = World.TryDestroyActor( Secondary->GetId() );
+    const TExpected<void, EActorDestroyError> Repeated = World.DestroyActor( Secondary->GetId() );
     LUMEN_CHECK_HAS_ERROR( Repeated );
     LUMEN_CHECK_EQ( Repeated.Error(), EActorDestroyError::UnknownActor );
 
     /** INFO: Applied records are never delivered twice. */
-    const TExpected<FWorldTickResult, EWorldTickError> ThirdTick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> ThirdTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( ThirdTick );
     LUMEN_CHECK_EQ( World.GetLastIngressRecordCount(), 0ULL );
     LUMEN_CHECK_EQ( PrimaryReceived.size(), 2ULL );

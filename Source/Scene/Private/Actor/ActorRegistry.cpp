@@ -74,7 +74,7 @@ constexpr Lumen::UInt64 ReaderUnit     = 1ULL << 32U;
  * @param InSlot The slot to retire.
  * @param bRequireUnbound Whether the actor must be unbound before retiring.
  */
-void RetireSlot ( const Lumen::ActorID InId, Lumen::FActorSlot &InSlot, const Lumen::Bool bRequireUnbound ) noexcept
+void RetireSlot ( const Lumen::FActorId InId, Lumen::FActorSlot &InSlot, const Lumen::Bool bRequireUnbound ) noexcept
 {
     if ( GenerationOf( InSlot, std::memory_order_relaxed ) != Lumen::ActorIdGeneration( InId ) )
     {
@@ -115,7 +115,7 @@ void RetireSlot ( const Lumen::ActorID InId, Lumen::FActorSlot &InSlot, const Lu
  * Public
  */
 
-Lumen::TExpected<Lumen::ActorID, Lumen::EActorSpawnError> Lumen::Internal::FActorRegistry::AllocateId () noexcept
+Lumen::TExpected<Lumen::FActorId, Lumen::EActorSpawnError> Lumen::Internal::FActorRegistry::AllocateId () noexcept
 {
     const UInt32 SlotIndex = GRegistry.AcquireSlot();
 
@@ -195,7 +195,7 @@ Lumen::Bool Lumen::Internal::FActorRegistry::Register ( AActor *const InActor ) 
         return false;
     }
 
-    const ActorID Id       = InActor->GetId();
+    const FActorId Id      = InActor->GetId();
     FActorSlot *const Slot = GRegistry.FindSlot( ActorIdSlotIndex( Id ) );
 
     if ( Slot == nullptr or GenerationOf( *Slot, std::memory_order_relaxed ) != ActorIdGeneration( Id ) ) [[unlikely]]
@@ -255,7 +255,7 @@ void Lumen::Internal::FActorRegistry::Unregister ( AActor *const InActor ) noexc
         return;
     }
 
-    const ActorID Id       = InActor->GetId();
+    const FActorId Id      = InActor->GetId();
     FActorSlot *const Slot = GRegistry.FindSlot( ActorIdSlotIndex( Id ) );
 
     if ( Slot == nullptr or Slot->Actor.load( std::memory_order_relaxed ) != InActor )
@@ -268,17 +268,10 @@ void Lumen::Internal::FActorRegistry::Unregister ( AActor *const InActor ) noexc
 
 /* */
 
-void Lumen::Internal::FActorRegistry::EnqueueMessage ( const ActorID InId, const FMessage &InMessage ) noexcept
+Lumen::TExpected<void, Lumen::EActorSendError> Lumen::Internal::FActorRegistry::EnqueueMessage (
+    const FActorId InId, const FMessage &InMessage, const UInt64 InFrameIndex, const UInt64 InSenderSequence ) noexcept
 {
-    static_cast<void>( TryEnqueueMessage( InId, InMessage ) );
-}
-
-/* */
-
-Lumen::TExpected<void, Lumen::EActorSendError> Lumen::Internal::FActorRegistry::TryEnqueueMessage (
-    const ActorID InId, const FMessage &InMessage, const UInt64 InFrameIndex, const UInt64 InSenderSequence ) noexcept
-{
-    if ( InId == InvalidActorID )
+    if ( InId == InvalidActorId )
     {
         return MakeUnexpected( EActorSendError::InvalidActor );
     }
@@ -338,13 +331,13 @@ Lumen::TExpected<void, Lumen::EActorSendError> Lumen::Internal::FActorRegistry::
 /* */
 
 void Lumen::Internal::FActorRegistry::RecordDeadLetter ( const EActorSendError InReason,
-                                                         const ActorID InTarget,
+                                                         const FActorId InTarget,
                                                          const FMessage &InMessage,
                                                          const UInt64 InFrameIndex,
                                                          const UInt64 InSenderSequence ) noexcept
 {
     const USize ReasonIndex = static_cast<USize>( InReason );
-    if ( InTarget == InvalidActorID or ReasonIndex >= GDeadLettersByReason.size() )
+    if ( InTarget == InvalidActorId or ReasonIndex >= GDeadLettersByReason.size() )
     {
         return;
     }
@@ -365,9 +358,9 @@ void Lumen::Internal::FActorRegistry::RecordDeadLetter ( const EActorSendError I
 
 /* */
 
-void Lumen::Internal::FActorRegistry::ReleaseId ( const ActorID InId ) noexcept
+void Lumen::Internal::FActorRegistry::ReleaseId ( const FActorId InId ) noexcept
 {
-    if ( InId == InvalidActorID )
+    if ( InId == InvalidActorId )
     {
         return;
     }

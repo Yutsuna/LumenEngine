@@ -101,7 +101,7 @@ namespace BenchReplication
     {
     public:
 
-        [[nodiscard]] TExpected<ActorID, EReplicationError> TrySpawn ( const FPersistentActorId InId ) noexcept override
+        [[nodiscard]] TExpected<FActorId, EReplicationError> TrySpawn ( const FPersistentActorId InId ) noexcept override
         {
             if ( NextLocal == 0ULL )
             {
@@ -111,22 +111,22 @@ namespace BenchReplication
             return NextLocal++;
         }
 
-        [[nodiscard]] TExpected<void, EReplicationError> TryDestroy ( const ActorID InLocalId ) noexcept override
+        [[nodiscard]] TExpected<void, EReplicationError> TryDestroy ( const FActorId InLocalId ) noexcept override
         {
             static_cast<void>( InLocalId );
             return {};
         }
 
         [[nodiscard]] TExpected<void, EReplicationError>
-        TrySetLocalTransform ( const ActorID InLocalId, const Maths::FMat4x4f &InLocalTransform ) noexcept override
+        TrySetLocalTransform ( const FActorId InLocalId, const Maths::FMat4x4f &InLocalTransform ) noexcept override
         {
             static_cast<void>( InLocalId );
             static_cast<void>( InLocalTransform );
             return {};
         }
 
-        [[nodiscard]] TExpected<void, EReplicationError> TrySetParent ( const ActorID InLocalId,
-                                                                        const ActorID InParentLocalId ) noexcept override
+        [[nodiscard]] TExpected<void, EReplicationError> TrySetParent ( const FActorId InLocalId,
+                                                                        const FActorId InParentLocalId ) noexcept override
         {
             static_cast<void>( InLocalId );
             static_cast<void>( InParentLocalId );
@@ -135,7 +135,7 @@ namespace BenchReplication
 
     private:
 
-        ActorID NextLocal = 1ULL;
+        FActorId NextLocal = 1ULL;
     };
 
 } // namespace BenchReplication

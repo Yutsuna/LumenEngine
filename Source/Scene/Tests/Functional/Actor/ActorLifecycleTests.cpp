@@ -45,7 +45,7 @@ namespace
     public:
 
         FLifecycleActor (
-            const ActorID InId, FLifecycleProbe *InProbe, FWorld *InWorld, Bool bInDestroyOnTick, Bool bInSendOnTick ) noexcept
+            const FActorId InId, FLifecycleProbe *InProbe, FWorld *InWorld, Bool bInDestroyOnTick, Bool bInSendOnTick ) noexcept
             : AActor( InId ), Probe( InProbe ), World( InWorld ), bDestroyOnTick( bInDestroyOnTick ), bSendOnTick( bInSendOnTick )
         {
         }
@@ -72,13 +72,13 @@ namespace
 
             if ( bDestroyOnTick )
             {
-                TExpected<void, EActorDestroyError> Result = World->TryDestroyActor( GetId() );
+                TExpected<void, EActorDestroyError> Result = World->DestroyActor( GetId() );
                 Probe->DestroyResult.store( Result ? 1U : static_cast<UInt32>( Result.Error() ) + 2U, std::memory_order_release );
             }
 
             if ( bSendOnTick )
             {
-                TExpected<void, EActorSendError> Result = TrySendMessage( GetId(), FMessage::Make( 75U, GetId() ) );
+                TExpected<void, EActorSendError> Result = SendMessage( GetId(), FMessage::Make( 75U, GetId() ) );
                 Probe->SelfSendError.store( Result ? 0U : static_cast<UInt32>( Result.Error() ) + 1U, std::memory_order_release );
             }
         }
@@ -98,19 +98,21 @@ LUMEN_TEST( FActor_Lifecycle, HooksRunExactlyOnce )
     FWorld World;
     FLifecycleProbe Probe;
 
-    auto Actor = World.SpawnActor<FLifecycleActor>( &Probe, &World, false, false );
+    auto ActorSpawn = World.SpawnActor<FLifecycleActor>( &Probe, &World, false, false );
+    LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+    auto Actor = *ActorSpawn;
 
     LUMEN_CHECK_EQ( Probe.BeginCount.load( std::memory_order_acquire ), 1U );
     LUMEN_CHECK_EQ( Probe.EndCount.load( std::memory_order_acquire ), 0U );
     LUMEN_CHECK_EQ( Actor->GetLifecycle(), EActorLifecycle::Active );
 
-    const TExpected<void, EActorDestroyError> Destroyed = World.TryDestroyActor( Actor->GetId() );
+    const TExpected<void, EActorDestroyError> Destroyed = World.DestroyActor( Actor->GetId() );
     LUMEN_CHECK_HAS_VALUE( Destroyed );
 
     LUMEN_CHECK_EQ( Probe.EndCount.load( std::memory_order_acquire ), 1U );
     LUMEN_CHECK_EQ( Actor->GetLifecycle(), EActorLifecycle::Retired );
 
-    const TExpected<void, EActorDestroyError> Again = World.TryDestroyActor( Actor->GetId() );
+    const TExpected<void, EActorDestroyError> Again = World.DestroyActor( Actor->GetId() );
     LUMEN_CHECK_HAS_ERROR( Again );
     LUMEN_CHECK_EQ( Again.Error(), EActorDestroyError::UnknownActor );
     LUMEN_CHECK_EQ( Probe.EndCount.load( std::memory_order_acquire ), 1U );
@@ -119,16 +121,18 @@ LUMEN_TEST( FActor_Lifecycle, HooksRunExactlyOnce )
 LUMEN_TEST( FActor_Lifecycle, ExternalStrongRefKeepsOnlyStorageAlive )
 {
     FLifecycleProbe Probe;
-    ActorID RetiredId = InvalidActorID;
+    FActorId RetiredId = InvalidActorId;
     TSharedPtr<AActor> Kept;
 
     {
         FWorld World;
-        auto Actor = World.SpawnActor<FLifecycleActor>( &Probe, &World, false, false );
+        auto ActorSpawn = World.SpawnActor<FLifecycleActor>( &Probe, &World, false, false );
+        LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+        auto Actor = *ActorSpawn;
         RetiredId  = Actor->GetId();
         Kept       = TSharedPtr<AActor>( Actor );
 
-        const TExpected<void, EActorDestroyError> Destroyed = World.TryDestroyActor( RetiredId );
+        const TExpected<void, EActorDestroyError> Destroyed = World.DestroyActor( RetiredId );
         LUMEN_CHECK_HAS_VALUE( Destroyed );
         LUMEN_CHECK_EQ( Kept->GetLifecycle(), EActorLifecycle::Retired );
     }
@@ -140,7 +144,7 @@ LUMEN_TEST( FActor_Lifecycle, ExternalStrongRefKeepsOnlyStorageAlive )
 
     const UInt64 Before = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::StaleActor );
     const FActorRef Ref( RetiredId );
-    const TExpected<void, EActorSendError> Sent = Ref.TryEnqueueMessage( FMessage::Make( 76U, 0ULL ) );
+    const TExpected<void, EActorSendError> Sent = Ref.EnqueueMessage( FMessage::Make( 76U, 0ULL ) );
 
     LUMEN_CHECK_HAS_ERROR( Sent );
     LUMEN_CHECK_EQ( Sent.Error(), EActorSendError::StaleActor );
@@ -154,24 +158,24 @@ LUMEN_TEST( FActor_Lifecycle, DeferredSpawnKeepsRoutingClosedUntilActivation )
     FLifecycleProbe Probe;
 
     const TExpected<FActorRef, EActorSpawnError> Spawned =
-        World.TrySpawnActorDeferred<FLifecycleActor>( &Probe, &World, false, false );
+        World.SpawnActorDeferred<FLifecycleActor>( &Probe, &World, false, false );
     LUMEN_CHECK_HAS_VALUE( Spawned );
 
     const FActorRef Ref = *Spawned;
     LUMEN_CHECK_EQ( Probe.BeginCount.load( std::memory_order_acquire ), 0U );
 
     const UInt64 Before = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::ActorRetiring );
-    const TExpected<void, EActorSendError> Blocked = Ref.TryEnqueueMessage( FMessage::Make( 77U, 0ULL ) );
+    const TExpected<void, EActorSendError> Blocked = Ref.EnqueueMessage( FMessage::Make( 77U, 0ULL ) );
     LUMEN_CHECK_HAS_ERROR( Blocked );
     LUMEN_CHECK_EQ( Blocked.Error(), EActorSendError::ActorRetiring );
     LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::ActorRetiring ) - Before, 1ULL );
 
-    const TExpected<FWorldTickResult, EWorldTickError> Tick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> Tick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( Tick );
     LUMEN_CHECK_EQ( Probe.BeginCount.load( std::memory_order_acquire ), 1U );
 
     const UInt64 AfterActivation = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::ActorRetiring );
-    const TExpected<void, EActorSendError> Routed = Ref.TryEnqueueMessage( FMessage::Make( 78U, 0ULL ) );
+    const TExpected<void, EActorSendError> Routed = Ref.EnqueueMessage( FMessage::Make( 78U, 0ULL ) );
     LUMEN_CHECK_HAS_VALUE( Routed );
     LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::ActorRetiring ), AfterActivation );
 }
@@ -181,9 +185,11 @@ LUMEN_TEST( FActor_Lifecycle, DestroyFromTaskIsDeferredToNextTick )
     FWorld World;
     FLifecycleProbe Probe;
 
-    auto Actor = World.SpawnActor<FLifecycleActor>( &Probe, &World, true, true );
+    auto ActorSpawn = World.SpawnActor<FLifecycleActor>( &Probe, &World, true, true );
+    LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+    auto Actor = *ActorSpawn;
 
-    const TExpected<FWorldTickResult, EWorldTickError> FirstTick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> FirstTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( FirstTick );
     LUMEN_CHECK_EQ( Probe.DestroyResult.load( std::memory_order_acquire ), 1U );
     LUMEN_CHECK_EQ( Probe.SelfSendError.load( std::memory_order_acquire ), 0U );
@@ -193,7 +199,7 @@ LUMEN_TEST( FActor_Lifecycle, DestroyFromTaskIsDeferredToNextTick )
     LUMEN_CHECK_EQ( Actor->GetLifecycle(), EActorLifecycle::Active );
     LUMEN_CHECK_EQ( Probe.EndCount.load( std::memory_order_acquire ), 0U );
 
-    const TExpected<FWorldTickResult, EWorldTickError> SecondTick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> SecondTick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( SecondTick );
     LUMEN_CHECK_EQ( Actor->GetLifecycle(), EActorLifecycle::Retired );
     LUMEN_CHECK_EQ( Probe.EndCount.load( std::memory_order_acquire ), 1U );
@@ -206,33 +212,33 @@ LUMEN_TEST( FActor_Lifecycle, IDChurnNeverReusesALiveGeneration )
     FLifecycleProbe Probe;
 
     constexpr UInt32 CycleCount = 100000U;
-    ActorID PreviousId          = InvalidActorID;
+    FActorId PreviousId         = InvalidActorId;
     UInt32 ReusedSlotCount      = 0U;
     UInt32 SampledStaleCount    = 0U;
 
     for ( UInt32 CycleIndex = 0U; CycleIndex < CycleCount; ++CycleIndex )
     {
         const TExpected<TSharedRef<FLifecycleActor>, EActorSpawnError> Spawned =
-            World.TrySpawnActor<FLifecycleActor>( &Probe, &World, false, false );
+            World.SpawnActor<FLifecycleActor>( &Probe, &World, false, false );
         LUMEN_CHECK_HAS_VALUE( Spawned );
 
-        const ActorID CurrentId = ( *Spawned )->GetId();
-        LUMEN_CHECK_NOT_EQ( CurrentId, InvalidActorID );
+        const FActorId CurrentId = ( *Spawned )->GetId();
+        LUMEN_CHECK_NOT_EQ( CurrentId, InvalidActorId );
         LUMEN_CHECK_NOT_EQ( CurrentId, PreviousId );
         LUMEN_CHECK_EQ( ( *Spawned )->GetLifecycle(), EActorLifecycle::Active );
 
-        if ( PreviousId != InvalidActorID and ActorIdSlotIndex( CurrentId ) == ActorIdSlotIndex( PreviousId ) )
+        if ( PreviousId != InvalidActorId and ActorIdSlotIndex( CurrentId ) == ActorIdSlotIndex( PreviousId ) )
         {
             ++ReusedSlotCount;
         }
 
-        const TExpected<void, EActorDestroyError> Destroyed = World.TryDestroyActor( CurrentId );
+        const TExpected<void, EActorDestroyError> Destroyed = World.DestroyActor( CurrentId );
         LUMEN_CHECK_HAS_VALUE( Destroyed );
         LUMEN_CHECK_EQ( ( *Spawned )->GetLifecycle(), EActorLifecycle::Retired );
 
         if ( CycleIndex % 10000U == 0U )
         {
-            const TExpected<void, EActorSendError> Sent = FActorRef( CurrentId ).TryEnqueueMessage( FMessage::Make( 89U, 0ULL ) );
+            const TExpected<void, EActorSendError> Sent = FActorRef( CurrentId ).EnqueueMessage( FMessage::Make( 89U, 0ULL ) );
             LUMEN_CHECK_HAS_ERROR( Sent );
             LUMEN_CHECK_EQ( Sent.Error(), EActorSendError::StaleActor );
             ++SampledStaleCount;
@@ -255,7 +261,9 @@ LUMEN_TEST( FActor_Lifecycle, WorldDestructionEndsPlayExactlyOnce )
 
     {
         FWorld World;
-        auto Actor = World.SpawnActor<FLifecycleActor>( &Probe, &World, false, false );
+        auto ActorSpawn = World.SpawnActor<FLifecycleActor>( &Probe, &World, false, false );
+        LUMEN_CHECK_HAS_VALUE( ActorSpawn );
+        auto Actor = *ActorSpawn;
         Kept       = TSharedPtr<AActor>( Actor );
 
         LUMEN_CHECK_EQ( Probe.BeginCount.load( std::memory_order_acquire ), 1U );

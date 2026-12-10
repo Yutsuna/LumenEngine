@@ -45,7 +45,7 @@ namespace
         return Desc;
     }
 
-    [[nodiscard]] ActorID BenchmarkActor ( const USize InIndex ) noexcept
+    [[nodiscard]] FActorId BenchmarkActor ( const USize InIndex ) noexcept
     {
         return MakeActorId( static_cast<UInt32>( InIndex ) + 1U, 9U );
     }
@@ -61,7 +61,7 @@ namespace
 
     public:
 
-        explicit FPartitionBenchmarkActor ( const ActorID InId ) noexcept : AActor( InId )
+        explicit FPartitionBenchmarkActor ( const FActorId InId ) noexcept : AActor( InId )
         {
         }
 
@@ -75,12 +75,12 @@ namespace
     {
         for ( USize Index = 0ULL; Index < InCount; ++Index )
         {
-            static_cast<void>( InPartition.TryAssignActor( BenchmarkActor( Index ), BenchmarkCell( Index ),
-                                                           FPersistentActorId{ Index + 1ULL } ) );
+            static_cast<void>(
+                InPartition.AssignActor( BenchmarkActor( Index ), BenchmarkCell( Index ), FPersistentActorId{ Index + 1ULL } ) );
         }
         for ( USize CellIndex = 0ULL; CellIndex < BenchmarkCells; ++CellIndex )
         {
-            static_cast<void>( InPartition.TryLoadCell( FWorldCellId{ CellIndex + 1ULL }, 0ULL, 0ULL ) );
+            static_cast<void>( InPartition.LoadCell( FWorldCellId{ CellIndex + 1ULL }, 0ULL, 0ULL ) );
         }
     }
 
@@ -109,8 +109,8 @@ LUMEN_BENCHMARK_ARGS( FWorldPartitionBench, CellChurn, 100, 1000, 10000 )
             State.ResumeTiming();
         }
         const FWorldCellId Cell = BenchmarkCell( Sequence++ );
-        static_cast<void>( Partition.TryUnloadCell( Cell, Sequence, 0ULL ) );
-        static_cast<void>( Partition.TryLoadCell( Cell, Sequence, 1ULL ) );
+        static_cast<void>( Partition.UnloadCell( Cell, Sequence, 0ULL ) );
+        static_cast<void>( Partition.LoadCell( Cell, Sequence, 1ULL ) );
         Benchmarks::DoNotOptimize( Partition.GetStats() );
     }
 }
@@ -122,19 +122,19 @@ LUMEN_BENCHMARK_ARGS( FWorldPartitionBench, IncrementalExtraction, 100, 1000, 10
     FWorld World( MakeWorldDesc( Count ) );
     for ( USize Index = 0ULL; Index < Count; ++Index )
     {
-        auto Spawned = World.TrySpawnActor<FPartitionBenchmarkActor>();
+        auto Spawned = World.SpawnActor<FPartitionBenchmarkActor>();
         if ( not Spawned )
         {
             continue;
         }
-        const ActorID Id        = ( *Spawned )->GetId();
+        const FActorId Id       = ( *Spawned )->GetId();
         const FWorldCellId Cell = BenchmarkCell( Index );
-        static_cast<void>( World.GetSpatialRegistry().TryRegisterSpatialEntity( Id ) );
-        static_cast<void>( World.TryAssignActorToCell( Id, Cell, FPersistentActorId{ Index + 1ULL } ) );
+        static_cast<void>( World.GetSpatialRegistry().RegisterSpatialEntity( Id ) );
+        static_cast<void>( World.AssignActorToCell( Id, Cell, FPersistentActorId{ Index + 1ULL } ) );
         /** INFO: Load a fixed half of the cells, not a range of actor indices that wraps all of them. */
         if ( Cell.GetValue() <= ( BenchmarkCells / 2ULL ) )
         {
-            static_cast<void>( World.TryPartitionLoadCell( Cell ) );
+            static_cast<void>( World.PartitionLoadCell( Cell ) );
         }
     }
 
@@ -143,7 +143,7 @@ LUMEN_BENCHMARK_ARGS( FWorldPartitionBench, IncrementalExtraction, 100, 1000, 10
 
     for ( auto _ : State )
     {
-        const auto Result = World.TryTick( 0.016 );
+        const auto Result = World.Tick( 0.016 );
         Benchmarks::DoNotOptimize( Result );
     }
 }
@@ -155,18 +155,18 @@ LUMEN_BENCHMARK_ARGS( FWorldPartitionBench, BoundedQueries, 100, 1000, 10000 )
     FWorldPartition Partition;
     static_cast<void>( Partition.Initialize( MakePartitionConfig( Count ) ) );
     RegisterActors( Partition, Count );
-    TVector<ActorID> Members;
+    TVector<FActorId> Members;
     Members.resize( Count );
 
     State.SetItemsPerIteration( Count );
-    State.SetBytesPerIteration( static_cast<UInt64>( Count ) * sizeof( ActorID ) );
+    State.SetBytesPerIteration( static_cast<UInt64>( Count ) * sizeof( FActorId ) );
 
     for ( auto _ : State )
     {
         USize Total = 0ULL;
         for ( USize CellIndex = 0ULL; CellIndex < BenchmarkCells; ++CellIndex )
         {
-            Total += Partition.GetCellActors( FWorldCellId{ CellIndex + 1ULL }, TSpan<ActorID>( Members.data(), Count ) );
+            Total += Partition.GetCellActors( FWorldCellId{ CellIndex + 1ULL }, TSpan<FActorId>( Members.data(), Count ) );
         }
         Benchmarks::DoNotOptimize( Total );
     }

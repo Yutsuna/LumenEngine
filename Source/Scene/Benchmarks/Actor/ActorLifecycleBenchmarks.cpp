@@ -15,6 +15,7 @@
 #include <Benchmarks/BenchmarkOptimizer.hpp>
 
 #include <Templates/Vector.hpp>
+#include <Tests/UnitTest.hpp>
 #include <World/World.hpp>
 
 namespace Lumen
@@ -38,7 +39,7 @@ namespace
 
     public:
 
-        explicit FBenchLifecycleActor ( const ActorID InId ) noexcept : AActor( InId )
+        explicit FBenchLifecycleActor ( const FActorId InId ) noexcept : AActor( InId )
         {
         }
 
@@ -75,7 +76,7 @@ namespace
 } // namespace
 
 /**
- * paired TrySpawnActor / TryDestroyActor cycles. The world is reserved
+ * paired SpawnActor / DestroyActor cycles. The world is reserved
  * once and slots are recycled in place, so the measured loop does not grow
  * containers or allocate deferred commands.
  */
@@ -90,12 +91,12 @@ LUMEN_BENCHMARK_RANGE( FWorld, SpawnDestroyChurn, 1, MaxLifecycleChurn )
         for ( USize CycleIndex = 0ULL; CycleIndex < CycleCount; ++CycleIndex )
         {
             const TExpected<TSharedRef<FBenchLifecycleActor>, EActorSpawnError> Spawned =
-                World.TrySpawnActor<FBenchLifecycleActor>();
+                World.SpawnActor<FBenchLifecycleActor>();
             Benchmarks::DoNotOptimize( Spawned );
 
             if ( Spawned )
             {
-                const TExpected<void, EActorDestroyError> Destroyed = World.TryDestroyActor( ( *Spawned )->GetId() );
+                const TExpected<void, EActorDestroyError> Destroyed = World.DestroyActor( ( *Spawned )->GetId() );
                 Benchmarks::DoNotOptimize( Destroyed );
             }
         }
@@ -124,13 +125,14 @@ LUMEN_BENCHMARK_ARGS( FWorld, DeferredCommandApply, 1, 16, 128 )
         FWorld World( Desc );
         for ( USize CommandIndex = 0ULL; CommandIndex < BatchSize; ++CommandIndex )
         {
-            const TExpected<FActorRef, EActorSpawnError> Deferred = World.TrySpawnActorDeferred<FBenchLifecycleActor>();
+            const TExpected<FActorRef, EActorSpawnError> Deferred = World.SpawnActorDeferred<FBenchLifecycleActor>();
+            LUMEN_CHECK_HAS_VALUE( Deferred );
             Benchmarks::DoNotOptimize( Deferred );
         }
 
         State.ResumeTiming();
 
-        const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( 0.0 );
+        const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( 0.0 );
         Benchmarks::DoNotOptimize( Result );
 
         State.PauseTiming();
@@ -146,38 +148,40 @@ LUMEN_MACRO_BENCHMARK( FWorld, BroadcastWithDeadLetters )
 {
     FWorld World;
 
-    TVector<ActorID> RetiredIds;
+    TVector<FActorId> RetiredIds;
     RetiredIds.reserve( RetiredActorCount );
 
     for ( USize ActorIndex = 0ULL; ActorIndex < LiveActorCount; ++ActorIndex )
     {
-        TSharedRef<FBenchLifecycleActor> Spawned = World.SpawnActor<FBenchLifecycleActor>();
+        auto SpawnedResult = World.SpawnActor<FBenchLifecycleActor>();
+        LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+        TSharedRef<FBenchLifecycleActor> Spawned = *SpawnedResult;
         Benchmarks::DoNotOptimize( Spawned );
 
         if ( ActorIndex < RetiredActorCount )
         {
-            const ActorID RetiredId = Spawned->GetId();
-            static_cast<void>( World.TryDestroyActor( RetiredId ) );
+            const FActorId RetiredId = Spawned->GetId();
+            static_cast<void>( World.DestroyActor( RetiredId ) );
             RetiredIds.push_back( RetiredId );
         }
     }
 
-    const FMessage Message = FMessage::Make( 88U, InvalidActorID );
-    static_cast<void>( World.TryTick( FrameDeltaTime ) );
+    const FMessage Message = FMessage::Make( 88U, InvalidActorId );
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     State.SetItemsPerIteration( LiveActorCount + RetiredActorCount );
     for ( auto _ : State )
     {
-        for ( const ActorID RetiredId : RetiredIds )
+        for ( const FActorId RetiredId : RetiredIds )
         {
-            const TExpected<void, EActorSendError> DeadLettered = FActorRef( RetiredId ).TryEnqueueMessage( Message );
+            const TExpected<void, EActorSendError> DeadLettered = FActorRef( RetiredId ).EnqueueMessage( Message );
             Benchmarks::DoNotOptimize( DeadLettered );
         }
 
-        const TExpected<void, EActorSendError> Broadcasted = World.TryBroadcast( Message );
+        const TExpected<void, EActorSendError> Broadcasted = World.Broadcast( Message );
         Benchmarks::DoNotOptimize( Broadcasted );
 
-        const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( FrameDeltaTime );
+        const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( FrameDeltaTime );
         Benchmarks::DoNotOptimize( Result );
     }
 }

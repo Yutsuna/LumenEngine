@@ -30,7 +30,7 @@ namespace
 
     public:
 
-        explicit FNoopActor ( const ActorID InId ) noexcept : AActor( InId )
+        explicit FNoopActor ( const FActorId InId ) noexcept : AActor( InId )
         {
         }
 
@@ -49,7 +49,7 @@ namespace
 
     public:
 
-        FOutboxActor ( const ActorID InId, const ActorID InTarget, TAtomic<UInt32> *InResults ) noexcept
+        FOutboxActor ( const FActorId InId, const FActorId InTarget, TAtomic<UInt32> *InResults ) noexcept
             : AActor( InId ), Target( InTarget ), Results( InResults )
         {
         }
@@ -61,8 +61,8 @@ namespace
         void OnTick ( const Float64 ) noexcept override
         {
             const FMessage Message                        = FMessage::Make( 83U, GetId() );
-            const TExpected<void, EActorSendError> First  = TrySendMessage( Target, Message );
-            const TExpected<void, EActorSendError> Second = TrySendMessage( Target, Message );
+            const TExpected<void, EActorSendError> First  = SendMessage( Target, Message );
+            const TExpected<void, EActorSendError> Second = SendMessage( Target, Message );
 
             Results[0].store( First ? 0U : static_cast<UInt32>( First.Error() ) + 1U, std::memory_order_release );
             Results[1].store( Second ? 0U : static_cast<UInt32>( Second.Error() ) + 1U, std::memory_order_release );
@@ -70,7 +70,7 @@ namespace
 
     private:
 
-        ActorID Target           = InvalidActorID;
+        FActorId Target          = InvalidActorId;
         TAtomic<UInt32> *Results = nullptr;
     };
 
@@ -84,10 +84,10 @@ LUMEN_TEST( FWorld_Capacity, SpawnBeyondMaxActorsIsStructured )
 
     FWorld World( Desc );
 
-    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> First = World.TrySpawnActor<FNoopActor>();
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> First = World.SpawnActor<FNoopActor>();
     LUMEN_CHECK_HAS_VALUE( First );
 
-    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Second = World.TrySpawnActor<FNoopActor>();
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Second = World.SpawnActor<FNoopActor>();
     LUMEN_CHECK_HAS_ERROR( Second );
     LUMEN_CHECK_EQ( Second.Error(), EActorSpawnError::WorldCapacityExceeded );
 }
@@ -96,12 +96,12 @@ LUMEN_TEST( FWorld_Capacity, DestroyReportsInvalidAndUnknownIds )
 {
     FWorld World;
 
-    const TExpected<void, EActorDestroyError> Invalid = World.TryDestroyActor( InvalidActorID );
+    const TExpected<void, EActorDestroyError> Invalid = World.DestroyActor( InvalidActorId );
     LUMEN_CHECK_HAS_ERROR( Invalid );
     LUMEN_CHECK_EQ( Invalid.Error(), EActorDestroyError::InvalidActor );
 
-    constexpr ActorID UnknownId                       = 0x0000'0000'0200'0000ULL;
-    const TExpected<void, EActorDestroyError> Unknown = World.TryDestroyActor( UnknownId );
+    constexpr FActorId UnknownId                      = 0x0000'0000'0200'0000ULL;
+    const TExpected<void, EActorDestroyError> Unknown = World.DestroyActor( UnknownId );
     LUMEN_CHECK_HAS_ERROR( Unknown );
     LUMEN_CHECK_EQ( Unknown.Error(), EActorDestroyError::UnknownActor );
 }
@@ -114,18 +114,18 @@ LUMEN_TEST( FWorld_Capacity, DeferredQueueFullIsReportedAndPreviousCommandSurviv
 
     FWorld World( Desc );
 
-    const TExpected<FActorRef, EActorSpawnError> First = World.TrySpawnActorDeferred<FNoopActor>();
+    const TExpected<FActorRef, EActorSpawnError> First = World.SpawnActorDeferred<FNoopActor>();
     LUMEN_CHECK_HAS_VALUE( First );
 
-    const TExpected<FActorRef, EActorSpawnError> Second = World.TrySpawnActorDeferred<FNoopActor>();
+    const TExpected<FActorRef, EActorSpawnError> Second = World.SpawnActorDeferred<FNoopActor>();
     LUMEN_CHECK_HAS_ERROR( Second );
     LUMEN_CHECK_EQ( Second.Error(), EActorSpawnError::DeferredQueueFull );
 
-    const TExpected<FWorldTickResult, EWorldTickError> Tick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> Tick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( Tick );
 
     const UInt64 Before = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::ActorRetiring );
-    const TExpected<void, EActorSendError> Routed = First->TryEnqueueMessage( FMessage::Make( 84U, 0ULL ) );
+    const TExpected<void, EActorSendError> Routed = First->EnqueueMessage( FMessage::Make( 84U, 0ULL ) );
     LUMEN_CHECK_HAS_VALUE( Routed );
     LUMEN_CHECK_EQ( Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::ActorRetiring ), Before );
 }
@@ -138,14 +138,18 @@ LUMEN_TEST( FWorld_Capacity, OutboxFullRecordsStructuredDeadLetter )
     Desc.EmissionCapacity    = 4ULL;
 
     FWorld World( Desc );
-    auto Target = World.SpawnActor<FNoopActor>();
+    auto TargetSpawn = World.SpawnActor<FNoopActor>();
+    LUMEN_CHECK_HAS_VALUE( TargetSpawn );
+    auto Target = *TargetSpawn;
 
     TAtomic<UInt32> Results[2] = { { 0U }, { 0U } };
-    auto Sender                = World.SpawnActor<FOutboxActor>( Target->GetId(), Results );
+    auto SenderSpawn           = World.SpawnActor<FOutboxActor>( Target->GetId(), Results );
+    LUMEN_CHECK_HAS_VALUE( SenderSpawn );
+    auto Sender = *SenderSpawn;
 
     const UInt64 Before = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::OutboxFull );
 
-    const TExpected<FWorldTickResult, EWorldTickError> Tick = World.TryTick( 0.0 );
+    const TExpected<FWorldTickResult, EWorldTickError> Tick = World.Tick( 0.0 );
     LUMEN_CHECK_HAS_VALUE( Tick );
 
     LUMEN_CHECK_EQ( Results[0].load( std::memory_order_acquire ), 0U );
@@ -156,11 +160,11 @@ LUMEN_TEST( FWorld_Capacity, OutboxFullRecordsStructuredDeadLetter )
 
 LUMEN_TEST( FWorld_Capacity, PendingSpawnsAreRetiredWhenWorldIsDestroyed )
 {
-    ActorID PendingId = InvalidActorID;
+    FActorId PendingId = InvalidActorId;
 
     {
         FWorld World;
-        const TExpected<FActorRef, EActorSpawnError> Pending = World.TrySpawnActorDeferred<FNoopActor>();
+        const TExpected<FActorRef, EActorSpawnError> Pending = World.SpawnActorDeferred<FNoopActor>();
         LUMEN_CHECK_HAS_VALUE( Pending );
         PendingId = Pending->GetId();
         /** INFO: No tick — the spawn command is still queued when the world dies. */
@@ -168,7 +172,7 @@ LUMEN_TEST( FWorld_Capacity, PendingSpawnsAreRetiredWhenWorldIsDestroyed )
 
     const UInt64 Before = Internal::FActorRegistry::GetDeadLetterCount( EActorSendError::StaleActor );
     const FActorRef Ref( PendingId );
-    const TExpected<void, EActorSendError> Sent = Ref.TryEnqueueMessage( FMessage::Make( 85U, 0ULL ) );
+    const TExpected<void, EActorSendError> Sent = Ref.EnqueueMessage( FMessage::Make( 85U, 0ULL ) );
 
     LUMEN_CHECK_HAS_ERROR( Sent );
     LUMEN_CHECK_EQ( Sent.Error(), EActorSendError::StaleActor );
@@ -184,7 +188,7 @@ LUMEN_TEST( FWorld_Capacity, SpatialSpawnRegistersAndAppliesInitialTransform )
     FWorld World( Desc );
 
     const Maths::FMat4x4f Initial = Maths::FMat4x4f::Translate( Maths::FVec3f( 1.0F, 2.0F, 3.0F ) );
-    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned = World.TrySpawnSpatialActor<FNoopActor>( Initial );
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned = World.SpawnSpatialActor<FNoopActor>( Initial );
     LUMEN_CHECK_HAS_VALUE( Spawned );
 
     const FSpatialCommittedView Committed = World.GetSpatialRegistry().GetCommittedView();
@@ -206,18 +210,18 @@ LUMEN_TEST( FWorld_Capacity, SpatialSpawnRollsBackWhenRegistryIsFull )
      *       the registration step of the spatial spawn recipe is the one that fails.
      */
     const TExpected<void, ESpatialRegistryError> Filled =
-        World.GetSpatialRegistry().TryRegisterSpatialEntity( 0x0000'0000'0BAD'0001ULL );
+        World.GetSpatialRegistry().RegisterSpatialEntity( 0x0000'0000'0BAD'0001ULL );
     LUMEN_CHECK_HAS_VALUE( Filled );
 
     const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned =
-        World.TrySpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
+        World.SpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
     LUMEN_CHECK_HAS_ERROR( Spawned );
     LUMEN_CHECK_EQ( Spawned.Error(), EActorSpawnError::SpatialRegistrationFailed );
 
     /**
      * INFO: The rolled-back actor must not leak world capacity nor a registry entry.
      */
-    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Replacement = World.TrySpawnActor<FNoopActor>();
+    const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Replacement = World.SpawnActor<FNoopActor>();
     LUMEN_CHECK_HAS_VALUE( Replacement );
     LUMEN_CHECK_EQ( World.GetSpatialRegistry().GetCommittedView().EntityIDs.size(), 1ULL );
 }
@@ -238,7 +242,7 @@ LUMEN_TEST( FWorld_Capacity, DefaultRenderingDerivesCapacitiesFromMaxActors )
     LUMEN_CHECK_EQ( World.GetMeshAttachmentCapacity(), 4ULL );
 
     const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned =
-        World.TrySpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
+        World.SpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
     LUMEN_CHECK_HAS_VALUE( Spawned );
     LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );
 }
@@ -260,7 +264,7 @@ LUMEN_TEST( FWorld_Capacity, DisabledRenderingPublishesOnlyAnEmptyScene )
     LUMEN_CHECK_HAS_VALUE( World.PublishRenderSnapshot() );
 
     const TExpected<TSharedRef<FNoopActor>, EActorSpawnError> Spawned =
-        World.TrySpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
+        World.SpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
     LUMEN_CHECK_HAS_VALUE( Spawned );
 
     const TExpected<FRenderSnapshotHeader, FRenderSnapshotError> Published = World.PublishRenderSnapshot();

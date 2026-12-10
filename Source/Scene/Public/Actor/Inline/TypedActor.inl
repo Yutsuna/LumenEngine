@@ -14,7 +14,7 @@
  * Public
  */
 
-template <typename TDerived> Lumen::TActor<TDerived>::TActor ( const ActorID InId ) noexcept : AActor( InId )
+template <typename TDerived> Lumen::TActor<TDerived>::TActor ( const FActorId InId ) noexcept : AActor( InId )
 {
     /* */
 }
@@ -100,7 +100,7 @@ void Lumen::Internal::TTypedActorDispatch<TDerived, Lumen::TMessageList<TMessage
                    "TActor: the derived type lists a message in Messages without a matching "
                    "Handle(const TMessage&) overload." );
 
-    const TOptional<TMessage> Payload = InMessage.TryGetPayload<TMessage>();
+    const TOptional<TMessage> Payload = InMessage.GetPayload<TMessage>();
     if ( not Payload ) [[unlikely]]
     {
         LogInvalidMessageOnce( InSelf->GetTypeID(), InMessage.Type );

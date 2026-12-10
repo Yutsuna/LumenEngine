@@ -44,7 +44,7 @@ Lumen::Bool Lumen::FWorldPartition::IsInitialized () const noexcept
 }
 
 Lumen::TExpected<void, Lumen::EWorldPartitionError>
-Lumen::FWorldPartition::CanAssignActor ( const ActorID InActorId, const FWorldCellId InCellId ) const noexcept
+Lumen::FWorldPartition::CanAssignActor ( const FActorId InActorId, const FWorldCellId InCellId ) const noexcept
 {
     if ( not bInitialized )
     {
@@ -75,7 +75,7 @@ Lumen::FWorldPartition::CanAssignActor ( const ActorID InActorId, const FWorldCe
 }
 
 Lumen::TExpected<void, Lumen::EWorldPartitionError>
-Lumen::FWorldPartition::CanUnassignActor ( const ActorID InActorId ) const noexcept
+Lumen::FWorldPartition::CanUnassignActor ( const FActorId InActorId ) const noexcept
 {
     if ( not bInitialized )
     {
@@ -92,8 +92,8 @@ Lumen::FWorldPartition::CanUnassignActor ( const ActorID InActorId ) const noexc
     return {};
 }
 
-Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryAssignActor (
-    const ActorID InActorId, const FWorldCellId InCellId, const FPersistentActorId InPersistentId ) noexcept
+Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::AssignActor (
+    const FActorId InActorId, const FWorldCellId InCellId, const FPersistentActorId InPersistentId ) noexcept
 {
     LUMEN_TRY( CanAssignActor( InActorId, InCellId ) );
     if ( not InPersistentId.IsValid() )
@@ -130,7 +130,7 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryA
     return AppendJournal( EPartitionCommandKind::AssignActor, InCellId, InActorId, InPersistentId, 0ULL, 0ULL );
 }
 
-Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryUnassignActor ( const ActorID InActorId ) noexcept
+Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::UnassignActor ( const FActorId InActorId ) noexcept
 {
     LUMEN_TRY( CanUnassignActor( InActorId ) );
     const auto ActorFound = ActorIndex.find( InActorId );
@@ -163,9 +163,9 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryU
     return AppendJournal( EPartitionCommandKind::UnassignActor, Entry.CellId, InActorId, Entry.PersistentId, 0ULL, 0ULL );
 }
 
-Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryLoadCell ( const FWorldCellId InCellId,
-                                                                                          const UInt64 InFrameIndex,
-                                                                                          const UInt64 InSenderSequence ) noexcept
+Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::LoadCell ( const FWorldCellId InCellId,
+                                                                                       const UInt64 InFrameIndex,
+                                                                                       const UInt64 InSenderSequence ) noexcept
 {
     if ( not bInitialized )
     {
@@ -188,12 +188,13 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryL
 
     Cell.State = EWorldCellState::Loaded;
     ++Stats.LoadedCellCount;
-    return AppendJournal( EPartitionCommandKind::LoadCell, InCellId, InvalidActorID, InvalidPersistentActorId, InFrameIndex,
+    return AppendJournal( EPartitionCommandKind::LoadCell, InCellId, InvalidActorId, InvalidPersistentActorId, InFrameIndex,
                           InSenderSequence );
 }
 
-Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryUnloadCell (
-    const FWorldCellId InCellId, const UInt64 InFrameIndex, const UInt64 InSenderSequence ) noexcept
+Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::UnloadCell ( const FWorldCellId InCellId,
+                                                                                         const UInt64 InFrameIndex,
+                                                                                         const UInt64 InSenderSequence ) noexcept
 {
     if ( not bInitialized )
     {
@@ -216,7 +217,7 @@ Lumen::TExpected<void, Lumen::EWorldPartitionError> Lumen::FWorldPartition::TryU
 
     Cell.State = EWorldCellState::Unloaded;
     --Stats.LoadedCellCount;
-    return AppendJournal( EPartitionCommandKind::UnloadCell, InCellId, InvalidActorID, InvalidPersistentActorId, InFrameIndex,
+    return AppendJournal( EPartitionCommandKind::UnloadCell, InCellId, InvalidActorId, InvalidPersistentActorId, InFrameIndex,
                           InSenderSequence );
 }
 
@@ -230,7 +231,7 @@ Lumen::TOptional<Lumen::EWorldCellState> Lumen::FWorldPartition::FindCellState (
     return TOptional<EWorldCellState>( Cells[CellFound->second].State );
 }
 
-Lumen::Bool Lumen::FWorldPartition::IsActorDormant ( const ActorID InActorId ) const noexcept
+Lumen::Bool Lumen::FWorldPartition::IsActorDormant ( const FActorId InActorId ) const noexcept
 {
     if ( not bInitialized )
     {
@@ -245,7 +246,7 @@ Lumen::Bool Lumen::FWorldPartition::IsActorDormant ( const ActorID InActorId ) c
     return CellFound != CellIndex.end() and Cells[CellFound->second].State == EWorldCellState::Unloaded;
 }
 
-Lumen::TOptional<Lumen::FWorldCellId> Lumen::FWorldPartition::FindActorCell ( const ActorID InActorId ) const noexcept
+Lumen::TOptional<Lumen::FWorldCellId> Lumen::FWorldPartition::FindActorCell ( const FActorId InActorId ) const noexcept
 {
     const auto ActorFound = ActorIndex.find( InActorId );
     if ( ActorFound == ActorIndex.end() )
@@ -256,7 +257,7 @@ Lumen::TOptional<Lumen::FWorldCellId> Lumen::FWorldPartition::FindActorCell ( co
 }
 
 Lumen::TOptional<Lumen::FPersistentActorId>
-Lumen::FWorldPartition::FindActorPersistentId ( const ActorID InActorId ) const noexcept
+Lumen::FWorldPartition::FindActorPersistentId ( const FActorId InActorId ) const noexcept
 {
     const auto ActorFound = ActorIndex.find( InActorId );
     if ( ActorFound == ActorIndex.end() )
@@ -266,7 +267,7 @@ Lumen::FWorldPartition::FindActorPersistentId ( const ActorID InActorId ) const 
     return TOptional<FPersistentActorId>( Actors[ActorFound->second].PersistentId );
 }
 
-Lumen::TOptional<Lumen::ActorID>
+Lumen::TOptional<Lumen::FActorId>
 Lumen::FWorldPartition::FindActorByPersistentId ( const FPersistentActorId InPersistentId ) const noexcept
 {
     const auto Found = PersistentToActor.find( InPersistentId.GetValue() );
@@ -274,10 +275,10 @@ Lumen::FWorldPartition::FindActorByPersistentId ( const FPersistentActorId InPer
     {
         return {};
     }
-    return TOptional<ActorID>( Found->second );
+    return TOptional<FActorId>( Found->second );
 }
 
-Lumen::USize Lumen::FWorldPartition::GetCellActors ( const FWorldCellId InCellId, const TSpan<ActorID> OutActors ) const noexcept
+Lumen::USize Lumen::FWorldPartition::GetCellActors ( const FWorldCellId InCellId, const TSpan<FActorId> OutActors ) const noexcept
 {
     USize Written = 0ULL;
     for ( const FActorEntry &Entry : Actors )
@@ -326,7 +327,7 @@ Lumen::Bool Lumen::FWorldPartition::CanAppendJournal () const noexcept
 Lumen::TExpected<void, Lumen::EWorldPartitionError>
 Lumen::FWorldPartition::AppendJournal ( const EPartitionCommandKind InKind,
                                         const FWorldCellId InCellId,
-                                        const ActorID InActorId,
+                                        const FActorId InActorId,
                                         const FPersistentActorId InPersistentId,
                                         const UInt64 InFrameIndex,
                                         const UInt64 InSenderSequence ) noexcept

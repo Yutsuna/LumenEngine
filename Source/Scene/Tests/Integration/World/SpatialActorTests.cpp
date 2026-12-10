@@ -7,6 +7,8 @@
 #include <World/SpatialActor.hpp>
 #include <World/World.hpp>
 
+#include <AllocationTracking.hpp>
+
 namespace Lumen
 {
 
@@ -75,7 +77,7 @@ namespace
         return Desc;
     }
 
-    [[nodiscard]] const Maths::FMat4x4f *FindCommittedTransform ( FWorld &InWorld, const ActorID InActorId ) noexcept
+    [[nodiscard]] const Maths::FMat4x4f *FindCommittedTransform ( FWorld &InWorld, const FActorId InActorId ) noexcept
     {
         const FSpatialCommittedView Committed = InWorld.GetSpatialRegistry().GetCommittedView();
 
@@ -100,7 +102,7 @@ LUMEN_INTEGRATION_TEST( TSpatialActor, InitialTransformIsCommittedBeforeOnSpawn 
     State.World = &World;
 
     const Maths::FMat4x4f InitialTransform = Maths::FMat4x4f::Translate( Maths::FVec3f{ 1.0F, 2.0F, 3.0F } );
-    const auto Spawned                     = World.TrySpawnSpatialActor<FSpatialProbeActor>( InitialTransform, &State );
+    const auto Spawned                     = World.SpawnSpatialActor<FSpatialProbeActor>( InitialTransform, &State );
 
     LUMEN_CHECK_HAS_VALUE( Spawned );
     LUMEN_CHECK_EQ( State.SpawnCalls, 1U );
@@ -117,7 +119,7 @@ LUMEN_INTEGRATION_TEST( TSpatialActor, OnSpawnTransformOverridesTheInitialOne )
     State.bOverrideInSpawn = true;
     State.OverrideInSpawn  = Maths::FMat4x4f::Translate( Maths::FVec3f{ 9.0F, 0.0F, 0.0F } );
 
-    const auto Spawned = World.TrySpawnSpatialActor<FSpatialProbeActor>( Maths::FMat4x4f::Identity(), &State );
+    const auto Spawned = World.SpawnSpatialActor<FSpatialProbeActor>( Maths::FMat4x4f::Identity(), &State );
 
     LUMEN_CHECK_HAS_VALUE( Spawned );
 
@@ -142,9 +144,9 @@ LUMEN_INTEGRATION_TEST( TSpatialActor, OnSpawnIsNotCalledWhenSpatialRegistration
     FWorld World( Desc );
     State.World = &World;
 
-    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( 0x0000'0000'0BAD'0002ULL ) );
+    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( 0x0000'0000'0BAD'0002ULL ) );
 
-    const auto Spawned = World.TrySpawnSpatialActor<FSpatialProbeActor>( Maths::FMat4x4f::Identity(), &State );
+    const auto Spawned = World.SpawnSpatialActor<FSpatialProbeActor>( Maths::FMat4x4f::Identity(), &State );
 
     LUMEN_CHECK_HAS_ERROR( Spawned );
     LUMEN_CHECK_EQ( Spawned.Error(), EActorSpawnError::SpatialRegistrationFailed );
@@ -164,7 +166,7 @@ LUMEN_INTEGRATION_TEST( TSpatialActor, SetTransformSkipsIdenticalMatrix )
     State.World = &World;
 
     const Maths::FMat4x4f InitialTransform = Maths::FMat4x4f::Translate( Maths::FVec3f{ 1.0F, 0.0F, 0.0F } );
-    const auto Spawned                     = World.TrySpawnSpatialActor<FSpatialProbeActor>( InitialTransform, &State );
+    const auto Spawned                     = World.SpawnSpatialActor<FSpatialProbeActor>( InitialTransform, &State );
 
     LUMEN_CHECK_HAS_VALUE( Spawned );
 
@@ -192,6 +194,33 @@ LUMEN_INTEGRATION_TEST( TSpatialActor, SetTransformSkipsIdenticalMatrix )
     LUMEN_CHECK_TRUE( *AfterNew == NewTransform );
 }
 
+LUMEN_INTEGRATION_TEST( TSpatialActor, ReservedTransformUpdatesDoNotAllocate )
+{
+    FSpatialProbeState State;
+    FWorld World( MakeSpatialWorldDesc() );
+    State.World = &World;
+
+    const Maths::FMat4x4f InitialTransform = Maths::FMat4x4f::Identity();
+    const Maths::FMat4x4f TargetTransform  = Maths::FMat4x4f::Translate( Maths::FVec3f{ 3.0F, 0.0F, 0.0F } );
+    const auto Spawned                     = World.SpawnSpatialActor<FSpatialProbeActor>( InitialTransform, &State );
+    LUMEN_CHECK_HAS_VALUE( Spawned );
+
+    UInt64 AllocationCount = 0ULL;
+    {
+        const FAllocationTrackingScope Tracking;
+        for ( UInt32 Index = 0U; Index < 1000U; ++Index )
+        {
+            ( *Spawned )->PublishTransform( Index % 2U == 0U ? TargetTransform : InitialTransform );
+        }
+        AllocationCount = Tracking.GetCount();
+    }
+
+    LUMEN_CHECK_EQ( AllocationCount, 0ULL );
+    const Maths::FMat4x4f *Committed = FindCommittedTransform( World, ( *Spawned )->GetId() );
+    LUMEN_CHECK_TRUE( Committed != nullptr );
+    LUMEN_CHECK_TRUE( *Committed == InitialTransform );
+}
+
 LUMEN_INTEGRATION_TEST( TSpatialActor, TransformPublishedBeforeRegistrationIsRepublishedAfter )
 {
     FSpatialProbeState State;
@@ -203,7 +232,7 @@ LUMEN_INTEGRATION_TEST( TSpatialActor, TransformPublishedBeforeRegistrationIsRep
      * INFO: A plain (non-spatial) spawn constructs the actor with a context but registers nothing: publishing
      *       before manual registration must not record the dedup state, so the identical matrix republishes.
      */
-    const auto Spawned = World.TrySpawnActor<FSpatialProbeActor>( &State );
+    const auto Spawned = World.SpawnActor<FSpatialProbeActor>( &State );
 
     LUMEN_CHECK_HAS_VALUE( Spawned );
 
@@ -211,7 +240,7 @@ LUMEN_INTEGRATION_TEST( TSpatialActor, TransformPublishedBeforeRegistrationIsRep
 
     ( *Spawned )->PublishTransform( Target );
 
-    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().TryRegisterSpatialEntity( ( *Spawned )->GetId() ) );
+    LUMEN_CHECK_HAS_VALUE( World.GetSpatialRegistry().RegisterSpatialEntity( ( *Spawned )->GetId() ) );
 
     ( *Spawned )->PublishTransform( Target );
 

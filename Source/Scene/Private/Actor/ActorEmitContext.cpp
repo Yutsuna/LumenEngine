@@ -18,10 +18,10 @@ void Lumen::FActorEmitContext::Reserve ( const USize InCapacity )
 
 /* */
 
-Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FActorEmitContext::Emit ( const ActorID InTarget,
+Lumen::TExpected<void, Lumen::EActorSendError> Lumen::FActorEmitContext::Emit ( const FActorId InTarget,
                                                                                 const FMessage &InMessage ) noexcept
 {
-    if ( InTarget == InvalidActorID )
+    if ( InTarget == InvalidActorId )
     {
         return MakeUnexpected( EActorSendError::InvalidActor );
     }
@@ -77,11 +77,11 @@ Lumen::UInt64 Lumen::FActorEmitContext::GetFrameIndex () const noexcept
  * Private
  */
 
-void Lumen::FActorEmitContext::Begin ( const ActorID InSender, const UInt64 InFrameIndex ) noexcept
+void Lumen::FActorEmitContext::Begin ( const FActorId InSender, const UInt64 InFrameIndex ) noexcept
 {
     /**
-     * INFO: PendingEvents intentionally survive Begin()
-     *       Events emitted from OnSpawn (before any tick) muststill reach the world drain at the first phase fence.
+     * INFO: PendingEvents intentionally survive Begin().
+     *       Events emitted from OnSpawn before any tick must still reach the world drain at the first phase fence.
      *       The world clears them when it drains.
      */
 

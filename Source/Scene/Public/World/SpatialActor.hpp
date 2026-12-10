@@ -26,10 +26,10 @@ namespace Lumen
  */
 struct SCENE_EXPORT FActorContext final
 {
-    ActorID Id = InvalidActorID;
+    FActorId Id = InvalidActorId;
     FSpatialRegistry &SpatialRegistry;
 
-    FActorContext ( const ActorID InId, FSpatialRegistry &InSpatialRegistry ) noexcept;
+    FActorContext ( const FActorId InId, FSpatialRegistry &InSpatialRegistry ) noexcept;
 };
 
 namespace Concepts

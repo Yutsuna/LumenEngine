@@ -197,7 +197,7 @@ namespace
 
     [[nodiscard]] FMessage MakeBoundedMessage ( const UInt32 InValue ) noexcept
     {
-        return FMessage::Make( BoundedMessageType, static_cast<ActorID>( InValue ), static_cast<Int32>( InValue ) );
+        return FMessage::Make( BoundedMessageType, static_cast<FActorId>( InValue ), static_cast<Int32>( InValue ) );
     }
 
 } // namespace
@@ -230,7 +230,7 @@ LUMEN_TEST( FMailBox_Bounded, CapacityAcceptsExactlyNAndRejectsNPlusOne )
         const TOptional<FMessage> Item = Mailbox.Pop();
         LUMEN_CHECK_HAS_VALUE( Item );
         LUMEN_CHECK_EQ( Item->Type, BoundedMessageType );
-        LUMEN_CHECK_EQ( Item->GetPayload<Int32>(), static_cast<Int32>( Index ) );
+        LUMEN_CHECK_EQ( Item->GetPayloadUnchecked<Int32>(), static_cast<Int32>( Index ) );
     }
 
     LUMEN_CHECK_TRUE( Mailbox.IsEmpty() );
@@ -255,7 +255,7 @@ LUMEN_TEST( FMailBox_Bounded, RejectionsPreserveAcceptedMessagesAndCountEachFail
     {
         const TOptional<FMessage> Item = Mailbox.Pop();
         LUMEN_CHECK_HAS_VALUE( Item );
-        LUMEN_CHECK_EQ( Item->GetPayload<Int32>(), static_cast<Int32>( Index ) );
+        LUMEN_CHECK_EQ( Item->GetPayloadUnchecked<Int32>(), static_cast<Int32>( Index ) );
     }
 
     LUMEN_CHECK_TRUE( Mailbox.IsEmpty() );
@@ -281,7 +281,7 @@ LUMEN_TEST( FMailBox_Bounded, FenceSeparatesAcceptedBatchesWithinOneCapacity )
 
     for ( UInt32 Index = 0U; Index < 2U; ++Index )
     {
-        LUMEN_CHECK_EQ( Mailbox.Pop()->GetPayload<Int32>(), static_cast<Int32>( Index ) );
+        LUMEN_CHECK_EQ( Mailbox.Pop()->GetPayloadUnchecked<Int32>(), static_cast<Int32>( Index ) );
     }
     LUMEN_CHECK_FALSE( Mailbox.Pop().HasValue() );
 
@@ -289,7 +289,7 @@ LUMEN_TEST( FMailBox_Bounded, FenceSeparatesAcceptedBatchesWithinOneCapacity )
 
     for ( UInt32 Index = 2U; Index < 4U; ++Index )
     {
-        LUMEN_CHECK_EQ( Mailbox.Pop()->GetPayload<Int32>(), static_cast<Int32>( Index ) );
+        LUMEN_CHECK_EQ( Mailbox.Pop()->GetPayloadUnchecked<Int32>(), static_cast<Int32>( Index ) );
     }
     LUMEN_CHECK_FALSE( Mailbox.Pop().HasValue() );
 
@@ -310,11 +310,11 @@ LUMEN_TEST( FMailBox_Bounded, ReserveGrowsAndTransfersPendingMessages )
 
     for ( UInt32 Index = 1U; Index <= 2U; ++Index )
     {
-        LUMEN_CHECK_EQ( Mailbox.Pop()->GetPayload<Int32>(), static_cast<Int32>( Index ) );
+        LUMEN_CHECK_EQ( Mailbox.Pop()->GetPayloadUnchecked<Int32>(), static_cast<Int32>( Index ) );
     }
 
     LUMEN_CHECK_HAS_VALUE( Mailbox.TryPush( MakeBoundedMessage( 3U ) ) );
-    LUMEN_CHECK_EQ( Mailbox.Pop()->GetPayload<Int32>(), 3 );
+    LUMEN_CHECK_EQ( Mailbox.Pop()->GetPayloadUnchecked<Int32>(), 3 );
 
     /** A smaller or equal reserve is an idempotent success; an invalid descriptor leaves a mailbox unusable. */
     LUMEN_CHECK_HAS_VALUE( Mailbox.Reserve( 2ULL ) );

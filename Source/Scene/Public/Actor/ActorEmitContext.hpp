@@ -22,8 +22,8 @@ namespace Lumen
  */
 struct SCENE_EXPORT FActorEmission
 {
-    ActorID Target        = 0ULL;
-    ActorID Sender        = 0ULL;
+    FActorId Target       = 0ULL;
+    FActorId Sender       = 0ULL;
     UInt64 SenderSequence = 0ULL;
     FMessage Message;
 };
@@ -42,7 +42,7 @@ public:
     void Reserve ( USize InCapacity );
 
     /** @brief Appends an emission without growing the reserved outbox. */
-    [[nodiscard]] TExpected<void, EActorSendError> Emit ( ActorID InTarget, const FMessage &InMessage ) noexcept;
+    [[nodiscard]] TExpected<void, EActorSendError> Emit ( FActorId InTarget, const FMessage &InMessage ) noexcept;
 
     /** @brief Returns the emissions waiting for the serial world commit. */
     [[nodiscard]] TSpan<const FActorEmission> GetEmissions () const noexcept;
@@ -58,7 +58,7 @@ public:
 
 private:
 
-    void Begin ( ActorID InSender, UInt64 InFrameIndex ) noexcept;
+    void Begin ( FActorId InSender, UInt64 InFrameIndex ) noexcept;
     [[nodiscard]] UInt64 AllocateCommandSequence () noexcept;
     void ClearPendingEvents () noexcept;
 
@@ -66,7 +66,7 @@ private:
 
     TVector<FActorEmission> Emissions;
     TVector<FMessage> PendingEvents;
-    ActorID Sender             = 0ULL;
+    FActorId Sender            = 0ULL;
     UInt64 FrameIndex          = 0ULL;
     UInt64 NextSenderSequence  = 0ULL;
     UInt64 NextCommandSequence = 0ULL;

@@ -66,7 +66,7 @@ struct SCENE_EXPORT FSpatialRegistryCapacities final
  */
 struct SCENE_EXPORT FSpatialSnapshotView final
 {
-    TSpan<const ActorID> EntityIDs;
+    TSpan<const FActorId> EntityIDs;
     TSpan<const Maths::FMat4x4f> Transforms;
 };
 
@@ -78,7 +78,7 @@ struct SCENE_EXPORT FSpatialSnapshotView final
  */
 struct SCENE_EXPORT FSpatialCommittedView final
 {
-    TSpan<const ActorID> EntityIDs;
+    TSpan<const FActorId> EntityIDs;
     TSpan<const Maths::FMat4x4f> Transforms;
 };
 
@@ -100,7 +100,7 @@ private:
 
 private:
 
-    TVector<ActorID> EntityIDs;
+    TVector<FActorId> EntityIDs;
     TVector<Maths::FMat4x4f> Transforms;
 
     friend class FSpatialRegistry;
@@ -114,28 +114,25 @@ class SCENE_EXPORT FSpatialRegistry final : public FNonCopyable
 {
 public:
 
-    /** @brief Legacy singleton with world-default capacity, for callers not yet migrated to an injected registry. */
+    /** @brief Creates a standalone registry with the default world actor capacity. */
     FSpatialRegistry () noexcept;
 
     /** @brief Creates a registry whose three snapshot slots are reserved for InCapacities. */
     explicit FSpatialRegistry ( const FSpatialRegistryCapacities &InCapacities ) noexcept;
 
-    /** @brief Legacy global access; new owners should hold their own FSpatialRegistry instance. */
+    /** @brief Accesses the process-wide registry used by standalone tools and low-level tests. */
     static FSpatialRegistry &Get () noexcept;
 
 public:
 
-    /** @brief Legacy infallible adapter; registrations rejected by capacity are recorded and dropped. */
-    void RegisterSpatialEntity ( ActorID InId ) noexcept;
-
     /** @brief Registers a spatial entity or returns a structured capacity failure. */
-    [[nodiscard]] TExpected<void, ESpatialRegistryError> TryRegisterSpatialEntity ( ActorID InId ) noexcept;
+    [[nodiscard]] TExpected<void, ESpatialRegistryError> RegisterSpatialEntity ( FActorId InId ) noexcept;
 
     /** @brief Returns whether the entity is registered in the working state (visible before the next publication). */
-    [[nodiscard]] Bool HasSpatialEntity ( ActorID InId ) const noexcept;
+    [[nodiscard]] Bool HasSpatialEntity ( FActorId InId ) const noexcept;
 
     /** @brief Unregisters a spatial entity from the registry. */
-    void UnregisterSpatialEntity ( ActorID InId ) noexcept;
+    void UnregisterSpatialEntity ( FActorId InId ) noexcept;
 
     /**
      * @brief Updates the transform of a spatial entity. (Thread-safe)
@@ -143,7 +140,7 @@ public:
      * @param InTransform The new transform.
      * @return True when the entity is registered and the transform was written; false for an unknown id (no-op).
      */
-    Bool UpdateTransform ( ActorID InId, const Maths::FMat4x4f &InTransform ) noexcept;
+    Bool UpdateTransform ( FActorId InId, const Maths::FMat4x4f &InTransform ) noexcept;
 
     /** @brief Publishes the current state of the registry without allocating. */
     void Publish () noexcept;
@@ -185,11 +182,11 @@ private:
 
     struct FWorkingData
     {
-        TVector<ActorID> EntityIDs;
+        TVector<FActorId> EntityIDs;
         TVector<Maths::FMat4x4f> Transforms;
-        TMap<ActorID, USize> IDToIndex;
+        TMap<FActorId, USize> IDToIndex;
 
-        using FMapIterator = TMap<ActorID, USize>::const_iterator;
+        using FMapIterator = TMap<FActorId, USize>::const_iterator;
     };
 
     /**

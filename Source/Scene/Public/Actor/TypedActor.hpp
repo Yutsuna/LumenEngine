@@ -140,7 +140,7 @@ template <typename TDerived> class TActor : public AActor
 {
 public:
 
-    explicit TActor ( const ActorID InId ) noexcept;
+    explicit TActor ( const FActorId InId ) noexcept;
 
     /** @brief Final typed dispatch: routes by schema identity, unknown identities are logged once per actor type. */
     void Receive ( const FMessage &InMessage ) noexcept final;

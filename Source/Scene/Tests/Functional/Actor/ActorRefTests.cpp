@@ -17,9 +17,9 @@ namespace Lumen
 namespace
 {
 
-    [[nodiscard]] ActorID AllocateActorIdForTest ()
+    [[nodiscard]] FActorId AllocateActorIdForTest ()
     {
-        const TExpected<ActorID, EActorSpawnError> Result = Internal::FActorRegistry::AllocateId();
+        const TExpected<FActorId, EActorSpawnError> Result = Internal::FActorRegistry::AllocateId();
         LUMEN_CHECK_HAS_VALUE( Result );
         return *Result;
     }
@@ -37,7 +37,7 @@ class FRefProbeActor final : public AActor
 
 public:
 
-    explicit FRefProbeActor ( const ActorID InId ) noexcept : AActor( InId )
+    explicit FRefProbeActor ( const FActorId InId ) noexcept : AActor( InId )
     {
         /**
          *
@@ -65,7 +65,7 @@ private:
 
 LUMEN_TEST( FActorRef_Construct, DefaultRefIsInvalid )
 {
-    const ActorID DefaultId = 0ULL;
+    const FActorId DefaultId = 0ULL;
 
     const FActorRef Ref;
 
@@ -75,7 +75,7 @@ LUMEN_TEST( FActorRef_Construct, DefaultRefIsInvalid )
 
 LUMEN_TEST( FActorRef_Construct, FromExplicitIdIsValid )
 {
-    const ActorID ActorId = AllocateActorIdForTest();
+    const FActorId ActorId = AllocateActorIdForTest();
 
     const FActorRef Ref( ActorId );
 
@@ -134,20 +134,20 @@ LUMEN_TEST( FActorRef_Copy, KeepsCopiedIdentity )
 
 LUMEN_TEST( FActorRef_Routing, DeadReferenceDropsMessages )
 {
-    const ActorID ActorId     = AllocateActorIdForTest();
-    const ActorID BystanderId = AllocateActorIdForTest();
+    const FActorId ActorId     = AllocateActorIdForTest();
+    const FActorId BystanderId = AllocateActorIdForTest();
 
     FActorRef DyingRef;
     {
         FRefProbeActor DyingActor( ActorId );
         DyingRef = DyingActor.GetRef();
-        DyingRef.EnqueueMessage( FMessage::Make( 1U, 0ULL ) );
+        LUMEN_CHECK_HAS_VALUE( DyingRef.EnqueueMessage( FMessage::Make( 1U, 0ULL ) ) );
         DyingActor.RunFrame( 0.0, 0U );
         LUMEN_CHECK_EQ( DyingActor.GetReceivedTypes().size(), 1ULL );
     }
 
     LUMEN_CHECK_TRUE( DyingRef.IsValid() );
-    DyingRef.EnqueueMessage( FMessage::Make( 2U, 0ULL ) );
+    LUMEN_CHECK_HAS_ERROR( DyingRef.EnqueueMessage( FMessage::Make( 2U, 0ULL ) ) );
 
     FRefProbeActor BystanderActor( BystanderId );
     BystanderActor.RunFrame( 0.0, 0U );
@@ -156,12 +156,12 @@ LUMEN_TEST( FActorRef_Routing, DeadReferenceDropsMessages )
 
 LUMEN_TEST( FActorRef_Routing, UnknownIdIsSilentlyDiscarded )
 {
-    const ActorID UnknownId = 3999ULL;
+    const FActorId UnknownId = 3999ULL;
 
     FRefProbeActor BystanderActor( AllocateActorIdForTest() );
     const FActorRef UnknownRef( UnknownId );
 
-    UnknownRef.EnqueueMessage( FMessage::Make( 7U, 0ULL ) );
+    LUMEN_CHECK_HAS_ERROR( UnknownRef.EnqueueMessage( FMessage::Make( 7U, 0ULL ) ) );
 
     BystanderActor.RunFrame( 0.0, 0U );
 

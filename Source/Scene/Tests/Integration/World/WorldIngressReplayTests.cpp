@@ -27,14 +27,14 @@ namespace
 
     public:
 
-        explicit FReplayHashActor ( const ActorID InId, TAtomic<UInt64> *InDigest ) noexcept : AActor( InId ), Digest( InDigest )
+        explicit FReplayHashActor ( const FActorId InId, TAtomic<UInt64> *InDigest ) noexcept : AActor( InId ), Digest( InDigest )
         {
         }
 
         void Receive ( const FMessage &InMessage ) noexcept override
         {
             UInt64 Value = Digest->load( std::memory_order_relaxed );
-            Value ^= static_cast<UInt64>( InMessage.GetPayload<UInt32>() );
+            Value ^= static_cast<UInt64>( InMessage.GetPayloadUnchecked<UInt32>() );
             Value *= 1099511628211ULL;
             Digest->store( Value, std::memory_order_relaxed );
         }
@@ -91,15 +91,20 @@ LUMEN_INTEGRATION_TEST( FWorldIngressReplay, CanonicalDigestIsJournalStableAcros
                 TAtomic<UInt64> FirstDigest  = { 0ULL };
                 TAtomic<UInt64> SecondDigest = { 0ULL };
 
-                auto First  = World.SpawnActor<FReplayHashActor>( &FirstDigest );
-                auto Second = World.SpawnActor<FReplayHashActor>( &SecondDigest );
+                auto FirstSpawn = World.SpawnActor<FReplayHashActor>( &FirstDigest );
+                LUMEN_CHECK_HAS_VALUE( FirstSpawn );
+                auto First = *FirstSpawn;
+
+                auto SecondSpawn = World.SpawnActor<FReplayHashActor>( &SecondDigest );
+                LUMEN_CHECK_HAS_VALUE( SecondSpawn );
+                auto Second = *SecondSpawn;
                 LUMEN_CHECK_TRUE( First->GetId() != Second->GetId() );
                 World.SetIngressJournal( &Journal );
 
                 UInt64 AppliedTotal = 0ULL;
                 for ( UInt32 TickIndex = 0U; TickIndex < TickCount; ++TickIndex )
                 {
-                    const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( 0.0 );
+                    const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( 0.0 );
                     LUMEN_CHECK_HAS_VALUE( Result );
                     LUMEN_CHECK_EQ( World.GetLastIngressRecordCount(), 2ULL );
                     AppliedTotal += World.GetLastIngressRecordCount();

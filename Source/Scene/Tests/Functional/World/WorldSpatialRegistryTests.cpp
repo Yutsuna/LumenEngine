@@ -30,22 +30,22 @@ namespace
     struct FRegistrySession
     {
         FSpatialRegistry &Registry = FSpatialRegistry::Get();
-        TVector<ActorID> TrackedIds;
+        TVector<FActorId> TrackedIds;
 
         ~FRegistrySession ()
         {
             Cleanup();
         }
 
-        void TrackRegister ( const ActorID InId )
+        void TrackRegister ( const FActorId InId )
         {
-            Registry.RegisterSpatialEntity( InId );
+            LUMEN_CHECK_HAS_VALUE( Registry.RegisterSpatialEntity( InId ) );
             TrackedIds.push_back( InId );
         }
 
         void Cleanup () const
         {
-            for ( const ActorID EntityId : TrackedIds )
+            for ( const FActorId EntityId : TrackedIds )
             {
                 Registry.UnregisterSpatialEntity( EntityId );
             }
@@ -83,10 +83,10 @@ LUMEN_TEST( FSpatialRegistry_Register, PublishesEntityWithInitialTransform )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID EntityId = 7001ULL;
+    constexpr FActorId EntityId = 7001ULL;
 
     /** INFO: Registration is invisible until a publication is swapped in. */
-    Session.Registry.RegisterSpatialEntity( EntityId );
+    LUMEN_CHECK_HAS_VALUE( Session.Registry.RegisterSpatialEntity( EntityId ) );
     Session.TrackedIds.push_back( EntityId );
 
     LUMEN_CHECK_TRUE( Session.Registry.GetReadSnapshot().EntityIDs.empty() );
@@ -108,11 +108,11 @@ LUMEN_TEST( FSpatialRegistry_Register, IgnoresDuplicateRegistrations )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID EntityId = 7002ULL;
+    constexpr FActorId EntityId = 7002ULL;
 
     /** INFO: The first registration is tracked; the duplicate goes through the plain API. */
     Session.TrackRegister( EntityId );
-    Session.Registry.RegisterSpatialEntity( EntityId );
+    LUMEN_CHECK_HAS_VALUE( Session.Registry.RegisterSpatialEntity( EntityId ) );
     Session.Registry.Publish();
     Session.Registry.SwapReadBuffers();
 
@@ -129,9 +129,9 @@ LUMEN_TEST( FSpatialRegistry_Register, KeepsRegistrationOrder )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID FirstId  = 7003ULL;
-    constexpr ActorID SecondId = 7004ULL;
-    constexpr ActorID ThirdId  = 7005ULL;
+    constexpr FActorId FirstId  = 7003ULL;
+    constexpr FActorId SecondId = 7004ULL;
+    constexpr FActorId ThirdId  = 7005ULL;
 
     Session.TrackRegister( FirstId );
     Session.TrackRegister( SecondId );
@@ -159,7 +159,7 @@ LUMEN_TEST( FSpatialRegistry_UpdateTransform, RoundTripsPublishedValue )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID EntityId = 7006ULL;
+    constexpr FActorId EntityId = 7006ULL;
 
     Session.TrackRegister( EntityId );
 
@@ -185,8 +185,8 @@ LUMEN_TEST( FSpatialRegistry_UpdateTransform, UnknownEntityIsHarmless )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID EntityId  = 7007ULL;
-    constexpr ActorID MissingId = 7999ULL;
+    constexpr FActorId EntityId  = 7007ULL;
+    constexpr FActorId MissingId = 7999ULL;
 
     Session.TrackRegister( EntityId );
     Session.Registry.Publish();
@@ -217,9 +217,9 @@ LUMEN_TEST( FSpatialRegistry_Unregister, ShiftsTailIntoVacantIndex )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID HeadId = 7008ULL;
-    constexpr ActorID MidId  = 7009ULL;
-    constexpr ActorID TailId = 7010ULL;
+    constexpr FActorId HeadId = 7008ULL;
+    constexpr FActorId MidId  = 7009ULL;
+    constexpr FActorId TailId = 7010ULL;
 
     Session.TrackRegister( HeadId );
     Session.TrackRegister( MidId );
@@ -268,7 +268,7 @@ LUMEN_TEST( FSpatialRegistry_Unregister, KeepsSnapshotStaleUntilPublished )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID EntityId = 7011ULL;
+    constexpr FActorId EntityId = 7011ULL;
 
     Session.TrackRegister( EntityId );
     Session.Registry.Publish();
@@ -297,7 +297,7 @@ LUMEN_TEST( FSpatialRegistry_Snapshot, PublishWithoutSwapKeepsOldSnapshot )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID EntityId = 7012ULL;
+    constexpr FActorId EntityId = 7012ULL;
 
     Session.TrackRegister( EntityId );
     Session.Registry.Publish();
@@ -327,8 +327,8 @@ LUMEN_TEST( FSpatialRegistry_Snapshot, LaterPublishesSurpassEarlierOnes )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID FirstId  = 7013ULL;
-    constexpr ActorID SecondId = 7014ULL;
+    constexpr FActorId FirstId  = 7013ULL;
+    constexpr FActorId SecondId = 7014ULL;
 
     Session.TrackRegister( FirstId );
 
@@ -357,10 +357,10 @@ LUMEN_TEST( FSpatialRegistry_Threading, UpdatesAndPublishesConcurrently )
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID EntityIds[3] = { 7015ULL, 7016ULL, 7017ULL };
-    constexpr Float32 FinalOffset  = 10.0F;
+    constexpr FActorId EntityIds[3] = { 7015ULL, 7016ULL, 7017ULL };
+    constexpr Float32 FinalOffset   = 10.0F;
 
-    for ( const ActorID EntityId : EntityIds )
+    for ( const FActorId EntityId : EntityIds )
     {
         Session.TrackRegister( EntityId );
     }
@@ -372,7 +372,7 @@ LUMEN_TEST( FSpatialRegistry_Threading, UpdatesAndPublishesConcurrently )
 
     for ( USize Index = 0ULL; Index < 3ULL; ++Index )
     {
-        Producers[Index] = FThread( [] ( const ActorID InEntityId ) noexcept -> void
+        Producers[Index] = FThread( [] ( const FActorId InEntityId ) noexcept -> void
         {
             constexpr Float32 ThreadFinalOffset = 10.0F;
 
@@ -407,20 +407,20 @@ LUMEN_TEST( FSpatialRegistry_Threading, UpdatesAndPublishesConcurrently )
 
     LUMEN_CHECK_EQ( Snapshot.EntityIDs.size(), 3ULL );
 
-    ActorID ObservedSum = 0ULL;
+    FActorId ObservedSum = 0ULL;
 
-    for ( const ActorID EntityId : Snapshot.EntityIDs )
+    for ( const FActorId EntityId : Snapshot.EntityIDs )
     {
         ObservedSum += EntityId;
     }
 
-    constexpr ActorID ExpectedSum = EntityIds[0] + EntityIds[1] + EntityIds[2];
+    constexpr FActorId ExpectedSum = EntityIds[0] + EntityIds[1] + EntityIds[2];
 
     LUMEN_CHECK_EQ( ObservedSum, ExpectedSum );
 
     const Maths::FMat4x4f ExpectedTransform = MakeTranslation( FinalOffset, FinalOffset, FinalOffset );
 
-    for ( ActorID EntityId : EntityIds )
+    for ( FActorId EntityId : EntityIds )
     {
         const USize EntityIndex = [&] () -> USize
         {
@@ -446,7 +446,7 @@ LUMEN_TEST( FSpatialRegistry_UpdateTransform, ConcurrentSameEntityWritesSerializ
     FRegistrySession Session;
     Session.Cleanup();
 
-    constexpr ActorID EntityId = 7020ULL;
+    constexpr FActorId EntityId = 7020ULL;
     Session.TrackRegister( EntityId );
     Session.Registry.Publish();
     Session.Registry.SwapReadBuffers();
@@ -524,10 +524,10 @@ LUMEN_TEST( FSpatialRegistry_Capacity, RejectsRegistrationBeyondReservedCapacity
     FSpatialRegistry Registry( FSpatialRegistryCapacities{ .EntityCapacity = 2ULL } );
 
     LUMEN_CHECK_EQ( Registry.GetCapacities().EntityCapacity, 2ULL );
-    LUMEN_CHECK_HAS_VALUE( Registry.TryRegisterSpatialEntity( 9101ULL ) );
-    LUMEN_CHECK_HAS_VALUE( Registry.TryRegisterSpatialEntity( 9102ULL ) );
+    LUMEN_CHECK_HAS_VALUE( Registry.RegisterSpatialEntity( 9101ULL ) );
+    LUMEN_CHECK_HAS_VALUE( Registry.RegisterSpatialEntity( 9102ULL ) );
 
-    const TExpected<void, ESpatialRegistryError> Overflow = Registry.TryRegisterSpatialEntity( 9103ULL );
+    const TExpected<void, ESpatialRegistryError> Overflow = Registry.RegisterSpatialEntity( 9103ULL );
     LUMEN_CHECK_HAS_ERROR( Overflow );
     LUMEN_CHECK_EQ( Overflow.Error(), ESpatialRegistryError::CapacityExceeded );
     LUMEN_CHECK_EQ( Registry.GetDroppedRegistrationCount(), 1ULL );
@@ -544,14 +544,14 @@ LUMEN_TEST( FSpatialRegistry_View, PublishIsNoexceptAndSpansExpireAtSwap )
 
     static_assert( noexcept( Registry.Publish() ) );
 
-    LUMEN_CHECK_HAS_VALUE( Registry.TryRegisterSpatialEntity( 9111ULL ) );
+    LUMEN_CHECK_HAS_VALUE( Registry.RegisterSpatialEntity( 9111ULL ) );
     Registry.Publish();
     Registry.SwapReadBuffers();
 
     const FSpatialSnapshotView View = Registry.GetReadSnapshot();
     LUMEN_CHECK_EQ( View.EntityIDs.size(), 1ULL );
 
-    LUMEN_CHECK_HAS_VALUE( Registry.TryRegisterSpatialEntity( 9112ULL ) );
+    LUMEN_CHECK_HAS_VALUE( Registry.RegisterSpatialEntity( 9112ULL ) );
     Registry.Publish();
 
     /** INFO: The held view still points at the previously published slot. */

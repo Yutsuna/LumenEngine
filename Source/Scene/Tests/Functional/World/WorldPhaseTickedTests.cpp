@@ -27,7 +27,7 @@ namespace
 
     public:
 
-        FSpawnerActor ( ActorID InId, FWorld *InWorld ) noexcept : AActor( InId ), World( InWorld )
+        FSpawnerActor ( FActorId InId, FWorld *InWorld ) noexcept : AActor( InId ), World( InWorld )
         {
             /* */
         }
@@ -36,7 +36,14 @@ namespace
         {
             if ( InMessage.Type == TriggerType )
             {
-                SpawnedRef = World->SpawnActorDeferred<FSpawnerActor>( World );
+                if ( TExpected<FActorRef, EActorSpawnError> Spawned = World->SpawnActorDeferred<FSpawnerActor>( World ); Spawned )
+                {
+                    SpawnedRef = *Spawned;
+                }
+                else
+                {
+                    SpawnedRef = {};
+                }
             }
         }
 
@@ -56,7 +63,7 @@ namespace
 
     public:
 
-        FSelfDestructActor ( ActorID InId, FWorld *InWorld ) noexcept : AActor( InId ), World( InWorld )
+        FSelfDestructActor ( FActorId InId, FWorld *InWorld ) noexcept : AActor( InId ), World( InWorld )
         {
             /*  */
         }
@@ -66,7 +73,7 @@ namespace
             if ( InMessage.Type == TriggerType and not bAlreadyTriggered )
             {
                 bAlreadyTriggered = true;
-                World->DestroyActor( GetId() );
+                static_cast<void>( World->DestroyActor( GetId() ) );
             }
             else if ( InMessage.Type == ProbeType )
             {
@@ -95,10 +102,12 @@ namespace
 LUMEN_TEST( FWorld_PhasedTick, SpawnFromReceiveIsDeferred )
 {
     FWorld World;
-    auto Spawner = World.SpawnActor<FSpawnerActor>( &World );
+    auto SpawnerSpawn = World.SpawnActor<FSpawnerActor>( &World );
+    LUMEN_CHECK_HAS_VALUE( SpawnerSpawn );
+    auto Spawner = *SpawnerSpawn;
 
     Spawner->EnqueueMessage( FMessage::Make( FSpawnerActor::TriggerType, 0ULL ) );
-    World.Tick( 0.0 );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
 
     LUMEN_CHECK_TRUE( Spawner->SpawnedRef.IsValid() );
 }
@@ -106,7 +115,9 @@ LUMEN_TEST( FWorld_PhasedTick, SpawnFromReceiveIsDeferred )
 LUMEN_TEST( FWorld_PhasedTick, DestroyFromReceiveIsDeferred )
 {
     FWorld World;
-    auto Victim = World.SpawnActor<FSelfDestructActor>( &World );
+    auto VictimSpawn = World.SpawnActor<FSelfDestructActor>( &World );
+    LUMEN_CHECK_HAS_VALUE( VictimSpawn );
+    auto Victim = *VictimSpawn;
 
     const FActorRef Target = Victim->GetRef();
 
@@ -117,7 +128,7 @@ LUMEN_TEST( FWorld_PhasedTick, DestroyFromReceiveIsDeferred )
      *       of Tick 2 — never during Tick 1.
      */
     Victim->EnqueueMessage( FMessage::Make( FSelfDestructActor::TriggerType, 0ULL ) );
-    World.Tick( 0.0 );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
 
     /** Tick 1 must not have triggered the destroy yet. */
     LUMEN_CHECK_EQ( Victim->GetProbeCount(), 0U );
@@ -128,8 +139,8 @@ LUMEN_TEST( FWorld_PhasedTick, DestroyFromReceiveIsDeferred )
      *       longer ticked. The probe below is enqueued AFTER Tick 2 started
      *       applying, which is fine — it lands in a mailbox nobody drains.
      */
-    Target.EnqueueMessage( FMessage::Make( FSelfDestructActor::ProbeType, 0ULL ) );
-    World.Tick( 0.0 );
+    LUMEN_CHECK_HAS_VALUE( Target.EnqueueMessage( FMessage::Make( FSelfDestructActor::ProbeType, 0ULL ) ) );
+    LUMEN_CHECK_HAS_VALUE( World.Tick( 0.0 ) );
 
     /**
      * INFO: The probe never fires because the actor was removed from
@@ -147,13 +158,15 @@ LUMEN_TEST( FWorld_PhasedTick, DestroyFromReceiveIsDeferred )
 
 LUMEN_TEST( FWorld_DeferredSpawn, DestroyedWorldReleasesUnappliedIds )
 {
-    ActorID DeferredId = InvalidActorID;
+    FActorId DeferredId = InvalidActorId;
 
     {
         FWorld World;
-        const FActorRef Ref = World.SpawnActorDeferred<FSpawnerActor>( &World );
+        const TExpected<FActorRef, EActorSpawnError> Spawned = World.SpawnActorDeferred<FSpawnerActor>( &World );
+        LUMEN_CHECK_HAS_VALUE( Spawned );
+        const FActorRef Ref = *Spawned;
         DeferredId          = Ref.GetId();
-        LUMEN_CHECK_NOT_EQ( DeferredId, InvalidActorID );
+        LUMEN_CHECK_NOT_EQ( DeferredId, InvalidActorId );
         /** INFO: No Tick — the command stays in DeferredCommands. */
     }
 
@@ -161,13 +174,13 @@ LUMEN_TEST( FWorld_DeferredSpawn, DestroyedWorldReleasesUnappliedIds )
      *        fix the slot stayed owned by a never-constructed actor, leaking
      *        one registry slot per abandoned deferred spawn. */
     Bool bFound = false;
-    TVector<ActorID> Allocated;
+    TVector<FActorId> Allocated;
 
     for ( UInt32 Probe = 0U; Probe < 256U and not bFound; ++Probe )
     {
-        const TExpected<ActorID, EActorSpawnError> ProbedResult = Internal::FActorRegistry::AllocateId();
+        const TExpected<FActorId, EActorSpawnError> ProbedResult = Internal::FActorRegistry::AllocateId();
         LUMEN_CHECK_HAS_VALUE( ProbedResult );
-        const ActorID Probed = *ProbedResult;
+        const FActorId Probed = *ProbedResult;
 
         if ( ActorIdSlotIndex( Probed ) == ActorIdSlotIndex( DeferredId ) )
         {
@@ -184,7 +197,7 @@ LUMEN_TEST( FWorld_DeferredSpawn, DestroyedWorldReleasesUnappliedIds )
     LUMEN_CHECK_TRUE( bFound );
 
     /** INFO: Don't leak probe allocations into following suites. */
-    for ( const ActorID Probed : Allocated )
+    for ( const FActorId Probed : Allocated )
     {
         Internal::FActorRegistry::ReleaseId( Probed );
     }

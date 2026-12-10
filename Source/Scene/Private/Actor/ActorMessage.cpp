@@ -9,7 +9,7 @@
  * Public
  */
 
-Lumen::FMessage Lumen::FMessage::Make ( const FMessageId InType, const ActorID InSender ) noexcept
+Lumen::FMessage Lumen::FMessage::Make ( const FMessageId InType, const FActorId InSender ) noexcept
 {
     FMessage Msg;
     Msg.Type   = InType;

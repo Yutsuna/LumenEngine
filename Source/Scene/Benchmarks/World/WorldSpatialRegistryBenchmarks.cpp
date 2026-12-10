@@ -25,9 +25,9 @@ namespace
 /** @brief Background entity population shared by every benchmark here (power of two). */
 constexpr Lumen::USize EntityCount = 1024U;
 
-[[nodiscard]] Lumen::ActorID AllocateActorIdForBenchmark ()
+[[nodiscard]] Lumen::FActorId AllocateActorIdForBenchmark ()
 {
-    const Lumen::TExpected<Lumen::ActorID, Lumen::EActorSpawnError> Result = Lumen::Internal::FActorRegistry::AllocateId();
+    const Lumen::TExpected<Lumen::FActorId, Lumen::EActorSpawnError> Result = Lumen::Internal::FActorRegistry::AllocateId();
     if ( not Result ) [[unlikely]]
     {
         LUMEN_LOG_ERROR( Lumen::LogActor, "Spatial registry benchmark setup failed: actor registry exhausted." );
@@ -37,23 +37,23 @@ constexpr Lumen::USize EntityCount = 1024U;
 }
 
 /** @brief Allocates Count unique IDs and registers them as spatial entities. */
-void RegisterEntities ( Lumen::TVector<Lumen::ActorID> &OutEntityIds, const Lumen::USize Count )
+void RegisterEntities ( Lumen::TVector<Lumen::FActorId> &OutEntityIds, const Lumen::USize Count )
 {
     OutEntityIds.reserve( Count );
 
     for ( Lumen::USize EntityIndex = 0U; EntityIndex < Count; ++EntityIndex )
     {
-        const Lumen::ActorID NewEntityId = AllocateActorIdForBenchmark();
+        const Lumen::FActorId NewEntityId = AllocateActorIdForBenchmark();
         OutEntityIds.push_back( NewEntityId );
 
-        Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( NewEntityId );
+        static_cast<void>( Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( NewEntityId ) );
     }
 }
 
 /** @brief Unregisters and releases every ID, leaving the singleton clean for the next benchmark. */
-void ReleaseEntities ( const Lumen::TVector<Lumen::ActorID> &EntityIds )
+void ReleaseEntities ( const Lumen::TVector<Lumen::FActorId> &EntityIds )
 {
-    for ( const Lumen::ActorID EntityId : EntityIds )
+    for ( const Lumen::FActorId EntityId : EntityIds )
     {
         Lumen::FSpatialRegistry::Get().UnregisterSpatialEntity( EntityId );
         Lumen::Internal::FActorRegistry::ReleaseId( EntityId );
@@ -77,7 +77,7 @@ void ReleaseEntities ( const Lumen::TVector<Lumen::ActorID> &EntityIds )
  */
 LUMEN_BENCHMARK( FSpatialRegistry, UpdateTransforms )
 {
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     RegisterEntities( EntityIds, EntityCount );
 
     const Lumen::TVector<Lumen::Maths::FMat4x4f> Transforms = MakeTransforms( EntityCount );
@@ -102,7 +102,7 @@ LUMEN_BENCHMARK( FSpatialRegistry, UpdateTransforms )
  */
 LUMEN_BENCHMARK( FSpatialRegistry, PublishIdle )
 {
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     RegisterEntities( EntityIds, EntityCount );
 
     Lumen::FSpatialRegistry::Get().Publish();
@@ -122,7 +122,7 @@ LUMEN_BENCHMARK( FSpatialRegistry, PublishIdle )
  */
 LUMEN_BENCHMARK( FSpatialRegistry, PublishAllDirty )
 {
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     RegisterEntities( EntityIds, EntityCount );
 
     const Lumen::TVector<Lumen::Maths::FMat4x4f> Transforms = MakeTransforms( EntityCount );
@@ -152,14 +152,14 @@ LUMEN_BENCHMARK( FSpatialRegistry, PublishAllDirty )
  */
 LUMEN_BENCHMARK( FSpatialRegistry, RegisterUnregisterEntity )
 {
-    Lumen::TVector<Lumen::ActorID> EntityIds;
+    Lumen::TVector<Lumen::FActorId> EntityIds;
     RegisterEntities( EntityIds, EntityCount );
 
-    const Lumen::ActorID ProbeEntityId = AllocateActorIdForBenchmark();
+    const Lumen::FActorId ProbeEntityId = AllocateActorIdForBenchmark();
 
     for ( auto _ : State )
     {
-        Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( ProbeEntityId );
+        static_cast<void>( Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( ProbeEntityId ) );
         Lumen::FSpatialRegistry::Get().UnregisterSpatialEntity( ProbeEntityId );
     }
 

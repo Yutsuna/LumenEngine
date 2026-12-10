@@ -74,7 +74,7 @@ public:
 public:
 
     /**
-     * @brief Enqueues a message, keeping the legacy boolean contract.
+     * @brief Enqueues a message and reports acceptance as a boolean.
      * @param InMessage The message to send.
      * @return True when the message was accepted, false when the mailbox is full or uninitialized.
      * @note A rejection increments the saturation counter and is logged; use TryPush for structured handling.

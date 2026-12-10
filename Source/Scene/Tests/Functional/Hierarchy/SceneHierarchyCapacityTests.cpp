@@ -20,7 +20,7 @@ namespace Lumen
 namespace
 {
 
-    [[nodiscard]] ActorID CapacityActor ( const UInt32 InSlot ) noexcept
+    [[nodiscard]] FActorId CapacityActor ( const UInt32 InSlot ) noexcept
     {
         return MakeActorId( InSlot, 7U );
     }
@@ -107,8 +107,8 @@ namespace
         FSceneHierarchy Hierarchy;
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Initialize( 16ULL ) );
 
-        const ActorID Root  = CapacityActor( 1U );
-        const ActorID Child = CapacityActor( 2U );
+        const FActorId Root  = CapacityActor( 1U );
+        const FActorId Child = CapacityActor( 2U );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Register( Root ) );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Register( Child ) );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Attach( Child, Root ) );

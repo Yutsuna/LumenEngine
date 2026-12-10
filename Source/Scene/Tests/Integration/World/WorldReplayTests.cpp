@@ -30,7 +30,7 @@ namespace
 
     public:
 
-        FEmittingActor ( const ActorID InId, const ActorID InTarget, const UInt32 InBurst ) noexcept
+        FEmittingActor ( const FActorId InId, const FActorId InTarget, const UInt32 InBurst ) noexcept
             : AActor( InId ), Target( InTarget ), Burst( InBurst )
         {
         }
@@ -44,7 +44,7 @@ namespace
             for ( UInt32 Index = 0U; Index < Burst; ++Index )
             {
                 TExpected<void, EActorSendError> Result =
-                    TrySendMessage( Target, FMessage::Make( 73U, GetId(), static_cast<UInt32>( GetId() ) ) );
+                    SendMessage( Target, FMessage::Make( 73U, GetId(), static_cast<UInt32>( GetId() ) ) );
                 if ( Result )
                 {
                     EmittedCount.fetch_add( 1U, std::memory_order_relaxed );
@@ -68,8 +68,8 @@ namespace
 
     private:
 
-        ActorID Target = InvalidActorID;
-        UInt32 Burst   = 0U;
+        FActorId Target = InvalidActorId;
+        UInt32 Burst    = 0U;
 
         TAtomic<UInt32> EmittedCount = { 0U };
         TAtomic<UInt32> LastError    = { 0U };
@@ -85,13 +85,13 @@ namespace
 
     public:
 
-        FCollectingActor ( const ActorID InId, TVector<UInt32> *InTrace ) noexcept : AActor( InId ), Trace( InTrace )
+        FCollectingActor ( const FActorId InId, TVector<UInt32> *InTrace ) noexcept : AActor( InId ), Trace( InTrace )
         {
         }
 
         void Receive ( const FMessage &InMessage ) noexcept override
         {
-            Trace->push_back( InMessage.GetPayload<UInt32>() );
+            Trace->push_back( InMessage.GetPayloadUnchecked<UInt32>() );
         }
 
     private:
@@ -109,7 +109,7 @@ namespace
 
     public:
 
-        FJournalSenderActor ( const ActorID InId, const ActorID InTarget, const UInt32 InSeed ) noexcept
+        FJournalSenderActor ( const FActorId InId, const FActorId InTarget, const UInt32 InSeed ) noexcept
             : AActor( InId ), Target( InTarget ), Seed( InSeed )
         {
         }
@@ -121,7 +121,7 @@ namespace
         void OnTick ( const Float64 ) noexcept override
         {
             const UInt32 Payload                          = Seed ^ ( Sequence << 8U );
-            const TExpected<void, EActorSendError> Result = TrySendMessage( Target, FMessage::Make( 90U, GetId(), Payload ) );
+            const TExpected<void, EActorSendError> Result = SendMessage( Target, FMessage::Make( 90U, GetId(), Payload ) );
             if ( Result )
             {
                 ++Sequence;
@@ -139,7 +139,7 @@ namespace
 
     private:
 
-        ActorID Target  = InvalidActorID;
+        FActorId Target = InvalidActorId;
         UInt32 Seed     = 0U;
         UInt32 Sequence = 0U;
 
@@ -156,7 +156,7 @@ namespace
 
     public:
 
-        FJournalCommandActor ( const ActorID InId, FWorld *InWorld, const UInt32 InSeed ) noexcept
+        FJournalCommandActor ( const FActorId InId, FWorld *InWorld, const UInt32 InSeed ) noexcept
             : AActor( InId ), World( InWorld ), Seed( InSeed )
         {
         }
@@ -170,7 +170,7 @@ namespace
             if ( TickIndex % 5U == 0U )
             {
                 const UInt32 Payload                          = 0x4000'0000U ^ Seed ^ ( TickIndex << 8U );
-                const TExpected<void, EActorSendError> Result = World->TryBroadcast( FMessage::Make( 91U, GetId(), Payload ) );
+                const TExpected<void, EActorSendError> Result = World->Broadcast( FMessage::Make( 91U, GetId(), Payload ) );
                 if ( not Result )
                 {
                     LastError.store( static_cast<UInt32>( Result.Error() ) + 1U, std::memory_order_release );
@@ -203,7 +203,7 @@ namespace
 
     public:
 
-        explicit FJournalHashingActor ( const ActorID InId, TAtomic<UInt64> *InDigest ) noexcept
+        explicit FJournalHashingActor ( const FActorId InId, TAtomic<UInt64> *InDigest ) noexcept
             : AActor( InId ), Digest( InDigest )
         {
         }
@@ -211,7 +211,7 @@ namespace
         void Receive ( const FMessage &InMessage ) noexcept override
         {
             UInt64 Value = Digest->load( std::memory_order_relaxed );
-            Value ^= static_cast<UInt64>( InMessage.GetPayload<UInt32>() );
+            Value ^= static_cast<UInt64>( InMessage.GetPayloadUnchecked<UInt32>() );
             Value *= 1099511628211ULL;
             Digest->store( Value, std::memory_order_relaxed );
         }
@@ -238,12 +238,23 @@ LUMEN_INTEGRATION_TEST( FWorld_Replay, CanonicalTraceMatchesAcrossWorkerCounts )
         FWorld World( Desc );
         TVector<UInt32> Received;
 
-        auto Receiver = World.SpawnActor<FCollectingActor>( &Received );
-        auto First    = World.SpawnActor<FEmittingActor>( Receiver->GetId(), Burst );
-        auto Second   = World.SpawnActor<FEmittingActor>( Receiver->GetId(), Burst );
-        auto Third    = World.SpawnActor<FEmittingActor>( Receiver->GetId(), Burst );
+        auto ReceiverSpawn = World.SpawnActor<FCollectingActor>( &Received );
+        LUMEN_CHECK_HAS_VALUE( ReceiverSpawn );
+        auto Receiver = *ReceiverSpawn;
 
-        const TExpected<FWorldTickResult, EWorldTickError> EmitTick = World.TryTick( 0.0 );
+        auto FirstSpawn = World.SpawnActor<FEmittingActor>( Receiver->GetId(), Burst );
+        LUMEN_CHECK_HAS_VALUE( FirstSpawn );
+        auto First = *FirstSpawn;
+
+        auto SecondSpawn = World.SpawnActor<FEmittingActor>( Receiver->GetId(), Burst );
+        LUMEN_CHECK_HAS_VALUE( SecondSpawn );
+        auto Second = *SecondSpawn;
+
+        auto ThirdSpawn = World.SpawnActor<FEmittingActor>( Receiver->GetId(), Burst );
+        LUMEN_CHECK_HAS_VALUE( ThirdSpawn );
+        auto Third = *ThirdSpawn;
+
+        const TExpected<FWorldTickResult, EWorldTickError> EmitTick = World.Tick( 0.0 );
         LUMEN_CHECK_HAS_VALUE( EmitTick );
         LUMEN_CHECK_EQ( EmitTick->RoutedMessageCount, 3ULL * static_cast<UInt64>( Burst ) );
         LUMEN_CHECK_EQ( Received.size(), 0ULL );
@@ -254,16 +265,16 @@ LUMEN_INTEGRATION_TEST( FWorld_Replay, CanonicalTraceMatchesAcrossWorkerCounts )
         LUMEN_CHECK_EQ( Second->GetLastError(), 0U );
         LUMEN_CHECK_EQ( Third->GetLastError(), 0U );
 
-        const TExpected<FWorldTickResult, EWorldTickError> ConsumeTick = World.TryTick( 0.0 );
+        const TExpected<FWorldTickResult, EWorldTickError> ConsumeTick = World.Tick( 0.0 );
         LUMEN_CHECK_HAS_VALUE( ConsumeTick );
         LUMEN_CHECK_EQ( Received.size(), 3ULL * static_cast<UInt64>( Burst ) );
 
         /** INFO: Merge sorts by (Target, Sender, SenderSequence), never by hash-map or worker order. */
-        TVector<ActorID> SenderIds;
+        TVector<FActorId> SenderIds;
         SenderIds.push_back( First->GetId() );
         SenderIds.push_back( Second->GetId() );
         SenderIds.push_back( Third->GetId() );
-        Algo::Sort( SenderIds, [] ( const ActorID InLeft, const ActorID InRight ) noexcept -> Bool
+        Algo::Sort( SenderIds, [] ( const FActorId InLeft, const FActorId InRight ) noexcept -> Bool
         {
             return InLeft < InRight;
         } );
@@ -332,19 +343,25 @@ LUMEN_INTEGRATION_TEST( FWorld_Replay, CanonicalDigestIsSeedStableAcrossRunsAndW
                 FWorld World( Desc );
                 TAtomic<UInt64> Digest = { 0ULL };
 
-                auto Collector = World.SpawnActor<FJournalHashingActor>( &Digest );
+                auto CollectorSpawn = World.SpawnActor<FJournalHashingActor>( &Digest );
+                LUMEN_CHECK_HAS_VALUE( CollectorSpawn );
+                auto Collector = *CollectorSpawn;
                 for ( UInt32 SenderIndex = 0U; SenderIndex < SenderCount; ++SenderIndex )
                 {
-                    auto Sender = World.SpawnActor<FJournalSenderActor>( Collector->GetId(), static_cast<UInt32>( Seed ) );
+                    auto SenderSpawn = World.SpawnActor<FJournalSenderActor>( Collector->GetId(), static_cast<UInt32>( Seed ) );
+                    LUMEN_CHECK_HAS_VALUE( SenderSpawn );
+                    auto Sender = *SenderSpawn;
                     LUMEN_CHECK_TRUE( Sender->GetLastError() == 0U );
                 }
-                auto Commander = World.SpawnActor<FJournalCommandActor>( &World, static_cast<UInt32>( Seed ) );
+                auto CommanderSpawn = World.SpawnActor<FJournalCommandActor>( &World, static_cast<UInt32>( Seed ) );
+                LUMEN_CHECK_HAS_VALUE( CommanderSpawn );
+                auto Commander = *CommanderSpawn;
 
                 UInt64 DispatchedTotal = 0ULL;
                 UInt64 RoutedTotal     = 0ULL;
                 for ( UInt32 TickIndex = 0U; TickIndex < TickCount; ++TickIndex )
                 {
-                    const TExpected<FWorldTickResult, EWorldTickError> Result = World.TryTick( 0.016 );
+                    const TExpected<FWorldTickResult, EWorldTickError> Result = World.Tick( 0.016 );
                     LUMEN_CHECK_HAS_VALUE( Result );
                     DispatchedTotal += Result->DispatchedTaskCount;
                     RoutedTotal += Result->RoutedMessageCount;

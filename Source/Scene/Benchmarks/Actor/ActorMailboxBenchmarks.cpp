@@ -29,7 +29,7 @@ constexpr Lumen::USize MaxDrainBatch = 4096U;
 /** @brief Builds the representative per-frame tick message used by every benchmark here. */
 [[nodiscard]] Lumen::FMessage MakeTickMessage () noexcept
 {
-    return Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorID, Lumen::FTickPayload{ .DeltaTime = 0.016 } );
+    return Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorId, Lumen::FTickPayload{ .DeltaTime = 0.016 } );
 }
 
 /**

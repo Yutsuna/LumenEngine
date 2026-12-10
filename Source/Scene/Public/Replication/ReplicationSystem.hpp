@@ -52,17 +52,17 @@ public:
     [[nodiscard]] EActorRole GetRole () const noexcept;
 
     /** @brief Allocates a persistent ID for an authority-side local actor. */
-    [[nodiscard]] TExpected<void, EReplicationError> AssignPersistentId ( ActorID InLocalId ) noexcept;
+    [[nodiscard]] TExpected<void, EReplicationError> AssignPersistentId ( FActorId InLocalId ) noexcept;
 
     /** @brief Binds a replica-side local actor to an authority-allocated ID. */
-    [[nodiscard]] TExpected<void, EReplicationError> BindPersistentId ( ActorID InLocalId,
+    [[nodiscard]] TExpected<void, EReplicationError> BindPersistentId ( FActorId InLocalId,
                                                                         FPersistentActorId InPersistentId ) noexcept;
 
     /** @return The local ID bound to a persistent ID, if any. */
-    [[nodiscard]] TOptional<ActorID> FindLocalId ( FPersistentActorId InId ) const noexcept;
+    [[nodiscard]] TOptional<FActorId> FindLocalId ( FPersistentActorId InId ) const noexcept;
 
     /** @return The persistent ID bound to a local actor, if any. */
-    [[nodiscard]] TOptional<FPersistentActorId> FindPersistentId ( ActorID InLocalId ) const noexcept;
+    [[nodiscard]] TOptional<FPersistentActorId> FindPersistentId ( FActorId InLocalId ) const noexcept;
 
     /** @brief Sets the replicated visibility bit on the authority. */
     [[nodiscard]] TExpected<void, EReplicationError> SetVisibility ( FPersistentActorId InId, Bool bInVisible ) noexcept;
@@ -121,7 +121,7 @@ private:
     struct FWorkingActor
     {
         FPersistentActorId PersistentId;
-        ActorID LocalId = InvalidActorID;
+        FActorId LocalId = InvalidActorId;
         FPersistentActorId ParentId;
         Maths::FMat4x4f LocalTransform = Maths::FMat4x4f::Identity();
         Bool bVisible                  = true;
@@ -169,8 +169,8 @@ private:
     USize ControlRecordsQueuedThisTick = 0ULL;
 
     FReplicationChannelStats Cursors[4];
-    TMap<UInt64, ActorID> LocalByPersistent;
-    TMap<ActorID, UInt64> PersistentByLocal;
+    TMap<UInt64, FActorId> LocalByPersistent;
+    TMap<FActorId, UInt64> PersistentByLocal;
     TMap<UInt64, FActorState> AckedShadow;
     TMap<UInt64, FActorState> AppliedShadow;
     TMap<UInt64, Bool> Visibility;

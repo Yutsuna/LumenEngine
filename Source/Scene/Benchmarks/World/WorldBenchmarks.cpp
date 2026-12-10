@@ -19,6 +19,7 @@
 #include <Memory/SharedPtr.hpp>
 #include <Messages/EngineMessageTypes.hpp>
 #include <Templates/Vector.hpp>
+#include <Tests/UnitTest.hpp>
 
 namespace
 {
@@ -44,7 +45,7 @@ class FBenchNullActor final : public Lumen::AActor
 
 public:
 
-    explicit FBenchNullActor ( const Lumen::ActorID InId ) noexcept : Lumen::AActor( InId )
+    explicit FBenchNullActor ( const Lumen::FActorId InId ) noexcept : Lumen::AActor( InId )
     {
         /**
          *
@@ -71,9 +72,9 @@ class FBenchSceneActor final : public Lumen::AActor
 
 public:
 
-    explicit FBenchSceneActor ( const Lumen::ActorID InId ) noexcept : Lumen::AActor( InId )
+    explicit FBenchSceneActor ( const Lumen::FActorId InId ) noexcept : Lumen::AActor( InId )
     {
-        Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( InId );
+        static_cast<void>( Lumen::FSpatialRegistry::Get().RegisterSpatialEntity( InId ) );
     }
 
     ~FBenchSceneActor () noexcept override
@@ -111,7 +112,9 @@ void PopulateWorldWithNullActors ( Lumen::FWorld &World, const Lumen::USize Acto
 {
     for ( Lumen::USize ActorIndex = 0U; ActorIndex < ActorCount; ++ActorIndex )
     {
-        Lumen::TSharedRef<FBenchNullActor> Spawned = World.SpawnActor<FBenchNullActor>();
+        auto SpawnedResult = World.SpawnActor<FBenchNullActor>();
+        LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+        Lumen::TSharedRef<FBenchNullActor> Spawned = *SpawnedResult;
         Lumen::Benchmarks::DoNotOptimize( Spawned );
     }
 }
@@ -121,7 +124,9 @@ void PopulateWorldWithSceneActors ( Lumen::FWorld &World, const Lumen::USize Act
 {
     for ( Lumen::USize ActorIndex = 0U; ActorIndex < ActorCount; ++ActorIndex )
     {
-        Lumen::TSharedRef<FBenchSceneActor> Spawned = World.SpawnActor<FBenchSceneActor>();
+        auto SpawnedResult = World.SpawnActor<FBenchSceneActor>();
+        LUMEN_CHECK_HAS_VALUE( SpawnedResult );
+        Lumen::TSharedRef<FBenchSceneActor> Spawned = *SpawnedResult;
         Lumen::Benchmarks::DoNotOptimize( Spawned );
     }
 }
@@ -149,7 +154,7 @@ LUMEN_MACRO_BENCHMARK_ARGS( FWorld, SpawnActors, 1, 8, 64, 512, MaxSpawnActors )
     {
         State.PauseTiming();
 
-        Lumen::FWorld World;
+        Lumen::FWorld World{ Lumen::FWorldDesc{ .MaxActors = ActorCount } };
 
         State.ResumeTiming();
 
@@ -170,11 +175,11 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame100Actors )
 
     /** INFO: Untimed warm-up — first Publish after registration does a full
      *        metadata copy, and the parallel executor needs a tick to spin up. */
-    World.Tick( FrameDeltaTime );
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
     {
-        World.Tick( FrameDeltaTime );
+        static_cast<void>( World.Tick( FrameDeltaTime ) );
     }
 }
 
@@ -187,11 +192,11 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActors )
     PopulateWorldWithSceneActors( World, MediumSceneActorCount );
 
     /** INFO: Untimed warm-up — see TickFrame100Actors. */
-    World.Tick( FrameDeltaTime );
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
     {
-        World.Tick( FrameDeltaTime );
+        static_cast<void>( World.Tick( FrameDeltaTime ) );
     }
 }
 
@@ -201,15 +206,15 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActors )
  */
 LUMEN_MACRO_BENCHMARK( FWorld, TickFrame10kActors )
 {
-    Lumen::FWorld World;
+    Lumen::FWorld World{ Lumen::FWorldDesc{ .MaxActors = LargeSceneActorCount } };
     PopulateWorldWithSceneActors( World, LargeSceneActorCount );
 
     /** INFO: Untimed warm-up — see TickFrame100Actors. */
-    World.Tick( FrameDeltaTime );
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
     {
-        World.Tick( FrameDeltaTime );
+        static_cast<void>( World.Tick( FrameDeltaTime ) );
     }
 }
 
@@ -223,16 +228,16 @@ LUMEN_MACRO_BENCHMARK( FWorld, TickFrame1kActorsWithMail )
     Lumen::FWorld World;
     PopulateWorldWithSceneActors( World, MediumSceneActorCount );
 
-    const Lumen::FMessage Message = Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorID,
+    const Lumen::FMessage Message = Lumen::FMessage::Make( Lumen::EEngineMessage::Tick, Lumen::InvalidActorId,
                                                            Lumen::FTickPayload{ .DeltaTime = FrameDeltaTime } );
 
     /** INFO: Untimed warm-up — see TickFrame100Actors. */
-    World.Tick( FrameDeltaTime );
+    static_cast<void>( World.Tick( FrameDeltaTime ) );
 
     for ( auto _ : State )
     {
-        World.Broadcast( Message );
-        World.Tick( FrameDeltaTime );
+        static_cast<void>( World.Broadcast( Message ) );
+        static_cast<void>( World.Tick( FrameDeltaTime ) );
     }
 }
 
