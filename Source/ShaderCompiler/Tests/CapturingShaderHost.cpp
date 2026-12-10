@@ -21,8 +21,7 @@ const FRenderHostCapabilities &FCapturingShaderHost::GetCapabilities () const no
 
 /* */
 
-TRenderExtensionExpected<FRenderShaderRef>
-FCapturingShaderHost::CreateShader ( const FRenderShaderDesc &InDesc ) noexcept
+TRenderExtensionExpected<FRenderShaderRef> FCapturingShaderHost::CreateShader ( const FRenderShaderDesc &InDesc ) noexcept
 {
     static_cast<void>( InDesc );
     ++ShaderCount;
@@ -31,8 +30,7 @@ FCapturingShaderHost::CreateShader ( const FRenderShaderDesc &InDesc ) noexcept
 
 /* */
 
-TRenderExtensionExpected<FRenderSamplerRef>
-FCapturingShaderHost::CreateSampler ( const FRenderSamplerDesc &InDesc ) noexcept
+TRenderExtensionExpected<FRenderSamplerRef> FCapturingShaderHost::CreateSampler ( const FRenderSamplerDesc &InDesc ) noexcept
 {
     static_cast<void>( InDesc );
     return MakeShared<IRenderOpaqueObject>();
@@ -68,8 +66,7 @@ FCapturingShaderHost::CreateGraphicsPipeline ( const FRenderGraphicsPipelineDesc
 
 /* */
 
-TRenderExtensionExpected<FRenderTextureRef>
-FCapturingShaderHost::CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept
+TRenderExtensionExpected<FRenderTextureRef> FCapturingShaderHost::CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept
 {
     static_cast<void>( InDesc );
     return MakeShared<IRenderOpaqueObject>();
@@ -96,9 +93,8 @@ FCapturingShaderHost::CreateBindingSet ( const FRenderBindingLayoutRef &InLayout
 
 /* */
 
-FRenderExtensionExpected
-FCapturingShaderHost::WriteBindingSet ( const FRenderBindingSetRef &InSet,
-                                        TSpan<const FRenderBindingWrite> InWrites ) noexcept
+FRenderExtensionExpected FCapturingShaderHost::WriteBindingSet ( const FRenderBindingSetRef &InSet,
+                                                                 TSpan<const FRenderBindingWrite> InWrites ) noexcept
 {
     static_cast<void>( InSet );
     static_cast<void>( InWrites );
@@ -107,8 +103,7 @@ FCapturingShaderHost::WriteBindingSet ( const FRenderBindingSetRef &InSet,
 
 /* */
 
-TUniquePtr<IRenderFrameBuilder>
-FCapturingShaderHost::CreateFrameBuilder ( const FRenderFrameCapacities &InCapacities ) noexcept
+TUniquePtr<IRenderFrameBuilder> FCapturingShaderHost::CreateFrameBuilder ( const FRenderFrameCapacities &InCapacities ) noexcept
 {
     static_cast<void>( InCapacities );
     return {};
