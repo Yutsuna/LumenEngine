@@ -205,6 +205,9 @@ backend objects remain behind Renderer.
   `MaxFrames`, exit-topic termination and clean shutdown with external world/session leases.
 - `Tests/Functional/World/WorldServiceTests.cpp`: stable world scheduling, journal clearing,
   owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain.
+- `Tests/Functional/World/StaticSpawnSnapshotTests.cpp`: descriptive spawn of `AStaticActor`
+  with real geometry/material leases reaching the published snapshot (mesh record bound to the
+  actor proxy, exact spawn transform) through the world/renderer/shader provider composition.
 - `Tests/Functional/Renderer/RendererServiceTests.cpp`: geometry/capacity plumbing, session copies,
   deferred closure on pre-render/reopen, worker release and world storage retained by a session.
 - `Tests/Functional/Shader/ShaderServiceTests.cpp`: scoped loads (caller, qualified, caller-less
