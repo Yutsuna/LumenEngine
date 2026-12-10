@@ -1,8 +1,7 @@
 /**
  * @file TriangleMessages.hpp
  * @brief Triangle actor protocol: messages in, events out. Plain data, no behaviour.
- * @details A message is a command: the actor decides what to do with it. An event is a fact: the actor emits it
- *          after it decided. Ids derive from the stable names below, so journals stay replayable across builds
+ * @details Ids derive from the stable names below, so journals stay replayable across builds
  *          and there is no id range to manage by hand.
  */
 

@@ -25,7 +25,7 @@ void Lumen::TriangleGame::ATriangleActor::OnSpawn () noexcept
 void Lumen::TriangleGame::ATriangleActor::OnTick ( const Float32 InDelta ) noexcept
 {
     /**
-     * INFO: An idle actor costs nothing: no matrix, no publication.
+     * INFO: An idle actor skips matrix construction and render publication.
      */
     if ( YawVelocity == 0.0F and PitchVelocity == 0.0F )
     {
@@ -74,7 +74,7 @@ void Lumen::TriangleGame::ATriangleActor::Handle ( const FResetPose & ) noexcept
 void Lumen::TriangleGame::ATriangleActor::PublishPose () noexcept
 {
     /**
-     * INFO: SetTransform drops identical matrices, so republishing an unchanged pose is free.
+     * INFO: SetTransform drops identical matrices, avoiding a redundant registry update and snapshot publication.
      */
     SetTransform( Maths::FMat4x4f::RotateY( Yaw ) * Maths::FMat4x4f::RotateX( Pitch ) );
 }

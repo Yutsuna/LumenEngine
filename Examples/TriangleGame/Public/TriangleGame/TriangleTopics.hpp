@@ -27,8 +27,10 @@ namespace Topics
             .Name = "Triangle.SetSpin",
         };
 
-        /** @brief Projection chosen by the actor: the spin it currently applies. Latest: late subscribers
-         *         receive the current value. */
+        /**
+         * @brief Projection chosen by the actor: the spin it currently applies. Latest: late subscribers
+         *         receive the current value.
+         */
         inline constexpr Runtime::TBusEventTopic<TriangleGame::FSpinChanged> SpinChanged{
             .Name      = "Triangle.SpinChanged",
             .Retention = Runtime::EBusTopicRetention::Latest,

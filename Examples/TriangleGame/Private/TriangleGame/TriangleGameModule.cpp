@@ -1,23 +1,11 @@
 /**
  * @file TriangleGameModule.cpp
- * @brief Service composition and input-to-journal translation.
+ * @brief Scene composition and input-to-actor translation.
  */
 
-#include <TriangleGame/TriangleActor.hpp>
+#include <TriangleGame/TriangleActions.hpp>
 #include <TriangleGame/TriangleGameModule.hpp>
 #include <TriangleGame/TriangleTopics.hpp>
-
-#include <Errors/RuntimeErrorConversion.hpp>
-#include <Launch/LaunchGameBootstrap.hpp>
-
-#include <Logging/Logger.hpp>
-
-#include <Filesystem/File.hpp>
-#include <Filesystem/Path.hpp>
-#include <Services/OrbitService.hpp>
-
-#include <Maths/Vec.hpp>
-#include <Renderer/Frame/RenderAssetTypes.hpp>
 
 /**
  * Private
@@ -27,20 +15,18 @@ namespace
 {
 
 /**
- * INFO: Authored triangle geometry. It is created through the Renderer.CreateGeometry
- *       topic before the session opens; the engine allocates its identifier and copies
- *       the spans at creation time, so these arrays only need to outlive that request.
+ * INFO: Triangle Position Geometry
  */
 
 constexpr Lumen::Maths::FVec3f TrianglePositions[] = {
-    Lumen::Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
-    Lumen::Maths::FVec3f( -0.62F, -0.45F, 0.0F ),
-    Lumen::Maths::FVec3f( 0.62F, -0.45F, 0.0F ),
+    { 0.0F, 0.62F, 0.0F },
+    { -0.62F, -0.45F, 0.0F },
+    { 0.62F, -0.45F, 0.0F },
 };
 constexpr Lumen::Maths::FVec3f TriangleColors[] = {
-    Lumen::Maths::FVec3f( 1.0F, 0.25F, 0.2F ),
-    Lumen::Maths::FVec3f( 0.2F, 1.0F, 0.35F ),
-    Lumen::Maths::FVec3f( 0.25F, 0.45F, 1.0F ),
+    { 1.0F, 0.25F, 0.2F },
+    { 0.2F, 1.0F, 0.35F },
+    { 0.25F, 0.45F, 1.0F },
 };
 constexpr Lumen::UInt32 TriangleIndices[] = { 0U, 1U, 2U };
 
@@ -53,152 +39,65 @@ inline Lumen::FGeometryDesc MakeTriangleGeometry () noexcept
     };
 }
 
-/**
- * INFO: The triangle shaders live in Shaders/ next to this example (Triangle.vert/.frag:
- *       460 core, LUMEN_ATTRIB_* locations 0 and 1, Frame matching the inline-constant
- *       layout the forward pass writes:
- *       {
- *           View,
- *           Projection,
- *           World,
- *       }).
- *       <Lumen/Forward.glsl> itself is owned by the Shaders module and copied flat
- *       beside this executable; its text is registered under its canonical include
- *       name because the copy carries no Lumen/ directory. ShaderFiles stages the
- *       program sources module-scoped under TriangleGame/ beside the executable, so
- *       the search roots below name that directory explicitly while this loader stays
- *       the temporary manual adapter; the working directory remains only as a last
- *       resort for in-tree launches.
- */
-
-/* */
-
-Lumen::FShaderProgramLoaderConfig MakeTriangleShaderLoaderConfig () noexcept
-{
-    Lumen::FShaderProgramLoaderConfig Config;
-    const Lumen::TOptional<Lumen::Filesystem::FPath> ExecutableDirectory = Lumen::Filesystem::GetExecutableDirectory();
-    if ( ExecutableDirectory )
-    {
-        Config.SearchRoots.push_back( ( *ExecutableDirectory / "TriangleGame" ).ToString() );
-        Config.SearchRoots.push_back( ExecutableDirectory->ToString() );
-
-        /**
-         * INFO: A missing header surfaces at load time as a located
-         *       IncludeNotFound diagnostic, never as silent garbage constants.
-         */
-
-        const Lumen::TExpected<Lumen::FString, Lumen::Filesystem::EFileError> ForwardHeader =
-            Lumen::Filesystem::FFile::ReadAllText( *ExecutableDirectory / "Forward.glsl" );
-        if ( ForwardHeader )
-        {
-            Config.Environment.VirtualIncludes.insert_or_assign( "Lumen/Forward.glsl", *ForwardHeader );
-        }
-    }
-    Config.SearchRoots.emplace_back( "." );
-    return Config;
-}
-
 } // namespace
 
 /**
  * Public
  */
 
-const Lumen::FLogCategory Lumen::TriangleGame::TriangleLog( "TriangleGame" );
-
-/* */
-
-Lumen::TriangleGame::FTriangleGameModule::FTriangleGameModule ( Runtime::FEngineBus &InBus ) noexcept
-    : FEngineModule( InBus, "TriangleGame" ), ShaderLoader( MakeTriangleShaderLoaderConfig() )
-{
-    /* */
-}
-
-/* */
-
 Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::OnStartImpl () noexcept
 {
+
     /**
-     * INFO: Create the World
+     * INFO: Create the World.
      */
 
-    FWorldDesc Desc;
-    Desc.MaxActors = 16ULL;
-
-    LUMEN_EXPECT( CreatedWorld, CallService( Topics::World::Create, Desc ) );
-    World = std::move( CreatedWorld );
+    LUMEN_EXPECT_INTO( World, CallService( Topics::World::Create, FWorldDesc{} ) );
 
     /**
-     * INFO: Create the authored geometry under an engine-allocated identifier first: the descriptive
-     *       spawn carries the handle, and the world retains the lease for the whole run (no client-side
-     *       membership needed). No material yet: the session shader set remains the fallback.
-     */
-
-    LUMEN_EXPECT( CreatedGeometry, CallService( Topics::Renderer::CreateGeometry, MakeTriangleGeometry() ) );
-
-    /**
-     * INFO: Descriptive spawn: spatial registration, identity transform and mesh attachment are applied
-     *       atomically; the attachment names the created geometry (invalid material selects the fallback).
-     */
-    LUMEN_EXPECT( SpawnedRef,
-                  World.Spawn<ATriangleActor>( FSpawnDesc{
-                      .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = CreatedGeometry } } } ) );
-    TriangleRef = SpawnedRef;
-    Triangle    = TriangleRef.GetId();
-
-    /**
-     * INFO: Orbit camera.
+     * INFO: Create the Camera.
      */
 
     const FOrbitDesc OrbitDesc{
         .World        = World,
-        .InitialState = { .Distance = 4.0F, .Target = Maths::FVec3f( 0.0F, 0.0F, 0.0F ) },
+        .InitialState = { .Distance = 4.0F, .Target = Maths::FVec3f{ 0.0F } },
     };
-
     LUMEN_EXPECT_INTO( Orbit, CallService( Topics::Orbit::Create, OrbitDesc ) );
 
     /**
-     * INFO: Shaders, then render session (geometry was created above).
+     * INFO: Create the Triangle.
      */
 
-    LUMEN_EXPECT( TriangleShaders, ShaderLoader.LoadForwardPassShaderSet( "Triangle" ) );
+    LUMEN_EXPECT( Geometry, CallService( Topics::Renderer::CreateGeometry, MakeTriangleGeometry() ) );
+    LUMEN_EXPECT( Material, CallService( Topics::Renderer::CreateMaterial,
+                                         FMaterialDesc{ .Shader = "Triangle", .Cull = ERenderCullMode::None } ) );
 
-    const FRenderSessionDesc SessionDesc{
-        .World   = World,
-        .Feature = {},
-        .Shaders = *TriangleShaders,
+    const FSpawnDesc SpawnDesc{
+        .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Geometry, .Material = Material } },
     };
-
-    LUMEN_EXPECT( CreatedSession, CallService( Topics::Renderer::OpenSession, SessionDesc ) );
-    Session = std::move( CreatedSession );
+    LUMEN_EXPECT_INTO( Triangle, World.Spawn<ATriangleActor>( SpawnDesc ) );
 
     /**
-     * INFO: Input, diagnostics and the game's own service surface.
+     * INFO: Open the Render Session. Capacities derive from the world; readback follow the launch configuration.
      */
+
+    LUMEN_EXPECT_INTO( Session, CallService( Topics::Renderer::OpenSession, FRenderSessionDesc{ .World = World } ) );
 
     /**
-     * NOTE: Optional because the Application module — the Input publisher — is not populated in headless runs.
-     *       Mouse orbit and wheel zoom are not subscribed here: the engine orbit module owns them.
+     * INFO: Wiring inputs actions to the Triangle actor.
      */
 
-    Subscribe( Topics::Input::KeyDown, this, &FTriangleGameModule::OnKeyDown, Runtime::EBusTopicNeed::Optional );
-    Subscribe( Topics::Input::KeyUp, this, &FTriangleGameModule::OnKeyUp, Runtime::EBusTopicNeed::Optional );
+    Route( Topics::Triangle::SetSpin, Triangle );
+    Relay( Triangle, Topics::Triangle::SpinChanged );
 
     /**
-     * INFO: Tick failure policy lives in the world descriptor (fail-fast by default): the world
-     *       provider publishes TickFailed, logs it once, and requests exit itself.
+     * INFO: Subscribing to input actions.
      */
 
-    /**
-     * INFO: Game service surface: the command topic is declared and routed straight into the
-     *       actor mailbox; the actor's own SpinChanged projection is relayed after each tick.
-     *       The module publishes nothing itself — the initial state arrives from OnSpawn.
-     */
-    Advertise( Topics::Triangle::SetSpin );
-    Route( Topics::Triangle::SetSpin, TriangleRef );
-    Relay( TriangleRef, Topics::Triangle::SpinChanged );
+    LUMEN_TRY( Subscribe( Topics::Triangle::Action::Spin, this, &FTriangleGameModule::OnSpinInput ) );
+    LUMEN_TRY( Subscribe( Topics::Triangle::Action::Reset, this, &FTriangleGameModule::OnResetInput ) );
 
-    LUMEN_LOG_DISPLAY( TriangleLog, "Triangle ready." );
+    LUMEN_LOG_DISPLAY( Log, "Triangle ready." );
     return {};
 }
 
@@ -206,99 +105,17 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::TriangleGame::FTriangleGameModule::O
  * Private
  */
 
-void Lumen::TriangleGame::FTriangleGameModule::OnKeyDown ( const FInputKeyDown &InEvent ) noexcept
+void Lumen::TriangleGame::FTriangleGameModule::OnSpinInput ( const FInputAxis2D &InAxis ) noexcept
 {
-    if ( InEvent.bIsRepeated )
-    {
-        return;
-    }
-
-    /**
-     * INFO: Escape is not handled here: the engine application module publishes
-     *       ExitRequested on Escape before Input.KeyDown reaches this handler.
-     */
-
-    switch ( InEvent.Key )
-    {
-    case EKeys::R:
-        ResetTriangle();
-        return;
-    case EKeys::Left:
-    case EKeys::A:
-        bLeft = true;
-        break;
-    case EKeys::Right:
-    case EKeys::D:
-        bRight = true;
-        break;
-    case EKeys::Up:
-    case EKeys::W:
-        bUp = true;
-        break;
-    case EKeys::Down:
-    case EKeys::S:
-        bDown = true;
-        break;
-    default:
-        return;
-    }
-    PostSpin();
+    Send( Topics::Triangle::SetSpin, FSetSpin{ .Yaw = InAxis.X, .Pitch = InAxis.Y } );
 }
 
 /* */
 
-void Lumen::TriangleGame::FTriangleGameModule::OnKeyUp ( const FInputKeyUp &InEvent ) noexcept
+void Lumen::TriangleGame::FTriangleGameModule::OnResetInput () noexcept
 {
-    switch ( InEvent.Key )
-    {
-    case EKeys::Left:
-    case EKeys::A:
-        bLeft = false;
-        break;
-    case EKeys::Right:
-    case EKeys::D:
-        bRight = false;
-        break;
-    case EKeys::Up:
-    case EKeys::W:
-        bUp = false;
-        break;
-    case EKeys::Down:
-    case EKeys::S:
-        bDown = false;
-        break;
-    default:
-        return;
-    }
-    PostSpin();
-}
-
-/* */
-
-void Lumen::TriangleGame::FTriangleGameModule::PostSpin () noexcept
-{
-    /**
-     * INFO: Keyboard state becomes the normalised actor command on the game's own command
-     *       topic; Route journals it and the actor alone decides acceptance (SpinChanged).
-     */
-    Send( Topics::Triangle::SetSpin, FSetSpin{
-                                         .Yaw   = ( bRight ? 1.0F : 0.0F ) - ( bLeft ? 1.0F : 0.0F ),
-                                         .Pitch = ( bUp ? 1.0F : 0.0F ) - ( bDown ? 1.0F : 0.0F ),
-                                     } );
-}
-
-/* */
-
-void Lumen::TriangleGame::FTriangleGameModule::ResetTriangle () noexcept
-{
-    bLeft = bRight = bUp = bDown = false;
-
     Send( Topics::Orbit::Reset, FOrbitResetRequest{ .Target = Orbit } );
-
-    /**
-     * INFO: Reset re-poses the triangle only; the commanded spin is untouched (a held key keeps spinning).
-     */
-    TriangleRef.Tell( FResetPose{} );
+    Triangle.Tell( FResetPose{} );
 }
 
 /* */

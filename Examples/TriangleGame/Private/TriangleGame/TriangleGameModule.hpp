@@ -1,24 +1,12 @@
 /**
  * @file TriangleGameModule.hpp
- * @brief Bus glue: translates input into journaled messages, composes services, exposes Triangle topics.
+ * @brief Composes the triangle world, input actions and render services.
  */
 
 #pragma once
 
-#include <Core/CoreTypes.hpp>
-#include <Logging/LoggingCategory.hpp>
-
-#include <Actor/ActorMessage.hpp>
-#include <Engine/EngineModule.hpp>
-#include <Renderer/Execution/RenderFrameTypes.hpp>
-#include <Services/InputService.hpp>
-#include <Services/OrbitService.hpp>
-#include <Services/RendererService.hpp>
-#include <Services/WorldService.hpp>
-#include <ShaderCompiler/ShaderProgramLoader.hpp>
-
+#include <Game/Game.hpp>
 #include <TriangleGame/TriangleActor.hpp>
-#include <TriangleGame/TriangleMessages.hpp>
 
 namespace Lumen
 {
@@ -26,19 +14,15 @@ namespace Lumen
 namespace TriangleGame
 {
 
-    extern const FLogCategory TriangleLog;
-
     /**
      * @class FTriangleGameModule
-     * @brief Owns the world lease and the render session; no gameplay state.
-     * @details Every registration is tracked by FEngineModule and detached on stop.
+     * @brief Owns the scene leases and translates actions into actor commands.
      */
     class FTriangleGameModule final : public Runtime::FEngineModule
     {
     public:
 
-        explicit FTriangleGameModule ( Runtime::FEngineBus &InBus ) noexcept;
-        ~FTriangleGameModule () noexcept override = default;
+        using FEngineModule::FEngineModule;
 
     protected:
 
@@ -46,25 +30,15 @@ namespace TriangleGame
 
     private:
 
-        void OnKeyDown ( const FInputKeyDown &InEvent ) noexcept;
-        void OnKeyUp ( const FInputKeyUp &InEvent ) noexcept;
-
-        void PostSpin () noexcept;
-        void ResetTriangle () noexcept;
+        void OnSpinInput ( const FInputAxis2D &InAxis ) noexcept;
+        void OnResetInput () noexcept;
 
     private:
 
         FWorldOwner World;
         FOrbitHandle Orbit;
         FRenderSession Session;
-        FShaderProgramLoader ShaderLoader;
-        ActorID Triangle = InvalidActorID;
-        TActorRef<ATriangleActor> TriangleRef;
-
-        Bool bLeft  = false;
-        Bool bRight = false;
-        Bool bUp    = false;
-        Bool bDown  = false;
+        TActorRef<ATriangleActor> Triangle;
     };
 
 } // namespace TriangleGame
