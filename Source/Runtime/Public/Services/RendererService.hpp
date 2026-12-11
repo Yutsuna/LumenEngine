@@ -14,6 +14,7 @@
 #include <Memory/SharedPtr.hpp>
 #include <String/StringView.hpp>
 #include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
 
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
@@ -43,6 +44,11 @@ struct RUNTIME_EXPORT FRenderSessionDesc
 {
     FWorldHandle World;
     TSharedPtr<IRenderFeature> Feature{};
+    ERenderTechnique Technique = ERenderTechnique::Raster;
+    FPathTracingDesc PathTracing{};
+
+    /** @return InvalidDesc when the technique is undefined or the integrator budget leaves its range. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
 
 /**
@@ -98,16 +104,19 @@ struct RUNTIME_EXPORT FGeometryDesc final
 /**
  * @struct FMaterialDesc
  * @brief Client-authored material for Renderer.CreateMaterial.
- * @details The shader name is resolved in the calling module's own scope (a name containing
- *          '/' is fully qualified), exactly like Shader.Load; the resolved name, the shared
- *          immutable shader set and the culling are copied before the request returns.
+ * @details Strict XOR: exactly one of `Shader` and `Surface` is authored. A shader name is resolved
+ *          in the calling module's own scope (a name containing '/' is fully qualified), exactly
+ *          like Shader.Load; the resolved name, shared immutable shader set and culling are copied
+ *          before the request returns. A data-only surface needs no shader service at all: it is
+ *          consumed by the path tracing pass and falls back to the default raster pipeline.
  */
 struct RUNTIME_EXPORT FMaterialDesc final
 {
     FStringView Shader;
+    TOptional<FSurfaceDesc> Surface{};
     ERenderCullMode Cull = ERenderCullMode::Back;
 
-    /** @return InvalidDesc when the shader name is empty or the culling value is undefined. */
+    /** @return InvalidDesc when the shader/surface XOR is violated, a surface is invalid or culling is undefined. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
 

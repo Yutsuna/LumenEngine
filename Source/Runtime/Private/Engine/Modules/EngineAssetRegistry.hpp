@@ -49,7 +49,8 @@ namespace Runtime
         /** @brief Leases one already-resolved material under the next engine identifier. */
         [[nodiscard]] FCreateMaterialResult CreateMaterial ( FString InQualifiedShaderName,
                                                              TSharedPtr<const FRenderShaderSet> InShaders,
-                                                             ERenderCullMode InCull ) noexcept;
+                                                             ERenderCullMode InCull,
+                                                             TOptional<FSurfaceDesc> InSurface ) noexcept;
 
         /** @brief Erases retired entries and returns their identifiers for ordered renderer releases. */
         [[nodiscard]] FDrainedAssetIds DrainRetired () noexcept;

@@ -13,6 +13,7 @@
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Rendering/RenderIds.hpp>
 #include <String/String.hpp>
+#include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -65,6 +66,7 @@ namespace Runtime
             FRenderMaterialId Id;
             FString QualifiedShaderName;
             TSharedPtr<const FRenderShaderSet> Shaders;
+            TOptional<FSurfaceDesc> Surface{};
             ERenderCullMode Cull = ERenderCullMode::Back;
 
         private:

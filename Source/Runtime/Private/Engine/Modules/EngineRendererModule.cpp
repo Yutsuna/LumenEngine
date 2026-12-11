@@ -215,6 +215,8 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FBusRequestContext &,
                                                                                  const FRenderSessionDesc &InDesc ) noexcept
 {
+    LUMEN_TRY( InDesc.Validate() );
+
     if ( ActiveSession.IsValid() and ActiveSession->IsCloseRequested() )
     {
         CloseSession( *ActiveSession );
@@ -288,6 +290,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         .Backend         = Config.RenderingConfig.Backend,
         .CommandCapacity = 8ULL,
         .Shaders         = {},
+        .Technique       = InDesc.Technique,
+        .PathTracing     = InDesc.PathTracing,
         .ProxyCapacity   = ProxyCapacity,
         .AssetCapacity   = AssetCapacity,
         .Readback =
@@ -358,7 +362,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 
     for ( const TSharedPtr<Internal::FMaterialLeaseState> &Entry : LiveMaterials )
     {
-        const FRenderMaterialAssetDesc MaterialDesc{ .Id = Entry->Id, .Shaders = Entry->Shaders, .Cull = Entry->Cull };
+        const FRenderMaterialAssetDesc MaterialDesc{
+            .Id = Entry->Id, .Shaders = Entry->Shaders, .Surface = Entry->Surface, .Cull = Entry->Cull };
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterMaterial( MaterialDesc );
         if ( not Registered ) [[unlikely]]
         {
@@ -431,38 +436,54 @@ Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMate
 {
     LUMEN_TRY( InDesc.Validate() );
 
-    const TOptional<FString> QualifiedName = ResolveMaterialShaderName( InContext.Caller, InDesc.Shader );
-    if ( not QualifiedName ) [[unlikely]]
-    {
-        FString Message = "Material shader name '";
-        Message += InDesc.Shader;
-        Message += "' is unqualified and the request carries no caller scope.";
-        return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
-    }
-
     /**
-     * INFO: Resolve through the bus with the CALLER's context: never this module's own name,
-     *       which would scope the program under "Renderer/". The shader provider recomputes
-     *       the same qualified name; its located errors propagate unchanged (ShaderFailed).
+     * INFO: A data-only surface resolves no shader program: the path tracing pass consumes the
+     *       surface data directly, and the Raster path falls back to the pinned default pipeline.
+     *       Shader-backed materials keep the caller-scoped resolution below unchanged.
      */
 
-    TExpected<FLoadShaderResult, EBusError> Loaded = Bus->Request( Topics::Shader::Load, FString( InDesc.Shader ), InContext );
-    if ( not Loaded ) [[unlikely]]
+    FString QualifiedName;
+    TSharedPtr<const FRenderShaderSet> ShaderSet;
+    if ( not InDesc.Surface )
     {
-        FString Message = "Shader.Load request failed: ";
-        Message += Lumen::Meta::EnumName( Loaded.Error() );
-        Message += ".";
-        return RendererFailure( ERendererError::NotRunning, std::move( Message ) );
+        const TOptional<FString> ResolvedName = ResolveMaterialShaderName( InContext.Caller, InDesc.Shader );
+        if ( not ResolvedName ) [[unlikely]]
+        {
+            FString Message = "Material shader name '";
+            Message += InDesc.Shader;
+            Message += "' is unqualified and the request carries no caller scope.";
+            return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
+        }
+
+        /**
+         * INFO: Resolve through the bus with the CALLER's context: never this module's own name,
+         *       which would scope the program under "Renderer/". The shader provider recomputes
+         *       the same qualified name; its located errors propagate unchanged (ShaderFailed).
+         */
+
+        TExpected<FLoadShaderResult, EBusError> Loaded =
+            Bus->Request( Topics::Shader::Load, FString( InDesc.Shader ), InContext );
+        if ( not Loaded ) [[unlikely]]
+        {
+            FString Message = "Shader.Load request failed: ";
+            Message += Lumen::Meta::EnumName( Loaded.Error() );
+            Message += ".";
+            return RendererFailure( ERendererError::NotRunning, std::move( Message ) );
+        }
+
+        LUMEN_EXPECT( LoadedSet, std::move( *Loaded ) );
+        ShaderSet     = LoadedSet;
+        QualifiedName = *ResolvedName;
     }
 
-    LUMEN_EXPECT( ShaderSet, std::move( *Loaded ) );
-
-    LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateMaterial( *QualifiedName, ShaderSet, InDesc.Cull ) );
+    LUMEN_EXPECT( CreatedHandle,
+                  AssetRegistry.CreateMaterial( std::move( QualifiedName ), ShaderSet, InDesc.Cull, InDesc.Surface ) );
 
     if ( ActiveSession.IsValid() )
     {
         const Internal::FMaterialLeaseState &Entry = *CreatedHandle.State;
-        const FRenderMaterialAssetDesc MaterialDesc{ .Id = Entry.Id, .Shaders = Entry.Shaders, .Cull = Entry.Cull };
+        const FRenderMaterialAssetDesc MaterialDesc{
+            .Id = Entry.Id, .Shaders = Entry.Shaders, .Surface = Entry.Surface, .Cull = Entry.Cull };
         const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateMaterial( MaterialDesc );
         if ( not Queued ) [[unlikely]]
         {

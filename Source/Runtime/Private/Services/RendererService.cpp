@@ -190,11 +190,32 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FGeometryDesc::Validate () 
 
 /* */
 
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderSessionDesc::Validate () const noexcept
+{
+    switch ( Technique )
+    {
+    case ERenderTechnique::Raster:
+    case ERenderTechnique::PathTracing:
+        break;
+    default:
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Render session technique is not a defined ERenderTechnique value." );
+    }
+    LUMEN_TRY( PathTracing.Validate() );
+    return {};
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FMaterialDesc::Validate () const noexcept
 {
-    if ( Shader.empty() ) [[unlikely]]
+    if ( ( not Shader.empty() ) == Surface.HasValue() ) [[unlikely]]
     {
-        return RendererFailure( ERendererError::InvalidDesc, "Material shader name must not be empty." );
+        return RendererFailure( ERendererError::InvalidDesc, "Material must author exactly one of a shader name or a surface." );
+    }
+    if ( Surface )
+    {
+        LUMEN_TRY( Surface->Validate() );
     }
 
     switch ( Cull )

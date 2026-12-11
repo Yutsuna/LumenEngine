@@ -709,4 +709,56 @@ LUMEN_TEST( RendererReadback, ConfigPolicyNoneKeepsByteCountZeroWhileHeadlessDef
     }
 }
 
+LUMEN_TEST( RendererAssetService, MaterialDescriptorEnforcesShaderSurfaceXor )
+{
+    const FMaterialDesc Neither;
+    LUMEN_CHECK_HAS_ERROR( Neither.Validate() );
+    LUMEN_CHECK( Neither.Validate().Error().Message.find( "exactly one" ) != FString::npos );
+
+    const FMaterialDesc Both{ .Shader = "TriangleGame/Triangle", .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{} } };
+    LUMEN_CHECK_HAS_ERROR( Both.Validate() );
+
+    const FMaterialDesc BadSurface{ .Shader = {}, .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .IOR = 0.5F } } };
+    LUMEN_CHECK_HAS_ERROR( BadSurface.Validate() );
+
+    const FMaterialDesc ShaderBacked{ .Shader = "TriangleGame/Triangle" };
+    LUMEN_CHECK_HAS_VALUE( ShaderBacked.Validate() );
+
+    const FMaterialDesc SurfaceOnly{ .Shader = {}, .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{} } };
+    LUMEN_CHECK_HAS_VALUE( SurfaceOnly.Validate() );
+}
+
+LUMEN_TEST( RendererAssetService, SurfaceMaterialNeedsNoShaderService )
+{
+    /**
+     * INFO: The data-only surface path skips shader resolution entirely: with no Shader provider
+     *       composed, a surface material still creates a lease with a fresh material id.
+     */
+
+    FRendererServiceFixture Fixture;
+    const TExpected<FCreateMaterialResult, Runtime::EBusError> Created = Fixture.Bus.Request(
+        Topics::Renderer::CreateMaterial,
+        FMaterialDesc{ .Shader = {}, .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .Roughness = 0.25F } } } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+    LUMEN_CHECK_TRUE( ( *Created )->IsValid() );
+}
+
+LUMEN_TEST( FRenderSessionDesc, ValidatesTechniqueAndIntegratorBudgetAtTheRuntimeFrontier )
+{
+    FRenderSessionDesc Desc;
+    LUMEN_CHECK_HAS_VALUE( Desc.Validate() );
+
+    Desc.Technique   = ERenderTechnique::PathTracing;
+    Desc.PathTracing = FPathTracingDesc{ .MaxBounces = 0U };
+    LUMEN_CHECK_HAS_ERROR( Desc.Validate() );
+    LUMEN_CHECK_EQ( Desc.Validate().Error().Code, ERendererError::InvalidDesc );
+
+    Desc.PathTracing = FPathTracingDesc{ .MaxBounces = 32U };
+    LUMEN_CHECK_HAS_VALUE( Desc.Validate() );
+
+    Desc.Technique = static_cast<ERenderTechnique>( 255 );
+    LUMEN_CHECK_HAS_ERROR( Desc.Validate() );
+}
+
 } // namespace Lumen

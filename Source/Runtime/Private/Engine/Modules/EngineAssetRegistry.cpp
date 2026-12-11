@@ -47,11 +47,13 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineAssetRegistry::CreateGeometr
 Lumen::FCreateMaterialResult
 Lumen::Runtime::FEngineAssetRegistry::CreateMaterial ( Lumen::FString InQualifiedShaderName,
                                                        Lumen::TSharedPtr<const Lumen::FRenderShaderSet> InShaders,
-                                                       Lumen::ERenderCullMode InCull ) noexcept
+                                                       Lumen::ERenderCullMode InCull,
+                                                       Lumen::TOptional<Lumen::FSurfaceDesc> InSurface ) noexcept
 {
-    if ( not InShaders.IsValid() ) [[unlikely]]
+    if ( InShaders.IsValid() == InSurface.HasValue() ) [[unlikely]]
     {
-        return RendererFailure( ERendererError::InvalidDesc, "Material creation requires a resolved shader set." );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Material creation requires exactly one of a resolved shader set or a surface." );
     }
     if ( NextMaterialId == std::numeric_limits<UInt64>::max() ) [[unlikely]]
     {
@@ -62,6 +64,7 @@ Lumen::Runtime::FEngineAssetRegistry::CreateMaterial ( Lumen::FString InQualifie
     Entry->Id                  = FRenderMaterialId{ NextMaterialId };
     Entry->QualifiedShaderName = std::move( InQualifiedShaderName );
     Entry->Shaders             = std::move( InShaders );
+    Entry->Surface             = std::move( InSurface );
     Entry->Cull                = InCull;
 
     Materials.push_back( Entry );
