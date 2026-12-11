@@ -6,7 +6,6 @@
 #include <Engine/Modules/EngineShaderModule.hpp>
 
 #include <Algo/Any.hpp>
-#include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
 
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
@@ -186,44 +185,27 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineShaderModule::OnStar
      *       never a fallback, so a launch from any directory resolves the same files.
      */
 
-    const TOptional<Filesystem::FPath> ExecutableDirectory = Filesystem::GetExecutableDirectory();
-
     FShaderProgramLoaderConfig LoaderConfig;
     LoaderConfig.Compiler.FileSystem = Config.FileSystem;
     LoaderConfig.SearchRoots         = Config.SearchRoots;
+
     if ( LoaderConfig.SearchRoots.empty() )
     {
+        const TOptional<Filesystem::FPath> ExecutableDirectory = Filesystem::GetExecutableDirectory();
         if ( not ExecutableDirectory ) [[unlikely]]
         {
             return MakeUnexpected(
                 ManifestFailure( "Shader provider cannot locate the executable directory holding shader resources." ) );
         }
+
         LoaderConfig.SearchRoots.push_back( ExecutableDirectory->ToString() );
     }
 
-    FString ForwardText = Config.ForwardHeaderText;
-    if ( ForwardText.empty() )
-    {
-        if ( not ExecutableDirectory ) [[unlikely]]
-        {
-            return MakeUnexpected(
-                ManifestFailure( "Shader provider cannot locate the executable directory holding Lumen/Forward.glsl." ) );
-        }
-
-        const Filesystem::FPath HeaderPath                      = *ExecutableDirectory / "Forward.glsl";
-        const TExpected<FString, Filesystem::EFileError> Header = Filesystem::FFile::ReadAllText(
-            Config.FileSystem.IsValid() ? *Config.FileSystem : Filesystem::GetDefaultFileSystem(), HeaderPath );
-        if ( not Header ) [[unlikely]]
-        {
-            FString Message = "Engine shader header is missing at '";
-            Message += HeaderPath.ToString();
-            Message += "'.";
-            return MakeUnexpected( ManifestFailure( std::move( Message ) ) );
-        }
-        ForwardText = std::move( *Header );
-    }
-    LoaderConfig.Environment.VirtualIncludes.insert_or_assign( "Lumen/Forward.glsl", std::move( ForwardText ) );
-
+    /**
+     * INFO: The provider knows no individual shader file: programs and their includes
+     *       resolve generically through the loader's search roots/environment, and a
+     *       missing file surfaces at Load through the loader's structured errors.
+     */
     Loader = MakeUnique<FShaderProgramLoader>( std::move( LoaderConfig ) );
     Respond( Topics::Shader::Load, this, &FEngineShaderModule::OnLoad );
     return {};
@@ -290,7 +272,7 @@ Lumen::Runtime::FEngineShaderModule::ValidateManifest ( const FShaderManifest &I
         {
             FString Message = "Duplicate shader program registration: ";
             Message += ScopedName;
-            Message += ".";
+            Message += '.';
             return MakeUnexpected( ManifestFailure( std::move( Message ) ) );
         }
         InOutPendingKeys.push_back( ScopedName );
@@ -334,7 +316,7 @@ Lumen::FLoadShaderResult Lumen::Runtime::FEngineShaderModule::OnLoad ( const FBu
 
     if ( const TOptional<TSharedPtr<const FRenderShaderSet>> Existing = Loader->FindShaderSet( *ScopedName ) )
     {
-        return FLoadShaderResult( *Existing );
+        return *Existing;
     }
 
     FShaderProgramDesc Desc;

@@ -29,8 +29,10 @@ namespace Runtime
      * @details Manifests register scoped entries (`Owner/Name`) before or after Start;
      *          loading resolves the caller's logical name inside its own module scope,
      *          so two modules may own a program of the same name. The loader is built at
-     *          Start from the executable resource directory (never the working directory)
-     *          with `Lumen/Forward.glsl` registered under its canonical virtual name.
+     *          Start from the configured search roots (default: the executable resource
+     *          directory, never the working directory). The provider knows no individual
+     *          shader file: programs and their includes resolve generically through the
+     *          loader's search roots and environment, and missing files surface at Load.
      */
     class FEngineShaderModule final : public FEngineModule
     {
@@ -44,7 +46,6 @@ namespace Runtime
         {
             TSharedPtr<Filesystem::IFileSystem> FileSystem;
             TVector<FString> SearchRoots;
-            FString ForwardHeaderText;
         };
 
         explicit FEngineShaderModule ( FEngineBus &InBus, FConfig InConfig = {} ) noexcept;

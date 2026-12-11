@@ -22,30 +22,17 @@ namespace Lumen
 namespace
 {
 
-    /** @brief Minimal engine header text registered as the `Lumen/Forward.glsl` virtual include. */
-    [[nodiscard]] FString ForwardHeaderText () noexcept
+    [[nodiscard]] FString TriangleVertexText () noexcept
     {
-        return "#ifndef LUMEN_FORWARD_GLSL\n"
-               "#define LUMEN_FORWARD_GLSL\n"
-               "#define LUMEN_ATTRIB_POSITION 0\n"
-               "#define LUMEN_ATTRIB_COLOR 1\n"
+        return "#version 460 core\n"
                "layout( std140, binding = 0 ) uniform LumenForward\n"
                "{\n"
                "    mat4 View;\n"
                "    mat4 Projection;\n"
                "    mat4 World;\n"
                "} Frame;\n"
-               "#endif\n";
-    }
-
-    /* */
-
-    [[nodiscard]] FString TriangleVertexText () noexcept
-    {
-        return "#version 460 core\n"
-               "#include <Lumen/Forward.glsl>\n"
-               "layout( location = LUMEN_ATTRIB_POSITION ) in vec3 InPosition;\n"
-               "layout( location = LUMEN_ATTRIB_COLOR ) in vec3 InColor;\n"
+               "layout( location = 0 ) in vec3 InPosition;\n"
+               "layout( location = 1 ) in vec3 InColor;\n"
                "layout( location = 0 ) out vec3 Color;\n"
                "void main() { gl_Position = Frame.Projection * Frame.View * Frame.World * vec4( InPosition, 1.0 ); Color = "
                "InColor; }\n";
@@ -67,9 +54,8 @@ namespace
     MakeShaderProviderConfig ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem ) noexcept
     {
         Runtime::FEngineShaderModule::FConfig Config;
-        Config.FileSystem        = StaticCastSharedPtr<Filesystem::IFileSystem>( InFileSystem );
-        Config.SearchRoots       = { "Shaders" };
-        Config.ForwardHeaderText = ForwardHeaderText();
+        Config.FileSystem  = StaticCastSharedPtr<Filesystem::IFileSystem>( InFileSystem );
+        Config.SearchRoots = { "Shaders" };
         return Config;
     }
 

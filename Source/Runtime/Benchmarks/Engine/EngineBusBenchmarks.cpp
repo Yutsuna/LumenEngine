@@ -485,9 +485,14 @@ namespace
         FileSystem->AddFile(
             "Shaders/TriangleGame/Triangle.vert",
             Lumen::FString( "#version 460 core\n"
-                            "#include <Lumen/Forward.glsl>\n"
-                            "layout( location = LUMEN_ATTRIB_POSITION ) in vec3 InPosition;\n"
-                            "layout( location = LUMEN_ATTRIB_COLOR ) in vec3 InColor;\n"
+                            "layout( std140, binding = 0 ) uniform LumenForward\n"
+                            "{\n"
+                            "    mat4 View;\n"
+                            "    mat4 Projection;\n"
+                            "    mat4 World;\n"
+                            "} Frame;\n"
+                            "layout( location = 0 ) in vec3 InPosition;\n"
+                            "layout( location = 1 ) in vec3 InColor;\n"
                             "layout( location = 0 ) out vec3 Color;\n"
                             "void main() { gl_Position = Frame.World * vec4( InPosition, 1.0 ); Color = InColor; }\n" ) );
         FileSystem->AddFile( "Shaders/TriangleGame/Triangle.frag",
@@ -497,19 +502,8 @@ namespace
                                              "void main() { OutColor = vec4( Color, 1.0 ); }\n" ) );
 
         Lumen::Runtime::FEngineShaderModule::FConfig Config;
-        Config.FileSystem        = Lumen::StaticCastSharedPtr<Lumen::Filesystem::IFileSystem>( FileSystem );
-        Config.SearchRoots       = { "Shaders" };
-        Config.ForwardHeaderText = "#ifndef LUMEN_FORWARD_GLSL\n"
-                                   "#define LUMEN_FORWARD_GLSL\n"
-                                   "#define LUMEN_ATTRIB_POSITION 0\n"
-                                   "#define LUMEN_ATTRIB_COLOR 1\n"
-                                   "layout( std140, binding = 0 ) uniform LumenForward\n"
-                                   "{\n"
-                                   "    mat4 View;\n"
-                                   "    mat4 Projection;\n"
-                                   "    mat4 World;\n"
-                                   "} Frame;\n"
-                                   "#endif\n";
+        Config.FileSystem  = Lumen::StaticCastSharedPtr<Lumen::Filesystem::IFileSystem>( FileSystem );
+        Config.SearchRoots = { "Shaders" };
 
         Lumen::Runtime::FEngineShaderModule Provider( Bus, Config );
         Lumen::FShaderManifest Manifest;
