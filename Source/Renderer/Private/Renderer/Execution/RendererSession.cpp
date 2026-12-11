@@ -290,7 +290,8 @@ Lumen::FRendererSession::RequestCreateGeometry ( const FRenderGeometryAssetDesc 
     {
         return RendererFailure( ERendererError::InvalidDesc, "Dynamic geometry creation requires a valid geometry id." );
     }
-    LUMEN_TRY( ValidateRenderGeometry( InDesc.Positions, InDesc.Colors, InDesc.Indices ) );
+    LUMEN_TRY( ValidateRenderGeometry(
+        { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } ) );
 
     FAssetInboxItem Item;
     Item.Kind       = EAssetInboxKind::CreateGeometry;
@@ -299,6 +300,10 @@ Lumen::FRendererSession::RequestCreateGeometry ( const FRenderGeometryAssetDesc 
     if ( not InDesc.Colors.empty() )
     {
         Item.Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
+    }
+    if ( not InDesc.Normals.empty() )
+    {
+        Item.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
     }
     Item.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
     return PublishAssetItem( std::move( Item ) );
@@ -478,6 +483,7 @@ void Lumen::FRendererSession::DrainAssetInbox () noexcept
                 .Id        = Item.GeometryId,
                 .Positions = { Item.Positions.data(), Item.Positions.size() },
                 .Colors    = { Item.Colors.data(), Item.Colors.size() },
+                .Normals   = { Item.Normals.data(), Item.Normals.size() },
                 .Indices   = { Item.Indices.data(), Item.Indices.size() },
             };
             const TExpected<void, FRendererError> Uploaded = Assets.UploadGeometryNow( Device, Queue, Desc );

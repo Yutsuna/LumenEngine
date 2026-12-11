@@ -56,27 +56,58 @@ public:
 
     FRendererAssets () noexcept;
 
+public:
+
     void Reset ( USize InProxyCapacity, USize InAssetCapacity ) noexcept;
 
+public:
+
+    /** @brief Registers a geometry asset for use in the renderer. */
     [[nodiscard]] TExpected<void, FRendererError> RegisterGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+
+    /** @brief Registers a material asset for use in the renderer. */
+    [[nodiscard]] TExpected<void, FRendererError> RegisterMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
+
+    /** @brief Pre-Start counterpart of RegisterMaterial; pending entries activate at Start (mirrors pending geometry). */
+    [[nodiscard]] TExpected<void, FRendererError> RegisterPendingMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
+
+    /** @brief Moves pre-Start pending materials into the live registry, enforcing the session capacity. */
+    [[nodiscard]] TExpected<void, FRendererError> ActivatePendingMaterials () noexcept;
+
+public:
+
+    /** @brief Uploads pending geometry to the renderer. */
     [[nodiscard]] TExpected<void, FRendererError> UploadPending ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue ) noexcept;
+
     /** @brief Uploads one geometry immediately; the dynamic (render-thread) counterpart of RegisterGeometry. */
     [[nodiscard]] TExpected<void, FRendererError>
     UploadGeometryNow ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue, const FRenderGeometryAssetDesc &InDesc ) noexcept;
-    [[nodiscard]] TExpected<void, FRendererError> RegisterMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
-    /** @brief Pre-Start counterpart of RegisterMaterial; pending entries activate at Start (mirrors pending geometry). */
-    [[nodiscard]] TExpected<void, FRendererError> RegisterPendingMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept;
-    /** @brief Moves pre-Start pending materials into the live registry, enforcing the session capacity. */
-    [[nodiscard]] TExpected<void, FRendererError> ActivatePendingMaterials () noexcept;
+
+public:
+
+    /** @brief Releases a geometry asset from the renderer. */
     [[nodiscard]] Bool ReleaseGeometry ( FRenderGeometryId InId ) noexcept;
+
+    /** @brief Releases a material asset from the renderer. */
     [[nodiscard]] TOptional<FRenderMaterialAsset> ReleaseMaterial ( FRenderMaterialId InId ) noexcept;
+
+    /** @brief Syncs proxy entries with the renderer state. */
     [[nodiscard]] TExpected<void, FRendererError> SyncProxies ( const FRenderSnapshotView &InView,
                                                                 UInt32 &OutRejectedCount ) noexcept;
 
+    /** @brief Returns the proxy entries managed by this asset registry. */
     [[nodiscard]] TSpan<const FRenderProxyEntry> GetEntries () const noexcept;
+
+    /** @brief Returns the number of proxy entries managed by this asset registry. */
     [[nodiscard]] USize GetSize () const noexcept;
+
+    /** @brief Finds a geometry asset by its ID. */
     [[nodiscard]] const FRenderGeometryAsset *FindAsset ( FRenderGeometryId InId ) const noexcept;
+
+    /** @brief Finds a material asset by its ID. */
     [[nodiscard]] const FRenderMaterialAsset *FindMaterial ( FRenderMaterialId InId ) const noexcept;
+
+    /** @brief Returns the material assets managed by this asset registry. */
     [[nodiscard]] TSpan<const FRenderMaterialAsset> GetMaterials () const noexcept;
 
 private:
@@ -86,6 +117,7 @@ private:
         FRenderGeometryId Id;
         TVector<Maths::FVec3f> Positions;
         TVector<Maths::FVec3f> Colors;
+        TVector<Maths::FVec3f> Normals;
         TVector<UInt32> Indices;
     };
 

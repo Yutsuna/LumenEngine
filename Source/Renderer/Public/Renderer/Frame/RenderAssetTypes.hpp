@@ -54,17 +54,34 @@ enum class ERenderCullMode : UInt8
 };
 
 /**
+ * @struct FRenderGeometrySpans
+ * @brief Borrowed geometry spans validated as one named bundle (Colors and Normals share a type:
+ *        never positional spans).
+ */
+struct FRenderGeometrySpans final
+{
+    TSpan<const Maths::FVec3f> Positions;
+    TSpan<const Maths::FVec3f> Colors{};
+    TSpan<const Maths::FVec3f> Normals{};
+    TSpan<const UInt32> Indices;
+};
+
+/**
  * @struct FRenderGeometryAssetDesc
  * @brief CPU-side geometry data borrowed for the duration of Register.
  * @details Colors is optional: empty means one white color per position; a non-empty span must
  *          hold exactly one color per position. The built-in forward pass consumes the colors as
- *          its second vertex attribute, interleaved with the positions at upload.
+ *          its second vertex attribute, interleaved with the positions at upload. Normals is
+ *          optional: empty means no authored normals; a non-empty span must hold exactly one
+ *          finite, non-degenerate normal per position. The forward pass ignores the normals:
+ *          the uploaded vertex layout stays position+color.
  */
 struct FRenderGeometryAssetDesc final
 {
     FRenderGeometryId Id;
     TSpan<const Maths::FVec3f> Positions;
     TSpan<const Maths::FVec3f> Colors{};
+    TSpan<const Maths::FVec3f> Normals{};
     TSpan<const UInt32> Indices;
 };
 
@@ -86,12 +103,13 @@ struct FRenderMaterialAssetDesc final
  * @brief Validates borrowed geometry spans before any copy or allocation.
  * @details Single shared core used by the first (provider, control-time) and second
  *          (device registry, render-thread) validation barriers. Shape only: nonempty
- *          triangles, matching optional colors, indices referencing existing positions,
- *          counts fitting the uploaded UInt32 layout. Identity, duplicate and capacity
- *          checks stay with the registries that own them.
+ *          triangles, matching optional colors, matching optional normals (every normal
+ *          finite and non-degenerate), indices referencing existing positions, counts
+ *          fitting the uploaded UInt32 layout. Identity, duplicate and capacity checks
+ *          stay with the registries that own them.
  */
-[[nodiscard]] RENDERER_EXPORT TExpected<void, ERenderAssetError> ValidateRenderGeometry (
-    TSpan<const Maths::FVec3f> InPositions, TSpan<const Maths::FVec3f> InColors, TSpan<const UInt32> InIndices ) noexcept;
+[[nodiscard]] RENDERER_EXPORT TExpected<void, ERenderAssetError>
+ValidateRenderGeometry ( const FRenderGeometrySpans &InSpans ) noexcept;
 
 /**
  * @enum ERenderAssetKind

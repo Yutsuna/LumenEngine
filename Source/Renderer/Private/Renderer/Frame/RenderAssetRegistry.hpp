@@ -61,6 +61,15 @@ struct FRenderGeometryAsset final
     UInt32 VertexCount               = 0U;
     UInt32 IndexCount                = 0U;
     RHI::ERHIIndexFormat IndexFormat = RHI::ERHIIndexFormat::Index32;
+
+    /**
+     * @brief CPU-owned authored normals, retained solely for path-tracing scene flattening.
+     * @details Empty means no authored normals (the pass derives face normals while flattening).
+     *          Never uploaded to the GPU: the forward vertex layout stays position+color. The
+     *          path tracing pass consumes these when it flattens the registered scene; keeping
+     *          the copy here is what makes a validated descriptor's normals effective data.
+     */
+    TVector<Maths::FVec3f> Normals{};
 };
 
 /**

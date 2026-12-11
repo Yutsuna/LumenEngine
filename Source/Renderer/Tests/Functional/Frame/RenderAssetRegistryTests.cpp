@@ -15,6 +15,8 @@
 #include <Templates/Array.hpp>
 #include <Tests/UnitTest.hpp>
 
+#include <limits>
+
 namespace Lumen
 {
 
@@ -125,10 +127,54 @@ LUMEN_TEST( FRenderAssetRegistry, RegistersTriangleAndQuadWithExpectedBuffers )
     LUMEN_CHECK( TriangleIndexDesc.MemoryClass == RHI::ERHIMemoryClass::DeviceLocal );
     LUMEN_CHECK_EQ( Quad.VertexBuffer->GetDesc().Size, static_cast<UInt64>( 4ULL * sizeof( FRenderGeometryVertex ) ) );
     LUMEN_CHECK_EQ( Quad.IndexBuffer->GetDesc().Size, static_cast<UInt64>( 6ULL * sizeof( UInt32 ) ) );
+    LUMEN_CHECK_TRUE( Triangle.Normals.empty() );
+    LUMEN_CHECK_TRUE( Quad.Normals.empty() );
 
     LUMEN_CHECK( Registry.Find( FRenderGeometryId( 1ULL ) ) == &Triangle );
     LUMEN_CHECK( Registry.Find( FRenderGeometryId( 2ULL ) ) == &Quad );
     LUMEN_CHECK( Registry.Find( FRenderGeometryId( 99ULL ) ) == nullptr );
+}
+
+LUMEN_TEST( FRenderAssetRegistry, RetainsAuthoredNormalsCpuSideWithoutChangingVertexLayout )
+{
+    const auto Device = MakeTestDevice();
+    LUMEN_CHECK_HAS_VALUE( Device );
+    if ( not Device )
+    {
+        return;
+    }
+    const auto Queue = MakeTestQueue( **Device );
+    LUMEN_CHECK_HAS_VALUE( Queue );
+    if ( not Queue )
+    {
+        return;
+    }
+
+    const TArray<Maths::FVec3f, 3> Positions = MakeTrianglePositions();
+    const TArray<UInt32, 3> Indices{ 0U, 1U, 2U };
+    const TArray<Maths::FVec3f, 3> Normals{ Maths::FVec3f{ 0.0F, 1.0F, 0.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F },
+                                            Maths::FVec3f{ 1.0F, 0.0F, 0.0F } };
+    const FRenderGeometryAssetDesc Desc{
+        .Id        = FRenderGeometryId( 11ULL ),
+        .Positions = TSpan<const Maths::FVec3f>( Positions.data(), Positions.size() ),
+        .Normals   = TSpan<const Maths::FVec3f>( Normals.data(), Normals.size() ),
+        .Indices   = TSpan<const UInt32>( Indices.data(), Indices.size() ),
+    };
+
+    FRenderAssetRegistry Registry( 1ULL );
+    LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, Desc ) );
+    const FRenderGeometryAsset *Asset = Registry.Find( FRenderGeometryId( 11ULL ) );
+    LUMEN_CHECK( Asset != nullptr );
+    if ( Asset == nullptr )
+    {
+        return;
+    }
+
+    LUMEN_CHECK_EQ( Asset->Normals.size(), 3ULL );
+    LUMEN_CHECK_TRUE( Asset->Normals[0] == Normals[0] );
+    LUMEN_CHECK_TRUE( Asset->Normals[1] == Normals[1] );
+    LUMEN_CHECK_TRUE( Asset->Normals[2] == Normals[2] );
+    LUMEN_CHECK_EQ( Asset->VertexBuffer->GetDesc().Size, static_cast<UInt64>( 3ULL * sizeof( FRenderGeometryVertex ) ) );
 }
 
 LUMEN_TEST( FRenderAssetRegistry, RejectsDuplicateAndMalformedDescriptors )
@@ -265,23 +311,52 @@ LUMEN_TEST( ValidateRenderGeometry, AcceptsTrianglesAndRejectsMalformedSpans )
     const TArray<UInt32, 3> Indices{ 0U, 1U, 2U };
     const TArray<Maths::FVec3f, 3> Colors{ Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F } };
     const TArray<Maths::FVec3f, 2> ShortColors{ Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F } };
+    const TArray<Maths::FVec3f, 3> Normals{ Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F },
+                                            Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
+    const TArray<Maths::FVec3f, 3> ShortNormals{ Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
+    const TArray<Maths::FVec3f, 3> ZeroNormals{ Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 0.0F } };
+    const TArray<Maths::FVec3f, 3> TinyNormals{ Maths::FVec3f{ 0.0F, 0.0F, 1.0e-7F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0e-7F },
+                                                Maths::FVec3f{ 0.0F, 0.0F, 1.0e-7F } };
+    const TArray<Maths::FVec3f, 3> NanNormals{ Maths::FVec3f{ std::numeric_limits<Float32>::quiet_NaN() },
+                                               Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
+    const TArray<Maths::FVec3f, 3> InfiniteNormals{ Maths::FVec3f{ std::numeric_limits<Float32>::infinity() },
+                                                    Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
     const TArray<UInt32, 4> PartialIndices{ 0U, 1U, 2U, 0U };
     const TArray<UInt32, 3> DanglingIndices{ 0U, 1U, 3U };
 
     const TSpan<const Maths::FVec3f> PositionSpan( Positions.data(), Positions.size() );
     const TSpan<const Maths::FVec3f> ColorSpan( Colors.data(), Colors.size() );
     const TSpan<const Maths::FVec3f> ShortColorSpan( ShortColors.data(), ShortColors.size() );
+    const TSpan<const Maths::FVec3f> NormalSpan( Normals.data(), Normals.size() );
+    const TSpan<const Maths::FVec3f> ShortNormalSpan( ShortNormals.data(), ShortNormals.size() );
+    const TSpan<const Maths::FVec3f> ZeroNormalSpan( ZeroNormals.data(), ZeroNormals.size() );
+    const TSpan<const Maths::FVec3f> TinyNormalSpan( TinyNormals.data(), TinyNormals.size() );
+    const TSpan<const Maths::FVec3f> NanNormalSpan( NanNormals.data(), NanNormals.size() );
+    const TSpan<const Maths::FVec3f> InfiniteNormalSpan( InfiniteNormals.data(), InfiniteNormals.size() );
     const TSpan<const UInt32> IndexSpan( Indices.data(), Indices.size() );
     const TSpan<const UInt32> PartialIndexSpan( PartialIndices.data(), PartialIndices.size() );
     const TSpan<const UInt32> DanglingIndexSpan( DanglingIndices.data(), DanglingIndices.size() );
 
-    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( PositionSpan, {}, IndexSpan ) );
-    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( PositionSpan, ColorSpan, IndexSpan ) );
-    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, ShortColorSpan, IndexSpan ) );
-    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, {}, PartialIndexSpan ) );
-    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, {}, DanglingIndexSpan ) );
-    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( {}, {}, IndexSpan ) );
-    LUMEN_CHECK_TRUE( ValidateRenderGeometry( PositionSpan, {}, DanglingIndexSpan ).Error() == ERenderAssetError::InvalidDesc );
+    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( { .Positions = PositionSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( { .Positions = PositionSpan, .Colors = ColorSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = NormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Colors = ShortColorSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = ShortNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = ZeroNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = TinyNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = NanNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = InfiniteNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( { .Positions = PositionSpan, .Indices = PartialIndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( { .Positions = PositionSpan, .Indices = DanglingIndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( { .Positions = {}, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_TRUE( ValidateRenderGeometry( { .Positions = PositionSpan, .Indices = DanglingIndexSpan } ).Error() ==
+                      ERenderAssetError::InvalidDesc );
 }
 
 LUMEN_TEST( FRenderAssetRegistry, UnregisterRemovesOnlyTheNamedAsset )

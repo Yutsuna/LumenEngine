@@ -29,6 +29,11 @@
 namespace
 {
 
+/** @brief Squared-length floor: a shorter normal would normalize into a NaN/black pixel in PT. */
+inline constexpr Lumen::Float32 MinimumNormalLengthSquared = 1.0e-12F;
+
+/* */
+
 /**
  * @return True when the descriptor carries a valid id and the shared span validation passes.
  * @details Second (render-thread) barrier: the shared core ValidateRenderGeometry is the first
@@ -37,7 +42,10 @@ namespace
  */
 Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
 {
-    return InDesc.Id.IsValid() and Lumen::ValidateRenderGeometry( InDesc.Positions, InDesc.Colors, InDesc.Indices ).HasValue();
+    return InDesc.Id.IsValid() and
+           Lumen::ValidateRenderGeometry(
+               { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } )
+               .HasValue();
 }
 
 /* */
@@ -117,12 +125,22 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     LUMEN_TRY( CommandAllocator->Reset( InQueue.GetCompletedValue() ) );
     UploadRange.Free();
 
-    return Lumen::FRenderGeometryAsset{ .Id           = InDesc.Id,
-                                        .VertexBuffer = VertexBuffer,
-                                        .IndexBuffer  = IndexBuffer,
-                                        .VertexCount  = InVertexCount,
-                                        .IndexCount   = InIndexCount,
-                                        .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32 };
+    Lumen::FRenderGeometryAsset Asset{ .Id           = InDesc.Id,
+                                       .VertexBuffer = VertexBuffer,
+                                       .IndexBuffer  = IndexBuffer,
+                                       .VertexCount  = InVertexCount,
+                                       .IndexCount   = InIndexCount,
+                                       .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32,
+                                       .Normals      = {} };
+
+    /**
+     * INFO: Keep the authored normals CPU-side only: the path tracing pass flattens the scene
+     *       from them, while the uploaded forward vertex layout stays position+color. Dropping
+     *       them here would silently discard data already validated and copied by the caller.
+     */
+
+    Asset.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
+    return Asset;
 }
 
 } // namespace
@@ -132,19 +150,18 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
  */
 
 Lumen::TExpected<void, Lumen::ERenderAssetError>
-Lumen::ValidateRenderGeometry ( const Lumen::TSpan<const Lumen::Maths::FVec3f> InPositions,
-                                const Lumen::TSpan<const Lumen::Maths::FVec3f> InColors,
-                                const Lumen::TSpan<const Lumen::UInt32> InIndices ) noexcept
+Lumen::ValidateRenderGeometry ( const Lumen::FRenderGeometrySpans &InSpans ) noexcept
 {
     /**
-     * INFO: Shape first: nonempty triangles whose optional colors match the position count,
-     *       with counts that fit the uploaded UInt32 index layout.
+     * INFO: Shape first: nonempty triangles whose optional colors and normals match the position
+     *       count, with counts that fit the uploaded UInt32 index layout.
      */
 
     const Lumen::USize MaxCount = static_cast<Lumen::USize>( std::numeric_limits<Lumen::UInt32>::max() );
-    if ( InPositions.size() < 3ULL or InIndices.size() < 3ULL or ( InIndices.size() % 3ULL ) != 0ULL or
-         ( not InColors.empty() and InColors.size() != InPositions.size() ) or InPositions.size() > MaxCount or
-         InIndices.size() > MaxCount )
+    if ( InSpans.Positions.size() < 3ULL or InSpans.Indices.size() < 3ULL or ( InSpans.Indices.size() % 3ULL ) != 0ULL or
+         ( not InSpans.Colors.empty() and InSpans.Colors.size() != InSpans.Positions.size() ) or
+         ( not InSpans.Normals.empty() and InSpans.Normals.size() != InSpans.Positions.size() ) or
+         InSpans.Positions.size() > MaxCount or InSpans.Indices.size() > MaxCount )
     {
         return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
     }
@@ -154,11 +171,27 @@ Lumen::ValidateRenderGeometry ( const Lumen::TSpan<const Lumen::Maths::FVec3f> I
      */
 
     const Lumen::Bool bHasDanglingIndex =
-        Lumen::Algo::AnyOf( InIndices, [&InPositions] ( const Lumen::UInt32 InIndex ) noexcept -> Lumen::Bool
+        Lumen::Algo::AnyOf( InSpans.Indices, [&InSpans] ( const Lumen::UInt32 InIndex ) noexcept -> Lumen::Bool
     {
-        return static_cast<Lumen::USize>( InIndex ) >= InPositions.size();
+        return static_cast<Lumen::USize>( InIndex ) >= InSpans.Positions.size();
     } );
     if ( bHasDanglingIndex ) [[unlikely]]
+    {
+        return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
+    }
+
+    /**
+     * INFO: Every authored normal must be finite and non-degenerate: "PT normalizes" would turn a
+     *       zero/NaN normal into a black pixel, silently. IsFinite comes first so a NaN cannot pass
+     *       the squared-length comparison.
+     */
+
+    const Lumen::Bool bHasInvalidNormal =
+        Lumen::Algo::AnyOf( InSpans.Normals, [] ( const Lumen::Maths::FVec3f &InNormal ) noexcept -> Lumen::Bool
+    {
+        return not InNormal.IsFinite() or InNormal.LengthSquared() <= MinimumNormalLengthSquared;
+    } );
+    if ( bHasInvalidNormal ) [[unlikely]]
     {
         return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
     }
@@ -175,7 +208,7 @@ Lumen::FRendererError Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::FR
     case Lumen::ERenderAssetError::InvalidDesc:
         return { .Code    = Lumen::ERendererError::InvalidDesc,
                  .Message = "Geometry must be nonempty triangles referencing existing positions, with matching "
-                            "optional colors and UInt32-fitting counts." };
+                            "optional colors and normals (finite, non-degenerate), and UInt32-fitting counts." };
     case Lumen::ERenderAssetError::CapacityExceeded:
         return { .Code = Lumen::ERendererError::CapacityExceeded, .Message = "Geometry asset capacity exceeded." };
     case Lumen::ERenderAssetError::RHIError:

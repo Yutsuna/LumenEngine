@@ -17,9 +17,7 @@
 namespace
 {
 
-/** @brief Shared first-barrier validation of one material descriptor (identity, set, culling). */
-[[nodiscard]] Lumen::TExpected<void, Lumen::FRendererError>
-ValidateMaterialDesc ( const Lumen::FRenderMaterialAssetDesc &InDesc ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> ValidateMaterialDesc ( const Lumen::FRenderMaterialAssetDesc &InDesc ) noexcept
 {
     if ( not InDesc.Id.IsValid() or InDesc.Shaders.Get() == nullptr ) [[unlikely]]
     {
@@ -83,7 +81,8 @@ Lumen::FRendererAssets::RegisterGeometry ( const FRenderGeometryAssetDesc &InDes
     {
         return RendererFailure( ERendererError::InvalidDesc, "Geometry registration requires a valid geometry id." );
     }
-    LUMEN_TRY( ValidateRenderGeometry( InDesc.Positions, InDesc.Colors, InDesc.Indices ) );
+    LUMEN_TRY( ValidateRenderGeometry(
+        { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } ) );
 
     /**
      * INFO: Reserving space for the pending geometry.
@@ -95,6 +94,10 @@ Lumen::FRendererAssets::RegisterGeometry ( const FRenderGeometryAssetDesc &InDes
     if ( not InDesc.Colors.empty() )
     {
         Geometry.Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
+    }
+    if ( not InDesc.Normals.empty() )
+    {
+        Geometry.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
     }
     Geometry.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
     PendingGeometry.push_back( std::move( Geometry ) );
@@ -115,11 +118,13 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPend
 
         const TSpan<const Maths::FVec3f> Positions = { Geometry.Positions.data(), Geometry.Positions.size() };
         const TSpan<const Maths::FVec3f> Colors    = { Geometry.Colors.data(), Geometry.Colors.size() };
+        const TSpan<const Maths::FVec3f> Normals   = { Geometry.Normals.data(), Geometry.Normals.size() };
         const TSpan<const UInt32> Indices          = { Geometry.Indices.data(), Geometry.Indices.size() };
         const FRenderGeometryAssetDesc Desc        = {
             .Id        = Geometry.Id,
             .Positions = Positions,
             .Colors    = Colors,
+            .Normals   = Normals,
             .Indices   = Indices,
         };
 
