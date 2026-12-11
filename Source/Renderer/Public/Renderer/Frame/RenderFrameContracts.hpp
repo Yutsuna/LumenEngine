@@ -34,10 +34,6 @@ enum class ERenderShaderFormat : UInt8
 /**
  * @struct FForwardInlineConstants
  * @brief Byte layout of the forward pass inline-constant block (`LumenForward` in GLSL).
- * @details The single C++ source of the contracted offsets: View at 0, Projection at 64 and
- *          the per-proxy World at 128, each one GLSL std140 `mat4` stored as the bytes of a
- *          Maths::FMat4x4f. The static assertions pin the layout so the GLSL declaration in
- *          `Lumen/Forward.glsl` cannot silently drift from what the pass writes.
  */
 struct RENDERER_EXPORT FForwardInlineConstants final
 {
