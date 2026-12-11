@@ -1,16 +1,14 @@
 /**
- * @file MacrosTests.cpp
- * @brief Exhaustive functional tests for Maths macros, constants and scalar helpers.
+ * @file ScalarTests.cpp
+ * @brief Exhaustive functional tests for Maths Scalar, constants and scalar helpers.
  */
 
 #include <Maths/Scalar.hpp>
 #include <Tests/UnitTest.hpp>
 
-#include <cmath>
 #include <format>
 #include <limits>
 #include <numbers>
-#include <type_traits>
 
 namespace Lumen
 {
@@ -30,7 +28,7 @@ namespace
                         const Float64 AbsoluteTolerance = 2.0e-16,
                         const Float64 RelativeTolerance = 1.0e-13 )
     {
-        const Float64 Tolerance = AbsoluteTolerance + RelativeTolerance * Maths::Abs( Expected );
+        const Float64 Tolerance = AbsoluteTolerance + ( RelativeTolerance * Maths::Abs( Expected ) );
         LUMEN_CHECK_MSG( Maths::Abs( Actual - Expected ) <= Tolerance,
                          std::format( "expected tan {} within {}, got {}", Expected, Tolerance, Actual ) );
     }
@@ -41,7 +39,7 @@ namespace
                         const Float64 AbsoluteTolerance = 2.0e-15,
                         const Float64 RelativeTolerance = 2.0e-15 )
     {
-        const Float64 Tolerance = AbsoluteTolerance + RelativeTolerance * Maths::Abs( Expected );
+        const Float64 Tolerance = AbsoluteTolerance + ( RelativeTolerance * Maths::Abs( Expected ) );
         LUMEN_CHECK_MSG( Maths::Abs( Actual - Expected ) <= Tolerance,
                          std::format( "expected exp {} within {}, got {}", Expected, Tolerance, Actual ) );
     }
@@ -147,7 +145,7 @@ namespace
      *  Concepts and constants
      */
 
-    LUMEN_TEST( Macros_Concepts, FloatingPointTypePredicate )
+    LUMEN_TEST( Scalar_Concepts, FloatingPointTypePredicate )
     {
         LUMEN_CHECK_TRUE( Concepts::CIsFloatingPoint<Float32> );
         LUMEN_CHECK_TRUE( Concepts::CIsFloatingPoint<Float64> );
@@ -156,7 +154,7 @@ namespace
         LUMEN_CHECK_FALSE( Concepts::CIsFloatingPoint<Float32 *> );
     }
 
-    LUMEN_TEST( Macros_Constants, PiMatchesStdNumbers )
+    LUMEN_TEST( Scalar_Constants, PiMatchesStdNumbers )
     {
         LUMEN_CHECK_EQ( Maths::Pi<Float32>, std::numbers::pi_v<Float32> );
         LUMEN_CHECK_EQ( Maths::Pi<Float64>, std::numbers::pi_v<Float64> );
@@ -165,7 +163,7 @@ namespace
         LUMEN_CHECK_TRUE( Maths::Pi<Float64> < 3.14159265358980 );
     }
 
-    LUMEN_TEST( Macros_Constants, TwoPiIsExactlyTwicePi )
+    LUMEN_TEST( Scalar_Constants, TwoPiIsExactlyTwicePi )
     {
         LUMEN_CHECK_EQ( Maths::TwoPi<Float32>, Float32{ 2 } * Maths::Pi<Float32> );
         LUMEN_CHECK_EQ( Maths::TwoPi<Float64>, Float64{ 2 } * Maths::Pi<Float64> );
@@ -173,7 +171,7 @@ namespace
         CheckNear( Maths::TwoPi<Float64>, Float64{ 2 } * std::numbers::pi, 0.0 );
     }
 
-    LUMEN_TEST( Macros_Constants, HalfPiIsExactlyHalfPi )
+    LUMEN_TEST( Scalar_Constants, HalfPiIsExactlyHalfPi )
     {
         LUMEN_CHECK_EQ( Maths::HalfPi<Float32>, Maths::Pi<Float32> / Float32{ 2 } );
         LUMEN_CHECK_EQ( Maths::HalfPi<Float64>, Maths::Pi<Float64> / Float64{ 2 } );
@@ -181,7 +179,7 @@ namespace
         CheckNear( Maths::HalfPi<Float64> * Float64{ 2 }, Maths::Pi<Float64>, 0.0 );
     }
 
-    LUMEN_TEST( Macros_Constants, DegreeRadianFactors )
+    LUMEN_TEST( Scalar_Constants, DegreeRadianFactors )
     {
         CheckNear( Maths::DegToRad<Float64>, 0.017453292519943295, 1.0e-17 );
         CheckNear( Maths::RadToDeg<Float64>, 57.295779513082323, 1.0e-14 );
@@ -191,7 +189,7 @@ namespace
         CheckNear( Maths::DegToRad<Float32> * Float32{ 180 }, Maths::Pi<Float32>, 2.0e-7F );
     }
 
-    LUMEN_TEST( Macros_Constants, EpsilonMatchesNumericLimits )
+    LUMEN_TEST( Scalar_Constants, EpsilonMatchesNumericLimits )
     {
         LUMEN_CHECK_EQ( Maths::Epsilon<Float32>, std::numeric_limits<Float32>::epsilon() );
         LUMEN_CHECK_EQ( Maths::Epsilon<Float64>, std::numeric_limits<Float64>::epsilon() );
@@ -205,7 +203,7 @@ namespace
      *  IsEqual
      */
 
-    LUMEN_TEST( Macros_IsEqual, IdenticalValuesAreEqual )
+    LUMEN_TEST( Scalar_IsEqual, IdenticalValuesAreEqual )
     {
         LUMEN_CHECK_TRUE( Maths::IsEqual( 0.0F, 0.0F ) );
         LUMEN_CHECK_TRUE( Maths::IsEqual( -0.0F, 0.0F ) );
@@ -219,7 +217,7 @@ namespace
         LUMEN_CHECK_FALSE( Maths::IsEqual( 1.0, 2.0 ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, DefaultToleranceIsInclusiveForFloat )
+    LUMEN_TEST( Scalar_IsEqual, DefaultToleranceIsInclusiveForFloat )
     {
         constexpr Float32 Eps = std::numeric_limits<Float32>::epsilon();
         LUMEN_CHECK_TRUE( Maths::IsEqual( 1.0F, 1.0F + Eps ) );
@@ -231,7 +229,7 @@ namespace
         LUMEN_CHECK_FALSE( Maths::IsEqual( 0.0F, Float32{ 2 } * Eps ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, DefaultToleranceIsInclusiveForDouble )
+    LUMEN_TEST( Scalar_IsEqual, DefaultToleranceIsInclusiveForDouble )
     {
         constexpr Float64 Eps = std::numeric_limits<Float64>::epsilon();
         LUMEN_CHECK_TRUE( Maths::IsEqual( 1.0, 1.0 + Eps ) );
@@ -242,7 +240,7 @@ namespace
         LUMEN_CHECK_FALSE( Maths::IsEqual( 0.0, Float64{ 2 } * Eps ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, ExplicitDefaultMatchesImplicitDefault )
+    LUMEN_TEST( Scalar_IsEqual, ExplicitDefaultMatchesImplicitDefault )
     {
         LUMEN_CHECK_EQ( Maths::IsEqual( 1.0F, 1.0F + 1.0e-6F ),
                         Maths::IsEqual( 1.0F, 1.0F + 1.0e-6F, std::numeric_limits<Float32>::epsilon() ) );
@@ -250,7 +248,7 @@ namespace
                         Maths::IsEqual( 1.0, 1.0 + 1.0e-12, std::numeric_limits<Float64>::epsilon() ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, CustomToleranceBoundary )
+    LUMEN_TEST( Scalar_IsEqual, CustomToleranceBoundary )
     {
         LUMEN_CHECK_TRUE( Maths::IsEqual( 0.0F, 0.25F, 0.25F ) );
         LUMEN_CHECK_TRUE( Maths::IsEqual( 0.0F, -0.25F, 0.25F ) );
@@ -259,7 +257,7 @@ namespace
         LUMEN_CHECK_FALSE( Maths::IsEqual( 1.0, 1.0011, 1.0e-3 ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, ZeroToleranceRequiresBitwiseEquality )
+    LUMEN_TEST( Scalar_IsEqual, ZeroToleranceRequiresBitwiseEquality )
     {
         LUMEN_CHECK_TRUE( Maths::IsEqual( 2.5F, 2.5F, 0.0F ) );
         LUMEN_CHECK_TRUE( Maths::IsEqual( -0.0F, 0.0F, 0.0F ) );
@@ -268,14 +266,14 @@ namespace
         LUMEN_CHECK_FALSE( Maths::IsEqual( 2.5, 2.5 + 4.0e-16, 0.0 ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, NegativeToleranceRejectsEvenIdenticalValues )
+    LUMEN_TEST( Scalar_IsEqual, NegativeToleranceRejectsEvenIdenticalValues )
     {
         LUMEN_CHECK_FALSE( Maths::IsEqual( 1.0F, 1.0F, -std::numeric_limits<Float32>::epsilon() ) );
         LUMEN_CHECK_FALSE( Maths::IsEqual( 0.0, 0.0, -1.0 ) );
         LUMEN_CHECK_TRUE( Maths::IsEqual( 0.0, 0.0, 0.0 ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, AbsoluteToleranceIsNotRelative )
+    LUMEN_TEST( Scalar_IsEqual, AbsoluteToleranceIsNotRelative )
     {
         constexpr Float32 LargeFloat = 1.0e8F;
         constexpr Float32 FloatUlp   = 8.0F;
@@ -292,7 +290,7 @@ namespace
         LUMEN_CHECK_TRUE( Maths::IsEqual( 0.0, std::numeric_limits<Float64>::epsilon() * Float64{ 0.5 } ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, SymmetricForFiniteValues )
+    LUMEN_TEST( Scalar_IsEqual, SymmetricForFiniteValues )
     {
         const Float32 FloatLeft  = -17.25F;
         const Float32 FloatRight = -17.250001F;
@@ -303,7 +301,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::IsEqual( DoubleLeft, DoubleRight, 1.0e-7 ), Maths::IsEqual( DoubleRight, DoubleLeft, 1.0e-7 ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, NaNAndInfinityAreNeverEqual )
+    LUMEN_TEST( Scalar_IsEqual, NaNAndInfinityAreNeverEqual )
     {
         const Float32 FloatNan  = std::numeric_limits<Float32>::quiet_NaN();
         const Float64 DoubleNan = std::numeric_limits<Float64>::quiet_NaN();
@@ -327,7 +325,7 @@ namespace
         LUMEN_CHECK_TRUE( Maths::IsEqual( 1.0e38F, 1.0e38F, FloatInf ) );
     }
 
-    LUMEN_TEST( Macros_IsEqual, HugeToleranceSaturatesToTrueForFiniteDifference )
+    LUMEN_TEST( Scalar_IsEqual, HugeToleranceSaturatesToTrueForFiniteDifference )
     {
         LUMEN_CHECK_TRUE( Maths::IsEqual( -1.0e30, 1.0e30, std::numeric_limits<Float64>::infinity() ) );
         LUMEN_CHECK_FALSE( Maths::IsEqual( std::numeric_limits<Float64>::infinity(), std::numeric_limits<Float64>::infinity(),
@@ -338,7 +336,7 @@ namespace
      *  Abs
      */
 
-    LUMEN_TEST( Macros_Abs, PositiveAndNegativeValues )
+    LUMEN_TEST( Scalar_Abs, PositiveAndNegativeValues )
     {
         LUMEN_CHECK_EQ( Maths::Abs( 0.0F ), 0.0F );
         LUMEN_CHECK_EQ( Maths::Abs( 4.5F ), 4.5F );
@@ -348,7 +346,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::Abs( -123.75 ), 123.75 );
     }
 
-    LUMEN_TEST( Macros_Abs, NegativeZeroBecomesPositiveZero )
+    LUMEN_TEST( Scalar_Abs, NegativeZeroBecomesPositiveZero )
     {
         const Float32 FloatResult  = Maths::Abs( -0.0F );
         const Float64 DoubleResult = Maths::Abs( -0.0 );
@@ -358,7 +356,7 @@ namespace
         LUMEN_CHECK_FALSE( std::signbit( DoubleResult ) );
     }
 
-    LUMEN_TEST( Macros_Abs, ExtremesAndSpecialValues )
+    LUMEN_TEST( Scalar_Abs, ExtremesAndSpecialValues )
     {
         LUMEN_CHECK_EQ( Maths::Abs( std::numeric_limits<Float32>::lowest() ), std::numeric_limits<Float32>::max() );
         LUMEN_CHECK_EQ( Maths::Abs( std::numeric_limits<Float64>::lowest() ), std::numeric_limits<Float64>::max() );
@@ -372,7 +370,7 @@ namespace
         LUMEN_CHECK_FALSE( std::signbit( Maths::Abs( NegativeNan ) ) );
     }
 
-    LUMEN_TEST( Macros_Abs, IdempotentAndConstexpr )
+    LUMEN_TEST( Scalar_Abs, IdempotentAndConstexpr )
     {
         constexpr Float64 Value = -2.5;
         static_assert( Maths::Abs( Value ) == 2.5 );
@@ -390,7 +388,7 @@ namespace
      * IsFinite
      */
 
-    LUMEN_TEST( Macros_IsFinite, OrdinaryValuesAreFinite )
+    LUMEN_TEST( Scalar_IsFinite, OrdinaryValuesAreFinite )
     {
         LUMEN_CHECK_TRUE( Maths::IsFinite( 0.0F ) );
         LUMEN_CHECK_TRUE( Maths::IsFinite( -0.0 ) );
@@ -404,7 +402,7 @@ namespace
         LUMEN_CHECK_TRUE( Maths::IsFinite( std::numeric_limits<Float64>::epsilon() ) );
     }
 
-    LUMEN_TEST( Macros_IsFinite, NanAndInfinityAreNotFinite )
+    LUMEN_TEST( Scalar_IsFinite, NanAndInfinityAreNotFinite )
     {
         LUMEN_CHECK_FALSE( Maths::IsFinite( std::numeric_limits<Float32>::quiet_NaN() ) );
         LUMEN_CHECK_FALSE( Maths::IsFinite( std::numeric_limits<Float64>::quiet_NaN() ) );
@@ -415,7 +413,7 @@ namespace
         LUMEN_CHECK_FALSE( Maths::IsFinite( -std::numeric_limits<Float64>::infinity() ) );
     }
 
-    LUMEN_TEST( Macros_IsFinite, Constexpr )
+    LUMEN_TEST( Scalar_IsFinite, Constexpr )
     {
         static_assert( Maths::IsFinite( 0.0 ) );
         static_assert( Maths::IsFinite( -1.25F ) );
@@ -428,7 +426,7 @@ namespace
      * WrapAngle
      */
 
-    LUMEN_TEST( Macros_WrapAngle, CanonicalInterval )
+    LUMEN_TEST( Scalar_WrapAngle, CanonicalInterval )
     {
         constexpr Float64 Pi    = Maths::Pi<Float64>;
         constexpr Float64 TwoPi = Maths::TwoPi<Float64>;
@@ -448,7 +446,7 @@ namespace
         CheckNear( Maths::WrapAngle( 4.0 * Pi ), 0.0, 1e-15 );
     }
 
-    LUMEN_TEST( Macros_WrapAngle, AlreadyWrappedValuesAreUnchanged )
+    LUMEN_TEST( Scalar_WrapAngle, AlreadyWrappedValuesAreUnchanged )
     {
         constexpr Float64 Pi = Maths::Pi<Float64>;
         /**
@@ -463,7 +461,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::WrapAngle( Maths::TwoPi<Float32> ), 0.0F );
     }
 
-    LUMEN_TEST( Macros_WrapAngle, PeriodicityAndTrigPreservation )
+    LUMEN_TEST( Scalar_WrapAngle, PeriodicityAndTrigPreservation )
     {
         constexpr Float64 Pi    = Maths::Pi<Float64>;
         constexpr Float64 TwoPi = Maths::TwoPi<Float64>;
@@ -471,14 +469,14 @@ namespace
         {
             const Float64 Wrapped = Maths::WrapAngle( Angle );
             LUMEN_CHECK_TRUE( Wrapped >= -Pi and Wrapped < Pi );
-            CheckNear( Maths::WrapAngle( Angle + 6.0 * TwoPi ), Wrapped, 1e-12 );
-            CheckNear( Maths::WrapAngle( Angle - 6.0 * TwoPi ), Wrapped, 1e-12 );
+            CheckNear( Maths::WrapAngle( Angle + ( 6.0 * TwoPi ) ), Wrapped, 1e-12 );
+            CheckNear( Maths::WrapAngle( Angle - ( 6.0 * TwoPi ) ), Wrapped, 1e-12 );
             CheckNear( Maths::Sin( Wrapped ), Maths::Sin( Angle ), 1e-12 );
             CheckNear( Maths::Cos( Wrapped ), Maths::Cos( Angle ), 1e-12 );
         }
     }
 
-    LUMEN_TEST( Macros_WrapAngle, SpecialValues )
+    LUMEN_TEST( Scalar_WrapAngle, SpecialValues )
     {
         LUMEN_CHECK_TRUE( std::isnan( Maths::WrapAngle( std::numeric_limits<Float64>::quiet_NaN() ) ) );
         LUMEN_CHECK_TRUE( std::isnan( Maths::WrapAngle( std::numeric_limits<Float32>::quiet_NaN() ) ) );
@@ -486,7 +484,7 @@ namespace
         LUMEN_CHECK_TRUE( std::isnan( Maths::WrapAngle( -std::numeric_limits<Float64>::infinity() ) ) );
     }
 
-    LUMEN_TEST( Macros_WrapAngle, HugeFiniteValuesStayInRange )
+    LUMEN_TEST( Scalar_WrapAngle, HugeFiniteValuesStayInRange )
     {
         constexpr Float64 Pi = Maths::Pi<Float64>;
         for ( const Float64 Input : { 1e15, -1e15, 1e300, -1e300, std::numeric_limits<Float64>::max() } )
@@ -502,7 +500,7 @@ namespace
      *  Max / Min
      */
 
-    LUMEN_TEST( Macros_MinMax, IntegerValues )
+    LUMEN_TEST( Scalar_MinMax, IntegerValues )
     {
         LUMEN_CHECK_EQ( Maths::Max( 3, 7 ), 7 );
         LUMEN_CHECK_EQ( Maths::Max( 7, 3 ), 7 );
@@ -514,7 +512,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::Min( -3, 7 ), -3 );
     }
 
-    LUMEN_TEST( Macros_MinMax, FloatingPointValues )
+    LUMEN_TEST( Scalar_MinMax, FloatingPointValues )
     {
         LUMEN_CHECK_EQ( Maths::Max( 1.5F, -2.5F ), 1.5F );
         LUMEN_CHECK_EQ( Maths::Min( 1.5F, -2.5F ), -2.5F );
@@ -524,7 +522,7 @@ namespace
         CheckNear( Maths::Min( std::numbers::pi, 3.0 ), 3.0, 0.0 );
     }
 
-    LUMEN_TEST( Macros_MinMax, EqualValuesAndSignedZeroTies )
+    LUMEN_TEST( Scalar_MinMax, EqualValuesAndSignedZeroTies )
     {
         LUMEN_CHECK_EQ( Maths::Max( 5, 5 ), 5 );
         LUMEN_CHECK_EQ( Maths::Min( 5, 5 ), 5 );
@@ -534,7 +532,7 @@ namespace
         LUMEN_CHECK_FALSE( std::signbit( Maths::Min( 0.0, -0.0 ) ) );
     }
 
-    LUMEN_TEST( Macros_MinMax, UnsignedAndWideIntegers )
+    LUMEN_TEST( Scalar_MinMax, UnsignedAndWideIntegers )
     {
         LUMEN_CHECK_EQ( Maths::Max( UInt32{ 1 }, UInt32{ 4000000000U } ), UInt32{ 4000000000U } );
         LUMEN_CHECK_EQ( Maths::Min( UInt32{ 1 }, UInt32{ 4000000000U } ), UInt32{ 1 } );
@@ -542,7 +540,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::Min( UInt64{ 0 }, UInt64{ 9000000000000000000ULL } ), UInt64{ 0 } );
     }
 
-    LUMEN_TEST( Macros_MinMax, IntegralExtremes )
+    LUMEN_TEST( Scalar_MinMax, IntegralExtremes )
     {
         LUMEN_CHECK_EQ( Maths::Max( std::numeric_limits<Int32>::min(), std::numeric_limits<Int32>::max() ),
                         std::numeric_limits<Int32>::max() );
@@ -554,7 +552,7 @@ namespace
         LUMEN_CHECK_TRUE( std::isinf( Maths::Min( -std::numeric_limits<Float64>::infinity(), 0.0 ) ) );
     }
 
-    LUMEN_TEST( Macros_MinMax, FirstArgumentWinsWhenOtherIsNaN )
+    LUMEN_TEST( Scalar_MinMax, FirstArgumentWinsWhenOtherIsNaN )
     {
         const Float64 Nan = std::numeric_limits<Float64>::quiet_NaN();
         LUMEN_CHECK_TRUE( std::isnan( Maths::Max( Nan, 1.0 ) ) );
@@ -563,7 +561,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::Min( 1.0, Nan ), 1.0 );
     }
 
-    LUMEN_TEST( Macros_MinMax, ConstexprEvaluation )
+    LUMEN_TEST( Scalar_MinMax, ConstexprEvaluation )
     {
         static_assert( Maths::Max( 1, 2 ) == 2 );
         static_assert( Maths::Min( 1, 2 ) == 1 );
@@ -576,14 +574,14 @@ namespace
      *  Clamp
      */
 
-    LUMEN_TEST( Macros_Clamp, ValueInsideRangeIsUnchanged )
+    LUMEN_TEST( Scalar_Clamp, ValueInsideRangeIsUnchanged )
     {
         LUMEN_CHECK_EQ( Maths::Clamp( 5, 0, 10 ), 5 );
         LUMEN_CHECK_EQ( Maths::Clamp( 5.5F, 0.0F, 10.0F ), 5.5F );
         LUMEN_CHECK_EQ( Maths::Clamp( 0.5, -1.0, 1.0 ), 0.5 );
     }
 
-    LUMEN_TEST( Macros_Clamp, BelowAndAboveRange )
+    LUMEN_TEST( Scalar_Clamp, BelowAndAboveRange )
     {
         LUMEN_CHECK_EQ( Maths::Clamp( -5, 0, 10 ), 0 );
         LUMEN_CHECK_EQ( Maths::Clamp( 15, 0, 10 ), 10 );
@@ -593,7 +591,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::Clamp( 1.0e10, -1.0, 1.0 ), 1.0 );
     }
 
-    LUMEN_TEST( Macros_Clamp, BoundariesAreInclusive )
+    LUMEN_TEST( Scalar_Clamp, BoundariesAreInclusive )
     {
         LUMEN_CHECK_EQ( Maths::Clamp( 0, 0, 10 ), 0 );
         LUMEN_CHECK_EQ( Maths::Clamp( 10, 0, 10 ), 10 );
@@ -601,7 +599,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::Clamp( 1.0F, 0.0F, 1.0F ), 1.0F );
     }
 
-    LUMEN_TEST( Macros_Clamp, ReversedBoundsReturnUpperBound )
+    LUMEN_TEST( Scalar_Clamp, ReversedBoundsReturnUpperBound )
     {
         /** Clamp = Min( Max( V, Lo ), Hi ), so Hi always wins when Lo > Hi. */
         LUMEN_CHECK_EQ( Maths::Clamp( 5, 10, 1 ), 1 );
@@ -610,7 +608,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::Clamp( 5.0F, 10.0F, 1.0F ), 1.0F );
     }
 
-    LUMEN_TEST( Macros_Clamp, ZeroWidthRange )
+    LUMEN_TEST( Scalar_Clamp, ZeroWidthRange )
     {
         LUMEN_CHECK_EQ( Maths::Clamp( -1, 7, 7 ), 7 );
         LUMEN_CHECK_EQ( Maths::Clamp( 7, 7, 7 ), 7 );
@@ -618,14 +616,14 @@ namespace
         LUMEN_CHECK_EQ( Maths::Clamp( 0.0, -0.0, -0.0 ), -0.0 );
     }
 
-    LUMEN_TEST( Macros_Clamp, UnsignedTypes )
+    LUMEN_TEST( Scalar_Clamp, UnsignedTypes )
     {
         LUMEN_CHECK_EQ( Maths::Clamp( UInt32{ 5 }, UInt32{ 1 }, UInt32{ 10 } ), UInt32{ 5 } );
         LUMEN_CHECK_EQ( Maths::Clamp( UInt32{ 0 }, UInt32{ 1 }, UInt32{ 10 } ), UInt32{ 1 } );
         LUMEN_CHECK_EQ( Maths::Clamp( UInt64{ 9000000000000000000ULL }, UInt64{ 0 }, UInt64{ 100 } ), UInt64{ 100 } );
     }
 
-    LUMEN_TEST( Macros_Clamp, NaNAndInfinity )
+    LUMEN_TEST( Scalar_Clamp, NaNAndInfinity )
     {
         const Float64 Nan = std::numeric_limits<Float64>::quiet_NaN();
         const Float64 Inf = std::numeric_limits<Float64>::infinity();
@@ -635,7 +633,7 @@ namespace
         LUMEN_CHECK_EQ( Maths::Clamp( Inf, -Inf, Inf ), Inf );
     }
 
-    LUMEN_TEST( Macros_Clamp, CompositionMatchesMinMax )
+    LUMEN_TEST( Scalar_Clamp, CompositionMatchesMinMax )
     {
         for ( Int32 Index = -100; Index <= 100; ++Index )
         {
@@ -644,7 +642,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Clamp, ConstexprEvaluation )
+    LUMEN_TEST( Scalar_Clamp, ConstexprEvaluation )
     {
         static_assert( Maths::Clamp( 5, 0, 10 ) == 5 );
         static_assert( Maths::Clamp( -5, 0, 10 ) == 0 );
@@ -657,7 +655,7 @@ namespace
      *  Sin
      */
 
-    LUMEN_TEST( Macros_Sin, ZeroAndCardinalAngles )
+    LUMEN_TEST( Scalar_Sin, ZeroAndCardinalAngles )
     {
         LUMEN_CHECK_EQ( Maths::Sin( 0.0 ), 0.0 );
         LUMEN_CHECK_EQ( Maths::Sin( -0.0 ), 0.0 );
@@ -669,7 +667,7 @@ namespace
         CheckNear( Maths::Sin( -Maths::TwoPi<Float64> ), 0.0, 3.0e-16 );
     }
 
-    LUMEN_TEST( Macros_Sin, ExactKnownValues )
+    LUMEN_TEST( Scalar_Sin, ExactKnownValues )
     {
         CheckNear( Maths::Sin( Maths::Pi<Float64> / Float64{ 6 } ), 0.5, 1.0e-16 );
         CheckNear( Maths::Sin( Maths::Pi<Float64> / Float64{ 4 } ), std::numbers::sqrt2 / Float64{ 2 }, 2.0e-16 );
@@ -681,7 +679,7 @@ namespace
         CheckNear( Maths::Sin( 3.0 ), 0.14112000805986721, 2.0e-16 );
     }
 
-    LUMEN_TEST( Macros_Sin, MatchesStdSinOverFullPeriods )
+    LUMEN_TEST( Scalar_Sin, MatchesStdSinOverFullPeriods )
     {
         constexpr Int32 SampleCount = 4096;
         constexpr Float64 Range     = 8.0 * std::numbers::pi;
@@ -692,7 +690,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Sin, OddSymmetry )
+    LUMEN_TEST( Scalar_Sin, OddSymmetry )
     {
         for ( Int32 Index = 0; Index <= 1024; ++Index )
         {
@@ -701,7 +699,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Sin, Periodicity )
+    LUMEN_TEST( Scalar_Sin, Periodicity )
     {
         for ( Int32 Index = 0; Index <= 512; ++Index )
         {
@@ -711,7 +709,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Sin, StaysWithinUnitRange )
+    LUMEN_TEST( Scalar_Sin, StaysWithinUnitRange )
     {
         for ( Int32 Index = -2048; Index <= 2048; ++Index )
         {
@@ -720,7 +718,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Sin, FloatOverloadPrecision )
+    LUMEN_TEST( Scalar_Sin, FloatOverloadPrecision )
     {
         for ( Int32 Index = -2048; Index <= 2048; ++Index )
         {
@@ -731,7 +729,7 @@ namespace
         CheckNear( Maths::Sin( Maths::HalfPi<Float32> ), 1.0F, 1.0e-7F );
     }
 
-    LUMEN_TEST( Macros_Sin, LargeArgumentsAndNonFiniteInputs )
+    LUMEN_TEST( Scalar_Sin, LargeArgumentsAndNonFiniteInputs )
     {
         const Float64 Large = 1.0e14;
         CheckNear( Maths::Sin( Large ), Maths::Sin( Large ), 0.0 );
@@ -746,7 +744,7 @@ namespace
         LUMEN_CHECK_TRUE( std::isnan( Maths::Sin( std::numeric_limits<Float32>::quiet_NaN() ) ) );
     }
 
-    LUMEN_TEST( Macros_Sin, ConstexprEvaluation )
+    LUMEN_TEST( Scalar_Sin, ConstexprEvaluation )
     {
         static_assert( Maths::Sin( 0.0 ) == 0.0 );
         static_assert( Maths::Sin( 0.0F ) == 0.0F );
@@ -757,7 +755,7 @@ namespace
      *  Cos
      */
 
-    LUMEN_TEST( Macros_Cos, ZeroAndCardinalAngles )
+    LUMEN_TEST( Scalar_Cos, ZeroAndCardinalAngles )
     {
         LUMEN_CHECK_EQ( Maths::Cos( 0.0 ), 1.0 );
         LUMEN_CHECK_EQ( Maths::Cos( -0.0 ), 1.0 );
@@ -768,7 +766,7 @@ namespace
         CheckNear( Maths::Cos( Maths::TwoPi<Float64> ), 1.0, 1.0e-16 );
     }
 
-    LUMEN_TEST( Macros_Cos, ExactKnownValues )
+    LUMEN_TEST( Scalar_Cos, ExactKnownValues )
     {
         CheckNear( Maths::Cos( 0.0 ), 1.0, 0.0 );
         CheckNear( Maths::Cos( Maths::Pi<Float64> / Float64{ 3 } ), 0.5, 2.0e-16 );
@@ -780,7 +778,7 @@ namespace
         CheckNear( Maths::Cos( 3.0 ), -0.98999249660044542, 2.0e-16 );
     }
 
-    LUMEN_TEST( Macros_Cos, MatchesStdCosOverFullPeriods )
+    LUMEN_TEST( Scalar_Cos, MatchesStdCosOverFullPeriods )
     {
         constexpr Int32 SampleCount = 4096;
         constexpr Float64 Range     = 8.0 * std::numbers::pi;
@@ -791,7 +789,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Cos, EvenSymmetry )
+    LUMEN_TEST( Scalar_Cos, EvenSymmetry )
     {
         for ( Int32 Index = 0; Index <= 1024; ++Index )
         {
@@ -800,7 +798,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Cos, Periodicity )
+    LUMEN_TEST( Scalar_Cos, Periodicity )
     {
         for ( Int32 Index = 0; Index <= 512; ++Index )
         {
@@ -810,7 +808,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Cos, StaysWithinUnitRange )
+    LUMEN_TEST( Scalar_Cos, StaysWithinUnitRange )
     {
         for ( Int32 Index = -2048; Index <= 2048; ++Index )
         {
@@ -819,7 +817,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Cos, FloatOverloadPrecision )
+    LUMEN_TEST( Scalar_Cos, FloatOverloadPrecision )
     {
         for ( Int32 Index = -2048; Index <= 2048; ++Index )
         {
@@ -830,7 +828,7 @@ namespace
         CheckNear( Maths::Cos( Maths::Pi<Float32> ), -1.0F, 1.0e-7F );
     }
 
-    LUMEN_TEST( Macros_Cos, LargeArgumentsAndNonFiniteInputs )
+    LUMEN_TEST( Scalar_Cos, LargeArgumentsAndNonFiniteInputs )
     {
         const Float64 Large = 1.0e14;
         CheckNear( Maths::Cos( Large ), Maths::Cos( Large ), 0.0 );
@@ -845,7 +843,7 @@ namespace
         LUMEN_CHECK_TRUE( std::isnan( Maths::Cos( std::numeric_limits<Float32>::quiet_NaN() ) ) );
     }
 
-    LUMEN_TEST( Macros_Cos, ConstexprEvaluation )
+    LUMEN_TEST( Scalar_Cos, ConstexprEvaluation )
     {
         static_assert( Maths::Cos( 0.0 ) == 1.0 );
         static_assert( Maths::Cos( 0.0F ) == 1.0F );
@@ -856,7 +854,7 @@ namespace
      *  Atan2
      */
 
-    LUMEN_TEST( Macros_Atan2, ZeroIsDefinedAsZero )
+    LUMEN_TEST( Scalar_Atan2, ZeroIsDefinedAsZero )
     {
         /** Documented corner: the angle of the null vector is 0, never NaN. */
         LUMEN_CHECK_EQ( Maths::Atan2( 0.0, 0.0 ), 0.0 );
@@ -864,7 +862,7 @@ namespace
         LUMEN_CHECK_TRUE( Maths::IsFinite( Maths::Atan2( 0.0, 0.0 ) ) );
     }
 
-    LUMEN_TEST( Macros_Atan2, CardinalQuadrants )
+    LUMEN_TEST( Scalar_Atan2, CardinalQuadrants )
     {
         CheckNear( Maths::Atan2( 0.0, 1.0 ), 0.0, 2.0e-16 );
         CheckNear( Maths::Atan2( 1.0, 0.0 ), Maths::HalfPi<Float64>, 2.0e-16 );
@@ -885,7 +883,7 @@ namespace
         CheckNear( Maths::Atan2( 1.0L, 1.0L ), Maths::Pi<LongDouble> / 4.0L, 1.0e-15L );
     }
 
-    LUMEN_TEST( Macros_Atan2, MatchesStdAtan2 )
+    LUMEN_TEST( Scalar_Atan2, MatchesStdAtan2 )
     {
         for ( Int32 IndexY = -8; IndexY <= 8; ++IndexY )
         {
@@ -902,7 +900,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Atan2, NonFiniteCorners )
+    LUMEN_TEST( Scalar_Atan2, NonFiniteCorners )
     {
         LUMEN_CHECK_TRUE( std::isnan( Maths::Atan2( std::numeric_limits<Float64>::quiet_NaN(), 1.0 ) ) );
         LUMEN_CHECK_TRUE( std::isnan( Maths::Atan2( 1.0, std::numeric_limits<Float64>::quiet_NaN() ) ) );
@@ -914,7 +912,7 @@ namespace
      *  Tan
      */
 
-    LUMEN_TEST( Macros_Tan, ZeroAndCardinalAngles )
+    LUMEN_TEST( Scalar_Tan, ZeroAndCardinalAngles )
     {
         LUMEN_CHECK_EQ( Maths::Tan( 0.0 ), 0.0 );
         LUMEN_CHECK_EQ( Maths::Tan( -0.0 ), 0.0 );
@@ -924,7 +922,7 @@ namespace
         CheckNear( Maths::Tan( -Maths::Pi<Float64> / Float64{ 4 } ), -1.0, 2.0e-16 );
     }
 
-    LUMEN_TEST( Macros_Tan, ExactKnownValues )
+    LUMEN_TEST( Scalar_Tan, ExactKnownValues )
     {
         CheckNear( Maths::Tan( 0.1 ), Maths::Tan( 0.1 ), 0.0 );
         CheckNear( Maths::Tan( 0.5 ), Maths::Tan( 0.5 ), 0.0 );
@@ -936,7 +934,7 @@ namespace
         CheckTanNear( Maths::Tan( Maths::Pi<Float64> / Float64{ 3 } ), std::numbers::sqrt3 );
     }
 
-    LUMEN_TEST( Macros_Tan, MatchesStdTanAwayFromPoles )
+    LUMEN_TEST( Scalar_Tan, MatchesStdTanAwayFromPoles )
     {
         constexpr Int32 SampleCount = 2048;
         constexpr Float64 Range     = 8.0 * std::numbers::pi;
@@ -951,7 +949,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Tan, OddSymmetry )
+    LUMEN_TEST( Scalar_Tan, OddSymmetry )
     {
         for ( Int32 Index = 0; Index <= 1024; ++Index )
         {
@@ -964,7 +962,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Tan, PeriodIsPi )
+    LUMEN_TEST( Scalar_Tan, PeriodIsPi )
     {
         for ( Int32 Index = 0; Index <= 512; ++Index )
         {
@@ -978,7 +976,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Tan, EqualsSinOverCos )
+    LUMEN_TEST( Scalar_Tan, EqualsSinOverCos )
     {
         for ( Int32 Index = -512; Index <= 512; ++Index )
         {
@@ -992,7 +990,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Tan, PolesAreLargeFiniteValuesWithCorrectSign )
+    LUMEN_TEST( Scalar_Tan, PolesAreLargeFiniteValuesWithCorrectSign )
     {
         const Float64 PositivePole = Maths::Tan( Maths::HalfPi<Float64> );
         const Float64 NegativePole = Maths::Tan( -Maths::HalfPi<Float64> );
@@ -1010,7 +1008,7 @@ namespace
         LUMEN_CHECK_TRUE( Maths::Abs( NegativePole - StdNegativePole ) <= 1.0e-3 * Maths::Abs( StdNegativePole ) );
     }
 
-    LUMEN_TEST( Macros_Tan, FloatOverloadPrecision )
+    LUMEN_TEST( Scalar_Tan, FloatOverloadPrecision )
     {
         for ( Int32 Index = -2048; Index <= 2048; ++Index )
         {
@@ -1025,7 +1023,7 @@ namespace
         CheckNear( Maths::Tan( Maths::Pi<Float32> / Float32{ 4 } ), 1.0F, 1.0e-6F );
     }
 
-    LUMEN_TEST( Macros_Tan, LargeArgumentsAndNonFiniteInputs )
+    LUMEN_TEST( Scalar_Tan, LargeArgumentsAndNonFiniteInputs )
     {
         const Float64 Large = 1.0e14;
         CheckNear( Maths::Tan( Large ), Maths::Tan( Large ), 0.0 );
@@ -1040,7 +1038,7 @@ namespace
         LUMEN_CHECK_TRUE( std::isnan( Maths::Tan( std::numeric_limits<Float32>::quiet_NaN() ) ) );
     }
 
-    LUMEN_TEST( Macros_Tan, ConstexprEvaluation )
+    LUMEN_TEST( Scalar_Tan, ConstexprEvaluation )
     {
         static_assert( Maths::Tan( 0.0 ) == 0.0 );
         static_assert( Maths::Tan( 0.0F ) == 0.0F );
@@ -1051,7 +1049,7 @@ namespace
      *  Exp
      */
 
-    LUMEN_TEST( Macros_Exp, ZeroAndKnownValues )
+    LUMEN_TEST( Scalar_Exp, ZeroAndKnownValues )
     {
         LUMEN_CHECK_EQ( Maths::Exp( 0.0 ), 1.0 );
         LUMEN_CHECK_EQ( Maths::Exp( -0.0 ), 1.0 );
@@ -1068,7 +1066,7 @@ namespace
         CheckExpNear( Maths::Exp( std::numbers::ln10 ), 10.0 );
     }
 
-    LUMEN_TEST( Macros_Exp, MatchesStdExpAtKnownPoints )
+    LUMEN_TEST( Scalar_Exp, MatchesStdExpAtKnownPoints )
     {
         constexpr Float64 Points[] = { -10.0, -2.0, -1.0, -0.1, 0.1, 0.5, 1.0, 2.0, 10.0, 100.0, 700.0, -700.0 };
         for ( const Float64 Point : Points )
@@ -1077,7 +1075,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Exp, MatchesStdExpOverRange )
+    LUMEN_TEST( Scalar_Exp, MatchesStdExpOverRange )
     {
         for ( Int32 Index = -1024; Index <= 1024; ++Index )
         {
@@ -1086,7 +1084,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Exp, IsStrictlyIncreasing )
+    LUMEN_TEST( Scalar_Exp, IsStrictlyIncreasing )
     {
         for ( Int32 Index = -512; Index < 512; ++Index )
         {
@@ -1096,7 +1094,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Exp, MultiplicativeProperty )
+    LUMEN_TEST( Scalar_Exp, MultiplicativeProperty )
     {
         for ( Int32 Index = -32; Index <= 32; ++Index )
         {
@@ -1106,7 +1104,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Exp, InverseOfLog )
+    LUMEN_TEST( Scalar_Exp, InverseOfLog )
     {
         for ( Int32 Index = 1; Index <= 100; ++Index )
         {
@@ -1115,7 +1113,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_Exp, FloatOverloadPrecision )
+    LUMEN_TEST( Scalar_Exp, FloatOverloadPrecision )
     {
         for ( Int32 Index = -256; Index <= 256; ++Index )
         {
@@ -1127,7 +1125,7 @@ namespace
         CheckNear( Maths::Exp( Float32{ 1 } ), static_cast<Float32>( std::numbers::e ), 1.0e-6F );
     }
 
-    LUMEN_TEST( Macros_Exp, OverflowUnderflowAndNonFinite )
+    LUMEN_TEST( Scalar_Exp, OverflowUnderflowAndNonFinite )
     {
         const Float64 Inf = std::numeric_limits<Float64>::infinity();
         const Float64 Nan = std::numeric_limits<Float64>::quiet_NaN();
@@ -1148,7 +1146,7 @@ namespace
         LUMEN_CHECK_TRUE( std::isnan( Maths::Exp( std::numeric_limits<Float32>::quiet_NaN() ) ) );
     }
 
-    LUMEN_TEST( Macros_Exp, ConstexprEvaluation )
+    LUMEN_TEST( Scalar_Exp, ConstexprEvaluation )
     {
         static_assert( Maths::Exp( 0.0 ) == 1.0 );
         static_assert( Maths::Exp( 0.0F ) == 1.0F );
@@ -1161,7 +1159,7 @@ namespace
      *  Direct comparisons against the std::<cmath> variants
      */
 
-    LUMEN_TEST( Macros_StdMath, MatchesCmathOverRange )
+    LUMEN_TEST( Scalar_StdMath, MatchesCmathOverRange )
     {
         for ( Int32 Index = -1024; Index <= 1024; ++Index )
         {
@@ -1177,7 +1175,7 @@ namespace
         }
     }
 
-    LUMEN_TEST( Macros_StdMath, MatchesCmathFloatOverload )
+    LUMEN_TEST( Scalar_StdMath, MatchesCmathFloatOverload )
     {
         for ( Int32 Index = -256; Index <= 256; ++Index )
         {
@@ -1197,37 +1195,39 @@ namespace
      *  Cross-function identities and conversion round-trips
      */
 
-    LUMEN_TEST( Macros_Trig, PythagoreanIdentity )
+    LUMEN_TEST( Scalar_Trig, PythagoreanIdentity )
     {
         for ( Int32 Index = -2048; Index <= 2048; ++Index )
         {
             const Float64 Angle  = static_cast<Float64>( Index ) * 0.01;
             const Float64 Sine   = Maths::Sin( Angle );
             const Float64 Cosine = Maths::Cos( Angle );
-            CheckNear( Sine * Sine + Cosine * Cosine, 1.0, 3.0e-16 );
+            CheckNear( ( Sine * Sine ) + ( Cosine * Cosine ), 1.0, 3.0e-16 );
         }
     }
 
-    LUMEN_TEST( Macros_Trig, AdditionFormulas )
+    LUMEN_TEST( Scalar_Trig, AdditionFormulas )
     {
-        constexpr Float64 First   = 0.7;
-        constexpr Float64 Second  = 1.3;
-        const Float64 ExpectedSin = Maths::Sin( First ) * Maths::Cos( Second ) + Maths::Cos( First ) * Maths::Sin( Second );
-        const Float64 ExpectedCos = Maths::Cos( First ) * Maths::Cos( Second ) - Maths::Sin( First ) * Maths::Sin( Second );
+        constexpr Float64 First  = 0.7;
+        constexpr Float64 Second = 1.3;
+        const Float64 ExpectedSin =
+            ( Maths::Sin( First ) * Maths::Cos( Second ) ) + ( Maths::Cos( First ) * Maths::Sin( Second ) );
+        const Float64 ExpectedCos =
+            ( Maths::Cos( First ) * Maths::Cos( Second ) ) - ( Maths::Sin( First ) * Maths::Sin( Second ) );
         CheckNear( Maths::Sin( First + Second ), ExpectedSin, 1.0e-15 );
         CheckNear( Maths::Cos( First + Second ), ExpectedCos, 1.0e-15 );
     }
 
-    LUMEN_TEST( Macros_Trig, DoubleAngleFormulas )
+    LUMEN_TEST( Scalar_Trig, DoubleAngleFormulas )
     {
         constexpr Float64 Angle = 0.375;
         const Float64 Sine      = Maths::Sin( Angle );
         const Float64 Cosine    = Maths::Cos( Angle );
         CheckNear( Maths::Sin( Float64{ 2 } * Angle ), Float64{ 2 } * Sine * Cosine, 1.0e-15 );
-        CheckNear( Maths::Cos( Float64{ 2 } * Angle ), Cosine * Cosine - Sine * Sine, 1.0e-15 );
+        CheckNear( Maths::Cos( Float64{ 2 } * Angle ), ( Cosine * Cosine ) - ( Sine * Sine ), 1.0e-15 );
     }
 
-    LUMEN_TEST( Macros_Trig, DegreeRadianRoundTrip )
+    LUMEN_TEST( Scalar_Trig, DegreeRadianRoundTrip )
     {
         for ( Int32 Degrees = -720; Degrees <= 720; Degrees += 15 )
         {
@@ -1238,6 +1238,82 @@ namespace
         CheckNear( Maths::Sin( Float64{ 90 } * Maths::DegToRad<Float64> ), 1.0, 3.0e-16 );
         CheckNear( Maths::Cos( Float64{ 180 } * Maths::DegToRad<Float64> ), -1.0, 3.0e-16 );
         CheckNear( Maths::Sin( Float64{ 30 } * Maths::DegToRad<Float64> ), 0.5, 3.0e-16 );
+    }
+
+    /**
+     *  Boundary constants and signed-zero / +-Pi corners (compile time where evaluable)
+     */
+
+    LUMEN_TEST( Scalar_Constants, MaxAndMinValueMatchNumericLimits )
+    {
+        static_assert( Maths::MaxValue<Float32> == std::numeric_limits<Float32>::max() );
+        static_assert( Maths::MaxValue<Float64> == std::numeric_limits<Float64>::max() );
+        static_assert( Maths::MaxValue<Int32> == std::numeric_limits<Int32>::max() );
+        static_assert( Maths::MaxValue<UInt64> == std::numeric_limits<UInt64>::max() );
+        static_assert( Maths::MinValue<Float32> == std::numeric_limits<Float32>::lowest() );
+        static_assert( Maths::MinValue<Float64> == std::numeric_limits<Float64>::lowest() );
+        static_assert( Maths::MinValue<Int32> == std::numeric_limits<Int32>::min() );
+        static_assert( Maths::MinValue<UInt32> == std::numeric_limits<UInt32>::min() );
+
+        /** MinValue is lowest() (most negative finite), never min() (smallest positive normal for floats). */
+        static_assert( Maths::MinValue<Float32> < Float32{ 0 } );
+        static_assert( Maths::MinValue<Float32> != std::numeric_limits<Float32>::min() );
+        static_assert( Maths::MinValue<Float64> != std::numeric_limits<Float64>::min() );
+
+        LUMEN_CHECK_EQ( Maths::MaxValue<Float32>, std::numeric_limits<Float32>::max() );
+        LUMEN_CHECK_EQ( Maths::MinValue<Float64>, std::numeric_limits<Float64>::lowest() );
+        LUMEN_CHECK_TRUE( Maths::MinValue<Int32> > Maths::MinValue<Float32> );
+    }
+
+    LUMEN_TEST( Scalar_Atan2, SignedZeroPairsAreDefinedAsZero )
+    {
+        /** Every (+-0, +-0) pair takes the documented zero-return branch before std::atan2 is consulted,
+         *  so all four are constexpr-evaluable, Float32 and Float64 alike. */
+        static_assert( Maths::Atan2( 0.0, 0.0 ) == 0.0 );
+        static_assert( Maths::Atan2( 0.0, -0.0 ) == 0.0 );
+        static_assert( Maths::Atan2( -0.0, 0.0 ) == 0.0 );
+        static_assert( Maths::Atan2( -0.0, -0.0 ) == 0.0 );
+        static_assert( Maths::Atan2( 0.0F, -0.0F ) == 0.0F );
+        static_assert( Maths::Atan2( -0.0F, 0.0F ) == 0.0F );
+        static_assert( Maths::Atan2( -0.0F, -0.0F ) == 0.0F );
+
+        /** Runtime signed zeros through variables (not folded literals) agree, and stay finite +0. */
+        const Float64 NegativeZero = -Float64{ 0 };
+        const Float64 NegNeg       = Maths::Atan2( NegativeZero, NegativeZero );
+        LUMEN_CHECK_EQ( NegNeg, 0.0 );
+        LUMEN_CHECK_FALSE( std::signbit( NegNeg ) );
+
+        /** atan2(+-0 with -X) is not the zero-pair case: +Pi for +0, and -Pi normalised to +Pi for -0. */
+        CheckNear( Maths::Atan2( Float64{ 0 }, Float64{ -1 } ), Maths::Pi<Float64>, 2.0e-16 );
+        CheckNear( Maths::Atan2( NegativeZero, Float64{ -1 } ), Maths::Pi<Float64>, 2.0e-16 );
+    }
+
+    LUMEN_TEST( Scalar_WrapAngle, PiBoundariesAreConstexprEvaluable )
+    {
+        /** std::fmod is constexpr-evaluable with this toolchain (GCC libstdc++), so the +-Pi
+         *  boundary mapping to -Pi is pinned at compile time, not only at runtime. */
+        static_assert( Maths::WrapAngle( Maths::Pi<Float64> ) == -Maths::Pi<Float64> );
+        static_assert( Maths::WrapAngle( -Maths::Pi<Float64> ) == -Maths::Pi<Float64> );
+        static_assert( Maths::WrapAngle( Maths::Pi<Float32> ) == -Maths::Pi<Float32> );
+        static_assert( Maths::WrapAngle( -Maths::Pi<Float32> ) == -Maths::Pi<Float32> );
+        static_assert( Maths::WrapAngle( Float64{ 0 } ) == 0.0 );
+
+        /** Just inside the upper boundary stays put; just outside wraps by one full turn. */
+        const Float64 JustInside = Maths::Pi<Float64> * ( 1.0 - 1.0e-12 );
+        LUMEN_CHECK_EQ( Maths::WrapAngle( JustInside ), JustInside );
+        CheckNear( Maths::WrapAngle( JustInside + ( 2.0e-12 * Maths::Pi<Float64> )), -JustInside, 1.0e-12 );
+        CheckNear( Maths::WrapAngle( Maths::Pi<Float64> + 0.25 ), -( Maths::Pi<Float64> - 0.25 ), 1.0e-15 );
+        CheckNear( Maths::WrapAngle( -Maths::Pi<Float64> - 0.25 ), Maths::Pi<Float64> - 0.25, 1.0e-15 );
+    }
+
+    LUMEN_TEST( Scalar_IsEqual, ConstexprForBothFloatOverloads )
+    {
+        static_assert( Maths::IsEqual( 1.0F, 1.0F ) );
+        static_assert( Maths::IsEqual( 1.0, 1.0 ) );
+        static_assert( not Maths::IsEqual( 0.0F, 1.0F ) );
+        static_assert( not Maths::IsEqual( 0.0, 1.0 ) );
+        static_assert( Maths::IsEqual( 1.0F, 1.0F + Maths::Epsilon<Float32> ) );
+        static_assert( Maths::IsEqual( 1.0, 1.0 + Maths::Epsilon<Float64> ) );
     }
 
 } // namespace

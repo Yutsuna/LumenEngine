@@ -9,6 +9,9 @@
 #include <Core/CoreTypes.hpp>
 
 #include <Concepts/ConvertibleTo.hpp>
+#include <Concepts/Numeric.hpp>
+
+#include <Maths/SIMD/SIMD.hpp>
 
 #include <CoreExport.hpp>
 
@@ -17,6 +20,20 @@ namespace Lumen
 
 namespace Maths
 {
+
+    namespace Concepts
+    {
+
+        /** @brief Valid TVec instantiation: an arithmetic component type and a dimension in [1, 4]. */
+        template <typename Type, USize Dimension>
+        concept CVecDimension = Lumen::Concepts::CIsArithmetic<Type> and Dimension > 0 and Dimension <= 4;
+
+    } // namespace Concepts
+
+    /** Forward declaration so the Internal register helpers below can name TVec parameter types. */
+    template <typename Type, USize Dimension>
+        requires Concepts::CVecDimension<Type, Dimension>
+    struct TVec;
 
     namespace Internal
     {
@@ -150,10 +167,71 @@ namespace Maths
             }
         };
 
-#ifdef __clang__
+        /**
+         * @brief SIMD-backed storage of TVec<Float32, 4>: the four lanes live in one 128-bit register.
+         * @details The scalar views (X/Y/Z/W, Data) overlay the register memory, so component access
+         *          keeps working unchanged. TVec<Float32, 3> deliberately keeps its packed 12-byte
+         *          storage (GPU/VBO layouts depend on it) and lifts its operands into a register with
+         *          a zero fourth lane inside the operations instead; see Inline/Vec.inl.
+         */
+        template <> struct TVecData<Float32, 4>
+        {
+            union
+            {
+                struct
+                {
+                    Float32 X, Y, Z, W;
+                };
+                struct
+                {
+                    Float32 R, G, B, A;
+                };
+                struct
+                {
+                    Float32 S, T, P, Q;
+                };
+                Float32 Data[4];
+                SIMD::FSimdFloat Register;
+            };
+
+            constexpr TVecData () noexcept : Data{}
+            {
+                /* */
+            }
+
+            template <typename... TArgs>
+            constexpr explicit TVecData ( TArgs &&...Args ) noexcept : Data{ static_cast<Float32>( Args )... }
+            {
+                /* */
+            }
+        };
+
+        /** @brief Whether this vec instantiation computes through a SIMD register at runtime. */
+        template <typename Type, USize Dimension>
+        inline constexpr Bool HasSimdRegister = Lumen::Concepts::CSameAs<Type, Float32> and ( Dimension == 3 or Dimension == 4 );
+
+        /** @brief Loads the four lanes of a 4-vector from its register-backed storage (definition in Inline/Vec.inl). */
+        [[nodiscard]] inline SIMD::FSimdFloat LoadRegister ( const TVec<Float32, 4> &InVec ) noexcept;
+
+        /** @brief Lifts a packed 3-vector into a register, zeroing the fourth lane (definition in Inline/Vec.inl). */
+        [[nodiscard]] inline SIMD::FSimdFloat LoadRegister ( const TVec<Float32, 3> &InVec ) noexcept;
+
+        /** @brief Stores a register into the register-backed storage of a 4-vector (definition in Inline/Vec.inl). */
+        inline void StoreRegister ( TVec<Float32, 4> &OutVec, const SIMD::FSimdFloat &InRegister ) noexcept;
+
+        /** @brief Stores the first three lanes of a register into a packed 3-vector; the fourth lane is discarded (definition in
+         * Inline/Vec.inl). */
+        inline void StoreRegister ( TVec<Float32, 3> &OutVec, const SIMD::FSimdFloat &InRegister ) noexcept;
+
+        /** @brief Largest absolute component; the scale factor for overflow/underflow-safe length computations (definition in
+         * Inline/Vec.inl). */
+        template <typename Type, USize InDimension>
+        [[nodiscard]] constexpr Type MaxAbsComponent ( const TVec<Type, InDimension> &InVec ) noexcept;
+
+#ifdef LUMEN_COMPILER_CLANG
     #pragma clang diagnostic pop
 
-#elif defined( __GNUC__ )
+#elif defined( LUMEN_COMPILER_GCC )
     #pragma GCC diagnostic pop
 
 #endif
@@ -161,10 +239,7 @@ namespace Maths
     } // namespace Internal
 
     template <typename Type, USize Dimension>
-    concept CVecDimension = Dimension > 0 and Dimension <= 4;
-
-    template <typename Type, USize Dimension>
-        requires CVecDimension<Type, Dimension>
+        requires Concepts::CVecDimension<Type, Dimension>
     struct CORE_EXPORT TVec : Internal::TVecData<Type, Dimension>
     {
         constexpr TVec () noexcept;
@@ -173,8 +248,10 @@ namespace Maths
          * @brief Construct a Vec with all components set to the same value
          * @param Value The value to set all components to
          * @return A vector with all components set to Value
+         * @details Explicit, so a scalar never silently converts to a vector (which would make `vec == 0.f`
+         *          or `func(vec)` with a scalar argument compile by accident); direct-initialization keeps working.
          */
-        constexpr TVec ( const Type &Value ) noexcept;
+        constexpr explicit TVec ( const Type &Value ) noexcept;
 
         /**
          * @brief Construct a Vec by copying from another Vec of the same type and dimension
@@ -220,17 +297,46 @@ namespace Maths
 
         [[nodiscard]] constexpr TVec operator-() const noexcept;
 
+        /** @brief Component access by index. Unchecked in release (asserted in debug), like std::span::operator[]. */
+        constexpr Type &operator[]( USize Index ) noexcept;
+        constexpr const Type &operator[]( USize Index ) const noexcept;
+
         /** Methods */
 
         [[nodiscard]] constexpr Type Dot ( const TVec &Other ) const noexcept;
         [[nodiscard]] constexpr TVec Cross ( const TVec &Other ) const noexcept
             requires( Dimension == 3 );
 
+        /** @brief Sum of squared components in Type. Integral instantiations overflow (undefined) when that sum exceeds Type; use
+         * Length() for a widened computation. */
         [[nodiscard]] constexpr Type LengthSquared () const noexcept;
+
+        /** @brief Euclidean length, computed on max-component-scaled values so tiny/huge components neither underflow to 0 nor
+         * overflow to inf (floating point). */
         [[nodiscard]] constexpr Type Length () const noexcept;
 
+        /** @brief Unit-length copy. Zero and non-finite vectors are returned unchanged (floating point). */
         [[nodiscard]] constexpr TVec Normalize () const noexcept;
+
+        /** @brief Normalized copy of this vector, or Fallback when it has zero length or a non-finite component. */
+        [[nodiscard]] constexpr TVec NormalizeOr ( const TVec &Fallback ) const noexcept;
+
+        /** @brief Whether every component of this vector is finite (neither NaN nor infinite). */
+        [[nodiscard]] constexpr Bool IsFinite () const noexcept;
     };
+
+    /** Symmetric scalar-on-the-left arithmetic, mirroring the member operators. */
+    template <typename Type, USize Dimension>
+    [[nodiscard]] constexpr TVec<Type, Dimension> operator+( Type Scalar, const TVec<Type, Dimension> &InVector ) noexcept;
+
+    template <typename Type, USize Dimension>
+    [[nodiscard]] constexpr TVec<Type, Dimension> operator-( Type Scalar, const TVec<Type, Dimension> &InVector ) noexcept;
+
+    template <typename Type, USize Dimension>
+    [[nodiscard]] constexpr TVec<Type, Dimension> operator*( Type Scalar, const TVec<Type, Dimension> &InVector ) noexcept;
+
+    template <typename Type, USize Dimension>
+    [[nodiscard]] constexpr TVec<Type, Dimension> operator/( Type Scalar, const TVec<Type, Dimension> &InVector ) noexcept;
 
     using FVec2f = TVec<Float32, 2>;
     using FVec3f = TVec<Float32, 3>;
