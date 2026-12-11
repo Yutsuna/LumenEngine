@@ -1,0 +1,88 @@
+/**
+ * @file Hit.glsl
+ * @brief Ray hit records: the raw traversal result and the resolved shading point.
+ */
+
+#ifndef LUMEN_PT_SCENE_HIT_GLSL
+#define LUMEN_PT_SCENE_HIT_GLSL
+
+#include <Lumen/Core/Math.glsl>
+#include <Lumen/Geometry/Ray.glsl>
+#include <Lumen/PathTracing/Layout/FrameParams.glsl>
+#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
+
+/** Raw traversal result: what was hit, not yet what it looks like. */
+struct FHit
+{
+    float Distance;
+    uint  TriangleIndex;
+    vec2  Barycentric;
+    bool  bFound;
+};
+
+/**
+ * Shading point. Both normals are oriented against the incoming ray; bFrontFace says whether that
+ * orientation was already the outward one. The geometric normal decides sidedness and ray offsets, the
+ * shading normal (interpolated, smooth) drives the BSDF.
+ */
+struct FHitPoint
+{
+    vec3 Position;
+    vec3 GeometricNormal;
+    vec3 ShadingNormal;
+    uint SurfaceIndex;
+    bool bFrontFace;
+};
+
+/* */
+
+FHit MakeNoHit ( const float InDistance )
+{
+    FHit Hit;
+    Hit.Distance      = InDistance;
+    Hit.TriangleIndex = 0u;
+    Hit.Barycentric   = vec2( 0.0 );
+    Hit.bFound        = false;
+    return Hit;
+}
+
+/* */
+
+FHitPoint ResolveHitPoint ( const FRay InRay, const FHit InHit )
+{
+    const FPackedTriangle Triangle = LoadTriangle( InHit.TriangleIndex );
+
+    const vec3 OutwardGeometric = SafeNormalize( cross( Triangle.Vertex1 - Triangle.Vertex0, Triangle.Vertex2 - Triangle.Vertex0 ),
+                                                 -InRay.Direction );
+
+    const uint NormalBase  = InHit.TriangleIndex * 3u;
+    const vec3 Normal0     = LoadNormal( LoadNormalIndex( NormalBase ) ).Normal;
+    const vec3 Normal1     = LoadNormal( LoadNormalIndex( NormalBase + 1u ) ).Normal;
+    const vec3 Normal2     = LoadNormal( LoadNormalIndex( NormalBase + 2u ) ).Normal;
+    const float Weight0    = 1.0 - InHit.Barycentric.x - InHit.Barycentric.y;
+    const vec3 Interpolated = Normal0 * Weight0 + Normal1 * InHit.Barycentric.x + Normal2 * InHit.Barycentric.y;
+    const vec3 OutwardShading = SafeNormalize( Interpolated, OutwardGeometric );
+
+    const bool bFrontFace = dot( OutwardGeometric, InRay.Direction ) < 0.0;
+
+    FHitPoint Point;
+    Point.Position        = InRay.Origin + InRay.Direction * InHit.Distance;
+    Point.GeometricNormal = bFrontFace ? OutwardGeometric : -OutwardGeometric;
+    Point.ShadingNormal   = bFrontFace ? OutwardShading : -OutwardShading;
+    Point.SurfaceIndex    = Triangle.SurfaceIndex;
+    Point.bFrontFace      = bFrontFace;
+    return Point;
+}
+
+/* */
+
+/**
+ * @brief Origin of a ray leaving InPoint along InDirection, pushed off the surface to the side the ray goes to.
+ */
+vec3 OffsetRayOrigin ( const FHitPoint InPoint, const vec3 InDirection )
+{
+    const float Side = dot( InDirection, InPoint.GeometricNormal ) >= 0.0 ? 1.0 : -1.0;
+    return InPoint.Position + InPoint.GeometricNormal * ( Side * Frame.Integrator.RayEpsilon );
+}
+
+#endif // LUMEN_PT_SCENE_HIT_GLSL
