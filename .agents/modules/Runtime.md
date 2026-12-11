@@ -166,13 +166,13 @@
   external lease outlives the provider itself, its final release necessarily destroys storage on the releasing
   thread because no provider drain remains. `FWorld` lives directly in its shared lease.
 - `FEngineShaderModule` owns the unique `FShaderProgramLoader`: search roots default to
-  the executable resource directory (never the working directory), the packaged
-  `Forward.glsl` beside the executable is registered once at Start as the
-  `Lumen/Forward.glsl` virtual include (missing header fails Start), manifests are
-  validated transactionally (plain identifier names, relative `.vert`/`.frag` files,
-  no duplicate scoped programs), and loads are forward-interface validated and
-  idempotent (a registered set is returned shared). Its config is injectable for tests
-  (filesystem, roots, header text).
+  the executable resource directory (never the working directory). The provider knows
+  no individual shader file — programs and their `#include`s resolve generically
+  through the loader's search roots/environment (`modules/ShaderCompiler.md`), and
+  missing files surface at Load. Manifests are validated transactionally (plain
+  identifier names, relative `.vert`/`.frag` files, no duplicate scoped programs),
+  and loads are forward-interface validated and idempotent (a registered set is
+  returned shared). Its config is injectable for tests (filesystem, roots).
 - `FEngineOrbitModule` owns every orbit instance controller: optional
   `Input.*`/`FocusChanged`/`Window.Extent` subscriptions, drag deltas scaled consumer-side by
   `FInputConfig::MouseSensitivity` (wheel steps stay unscaled), aspect seeded from the latest
@@ -213,8 +213,8 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Renderer/RendererServiceTests.cpp`: geometry/capacity plumbing, session copies,
   deferred closure on pre-render/reopen, worker release and world storage retained by a session.
 - `Tests/Functional/Shader/ShaderServiceTests.cpp`: scoped loads (caller, qualified, caller-less
-  rejection, unknown scoped key), idempotent reload, transactional manifest validation, missing
-  header at Start, registry take/drain accounting and `FEngineRuntime` forwarding.
+  rejection, unknown scoped key), idempotent reload, transactional manifest validation,
+  start needs no shader file, registry take/drain accounting and `FEngineRuntime` forwarding.
 - `Tests/Functional/Orbit/OrbitServiceTests.cpp`: orbit provider: sensitivity scaling (bitwise
   equivalence), drag gating incl. focus interruption, unscaled wheel, extent resize/guard,
   pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted

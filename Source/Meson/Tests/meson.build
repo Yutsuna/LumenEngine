@@ -6,12 +6,31 @@
 #          GlobalTestResourceInputs, PublicIncludes, ALL_WARNINGS,
 #          PythonInterpreter, SourceGlobber, ShaderFileCopier, ModuleDefinition.get('TestBuildDepends'),
 #          ModuleDefinition.get('ResourceFiles'), ModuleDefinition.get('TestResourceFiles'),
-#          ModuleDefinition.get('ShaderFiles'), ModuleDefinition.get('ExtraCppArgs'), ModuleDefinition.get('TestWorkdir')
+#          ModuleDefinition.get('ShaderFiles'), ModuleDefinition.get('ExtraCppArgs'), ModuleDefinition.get('TestWorkdir'),
+#          ExportedPackagedShaders/PrivatePackagedShaders (global discovered dicts from Source/meson.build)
 # Writes : GlobalTestResourceTargets, GlobalTestResourceInputs, test() targets
 #}
 
 if not get_option('enable_testing')
     subdir_done()
+endif
+
+# Structured packaged shaders beside every test binary (all test exes share this build
+# directory), destinations preserving the packaged relative paths.
+PackagedShaderTargets = []
+if ExportedPackagedShaders.keys().length() > 0
+    PackagedCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+    PackagedCopyInputs = []
+    foreach RelPath, PackagedFile : ExportedPackagedShaders
+        PackagedCopyInputs += PackagedFile
+        PackagedCopyCommand += [ PackagedFile, meson.current_build_dir() / RelPath ]
+    endforeach
+    PackagedShaderTargets += custom_target(
+        'TestPackagedShaders',
+        input : PackagedCopyInputs + [ ShaderFileCopier ],
+        output : 'TestPackagedShaders.stamp',
+        command : PackagedCopyCommand,
+    )
 endif
 
 foreach ModuleDefinition : ModuleDefinitions
@@ -97,6 +116,25 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
             ResourceTargets += GlobalTestResourceTargets.get(ResourceFileName)
         endforeach
         TestBuildDepends += ResourceTargets
+        TestBuildDepends += PackagedShaderTargets
+
+        # Self-packaged shaders: this module's own Private/**/*.glsl beside its tests only.
+        PrivateCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+        PrivateCopyInputs = []
+        foreach RelPath, PackagedFile : PrivatePackagedShaders
+            if FileSystem.relative_to(PackagedFile.full_path(), PrivatePath).split('/')[0] != '..'
+                PrivateCopyInputs += PackagedFile
+                PrivateCopyCommand += [ PackagedFile, meson.current_build_dir() / RelPath ]
+            endif
+        endforeach
+        if PrivateCopyInputs.length() > 0
+            TestBuildDepends += custom_target(
+                ModuleName + 'TestPrivateShaders',
+                input : PrivateCopyInputs + [ ShaderFileCopier ],
+                output : ModuleName + 'TestPrivateShaders.stamp',
+                command : PrivateCopyCommand,
+            )
+        endif
 
         # Tests resolve resources beside their own executable, not in the game's output directory.
         ShaderFiles = ModuleDefinition.get('ShaderFiles', [])

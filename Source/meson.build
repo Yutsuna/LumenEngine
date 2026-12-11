@@ -49,6 +49,57 @@ foreach Definition : ModuleDefinitions
     endforeach
 endforeach
 
+# Packaged shaders by directory semantics - automatic discovery, nothing to declare per file:
+#   Public/**/*.glsl|vert|frag = exported: packaged structured (path relative to Public/ preserved)
+#                       beside every target and test binary, so a loader search root holding
+#                       that tree resolves <Lumen/...> includes by filesystem.
+#   Private/**/*.glsl|vert|frag = self: packaged structured (path relative to Private/ preserved) beside
+#                       the owning module's targets/tests only.
+# No module declares shader files and no consumer assumes a flat basename: the stages consume
+# the two global dicts below (relative path -> file); collisions are configure errors.
+ExportedPackagedShaders = {}
+PrivatePackagedShaders = {}
+foreach Definition : ModuleDefinitions
+    ModuleDir = Definition.get('SourceDir')
+    ModuleRelDir = Definition.get('SourceDirRel')
+
+    PublicDirName = Definition.get('Public', 'Public')
+    PublicPath = ModuleDir / PublicDirName
+    if FileSystem.is_dir(PublicPath)
+        ScanResult = run_command(PythonInterpreter, SourceGlobber, PublicPath, PublicPath, '.glsl,.vert,.frag', check : false)
+        if ScanResult.returncode() != 0
+            error('Could not list public shaders for module @0@: @1@'.format(Definition.get('Name'), ScanResult.stderr().strip()))
+        endif
+        foreach RelPath : ScanResult.stdout().strip().split('\n')
+            RelPath = RelPath.strip()
+            if RelPath != ''
+                if ExportedPackagedShaders.has_key(RelPath)
+                    error('Conflicting exported packaged shaders for @0@: @1@ and @2@.'.format(RelPath, ExportedPackagedShaders.get(RelPath).full_path(), ModuleDir / PublicDirName / RelPath))
+                endif
+                ExportedPackagedShaders += { RelPath : files(ModuleRelDir / PublicDirName / RelPath)[0] }
+            endif
+        endforeach
+    endif
+
+    PrivateDirName = Definition.get('Private', 'Private')
+    PrivatePath = ModuleDir / PrivateDirName
+    if FileSystem.is_dir(PrivatePath)
+        ScanResult = run_command(PythonInterpreter, SourceGlobber, PrivatePath, PrivatePath, '.glsl,.vert,.frag', check : false)
+        if ScanResult.returncode() != 0
+            error('Could not list private shaders for module @0@: @1@'.format(Definition.get('Name'), ScanResult.stderr().strip()))
+        endif
+        foreach RelPath : ScanResult.stdout().strip().split('\n')
+            RelPath = RelPath.strip()
+            if RelPath != ''
+                if PrivatePackagedShaders.has_key(RelPath)
+                    error('Conflicting private packaged shaders for @0@: @1@ and @2@.'.format(RelPath, PrivatePackagedShaders.get(RelPath).full_path(), ModuleDir / PrivateDirName / RelPath))
+                endif
+                PrivatePackagedShaders += { RelPath : files(ModuleRelDir / PrivateDirName / RelPath)[0] }
+            endif
+        endforeach
+    endif
+endforeach
+
 subdir('Meson/Public')
 subdir('Meson/Private')
 subdir('Meson/Tests')

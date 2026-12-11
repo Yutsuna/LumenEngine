@@ -6,9 +6,29 @@
 #          PythonInterpreter, SourceGlobber, ShaderManifestGenerator, ShaderFileCopier,
 #          ModuleDefinition.get('Depends'), ModuleDefinition.get('PrivateDepends'),
 #          ModuleDefinition.get('TestsExcludeFiles'), ModuleDefinition.get('ResourceFiles'),
-#          ModuleDefinition.get('ShaderFiles'), ModuleDefinition.get('ExtraCppArgs')
+#          ModuleDefinition.get('ShaderFiles'), ModuleDefinition.get('ExtraCppArgs'),
+#          ExportedPackagedShaders/PrivatePackagedShaders (global discovered dicts from Source/meson.build)
 # Writes : GlobalModules, GlobalTestModules, GlobalModuleTargets, RuntimeLibraries
 #}
+
+# Structured packaged shaders: one copy target for the whole stage (every Private target shares
+# this build directory, executables included), destinations preserve the packaged relative paths.
+PackagedShaderTargets = []
+if ExportedPackagedShaders.keys().length() > 0
+    PackagedCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+    PackagedCopyInputs = []
+    foreach RelPath, PackagedFile : ExportedPackagedShaders
+        PackagedCopyInputs += PackagedFile
+        PackagedCopyCommand += [ PackagedFile, meson.current_build_dir() / RelPath ]
+    endforeach
+    PackagedShaderTargets += custom_target(
+        'PackagedShaders',
+        input : PackagedCopyInputs + [ ShaderFileCopier ],
+        output : 'PackagedShaders.stamp',
+        command : PackagedCopyCommand,
+        build_by_default : true,
+    )
+endif
 
 foreach ModuleDefinition : ModuleDefinitions
     ModuleName = ModuleDefinition.get('Name')
@@ -122,7 +142,27 @@ foreach ModuleDefinition : ModuleDefinitions
     endif
     CompileArguments = ALL_WARNINGS + ModuleCompileArguments
 
-    ResourceTargets = []
+    ResourceTargets = PackagedShaderTargets
+
+    # Self-packaged shaders: this module's own Private/**/*.glsl beside its targets only.
+    PrivateCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+    PrivateCopyInputs = []
+    foreach RelPath, PackagedFile : PrivatePackagedShaders
+        if FileSystem.relative_to(PackagedFile.full_path(), PrivatePath).split('/')[0] != '..'
+            PrivateCopyInputs += PackagedFile
+            PrivateCopyCommand += [ PackagedFile, meson.current_build_dir() / RelPath ]
+        endif
+    endforeach
+    if PrivateCopyInputs.length() > 0
+        ResourceTargets += custom_target(
+            ModuleName + 'PrivateShaders',
+            input : PrivateCopyInputs + [ ShaderFileCopier ],
+            output : ModuleName + 'PrivateShaders.stamp',
+            command : PrivateCopyCommand,
+            build_by_default : true,
+        )
+    endif
+
     foreach ResourceFile : ModuleDefinition.get('ResourceFiles', [])
         ResourceTargets += FileSystem.copyfile(ResourceFile, FileSystem.name(ResourceFile.full_path()))
     endforeach
@@ -202,7 +242,18 @@ foreach ModuleDefinition : ModuleDefinitions
             error('Module @0@: ShaderFiles requires the ShadersTests module to be built first.'.format(ModuleName))
         endif
         ShaderTestExe = GlobalModuleTargets.get('ShadersTests')
-        ForwardGlslPath = meson.project_source_root() / 'Source' / 'Shaders' / 'Public' / 'Lumen' / 'Forward.glsl'
+        # The forward header lives in the Shaders module's exported tree at the canonical
+        # <Lumen/Forward.glsl> include path; derive it from that module's own declared
+        # directories - no source-tree path, no per-file declaration.
+        ForwardGlslPath = ''
+        foreach Definition : ModuleDefinitions
+            if Definition.get('Name') == 'Shaders'
+                ForwardGlslPath = Definition.get('SourceDir') / Definition.get('Public', 'Public') / 'Lumen' / 'Forward.glsl'
+            endif
+        endforeach
+        if ForwardGlslPath == '' or not FileSystem.is_file(ForwardGlslPath)
+            error('Module @0@: ShaderFiles requires the Shaders module exported header at Lumen/Forward.glsl.'.format(ModuleName))
+        endif
 
         foreach ShaderStem, ShaderProgram : ShaderPrograms
             ShaderTargets += custom_target(
