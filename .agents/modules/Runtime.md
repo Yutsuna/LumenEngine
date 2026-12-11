@@ -100,7 +100,9 @@
   Renderer assets are session-independent: `Renderer.CreateGeometry`/`CreateMaterial` return copyable
   `FGeometryHandle`/`FMaterialHandle` leases over the provider CPU registry (monotonic `FRenderGeometryId`/
   `FRenderMaterialId`, copied payloads, last release retires, provider drains at pre-render/open/close;
-  no public unregister). Materials resolve `Shader.Load` eagerly in the caller's scope (`ERendererError::
+  no public unregister). `FGeometryDesc` carries optional `Normals` (empty = derived face normals in the
+  PT pass; otherwise one finite non-degenerate normal per position, validated through the shared
+  `FRenderGeometrySpans` core) copied into the lease state and replayed like positions/colors. Materials resolve `Shader.Load` eagerly in the caller's scope (`ERendererError::
   ShaderFailed` on failure, no identifier consumed). Live assets replay at `OpenSession` (capacity
   overflow fails naming the asset identifier, registry retained for retry); after open, creation/release
   queue as ordered renderer commands and dynamic failures publish on `Renderer.AssetFailed`.

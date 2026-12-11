@@ -38,7 +38,7 @@ not a rule file; `agents/README.md` is an internal index.
 | `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
 | `ShaderCompiler` | built (shared library; CPU frontend + declarative program library) | `modules/ShaderCompiler.md` |
 | `ShadersTests` | built (executable; build-time forward-interface validator for `ShaderFiles`) | `modules/ShadersTests.md` |
-| `Shaders` | built (static library; owns `Lumen/Forward.glsl`, no C++ sources) | `modules/Shaders.md` |
+| `Shaders` | built (static library; owns `Lumen/Forward.glsl` and the `Lumen/PathTracing/` GLSL, no C++ sources) | `modules/Shaders.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |

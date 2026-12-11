@@ -86,6 +86,41 @@
   `ERenderAssetKind` and the shared `ValidateRenderGeometry` span validator (first barrier;
   the device registry re-validates as second barrier); `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.
+- Session shading technique: `FRendererDesc::Technique` (`ERenderTechnique::Raster` default
+  or `PathTracing`) plus `FPathTracingDesc` budget and `FRenderEnvironment` state live in
+  `Execution/RenderFrameTypes.hpp` (both validated at their frontiers, `Validate()` bodies in
+  `Inline/RenderFrameTypes.inl`). `FRenderer::RequestEnvironmentUpdate` validates synchronously,
+  stores control-time before `Start` (mirroring `RegisterGeometry`) and otherwise crosses the
+  ordered asset inbox (`EnvironmentUpdate` item drained before the next frame). A generation bump
+  resets PT accumulation; camera motion never rebuilds the scene.
+- Materials are strict XOR: exactly one of `Shaders` (raster) or `Surface` (`FSurfaceDesc`,
+  principled subset in `Frame/RenderAssetTypes.hpp`, no anisotropy without tangents). Under
+  Raster a surface material draws through the pinned session-default pipeline directly (its
+  culling is ignored until a raster constant path exists). Geometry gained optional `Normals`
+  (empty = flat face normals in PT; otherwise finite, non-degenerate, one per position) and
+  validation takes the named `FRenderGeometrySpans` bundle (Colors/Normals share a type).
+  The device registry keeps CPU copies of positions/normals/indices for PT flattening only
+  when the session technique is path tracing (raster sessions retain nothing; pending CPU
+  copies are released after upload); the forward vertex layout is unchanged.
+- Private PT pass (`Private/Renderer/PathTracing/`): `PathTracingBvh` is a pure-CPU builder
+  (degenerate/non-finite filtering, exact `(position bits, normal bits)` normal dedup, median
+  BVH with adjacent-child depth-first emission, packed 48B triangles + separate normal-index
+  SSBO; generic transforms/ray queries come from Core Maths — `Maths::TransformPoint`/
+  `TransformNormal`/`Determinant3`, `FAabb3f`, `IntersectsRay`, `IntersectRayTriangle` — while
+  this module keeps only the PT fallback policies around them) feeding `RenderPathTracingPass`
+  (GLSL owned solely by the `Shaders` module — `Public/Lumen/` libraries plus
+  `Private/Lumen/PathTracing/` stages — loaded as files at `Create` and compiled after
+  include expansion, never embedded in this module; see `modules/Shaders.md`:
+  BVH traversal, cone-NEE sun +
+  area-light emissives, GGX/diffuse/Snell BSDF, analytic sky + cloud slab, RGBA32F ping-pong
+  accumulation with exact scene/view keys from `TemporalAccumulation`, ACES+sRGB resolve;
+  `Status.ExtensionFrameCount` mirrors the sample count; camera-basis and analytic-sky
+  extraction live in `PathTracingCamera`/`PathTracingSky`, and the packed scene is uploaded
+  verbatim through one shared `FStorageBufferSpec` table with no byte-copy layer). SSBO capacity is checked against `FRHILimits::MaxBufferSize` (16 MiB fallback when
+  unreported) before creation; overflow is a named `CapacityExceeded`, never a fallback scene.
+  The uniform-sky override used by the white-furnace oracle is a private pass member armed only
+  via `SetUniformSkyOverrideForTest` (white-box tests through `FRendererInternalAccess`), never
+  by `RequestEnvironmentUpdate`.
 - `Graph/RenderGraph*` and `Graph/CompiledRenderGraph.*` (under
   `Renderer/Private/Renderer/`) are private. Clients implement `IRenderFeature`
   instead.
@@ -104,6 +139,12 @@
   `Private/Renderer/Backend/StartWithTestDevice.hpp` (`StartWithTestDevice`), which also
   accepts an optional swapchain for presentation tests. No device type appears
   in `Public/`.
+- PT coverage: `Tests/Functional/Frame/PathTracingBvhTests.cpp` (builder vs brute force,
+  filtering, capacity, mirror/skew normal transforms), `Tests/Integration/Frame/`
+  `PathTracingPassTests.cpp` (Null: sample-count growth/reset/stabilization, budget and
+  environment rejection, raster surface-material guard) and `PathTracingOpenGLTests.cpp`
+  (headless 64x64 radiometry: sphere shadow, variance decay, white furnace, analytic Lambert
+  sun-only, specular sun disc, degenerate-triangle robustness).
 - `RHINullTestSupportSources` are linked only into tests/benchmarks; production
   Renderer code includes only `RHI/Public` from `Renderer/Private`.
 
