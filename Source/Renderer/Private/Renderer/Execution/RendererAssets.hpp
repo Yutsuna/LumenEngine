@@ -41,6 +41,7 @@ struct FRenderMaterialAsset final
 {
     FRenderMaterialId Id;
     TSharedPtr<const FRenderShaderSet> Shaders;
+    TOptional<FSurfaceDesc> Surface{};
     ERenderCullMode Cull = ERenderCullMode::Back;
 };
 

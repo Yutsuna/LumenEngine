@@ -37,6 +37,7 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> Start ( const FRendererDesc &InDesc ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestRender ( UInt64 InFrameIndex ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept;
 
 public:
 
@@ -70,6 +71,17 @@ private:
     FRenderSnapshotStream *SnapshotStream = nullptr;
     TOptional<FRenderFrameResources> Resources;
     FRendererAssets Assets;
+
+    /**
+     * @brief Environment state across the Start boundary: control-time before it, render-thread after it.
+     * @details PendingEnvironment is written only before Start (the pending-asset contract);
+     *          RenderEnvironment is written by the inbox drain on the render thread and read there
+     *          by the path tracing pass. The two phases never overlap, so neither needs a lock.
+     */
+    TOptional<FRenderEnvironment> PendingEnvironment;
+    FRenderEnvironment RenderEnvironment{};
+    Bool bStarted = false;
+
     TOptional<FRenderFrameLoop> Loop;
     TOptional<TSharedRef<RHI::IRHIDevice>> InjectedDevice;
     TSharedPtr<RHI::IRHISwapchain> InjectedSwapchain;
@@ -94,6 +106,7 @@ private:
         CreateMaterial,
         ReleaseGeometry,
         ReleaseMaterial,
+        EnvironmentUpdate,
     };
 
     /**
@@ -110,7 +123,9 @@ private:
         TVector<Maths::FVec3f> Normals;
         TVector<UInt32> Indices;
         TSharedPtr<const FRenderShaderSet> Shaders;
+        TOptional<FSurfaceDesc> Surface{};
         ERenderCullMode Cull = ERenderCullMode::Back;
+        FRenderEnvironment Environment{};
     };
 
     [[nodiscard]] TExpected<void, FRendererError> PublishAssetItem ( FAssetInboxItem InItem ) noexcept;

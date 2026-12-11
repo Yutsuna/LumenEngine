@@ -22,7 +22,7 @@ inline Lumen::FRenderExtensionError Lumen::RecordError ( const Lumen::FStringVie
 inline Lumen::FRenderExtensionError Lumen::RecordError ( RHI::FRHIError &&InError ) noexcept
 {
     FRenderExtensionError Result{ .Code = ERenderExtensionErrorCode::RecordFailed, .Message = std::move( InError.Message ) };
-    RenderErrorConversionDetail::AppendRHIContext( Result.Message, InError );
+    Internal::AppendRHIContext( Result.Message, InError );
     return Result;
 }
 
@@ -31,6 +31,6 @@ inline Lumen::FRenderExtensionError Lumen::RecordError ( RHI::FRHIError &&InErro
 inline Lumen::FRenderExtensionError Lumen::RecordError ( const RHI::FRHIError &InError ) noexcept
 {
     FRenderExtensionError Result{ .Code = ERenderExtensionErrorCode::RecordFailed, .Message = InError.Message };
-    RenderErrorConversionDetail::AppendRHIContext( Result.Message, InError );
+    Internal::AppendRHIContext( Result.Message, InError );
     return Result;
 }

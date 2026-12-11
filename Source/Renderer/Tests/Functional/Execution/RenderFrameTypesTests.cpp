@@ -10,6 +10,8 @@
 
 #include <Maths/Matrix.hpp>
 
+#include <limits>
+
 namespace Lumen
 {
 
@@ -164,6 +166,84 @@ LUMEN_TEST( FRenderShaderSet, DefaultInlineConstantBlockSpansThreeMatrices )
 
     const FRenderShaderSet Shaders;
     LUMEN_CHECK_EQ( Shaders.InlineConstantBytes, FRenderShaderSet::ForwardPassInlineConstantBytes );
+}
+
+LUMEN_TEST( FPathTracingDesc, ValidateRejectsOutOfRangeBudget )
+{
+    LUMEN_CHECK_HAS_VALUE( FPathTracingDesc{}.Validate() );
+
+    FPathTracingDesc NoBounces;
+    NoBounces.MaxBounces = 0U;
+    LUMEN_CHECK_HAS_ERROR( NoBounces.Validate() );
+    LUMEN_CHECK( NoBounces.Validate().Error().Message.find( "MaxBounces" ) != FString::npos );
+
+    FPathTracingDesc TooManyBounces;
+    TooManyBounces.MaxBounces = 33U;
+    LUMEN_CHECK_HAS_ERROR( TooManyBounces.Validate() );
+
+    FPathTracingDesc ZeroScale;
+    ZeroScale.RenderScale = 0.0F;
+    LUMEN_CHECK_HAS_ERROR( ZeroScale.Validate() );
+
+    FPathTracingDesc BigScale;
+    BigScale.RenderScale = 2.0F;
+    LUMEN_CHECK_HAS_ERROR( BigScale.Validate() );
+
+    FPathTracingDesc NanScale;
+    NanScale.RenderScale = std::numeric_limits<Float32>::quiet_NaN();
+    LUMEN_CHECK_HAS_ERROR( NanScale.Validate() );
+
+    FPathTracingDesc ZeroExposure;
+    ZeroExposure.Exposure = 0.0F;
+    LUMEN_CHECK_HAS_ERROR( ZeroExposure.Validate() );
+
+    FPathTracingDesc InfiniteExposure;
+    InfiniteExposure.Exposure = std::numeric_limits<Float32>::infinity();
+    LUMEN_CHECK_HAS_ERROR( InfiniteExposure.Validate() );
+
+    FPathTracingDesc NoAccumulation;
+    NoAccumulation.TargetSamples = 0U;
+    NoAccumulation.bAccumulate   = false;
+    LUMEN_CHECK_HAS_VALUE( NoAccumulation.Validate() );
+}
+
+LUMEN_TEST( FRenderEnvironment, ValidateRejectsNonFiniteAndOutOfRangeState )
+{
+    LUMEN_CHECK_HAS_VALUE( FRenderEnvironment{}.Validate() );
+
+    FRenderEnvironment DegenerateSun;
+    DegenerateSun.SunDirection = {};
+    LUMEN_CHECK_HAS_ERROR( DegenerateSun.Validate() );
+    LUMEN_CHECK( DegenerateSun.Validate().Error().Message.find( "direction" ) != FString::npos );
+
+    FRenderEnvironment NonFiniteSun;
+    NonFiniteSun.SunColor.X = std::numeric_limits<Float32>::quiet_NaN();
+    LUMEN_CHECK_HAS_ERROR( NonFiniteSun.Validate() );
+    LUMEN_CHECK( NonFiniteSun.Validate().Error().Message.find( "finite" ) != FString::npos );
+
+    FRenderEnvironment NegativeSun;
+    NegativeSun.SunColor.Z = -1.0F;
+    LUMEN_CHECK_HAS_ERROR( NegativeSun.Validate() );
+
+    FRenderEnvironment BadSolarRadius;
+    BadSolarRadius.SunCosAngularRadius = 1.5F;
+    LUMEN_CHECK_HAS_ERROR( BadSolarRadius.Validate() );
+
+    FRenderEnvironment LowTurbidity;
+    LowTurbidity.Turbidity = 0.5F;
+    LUMEN_CHECK_HAS_ERROR( LowTurbidity.Validate() );
+
+    FRenderEnvironment OvercastBeyondRange;
+    OvercastBeyondRange.CloudCoverage = 1.5F;
+    LUMEN_CHECK_HAS_ERROR( OvercastBeyondRange.Validate() );
+
+    FRenderEnvironment FlatClouds;
+    FlatClouds.CloudThickness = 0.0F;
+    LUMEN_CHECK_HAS_ERROR( FlatClouds.Validate() );
+
+    FRenderEnvironment NonFiniteOffset;
+    NonFiniteOffset.CloudWindOffset = std::numeric_limits<Float32>::infinity();
+    LUMEN_CHECK_HAS_ERROR( NonFiniteOffset.Validate() );
 }
 
 } // namespace Lumen

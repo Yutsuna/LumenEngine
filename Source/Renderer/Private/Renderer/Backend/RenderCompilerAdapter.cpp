@@ -141,9 +141,8 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordTransi
         TExpected<RHI::FRHITransition, FRenderError> Resolved = Context.ResolveTransition( Index );
         if ( not Resolved )
         {
-            return MakeUnexpected(
-                FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::RecordFailed,
-                                       .Message = RenderErrorConversionDetail::RenderErrorMessage( Resolved.Error() ) } );
+            return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::RecordFailed,
+                                                          .Message = Internal::RenderErrorMessage( Resolved.Error() ) } );
         }
 
         /**

@@ -45,6 +45,21 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     }
 
     /**
+     * INFO: The shading technique and integrator budget are session-wide and immutable. Start is
+     *       the renderer frontier: neither the technique enum nor the budget is trusted from Runtime.
+     */
+
+    switch ( InDesc.Technique )
+    {
+    case ERenderTechnique::Raster:
+    case ERenderTechnique::PathTracing:
+        break;
+    default:
+        return RendererFailure( ERendererError::InvalidDesc, "Renderer technique is not a defined ERenderTechnique value." );
+    }
+    LUMEN_TRY( InDesc.PathTracing.Validate() );
+
+    /**
      * INFO: Convert the public extent to the RHI extent and select a compatible backend.
      */
 
@@ -86,6 +101,11 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
         AssetInbox.clear();
         AssetFailures.clear();
+        if ( PendingEnvironment )
+        {
+            LUMEN_TRY( PendingEnvironment->Validate() );
+            RenderEnvironment = *PendingEnvironment;
+        }
     }
     LUMEN_TRY( Assets.UploadPending( *Device, Resources->Channel.GetQueue() ) );
     LUMEN_TRY( Assets.ActivatePendingMaterials() );
@@ -104,6 +124,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     const TExpected<void, ERenderExecutorError> Started =
         Executor.Start( FRenderExecutorDesc{ .CommandCapacity = InDesc.CommandCapacity, .InitialExtent = InDesc.Extent }, *this );
     LUMEN_TRY( Started );
+    bStarted = true;
     return {};
 }
 
@@ -150,6 +171,31 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::RequestRe
 
     const TExpected<void, ERenderExecutorError> Result = Executor.Enqueue( FRenderCommand::MakeResize( InExtent ) );
     LUMEN_TRY( Result );
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept
+{
+    LUMEN_TRY( InEnvironment.Validate() );
+
+    if ( Executor.IsRunning() )
+    {
+        FAssetInboxItem Item;
+        Item.Kind        = EAssetInboxKind::EnvironmentUpdate;
+        Item.Environment = InEnvironment;
+        return PublishAssetItem( std::move( Item ) );
+    }
+    if ( bStarted ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidState,
+                                "Environment updates require a running renderer once the session has started." );
+    }
+
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+    PendingEnvironment.Emplace( InEnvironment );
     return {};
 }
 
@@ -315,21 +361,26 @@ Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRendererSession::RequestCreateMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept
 {
     /**
-     * INFO: Identity and retained set are programming-error checks answered synchronously;
-     *       culling definition, duplicates and capacity are registry decisions diagnosed on
-     *       the render thread through DrainAssetFailures.
+     * INFO: Identity, strict shader/surface XOR and surface ranges are programming-error checks
+     *       answered synchronously; culling definition, duplicates and capacity are registry
+     *       decisions diagnosed on the render thread through DrainAssetFailures.
      */
 
-    if ( not InDesc.Id.IsValid() or InDesc.Shaders.Get() == nullptr ) [[unlikely]]
+    if ( not InDesc.Id.IsValid() or InDesc.Shaders.IsValid() == InDesc.Surface.HasValue() ) [[unlikely]]
     {
         return RendererFailure( ERendererError::InvalidDesc,
-                                "Dynamic material creation requires a valid material id and a shader set." );
+                                "Dynamic material creation requires a valid id and exactly one of a shader set or a surface." );
+    }
+    if ( InDesc.Surface )
+    {
+        LUMEN_TRY( InDesc.Surface->Validate() );
     }
 
     FAssetInboxItem Item;
     Item.Kind       = EAssetInboxKind::CreateMaterial;
     Item.MaterialId = InDesc.Id;
     Item.Shaders    = InDesc.Shaders;
+    Item.Surface    = InDesc.Surface;
     Item.Cull       = InDesc.Cull;
     return PublishAssetItem( std::move( Item ) );
 }
@@ -497,7 +548,8 @@ void Lumen::FRendererSession::DrainAssetInbox () noexcept
         }
         case EAssetInboxKind::CreateMaterial:
         {
-            const FRenderMaterialAssetDesc Desc{ .Id = Item.MaterialId, .Shaders = Item.Shaders, .Cull = Item.Cull };
+            const FRenderMaterialAssetDesc Desc{
+                .Id = Item.MaterialId, .Shaders = Item.Shaders, .Surface = Item.Surface, .Cull = Item.Cull };
             const TExpected<void, FRendererError> Registered = Assets.RegisterMaterial( Desc );
             if ( not Registered ) [[unlikely]]
             {
@@ -512,6 +564,9 @@ void Lumen::FRendererSession::DrainAssetInbox () noexcept
             break;
         case EAssetInboxKind::ReleaseMaterial:
             static_cast<void>( Assets.ReleaseMaterial( Item.MaterialId ) );
+            break;
+        case EAssetInboxKind::EnvironmentUpdate:
+            RenderEnvironment = Item.Environment;
             break;
         }
     }

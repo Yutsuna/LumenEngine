@@ -17,6 +17,7 @@
 #include <Rendering/RenderIds.hpp>
 #include <String/String.hpp>
 #include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
 
 namespace Lumen
 {
@@ -86,16 +87,46 @@ struct FRenderGeometryAssetDesc final
 };
 
 /**
+ * @struct FSurfaceDesc
+ * @brief Physically based surface (principled BSDF subset), authored as data, never as shader code.
+ * @details The path tracing pass consumes it directly; Emission is sampled by next-event estimation.
+ *          Metallic wins over Transmission when both are non-zero: `IsRefractive()` is the single
+ *          C++ statement of that precedence. Registration validates every value: all finite,
+ *          Metallic/Roughness/Transmission/Clearcoat in [0, 1], IOR >= 1 and EmissionStrength >= 0.
+ *          Anisotropy is deliberately absent: the geometry contract carries no tangents.
+ */
+struct RENDERER_EXPORT FSurfaceDesc final
+{
+    Maths::FVec3f BaseColor  = { 0.8F, 0.8F, 0.8F };
+    Float32 Metallic         = 0.0F;
+    Float32 Roughness        = 0.5F;
+    Float32 Transmission     = 0.0F;
+    Float32 IOR              = 1.5F;
+    Float32 Clearcoat        = 0.0F;
+    Maths::FVec3f Emission   = { 0.0F, 0.0F, 0.0F };
+    Float32 EmissionStrength = 0.0F;
+
+    /** @return True when refraction is active; Metallic suppresses Transmission when both are non-zero. */
+    [[nodiscard]] Bool IsRefractive () const noexcept;
+
+    /** @return InvalidDesc naming the offending value when a surface leaves its validated range. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
+
+/**
  * @struct FRenderMaterialAssetDesc
- * @brief Session-side material: the shared shader set and authored culling for one material id.
- * @details The shader set is the immutable set returned by the shader service (or the session
- *          default wrapped once by the provider); it is retained by shared ownership so pipeline
- *          cache keys derived from its identity can never dangle.
+ * @brief Session-side material: either a shared shader set or a data-only surface, plus authored culling.
+ * @details Strict XOR: exactly one of `Shaders` and `Surface` is authored. The shader set is the
+ *          immutable set returned by the shader service (or the session default wrapped once by the
+ *          provider), retained by shared ownership so pipeline cache keys derived from its identity
+ *          can never dangle. A surface material has no shader set; under Raster it draws through the
+ *          pinned session-default pipeline without a BaseColor tint (that extension is future work).
  */
 struct FRenderMaterialAssetDesc final
 {
     FRenderMaterialId Id;
     TSharedPtr<const FRenderShaderSet> Shaders;
+    TOptional<FSurfaceDesc> Surface{};
     ERenderCullMode Cull = ERenderCullMode::Back;
 };
 

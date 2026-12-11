@@ -39,10 +39,7 @@ struct FRenderPassHandle
 {
     UInt32 Ordinal = InvalidRenderPassOrdinal;
 
-    [[nodiscard]] constexpr Bool IsValid () const noexcept
-    {
-        return Ordinal != InvalidRenderPassOrdinal;
-    }
+    [[nodiscard]] constexpr Bool IsValid () const noexcept;
 
     friend constexpr auto operator<=>( const FRenderPassHandle &, const FRenderPassHandle & ) = default;
 };
@@ -182,10 +179,7 @@ struct FRenderTransition
     ERenderTransitionRecordPoint RecordPoint = ERenderTransitionRecordPoint::BeforePass;
     TOptional<RHI::FRHITransition> RHITransition;
 
-    [[nodiscard]] constexpr Bool IsQueueTransfer () const noexcept
-    {
-        return SourceQueue != DestinationQueue;
-    }
+    [[nodiscard]] constexpr Bool IsQueueTransfer () const noexcept;
 };
 
 /**
@@ -257,3 +251,5 @@ struct FRenderError
 using FRenderExpected = TExpected<void, FRenderError>;
 
 } // namespace Lumen
+
+#include "Inline/RenderGraphTypes.inl"

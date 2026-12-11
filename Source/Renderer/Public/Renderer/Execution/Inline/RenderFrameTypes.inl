@@ -1,0 +1,128 @@
+/**
+ * @file RenderFrameTypes.inl
+ * @brief Inline validation of the render session value contracts.
+ */
+
+#pragma once
+
+#include <Renderer/Execution/RenderFrameTypes.hpp>
+
+#include <Maths/Scalar.hpp>
+
+/**
+ * Public
+ */
+
+/**
+ * FRenderExtent3D
+ */
+
+constexpr Lumen::Bool Lumen::FRenderExtent3D::IsValid () const noexcept
+{
+    return Width > 0U and Height > 0U and Depth > 0U;
+}
+
+/**
+ * FRenderCommand
+ */
+
+constexpr Lumen::FRenderCommand Lumen::FRenderCommand::MakeRender ( const FRenderFrameRequest InRequest ) noexcept
+{
+    FRenderCommand Command;
+    Command.Type  = ERenderCommandType::RenderLatest;
+    Command.Frame = InRequest;
+    return Command;
+}
+
+/* */
+
+constexpr Lumen::FRenderCommand Lumen::FRenderCommand::MakeResize ( const FRenderExtent3D InExtent ) noexcept
+{
+    FRenderCommand Command;
+    Command.Type   = ERenderCommandType::Resize;
+    Command.Extent = InExtent;
+    return Command;
+}
+
+/* */
+
+constexpr Lumen::FRenderCommand Lumen::FRenderCommand::MakeSimple ( const ERenderCommandType InType ) noexcept
+{
+    FRenderCommand Command;
+    Command.Type = InType;
+    return Command;
+}
+
+/**
+ * RenderFailure
+ */
+
+inline Lumen::TUnexpected<Lumen::FRendererError> Lumen::RendererFailure ( const ERendererError InCode,
+                                                                          FString InMessage ) noexcept
+{
+    return MakeUnexpected<FRendererError>( { .Code = InCode, .Message = std::move( InMessage ) } );
+}
+
+/**
+ * FPathTracingDesc
+ */
+
+inline Lumen::TExpected<void, Lumen::FRendererError> Lumen::FPathTracingDesc::Validate () const noexcept
+{
+    if ( MaxBounces < 1U or MaxBounces > 32U ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing MaxBounces must be in [1, 32]." );
+    }
+    if ( not Lumen::Maths::IsFinite( RenderScale ) or RenderScale <= 0.0F or RenderScale > 1.0F ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing RenderScale must be finite and in (0, 1]." );
+    }
+    if ( not Lumen::Maths::IsFinite( Exposure ) or Exposure <= 0.0F ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing Exposure must be finite and > 0." );
+    }
+    return {};
+}
+
+/**
+ * FRenderEnvironment
+ */
+
+inline Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderEnvironment::Validate () const noexcept
+{
+    constexpr Float32 MinimumSunDirectionLengthSquared = 1.0e-12F;
+
+    if ( not SunDirection.IsFinite() or not SunColor.IsFinite() or not Lumen::Maths::IsFinite( SunCosAngularRadius ) or
+         not Lumen::Maths::IsFinite( Turbidity ) or not Lumen::Maths::IsFinite( CloudCoverage ) or
+         not Lumen::Maths::IsFinite( CloudDensity ) or not Lumen::Maths::IsFinite( CloudAltitude ) or
+         not Lumen::Maths::IsFinite( CloudThickness ) or not Lumen::Maths::IsFinite( CloudWindOffset ) ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Environment values must all be finite." );
+    }
+    if ( SunDirection.LengthSquared() <= MinimumSunDirectionLengthSquared ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Environment sun direction must be non-degenerate." );
+    }
+    if ( SunColor.X < 0.0F or SunColor.Y < 0.0F or SunColor.Z < 0.0F ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Environment sun color must not be negative." );
+    }
+    if ( SunCosAngularRadius <= 0.0F or SunCosAngularRadius > 1.0F ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Environment sun cosine angular radius must be in (0, 1]." );
+    }
+    if ( Turbidity < 1.0F ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Environment turbidity must be at least 1." );
+    }
+    if ( CloudCoverage < 0.0F or CloudCoverage > 1.0F ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Environment cloud coverage must be in [0, 1]." );
+    }
+    if ( CloudDensity < 0.0F or CloudAltitude < 0.0F or CloudThickness <= 0.0F ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( ERendererError::InvalidDesc,
+                                       "Environment cloud density/altitude must be non-negative and thickness > 0." );
+    }
+    return {};
+}

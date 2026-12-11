@@ -161,10 +161,8 @@ Lumen::TUniquePtr<Lumen::IRenderCompiledFrame> Lumen::FRenderFrameBuilderAdapter
     TExpected<FCompiledRenderGraph, FRenderError> Compiled = std::move( *Graph ).Compile();
     if ( not Compiled )
     {
-        // The public builder interface returns a bare pointer, so compilation failure has no
-        // error channel: this log is the terminal diagnostic for the graph error.
         LUMEN_LOG_ERROR( LogRenderFrameBuilder, "Render graph compilation failed: {}",
-                         RenderErrorConversionDetail::RenderErrorMessage( Compiled.Error() ) );
+                         Internal::RenderErrorMessage( Compiled.Error() ) );
         return nullptr;
     }
 

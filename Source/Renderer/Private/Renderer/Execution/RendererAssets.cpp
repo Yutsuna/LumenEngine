@@ -19,10 +19,15 @@ namespace
 
 Lumen::TExpected<void, Lumen::FRendererError> ValidateMaterialDesc ( const Lumen::FRenderMaterialAssetDesc &InDesc ) noexcept
 {
-    if ( not InDesc.Id.IsValid() or InDesc.Shaders.Get() == nullptr ) [[unlikely]]
+    if ( not InDesc.Id.IsValid() or InDesc.Shaders.IsValid() == InDesc.Surface.HasValue() ) [[unlikely]]
     {
-        return Lumen::RendererFailure( Lumen::ERendererError::InvalidDesc,
-                                       "Material registration requires a valid material id and a shader set." );
+        return Lumen::RendererFailure(
+            Lumen::ERendererError::InvalidDesc,
+            "Material registration requires a valid id and exactly one of a shader set or a surface." );
+    }
+    if ( InDesc.Surface )
+    {
+        LUMEN_TRY( InDesc.Surface->Validate() );
     }
 
     switch ( InDesc.Cull )
@@ -185,7 +190,8 @@ Lumen::FRendererAssets::RegisterMaterial ( const FRenderMaterialAssetDesc &InDes
         return RendererFailure( ERendererError::CapacityExceeded, "Material capacity exceeded." );
     }
 
-    Materials.push_back( FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Cull = InDesc.Cull } );
+    Materials.push_back(
+        FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Surface = InDesc.Surface, .Cull = InDesc.Cull } );
     return {};
 }
 
@@ -217,7 +223,8 @@ Lumen::FRendererAssets::RegisterPendingMaterial ( const FRenderMaterialAssetDesc
         }
     }
 
-    PendingMaterials.push_back( FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Cull = InDesc.Cull } );
+    PendingMaterials.push_back(
+        FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Surface = InDesc.Surface, .Cull = InDesc.Cull } );
     return {};
 }
 

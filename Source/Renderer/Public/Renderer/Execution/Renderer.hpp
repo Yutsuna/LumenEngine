@@ -43,6 +43,8 @@ struct RENDERER_EXPORT FRendererDesc final
     ERendererBackend Backend = ERendererBackend::Auto;
     USize CommandCapacity    = 64ULL;
     FRenderShaderSet Shaders;
+    ERenderTechnique Technique = ERenderTechnique::Raster;
+    FPathTracingDesc PathTracing{};
     USize ProxyCapacity = 256ULL;
     USize AssetCapacity = 64ULL;
     FRenderFrameReadbackDesc Readback;
@@ -70,6 +72,14 @@ public:
 
     /** @brief Enqueues a resize applied on the render thread. */
     [[nodiscard]] TExpected<void, FRendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
+
+    /**
+     * @brief Pushes session-side environment state (generation included) to the renderer.
+     * @details Before Start this is a control-time value like RegisterGeometry; afterwards it crosses
+     *          the ordered asset inbox and is applied at its head before the next frame. Invalid
+     *          values fail synchronously with InvalidDesc; after a stopped session, InvalidState.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept;
 
     /** @brief Drains queued commands, then stops the render thread. Idempotent. */
     void RequestStop () noexcept;
@@ -124,7 +134,9 @@ public:
 
     /** @brief Promotes the latest status. Only one reader thread may call this function. */
     void SwapStatusBuffers () noexcept;
+
     [[nodiscard]] const FRenderFrameStatus &GetStatus () const noexcept;
+
     /**
      * @brief Returns the diagnostic of the last failed frame phase, if any.
      * @details Promoted together with the status by `SwapStatusBuffers()`; empty when the

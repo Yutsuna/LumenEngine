@@ -359,6 +359,55 @@ LUMEN_TEST( ValidateRenderGeometry, AcceptsTrianglesAndRejectsMalformedSpans )
                       ERenderAssetError::InvalidDesc );
 }
 
+LUMEN_TEST( FSurfaceDesc, ValidateChecksFinitenessRangesAndMetallicPrecedence )
+{
+    LUMEN_CHECK_HAS_VALUE( FSurfaceDesc{}.Validate() );
+    LUMEN_CHECK_FALSE( FSurfaceDesc{}.IsRefractive() );
+
+    FSurfaceDesc Refractive;
+    Refractive.Transmission = 1.0F;
+    LUMEN_CHECK_HAS_VALUE( Refractive.Validate() );
+    LUMEN_CHECK_TRUE( Refractive.IsRefractive() );
+
+    /**
+     * INFO: Both non-zero is legal data; Metallic wins. The shader reads the same rule through the
+     *       packed surface, so the precedence is pinned here without needing a device.
+     */
+
+    Refractive.Metallic = 1.0F;
+    LUMEN_CHECK_HAS_VALUE( Refractive.Validate() );
+    LUMEN_CHECK_FALSE( Refractive.IsRefractive() );
+
+    FSurfaceDesc OverMetallic;
+    OverMetallic.Metallic = 1.5F;
+    LUMEN_CHECK_HAS_ERROR( OverMetallic.Validate() );
+
+    FSurfaceDesc NegativeRoughness;
+    NegativeRoughness.Roughness = -0.1F;
+    LUMEN_CHECK_HAS_ERROR( NegativeRoughness.Validate() );
+
+    FSurfaceDesc NanTransmission;
+    NanTransmission.Transmission = std::numeric_limits<Float32>::quiet_NaN();
+    LUMEN_CHECK_HAS_ERROR( NanTransmission.Validate() );
+
+    FSurfaceDesc InfiniteClearcoat;
+    InfiniteClearcoat.Clearcoat = std::numeric_limits<Float32>::infinity();
+    LUMEN_CHECK_HAS_ERROR( InfiniteClearcoat.Validate() );
+
+    FSurfaceDesc TooLowIor;
+    TooLowIor.IOR = 0.5F;
+    LUMEN_CHECK_HAS_ERROR( TooLowIor.Validate() );
+    LUMEN_CHECK( TooLowIor.Validate().Error().Message.find( "IOR" ) != FString::npos );
+
+    FSurfaceDesc NegativeEmission;
+    NegativeEmission.EmissionStrength = -1.0F;
+    LUMEN_CHECK_HAS_ERROR( NegativeEmission.Validate() );
+
+    FSurfaceDesc NanBaseColor;
+    NanBaseColor.BaseColor.Y = std::numeric_limits<Float32>::quiet_NaN();
+    LUMEN_CHECK_HAS_ERROR( NanBaseColor.Validate() );
+}
+
 LUMEN_TEST( FRenderAssetRegistry, UnregisterRemovesOnlyTheNamedAsset )
 {
     const auto Device = MakeTestDevice();

@@ -8,7 +8,9 @@
 #include <Concepts/TriviallyCopyable.hpp>
 #include <Core/CoreTypes.hpp>
 
+#include <Maths/Vec.hpp>
 #include <String/String.hpp>
+#include <Templates/Expected.hpp>
 #include <Templates/Unexpected.hpp>
 
 #include <utility>
@@ -26,10 +28,7 @@ struct FRenderExtent3D final
     UInt32 Height = 1U;
     UInt32 Depth  = 1U;
 
-    [[nodiscard]] constexpr Bool IsValid () const noexcept
-    {
-        return Width > 0U and Height > 0U and Depth > 0U;
-    }
+    [[nodiscard]] constexpr Bool IsValid () const noexcept;
 
     friend constexpr auto operator<=>( const FRenderExtent3D &, const FRenderExtent3D & ) = default;
 };
@@ -67,28 +66,9 @@ struct FRenderCommand
     FRenderFrameRequest Frame{};
     FRenderExtent3D Extent{};
 
-    [[nodiscard]] static constexpr FRenderCommand MakeRender ( const FRenderFrameRequest InRequest ) noexcept
-    {
-        FRenderCommand Command;
-        Command.Type  = ERenderCommandType::RenderLatest;
-        Command.Frame = InRequest;
-        return Command;
-    }
-
-    [[nodiscard]] static constexpr FRenderCommand MakeResize ( const FRenderExtent3D InExtent ) noexcept
-    {
-        FRenderCommand Command;
-        Command.Type   = ERenderCommandType::Resize;
-        Command.Extent = InExtent;
-        return Command;
-    }
-
-    [[nodiscard]] static constexpr FRenderCommand MakeSimple ( const ERenderCommandType InType ) noexcept
-    {
-        FRenderCommand Command;
-        Command.Type = InType;
-        return Command;
-    }
+    [[nodiscard]] static constexpr FRenderCommand MakeRender ( const FRenderFrameRequest InRequest ) noexcept;
+    [[nodiscard]] static constexpr FRenderCommand MakeResize ( const FRenderExtent3D InExtent ) noexcept;
+    [[nodiscard]] static constexpr FRenderCommand MakeSimple ( const ERenderCommandType InType ) noexcept;
 };
 
 /**
@@ -142,10 +122,64 @@ struct FRendererError final
 };
 
 /** @brief Creates a facade failure at its point of origin (validation, state checks). */
-[[nodiscard]] inline TUnexpected<FRendererError> RendererFailure ( const ERendererError InCode, FString InMessage ) noexcept
+[[nodiscard]] inline TUnexpected<FRendererError> RendererFailure ( const ERendererError InCode, FString InMessage ) noexcept;
+
+/**
+ * @enum ERenderTechnique
+ * @brief Session-wide shading technique, immutable for the session (hybrid switching is future work).
+ */
+enum class ERenderTechnique : UInt8
 {
-    return MakeUnexpected<FRendererError>( { .Code = InCode, .Message = std::move( InMessage ) } );
-}
+    Raster,
+    PathTracing,
+};
+
+/**
+ * @struct FPathTracingDesc
+ * @brief Integrator budget of one path tracing session; validated at session open.
+ */
+struct FPathTracingDesc final
+{
+    UInt32 MaxBounces    = 8U;    /**< 1..32 (compile-time loop bound in the shader). */
+    UInt32 TargetSamples = 1024U; /**< Accumulation stops here; 0 = never. Ignored when bAccumulate is false. */
+    Float32 RenderScale  = 1.0F;  /**< Internal accumulation resolution scale, (0, 1]. */
+    Float32 Exposure     = 1.0F;  /**< Linear exposure applied by the resolve pass, finite and > 0. */
+    Bool bAccumulate     = true;  /**< false = one sample per frame, no temporal averaging. */
+
+    /** @return InvalidDesc naming the offending field when a budget leaves its validated range. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
+
+/**
+ * @struct FRenderEnvironment
+ * @brief Session-side environment state pushed by the Runtime environment provider.
+ * @details Default is a clear midday sky, so a PathTracing session with no environment call
+ *          still renders daylight. Radiometric convention (single, frozen): SunColor is the
+ *          perpendicular solar irradiance (already folding Intensity and airmass extinction);
+ *          disc radiance = SunColor / sunSolidAngle with sunSolidAngle = 2pi(1 - SunCosAngularRadius);
+ *          uniform-cone NEE (pdf = 1/sunSolidAngle) therefore contributes SunColor * cosTheta * BRDF.
+ *          CloudWindOffset is provider-integrated metres: non-zero WindSpeed therefore
+ *          invalidates accumulation continuously (documented behavior). The provider wraps it
+ *          modulo a whole number of noise cells at integration time, so Float32 precision survives
+ *          arbitrarily long sessions; the wrap shifts the noise by whole cells in one frame (accepted).
+ */
+struct FRenderEnvironment final
+{
+    Maths::FVec3f SunDirection  = { 0.0F, 1.0F, 0.0F };
+    Maths::FVec3f SunColor      = { 1.0F, 1.0F, 1.0F };
+    Float32 SunCosAngularRadius = 0.9999893F; /**< cos(0.265deg): the solar RADIUS, not its diameter. */
+    Float32 Turbidity           = 2.0F;
+    Float32 CloudCoverage       = 0.4F; /**< 0 clear .. 1 overcast. */
+    Float32 CloudDensity        = 1.0F;
+    Float32 CloudAltitude       = 1500.0F; /**< Metres. */
+    Float32 CloudThickness      = 1200.0F; /**< Metres (slab thickness actually marched). */
+    Float32 CloudWindOffset     = 0.0F;    /**< Metres, integrated by the provider. */
+    UInt32 CloudSeed            = 0U;
+    UInt64 Generation           = 0ULL; /**< Bumped by the provider on every authored change. */
+
+    /** @return InvalidDesc when a value is non-finite, the sun direction is degenerate or a range is violated. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
 
 /**
  * @enum ERenderFrameResult
@@ -206,3 +240,5 @@ static_assert( Concepts::CTriviallyCopyable<FRenderCommand> );
 static_assert( Concepts::CTriviallyCopyable<FRenderFrameStatus> );
 
 } // namespace Lumen
+
+#include "Inline/RenderFrameTypes.inl"

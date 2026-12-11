@@ -9,6 +9,8 @@
 #include <Algo/Any.hpp>
 #include <Algo/Find.hpp>
 
+#include <Maths/Scalar.hpp>
+
 #include <RHI/Commands/IRHICommandAllocator.hpp>
 #include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
@@ -23,16 +25,10 @@
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
 #include <cstring>
-#include <limits>
 #include <utility>
 
 namespace
 {
-
-/** @brief Squared-length floor: a shorter normal would normalize into a NaN/black pixel in PT. */
-inline constexpr Lumen::Float32 MinimumNormalLengthSquared = 1.0e-12F;
-
-/* */
 
 /**
  * @return True when the descriptor carries a valid id and the shared span validation passes.
@@ -148,76 +144,6 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
 /**
  * Public
  */
-
-Lumen::TExpected<void, Lumen::ERenderAssetError>
-Lumen::ValidateRenderGeometry ( const Lumen::FRenderGeometrySpans &InSpans ) noexcept
-{
-    /**
-     * INFO: Shape first: nonempty triangles whose optional colors and normals match the position
-     *       count, with counts that fit the uploaded UInt32 index layout.
-     */
-
-    const Lumen::USize MaxCount = static_cast<Lumen::USize>( std::numeric_limits<Lumen::UInt32>::max() );
-    if ( InSpans.Positions.size() < 3ULL or InSpans.Indices.size() < 3ULL or ( InSpans.Indices.size() % 3ULL ) != 0ULL or
-         ( not InSpans.Colors.empty() and InSpans.Colors.size() != InSpans.Positions.size() ) or
-         ( not InSpans.Normals.empty() and InSpans.Normals.size() != InSpans.Positions.size() ) or
-         InSpans.Positions.size() > MaxCount or InSpans.Indices.size() > MaxCount )
-    {
-        return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
-    }
-
-    /**
-     * INFO: Every index must reference an existing position.
-     */
-
-    const Lumen::Bool bHasDanglingIndex =
-        Lumen::Algo::AnyOf( InSpans.Indices, [&InSpans] ( const Lumen::UInt32 InIndex ) noexcept -> Lumen::Bool
-    {
-        return static_cast<Lumen::USize>( InIndex ) >= InSpans.Positions.size();
-    } );
-    if ( bHasDanglingIndex ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
-    }
-
-    /**
-     * INFO: Every authored normal must be finite and non-degenerate: "PT normalizes" would turn a
-     *       zero/NaN normal into a black pixel, silently. IsFinite comes first so a NaN cannot pass
-     *       the squared-length comparison.
-     */
-
-    const Lumen::Bool bHasInvalidNormal =
-        Lumen::Algo::AnyOf( InSpans.Normals, [] ( const Lumen::Maths::FVec3f &InNormal ) noexcept -> Lumen::Bool
-    {
-        return not InNormal.IsFinite() or InNormal.LengthSquared() <= MinimumNormalLengthSquared;
-    } );
-    if ( bHasInvalidNormal ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
-    }
-    return {};
-}
-
-/* */
-
-Lumen::FRendererError Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::FRendererError> LUMEN_UNUSED InTag,
-                                            const Lumen::ERenderAssetError InError ) noexcept
-{
-    switch ( InError )
-    {
-    case Lumen::ERenderAssetError::InvalidDesc:
-        return { .Code    = Lumen::ERendererError::InvalidDesc,
-                 .Message = "Geometry must be nonempty triangles referencing existing positions, with matching "
-                            "optional colors and normals (finite, non-degenerate), and UInt32-fitting counts." };
-    case Lumen::ERenderAssetError::CapacityExceeded:
-        return { .Code = Lumen::ERendererError::CapacityExceeded, .Message = "Geometry asset capacity exceeded." };
-    case Lumen::ERenderAssetError::RHIError:
-        return { .Code = Lumen::ERendererError::RHIError, .Message = "Geometry asset operation failed in the backend." };
-    }
-    return { .Code = Lumen::ERendererError::RHIError, .Message = "Geometry asset operation failed." };
-}
-
-/* */
 
 Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity ) noexcept : Capacity( InCapacity )
 {

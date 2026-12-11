@@ -422,9 +422,18 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
         }
 
         const FRenderMaterialAsset *Material = InAssets.FindMaterial( Proxy.MaterialId );
+
+        /**
+         * INFO: A surface material carries data, not shaders. Under Raster it deliberately uses the
+         *       pinned session-default pipeline (no BaseColor tint yet); its authored culling is
+         *       ignored until a raster constant path exists. Without this branch the null shader
+         *       set would be dereferenced by GetOrCreatePipeline.
+         */
+
+        const Bool bSurfaceMaterial = Material != nullptr and not Material->Shaders.IsValid();
         TSharedPtr<const FRenderShaderSet> ShaderSet;
         ERenderCullMode Cull = ERenderCullMode::Back;
-        if ( Material != nullptr )
+        if ( Material != nullptr and not bSurfaceMaterial )
         {
             ShaderSet = Material->Shaders;
             Cull      = Material->Cull;
@@ -436,10 +445,18 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
         else if ( DefaultShaderSet.IsValid() )
         {
             ShaderSet = DefaultShaderSet;
+            Cull      = ERenderCullMode::Back;
             if ( not LastFallbackMaterial or *LastFallbackMaterial != Proxy.MaterialId )
             {
                 LastFallbackMaterial.Emplace( Proxy.MaterialId );
-                if ( Proxy.MaterialId.IsValid() )
+                if ( bSurfaceMaterial )
+                {
+                    LUMEN_LOG_WARNING( LogRenderForwardPass,
+                                       "Visible proxy material {} is a data-only surface; the pinned session-default "
+                                       "raster pipeline is used without a BaseColor tint.",
+                                       ToString( Proxy.MaterialId.GetValue() ) );
+                }
+                else if ( Proxy.MaterialId.IsValid() )
                 {
                     LUMEN_LOG_WARNING( LogRenderForwardPass,
                                        "Visible proxy material asset {} is not registered; session default material used.",
@@ -473,7 +490,13 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
             return RendererFailure( ERendererError::GraphFailed, "A visible proxy has no transform in the current snapshot." );
         }
 
-        LUMEN_EXPECT( Pipeline, GetOrCreatePipeline( InDevice, ShaderSet, Cull, false ) );
+        /**
+         * INFO: A surface resolves to the pinned (default set, Back) key, a guaranteed cache hit:
+         *       no pipeline is created and no null shader set is ever dereferenced.
+         */
+
+        LUMEN_EXPECT( Pipeline, bSurfaceMaterial ? GetOrCreatePipeline( InDevice, DefaultShaderSet, ERenderCullMode::Back, false )
+                                                 : GetOrCreatePipeline( InDevice, ShaderSet, Cull, false ) );
         if ( Pipeline.Get() != BoundPipeline )
         {
             LUMEN_TRY( InCommandList.SetPipeline( Pipeline ) );
