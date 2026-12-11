@@ -184,7 +184,7 @@ Lumen::Bool Lumen::FRenderSession::IsActive () const noexcept
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FGeometryDesc::Validate () const noexcept
 {
-    LUMEN_TRY( ValidateRenderGeometry( Positions, Colors, Indices ) );
+    LUMEN_TRY( ValidateRenderGeometry( { .Positions = Positions, .Colors = Colors, .Normals = Normals, .Indices = Indices } ) );
     return {};
 }
 

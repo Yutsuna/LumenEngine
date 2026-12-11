@@ -79,12 +79,16 @@ private:
  * @details The engine allocates the identifier and copies these borrowed spans before the
  *          request returns. A successful reply means "validated, copied, lease created";
  *          not "uploaded": device visibility is guaranteed from the first frame recorded
- *          after the ordered creation is drained on the render thread.
+ *          after the ordered creation is drained on the render thread. Normals is optional:
+ *          empty means no authored normals (the path tracing pass derives face normals);
+ *          otherwise one finite, non-degenerate normal per position, validated through the
+ *          shared `FRenderGeometrySpans` core and copied into the lease state.
  */
 struct RUNTIME_EXPORT FGeometryDesc final
 {
     TSpan<const Maths::FVec3f> Positions;
     TSpan<const Maths::FVec3f> Colors{};
+    TSpan<const Maths::FVec3f> Normals{};
     TSpan<const UInt32> Indices;
 
     /** @return InvalidDesc with the shared span requirements when the shapes are malformed. */

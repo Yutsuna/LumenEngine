@@ -341,6 +341,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             .Id        = Entry->Id,
             .Positions = { Entry->Positions.data(), Entry->Positions.size() },
             .Colors    = { Entry->Colors.data(), Entry->Colors.size() },
+            .Normals   = { Entry->Normals.data(), Entry->Normals.size() },
             .Indices   = { Entry->Indices.data(), Entry->Indices.size() },
         };
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterGeometry( GeometryDesc );

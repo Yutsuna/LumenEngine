@@ -41,6 +41,7 @@ namespace Runtime
             FRenderGeometryId Id;
             TVector<Maths::FVec3f> Positions;
             TVector<Maths::FVec3f> Colors;
+            TVector<Maths::FVec3f> Normals;
             TVector<UInt32> Indices;
 
         private:

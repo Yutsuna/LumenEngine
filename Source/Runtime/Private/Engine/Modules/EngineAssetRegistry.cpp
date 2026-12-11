@@ -31,6 +31,10 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineAssetRegistry::CreateGeometr
     {
         Entry->Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
     }
+    if ( not InDesc.Normals.empty() )
+    {
+        Entry->Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
+    }
     Entry->Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
 
     Geometries.push_back( Entry );
