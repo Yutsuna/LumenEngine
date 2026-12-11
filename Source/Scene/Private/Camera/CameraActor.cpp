@@ -94,10 +94,13 @@ void Lumen::ACameraActor::Handle ( const FCameraActivePayload &InActive ) noexce
 
 void Lumen::ACameraActor::PublishPose ( const Maths::FMat4x4f &InWorldTransform ) noexcept
 {
-    const Maths::FVec3f Eye     = { InWorldTransform[3].Data[0], InWorldTransform[3].Data[1], InWorldTransform[3].Data[2] };
-    const Maths::FVec3f Forward = { InWorldTransform[2].Data[0], InWorldTransform[2].Data[1], InWorldTransform[2].Data[2] };
-    const Maths::FVec3f Up      = { InWorldTransform[1].Data[0], InWorldTransform[1].Data[1], InWorldTransform[1].Data[2] };
-    const Maths::FMat4x4f View  = Maths::FMat4x4f::LookAt( Eye, Eye + Forward, Up );
+    const Maths::FVec3f Eye =
+        Maths::FVec3f{ InWorldTransform[3].Data[0], InWorldTransform[3].Data[1], InWorldTransform[3].Data[2] };
+    const Maths::FVec3f Forward =
+        Maths::FVec3f{ InWorldTransform[2].Data[0], InWorldTransform[2].Data[1], InWorldTransform[2].Data[2] };
+    const Maths::FVec3f Up =
+        Maths::FVec3f{ InWorldTransform[1].Data[0], InWorldTransform[1].Data[1], InWorldTransform[1].Data[2] };
+    const Maths::FMat4x4f View = Maths::FMat4x4f::LookAt( Eye, Eye + Forward, Up );
 
     SetTransform( InWorldTransform );
     if ( const TExpected<void, ECameraComponentError> Result = Cameras->SetView( GetId(), View ); not Result )

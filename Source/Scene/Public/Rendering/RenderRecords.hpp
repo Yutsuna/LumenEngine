@@ -151,9 +151,9 @@ struct SCENE_EXPORT FRenderLightRecord final
 {
     FRenderProxyId ProxyId;
     ERenderLightType Type   = ERenderLightType::Directional;
-    Maths::FVec3f Color     = { 1.0F };
+    Maths::FVec3f Color     = Maths::FVec3f{ 1.0F };
     Float32 Intensity       = 1.0F;
-    Maths::FVec3f Direction = { 0.0F, 0.0F, -1.0F };
+    Maths::FVec3f Direction = Maths::FVec3f{ 0.0F, 0.0F, -1.0F };
     Maths::FVec3f Position;
     Float32 Range           = 0.0F;
     Float32 InnerConeAngle  = 0.0F;
