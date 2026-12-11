@@ -8,8 +8,16 @@
 
 /**
  * @brief Slab test over the interval [InTMin, InTMax].
- * @param InInverseDirection SafeInverse( ray direction ), computed once per ray by the caller: the
- *        inverse is loop invariant and a division per node visit is wasted work.
+ * @details The inverse direction is pre-computed by the caller to avoid division per node visit.
+ *
+ * @param InOrigin Ray origin.
+ * @param InInverseDirection SafeInverse( ray direction ), computed once per ray by the caller.
+ * @param InTMin Minimum slab test parameter.
+ * @param InTMax Maximum slab test parameter.
+ * @param InBoundsMin Minimum bounds of the AABB.
+ * @param InBoundsMax Maximum bounds of the AABB.
+ *
+ * @return True if the ray intersects the AABB, false otherwise.
  */
 bool RayIntersectsAabb ( const vec3 InOrigin,
                          const vec3 InInverseDirection,

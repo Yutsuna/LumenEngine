@@ -20,13 +20,16 @@ vec3 FresnelSchlick ( const float InCosine, const vec3 InNormalIncidence )
 
 /**
  * @brief Exact unpolarized Fresnel reflectance of a dielectric interface.
+
  * @param InCosIncident Cosine between the normal and the incident direction, on the incident side.
  * @param InRelativeIor Index of the transmitting medium divided by the index of the incident medium.
  *        Entering glass from air is Ior, leaving it is 1 / Ior. Returns 1 under total internal reflection.
+ *
+ * @return Fresnel reflectance.
  */
 float FresnelDielectric ( const float InCosIncident, const float InRelativeIor )
 {
-    const float CosIncident = Saturate( InCosIncident );
+    const float CosIncident           = Saturate( InCosIncident );
     const float SinTransmittedSquared = ( 1.0 - Square( CosIncident ) ) / Square( InRelativeIor );
     if ( SinTransmittedSquared >= 1.0 )
     {
@@ -34,8 +37,9 @@ float FresnelDielectric ( const float InCosIncident, const float InRelativeIor )
     }
 
     const float CosTransmitted = sqrt( 1.0 - SinTransmittedSquared );
-    const float Parallel       = ( InRelativeIor * CosIncident - CosTransmitted ) / ( InRelativeIor * CosIncident + CosTransmitted );
-    const float Perpendicular  = ( CosIncident - InRelativeIor * CosTransmitted ) / ( CosIncident + InRelativeIor * CosTransmitted );
+    const float Parallel = ( InRelativeIor * CosIncident - CosTransmitted ) / ( InRelativeIor * CosIncident + CosTransmitted );
+    const float Perpendicular =
+        ( CosIncident - InRelativeIor * CosTransmitted ) / ( CosIncident + InRelativeIor * CosTransmitted );
     return 0.5 * ( Square( Parallel ) + Square( Perpendicular ) );
 }
 

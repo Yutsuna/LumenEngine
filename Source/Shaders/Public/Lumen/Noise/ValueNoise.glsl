@@ -14,7 +14,7 @@
 float HashFloat2 ( const vec2 InValue )
 {
     vec3 Scrambled = fract( vec3( InValue.xyx ) * 0.1031 );
-    Scrambled     += dot( Scrambled, Scrambled.yzx + 33.33 );
+    Scrambled += dot( Scrambled, Scrambled.yzx + 33.33 );
     return fract( ( Scrambled.x + Scrambled.y ) * Scrambled.z );
 }
 
@@ -52,9 +52,9 @@ float FbmValueNoiseTiled ( const vec2 InPoint, const float InBasePeriod )
 
     for ( int Octave = 0; Octave < LUMEN_FBM_OCTAVES; Octave++ )
     {
-        Sum       += Amplitude * ValueNoiseTiled( Point, Period );
-        Point     *= 2.0;
-        Period    *= 2.0;
+        Sum += Amplitude * ValueNoiseTiled( Point, Period );
+        Point *= 2.0;
+        Period *= 2.0;
         Amplitude *= 0.5;
     }
     return Sum;

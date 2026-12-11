@@ -8,13 +8,16 @@
 
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/Random/Pcg.glsl>
-#include <Lumen/Sampling/Cone.glsl>
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 #include <Lumen/PathTracing/Lighting/LightSample.glsl>
+#include <Lumen/Random/Pcg.glsl>
+#include <Lumen/Sampling/Cone.glsl>
 
 const float SunMinSolidAngle = 1.0e-6;
 
+/**
+ * @brief Clamps the sun's solid angle to avoid numerical instability.
+ */
 float SunSolidAngle ()
 {
     return max( Frame.Sun.SolidAngle, SunMinSolidAngle );
@@ -22,7 +25,9 @@ float SunSolidAngle ()
 
 /* */
 
-/** Radiance of the disc: the perpendicular irradiance spread over the solid angle it covers. */
+/**
+ * @brief Radiance of the disc: the perpendicular irradiance spread over the solid angle it covers.
+ */
 vec3 SunRadiance ()
 {
     return Frame.Sun.Irradiance / SunSolidAngle();
@@ -30,6 +35,9 @@ vec3 SunRadiance ()
 
 /* */
 
+/**
+ * @brief Checks if the given direction is inside the sun's disc.
+ */
 bool SunContainsDirection ( const vec3 InDirection )
 {
     return dot( InDirection, Frame.Sun.Direction ) > Frame.Sun.CosAngularRadius;

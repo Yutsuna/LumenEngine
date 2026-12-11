@@ -1,10 +1,6 @@
 /**
  * @file SceneBuffers.glsl
  * @brief Scene storage buffers (std430) and their bounds-aware accessors.
- * @details The only file that declares scene resources. Algorithms read them through the Load* accessors,
- *          so robustness lives in one place: define LUMEN_PT_VALIDATE_ACCESS (debug and validation builds)
- *          to clamp every index to the size of the buffer that is actually bound.
- *          Structs mirror the FPacked* types of Renderer/PathTracing/PathTracingConstants.hpp byte for byte.
  */
 
 #ifndef LUMEN_PT_LAYOUT_SCENE_BUFFERS_GLSL
@@ -12,7 +8,10 @@
 
 #include <Lumen/PathTracing/Layout/Contract.glsl>
 
-/** BVH node, 32 bytes. Leaf when TriangleCount > 0, otherwise the right child is FirstChildOrTriangle + 1. */
+/**
+ * @struct FBvhNode
+ * @brief BVH node, 32 bytes. Leaf when TriangleCount > 0, otherwise the right child is FirstChildOrTriangle + 1.
+ */
 struct FBvhNode
 {
     vec3 BoundsMin;
@@ -21,30 +20,39 @@ struct FBvhNode
     uint TriangleCount;
 };
 
-/** World-space triangle, 48 bytes. Winding is counter-clockwise seen from the outside. */
+/**
+ * @struct FPackedTriangle
+ * @brief World-space triangle, 48 bytes. Winding is counter-clockwise seen from the outside.
+ */
 struct FPackedTriangle
 {
-    vec3  Vertex0;
-    uint  SurfaceIndex;
-    vec3  Vertex1;
+    vec3 Vertex0;
+    uint SurfaceIndex;
+    vec3 Vertex1;
     float PaddingVertex1;
-    vec3  Vertex2;
+    vec3 Vertex2;
     float PaddingVertex2;
 };
 
-/** World-space smooth normal, 16 bytes. */
+/**
+ * @struct FPackedNormal
+ * @brief World-space smooth normal, 16 bytes.
+ */
 struct FPackedNormal
 {
-    vec3  Normal;
+    vec3 Normal;
     float Padding;
 };
 
-/** Principled surface, 48 bytes. */
+/**
+ * @struct FPackedSurface
+ * @brief Principled surface, 48 bytes.
+ */
 struct FPackedSurface
 {
-    vec3  BaseColor;
+    vec3 BaseColor;
     float Metallic;
-    vec3  Emission;
+    vec3 Emission;
     float EmissionStrength;
     float Roughness;
     float Transmission;
@@ -52,47 +60,71 @@ struct FPackedSurface
     float Clearcoat;
 };
 
-/** One emissive triangle, 16 bytes. */
+/**
+ * @struct FPackedEmissive
+ * @brief One emissive triangle, 16 bytes.
+ */
 struct FPackedEmissive
 {
-    uint  TriangleIndex;
+    uint TriangleIndex;
     float Area;
     float PaddingA;
     float PaddingB;
 };
 
+/**
+ * @layout( std430, binding = LUMEN_PT_BINDING_NODES )
+ * @brief BVH nodes for the scene.
+ */
 layout( std430, binding = LUMEN_PT_BINDING_NODES ) readonly buffer LumenPathTracingNodes
 {
     FBvhNode SceneNodes[];
 };
 
+/**
+ * @layout( std430, binding = LUMEN_PT_BINDING_TRIANGLES )
+ * @brief Packed triangle data for the scene.
+ */
 layout( std430, binding = LUMEN_PT_BINDING_TRIANGLES ) readonly buffer LumenPathTracingTriangles
 {
     FPackedTriangle SceneTriangles[];
 };
 
+/**
+ * @layout( std430, binding = LUMEN_PT_BINDING_NORMALS )
+ * @brief Packed normal data for the scene.
+ */
 layout( std430, binding = LUMEN_PT_BINDING_NORMALS ) readonly buffer LumenPathTracingNormals
 {
     FPackedNormal SceneNormals[];
 };
 
-/** Three entries per triangle, in the order of the triangle buffer: indices into SceneNormals. */
+/**
+ * @layout( std430, binding = LUMEN_PT_BINDING_NORMAL_INDICES )
+ * @brief Three entries per triangle, in the order of the triangle buffer: indices into SceneNormals.
+ */
 layout( std430, binding = LUMEN_PT_BINDING_NORMAL_INDICES ) readonly buffer LumenPathTracingNormalIndices
 {
     uint SceneNormalIndices[];
 };
 
+/**
+ * @layout( std430, binding = LUMEN_PT_BINDING_SURFACES )
+ * @brief Packed surface data for the scene.
+ */
 layout( std430, binding = LUMEN_PT_BINDING_SURFACES ) readonly buffer LumenPathTracingSurfaces
 {
     FPackedSurface SceneSurfaces[];
 };
 
+/**
+ * @layout( std430, binding = LUMEN_PT_BINDING_EMISSIVES )
+ * @brief Packed emissive data for the scene.
+ */
 layout( std430, binding = LUMEN_PT_BINDING_EMISSIVES ) readonly buffer LumenPathTracingEmissives
 {
     FPackedEmissive SceneEmissives[];
 };
-
-/* */
 
 #ifdef LUMEN_PT_VALIDATE_ACCESS
     #define LUMEN_PT_INDEX( InBuffer, InIndex ) min( ( InIndex ), uint( InBuffer.length() ) - 1u )
@@ -100,34 +132,52 @@ layout( std430, binding = LUMEN_PT_BINDING_EMISSIVES ) readonly buffer LumenPath
     #define LUMEN_PT_INDEX( InBuffer, InIndex ) ( InIndex )
 #endif
 
+/**
+ * @brief Loads a BVH node from the scene buffer.
+ */
 FBvhNode LoadBvhNode ( const uint InIndex )
 {
-    return SceneNodes[ LUMEN_PT_INDEX( SceneNodes, InIndex ) ];
+    return SceneNodes[LUMEN_PT_INDEX( SceneNodes, InIndex )];
 }
 
+/**
+ * @brief Loads a packed triangle from the scene buffer.
+ */
 FPackedTriangle LoadTriangle ( const uint InIndex )
 {
-    return SceneTriangles[ LUMEN_PT_INDEX( SceneTriangles, InIndex ) ];
+    return SceneTriangles[LUMEN_PT_INDEX( SceneTriangles, InIndex )];
 }
 
+/**
+ * @brief Loads a packed normal from the scene buffer.
+ */
 FPackedNormal LoadNormal ( const uint InIndex )
 {
-    return SceneNormals[ LUMEN_PT_INDEX( SceneNormals, InIndex ) ];
+    return SceneNormals[LUMEN_PT_INDEX( SceneNormals, InIndex )];
 }
 
+/**
+ * @brief Loads a normal index from the scene buffer.
+ */
 uint LoadNormalIndex ( const uint InIndex )
 {
-    return SceneNormalIndices[ LUMEN_PT_INDEX( SceneNormalIndices, InIndex ) ];
+    return SceneNormalIndices[LUMEN_PT_INDEX( SceneNormalIndices, InIndex )];
 }
 
+/**
+ * @brief Loads a packed surface from the scene buffer.
+ */
 FPackedSurface LoadPackedSurface ( const uint InIndex )
 {
-    return SceneSurfaces[ LUMEN_PT_INDEX( SceneSurfaces, InIndex ) ];
+    return SceneSurfaces[LUMEN_PT_INDEX( SceneSurfaces, InIndex )];
 }
 
+/**
+ * @brief Loads a packed emissive from the scene buffer.
+ */
 FPackedEmissive LoadEmissive ( const uint InIndex )
 {
-    return SceneEmissives[ LUMEN_PT_INDEX( SceneEmissives, InIndex ) ];
+    return SceneEmissives[LUMEN_PT_INDEX( SceneEmissives, InIndex )];
 }
 
 #endif // LUMEN_PT_LAYOUT_SCENE_BUFFERS_GLSL

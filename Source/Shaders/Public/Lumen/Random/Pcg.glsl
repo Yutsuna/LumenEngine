@@ -6,6 +6,10 @@
 #ifndef LUMEN_RANDOM_PCG_GLSL
 #define LUMEN_RANDOM_PCG_GLSL
 
+/**
+ * @struct FRng
+ * @brief PCG random number generator state.
+ */
 struct FRng
 {
     uint State;
@@ -52,7 +56,9 @@ uint RngNextUint ( inout FRng InOutRng )
 {
     const uint State = InOutRng.State;
     InOutRng.State   = State * 747796405u + 2891336453u;
-    const uint Word  = ( ( State >> ( ( State >> 28u ) + 4u ) ) ^ State ) * 277803737u;
+
+    const uint Word = ( ( State >> ( ( State >> 28u ) + 4u ) ) ^ State ) * 277803737u;
+
     return ( Word >> 22u ) ^ Word;
 }
 
@@ -68,6 +74,9 @@ float RngNextFloat ( inout FRng InOutRng )
 
 /* */
 
+/**
+ * @brief Returns a random 2D float vector in [0, 1) using two consecutive calls to RngNextFloat.
+ */
 vec2 RngNextFloat2 ( inout FRng InOutRng )
 {
     const float First  = RngNextFloat( InOutRng );

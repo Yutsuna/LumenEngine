@@ -16,17 +16,26 @@ const float GgxMinAlpha = 1.0e-3;
 /** Cosines under this value make the importance weight explode; such samples are discarded. */
 const float GgxMinCosine = 1.0e-6;
 
-/** One sampled reflection. Weight excludes Fresnel, which the caller applies at CosViewHalf. */
+/**
+ * @struct FGgxReflection
+ * @brief One sampled reflection. Weight excludes Fresnel, which the caller applies at CosViewHalf.
+ */
 struct FGgxReflection
 {
-    vec3  Direction;
+    vec3 Direction;
     float CosViewHalf;
     float Weight;
-    bool  bValid;
+    bool bValid;
 };
 
 /* */
 
+/**
+ * @brief Converts roughness to alpha, clamped to GgxMinAlpha.
+
+ * @param InRoughness The roughness value.
+ * @return The alpha value.
+ */
 float GgxAlphaFromRoughness ( const float InRoughness )
 {
     return max( Square( InRoughness ), GgxMinAlpha );
@@ -34,7 +43,13 @@ float GgxAlphaFromRoughness ( const float InRoughness )
 
 /* */
 
-/** Smith masking term for one direction. */
+/**
+ * @brief Smith masking term for one direction.
+ *
+ * @param InCosine The cosine of the angle between the normal and the half vector.
+ * @param InAlpha The alpha value.
+ * @return The masking term.
+ */
 float GgxSmithG1 ( const float InCosine, const float InAlpha )
 {
     const float AlphaSquared = Square( InAlpha );
@@ -43,11 +58,18 @@ float GgxSmithG1 ( const float InCosine, const float InAlpha )
 
 /* */
 
-/** Half vector distributed as the GGX normal distribution D( h ) cos( theta h ) around InNormal. */
+/**
+ * @brief Half vector distributed as the GGX normal distribution D( h ) cos( theta h ) around InNormal.
+ *
+ * @param InNormal The normal vector.
+ * @param InAlpha The alpha value.
+ * @param InOutRng The random number generator.
+ * @return The sampled half vector.
+ */
 vec3 GgxSampleHalfVector ( const vec3 InNormal, const float InAlpha, inout FRng InOutRng )
 {
-    const vec2 Random   = RngNextFloat2( InOutRng );
-    const float Azimuth = LUMEN_TWO_PI * Random.y;
+    const vec2 Random    = RngNextFloat2( InOutRng );
+    const float Azimuth  = LUMEN_TWO_PI * Random.y;
     const float CosTheta = sqrt( clamp( ( 1.0 - Random.x ) / ( 1.0 + ( Square( InAlpha ) - 1.0 ) * Random.x ), 0.0, 1.0 ) );
     const float SinTheta = sqrt( max( 1.0 - Square( CosTheta ), 0.0 ) );
 
@@ -76,11 +98,11 @@ FGgxReflection GgxSampleReflection ( const vec3 InNormal, const vec3 InView, con
     Reflection.Weight      = 0.0;
     Reflection.bValid      = false;
 
-    const vec3 HalfVector     = GgxSampleHalfVector( InNormal, InAlpha, InOutRng );
-    const vec3 Direction      = reflect( -InView, HalfVector );
-    const float CosViewHalf   = dot( InView, HalfVector );
-    const float CosNormalView = dot( InNormal, InView );
-    const float CosNormalHalf = dot( InNormal, HalfVector );
+    const vec3 HalfVector      = GgxSampleHalfVector( InNormal, InAlpha, InOutRng );
+    const vec3 Direction       = reflect( -InView, HalfVector );
+    const float CosViewHalf    = dot( InView, HalfVector );
+    const float CosNormalView  = dot( InNormal, InView );
+    const float CosNormalHalf  = dot( InNormal, HalfVector );
     const float CosNormalLight = dot( InNormal, Direction );
     if ( CosViewHalf <= GgxMinCosine || CosNormalView <= GgxMinCosine || CosNormalHalf <= GgxMinCosine || CosNormalLight <= 0.0 )
     {

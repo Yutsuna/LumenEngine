@@ -12,6 +12,11 @@
 
 /**
  * @brief Cosine-weighted direction around InNormal (pdf = cos(theta) / pi). InNormal must be normalized.
+ *
+ * @param InNormal The normal of the hemisphere.
+ * @param InOutRng The random number generator state.
+ *
+ * @return A cosine-weighted direction around InNormal.
  */
 vec3 SampleCosineHemisphere ( const vec3 InNormal, inout FRng InOutRng )
 {

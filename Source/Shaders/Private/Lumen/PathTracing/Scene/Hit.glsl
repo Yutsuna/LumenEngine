@@ -11,31 +11,38 @@
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 #include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
 
-/** Raw traversal result: what was hit, not yet what it looks like. */
+/**
+ * @struct FHit
+ * @brief Raw traversal result: what was hit, not yet what it looks like.
+ */
 struct FHit
 {
     float Distance;
-    uint  TriangleIndex;
-    vec2  Barycentric;
-    bool  bFound;
+    uint TriangleIndex;
+    vec2 Barycentric;
+    bool bFound;
 };
 
 /**
- * Shading point. Both normals are oriented against the incoming ray; bFrontFace says whether that
- * orientation was already the outward one. The geometric normal decides sidedness and ray offsets, the
- * shading normal (interpolated, smooth) drives the BSDF.
+ * @struct FHitPoint
+ * @brief Shading point. Both normals are oriented against the incoming ray.
  */
 struct FHitPoint
 {
-    vec3 Position;
-    vec3 GeometricNormal;
-    vec3 ShadingNormal;
-    uint SurfaceIndex;
-    bool bFrontFace;
+    vec3 Position;        /**< World-space position of the hit point. */
+    vec3 GeometricNormal; /**< Decides sidedness and ray offsets. */
+    vec3 ShadingNormal;   /**< Interpolated, smooth shading normal, drives the BSDF. */
+    uint SurfaceIndex;    /**< Index of the surface that was hit. */
+    bool bFrontFace;      /**< Wether that orientation was already the outward one. */
 };
 
 /* */
 
+/**
+ * @brief Returns a no-hit result with the given distance.
+ * @param InDistance The distance to the no-hit point.
+ * @return A no-hit result with the given distance.
+ */
 FHit MakeNoHit ( const float InDistance )
 {
     FHit Hit;
@@ -48,19 +55,27 @@ FHit MakeNoHit ( const float InDistance )
 
 /* */
 
+/**
+ * @brief Resolves a hit point from the given ray and hit information.
+ *
+ * @param InRay The ray that hit the scene.
+ * @param InHit The hit information.
+ * @return The resolved hit point.
+ */
 FHitPoint ResolveHitPoint ( const FRay InRay, const FHit InHit )
 {
     const FPackedTriangle Triangle = LoadTriangle( InHit.TriangleIndex );
 
-    const vec3 OutwardGeometric = SafeNormalize( cross( Triangle.Vertex1 - Triangle.Vertex0, Triangle.Vertex2 - Triangle.Vertex0 ),
-                                                 -InRay.Direction );
+    const vec3 Edge1            = Triangle.Vertex1 - Triangle.Vertex0;
+    const vec3 Edge2            = Triangle.Vertex2 - Triangle.Vertex0;
+    const vec3 OutwardGeometric = SafeNormalize( cross( Edge1, Edge2 ), -InRay.Direction );
 
-    const uint NormalBase  = InHit.TriangleIndex * 3u;
-    const vec3 Normal0     = LoadNormal( LoadNormalIndex( NormalBase ) ).Normal;
-    const vec3 Normal1     = LoadNormal( LoadNormalIndex( NormalBase + 1u ) ).Normal;
-    const vec3 Normal2     = LoadNormal( LoadNormalIndex( NormalBase + 2u ) ).Normal;
-    const float Weight0    = 1.0 - InHit.Barycentric.x - InHit.Barycentric.y;
-    const vec3 Interpolated = Normal0 * Weight0 + Normal1 * InHit.Barycentric.x + Normal2 * InHit.Barycentric.y;
+    const uint NormalBase     = InHit.TriangleIndex * 3u;
+    const vec3 Normal0        = LoadNormal( LoadNormalIndex( NormalBase ) ).Normal;
+    const vec3 Normal1        = LoadNormal( LoadNormalIndex( NormalBase + 1u ) ).Normal;
+    const vec3 Normal2        = LoadNormal( LoadNormalIndex( NormalBase + 2u ) ).Normal;
+    const float Weight0       = 1.0 - InHit.Barycentric.x - InHit.Barycentric.y;
+    const vec3 Interpolated   = Normal0 * Weight0 + Normal1 * InHit.Barycentric.x + Normal2 * InHit.Barycentric.y;
     const vec3 OutwardShading = SafeNormalize( Interpolated, OutwardGeometric );
 
     const bool bFrontFace = dot( OutwardGeometric, InRay.Direction ) < 0.0;

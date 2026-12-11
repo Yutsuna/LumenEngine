@@ -23,15 +23,15 @@ const float CloudsBasePeriodCells = 16.0;
  */
 const float CloudsTileMetres = CloudsBasePeriodCells * CloudsMetresPerCell;
 
-const float CloudsMinElevation      = 0.02; /**< Rays flatter than this never reach the layer. */
-const float CloudsEdgeSoftness      = 0.25;
-const float CloudsOpacityFloor      = 0.55;
+const float CloudsMinElevation       = 0.02; /**< Rays flatter than this never reach the layer. */
+const float CloudsEdgeSoftness       = 0.25;
+const float CloudsOpacityFloor       = 0.55;
 const float CloudsOpacityDensityGain = 0.45;
-const float CloudsNightAlbedo       = 0.04;
-const float CloudsDayAlbedo         = 0.95;
-const float CloudsSunAlignmentBase  = 0.55;
-const float CloudsSunAlignmentGain  = 0.45;
-const float CloudsSunGlow           = 0.15;
+const float CloudsNightAlbedo        = 0.04;
+const float CloudsDayAlbedo          = 0.95;
+const float CloudsSunAlignmentBase   = 0.55;
+const float CloudsSunAlignmentGain   = 0.45;
+const float CloudsSunGlow            = 0.15;
 
 /* */
 
@@ -54,8 +54,8 @@ float CloudsOpacity ( const vec3 InOrigin, const vec3 InDirection )
     const float DistanceToMid  = max( 0.5 * ( DistanceToBase + DistanceToTop ), 0.0 );
     const vec3 MidPoint        = InOrigin + InDirection * DistanceToMid;
 
-    const vec2 NoiseCoordinate = ( MidPoint.xz + vec2( Frame.Clouds.WindOffset ) ) / CloudsMetresPerCell
-                               + vec2( Frame.Clouds.SeedOffset );
+    const vec2 NoiseCoordinate =
+        ( MidPoint.xz + vec2( Frame.Clouds.WindOffset ) ) / CloudsMetresPerCell + vec2( Frame.Clouds.SeedOffset );
     const float Noise     = FbmValueNoiseTiled( NoiseCoordinate, CloudsBasePeriodCells );
     const float Threshold = 1.0 - Frame.Clouds.Coverage;
     const float Mask      = smoothstep( Threshold, Threshold + CloudsEdgeSoftness, Noise );
@@ -72,8 +72,8 @@ vec3 CloudsRadiance ( const vec3 InDirection )
     const float SunBrightness = Saturate( dot( Frame.Sun.Irradiance, vec3( 1.0 / 3.0 ) ) );
     const float SunAlignment  = Cube( max( dot( InDirection, Frame.Sun.Direction ), 0.0 ) );
     const vec3 Albedo         = mix( vec3( CloudsNightAlbedo ), vec3( CloudsDayAlbedo ), SunBrightness );
-    return Albedo * ( CloudsSunAlignmentBase + CloudsSunAlignmentGain * SunAlignment )
-         + Frame.Sun.Irradiance * ( SunAlignment * CloudsSunGlow );
+    return Albedo * ( CloudsSunAlignmentBase + CloudsSunAlignmentGain * SunAlignment ) +
+           Frame.Sun.Irradiance * ( SunAlignment * CloudsSunGlow );
 }
 
 #endif // LUMEN_PT_LIGHTING_CLOUDS_GLSL

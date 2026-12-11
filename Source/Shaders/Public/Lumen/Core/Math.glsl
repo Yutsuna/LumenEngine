@@ -8,6 +8,9 @@
 
 #include <Lumen/Core/Constants.glsl>
 
+/**
+ * @brief Returns the square of a value.
+ */
 float Square ( const float InValue )
 {
     return InValue * InValue;
@@ -15,6 +18,9 @@ float Square ( const float InValue )
 
 /* */
 
+/**
+ * @brief Returns the cube of a value.
+ */
 float Cube ( const float InValue )
 {
     return InValue * InValue * InValue;
@@ -22,6 +28,9 @@ float Cube ( const float InValue )
 
 /* */
 
+/**
+ * @brief Returns the fifth power of a value.
+ */
 float Pow5 ( const float InValue )
 {
     const float Squared = InValue * InValue;
@@ -31,6 +40,9 @@ float Pow5 ( const float InValue )
 
 /* */
 
+/**
+ * @brief Returns the saturated value of a float, clamped between 0.0 and 1.0.
+ */
 float Saturate ( const float InValue )
 {
     return clamp( InValue, 0.0, 1.0 );
@@ -38,6 +50,9 @@ float Saturate ( const float InValue )
 
 /* */
 
+/**
+ * @brief Returns the saturated value of a vector, clamped between 0.0 and 1.0.
+ */
 vec3 Saturate ( const vec3 InValue )
 {
     return clamp( InValue, vec3( 0.0 ), vec3( 1.0 ) );
@@ -45,6 +60,9 @@ vec3 Saturate ( const vec3 InValue )
 
 /* */
 
+/**
+ * @brief Returns the maximum component of a vector.
+ */
 float MaxComponent ( const vec3 InValue )
 {
     return max( max( InValue.x, InValue.y ), InValue.z );
@@ -52,6 +70,9 @@ float MaxComponent ( const vec3 InValue )
 
 /* */
 
+/**
+ * @brief Returns whether a float is finite (not NaN or infinity).
+ */
 bool IsFinite ( const float InValue )
 {
     return !isnan( InValue ) && !isinf( InValue );
@@ -59,6 +80,9 @@ bool IsFinite ( const float InValue )
 
 /* */
 
+/**
+ * @brief Returns whether a vector is finite (not NaN or infinity).
+ */
 bool IsFinite ( const vec3 InValue )
 {
     return IsFinite( InValue.x ) && IsFinite( InValue.y ) && IsFinite( InValue.z );
@@ -79,10 +103,7 @@ vec3 SafeNormalize ( const vec3 InValue, const vec3 InFallback )
 /* */
 
 /**
- * @brief Component-wise 1 / x that never divides by zero and never returns infinity.
- * @details Components smaller than LUMEN_MIN_DIVISOR keep their sign and are raised to it, so a ray
- *          parallel to an axis yields a huge finite inverse instead of the 0 * inf = NaN that
- *          poisons slab tests.
+ * @brief Inverse of a vector, with components clamped to avoid NaN or infinity.
  */
 vec3 SafeInverse ( const vec3 InValue )
 {
@@ -94,14 +115,13 @@ vec3 SafeInverse ( const vec3 InValue )
 /* */
 
 /**
- * @brief Builds two unit vectors orthogonal to InNormal and to each other (branchless, no singularity).
- * @details Duff et al., "Building an Orthonormal Basis, Revisited". InNormal must be normalized.
+ * @brief Builds two unit vectors orthogonal to InNormal and to each other.
  */
 void BuildOrthonormalBasis ( const vec3 InNormal, out vec3 OutTangent, out vec3 OutBitangent )
 {
-    const float SignZ     = InNormal.z >= 0.0 ? 1.0 : -1.0;
-    const float Scale     = -1.0 / ( SignZ + InNormal.z );
-    const float CrossXY   = InNormal.x * InNormal.y * Scale;
+    const float SignZ   = InNormal.z >= 0.0 ? 1.0 : -1.0;
+    const float Scale   = -1.0 / ( SignZ + InNormal.z );
+    const float CrossXY = InNormal.x * InNormal.y * Scale;
 
     OutTangent   = vec3( 1.0 + SignZ * InNormal.x * InNormal.x * Scale, SignZ * CrossXY, -SignZ * InNormal.x );
     OutBitangent = vec3( CrossXY, SignZ + InNormal.y * InNormal.y * Scale, -InNormal.y );

@@ -10,6 +10,7 @@
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
+
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 #include <Lumen/PathTracing/Lighting/EmissiveLights.glsl>
 #include <Lumen/PathTracing/Lighting/LightSample.glsl>
@@ -33,7 +34,8 @@ vec3 ShadowedLightContribution ( const FHitPoint InPoint, const FLightSample InS
 
     const float Epsilon      = Frame.Integrator.RayEpsilon;
     const float ShadowLength = max( InSample.Distance - 2.0 * Epsilon, 0.0 );
-    const FRay ShadowRay     = MakeRay( OffsetRayOrigin( InPoint, InSample.Direction ), InSample.Direction, Epsilon, ShadowLength );
+    const FRay ShadowRay = MakeRay( OffsetRayOrigin( InPoint, InSample.Direction ), InSample.Direction, Epsilon, ShadowLength );
+
     if ( BvhIsOccluded( ShadowRay ) )
     {
         return vec3( 0.0 );

@@ -14,7 +14,9 @@
 const float SkyZenithExponent = 0.6;
 const float SkyGroundExponent = 0.5;
 
-/** Gradient from the horizon to the zenith above it, and from the horizon to the ground below it. */
+/**
+ * @brief Gradient from the horizon to the zenith above it, and from the horizon to the ground below it.
+ */
 vec3 SkyGradient ( const vec3 InDirection )
 {
     if ( InDirection.y >= 0.0 )

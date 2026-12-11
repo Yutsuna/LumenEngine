@@ -17,14 +17,17 @@
 #ifndef LUMEN_PT_MATERIAL_BSDF_GLSL
 #define LUMEN_PT_MATERIAL_BSDF_GLSL
 
-#include <Lumen/Random/Pcg.glsl>
 #include <Lumen/PathTracing/Material/BsdfSample.glsl>
 #include <Lumen/PathTracing/Material/Fresnel.glsl>
 #include <Lumen/PathTracing/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
 
-/** Fraction of the energy reflected by the clearcoat layer at the given view angle. */
+#include <Lumen/Random/Pcg.glsl>
+
+/**
+ * @brief Fraction of the energy reflected by the clearcoat layer at the given view angle.
+ */
 float BsdfCoatReflectance ( const FSurface InSurface, const float InCosView )
 {
     return InSurface.Clearcoat * FresnelDielectric( InCosView, BsdfCoatIor );
@@ -32,7 +35,9 @@ float BsdfCoatReflectance ( const FSurface InSurface, const float InCosView )
 
 /* */
 
-/** Weight of the diffuse lobe in the blend; the factor next-event estimation applies to the Lambert brdf. */
+/**
+ * @brief Weight of the diffuse lobe in the blend; the factor next-event estimation applies to the Lambert brdf.
+ */
 float BsdfDiffuseWeight ( const FSurface InSurface, const float InCosView )
 {
     const float Dielectric = ( 1.0 - InSurface.Metallic ) * ( 1.0 - InSurface.Transmission );
@@ -42,6 +47,7 @@ float BsdfDiffuseWeight ( const FSurface InSurface, const float InCosView )
 /* */
 
 /**
+ * @brief Samples the BSDF for a given hit point and surface.
  * @param InIncoming Unit direction of the ray that reached the surface.
  */
 FBsdfSample BsdfSample ( const FHitPoint InPoint, const FSurface InSurface, const vec3 InIncoming, inout FRng InOutRng )
@@ -59,6 +65,7 @@ FBsdfSample BsdfSample ( const FHitPoint InPoint, const FSurface InSurface, cons
 
     const float CosView         = max( dot( InPoint.ShadingNormal, View ), 0.0 );
     const float CoatReflectance = BsdfCoatReflectance( InSurface, CosView );
+
     if ( RngNextFloat( InOutRng ) < CoatReflectance )
     {
         return BsdfSampleCoat( InPoint, InSurface, View, CoatReflectance, InOutRng );

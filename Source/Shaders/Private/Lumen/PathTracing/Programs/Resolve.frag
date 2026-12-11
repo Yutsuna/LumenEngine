@@ -8,6 +8,7 @@
 #include <Lumen/Color/Srgb.glsl>
 #include <Lumen/Color/Tonemap.glsl>
 #include <Lumen/Core/Math.glsl>
+
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 
 layout( binding = LUMEN_PT_BINDING_ACCUMULATION_TEXTURE ) uniform sampler2D Accumulation;
@@ -16,7 +17,10 @@ layout( location = 0 ) out vec4 OutColor;
 
 void main ()
 {
-    /* The accumulation may be rendered at a lower resolution than the target: nearest-neighbour upscale. */
+    /**
+     * INFO: The accumulation may be rendered at a lower resolution than the target:
+     *       nearest-neighbour upscale.
+     */
     const ivec2 LastTexel = ivec2( Frame.Resolve.InternalExtent ) - ivec2( 1 );
     const ivec2 Texel     = clamp( ivec2( gl_FragCoord.xy / Frame.Resolve.RenderScale ), ivec2( 0 ), LastTexel );
 

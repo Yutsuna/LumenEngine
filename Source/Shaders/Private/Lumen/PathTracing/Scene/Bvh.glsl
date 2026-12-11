@@ -10,6 +10,7 @@
 #include <Lumen/Geometry/Aabb.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Geometry/Triangle.glsl>
+
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 #include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
@@ -31,15 +32,15 @@ bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
 
     const vec3 InverseDirection = SafeInverse( InRay.Direction );
 
-    uint Stack[ LUMEN_PT_BVH_STACK_SIZE ];
-    uint StackSize = 0u;
-    Stack[ StackSize ] = 0u;
+    uint Stack[LUMEN_PT_BVH_STACK_SIZE];
+    uint StackSize   = 0u;
+    Stack[StackSize] = 0u;
     StackSize += 1u;
 
     while ( StackSize > 0u )
     {
         StackSize -= 1u;
-        const FBvhNode Node = LoadBvhNode( Stack[ StackSize ] );
+        const FBvhNode Node = LoadBvhNode( Stack[StackSize] );
         if ( !RayIntersectsAabb( InRay.Origin, InverseDirection, InRay.TMin, OutHit.Distance, Node.BoundsMin, Node.BoundsMax ) )
         {
             continue;
@@ -51,8 +52,8 @@ bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
             {
                 continue;
             }
-            Stack[ StackSize ]      = Node.FirstChildOrTriangle + 1u;
-            Stack[ StackSize + 1u ] = Node.FirstChildOrTriangle;
+            Stack[StackSize]      = Node.FirstChildOrTriangle + 1u;
+            Stack[StackSize + 1u] = Node.FirstChildOrTriangle;
             StackSize += 2u;
             continue;
         }
@@ -67,7 +68,8 @@ bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
 
             float Distance;
             vec2 Barycentric;
-            if ( !RayIntersectsTriangle( Candidate, Triangle.Vertex0, Triangle.Vertex1, Triangle.Vertex2, Distance, Barycentric ) )
+            if ( !RayIntersectsTriangle( Candidate, Triangle.Vertex0, Triangle.Vertex1, Triangle.Vertex2, Distance,
+                                         Barycentric ) )
             {
                 continue;
             }
@@ -88,6 +90,9 @@ bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
 
 /* */
 
+/**
+ * @brief Traces the closest intersection of a ray with the BVH.
+ */
 bool BvhTraceClosest ( const FRay InRay, out FHit OutHit )
 {
     return BvhTraverse( InRay, false, OutHit );
@@ -95,6 +100,9 @@ bool BvhTraceClosest ( const FRay InRay, out FHit OutHit )
 
 /* */
 
+/**
+ * @brief Traces the closest intersection of a ray with the BVH.
+ */
 bool BvhIsOccluded ( const FRay InRay )
 {
     FHit Unused;

@@ -9,6 +9,7 @@
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
+
 #include <Lumen/PathTracing/Integrator/DirectLighting.glsl>
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 #include <Lumen/PathTracing/Lighting/Sky.glsl>
@@ -75,9 +76,10 @@ vec3 PathTraceRadiance ( const FRay InPrimaryRay, inout FRng InOutRng )
             break;
         }
 
-        Throughput   *= Bsdf.Weight;
+        Throughput *= Bsdf.Weight;
         bSpecularPath = Bsdf.bSpecular;
-        Ray = MakeRay( OffsetRayOrigin( Point, Bsdf.Direction ), Bsdf.Direction, Frame.Integrator.RayEpsilon, LUMEN_FAR_DISTANCE );
+        Ray =
+            MakeRay( OffsetRayOrigin( Point, Bsdf.Direction ), Bsdf.Direction, Frame.Integrator.RayEpsilon, LUMEN_FAR_DISTANCE );
 
         if ( Bounce >= Frame.Integrator.RussianRouletteDepth )
         {

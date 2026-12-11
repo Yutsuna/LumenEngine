@@ -7,20 +7,22 @@
 #define LUMEN_PT_MATERIAL_BSDF_SAMPLE_GLSL
 
 /**
- * Outcome of sampling the surface. Weight multiplies the path throughput. bSpecular tells the integrator that
- * the lobe is not covered by next-event estimation: emission and the sun disc must be counted if the next
- * segment hits them. bValid is false when the sampled direction is unusable (below the surface, wrong side).
+ * @struct FBsdfSample
+ * @brief Outcome of sampling the surface.
  */
 struct FBsdfSample
 {
-    vec3 Direction;
-    vec3 Weight;
-    bool bSpecular;
-    bool bValid;
+    vec3 Direction; /**< Direction of the sampled lobe. */
+    vec3 Weight;    /**< Weight of the sampled lobe. */
+    bool bSpecular; /**< Tells that the lobe is not covered by next-event estimation. */
+    bool bValid;    /**< Whether the sampled direction is valid. */
 };
 
 /* */
 
+/**
+ * @brief Returns an invalid BSDF sample.
+ */
 FBsdfSample MakeInvalidBsdfSample ()
 {
     FBsdfSample Sample;

@@ -5,10 +5,11 @@
 
 #version 460 core
 
-#include <Lumen/Random/Pcg.glsl>
 #include <Lumen/PathTracing/Integrator/Camera.glsl>
 #include <Lumen/PathTracing/Integrator/PathIntegrator.glsl>
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
+
+#include <Lumen/Random/Pcg.glsl>
 
 layout( binding = LUMEN_PT_BINDING_HISTORY_TEXTURE ) uniform sampler2D History;
 
@@ -27,7 +28,10 @@ void main ()
     vec3 Accumulated = Sample;
     if ( Frame.Integrator.HistoryCount > 0u )
     {
-        /* Incremental mean: stays accurate over thousands of samples, unlike ( sum + x ) / ( n + 1 ). */
+        /**
+         * INFO: Incremental mean: stays accurate over thousands of samples
+         *       unlike ( sum + x ) / ( n + 1 ).
+         */
         const vec3 Previous = texelFetch( History, Pixel, 0 ).rgb;
         Accumulated         = mix( Previous, Sample, 1.0 / float( Frame.Integrator.HistoryCount + 1u ) );
     }
