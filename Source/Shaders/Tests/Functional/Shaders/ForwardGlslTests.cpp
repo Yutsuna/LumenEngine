@@ -24,7 +24,7 @@ namespace
         const TOptional<Filesystem::FPath> ExecutableDirectory = Filesystem::GetExecutableDirectory();
         LUMEN_CHECK( ExecutableDirectory );
 
-        const TExpected Text = Filesystem::FFile::ReadAllText( *ExecutableDirectory / "Forward.glsl" );
+        const TExpected Text = Filesystem::FFile::ReadAllText( *ExecutableDirectory / "Lumen" / "Forward.glsl" );
         LUMEN_CHECK( Text );
 
         /**
