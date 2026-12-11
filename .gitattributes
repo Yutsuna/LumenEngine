@@ -1,11 +1,11 @@
 * text=auto
 
-*.hpp text eol=lf
-*.h   text eol=lf
-*.c   text eol=lf
-*.cpp text eol=lf
-*.inl text eol=lf
-*.py  text eol=lf
-*.build text eol=lf
+*.{c,h,inc} diff=c
+*.{cpp,hpp,inl} diff=cpp
+*.{py} text diff=python
+*.bash text diff=bash
+*.{ps1,psm1,psd1} text diff=ps1
+*.{frag,vert,glsl,comp} text diff=glsl
+*.nix text diff=nix
 
 .gitattributes binary
