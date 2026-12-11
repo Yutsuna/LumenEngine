@@ -96,7 +96,10 @@
   and readback policy come from `FRenderingConfig`. Shader sets belong to materials, not to the session;
   the first registered material initializes the forward pass when no explicit default was supplied.
   Frame diagnostics expose draw/proxy/mesh counts and warn on missing forward pipelines or rejected
-  proxy episodes instead of silently presenting a blank scene.
+  proxy episodes instead of silently presenting a blank scene. Materials are strict shader/surface
+  XOR: `FMaterialDesc::Surface` carries a data-only `FSurfaceDesc` (no shader resolution, default
+  raster pipeline fallback). `FRenderSessionDesc::Validate` rejects an undefined `ERenderTechnique`
+  or an out-of-range `FPathTracingDesc` budget before the renderer revalidates both at `Start`.
   Renderer assets are session-independent: `Renderer.CreateGeometry`/`CreateMaterial` return copyable
   `FGeometryHandle`/`FMaterialHandle` leases over the provider CPU registry (monotonic `FRenderGeometryId`/
   `FRenderMaterialId`, copied payloads, last release retires, provider drains at pre-render/open/close;
