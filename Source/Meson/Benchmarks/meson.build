@@ -68,10 +68,64 @@ or FileSystem.is_file(BenchmarksPath / 'BenchmarkMain.cpp')
             BenchmarkDependencies = [GlobalModules.get(ModuleName)]
         endif
         BenchmarkDependencies += ModuleDefinition.get('ExtraBenchmarkDependencies', [])
+        # Extra module dependencies linked into this module's benchmark executable only
+        # (resolved after every module exists; e.g. Renderer benchmarks consuming ShaderCompiler).
+        foreach DependencyName : ModuleDefinition.get('ExtraBenchmarkDepends', [])
+            if not GlobalModules.has_key(DependencyName)
+                error(
+                    'Module @0@ benchmarks depend on module @1@ which is not built yet or not found.'
+                    .format(ModuleName, DependencyName)
+                )
+            endif
+            BenchmarkDependencies += GlobalModules.get(DependencyName)
+        endforeach
 
         if ModuleName != 'Core' and GlobalModules.has_key('Core')\
 and not ModuleDependencies.contains('Core')
             BenchmarkDependencies += GlobalModules.get('Core')
+        endif
+
+        # Packaged shader trees beside this benchmark executable (loader search roots at runtime):
+        # the exported <Lumen/...> tree plus the private trees of the listed owner modules.
+        BenchmarkShaderDepends = []
+        BenchmarkShaderModules = ModuleDefinition.get('BenchmarkPackagedShaders', [])
+        if BenchmarkShaderModules.length() > 0
+            if ExportedPackagedShaders.keys().length() > 0
+                BenchmarkPackagedCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+                BenchmarkPackagedCopyInputs = []
+                foreach RelPath, PackagedFile : ExportedPackagedShaders
+                    BenchmarkPackagedCopyInputs += PackagedFile
+                    BenchmarkPackagedCopyCommand += [ PackagedFile, meson.current_build_dir() / RelPath ]
+                endforeach
+                BenchmarkShaderDepends += custom_target(
+                    ModuleName + 'BenchmarkPackagedShaders',
+                    input : BenchmarkPackagedCopyInputs + [ ShaderFileCopier ],
+                    output : ModuleName + 'BenchmarkPackagedShaders.stamp',
+                    command : BenchmarkPackagedCopyCommand,
+                )
+            endif
+            foreach OwnerDefinition : ModuleDefinitions
+                OwnerName = OwnerDefinition.get('Name')
+                if BenchmarkShaderModules.contains(OwnerName)
+                    OwnerPrivatePath = OwnerDefinition.get('SourceDir') / OwnerDefinition.get('Private', 'Private')
+                    BenchmarkPrivateCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+                    BenchmarkPrivateCopyInputs = []
+                    foreach RelPath, PackagedFile : PrivatePackagedShaders
+                        if FileSystem.relative_to(PackagedFile.full_path(), OwnerPrivatePath).split('/')[0] != '..'
+                            BenchmarkPrivateCopyInputs += PackagedFile
+                            BenchmarkPrivateCopyCommand += [ PackagedFile, meson.current_build_dir() / RelPath ]
+                        endif
+                    endforeach
+                    if BenchmarkPrivateCopyInputs.length() > 0
+                        BenchmarkShaderDepends += custom_target(
+                            ModuleName + 'Benchmark' + OwnerName + 'PrivateShaders',
+                            input : BenchmarkPrivateCopyInputs + [ ShaderFileCopier ],
+                            output : ModuleName + 'Benchmark' + OwnerName + 'PrivateShaders.stamp',
+                            command : BenchmarkPrivateCopyCommand,
+                        )
+                    endif
+                endif
+            endforeach
         endif
 
         CompileArguments = ALL_WARNINGS
@@ -92,6 +146,7 @@ and not ModuleDependencies.contains('Core')
             workdir : meson.project_source_root(),
             suite : ModuleName,
             timeout : 0, #<< Benchmarks are long by nature; the 30s default kills whole suites.
+            depends : BenchmarkShaderDepends,
         )
     endif
 endforeach

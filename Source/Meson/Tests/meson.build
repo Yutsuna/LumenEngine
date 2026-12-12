@@ -33,6 +33,34 @@ if ExportedPackagedShaders.keys().length() > 0
     )
 endif
 
+# Pre-create per-module private packaged shader targets before the test loop so any module's
+# TestBuildDepends can pull a later module's private shaders (e.g. RendererTests depending on Shaders).
+GlobalTestPrivateShaderTargets = {}
+foreach ModuleDefinition : ModuleDefinitions
+    OwnerModuleName = ModuleDefinition.get('Name')
+    OwnerModulePath = SourceRoot / ModuleDefinition.get('SourceDirRel')
+    OwnerPrivatePath = OwnerModulePath / ModuleDefinition.get('Private', 'Private')
+
+    PrivateCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
+    PrivateCopyInputs = []
+    foreach RelPath, PackagedFile : PrivatePackagedShaders
+        if FileSystem.relative_to(PackagedFile.full_path(), OwnerPrivatePath).split('/')[0] != '..'
+            PrivateCopyInputs += PackagedFile
+            PrivateCopyCommand += [ PackagedFile, meson.current_build_dir() / RelPath ]
+        endif
+    endforeach
+    if PrivateCopyInputs.length() > 0
+        GlobalTestPrivateShaderTargets += {
+            OwnerModuleName : custom_target(
+                OwnerModuleName + 'TestPrivateShaders',
+                input : PrivateCopyInputs + [ ShaderFileCopier ],
+                output : OwnerModuleName + 'TestPrivateShaders.stamp',
+                command : PrivateCopyCommand,
+            )
+        }
+    endif
+endforeach
+
 foreach ModuleDefinition : ModuleDefinitions
     ModuleName = ModuleDefinition.get('Name')
     ModuleSourceDirRel = ModuleDefinition.get('SourceDirRel')
@@ -85,6 +113,17 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
 
         TestDependencies = [GlobalTestModules.get(ModuleName)]
         TestDependencies += ModuleDefinition.get('ExtraTestDependencies', [])
+        # Extra module dependencies linked into this module's test executable only (resolved
+        # after every module exists; e.g. Renderer tests consuming ShaderCompiler's loader).
+        foreach DependencyName : ModuleDefinition.get('ExtraTestDepends', [])
+            if not GlobalModules.has_key(DependencyName)
+                error(
+                    'Module @0@ tests depend on module @1@ which is not built yet or not found.'
+                    .format(ModuleName, DependencyName)
+                )
+            endif
+            TestDependencies += GlobalModules.get(DependencyName)
+        endforeach
         TestEnvironment = ModuleDefinition.get('TestEnvironment', [])
 
         # Build-only targets: available at test runtime but never linked into the binary.
@@ -97,6 +136,9 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
                 )
             endif
             TestBuildDepends += GlobalModuleTargets.get(DependencyName)
+            if GlobalTestPrivateShaderTargets.has_key(DependencyName)
+                TestBuildDepends += GlobalTestPrivateShaderTargets.get(DependencyName)
+            endif
         endforeach
 
         ResourceTargets = []
@@ -118,22 +160,8 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
         TestBuildDepends += ResourceTargets
         TestBuildDepends += PackagedShaderTargets
 
-        # Self-packaged shaders: this module's own Private/**/*.glsl beside its tests only.
-        PrivateCopyCommand = [ PythonInterpreter, ShaderFileCopier, '@OUTPUT@' ]
-        PrivateCopyInputs = []
-        foreach RelPath, PackagedFile : PrivatePackagedShaders
-            if FileSystem.relative_to(PackagedFile.full_path(), PrivatePath).split('/')[0] != '..'
-                PrivateCopyInputs += PackagedFile
-                PrivateCopyCommand += [ PackagedFile, meson.current_build_dir() / RelPath ]
-            endif
-        endforeach
-        if PrivateCopyInputs.length() > 0
-            TestBuildDepends += custom_target(
-                ModuleName + 'TestPrivateShaders',
-                input : PrivateCopyInputs + [ ShaderFileCopier ],
-                output : ModuleName + 'TestPrivateShaders.stamp',
-                command : PrivateCopyCommand,
-            )
+        if GlobalTestPrivateShaderTargets.has_key(ModuleName)
+            TestBuildDepends += GlobalTestPrivateShaderTargets.get(ModuleName)
         endif
 
         # Tests resolve resources beside their own executable, not in the game's output directory.
