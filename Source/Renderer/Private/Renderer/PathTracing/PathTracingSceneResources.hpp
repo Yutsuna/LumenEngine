@@ -12,7 +12,7 @@
 #include <RHI/Resources/IRHIBuffer.hpp>
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
-#include <Renderer/PathTracing/PathTracingBvh.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvh.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
 #include <Rendering/RenderRecords.hpp>
 #include <Templates/Array.hpp>

@@ -3,18 +3,19 @@
  * @brief Implements the deterministic scene flattener, surface-area-heuristic BVH and CPU ray queries.
  */
 
-#include <Renderer/PathTracing/PathTracingBvh.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvh.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhKeys.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhSah.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhTriangle.hpp>
 
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 
 #include <Algo/Sort.hpp>
 
 #include <Maths/Scalar.hpp>
+#include <Maths/Triangle.hpp>
 #include <String/StringUtils.hpp>
 #include <Templates/Array.hpp>
-
-#include <bit>
-#include <utility>
 
 /**
  * Private
@@ -34,74 +35,11 @@ constexpr Lumen::Float32 MinNodeBoundsPadding = 1.0e-4F;
 constexpr Lumen::Float32 NodeBoundsPaddingScale = 1.0e-4F;
 
 /**
- * INFO: Centroid scale, used to compute the centroid of a node.
- */
-constexpr Lumen::Float32 CentroidScale = 1.0F / 3.0F;
-
-/**
- * INFO: Area triangle half scale, used to compute the area of a triangle.
- */
-constexpr Lumen::Float32 AreaTriangleHalfScale = 0.5F;
-
-/**
  * INFO: Luminance Weights, the ones the shader rank emitted radiance with.
  */
 constexpr Lumen::Float32 LuminanceRed   = 0.2126F;
 constexpr Lumen::Float32 LuminanceGreen = 0.7152F;
 constexpr Lumen::Float32 LuminanceBlue  = 0.0722F;
-
-/* */
-
-inline Lumen::UInt32 CanonicalFloatBits ( const Lumen::Float32 InValue ) noexcept
-{
-    return std::bit_cast<Lumen::UInt32>( InValue == 0.0F ? 0.0F : InValue );
-}
-
-/* */
-
-struct FNormalKey final
-{
-    Lumen::TArray<Lumen::UInt32, 6ULL> Bits{};
-
-    Lumen::Bool operator==( const FNormalKey &InOther ) const noexcept = default;
-    auto operator<=>( const FNormalKey &InOther ) const noexcept       = default;
-};
-
-/* */
-
-inline FNormalKey MakeNormalKey ( const Lumen::Maths::FVec3f &InPosition, const Lumen::Maths::FVec3f &InNormal ) noexcept
-{
-    return FNormalKey{ { CanonicalFloatBits( InPosition.X ), CanonicalFloatBits( InPosition.Y ),
-                         CanonicalFloatBits( InPosition.Z ), CanonicalFloatBits( InNormal.X ), CanonicalFloatBits( InNormal.Y ),
-                         CanonicalFloatBits( InNormal.Z ) } };
-}
-
-/* */
-
-inline Lumen::Maths::FVec3f NormalFromKey ( const FNormalKey &InKey ) noexcept
-{
-    return { std::bit_cast<Lumen::Float32>( InKey.Bits[3] ), std::bit_cast<Lumen::Float32>( InKey.Bits[4] ),
-             std::bit_cast<Lumen::Float32>( InKey.Bits[5] ) };
-}
-
-/* */
-
-struct FWorkTriangle final
-{
-    Lumen::Maths::FVec3f Vertices[3]{};
-    Lumen::Maths::FVec3f Normals[3]{};
-    Lumen::Maths::FVec3f Centroid{};
-    Lumen::UInt32 SurfaceIndex = 0U;
-    Lumen::UInt32 NormalKeys[3]{};
-};
-
-/* */
-
-inline Lumen::Bool
-AllFinite ( const Lumen::Maths::FVec3f &InA, const Lumen::Maths::FVec3f &InB, const Lumen::Maths::FVec3f &InC ) noexcept
-{
-    return InA.IsFinite() and InB.IsFinite() and InC.IsFinite();
-}
 
 /* */
 
@@ -177,17 +115,29 @@ void AppendTransformedTriangle ( const Lumen::PathTracing::FPTMeshInstance &InMe
                                  const Lumen::UInt32 InIndex0,
                                  const Lumen::UInt32 InIndex1,
                                  const Lumen::UInt32 InIndex2,
-                                 Lumen::TVector<FWorkTriangle> &OutWork,
+                                 Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &OutWork,
                                  Lumen::UInt32 &OutFilteredCount ) noexcept
 {
-    Lumen::Maths::FVec3f Vertices[3]{ Lumen::Maths::TransformPoint( InMesh.World, InMesh.Positions[InIndex0] ),
-                                      Lumen::Maths::TransformPoint( InMesh.World, InMesh.Positions[InIndex1] ),
-                                      Lumen::Maths::TransformPoint( InMesh.World, InMesh.Positions[InIndex2] ) };
+    Lumen::Maths::FTriangle3f Geometry{
+        .Vertices =
+            {
+                Lumen::Maths::TransformPoint( InMesh.World, InMesh.Positions[InIndex0] ),
+                Lumen::Maths::TransformPoint( InMesh.World, InMesh.Positions[InIndex1] ),
+                Lumen::Maths::TransformPoint( InMesh.World, InMesh.Positions[InIndex2] ),
+            },
+    };
     Lumen::Maths::FVec3f Normals[3]{};
     if ( InMesh.Normals.empty() )
     {
-        const Lumen::Maths::FVec3f Face = ( InMesh.Positions[InIndex1] - InMesh.Positions[InIndex0] )
-                                              .Cross( InMesh.Positions[InIndex2] - InMesh.Positions[InIndex0] );
+        const Lumen::Maths::FTriangle3f Source{
+            .Vertices =
+                {
+                    InMesh.Positions[InIndex0],
+                    InMesh.Positions[InIndex1],
+                    InMesh.Positions[InIndex2],
+                },
+        };
+        const Lumen::Maths::FVec3f Face = Source.FaceNormal();
         Normals[0]                      = Face;
         Normals[1]                      = Face;
         Normals[2]                      = Face;
@@ -201,30 +151,26 @@ void AppendTransformedTriangle ( const Lumen::PathTracing::FPTMeshInstance &InMe
 
     if ( InDeterminant < 0.0F )
     {
-        std::swap( Vertices[1], Vertices[2] );
+        std::swap( Geometry.Vertices[1], Geometry.Vertices[2] );
         std::swap( Normals[1], Normals[2] );
     }
 
-    if ( not AllFinite( Vertices[0], Vertices[1], Vertices[2] ) or not AllFinite( Normals[0], Normals[1], Normals[2] ) )
+    if ( not Geometry.IsFinite() or not( Normals[0].IsFinite() and Normals[1].IsFinite() and Normals[2].IsFinite() ) )
         [[unlikely]]
     {
         ++OutFilteredCount;
         return;
     }
 
-    const Lumen::Maths::FVec3f WorldFace = ( Vertices[1] - Vertices[0] ).Cross( Vertices[2] - Vertices[0] );
-    if ( WorldFace.LengthSquared() == 0.0F ) [[unlikely]]
+    if ( Geometry.IsDegenerate() ) [[unlikely]]
     {
         ++OutFilteredCount;
         return;
     }
 
-    const Lumen::Maths::FVec3f Fallback = WorldFace.NormalizeOr( Lumen::Maths::FVec3f{ 0.0F, 1.0F, 0.0F } );
-    FWorkTriangle Triangle;
-    Triangle.Vertices[0]  = Vertices[0];
-    Triangle.Vertices[1]  = Vertices[1];
-    Triangle.Vertices[2]  = Vertices[2];
-    Triangle.Centroid     = ( Vertices[0] + Vertices[1] + Vertices[2] ) * CentroidScale;
+    const Lumen::Maths::FVec3f Fallback = Geometry.FaceNormal().NormalizeOr( Lumen::Maths::FVec3f{ 0.0F, 1.0F, 0.0F } );
+    Lumen::PathTracing::FPTBvhTriangle Triangle;
+    Triangle.Geometry     = Geometry;
     Triangle.SurfaceIndex = InMesh.SurfaceIndex;
 
     for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
@@ -243,7 +189,7 @@ void AppendTransformedTriangle ( const Lumen::PathTracing::FPTMeshInstance &InMe
 Lumen::TExpected<void, Lumen::FRendererError>
 FlattenMeshInstances ( Lumen::TSpan<const Lumen::PathTracing::FPTMeshInstance> InMeshes,
                        const Lumen::USize InReservedTriangles,
-                       Lumen::TVector<FWorkTriangle> &OutWork,
+                       Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &OutWork,
                        Lumen::UInt32 &OutFilteredCount ) noexcept
 {
     OutWork.reserve( InReservedTriangles );
@@ -272,48 +218,32 @@ FlattenMeshInstances ( Lumen::TSpan<const Lumen::PathTracing::FPTMeshInstance> I
 
 /* */
 
-void DeduplicateNormals ( Lumen::TVector<FWorkTriangle> &InOutWork,
+void DeduplicateNormals ( Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &InOutWork,
                           Lumen::TVector<Lumen::PathTracing::FPTPackedNormal> &OutNormals ) noexcept
 {
-    /**
-     * INFO: The sort must carry the flat triangle-major index: sorting the keys alone would
-     *       scramble every normal index the moment two corners differ (identical normals hide
-     *       the bug because both orders coincide).
-     */
-    struct FKeyedNormal final
-    {
-        FNormalKey Key;
-        Lumen::UInt32 FlatIndex = 0U;
-
-        Lumen::Bool operator<( const FKeyedNormal &InOther ) const noexcept
-        {
-            return Key < InOther.Key;
-        }
-    };
-
-    Lumen::TVector<FKeyedNormal> Keyed;
+    Lumen::TVector<Lumen::PathTracing::FPTBvhKeyedNormal> Keyed;
     Keyed.reserve( InOutWork.size() * 3ULL );
     for ( Lumen::USize TriangleIndex = 0ULL; TriangleIndex < InOutWork.size(); ++TriangleIndex )
     {
-        const FWorkTriangle &Triangle = InOutWork[TriangleIndex];
+        const Lumen::PathTracing::FPTBvhTriangle &Triangle = InOutWork[TriangleIndex];
         for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
         {
-            Keyed.push_back( FKeyedNormal{ .Key       = MakeNormalKey( Triangle.Vertices[Corner], Triangle.Normals[Corner] ),
-                                           .FlatIndex = static_cast<Lumen::UInt32>( TriangleIndex * 3ULL + Corner ) } );
+            Keyed.push_back( Lumen::PathTracing::FPTBvhKeyedNormal{
+                .Key = Triangle.NormalKey( Corner ), .FlatIndex = static_cast<Lumen::UInt32>( TriangleIndex * 3ULL + Corner ) } );
         }
     }
     Lumen::Algo::Sort( Keyed );
 
     Lumen::TVector<Lumen::UInt32> FlatToUnique( Keyed.size() );
-    Lumen::TVector<FNormalKey> UniqueKeys;
+    Lumen::TVector<Lumen::PathTracing::FPTBvhNormalKey> UniqueKeys;
     UniqueKeys.reserve( Keyed.size() );
 
-    for ( const FKeyedNormal &Entry : Keyed )
+    for ( const Lumen::PathTracing::FPTBvhKeyedNormal &Entry : Keyed )
     {
         if ( UniqueKeys.empty() or not( Entry.Key == UniqueKeys.back() ) )
         {
             UniqueKeys.push_back( Entry.Key );
-            OutNormals.push_back( Lumen::PathTracing::FPTPackedNormal{ .Normal = NormalFromKey( Entry.Key ), .Padding = 0.0F } );
+            OutNormals.push_back( Lumen::PathTracing::FPTPackedNormal{ .Normal = Entry.Key.ToNormal(), .Padding = 0.0F } );
         }
         FlatToUnique[Entry.FlatIndex] = static_cast<Lumen::UInt32>( UniqueKeys.size() - 1ULL );
     }
@@ -329,17 +259,6 @@ void DeduplicateNormals ( Lumen::TVector<FWorkTriangle> &InOutWork,
 
 /* */
 
-inline Lumen::USize LargestExtentAxis ( const Lumen::Maths::FVec3f &InExtent ) noexcept
-{
-    if ( InExtent.X >= InExtent.Y and InExtent.X >= InExtent.Z )
-    {
-        return 0ULL;
-    }
-    return InExtent.Y >= InExtent.Z ? 1ULL : 2ULL;
-}
-
-/* */
-
 Lumen::PathTracing::FPTBvhNode MakeNodeBounds ( const Lumen::Maths::FAabb3f &InBounds ) noexcept
 {
     const Lumen::Maths::FVec3f Extent = InBounds.Extent();
@@ -351,7 +270,7 @@ Lumen::PathTracing::FPTBvhNode MakeNodeBounds ( const Lumen::Maths::FAabb3f &InB
 
 /* */
 
-Lumen::Maths::FAabb3f ComputeRangeBounds ( const Lumen::TVector<FWorkTriangle> &InWork,
+Lumen::Maths::FAabb3f ComputeRangeBounds ( const Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &InWork,
                                            const Lumen::TVector<Lumen::UInt32> &InOrder,
                                            const Lumen::UInt32 InBegin,
                                            const Lumen::UInt32 InEnd ) noexcept
@@ -359,11 +278,8 @@ Lumen::Maths::FAabb3f ComputeRangeBounds ( const Lumen::TVector<FWorkTriangle> &
     Lumen::Maths::FAabb3f Bounds = Lumen::Maths::FAabb3f::Empty();
     for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
     {
-        const FWorkTriangle &Triangle = InWork[InOrder[Index]];
-        for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
-        {
-            Bounds.Extend( Triangle.Vertices[Corner] );
-        }
+        const Lumen::PathTracing::FPTBvhTriangle &Triangle = InWork[InOrder[Index]];
+        Triangle.ExtendBounds( Bounds );
     }
     return Bounds;
 }
@@ -373,7 +289,7 @@ Lumen::Maths::FAabb3f ComputeRangeBounds ( const Lumen::TVector<FWorkTriangle> &
 void EmitLeafNode ( const Lumen::UInt32 InNodeIndex,
                     const Lumen::UInt32 InBegin,
                     const Lumen::UInt32 InEnd,
-                    const Lumen::TVector<FWorkTriangle> &InWork,
+                    const Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &InWork,
                     const Lumen::TVector<Lumen::UInt32> &InOrder,
                     Lumen::PathTracing::FPTBvhNode &InOutNode,
                     Lumen::PathTracing::FPTScene &InOutScene,
@@ -385,18 +301,11 @@ void EmitLeafNode ( const Lumen::UInt32 InNodeIndex,
 
     for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
     {
-        const Lumen::UInt32 SourceIndex = InOrder[Index];
-        const FWorkTriangle &Triangle   = InWork[SourceIndex];
-        OutSourceToOutput[SourceIndex]  = static_cast<Lumen::UInt32>( InOutScene.Triangles.size() );
+        const Lumen::UInt32 SourceIndex                    = InOrder[Index];
+        const Lumen::PathTracing::FPTBvhTriangle &Triangle = InWork[SourceIndex];
+        OutSourceToOutput[SourceIndex]                     = static_cast<Lumen::UInt32>( InOutScene.Triangles.size() );
 
-        InOutScene.Triangles.push_back( Lumen::PathTracing::FPTPackedTriangle{
-            .Vertex0        = Triangle.Vertices[0],
-            .SurfaceIndex   = Triangle.SurfaceIndex,
-            .Vertex1        = Triangle.Vertices[1],
-            .PaddingVertex1 = 0.0F,
-            .Vertex2        = Triangle.Vertices[2],
-            .PaddingVertex2 = 0.0F,
-        } );
+        InOutScene.Triangles.push_back( Triangle.Pack() );
         for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
         {
             InOutScene.NormalIndices.push_back( Triangle.NormalKeys[Corner] );
@@ -406,165 +315,7 @@ void EmitLeafNode ( const Lumen::UInt32 InNodeIndex,
 
 /* */
 
-/** @brief Number of centroid bins swept by the surface-area-heuristic split. */
-constexpr Lumen::UInt32 SahBinCount = 16U;
-
-/** @brief Surface area of a non-empty bounds box; empty accumulated boxes never reach here (count-guarded). */
-inline Lumen::Float32 BoundsSurfaceArea ( const Lumen::Maths::FAabb3f &InBounds ) noexcept
-{
-    const Lumen::Maths::FVec3f Extent = InBounds.Extent();
-    return 2.0F * ( Extent.X * Extent.Y + Extent.Y * Extent.Z + Extent.Z * Extent.X );
-}
-
-/**
- * @brief Median-split fallback: sort the range by centroid on Axis and return the mid index.
- * @details Used only when every centroid coincides (SAH has no plane to sweep); halving the range
- *          still guarantees progress toward the depth cap.
- */
-inline Lumen::UInt32 MedianSplitMiddle ( const Lumen::TVector<FWorkTriangle> &InWork,
-                                         Lumen::TVector<Lumen::UInt32> &InOrder,
-                                         const Lumen::UInt32 InBegin,
-                                         const Lumen::UInt32 InEnd,
-                                         const Lumen::USize InAxis ) noexcept
-{
-    const Lumen::USize BeginIndex = static_cast<Lumen::USize>( InBegin );
-    const Lumen::USize Count      = static_cast<Lumen::USize>( InEnd - InBegin );
-    Lumen::Algo::Sort( Lumen::TSpan<Lumen::UInt32>{ InOrder.data() + BeginIndex, Count },
-                       [&InWork, InAxis] ( const Lumen::UInt32 InLeft, const Lumen::UInt32 InRight ) noexcept -> Lumen::Bool
-    {
-        return InWork[InLeft].Centroid[InAxis] < InWork[InRight].Centroid[InAxis];
-    } );
-    return InBegin + static_cast<Lumen::UInt32>( Count / 2ULL );
-}
-
-/**
- * @brief Partitions the range at the split minimizing the binned surface-area heuristic (SAH) cost
- *        and returns the middle index. Order[Begin, Middle) goes left, [Middle, End) right.
- * @details Triangles are binned by centroid along the largest centroid-extent axis; the sweep scores
- *          SA(left)*count(left) + SA(right)*count(right) over every bin boundary with both sides
- *          non-empty (ties keep the lowest split, so the build stays deterministic). Unlike a median
- *          split, SAH isolates huge triangles (a ground plane) into cheap company instead of letting
- *          their bounds inflate every node on the path. Degenerate centroid extents fall back to a
- *          median split.
- */
-inline Lumen::UInt32 SahSplitMiddle ( const Lumen::TVector<FWorkTriangle> &InWork,
-                                      Lumen::TVector<Lumen::UInt32> &InOrder,
-                                      const Lumen::UInt32 InBegin,
-                                      const Lumen::UInt32 InEnd ) noexcept
-{
-    Lumen::Maths::FAabb3f CentroidBounds = Lumen::Maths::FAabb3f::Empty();
-    for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
-    {
-        CentroidBounds.Extend( InWork[InOrder[Index]].Centroid );
-    }
-
-    const Lumen::USize Axis         = LargestExtentAxis( CentroidBounds.Extent() );
-    const Lumen::Float32 AxisMin    = CentroidBounds.Min[Axis];
-    const Lumen::Float32 AxisExtent = CentroidBounds.Extent()[Axis];
-    if ( not( AxisExtent > 0.0F ) ) [[unlikely]]
-    {
-        return MedianSplitMiddle( InWork, InOrder, InBegin, InEnd, Axis );
-    }
-
-    struct FBin final
-    {
-        Lumen::UInt32 Count          = 0U;
-        Lumen::Maths::FAabb3f Bounds = Lumen::Maths::FAabb3f::Empty();
-    };
-    Lumen::TArray<FBin, SahBinCount> Bins;
-
-    const auto BinIndexOf = [&InWork, Axis, AxisMin, AxisExtent] ( const Lumen::UInt32 InTriangleIndex ) noexcept -> Lumen::UInt32
-    {
-        const Lumen::Float32 Normalized = ( InWork[InTriangleIndex].Centroid[Axis] - AxisMin ) / AxisExtent;
-        const Lumen::UInt32 Bin         = static_cast<Lumen::UInt32>( Normalized * static_cast<Lumen::Float32>( SahBinCount ) );
-        return Lumen::Maths::Min( Bin, SahBinCount - 1U );
-    };
-
-    for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
-    {
-        const Lumen::UInt32 BinIndex = BinIndexOf( InOrder[Index] );
-        FBin &Bin                    = Bins[BinIndex];
-        ++Bin.Count;
-        const FWorkTriangle &Triangle = InWork[InOrder[Index]];
-        for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
-        {
-            Bin.Bounds.Extend( Triangle.Vertices[Corner] );
-        }
-    }
-
-    /* Suffix aggregates so each candidate split reads both sides in O(1). */
-    Lumen::TArray<Lumen::UInt32, SahBinCount + 1ULL> RightCounts;
-    Lumen::TArray<Lumen::Maths::FAabb3f, SahBinCount + 1ULL> RightBounds;
-    for ( Lumen::USize Bin = 0ULL; Bin <= SahBinCount; ++Bin )
-    {
-        RightCounts[Bin] = 0U;
-        RightBounds[Bin] = Lumen::Maths::FAabb3f::Empty();
-    }
-    for ( Lumen::ISize Bin = static_cast<Lumen::ISize>( SahBinCount ) - 1; Bin >= 0; --Bin )
-    {
-        const Lumen::USize Current = static_cast<Lumen::USize>( Bin );
-        RightCounts[Current]       = RightCounts[Current + 1ULL] + Bins[Current].Count;
-        RightBounds[Current]       = RightBounds[Current + 1ULL];
-        if ( Bins[Current].Count > 0U )
-        {
-            RightBounds[Current].Extend( Bins[Current].Bounds.Min );
-            RightBounds[Current].Extend( Bins[Current].Bounds.Max );
-        }
-    }
-
-    Lumen::UInt32 BestSplitBin       = SahBinCount - 1U;
-    Lumen::Float32 BestCost          = 0.0F;
-    Lumen::Bool bFoundSplit          = false;
-    Lumen::UInt32 LeftCount          = 0U;
-    Lumen::Maths::FAabb3f LeftBounds = Lumen::Maths::FAabb3f::Empty();
-    for ( Lumen::USize Bin = 0ULL; Bin + 1ULL < SahBinCount; ++Bin )
-    {
-        LeftCount += Bins[Bin].Count;
-        if ( Bins[Bin].Count > 0U )
-        {
-            LeftBounds.Extend( Bins[Bin].Bounds.Min );
-            LeftBounds.Extend( Bins[Bin].Bounds.Max );
-        }
-        const Lumen::UInt32 RightCount = RightCounts[Bin + 1ULL];
-        if ( LeftCount == 0U or RightCount == 0U )
-        {
-            continue;
-        }
-        const Lumen::Float32 Cost = BoundsSurfaceArea( LeftBounds ) * static_cast<Lumen::Float32>( LeftCount ) +
-                                    BoundsSurfaceArea( RightBounds[Bin + 1ULL] ) * static_cast<Lumen::Float32>( RightCount );
-        if ( not bFoundSplit or Cost < BestCost )
-        {
-            BestCost     = Cost;
-            BestSplitBin = static_cast<Lumen::UInt32>( Bin );
-            bFoundSplit  = true;
-        }
-    }
-
-    if ( not bFoundSplit ) [[unlikely]]
-    {
-        return MedianSplitMiddle( InWork, InOrder, InBegin, InEnd, Axis );
-    }
-
-    Lumen::UInt32 Left  = InBegin;
-    Lumen::UInt32 Right = InEnd;
-    while ( Left < Right )
-    {
-        if ( BinIndexOf( InOrder[Left] ) <= BestSplitBin )
-        {
-            ++Left;
-        }
-        else
-        {
-            --Right;
-            std::swap( InOrder[Left], InOrder[Right] );
-        }
-    }
-    return Left;
-}
-
-/* */
-
-Lumen::TExpected<void, Lumen::FRendererError> BuildBvh ( const Lumen::TVector<FWorkTriangle> &InWork,
+Lumen::TExpected<void, Lumen::FRendererError> BuildBvh ( const Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &InWork,
                                                          const Lumen::PathTracing::FPTBuildOptions &InOptions,
                                                          Lumen::PathTracing::FPTScene &InOutScene,
                                                          Lumen::TVector<Lumen::UInt32> &OutSourceToOutput ) noexcept
@@ -614,7 +365,10 @@ Lumen::TExpected<void, Lumen::FRendererError> BuildBvh ( const Lumen::TVector<FW
             continue;
         }
 
-        const Lumen::UInt32 Middle          = SahSplitMiddle( InWork, Order, Range.Begin, Range.End );
+        Lumen::PathTracing::FPTBvhSahSplitter Splitter{
+            Lumen::TSpan<const Lumen::PathTracing::FPTBvhTriangle>{ InWork.data(), InWork.size() },
+            Lumen::TSpan<Lumen::UInt32>{ Order.data(), Order.size() }, Range.Begin, Range.End };
+        const Lumen::UInt32 Middle          = Splitter.SplitMiddle();
         const Lumen::UInt32 LeftChildIndex  = static_cast<Lumen::UInt32>( InOutScene.Nodes.size() );
         const Lumen::UInt32 RightChildIndex = LeftChildIndex + 1U;
         LUMEN_ASSERT( RightChildIndex == LeftChildIndex + 1U );
@@ -647,7 +401,7 @@ inline Lumen::Float32 EmittedLuminance ( const Lumen::PathTracing::FPTPackedSurf
  *        (area times emitted luminance), and their running sum. Triangles that emit nothing are left out.
  * @return The total emitted power, the normalisation the shaders use to evaluate the sampling density.
  */
-Lumen::Float32 ExtractEmissives ( const Lumen::TVector<FWorkTriangle> &InWork,
+Lumen::Float32 ExtractEmissives ( const Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &InWork,
                                   const Lumen::TVector<Lumen::UInt32> &InSourceToOutput,
                                   const Lumen::TVector<Lumen::PathTracing::FPTPackedSurface> &InSurfaces,
                                   Lumen::TVector<Lumen::PathTracing::FPTPackedEmissive> &OutEmissives ) noexcept
@@ -661,10 +415,8 @@ Lumen::Float32 ExtractEmissives ( const Lumen::TVector<FWorkTriangle> &InWork,
             continue;
         }
 
-        const Lumen::Maths::FVec3f Edge0 = InWork[Index].Vertices[1] - InWork[Index].Vertices[0];
-        const Lumen::Maths::FVec3f Edge1 = InWork[Index].Vertices[2] - InWork[Index].Vertices[0];
-        const Lumen::Float32 Area        = AreaTriangleHalfScale * Edge0.Cross( Edge1 ).Length();
-        const Lumen::Float32 Power       = Area * Luminance;
+        const Lumen::Float32 Area  = InWork[Index].Geometry.Area();
+        const Lumen::Float32 Power = Area * Luminance;
         if ( not( Power > 0.0F ) or not Lumen::Maths::IsFinite( Power ) )
         {
             continue;
@@ -740,7 +492,7 @@ Lumen::TExpected<Lumen::PathTracing::FPTScene, Lumen::FRendererError> Lumen::Pat
     PackSurfaces( InSurfaces, Scene.Surfaces );
     LUMEN_EXPECT( TotalTriangles, CountAndValidateMeshes( InMeshes, Scene.Surfaces.size(), InOptions.MaxTriangles ) );
 
-    TVector<FWorkTriangle> Work;
+    TVector<Lumen::PathTracing::FPTBvhTriangle> Work;
     LUMEN_TRY( FlattenMeshInstances( InMeshes, TotalTriangles, Work, Scene.FilteredTriangleCount ) );
     DeduplicateNormals( Work, Scene.Normals );
 
@@ -797,10 +549,11 @@ Lumen::TOptional<Lumen::PathTracing::FPTRayHit> Lumen::PathTracing::TraceRay ( c
         }
         for ( UInt32 Offset = 0U; Offset < Node.TriangleCount; ++Offset )
         {
-            const UInt32 TriangleIndex        = Node.FirstChildOrTriangle + Offset;
-            const FPTPackedTriangle &Triangle = InScene.Triangles[TriangleIndex];
-            const TOptional<Maths::FTriangleHit3f> Hit =
-                Maths::IntersectRayTriangle( InRay, Triangle.Vertex0, Triangle.Vertex1, Triangle.Vertex2, InDeterminantEpsilon );
+            const UInt32 TriangleIndex                 = Node.FirstChildOrTriangle + Offset;
+            const FPTPackedTriangle &Triangle          = InScene.Triangles[TriangleIndex];
+            const TOptional<Maths::FTriangleHit3f> Hit = Maths::IntersectRayTriangle(
+                InRay, Maths::FTriangle3f{ .Vertices = { Triangle.Vertex0, Triangle.Vertex1, Triangle.Vertex2 } },
+                InDeterminantEpsilon );
             if ( not Hit or Hit->T < InMinT or Hit->T >= BestT ) [[unlikely]]
             {
                 continue;

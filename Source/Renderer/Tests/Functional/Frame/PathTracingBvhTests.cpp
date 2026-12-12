@@ -3,7 +3,10 @@
  * @brief Device-free coverage of the path tracing scene builder, BVH and ray queries.
  */
 
-#include <Renderer/PathTracing/PathTracingBvh.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvh.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhKeys.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhSah.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhTriangle.hpp>
 
 #include <Tests/UnitTest.hpp>
 
@@ -57,6 +60,14 @@ namespace
             }
         }
         return Best;
+    }
+
+    /* */
+
+    FPTBvhTriangle
+    MakeBvhTriangle ( const Maths::FVec3f &InVertex0, const Maths::FVec3f &InVertex1, const Maths::FVec3f &InVertex2 )
+    {
+        return FPTBvhTriangle{ .Geometry = Maths::FTriangle3f{ .Vertices = { InVertex0, InVertex1, InVertex2 } } };
     }
 
     /**
@@ -179,6 +190,148 @@ namespace
         const FPTBuildOptions Invalid{ .MaxTriangles = 0U };
         LUMEN_CHECK_HAS_ERROR( FPTSceneBuilder{}.Build( Meshes, {}, Invalid ) );
     }
+
+    LUMEN_TEST( FPTBvhNormalKey, CanonicalizesNegativeZeroAndRoundTripsNormal )
+    {
+        const FPTBvhNormalKey Key =
+            FPTBvhNormalKey::Make( Maths::FVec3f{ 1.0F, -0.0F, 3.0F }, Maths::FVec3f{ -0.0F, 0.5F, -1.0F } );
+        const FPTBvhNormalKey ZeroKey =
+            FPTBvhNormalKey::Make( Maths::FVec3f{ 1.0F, 0.0F, 3.0F }, Maths::FVec3f{ 0.0F, 0.5F, -1.0F } );
+        const FPTBvhNormalKey OtherKey =
+            FPTBvhNormalKey::Make( Maths::FVec3f{ 1.0F, 0.0F, 3.0F }, Maths::FVec3f{ 0.0F, 0.5F, 1.0F } );
+        const FPTBvhNormalKey MovedKey =
+            FPTBvhNormalKey::Make( Maths::FVec3f{ 2.0F, 0.0F, 3.0F }, Maths::FVec3f{ 0.0F, 0.5F, -1.0F } );
+
+        LUMEN_CHECK( Key == ZeroKey );
+        LUMEN_CHECK( Key != OtherKey );
+        LUMEN_CHECK( Key != MovedKey );
+        const Maths::FVec3f RoundTripped = Key.ToNormal();
+        const Maths::FVec3f Expected{ 0.0F, 0.5F, -1.0F };
+        LUMEN_CHECK( RoundTripped == Expected );
+    }
+
+    /* */
+
+    LUMEN_TEST( FPTBvhKeyedNormal, OrdersByKeyThenFlatIndex )
+    {
+        const FPTBvhNormalKey Key = FPTBvhNormalKey::Make( Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 0.0F, 1.0F, 0.0F } );
+        const FPTBvhKeyedNormal Early{ .Key = Key, .FlatIndex = 1U };
+        const FPTBvhKeyedNormal Late{ .Key = Key, .FlatIndex = 2U };
+        const FPTBvhKeyedNormal SmallKeyLateIndex{
+            .Key = FPTBvhNormalKey::Make( Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F } ), .FlatIndex = 99U };
+
+        LUMEN_CHECK( Early < Late );
+        LUMEN_CHECK( SmallKeyLateIndex < Early );
+    }
+
+    /* */
+
+    LUMEN_TEST( FPTBvhTriangle, ExtendBoundsNormalKeyAndPack )
+    {
+        const FPTBvhTriangle Triangle{
+            .Geometry = Maths::FTriangle3f{ .Vertices = { Maths::FVec3f{ 0.0F, 0.0F, 0.0F }, Maths::FVec3f{ 2.0F, 0.0F, 0.0F },
+                                                          Maths::FVec3f{ 0.0F, 1.0F, 0.0F } } },
+            .Normals  = { Maths::FVec3f{ 1.0F, 0.0F, 0.0F }, Maths::FVec3f{ 0.0F, 1.0F, 0.0F },
+                          Maths::FVec3f{ 0.0F, 0.0F, 1.0F } },
+            .SurfaceIndex = 7U,
+        };
+
+        Maths::FAabb3f Bounds = Maths::FAabb3f::Empty();
+        Triangle.ExtendBounds( Bounds );
+        const Maths::FVec3f ExpectedMin{ 0.0F, 0.0F, 0.0F };
+        const Maths::FVec3f ExpectedMax{ 2.0F, 1.0F, 0.0F };
+        LUMEN_CHECK( Bounds.Min == ExpectedMin );
+        LUMEN_CHECK( Bounds.Max == ExpectedMax );
+
+        const FPTBvhNormalKey OwnKey     = FPTBvhNormalKey::Make( Triangle.Geometry.Vertices[1], Triangle.Normals[1] );
+        const FPTBvhNormalKey CrossedKey = FPTBvhNormalKey::Make( Triangle.Geometry.Vertices[1], Triangle.Normals[0] );
+        LUMEN_CHECK( Triangle.NormalKey( 1ULL ) == OwnKey );
+        LUMEN_CHECK( Triangle.NormalKey( 1ULL ) != CrossedKey );
+
+        const FPTPackedTriangle Packed = Triangle.Pack();
+        LUMEN_CHECK( Packed.Vertex0 == Triangle.Geometry.Vertices[0] );
+        LUMEN_CHECK( Packed.Vertex1 == Triangle.Geometry.Vertices[1] );
+        LUMEN_CHECK( Packed.Vertex2 == Triangle.Geometry.Vertices[2] );
+        LUMEN_CHECK_EQ( Packed.SurfaceIndex, 7U );
+        LUMEN_CHECK_EQ( Packed.PaddingVertex1, 0.0F );
+        LUMEN_CHECK_EQ( Packed.PaddingVertex2, 0.0F );
+    }
+
+    /* */
+
+    LUMEN_TEST( FPTBvhSahSplitter, SeparatesClustersAtOffsetRange )
+    {
+        /** @brief Three triangles near x=0 (indices 0..2), two near x=10 (3..4), one dummy sentinel (5). */
+        TVector<FPTBvhTriangle> Work;
+        Work.push_back( MakeBvhTriangle( Maths::FVec3f{ 0.0F, 0.0F, 0.0F }, Maths::FVec3f{ 0.3F, 0.0F, 0.0F },
+                                         Maths::FVec3f{ 0.0F, 0.3F, 0.0F } ) );
+        Work.push_back( MakeBvhTriangle( Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.3F, 0.0F, 1.0F },
+                                         Maths::FVec3f{ 0.0F, 0.3F, 1.0F } ) );
+        Work.push_back( MakeBvhTriangle( Maths::FVec3f{ 0.0F, 0.0F, 2.0F }, Maths::FVec3f{ 0.3F, 0.0F, 2.0F },
+                                         Maths::FVec3f{ 0.0F, 0.3F, 2.0F } ) );
+        Work.push_back( MakeBvhTriangle( Maths::FVec3f{ 10.0F, 0.0F, 0.0F }, Maths::FVec3f{ 10.3F, 0.0F, 0.0F },
+                                         Maths::FVec3f{ 10.0F, 0.3F, 0.0F } ) );
+        Work.push_back( MakeBvhTriangle( Maths::FVec3f{ 10.0F, 0.0F, 1.0F }, Maths::FVec3f{ 10.3F, 0.0F, 1.0F },
+                                         Maths::FVec3f{ 10.0F, 0.3F, 1.0F } ) );
+        Work.push_back( MakeBvhTriangle( Maths::FVec3f{ 100.0F, 100.0F, 100.0F }, Maths::FVec3f{ 100.3F, 100.0F, 100.0F },
+                                         Maths::FVec3f{ 100.0F, 100.3F, 100.0F } ) );
+
+        /** @brief Sentinel first, clusters interleaved after: the split must only touch [Begin, End). */
+        TArray<UInt32, 6U> Order{ 5U, 3U, 0U, 4U, 1U, 2U };
+        FPTBvhSahSplitter Splitter{ TSpan<const FPTBvhTriangle>{ Work.data(), Work.size() },
+                                    TSpan<UInt32>{ Order.data(), Order.size() }, 1U, 6U };
+
+        const UInt32 Middle = Splitter.SplitMiddle();
+
+        LUMEN_CHECK_EQ( Middle, 4U );
+        LUMEN_CHECK_EQ( Order[0], 5U );
+        LUMEN_CHECK_EQ( Splitter.Axis(), 0ULL );
+        for ( USize Index = 1ULL; Index < 4ULL; ++Index )
+        {
+            LUMEN_CHECK_TRUE( Order[Index] < 3U );
+        }
+        for ( USize Index = 4ULL; Index < 6ULL; ++Index )
+        {
+            LUMEN_CHECK_TRUE( Order[Index] >= 3U and Order[Index] <= 4U );
+        }
+
+        LUMEN_CHECK_EQ( Splitter.BinAt( 0ULL ).Count, 3U );
+        LUMEN_CHECK_EQ( Splitter.BinAt( FPTBvhSahSplitter::BinCount - 1ULL ).Count, 2U );
+        UInt32 TotalBinned = 0U;
+        for ( UInt32 Bin = 0U; Bin < FPTBvhSahSplitter::BinCount; ++Bin )
+        {
+            TotalBinned += Splitter.BinAt( Bin ).Count;
+        }
+        LUMEN_CHECK_EQ( TotalBinned, 5U );
+    }
+
+    /* */
+
+    LUMEN_TEST( FPTBvhSahSplitter, CoincidentCentroidsFallBackToMedian )
+    {
+        TVector<FPTBvhTriangle> Work;
+        for ( UInt32 Triangle = 0U; Triangle < 4U; ++Triangle )
+        {
+            Work.push_back(
+                MakeBvhTriangle( Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 1.0F, 0.0F, 0.0F }, Maths::FVec3f{ 0.0F, 1.0F, 0.0F } ) );
+        }
+
+        TArray<UInt32, 4U> Order{ 3U, 2U, 1U, 0U };
+        FPTBvhSahSplitter Splitter{ TSpan<const FPTBvhTriangle>{ Work.data(), Work.size() },
+                                    TSpan<UInt32>{ Order.data(), Order.size() }, 0U, 4U };
+
+        const UInt32 Middle = Splitter.SplitMiddle();
+
+        LUMEN_CHECK_EQ( Middle, 2U );
+        TArray<Bool, 4U> Seen{};
+        for ( USize Index = 0ULL; Index < Order.size(); ++Index )
+        {
+            Seen[Order[Index]] = true;
+        }
+        LUMEN_CHECK_TRUE( Seen[0] and Seen[1] and Seen[2] and Seen[3] );
+    }
+
+    /* */
 
     LUMEN_TEST( FPTSceneBuilder, DedupsByPositionAndNormalAndFlipsMirrorWinding )
     {
