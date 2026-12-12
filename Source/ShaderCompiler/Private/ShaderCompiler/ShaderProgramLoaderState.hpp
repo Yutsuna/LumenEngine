@@ -22,11 +22,21 @@ namespace Lumen
 
 /**
  * @struct FLoadedShaderSet
- * @brief One registered shader set and the sources it was compiled from.
+ * @brief One registered forward/generic shader set and the sources it was compiled from.
  */
 struct FLoadedShaderSet final
 {
     TSharedPtr<const FRenderShaderSet> ShaderSet;
+    TVector<FString> Dependencies;
+};
+
+/**
+ * @struct FLoadedPathTracingShaderSet
+ * @brief One registered path tracing shader set and the sources it was compiled from.
+ */
+struct FLoadedPathTracingShaderSet final
+{
+    TSharedPtr<const FRenderPathTracingShaderSet> ShaderSet;
     TVector<FString> Dependencies;
 };
 
@@ -43,6 +53,7 @@ public:
     FShaderCompilerEnvironment Environment;
     TVector<FString> SearchRoots;
     TMap<FString, FLoadedShaderSet> Programs;
+    TMap<FString, FLoadedPathTracingShaderSet> PathTracingPrograms;
 };
 
 } // namespace Lumen

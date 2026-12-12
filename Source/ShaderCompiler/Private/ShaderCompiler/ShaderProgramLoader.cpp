@@ -4,7 +4,10 @@
  */
 
 #include <Algo/Any.hpp>
+#include <Algo/Sort.hpp>
+#include <Filesystem/Directory.hpp>
 #include <Filesystem/FilesystemUtils.hpp>
+#include <Filesystem/Path.hpp>
 
 #include <ShaderCompiler/ShaderProgramAssembler.hpp>
 #include <ShaderCompiler/ShaderProgramInput.hpp>
@@ -22,7 +25,6 @@
 namespace
 {
 
-/** @brief Returns the explicit source file, or the `<Name><Extension>` convention file. */
 [[nodiscard]] Lumen::FString ProgramFileName ( const Lumen::FShaderProgramDesc &InProgram,
                                                const Lumen::FString &InExplicitFile,
                                                const Lumen::AnsiChar *InExtension ) noexcept
@@ -38,7 +40,6 @@ namespace
 
 /* */
 
-/** @brief Resolves one program file against the search roots; an empty root list passes the name through. */
 [[nodiscard]] Lumen::TOptional<Lumen::FString> ResolveProgramFile ( const Lumen::FShaderProgramLoaderState &InState,
                                                                     const Lumen::FStringView InFileName ) noexcept
 {
@@ -57,7 +58,31 @@ namespace
 
 /* */
 
-/** @brief Appends the not-yet-present dependencies, keeping every source listed exactly once. */
+[[nodiscard]] Lumen::TOptional<Lumen::Filesystem::FPath>
+ResolveProgramDirectory ( const Lumen::FShaderProgramLoaderState &InState, const Lumen::FStringView InDirectory ) noexcept
+{
+    if ( InDirectory.empty() )
+    {
+        return {};
+    }
+    const Lumen::Filesystem::FPath DirectPath( InDirectory );
+    if ( Lumen::Filesystem::FDirectory::Exists( DirectPath ) )
+    {
+        return Lumen::TOptional<Lumen::Filesystem::FPath>( DirectPath );
+    }
+    for ( const Lumen::FString &Root : InState.SearchRoots )
+    {
+        const Lumen::Filesystem::FPath Candidate = Lumen::Filesystem::FPath( Root ) / InDirectory;
+        if ( Lumen::Filesystem::FDirectory::Exists( Candidate ) )
+        {
+            return Lumen::TOptional<Lumen::Filesystem::FPath>( Candidate );
+        }
+    }
+    return {};
+}
+
+/* */
+
 void AppendDependencies ( Lumen::TVector<Lumen::FString> &InOutDependencies,
                           const Lumen::TVector<Lumen::FString> &InNewDependencies ) noexcept
 {
@@ -73,6 +98,112 @@ void AppendDependencies ( Lumen::TVector<Lumen::FString> &InOutDependencies,
             InOutDependencies.push_back( Dependency );
         }
     }
+}
+
+/* */
+
+[[nodiscard]] Lumen::TOptional<Lumen::ERenderShaderStage> InferStageFromPath ( const Lumen::FStringView InPath ) noexcept
+{
+    if ( InPath.ends_with( ".vert" ) )
+    {
+        return Lumen::TOptional<Lumen::ERenderShaderStage>( Lumen::ERenderShaderStage::Vertex );
+    }
+    if ( InPath.ends_with( ".frag" ) )
+    {
+        return Lumen::TOptional<Lumen::ERenderShaderStage>( Lumen::ERenderShaderStage::Pixel );
+    }
+    return {};
+}
+
+/* */
+
+[[nodiscard]] Lumen::TExpected<Lumen::TVector<Lumen::FString>, Lumen::FShaderCompileError>
+CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState, const Lumen::FPathTracingProgramDesc &InProgram ) noexcept
+{
+    if ( not InProgram.StageFiles.empty() )
+    {
+        Lumen::TVector<Lumen::FString> ResolvedFiles;
+        ResolvedFiles.reserve( InProgram.StageFiles.size() );
+        for ( const Lumen::FString &StageFile : InProgram.StageFiles )
+        {
+            LUMEN_OPTIONAL_AS( Resolved, ResolveProgramFile( InState, StageFile ),
+                               Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound,
+                                                       "Path tracing shader stage was not found: ", StageFile ) );
+            ResolvedFiles.push_back( Resolved );
+        }
+        return ResolvedFiles;
+    }
+
+    LUMEN_OPTIONAL_AS( ResolvedDir, ResolveProgramDirectory( InState, InProgram.ProgramsDirectory ),
+                       Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound,
+                                               "Path tracing shader directory was not found: ", InProgram.ProgramsDirectory ) );
+
+    Lumen::TVector<Lumen::FString> Discovered;
+    const Lumen::TExpected<void, Lumen::Filesystem::EFileError> Listed = Lumen::Filesystem::FDirectory::ForEachEntry(
+        ResolvedDir, false,
+        [&Discovered] ( const Lumen::Filesystem::FPath &InEntryPath, const Lumen::Bool bInIsDirectory ) noexcept
+    {
+        if ( not bInIsDirectory and InferStageFromPath( InEntryPath.ToString() ).HasValue() )
+        {
+            Discovered.push_back( InEntryPath.ToString() );
+        }
+    } );
+    if ( not Listed ) [[unlikely]]
+    {
+        return Lumen::MakeUnexpected(
+            Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound,
+                                    "Failed to enumerate path tracing shader directory: ", ResolvedDir.ToString() ) );
+    }
+
+    Lumen::Algo::Sort( Discovered );
+    return Discovered;
+}
+
+/* */
+
+[[nodiscard]] Lumen::FShaderCompileInput MakePathTracingStageInput ( const Lumen::FShaderProgramLoaderState &InState,
+                                                                     const Lumen::FPathTracingProgramDesc &InProgram,
+                                                                     const Lumen::FStringView InStageFile,
+                                                                     const Lumen::ERenderShaderStage InStage ) noexcept
+{
+    Lumen::FShaderProgramDesc ProgramDesc;
+    ProgramDesc.Name               = InProgram.Name;
+    ProgramDesc.EntryPoint         = InProgram.EntryPoint;
+    ProgramDesc.IncludeDirectories = InProgram.IncludeDirectories;
+    ProgramDesc.Defines            = InProgram.Defines;
+    ProgramDesc.VirtualIncludes    = InProgram.VirtualIncludes;
+
+#ifdef LUMEN_BUILD_DEBUG
+    if ( not ProgramDesc.Defines.contains( "LUMEN_PT_VALIDATE_ACCESS" ) and
+         not InState.Environment.Definitions.contains( "LUMEN_PT_VALIDATE_ACCESS" ) )
+    {
+        ProgramDesc.Defines.insert_or_assign( "LUMEN_PT_VALIDATE_ACCESS", "1" );
+    }
+#endif
+
+    return Lumen::MakeShaderCompileInput( ProgramDesc, InStageFile, InStage, InState.Environment, InState.SearchRoots,
+                                          InProgram.InlineBlockName );
+}
+
+/* */
+
+[[nodiscard]] Lumen::TVector<Lumen::UInt32> ExtractSortedStorageSlots ( const Lumen::FShaderCompileOutput &InOutput ) noexcept
+{
+    Lumen::TVector<Lumen::FShaderStorageBufferBinding> Sorted = InOutput.ResourceTable.StorageBuffers;
+    Lumen::Algo::Sort( Sorted,
+                       [] ( const Lumen::FShaderStorageBufferBinding &InLeft,
+                            const Lumen::FShaderStorageBufferBinding &InRight ) noexcept -> Lumen::Bool
+    {
+        return InLeft.Slot < InRight.Slot;
+    } );
+
+    Lumen::TVector<Lumen::UInt32> Slots;
+    Slots.reserve( Sorted.size() );
+    for ( const Lumen::FShaderStorageBufferBinding &Binding : Sorted )
+    {
+        Slots.push_back( Binding.Slot );
+    }
+    return Slots;
 }
 
 } // namespace
@@ -128,6 +259,99 @@ Lumen::FShaderSetResult Lumen::FShaderProgramLoader::LoadForwardPassShaderSet ( 
 
 /* */
 
+Lumen::FPathTracingShaderSetResult
+Lumen::FShaderProgramLoader::LoadPathTracingShaderSet ( const FPathTracingProgramDesc &InProgram ) noexcept
+{
+    if ( InProgram.Name.empty() ) [[unlikely]]
+    {
+        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, "A path tracing program has no name." ) );
+    }
+    if ( InProgram.EntryPoint.empty() ) [[unlikely]]
+    {
+        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, "A path tracing program has no entry point." ) );
+    }
+    if ( State->PathTracingPrograms.contains( InProgram.Name ) ) [[unlikely]]
+    {
+        return MakeUnexpected(
+            MakeShaderError( EShaderIssueCode::InvalidInput, "Duplicate path tracing program name: ", InProgram.Name ) );
+    }
+
+    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, InProgram ) );
+
+    FShaderCompileOutputRef VertexOutput;
+    FShaderCompileOutputRef AccumulateOutput;
+    FShaderCompileOutputRef ResolveOutput;
+    UInt32 VertexCount     = 0U;
+    UInt32 AccumulateCount = 0U;
+    UInt32 ResolveCount    = 0U;
+
+    for ( const FString &StageFile : StageFiles )
+    {
+        const TOptional<ERenderShaderStage> Stage = InferStageFromPath( StageFile );
+        if ( not Stage )
+        {
+            continue;
+        }
+
+        const FShaderCompileInput Input = MakePathTracingStageInput( *State, InProgram, StageFile, *Stage );
+        LUMEN_EXPECT( Compiled, State->Compiler->Compile( Input ) );
+
+        if ( Compiled->Stage == ERenderShaderStage::Vertex )
+        {
+            VertexOutput = Compiled;
+            ++VertexCount;
+        }
+        else if ( Compiled->Stage == ERenderShaderStage::Pixel )
+        {
+            if ( not Compiled->ResourceTable.StorageBuffers.empty() )
+            {
+                AccumulateOutput = Compiled;
+                ++AccumulateCount;
+            }
+            else
+            {
+                ResolveOutput = Compiled;
+                ++ResolveCount;
+            }
+        }
+    }
+
+    if ( VertexCount != 1U or AccumulateCount != 1U or ResolveCount != 1U ) [[unlikely]]
+    {
+        return MakeUnexpected( MakeShaderError(
+            EShaderIssueCode::InvalidInput,
+            "Path tracing shader set requires exactly one vertex, accumulation pixel and resolve pixel stage." ) );
+    }
+
+    LUMEN_TRY( ValidatePathTracingShaderProgram( InProgram.Name, InProgram, *VertexOutput, *AccumulateOutput, *ResolveOutput ) );
+
+    FRenderPathTracingShaderSet ShaderSet;
+    ShaderSet.VertexBytecode          = VertexOutput->Code;
+    ShaderSet.AccumulatePixelBytecode = AccumulateOutput->Code;
+    ShaderSet.ResolvePixelBytecode    = ResolveOutput->Code;
+    ShaderSet.VertexEntryPoint        = InProgram.EntryPoint;
+    ShaderSet.AccumulateEntryPoint    = InProgram.EntryPoint;
+    ShaderSet.ResolveEntryPoint       = InProgram.EntryPoint;
+    ShaderSet.Format                  = VertexOutput->Format;
+    ShaderSet.InlineConstantBytes     = AccumulateOutput->ResourceTable.InlineConstantBytes;
+    ShaderSet.SceneBufferSlots        = ExtractSortedStorageSlots( *AccumulateOutput );
+    ShaderSet.AccumulateHistorySlot   = AccumulateOutput->ResourceTable.Bindings.front().Slot;
+    ShaderSet.ResolveAccumulationSlot = ResolveOutput->ResourceTable.Bindings.front().Slot;
+
+    TVector<FString> Dependencies;
+    AppendDependencies( Dependencies, VertexOutput->Dependencies );
+    AppendDependencies( Dependencies, AccumulateOutput->Dependencies );
+    AppendDependencies( Dependencies, ResolveOutput->Dependencies );
+
+    const TSharedRef<const FRenderPathTracingShaderSet> SharedSet =
+        MakeShared<const FRenderPathTracingShaderSet>( std::move( ShaderSet ) );
+    State->PathTracingPrograms.insert_or_assign(
+        InProgram.Name, FLoadedPathTracingShaderSet{ .ShaderSet = SharedSet, .Dependencies = std::move( Dependencies ) } );
+    return FPathTracingShaderSetResult( TSharedPtr<const FRenderPathTracingShaderSet>( SharedSet ) );
+}
+
+/* */
+
 Lumen::TOptional<Lumen::TSharedPtr<const Lumen::FRenderShaderSet>>
 Lumen::FShaderProgramLoader::FindShaderSet ( const FStringView InProgramName ) const noexcept
 {
@@ -142,16 +366,37 @@ Lumen::FShaderProgramLoader::FindShaderSet ( const FStringView InProgramName ) c
 
 /* */
 
-Lumen::TOptional<Lumen::TVector<Lumen::FString>>
-Lumen::FShaderProgramLoader::FindDependencies ( const FStringView InProgramName ) const noexcept
+Lumen::TOptional<Lumen::TSharedPtr<const Lumen::FRenderPathTracingShaderSet>>
+Lumen::FShaderProgramLoader::FindPathTracingShaderSet ( const FStringView InProgramName ) const noexcept
 {
-    using FIterator          = TMap<FString, FLoadedShaderSet>::const_iterator;
-    const FIterator Iterator = State->Programs.find( FString( InProgramName ) );
-    if ( Iterator == State->Programs.end() )
+    using FIterator          = TMap<FString, FLoadedPathTracingShaderSet>::const_iterator;
+    const FIterator Iterator = State->PathTracingPrograms.find( FString( InProgramName ) );
+    if ( Iterator == State->PathTracingPrograms.end() )
     {
         return {};
     }
-    return TOptional<TVector<FString>>( Iterator->second.Dependencies );
+    return TOptional<TSharedPtr<const FRenderPathTracingShaderSet>>( Iterator->second.ShaderSet );
+}
+
+/* */
+
+Lumen::TOptional<Lumen::TVector<Lumen::FString>>
+Lumen::FShaderProgramLoader::FindDependencies ( const FStringView InProgramName ) const noexcept
+{
+    using FForwardIterator                 = TMap<FString, FLoadedShaderSet>::const_iterator;
+    const FForwardIterator ForwardIterator = State->Programs.find( FString( InProgramName ) );
+    if ( ForwardIterator != State->Programs.end() )
+    {
+        return TOptional<TVector<FString>>( ForwardIterator->second.Dependencies );
+    }
+
+    using FPathTracingIterator                 = TMap<FString, FLoadedPathTracingShaderSet>::const_iterator;
+    const FPathTracingIterator PathTracingIter = State->PathTracingPrograms.find( FString( InProgramName ) );
+    if ( PathTracingIter != State->PathTracingPrograms.end() )
+    {
+        return TOptional<TVector<FString>>( PathTracingIter->second.Dependencies );
+    }
+    return {};
 }
 
 /* */
@@ -181,11 +426,6 @@ Lumen::FShaderSetResult Lumen::FShaderProgramLoader::LoadProgram ( const FShader
         return MakeUnexpected(
             MakeShaderError( EShaderIssueCode::InvalidInput, "Duplicate shader program name: ", InProgram.Name ) );
     }
-
-    /**
-     * INFO: Resolve and compile both stages first; the registry is only touched on full success,
-     *       mirroring FShaderProgramLibrary's pending-state discipline.
-     */
 
     const FString VertexFileName = ProgramFileName( InProgram, InProgram.VertexSourceFile, ".vert" );
     const FString PixelFileName  = ProgramFileName( InProgram, InProgram.PixelSourceFile, ".frag" );

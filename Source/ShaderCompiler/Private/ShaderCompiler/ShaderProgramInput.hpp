@@ -15,20 +15,20 @@ namespace Lumen
 
 /**
  * @brief Builds the compile input of one stage, merging the base environment under the program's own.
- * @details Search roots are appended after the program's include directories, so a program
- *          directory always shadows a shared root of the same include name.
  */
 [[nodiscard]] inline FShaderCompileInput MakeShaderCompileInput ( const FShaderProgramDesc &InProgram,
                                                                   const FStringView InSourceFile,
                                                                   const ERenderShaderStage InStage,
                                                                   const FShaderCompilerEnvironment &InBaseEnvironment = {},
-                                                                  const TSpan<const FString> InSearchRoots = {} ) noexcept
+                                                                  const TSpan<const FString> InSearchRoots            = {},
+                                                                  const FStringView InInlineBlockName = "LumenForward" ) noexcept
 {
     FShaderCompileInput Input;
-    Input.VirtualSourceFile = FString( InSourceFile );
-    Input.Stage             = InStage;
-    Input.EntryPoint        = InProgram.EntryPoint;
-    Input.Flags             = EShaderCompileFlags::LineDirectives;
+    Input.VirtualSourceFile       = FString( InSourceFile );
+    Input.Stage                   = InStage;
+    Input.EntryPoint              = InProgram.EntryPoint;
+    Input.InlineConstantBlockName = FString( InInlineBlockName );
+    Input.Flags                   = EShaderCompileFlags::LineDirectives;
 
     Input.IncludeDirectories = InProgram.IncludeDirectories;
     for ( const FString &Root : InSearchRoots )

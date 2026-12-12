@@ -41,18 +41,10 @@ Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShader
         return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, "Empty shader source file name." ) );
     }
 
-    /**
-     * INFO: Calculate preprocess time
-     */
-
     const Float64 BeginSeconds = HAL::FPlatformTime::Seconds();
     LUMEN_EXPECT( Preprocessed, Preprocessor.Run( InInput, Config.GetFileSystem() ) );
     const Float64 PreprocessSeconds = HAL::FPlatformTime::Seconds() - BeginSeconds;
     const USize SourceBytes         = Preprocessed.Source.size();
-
-    /**
-     * INFO: Get cache key and check cache
-     */
 
     const UInt64 Key = ComputeCacheKey( InInput, Preprocessed );
     if ( not HasAnyFlags( InInput.Flags, EShaderCompileFlags::SkipCache ) )
@@ -65,26 +57,14 @@ Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShader
     }
     RecordCacheAccess( false );
 
-    /**
-     * INFO: Parse shader reflection
-     */
-
     FShaderCompileOutput Output;
     LUMEN_TRY( FShaderReflectionParser::Parse( Preprocessed.Source, Preprocessed, InInput.Stage, InInput.Flags,
                                                Output.ParameterMap, Output.ResourceTable, Output.Inputs, Output.Outputs,
-                                               Output.bHasEntryPoint, Output.Diagnostics ) );
-
-    /**
-     * INFO: Translate shader
-     */
+                                               Output.bHasEntryPoint, Output.Diagnostics, InInput.InlineConstantBlockName ) );
 
     const Float64 TranslateBegin = HAL::FPlatformTime::Seconds();
     LUMEN_EXPECT( Translated, Config.Backend->Translate( InInput, Preprocessed ) );
     const Float64 TranslateSeconds = HAL::FPlatformTime::Seconds() - TranslateBegin;
-
-    /**
-     * INFO: Populate translated output
-     */
 
     Translated.ParameterMap   = std::move( Output.ParameterMap );
     Translated.ResourceTable  = std::move( Output.ResourceTable );
@@ -105,19 +85,11 @@ Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShader
         Translated.Preprocessed.Emplace( std::move( Preprocessed ) );
     }
 
-    /**
-     * INFO: Move translated output into final shared pointer
-     */
-
     TSharedRef<FShaderCompileOutput> Final = MakeShared<FShaderCompileOutput>( std::move( Translated ) );
     if ( not HasAnyFlags( InInput.Flags, EShaderCompileFlags::SkipCache ) )
     {
         Config.Cache->Store( Key, FShaderCompileOutputRef( Final ) );
     }
-
-    /**
-     * INFO: Record timings and return final shared pointer
-     */
 
     RecordTimings( PreprocessSeconds, TranslateSeconds, SourceBytes, Final->Code.size() );
     return FShaderCompileOutputRef( Final );
@@ -142,19 +114,14 @@ void Lumen::FShaderCompilerState::ClearCache () noexcept
  * Private
  */
 
-/* */
-
 Lumen::UInt64 Lumen::FShaderCompilerState::ComputeCacheKey ( const FShaderCompileInput &InInput,
                                                              const FShaderPreprocessOutput &InPreprocessed ) const noexcept
 {
-    /**
-     * INFO: The preprocessed source already contains the define prelude and every included file,
-     * so hashing the definitions and include map again would be redundant.
-     */
     UInt64 Hash = FHash::StringHash( InInput.VirtualSourceFile );
     Hash        = FHash::HashCombine( Hash, FHash::StringHash( InPreprocessed.Source ) );
     Hash        = FHash::HashCombine( Hash, FHash::StringHash( Config.Backend->GetName() ) );
     Hash        = FHash::HashCombine( Hash, FHash::StringHash( InInput.EntryPoint ) );
+    Hash        = FHash::HashCombine( Hash, FHash::StringHash( InInput.InlineConstantBlockName ) );
     Hash        = FHash::HashCombine( Hash, static_cast<UInt64>( InInput.Stage ) );
     Hash        = FHash::HashCombine( Hash, static_cast<UInt64>( InInput.Flags ) );
     return Hash;

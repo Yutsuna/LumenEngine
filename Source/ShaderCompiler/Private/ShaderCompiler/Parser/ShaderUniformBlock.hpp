@@ -1,6 +1,6 @@
 /**
  * @file ShaderUniformBlock.hpp
- * @brief Reflects GLSL uniform-block members using checked std140 layout arithmetic.
+ * @brief Reflects GLSL structs and uniform-block members using checked std140 layout arithmetic.
  */
 
 #pragma once
@@ -8,25 +8,32 @@
 #include <Core/CoreDefinitions.hpp>
 
 #include <Templates/Expected.hpp>
+#include <Templates/Map.hpp>
 #include <Templates/Optional.hpp>
 
+#include <ShaderCompiler/Parser/ShaderStd140.hpp>
 #include <ShaderCompiler/ShaderCompilerTypes.hpp>
 
 namespace Lumen
 {
 
 /**
- * @brief Reflects one uniform block and returns the offset of its closing brace.
- * @details When the block carries the inline-constants name, its instance (the identifier
- *          after the closing brace, possibly empty) and layout binding are recorded in the
- *          resource table next to the inline byte size.
+ * @brief Collects std140 layouts for GLSL `struct Name { ... };` declarations visible in InSource.
  */
-[[nodiscard]] TExpected<USize, FShaderCompileError> ReflectShaderUniformBlock ( FStringView InSource,
-                                                                                USize InBrace,
-                                                                                FStringView InBlockName,
-                                                                                TOptional<UInt32> InBinding,
-                                                                                UInt32 InBufferIndex,
-                                                                                FShaderParameterMap &OutParameters,
-                                                                                FShaderResourceTable &OutResources ) noexcept;
+[[nodiscard]] TMap<FString, FStd140Layout> CollectDeclaredStructLayouts ( FStringView InSource ) noexcept;
+
+/**
+ * @brief Reflects one uniform block and returns the offset of its closing brace.
+ */
+[[nodiscard]] TExpected<USize, FShaderCompileError>
+ReflectShaderUniformBlock ( FStringView InSource,
+                            USize InBrace,
+                            FStringView InBlockName,
+                            TOptional<UInt32> InBinding,
+                            UInt32 InBufferIndex,
+                            FShaderParameterMap &OutParameters,
+                            FShaderResourceTable &OutResources,
+                            FStringView InInlineBlockName                 = "LumenForward",
+                            const TMap<FString, FStd140Layout> *InStructs = nullptr ) noexcept;
 
 } // namespace Lumen
