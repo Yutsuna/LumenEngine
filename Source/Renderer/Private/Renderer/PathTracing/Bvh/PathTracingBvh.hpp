@@ -31,12 +31,12 @@ namespace PathTracing
      */
     struct FPTMeshInstance final
     {
-        FRenderGeometryId GeometryId;
-        TSpan<const Maths::FVec3f> Positions;
-        TSpan<const Maths::FVec3f> Normals;
-        TSpan<const UInt32> Indices;
-        UInt32 SurfaceIndex   = 0U;
-        Maths::FMat4x4f World = Maths::FMat4x4f::Identity();
+        FRenderGeometryId GeometryId         = {};
+        TSpan<const Maths::FVec3f> Positions = {};
+        TSpan<const Maths::FVec3f> Normals   = {};
+        TSpan<const UInt32> Indices          = {};
+        UInt32 SurfaceIndex                  = 0U;
+        Maths::FMat4x4f World                = Maths::FMat4x4f::Identity();
     };
 
     /**
@@ -93,7 +93,7 @@ namespace PathTracing
         Float32 T            = 0.0F;
         Float32 U            = 0.0F;
         Float32 V            = 0.0F;
-        Maths::FVec3f Normal;
+        Maths::FVec3f Normal = {};
     };
 
     /** @brief CPU ray query matching the shader traversal contract. */

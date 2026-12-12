@@ -6,6 +6,7 @@
 #include <Renderer/PathTracing/Bvh/PathTracingBvh.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvhKeys.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvhSah.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhTreeBuilder.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvhTriangle.hpp>
 
 #include <Renderer/Execution/RenderFrameTypes.hpp>
@@ -23,16 +24,6 @@
 
 namespace
 {
-
-/**
- * INFO: Minimum node bounds padding, used to avoid degenerate node bounds.
- */
-constexpr Lumen::Float32 MinNodeBoundsPadding = 1.0e-4F;
-
-/**
- * INFO: Node bounds padding scale, used to avoid degenerate node bounds.
- */
-constexpr Lumen::Float32 NodeBoundsPaddingScale = 1.0e-4F;
 
 /**
  * INFO: Luminance Weights, the ones the shader rank emitted radiance with.
@@ -229,7 +220,8 @@ void DeduplicateNormals ( Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &In
         for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
         {
             Keyed.push_back( Lumen::PathTracing::FPTBvhKeyedNormal{
-                .Key = Triangle.NormalKey( Corner ), .FlatIndex = static_cast<Lumen::UInt32>( TriangleIndex * 3ULL + Corner ) } );
+                .Key       = Triangle.NormalKey( Corner ),
+                .FlatIndex = static_cast<Lumen::UInt32>( ( TriangleIndex * 3ULL ) + Corner ) } );
         }
     }
     Lumen::Algo::Sort( Keyed );
@@ -252,137 +244,9 @@ void DeduplicateNormals ( Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &In
     {
         for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
         {
-            InOutWork[Index].NormalKeys[Corner] = FlatToUnique[Index * 3ULL + Corner];
+            InOutWork[Index].NormalKeys[Corner] = FlatToUnique[( Index * 3ULL ) + Corner];
         }
     }
-}
-
-/* */
-
-Lumen::PathTracing::FPTBvhNode MakeNodeBounds ( const Lumen::Maths::FAabb3f &InBounds ) noexcept
-{
-    const Lumen::Maths::FVec3f Extent = InBounds.Extent();
-    const Lumen::Maths::FVec3f Pad{ Lumen::Maths::Max( MinNodeBoundsPadding, Extent.X * NodeBoundsPaddingScale ),
-                                    Lumen::Maths::Max( MinNodeBoundsPadding, Extent.Y * NodeBoundsPaddingScale ),
-                                    Lumen::Maths::Max( MinNodeBoundsPadding, Extent.Z * NodeBoundsPaddingScale ) };
-    return Lumen::PathTracing::FPTBvhNode{ .BoundsMin = InBounds.Min - Pad, .BoundsMax = InBounds.Max + Pad };
-}
-
-/* */
-
-Lumen::Maths::FAabb3f ComputeRangeBounds ( const Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &InWork,
-                                           const Lumen::TVector<Lumen::UInt32> &InOrder,
-                                           const Lumen::UInt32 InBegin,
-                                           const Lumen::UInt32 InEnd ) noexcept
-{
-    Lumen::Maths::FAabb3f Bounds = Lumen::Maths::FAabb3f::Empty();
-    for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
-    {
-        const Lumen::PathTracing::FPTBvhTriangle &Triangle = InWork[InOrder[Index]];
-        Triangle.ExtendBounds( Bounds );
-    }
-    return Bounds;
-}
-
-/* */
-
-void EmitLeafNode ( const Lumen::UInt32 InNodeIndex,
-                    const Lumen::UInt32 InBegin,
-                    const Lumen::UInt32 InEnd,
-                    const Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &InWork,
-                    const Lumen::TVector<Lumen::UInt32> &InOrder,
-                    Lumen::PathTracing::FPTBvhNode &InOutNode,
-                    Lumen::PathTracing::FPTScene &InOutScene,
-                    Lumen::TVector<Lumen::UInt32> &OutSourceToOutput ) noexcept
-{
-    InOutNode.FirstChildOrTriangle = static_cast<Lumen::UInt32>( InOutScene.Triangles.size() );
-    InOutNode.TriangleCount        = InEnd - InBegin;
-    InOutScene.Nodes[InNodeIndex]  = InOutNode;
-
-    for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
-    {
-        const Lumen::UInt32 SourceIndex                    = InOrder[Index];
-        const Lumen::PathTracing::FPTBvhTriangle &Triangle = InWork[SourceIndex];
-        OutSourceToOutput[SourceIndex]                     = static_cast<Lumen::UInt32>( InOutScene.Triangles.size() );
-
-        InOutScene.Triangles.push_back( Triangle.Pack() );
-        for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
-        {
-            InOutScene.NormalIndices.push_back( Triangle.NormalKeys[Corner] );
-        }
-    }
-}
-
-/* */
-
-Lumen::TExpected<void, Lumen::FRendererError> BuildBvh ( const Lumen::TVector<Lumen::PathTracing::FPTBvhTriangle> &InWork,
-                                                         const Lumen::PathTracing::FPTBuildOptions &InOptions,
-                                                         Lumen::PathTracing::FPTScene &InOutScene,
-                                                         Lumen::TVector<Lumen::UInt32> &OutSourceToOutput ) noexcept
-{
-    Lumen::TVector<Lumen::UInt32> Order;
-    Order.reserve( InWork.size() );
-    for ( Lumen::UInt32 Index = 0U; Index < static_cast<Lumen::UInt32>( InWork.size() ); ++Index )
-    {
-        Order.push_back( Index );
-    }
-    OutSourceToOutput.assign( InWork.size(), 0U );
-
-    struct FNodeRange final
-    {
-        Lumen::UInt32 NodeIndex;
-        Lumen::UInt32 Begin;
-        Lumen::UInt32 End;
-        Lumen::UInt32 Depth;
-    };
-
-    InOutScene.Nodes.push_back( Lumen::PathTracing::FPTBvhNode{} );
-    Lumen::TVector<FNodeRange> Stack;
-    Stack.push_back( FNodeRange{ 0U, 0U, static_cast<Lumen::UInt32>( Order.size() ), 0U } );
-
-    while ( not Stack.empty() )
-    {
-        const FNodeRange Range = Stack.back();
-        Stack.pop_back();
-
-        const Lumen::UInt32 Count = Range.End - Range.Begin;
-        LUMEN_ASSERT( Count > 0U );
-        if ( Range.Depth > InOptions.MaxDepth ) [[unlikely]]
-        {
-            Lumen::FString Message = "BVH depth exceeds the shader traversal bound of ";
-            Message += Lumen::ToString( static_cast<Lumen::UInt64>( InOptions.MaxDepth ) );
-            Message += '.';
-            return Lumen::RendererFailure( Lumen::ERendererError::CapacityExceeded, std::move( Message ) );
-        }
-
-        const Lumen::Maths::FAabb3f Bounds  = ComputeRangeBounds( InWork, Order, Range.Begin, Range.End );
-        Lumen::PathTracing::FPTBvhNode Node = MakeNodeBounds( Bounds );
-        InOutScene.Depth                    = Lumen::Maths::Max( InOutScene.Depth, Range.Depth + 1U );
-
-        if ( Count <= InOptions.LeafTriangleCount or Range.Depth >= InOptions.MaxDepth )
-        {
-            EmitLeafNode( Range.NodeIndex, Range.Begin, Range.End, InWork, Order, Node, InOutScene, OutSourceToOutput );
-            continue;
-        }
-
-        Lumen::PathTracing::FPTBvhSahSplitter Splitter{
-            Lumen::TSpan<const Lumen::PathTracing::FPTBvhTriangle>{ InWork.data(), InWork.size() },
-            Lumen::TSpan<Lumen::UInt32>{ Order.data(), Order.size() }, Range.Begin, Range.End };
-        const Lumen::UInt32 Middle          = Splitter.SplitMiddle();
-        const Lumen::UInt32 LeftChildIndex  = static_cast<Lumen::UInt32>( InOutScene.Nodes.size() );
-        const Lumen::UInt32 RightChildIndex = LeftChildIndex + 1U;
-        LUMEN_ASSERT( RightChildIndex == LeftChildIndex + 1U );
-
-        Node.FirstChildOrTriangle         = LeftChildIndex;
-        Node.TriangleCount                = 0U;
-        InOutScene.Nodes[Range.NodeIndex] = Node;
-        InOutScene.Nodes.push_back( Lumen::PathTracing::FPTBvhNode{} );
-        InOutScene.Nodes.push_back( Lumen::PathTracing::FPTBvhNode{} );
-
-        Stack.push_back( FNodeRange{ RightChildIndex, Middle, Range.End, Range.Depth + 1U } );
-        Stack.push_back( FNodeRange{ LeftChildIndex, Range.Begin, Middle, Range.Depth + 1U } );
-    }
-    return {};
 }
 
 /* */
@@ -502,7 +366,9 @@ Lumen::TExpected<Lumen::PathTracing::FPTScene, Lumen::FRendererError> Lumen::Pat
     }
 
     TVector<UInt32> SourceToOutput;
-    LUMEN_TRY( BuildBvh( Work, InOptions, Scene, SourceToOutput ) );
+    Lumen::PathTracing::FPTBvhTreeBuilder TreeBuilder{
+        Lumen::TSpan<const Lumen::PathTracing::FPTBvhTriangle>{ Work.data(), Work.size() }, InOptions, Scene, SourceToOutput };
+    LUMEN_TRY( TreeBuilder.Build() );
     Scene.EmissivePower = ExtractEmissives( Work, SourceToOutput, Scene.Surfaces, Scene.Emissives );
     return Scene;
 }
@@ -531,7 +397,7 @@ Lumen::TOptional<Lumen::PathTracing::FPTRayHit> Lumen::PathTracing::TraceRay ( c
     {
         const UInt32 NodeIndex = Stack[--Top];
         const FPTBvhNode &Node = InScene.Nodes[NodeIndex];
-        const Maths::FAabb3f Box{ Node.BoundsMin, Node.BoundsMax };
+        const Maths::FAabb3f Box{ .Min = Node.BoundsMin, .Max = Node.BoundsMax };
         if ( not Maths::IntersectsRay( Box, InRay, BestT ) )
         {
             continue;
