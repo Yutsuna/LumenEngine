@@ -17,8 +17,11 @@
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
 
+/**
+ * Survival never exceeds one: a lossless path (mirror, clear glass) is never killed, MaxBounces alone bounds it.
+ */
 const float RussianRouletteMinSurvival = 0.05;
-const float RussianRouletteMaxSurvival = 0.95;
+const float RussianRouletteMaxSurvival = 1.0;
 
 /**
  * @brief Replaces a non-finite sample by black and caps the others: one NaN or one firefly must not be able
@@ -41,7 +44,8 @@ vec3 SanitizeRadiance ( const vec3 InRadiance )
  *          leaves a diffuse vertex must not count emission nor the sun disc on its next hit. Every other lobe is
  *          reached only by the sampled path, which therefore counts them: bSpecularPath tracks which case applies,
  *          and starts true because a camera ray is a specular continuation.
- *          MaxBounces bounds the number of surface interactions evaluated, the primary hit included.
+ *          MaxBounces bounds the number of surface interactions evaluated, the primary hit included. The ray leaving
+ *          the last of them is still traced, so the sky or the emitter it reaches is counted; it scatters no further.
  */
 vec3 PathTraceRadiance ( const FRay InPrimaryRay, inout FRng InOutRng )
 {
@@ -51,7 +55,7 @@ vec3 PathTraceRadiance ( const FRay InPrimaryRay, inout FRng InOutRng )
     FRay Ray           = InPrimaryRay;
 
     const uint BounceLimit = min( Frame.Integrator.MaxBounces, LUMEN_PT_MAX_BOUNCES_LIMIT );
-    for ( uint Bounce = 0u; Bounce < BounceLimit; Bounce++ )
+    for ( uint Bounce = 0u; Bounce <= BounceLimit; Bounce++ )
     {
         FHit Hit;
         if ( !BvhTraceClosest( Ray, Hit ) )
@@ -67,6 +71,11 @@ vec3 PathTraceRadiance ( const FRay InPrimaryRay, inout FRng InOutRng )
         {
             Radiance += Throughput * Surface.EmittedRadiance;
         }
+        if ( Bounce == BounceLimit )
+        {
+            break;
+        }
+
         Radiance += Throughput * EstimateDirectLighting( Point, Surface, -Ray.Direction, InOutRng );
 
         const FBsdfSample Bsdf = BsdfSample( Point, Surface, Ray.Direction, InOutRng );
