@@ -48,6 +48,23 @@ assembler consumes `IRenderFeatureHost`.
   register by name (`FindShaderSet` / `FindDependencies`, deduplicated) only on
   full success. Owner-thread only: the compiler cache is thread-safe, the
   registry is not.
+- `LoadPathTracingShaderSet` compiles the engine's three-stage path tracing
+  program (fullscreen vertex, accumulation pixel with six scene SSBOs + one
+  history sampler, resolve pixel with one accumulation sampler) from a
+  declarative `FPathTracingProgramDesc`: stages come from `StageFiles` or are
+  scanned under `ProgramsDirectory` and classified strictly by compiled stage and
+  reflected storage-buffer bindings — zero shader filenames in consumer C++.
+  Each stage is compiled through `FShaderCompiler` (include expansion, define
+  prelude, reflection), then `ValidatePathTracingShaderProgram` pins the contract
+  against Renderer's public constants (`FRenderPathTracingShaderSet`:
+  entry points, one shared inline block named `LumenPathTracingFrame` instanced
+  `Frame` at binding 0 sized at least `ExpectedInlineConstantBytes`, exactly
+  `ExpectedSceneBufferCount` storage buffers with unique slots on the accumulate
+  stage, none on resolve, exactly one sampler per pixel stage). The result is a
+  compiled `FRenderPathTracingShaderSet` (bytecode, format, inline size, sorted
+  scene-buffer slots, history/accumulation slots); Renderer consumes it as data
+  and never loads GLSL itself. Registered under `FindPathTracingShaderSet` with
+  merged `FindDependencies`.
 - The engine forward header `<Lumen/Forward.glsl>` belongs to the `Shaders`
   module, not to this one: consumers either add `Source/Shaders/Public` to the
   loader search roots (in-repo) or register the packaged `Forward.glsl` text

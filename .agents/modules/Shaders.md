@@ -48,10 +48,16 @@ under `Public/Lumen/` (`Color/`, `Core/`, `Geometry/`, `Noise/`, `Random/`,
 `Private/Lumen/PathTracing/` (`Layout/`, `Scene/`, `Material/`, `Lighting/`,
 `Integrator/`, `Programs/` — `Fullscreen`, `Accumulate` and `Resolve` roots
 including their `#include <Lumen/...>` closure). Unlike `Forward.glsl` the PT
-roots are complete programs, but the delivery rule is the same: the Renderer
-path tracing pass loads the files owned here (packaged resources or loader
-search roots covering `Public/` and `Private/`) and compiles the expanded
-text; it never embeds their contents in C++. The std430/std140 offsets in the
+roots are complete programs, and the delivery rule is the same: consumers compile
+the files owned here through ShaderCompiler's loader (`LoadPathTracingShaderSet`
+scans `Programs/` and classifies stages by reflected bindings — zero shader
+filenames in consumer C++), never embedding their contents in C++. The
+include-once-per-stage contract applies verbatim here: each stage root includes
+the interface layout headers (`Layout/FrameParams.glsl`, `Layout/SceneBuffers.glsl`)
+exactly once, before any PT library, and the libraries must never include those
+headers themselves — the expander emits inclusions verbatim and reflection does
+not evaluate include guards (the driver does, which covers function-level
+deduplication). The std430/std140 offsets in the
 `.glsl` contracts mirror the `FPacked*`/`FFrameParams` structs of
 `Renderer/PathTracing/PathTracingConstants.hpp`.
 

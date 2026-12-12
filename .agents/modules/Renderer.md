@@ -103,24 +103,38 @@
   when the session technique is path tracing (raster sessions retain nothing; pending CPU
   copies are released after upload); the forward vertex layout is unchanged.
 - Private PT pass (`Private/Renderer/PathTracing/`): `PathTracingBvh` is a pure-CPU builder
-  (degenerate/non-finite filtering, exact `(position bits, normal bits)` normal dedup, median
-  BVH with adjacent-child depth-first emission, packed 48B triangles + separate normal-index
-  SSBO; generic transforms/ray queries come from Core Maths — `Maths::TransformPoint`/
-  `TransformNormal`/`Determinant3`, `FAabb3f`, `IntersectsRay`, `IntersectRayTriangle` — while
-  this module keeps only the PT fallback policies around them) feeding `RenderPathTracingPass`
-  (GLSL owned solely by the `Shaders` module — `Public/Lumen/` libraries plus
-  `Private/Lumen/PathTracing/` stages — loaded as files at `Create` and compiled after
-  include expansion, never embedded in this module; see `modules/Shaders.md`:
-  BVH traversal, cone-NEE sun +
-  area-light emissives, GGX/diffuse/Snell BSDF, analytic sky + cloud slab, RGBA32F ping-pong
+  (degenerate/non-finite filtering, exact `(position bits, normal bits)` normal dedup — the
+  sort carries each corner's flat index, a key-only sort scrambles every normal index, pinned
+  by `PathTracingBvhTests`), median BVH with adjacent-child depth-first emission, packed 48B
+  triangles + separate normal-index SSBO; generic transforms/ray queries come from Core Maths —
+  `Maths::TransformPoint`/`TransformNormal`/`Determinant3`, `FAabb3f`, `IntersectsRay`,
+  `IntersectRayTriangle` — while this module keeps only the PT fallback policies around them)
+  feeding `RenderPathTracingPass`. The pass consumes a **precompiled**
+  `FRenderPathTracingShaderSet` (`FRendererDesc::PathTracingShaders`, public contract in
+  `Frame/RenderFrameContracts.hpp`: bytecode per stage, format, inline size ≥ 240 bytes, six
+  scene-buffer slots, shared history/accumulation slot); it never loads or compiles GLSL itself —
+  ShaderCompiler's `FShaderProgramLoader::LoadPathTracingShaderSet` compiles the three stages
+  owned by the `Shaders` module (`Private/Lumen/PathTracing/` roots + `Public/Lumen/`
+  libraries) from a declarative `FPathTracingProgramDesc` (directory scan, zero shader filenames
+  in C++) and `ValidatePathTracingShaderProgram` pins the contract against the same public
+  constants. Test/benchmark consumers link ShaderCompiler through the
+  `ExtraTestDepends`/`ExtraBenchmarkDepends` module keys (module dependency direction stays
+  ShaderCompiler → Renderer); packaged GLSL reaches them via `TestBuildDepends` /
+  `BenchmarkPackagedShaders`. The GLSL honours the documented include-once-per-stage contract:
+  stage roots include the interface layout headers (`FrameParams`/`SceneBuffers`) exactly once
+  before any PT library, because the expander is verbatim and reflection does not evaluate
+  include guards. Pass feature set: BVH traversal, cone-NEE sun + area-light emissives,
+  GGX/diffuse/Snell BSDF (conductor/diffuse lobes reject samples against the geometric normal:
+  authored winding must be CCW from outside), analytic sky + cloud slab, RGBA32F ping-pong
   accumulation with exact scene/view keys from `TemporalAccumulation`, ACES+sRGB resolve;
   `Status.ExtensionFrameCount` mirrors the sample count; camera-basis and analytic-sky
   extraction live in `PathTracingCamera`/`PathTracingSky`, and the packed scene is uploaded
-  verbatim through one shared `FStorageBufferSpec` table with no byte-copy layer). SSBO capacity is checked against `FRHILimits::MaxBufferSize` (16 MiB fallback when
-  unreported) before creation; overflow is a named `CapacityExceeded`, never a fallback scene.
+  verbatim through one shared `FStorageBufferSpec` table with no byte-copy layer. SSBO capacity
+  is checked against `FRHILimits::MaxBufferSize` (16 MiB fallback when unreported) before
+  creation; overflow is a named `CapacityExceeded`, never a fallback scene.
   The uniform-sky override used by the white-furnace oracle is a private pass member armed only
   via `SetUniformSkyOverrideForTest` (white-box tests through `FRendererInternalAccess`), never
-  by `RequestEnvironmentUpdate`.
+  by `RequestEnvironmentUpdate`; it replaces sky and clouds but keeps the sun params.
 - `Graph/RenderGraph*` and `Graph/CompiledRenderGraph.*` (under
   `Renderer/Private/Renderer/`) are private. Clients implement `IRenderFeature`
   instead.
@@ -140,11 +154,15 @@
   accepts an optional swapchain for presentation tests. No device type appears
   in `Public/`.
 - PT coverage: `Tests/Functional/Frame/PathTracingBvhTests.cpp` (builder vs brute force,
-  filtering, capacity, mirror/skew normal transforms), `Tests/Integration/Frame/`
+  filtering, capacity, mirror/skew normal transforms, exact normal-index mapping after dedup),
+  `Tests/Integration/Frame/`
   `PathTracingPassTests.cpp` (Null: sample-count growth/reset/stabilization, budget and
   environment rejection, raster surface-material guard) and `PathTracingOpenGLTests.cpp`
   (headless 64x64 radiometry: sphere shadow, variance decay, white furnace, analytic Lambert
-  sun-only, specular sun disc, degenerate-triangle robustness).
+  sun-only, specular sun disc, degenerate-triangle robustness; the real GLSL is compiled once
+  per binary through ShaderCompiler's loader from the packaged `Lumen/` tree beside the test
+  executable, and the frame pump re-requests the pending frame index because a still-running
+  previous frame drops the command — the fresh request re-arms the completion probe).
 - `RHINullTestSupportSources` are linked only into tests/benchmarks; production
   Renderer code includes only `RHI/Public` from `Renderer/Private`.
 
