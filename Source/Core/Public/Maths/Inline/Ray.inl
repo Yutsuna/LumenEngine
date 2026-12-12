@@ -156,6 +156,17 @@ Lumen::Maths::IntersectRayTriangle ( const Lumen::Maths::FRay3f &InRay,
 
 /* */
 
+constexpr Lumen::TOptional<Lumen::Maths::FTriangleHit3f>
+Lumen::Maths::IntersectRayTriangle ( const Lumen::Maths::FRay3f &InRay,
+                                     const Lumen::Maths::FTriangle3f &InTriangle,
+                                     const Lumen::Float32 InDeterminantEpsilon ) noexcept
+{
+    return IntersectRayTriangle( InRay, InTriangle.Vertices[0], InTriangle.Vertices[1], InTriangle.Vertices[2],
+                                 InDeterminantEpsilon );
+}
+
+/* */
+
 constexpr Lumen::Maths::FAabb3f Lumen::Maths::TransformAABB ( const Lumen::Maths::FAabb3f &InBox,
                                                               const Lumen::Maths::FMat4x4f &InTransform ) noexcept
 {

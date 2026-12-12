@@ -85,7 +85,8 @@ LUMEN_TEST( BitCast, ArrayRoundTripPreservesEveryLane )
     LUMEN_CHECK_EQ( Words[1], 0xC0200000U );
     LUMEN_CHECK_EQ( Words[2], 0x00000000U );
     LUMEN_CHECK_EQ( Words[3], 0x80000000U );
-    LUMEN_CHECK_EQ( BitCast<TArray<Float32, 4ULL>>( Words ), Source );
+    const TArray<Float32, 4ULL> RoundTripped = BitCast<TArray<Float32, 4ULL>>( Words );
+    LUMEN_CHECK( RoundTripped == Source );
 }
 
 LUMEN_TEST( BitCast, ConstexprEvaluation )

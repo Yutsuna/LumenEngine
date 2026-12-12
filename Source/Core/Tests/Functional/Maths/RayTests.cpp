@@ -1,10 +1,13 @@
 /**
  * @file RayTests.cpp
- * @brief Functional tests for Maths::FRay3f, FAabb3f, IntersectsRay and IntersectRayTriangle.
+ * @brief Functional tests for Maths::FRay3f, FAabb3f, TTriangle, IntersectsRay and IntersectRayTriangle.
  */
+
+#include <Concepts/TriviallyCopyable.hpp>
 
 #include <Maths/Ray.hpp>
 #include <Maths/Scalar.hpp>
+#include <Maths/Triangle.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <cmath>
@@ -15,6 +18,14 @@ namespace Lumen
 
 namespace
 {
+
+    /** Triangle layout: three packed 3-vectors per instantiation, trivially copyable like TVec. */
+    static_assert( sizeof( Maths::FTriangle3f ) == 3ULL * sizeof( Maths::FVec3f ) );
+    static_assert( sizeof( Maths::FTriangle3d ) == 3ULL * sizeof( Maths::FVec3d ) );
+    static_assert( sizeof( Maths::FTriangle3i ) == 3ULL * sizeof( Maths::FVec3i ) );
+    static_assert( sizeof( Maths::FTriangle3u ) == 3ULL * sizeof( Maths::FVec3u ) );
+    static_assert( Concepts::CTriviallyCopyable<Maths::FTriangle3f> );
+    static_assert( Concepts::CIsSame<Maths::FTriangle3f::VertexType, Maths::FVec3f> );
 
     /** Unit box centered on the origin, shared by the slab tests. */
     [[nodiscard]] Maths::FAabb3f MakeUnitBox () noexcept
@@ -507,6 +518,102 @@ namespace
         LUMEN_CHECK_EQ( Hit.T, 0.0F );
         LUMEN_CHECK_EQ( Hit.U, 0.0F );
         LUMEN_CHECK_EQ( Hit.V, 0.0F );
+    }
+
+    /**
+     *  TTriangle: derived quantities
+     */
+
+    LUMEN_TEST( TTriangle, KnownRightTriangle )
+    {
+        const Maths::FTriangle3f Triangle{ .Vertices = { Maths::FVec3f( 0.0F, 0.0F, 0.0F ), Maths::FVec3f( 3.0F, 0.0F, 0.0F ),
+                                                         Maths::FVec3f( 0.0F, 3.0F, 0.0F ) } };
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Triangle.Centroid().X, 1.0F, 1.0E-6F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Triangle.Centroid().Y, 1.0F, 1.0E-6F ) );
+        LUMEN_CHECK_EQ( Triangle.Centroid().Z, 0.0F );
+        LUMEN_CHECK_TRUE( Triangle.FaceNormal() == Maths::FVec3f( 0.0F, 0.0F, 9.0F ) );
+        LUMEN_CHECK_EQ( Triangle.Area(), 4.5F );
+        LUMEN_CHECK_FALSE( Triangle.IsDegenerate() );
+        LUMEN_CHECK_TRUE( Triangle.IsFinite() );
+    }
+
+    /* */
+
+    LUMEN_TEST( TTriangle, IsFiniteRejectsNonFiniteVertex )
+    {
+        const Maths::FTriangle3f Triangle{ .Vertices = { Maths::FVec3f( 0.0F ),
+                                                         Maths::FVec3f( std::numeric_limits<Float32>::quiet_NaN(), 0.0F, 0.0F ),
+                                                         Maths::FVec3f( 0.0F, 1.0F, 0.0F ) } };
+
+        LUMEN_CHECK_FALSE( Triangle.IsFinite() );
+    }
+
+    /* */
+
+    LUMEN_TEST( TTriangle, CollinearTriangleIsDegenerate )
+    {
+        const Maths::FTriangle3f Triangle{ .Vertices = { Maths::FVec3f( 0.0F, 0.0F, 0.0F ), Maths::FVec3f( 1.0F, 0.0F, 0.0F ),
+                                                         Maths::FVec3f( 2.0F, 0.0F, 0.0F ) } };
+
+        LUMEN_CHECK_TRUE( Triangle.IsDegenerate() );
+        LUMEN_CHECK_TRUE( Triangle.FaceNormal() == Maths::FVec3f( 0.0F ) );
+        LUMEN_CHECK_EQ( Triangle.Area(), 0.0F );
+    }
+
+    /* */
+
+    LUMEN_TEST( TTriangle, IntegralInstantiations )
+    {
+        const Maths::FTriangle3i Signed{ .Vertices = { Maths::FVec3i( 0 ), Maths::FVec3i( 3, 0, 0 ), Maths::FVec3i( 0, 3, 0 ) } };
+        LUMEN_CHECK_TRUE( Signed.Centroid() == Maths::FVec3i( 1, 1, 0 ) );
+        LUMEN_CHECK_TRUE( Signed.FaceNormal() == Maths::FVec3i( 0, 0, 9 ) );
+        LUMEN_CHECK_FALSE( Signed.IsDegenerate() );
+
+        const Maths::FTriangle3u Unsigned{
+            .Vertices = { Maths::FVec3u( 0U ), Maths::FVec3u( 3U, 0U, 0U ), Maths::FVec3u( 0U, 3U, 0U ) } };
+        LUMEN_CHECK_TRUE( Unsigned.Centroid() == Maths::FVec3u( 1U, 1U, 0U ) );
+        LUMEN_CHECK_TRUE( Unsigned.FaceNormal() == Maths::FVec3u( 0U, 0U, 9U ) );
+
+        const Maths::FTriangle3d Double{
+            .Vertices = { Maths::FVec3d( 0.0 ), Maths::FVec3d( 3.0, 0.0, 0.0 ), Maths::FVec3d( 0.0, 3.0, 0.0 ) } };
+        LUMEN_CHECK_EQ( Double.Area(), 4.5 );
+    }
+
+    /* */
+
+    LUMEN_TEST( TTriangle, IndexAccessAndEquality )
+    {
+        Maths::FTriangle3f Triangle{};
+        Triangle[1] = Maths::FVec3f( 1.0F, 0.0F, 0.0F );
+
+        const Maths::FTriangle3f Same{
+            .Vertices = { Maths::FVec3f( 0.0F ), Maths::FVec3f( 1.0F, 0.0F, 0.0F ), Maths::FVec3f( 0.0F ) } };
+        LUMEN_CHECK_TRUE( Triangle == Same );
+        LUMEN_CHECK_FALSE( Triangle != Same );
+        LUMEN_CHECK_TRUE( Triangle[1] == Maths::FVec3f( 1.0F, 0.0F, 0.0F ) );
+    }
+
+    /* */
+
+    LUMEN_TEST( IntersectRayTriangle, TriangleOverloadMatchesThreeVertexForm )
+    {
+        const Maths::FTriangle3f Triangle{ .Vertices = { Maths::FVec3f( 0.0F, 0.0F, 0.0F ), Maths::FVec3f( 3.0F, 0.0F, 0.0F ),
+                                                         Maths::FVec3f( 0.0F, 3.0F, 0.0F ) } };
+        const Maths::FRay3f Ray{ .Origin = Maths::FVec3f( 0.5F, 0.5F, 5.0F ), .Direction = Maths::FVec3f( 0.0F, 0.0F, -1.0F ) };
+
+        const TOptional<Maths::FTriangleHit3f> ViaTriangle = Maths::IntersectRayTriangle( Ray, Triangle, 1.0E-12F );
+        const TOptional<Maths::FTriangleHit3f> ViaVertices =
+            Maths::IntersectRayTriangle( Ray, Triangle.Vertices[0], Triangle.Vertices[1], Triangle.Vertices[2], 1.0E-12F );
+
+        LUMEN_CHECK_TRUE( ViaTriangle.HasValue() );
+        LUMEN_CHECK_TRUE( ViaVertices.HasValue() );
+        if ( ViaTriangle and ViaVertices )
+        {
+            LUMEN_CHECK_EQ( ViaTriangle->T, ViaVertices->T );
+            LUMEN_CHECK_EQ( ViaTriangle->U, ViaVertices->U );
+            LUMEN_CHECK_EQ( ViaTriangle->V, ViaVertices->V );
+        }
     }
 
 } // namespace

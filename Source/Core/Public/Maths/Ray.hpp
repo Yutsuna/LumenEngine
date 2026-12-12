@@ -8,6 +8,7 @@
 #include <Core/CoreTypes.hpp>
 
 #include <Maths/Matrix.hpp>
+#include <Maths/Triangle.hpp>
 #include <Maths/Vec.hpp>
 #include <Templates/Optional.hpp>
 
@@ -99,6 +100,14 @@ namespace Maths
                                                                              const FVec3f &InVertex1,
                                                                              const FVec3f &InVertex2,
                                                                              const Float32 InDeterminantEpsilon ) noexcept;
+
+    /**
+     * @brief Moller-Trumbore intersection of a ray with a triangle.
+     * @details Overload of the three-vertex form above, with the same acceptance policy; the three
+     *          vertices are forwarded unchanged so the test lives in exactly one place.
+     */
+    [[nodiscard]] constexpr TOptional<FTriangleHit3f>
+    IntersectRayTriangle ( const FRay3f &InRay, const FTriangle3f &InTriangle, const Float32 InDeterminantEpsilon ) noexcept;
 
     /**
      * @brief Transforms an axis-aligned bounding box by a 4x4 matrix, returning the tight world-space box.
