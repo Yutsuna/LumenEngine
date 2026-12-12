@@ -73,6 +73,40 @@ namespace
     return {};
 }
 
+/* */
+
+/** @brief Checks that one stage declares exactly InExpectedCount samplers, on distinct texture units. */
+[[nodiscard]] Lumen::FShaderCompileStatus ValidateStageSamplers ( const Lumen::FStringView InProgramName,
+                                                                  const Lumen::FStringView InStageLabel,
+                                                                  const Lumen::FShaderCompileOutput &InOutput,
+                                                                  const Lumen::UInt32 InExpectedCount ) noexcept
+{
+    const Lumen::TVector<Lumen::FShaderResourceBinding> &Bindings = InOutput.ResourceTable.Bindings;
+    if ( Bindings.size() != static_cast<Lumen::USize>( InExpectedCount ) ) [[unlikely]]
+    {
+        Lumen::FString Message( InStageLabel );
+        Message += " must declare ";
+        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InExpectedCount ) );
+        Message += " samplers; reflected ";
+        Message += Lumen::ToString( static_cast<Lumen::UInt64>( Bindings.size() ) );
+        Message += '.';
+        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
+    }
+    for ( Lumen::USize Index = 0ULL; Index < Bindings.size(); ++Index )
+    {
+        for ( Lumen::USize Other = Index + 1ULL; Other < Bindings.size(); ++Other )
+        {
+            if ( Bindings[Index].Slot == Bindings[Other].Slot ) [[unlikely]]
+            {
+                Lumen::FString Message( InStageLabel );
+                Message += " samplers declare duplicate texture units.";
+                return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
+            }
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 /**
@@ -148,15 +182,9 @@ Lumen::FShaderCompileStatus Lumen::ValidatePathTracingShaderProgram ( const FStr
         return MakeUnexpected(
             MakePathTracingError( InProgramName, "resolve pixel stage must not declare scene storage buffers." ) );
     }
-    if ( InAccumulatePixel.ResourceTable.Bindings.size() != 1ULL ) [[unlikely]]
-    {
-        return MakeUnexpected(
-            MakePathTracingError( InProgramName, "accumulation pixel stage must declare exactly one history sampler." ) );
-    }
-    if ( InResolvePixel.ResourceTable.Bindings.size() != 1ULL ) [[unlikely]]
-    {
-        return MakeUnexpected(
-            MakePathTracingError( InProgramName, "resolve pixel stage must declare exactly one accumulation sampler." ) );
-    }
+    LUMEN_TRY( ValidateStageSamplers( InProgramName, "accumulation pixel stage", InAccumulatePixel,
+                                      FRenderPathTracingShaderSet::AccumulateTextureCount ) );
+    LUMEN_TRY( ValidateStageSamplers( InProgramName, "resolve pixel stage", InResolvePixel,
+                                      FRenderPathTracingShaderSet::ResolveTextureCount ) );
     return {};
 }

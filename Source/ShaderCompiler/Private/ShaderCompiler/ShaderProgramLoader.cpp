@@ -206,6 +206,25 @@ CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState, const Lumen
     return Slots;
 }
 
+/* */
+
+/** @brief Reflected sampler units of one stage in increasing order; the caller validated their count. */
+template <Lumen::USize Count>
+[[nodiscard]] Lumen::TArray<Lumen::UInt32, Count>
+ExtractSortedTextureSlots ( const Lumen::FShaderCompileOutput &InOutput ) noexcept
+{
+    Lumen::TArray<Lumen::UInt32, Count> Slots{};
+    for ( Lumen::USize Index = 0ULL; Index < Count; ++Index )
+    {
+        Slots[Index] = InOutput.ResourceTable.Bindings[Index].Slot;
+    }
+    Lumen::Algo::Sort( Slots, [] ( const Lumen::UInt32 InLeft, const Lumen::UInt32 InRight ) noexcept -> Lumen::Bool
+    {
+        return InLeft < InRight;
+    } );
+    return Slots;
+}
+
 } // namespace
 
 /**
@@ -335,8 +354,9 @@ Lumen::FShaderProgramLoader::LoadPathTracingShaderSet ( const FPathTracingProgra
     ShaderSet.Format                  = VertexOutput->Format;
     ShaderSet.InlineConstantBytes     = AccumulateOutput->ResourceTable.InlineConstantBytes;
     ShaderSet.SceneBufferSlots        = ExtractSortedStorageSlots( *AccumulateOutput );
-    ShaderSet.AccumulateHistorySlot   = AccumulateOutput->ResourceTable.Bindings.front().Slot;
-    ShaderSet.ResolveAccumulationSlot = ResolveOutput->ResourceTable.Bindings.front().Slot;
+    ShaderSet.AccumulateTextureSlots =
+        ExtractSortedTextureSlots<FRenderPathTracingShaderSet::AccumulateTextureCount>( *AccumulateOutput );
+    ShaderSet.ResolveTextureSlots = ExtractSortedTextureSlots<FRenderPathTracingShaderSet::ResolveTextureCount>( *ResolveOutput );
 
     TVector<FString> Dependencies;
     AppendDependencies( Dependencies, VertexOutput->Dependencies );
