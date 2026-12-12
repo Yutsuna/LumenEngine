@@ -181,7 +181,25 @@ void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTic
     if ( Session.PendingResize.HasValue() )
     {
         const FResizeResult Resized = FlushPendingResize( Session );
-        if ( not Resized )
+
+        /**
+         * INFO: QueueFull is normal executor backpressure and the resize is retried next tick, so its
+         *       warning is rate-limited instead of per-tick or per-episode (episodes alternate with every
+         *       rendered frame). A warning per retry at an uncapped frame rate outruns the async logger
+         *       worker, whose unbounded queue then grows with the run and is drained by the shutdown flush.
+         */
+
+        if ( not Resized and Resized.Error().Code == ERendererError::QueueFull )
+        {
+            const Float64 NowSeconds = HAL::FPlatformTime::Seconds();
+            if ( NowSeconds >= Session.NextResizeQueueFullLogSeconds )
+            {
+                Session.NextResizeQueueFullLogSeconds = NowSeconds + QueueFullLogIntervalSeconds;
+                LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
+                                   Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
+            }
+        }
+        else if ( not Resized )
         {
             LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
                                Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
@@ -706,14 +724,29 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame /**<NOLINT(readabi
         InState.LastRequestedFrame.Emplace( *InState.PendingFrame );
         InState.PendingFrame.Reset();
     }
+    else if ( Queued.Error().Code == ERendererError::QueueFull )
+    {
+        /**
+         * INFO: QueueFull is normal executor backpressure (the render thread drains slower than an
+         *       uncapped game loop produces) and the pending frame is retried next tick, so its warning
+         *       is rate-limited instead of per-tick or per-episode (episodes alternate with every rendered
+         *       frame). A warning per retry at MaxFrameRate=0 outruns the async logger worker, whose
+         *       unbounded queue then grows with the run and is drained entirely by the shutdown flush.
+         */
+
+        const Float64 NowSeconds = HAL::FPlatformTime::Seconds();
+        if ( NowSeconds >= InState.NextQueueFullLogSeconds )
+        {
+            InState.NextQueueFullLogSeconds = NowSeconds + QueueFullLogIntervalSeconds;
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}",
+                               Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+        }
+    }
     else
     {
         LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}", Lumen::Meta::EnumName( Queued.Error().Code ),
                            Queued.Error().Message );
-        if ( Queued.Error().Code != ERendererError::QueueFull )
-        {
-            InState.PendingFrame.Reset();
-        }
+        InState.PendingFrame.Reset();
     }
 }
 

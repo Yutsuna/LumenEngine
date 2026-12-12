@@ -62,6 +62,9 @@ namespace Runtime
 
         static constexpr Float64 JoinWarningSeconds = 0.1;
 
+        /** @brief Minimum interval between two QueueFull backpressure warnings of one request kind. */
+        static constexpr Float64 QueueFullLogIntervalSeconds = 5.0;
+
         /** @brief Cap of the primitive memoization cache; beyond it, primitives are created uncached. */
         static constexpr USize MaxCachedPrimitives = 256ULL;
 
