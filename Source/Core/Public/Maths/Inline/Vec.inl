@@ -78,8 +78,7 @@ inline void Lumen::Maths::Internal::StoreRegister ( Lumen::Maths::TVec<Lumen::Fl
 
 /** @brief Largest absolute component; the scale factor for overflow/underflow-safe length computations. */
 template <typename Type, Lumen::USize InDimension>
-constexpr Type
-Lumen::Maths::Internal::MaxAbsComponent ( const Lumen::Maths::TVec<Type, InDimension> &InVec ) noexcept
+constexpr Type Lumen::Maths::Internal::MaxAbsComponent ( const Lumen::Maths::TVec<Type, InDimension> &InVec ) noexcept
 {
     Type Result = static_cast<Type>( 0 );
     for ( USize Index = 0; Index < InDimension; ++Index )
