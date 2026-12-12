@@ -1,4 +1,4 @@
-* text=auto
+* text=auto eol=lf
 
 *.{c,h,inc} diff=c
 *.{cpp,hpp,inl} diff=cpp

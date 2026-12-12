@@ -47,8 +47,7 @@ struct FNormalKey final
 
 /* */
 
-inline FNormalKey MakeNormalKey ( const Lumen::Maths::FVec3f &InPosition,
-                                                const Lumen::Maths::FVec3f &InNormal ) noexcept
+inline FNormalKey MakeNormalKey ( const Lumen::Maths::FVec3f &InPosition, const Lumen::Maths::FVec3f &InNormal ) noexcept
 {
     return FNormalKey{ { CanonicalFloatBits( InPosition.X ), CanonicalFloatBits( InPosition.Y ),
                          CanonicalFloatBits( InPosition.Z ), CanonicalFloatBits( InNormal.X ), CanonicalFloatBits( InNormal.Y ),
@@ -331,9 +330,9 @@ Lumen::PathTracing::FPTBvhNode MakeNodeBounds ( const Lumen::Maths::FAabb3f &InB
 /* */
 
 Lumen::Maths::FAabb3f ComputeRangeBounds ( const Lumen::TVector<FWorkTriangle> &InWork,
-                                                         const Lumen::TVector<Lumen::UInt32> &InOrder,
-                                                         const Lumen::UInt32 InBegin,
-                                                         const Lumen::UInt32 InEnd ) noexcept
+                                           const Lumen::TVector<Lumen::UInt32> &InOrder,
+                                           const Lumen::UInt32 InBegin,
+                                           const Lumen::UInt32 InEnd ) noexcept
 {
     Lumen::Maths::FAabb3f Bounds = Lumen::Maths::FAabb3f::Empty();
     for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
@@ -385,11 +384,10 @@ void EmitLeafNode ( const Lumen::UInt32 InNodeIndex,
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError>
-BuildMedianBvh ( const Lumen::TVector<FWorkTriangle> &InWork,
-                 const Lumen::PathTracing::FPTBuildOptions &InOptions,
-                 Lumen::PathTracing::FPTScene &InOutScene,
-                 Lumen::TVector<Lumen::UInt32> &OutSourceToOutput ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> BuildMedianBvh ( const Lumen::TVector<FWorkTriangle> &InWork,
+                                                               const Lumen::PathTracing::FPTBuildOptions &InOptions,
+                                                               Lumen::PathTracing::FPTScene &InOutScene,
+                                                               Lumen::TVector<Lumen::UInt32> &OutSourceToOutput ) noexcept
 {
     Lumen::TVector<Lumen::UInt32> Order;
     Order.reserve( InWork.size() );
@@ -487,8 +485,8 @@ void ExtractEmissives ( const Lumen::TVector<FWorkTriangle> &InWork,
 /* */
 
 Lumen::Maths::FVec3f InterpolateHitNormal ( const Lumen::PathTracing::FPTScene &InScene,
-                                                          const Lumen::UInt32 InTriangleIndex,
-                                                          const Lumen::Maths::FTriangleHit3f &InHit ) noexcept
+                                            const Lumen::UInt32 InTriangleIndex,
+                                            const Lumen::Maths::FTriangleHit3f &InHit ) noexcept
 {
     const Lumen::USize NormalBase       = 3ULL * static_cast<Lumen::USize>( InTriangleIndex );
     const Lumen::Maths::FVec3f &Normal0 = InScene.Normals[InScene.NormalIndices[NormalBase]].Normal;

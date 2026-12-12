@@ -134,8 +134,7 @@ namespace
         const FPathTracingShaderSetResult Result = Loader.LoadPathTracingShaderSet( Program );
         if ( not Result )
         {
-            throw std::runtime_error( std::format( "path tracing shader set failed to compile: {}",
-                                                   Result.Error().Message ) );
+            throw std::runtime_error( std::format( "path tracing shader set failed to compile: {}", Result.Error().Message ) );
         }
         return **Result;
     }
@@ -206,8 +205,7 @@ namespace
                                                     .Cameras    = { &Camera, 1ULL } } );
         if ( not Published )
         {
-            throw std::runtime_error(
-                std::format( "scene publication failed: {}", Meta::EnumName( Published.Error().Code ) ) );
+            throw std::runtime_error( std::format( "scene publication failed: {}", Meta::EnumName( Published.Error().Code ) ) );
         }
 
         FRenderer Renderer;
@@ -217,8 +215,7 @@ namespace
                                                                   .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } );
         if ( not RegisteredFloor )
         {
-            throw std::runtime_error( std::format( "floor geometry registration failed: {}",
-                                                   RegisteredFloor.Error().Message ) );
+            throw std::runtime_error( std::format( "floor geometry registration failed: {}", RegisteredFloor.Error().Message ) );
         }
         const auto RegisteredSphere =
             Renderer.RegisterGeometry( { .Id        = SphereGeo,
@@ -227,8 +224,8 @@ namespace
                                          .Indices   = { Sphere.Indices.data(), Sphere.Indices.size() } } );
         if ( not RegisteredSphere )
         {
-            throw std::runtime_error( std::format( "sphere geometry registration failed: {}",
-                                                   RegisteredSphere.Error().Message ) );
+            throw std::runtime_error(
+                std::format( "sphere geometry registration failed: {}", RegisteredSphere.Error().Message ) );
         }
         const auto RegisteredFloorMaterial = Renderer.RegisterMaterial(
             { .Id      = FloorMat,
@@ -236,8 +233,8 @@ namespace
               .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.7F }, .Roughness = 0.85F } } } );
         if ( not RegisteredFloorMaterial )
         {
-            throw std::runtime_error( std::format( "floor material registration failed: {}",
-                                                   RegisteredFloorMaterial.Error().Message ) );
+            throw std::runtime_error(
+                std::format( "floor material registration failed: {}", RegisteredFloorMaterial.Error().Message ) );
         }
         const auto RegisteredMetalMaterial = Renderer.RegisterMaterial(
             { .Id      = MetalMat,
@@ -246,8 +243,8 @@ namespace
                   FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.9F, 0.7F, 0.35F }, .Metallic = 1.0F, .Roughness = 0.2F } } } );
         if ( not RegisteredMetalMaterial )
         {
-            throw std::runtime_error( std::format( "metal material registration failed: {}",
-                                                   RegisteredMetalMaterial.Error().Message ) );
+            throw std::runtime_error(
+                std::format( "metal material registration failed: {}", RegisteredMetalMaterial.Error().Message ) );
         }
         const auto RegisteredGlassMaterial = Renderer.RegisterMaterial(
             { .Id      = GlassMat,
@@ -256,8 +253,8 @@ namespace
                   FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.95F }, .Roughness = 0.0F, .Transmission = 1.0F, .IOR = 1.5F } } } );
         if ( not RegisteredGlassMaterial )
         {
-            throw std::runtime_error( std::format( "glass material registration failed: {}",
-                                                   RegisteredGlassMaterial.Error().Message ) );
+            throw std::runtime_error(
+                std::format( "glass material registration failed: {}", RegisteredGlassMaterial.Error().Message ) );
         }
         const auto RegisteredEmissiveMaterial = Renderer.RegisterMaterial(
             { .Id      = EmissiveMat,
@@ -267,8 +264,8 @@ namespace
                                                                 .EmissionStrength = 4.0F } } } );
         if ( not RegisteredEmissiveMaterial )
         {
-            throw std::runtime_error( std::format( "emissive material registration failed: {}",
-                                                   RegisteredEmissiveMaterial.Error().Message ) );
+            throw std::runtime_error(
+                std::format( "emissive material registration failed: {}", RegisteredEmissiveMaterial.Error().Message ) );
         }
 
         const FRendererDesc Desc{
@@ -280,8 +277,8 @@ namespace
             .Shaders         = {},
             .Technique       = ERenderTechnique::PathTracing,
             .PathTracing = { .MaxBounces = 8U, .TargetSamples = 0U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = false },
-            .ProxyCapacity      = 16ULL,
-            .AssetCapacity      = 16ULL,
+            .ProxyCapacity = 16ULL,
+            .AssetCapacity = 16ULL,
             /**
              * INFO: A headless frame without presenter is only ever promoted out of Enqueued by the
              *       readback map (MapReadback sets ReadbackReady) — Completed requires a synchronous
@@ -326,13 +323,13 @@ namespace
                 if ( Status.Result == ERenderFrameResult::RHIError or Status.Result == ERenderFrameResult::GraphError or
                      Status.Result == ERenderFrameResult::CapacityExceeded )
                 {
-                    throw std::runtime_error( std::format( "path tracing frame {} failed: {}", FrameIndex,
-                                                           Meta::EnumName( Status.Result ) ) );
+                    throw std::runtime_error(
+                        std::format( "path tracing frame {} failed: {}", FrameIndex, Meta::EnumName( Status.Result ) ) );
                 }
                 if ( HAL::FPlatformTime::Seconds() > FrameDeadlineSeconds )
                 {
-                    throw std::runtime_error( std::format( "path tracing frame {} neither completed nor errored within 120 s",
-                                                           FrameIndex ) );
+                    throw std::runtime_error(
+                        std::format( "path tracing frame {} neither completed nor errored within 120 s", FrameIndex ) );
                 }
                 HAL::FPlatformTime::Sleep( 0.001 );
             }

@@ -47,8 +47,8 @@ Lumen::RHI::ERHIShaderFormat ToRHIShaderFormat ( const Lumen::ERenderShaderForma
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError>
-ValidateShaderSet ( const Lumen::RHI::IRHIDevice &InDevice, const Lumen::FRenderPathTracingShaderSet &InShaders ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> ValidateShaderSet ( const Lumen::RHI::IRHIDevice &InDevice,
+                                                                  const Lumen::FRenderPathTracingShaderSet &InShaders ) noexcept
 {
     if ( InShaders.VertexBytecode.empty() or InShaders.AccumulatePixelBytecode.empty() or InShaders.ResolvePixelBytecode.empty() )
         [[unlikely]]
