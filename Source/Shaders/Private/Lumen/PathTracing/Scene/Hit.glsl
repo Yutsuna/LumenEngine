@@ -10,6 +10,12 @@
 #include <Lumen/Geometry/Ray.glsl>
 
 /**
+ * Smallest cosine, against the geometric normal, that the mirror of the incoming ray about the shading normal
+ * may have. Below it the interpolated normal would scatter the ray to the wrong side of the triangle.
+ */
+const float HitMinShadingCosine = 0.01;
+
+/**
  * @struct FHit
  * @brief Raw traversal result: what was hit, not yet what it looks like.
  */
@@ -84,6 +90,18 @@ FHitPoint ResolveHitPoint ( const FRay InRay, const FHit InHit )
     Point.ShadingNormal   = bFrontFace ? OutwardShading : -OutwardShading;
     Point.SurfaceIndex    = Triangle.SurfaceIndex;
     Point.bFrontFace      = bFrontFace;
+
+    /**
+     * INFO: At grazing incidence on a curved, tessellated surface the interpolated normal can face away
+     *       from the viewer or mirror the ray below the triangle: every lobe would then sample an invalid
+     *       direction and the silhouette would turn black. The geometric normal is used there instead.
+     */
+    const vec3 Reflected = reflect( InRay.Direction, Point.ShadingNormal );
+    if ( dot( Point.ShadingNormal, -InRay.Direction ) < HitMinShadingCosine ||
+         dot( Reflected, Point.GeometricNormal ) < HitMinShadingCosine )
+    {
+        Point.ShadingNormal = Point.GeometricNormal;
+    }
     return Point;
 }
 
