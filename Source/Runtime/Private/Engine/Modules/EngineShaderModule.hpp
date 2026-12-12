@@ -15,6 +15,8 @@
 #include <Memory/UniquePtr.hpp>
 #include <Templates/Map.hpp>
 
+#include <ShaderCompiler/ShaderProgramLoader.hpp>
+
 namespace Lumen
 {
 
@@ -62,6 +64,15 @@ namespace Runtime
          *          leaves the pending registry intact for a corrected retry.
          */
         [[nodiscard]] TRuntimeResult<void> AddManifests ( const TVector<FShaderManifest> &InManifests ) noexcept;
+
+        /**
+         * @brief Returns the compiled path tracing shader set (compiled once, then cached).
+         * @details The set is produced by the loader from a directory scan of the packaged
+         *          program stages: no stage file name is known here. A renderer provider
+         *          opening a path tracing session consumes it verbatim.
+         * @return The shared immutable set, or the loader failure naming its cause.
+         */
+        [[nodiscard]] FPathTracingShaderSetResult GetPathTracingShaderSet () noexcept;
 
     protected:
 

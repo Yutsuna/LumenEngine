@@ -218,6 +218,34 @@ void Lumen::Runtime::FEngineShaderModule::OnStopImpl () noexcept
     Loader.Reset();
 }
 
+/* */
+
+Lumen::FPathTracingShaderSetResult Lumen::Runtime::FEngineShaderModule::GetPathTracingShaderSet () noexcept
+{
+    if ( not Loader ) [[unlikely]]
+    {
+        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InternalFailure,
+                                                "Shader provider is not started: path tracing shader set unavailable." ) );
+    }
+
+    /**
+     * INFO: Idempotent like OnLoad: a set already in the loader registry is returned shared
+     *       instead of tripping the loader duplicate-name rejection. The request is a
+     *       declarative directory scan: stages are discovered and classified by the loader,
+     *       so no individual shader file name appears here.
+     */
+    if ( const TOptional<TSharedPtr<const FRenderPathTracingShaderSet>> Existing =
+             Loader->FindPathTracingShaderSet( "PathTracing" ) )
+    {
+        return *Existing;
+    }
+
+    FPathTracingProgramDesc Program;
+    Program.Name              = "PathTracing";
+    Program.ProgramsDirectory = "Lumen/PathTracing/Programs";
+    return Loader->LoadPathTracingShaderSet( Program );
+}
+
 /**
  * Private
  */

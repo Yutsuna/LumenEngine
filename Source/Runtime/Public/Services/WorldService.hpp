@@ -26,11 +26,14 @@ namespace Runtime
     class FEngineWorldModule;
     class FEngineRendererModule;
     class FEngineOrbitModule;
+    class FEngineEnvironmentModule;
 
     namespace Internal
     {
+
         struct FWorldLease;
         class FWorldServiceTestAccess;
+
     } // namespace Internal
 
 } // namespace Runtime
@@ -93,6 +96,7 @@ private:
     friend class Runtime::FEngineWorldModule;
     friend class Runtime::FEngineRendererModule;
     friend class Runtime::FEngineOrbitModule;
+    friend class Runtime::FEngineEnvironmentModule;
     friend class Runtime::Internal::FWorldServiceTestAccess;
 };
 

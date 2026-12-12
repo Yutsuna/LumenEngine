@@ -190,6 +190,43 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FGeometryDesc::Validate () 
 
 /* */
 
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FPrimitiveDesc::Validate () const noexcept
+{
+    /**
+     * INFO: Dimensions are bounded above by the supported scene scale: a merely finite size
+     *       like 1e30 is finite yet produces infinities inside the acceleration structure.
+     */
+    constexpr Float32 MaxPrimitiveSize = 1.0e6F;
+
+    if ( not Size.IsFinite() or Size.X > MaxPrimitiveSize or Size.Y > MaxPrimitiveSize or Size.Z > MaxPrimitiveSize ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "Primitive size must be finite with every component at most 1e6." );
+    }
+
+    switch ( Shape )
+    {
+    case EPrimitiveShape::Plane:
+        /* The plane spans X/Z; its Y component is ignored (authored as 0 by convention). */
+        if ( Size.X <= 0.0F or Size.Z <= 0.0F ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::InvalidDesc, "Plane primitive requires positive X and Z sizes." );
+        }
+        return {};
+    case EPrimitiveShape::Box:
+    case EPrimitiveShape::Sphere:
+    case EPrimitiveShape::Cylinder:
+        if ( Size.X <= 0.0F or Size.Y <= 0.0F or Size.Z <= 0.0F ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::InvalidDesc, "Primitive size components must all be positive." );
+        }
+        return {};
+    default:
+        return RendererFailure( ERendererError::InvalidDesc, "Primitive shape is not a defined EPrimitiveShape value." );
+    }
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderSessionDesc::Validate () const noexcept
 {
     switch ( Technique )

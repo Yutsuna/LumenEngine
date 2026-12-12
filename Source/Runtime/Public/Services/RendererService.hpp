@@ -102,6 +102,37 @@ struct RUNTIME_EXPORT FGeometryDesc final
 };
 
 /**
+ * @enum EPrimitiveShape
+ * @brief Procedural geometry kinds the engine generates on request.
+ */
+enum class EPrimitiveShape : UInt8
+{
+    Plane,
+    Box,
+    Sphere,
+    Cylinder,
+};
+
+/**
+ * @struct FPrimitiveDesc
+ * @brief Engine-generated primitive: a shape and its bounding-box dimensions.
+ * @details The generated geometry is centred on the origin (the plane lies in the XZ
+ *          plane, its Size.Y is ignored) with smoothed normals where the shape is round
+ *          and counter-clockwise winding seen from outside. Identical descriptors are
+ *          memoized by the renderer provider: a repeated request returns the same lease
+ *          without consuming a registry identifier.
+ */
+struct RUNTIME_EXPORT FPrimitiveDesc final
+{
+    EPrimitiveShape Shape = EPrimitiveShape::Sphere;
+    Maths::FVec3f Size    = { 1.0F, 1.0F, 1.0F }; /**< Bounding box dimensions. */
+
+    /** @return InvalidDesc when the shape is undefined or a dimension is non-finite, negative, zero for its shape, or above the
+     * supported bound. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
+
+/**
  * @struct FMaterialDesc
  * @brief Client-authored material for Renderer.CreateMaterial.
  * @details Strict XOR: exactly one of `Shader` and `Surface` is authored. A shader name is resolved
@@ -149,6 +180,15 @@ namespace Topics
          */
         inline constexpr Runtime::TBusRequestTopic<FGeometryDesc, FCreateGeometryResult> CreateGeometry{
             .Name = "Renderer.CreateGeometry",
+        };
+
+        /**
+         * @brief Request topic creating engine-generated primitive geometry.
+         * @details Same lease contract as CreateGeometry: the reply keeps the asset alive and
+         *          identical descriptors return the memoized lease (see FPrimitiveDesc).
+         */
+        inline constexpr Runtime::TBusRequestTopic<FPrimitiveDesc, FCreateGeometryResult> CreatePrimitive{
+            .Name = "Renderer.CreatePrimitive",
         };
 
         /**

@@ -3,8 +3,11 @@
  * @brief Renderer session ownership and game-thread status/resize dispatch.
  */
 
+#include <Engine/Modules/EngineEnvironmentModule.hpp>
+#include <Engine/Modules/EnginePrimitiveFactory.hpp>
 #include <Engine/Modules/EngineRenderSessionState.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
+#include <Engine/Modules/EngineShaderModule.hpp>
 #include <Errors/RuntimeErrorConversion.hpp>
 #include <Services/ShaderService.hpp>
 
@@ -48,14 +51,39 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
     return Lumen::TOptional<Lumen::FString>( std::move( Qualified ) );
 }
 
+/* */
+
+/**
+ * @brief Builds the renderer-side geometry descriptor of one CPU lease state.
+ * @details Single construction site shared by session-open replay and dynamic creation:
+ *          the two paths previously restated the span bundle by hand, and the dynamic path
+ *          silently dropped the optional normals (smooth shading lost, faceted path tracing).
+ *          Spans borrow the lease payloads, which outlive the synchronous registration call.
+ */
+[[nodiscard]] Lumen::FRenderGeometryAssetDesc
+MakeRendererGeometryDesc ( const Lumen::Runtime::Internal::FGeometryLeaseState &InEntry ) noexcept
+{
+    return Lumen::FRenderGeometryAssetDesc{
+        .Id        = InEntry.Id,
+        .Positions = { InEntry.Positions.data(), InEntry.Positions.size() },
+        .Colors    = { InEntry.Colors.data(), InEntry.Colors.size() },
+        .Normals   = { InEntry.Normals.data(), InEntry.Normals.size() },
+        .Indices   = { InEntry.Indices.data(), InEntry.Indices.size() },
+    };
+}
+
 } // namespace
 
 /**
  * Public
  */
 
-Lumen::Runtime::FEngineRendererModule::FEngineRendererModule ( FEngineBus &InBus, const FEngineConfig &InConfig ) noexcept
-    : FEngineModule( InBus, "Renderer" ), Config( InConfig )
+Lumen::Runtime::FEngineRendererModule::FEngineRendererModule ( FEngineBus &InBus,
+                                                               const FEngineConfig &InConfig,
+                                                               FEngineEnvironmentModule *InEnvironmentProvider,
+                                                               FEngineShaderModule *InShaderProvider ) noexcept
+    : FEngineModule( InBus, "Renderer" ), Config( InConfig ), EnvironmentProvider( InEnvironmentProvider ),
+      ShaderProvider( InShaderProvider )
 {
     /**
      * INFO: Seed the render extent from the configured window size.
@@ -87,6 +115,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
 
     Respond( Topics::Renderer::OpenSession, this, &FEngineRendererModule::OnOpenSession );
     Respond( Topics::Renderer::CreateGeometry, this, &FEngineRendererModule::OnCreateGeometry );
+    Respond( Topics::Renderer::CreatePrimitive, this, &FEngineRendererModule::OnCreatePrimitive );
     Respond( Topics::Renderer::CreateMaterial, this, &FEngineRendererModule::OnCreateMaterial );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
 
@@ -95,6 +124,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
      */
 
     Subscribe( Topics::Window::State, this, &FEngineRendererModule::OnWindowState, EBusTopicNeed::Optional );
+    Subscribe( Topics::Environment::RenderStateChanged, this, &FEngineRendererModule::OnEnvironmentRenderStateChanged,
+               EBusTopicNeed::Optional );
     Subscribe( Topics::Frame::PreRender, this, &FEngineRendererModule::OnTickPreRender );
 
     return {};
@@ -212,6 +243,28 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 /* */
 
+void Lumen::Runtime::FEngineRendererModule::OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept
+{
+    /**
+     * INFO: Bus-first wiring: the environment provider publishes synchronously on Frame.Update,
+     *       this handler crosses the ordered renderer inbox, and Frame.PreRender drains it before
+     *       the render request — sun and transforms land in the same frame. States for other
+     *       worlds (or with no session open) are ignored here; the open-time pull covers them.
+     */
+    if ( not ActiveSession.IsValid() )
+    {
+        return;
+    }
+    if ( ActiveSession->World->World.GetWorldId() != InState.WorldId )
+    {
+        return;
+    }
+    LUMEN_LOG_DISCARD( LogRuntimeRenderer, ActiveSession->Renderer.RequestEnvironmentUpdate( InState.State ),
+                       "Environment update rejected" );
+}
+
+/* */
+
 Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FBusRequestContext &,
                                                                                  const FRenderSessionDesc &InDesc ) noexcept
 {
@@ -238,6 +291,29 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     if ( not InDesc.World.IsValid() or not Extent.IsValid() )
     {
         return RendererFailure( ERendererError::InvalidDesc, "Render session requires a valid world lease and extent." );
+    }
+
+    /**
+     * INFO: A path tracing session consumes the precompiled shader set owned by the shader
+     *       provider (the renderer library itself never loads GLSL). Resolve it before any
+     *       session state exists so a failure leaves nothing to roll back; there is no silent
+     *       raster fallback — the open fails by name.
+     */
+    FRenderPathTracingShaderSet PathTracingShaders;
+    if ( InDesc.Technique == ERenderTechnique::PathTracing )
+    {
+        if ( ShaderProvider == nullptr ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::ShaderFailed,
+                                    "Path tracing session requires the shader provider to compile the path tracing "
+                                    "shader set; none is composed." );
+        }
+        const FPathTracingShaderSetResult Loaded = ShaderProvider->GetPathTracingShaderSet();
+        if ( not Loaded ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::ShaderFailed, Loaded.Error().Message );
+        }
+        PathTracingShaders = **Loaded;
     }
 
     /**
@@ -298,7 +374,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             {
                 .Capacity = bReadback ? static_cast<UInt64>( Extent.Width ) * static_cast<UInt64>( Extent.Height ) * 4ULL : 0ULL,
             },
-        .Feature = InDesc.Feature,
+        .Feature            = InDesc.Feature,
+        .PathTracingShaders = std::move( PathTracingShaders ),
     };
 
     /**
@@ -341,13 +418,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 
     for ( const TSharedPtr<Internal::FGeometryLeaseState> &Entry : LiveGeometries )
     {
-        const FRenderGeometryAssetDesc GeometryDesc{
-            .Id        = Entry->Id,
-            .Positions = { Entry->Positions.data(), Entry->Positions.size() },
-            .Colors    = { Entry->Colors.data(), Entry->Colors.size() },
-            .Normals   = { Entry->Normals.data(), Entry->Normals.size() },
-            .Indices   = { Entry->Indices.data(), Entry->Indices.size() },
-        };
+        const FRenderGeometryAssetDesc GeometryDesc      = MakeRendererGeometryDesc( *Entry );
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterGeometry( GeometryDesc );
         if ( not Registered ) [[unlikely]]
         {
@@ -373,6 +444,22 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             Message += Registered.Error().Message;
             CloseSession( *State );
             return RendererFailure( Registered.Error().Code, std::move( Message ) );
+        }
+    }
+
+    /**
+     * INFO: Pull the initial environment of this world before Start (control-time storage):
+     *       the bus event has no retention, so a session opening after the environment was
+     *       created would otherwise start on the renderer default daylight. Absent provider
+     *       or absent environment keeps that documented default.
+     */
+    if ( EnvironmentProvider != nullptr )
+    {
+        if ( const TOptional<FRenderEnvironment> Pulled =
+                 EnvironmentProvider->GetRenderEnvironment( State->World->World.GetWorldId() ) )
+        {
+            LUMEN_LOG_DISCARD( LogRuntimeRenderer, State->Renderer.RequestEnvironmentUpdate( *Pulled ),
+                               "Initial environment pull rejected" );
         }
     }
 
@@ -409,24 +496,62 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineRendererModule::OnCreateGeom
      */
 
     LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateGeometry( InDesc ) );
+    QueueCreatedGeometry( CreatedHandle );
+    return CreatedHandle;
+}
 
-    if ( ActiveSession.IsValid() )
+/* */
+
+Lumen::FCreateGeometryResult Lumen::Runtime::FEngineRendererModule::OnCreatePrimitive ( const FBusRequestContext &,
+                                                                                        const FPrimitiveDesc &InDesc ) noexcept
+{
+    LUMEN_TRY( InDesc.Validate() );
+
+    /**
+     * INFO: Exact memoization (shape + size bits): a cache hit returns the retained lease and
+     *       consumes no registry identifier. The cache keeps its handles alive until provider
+     *       stop; past the cap, primitives are created fresh and uncached so enumerating sizes
+     *       cannot leak registry slots.
+     */
+    for ( const TPair<FPrimitiveDesc, FGeometryHandle> &Cached : PrimitiveCache )
     {
-        const Internal::FGeometryLeaseState &Entry = *CreatedHandle.State;
-        const FRenderGeometryAssetDesc GeometryDesc{
-            .Id        = Entry.Id,
-            .Positions = { Entry.Positions.data(), Entry.Positions.size() },
-            .Colors    = { Entry.Colors.data(), Entry.Colors.size() },
-            .Indices   = { Entry.Indices.data(), Entry.Indices.size() },
-        };
-        const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateGeometry( GeometryDesc );
-        if ( not Queued ) [[unlikely]]
+        if ( Cached.first.Shape == InDesc.Shape and Cached.first.Size == InDesc.Size )
         {
-            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic geometry queueing rejected ({}): {}",
-                               Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+            return Cached.second;
         }
     }
+
+    const Internal::FGeneratedPrimitive Generated = Internal::GeneratePrimitive( InDesc );
+    const FGeometryDesc GeometryDesc{
+        .Positions = { Generated.Positions.data(), Generated.Positions.size() },
+        .Normals   = { Generated.Normals.data(), Generated.Normals.size() },
+        .Indices   = { Generated.Indices.data(), Generated.Indices.size() },
+    };
+    LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateGeometry( GeometryDesc ) );
+
+    if ( PrimitiveCache.size() < MaxCachedPrimitives )
+    {
+        PrimitiveCache.push_back( { InDesc, CreatedHandle } );
+    }
+    QueueCreatedGeometry( CreatedHandle );
     return CreatedHandle;
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::QueueCreatedGeometry ( const FGeometryHandle &InHandle ) noexcept
+{
+    if ( not ActiveSession.IsValid() )
+    {
+        return;
+    }
+    const FRenderGeometryAssetDesc GeometryDesc  = MakeRendererGeometryDesc( *InHandle.State );
+    const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateGeometry( GeometryDesc );
+    if ( not Queued ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic geometry queueing rejected ({}): {}",
+                           Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+    }
 }
 
 /* */
