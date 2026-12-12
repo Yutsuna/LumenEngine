@@ -39,6 +39,28 @@ namespace PathTracing
     inline constexpr Float32 DefaultMaxRadiance         = 32.0F;
     inline constexpr UInt32 DefaultRussianRouletteDepth = 3U;
 
+    /** Wavelet passes of the denoiser: tap spacing doubles each pass, 1 to 16 texels. */
+    inline constexpr UInt32 DenoiseWaveletPassCount = 5U;
+    /** Edge-stopping strength on illumination, in standard deviations of the per-pixel estimate. */
+    inline constexpr Float32 DenoiseLuminanceSigma = 4.0F;
+
+    /**
+     * @enum EPTPostPass
+     * @brief Mirror of the LUMEN_PT_PASS_* values selecting what the post stage draws.
+     */
+    enum class EPTPostPass : UInt32
+    {
+        FirstWavelet       = 0U,
+        Wavelet            = 1U,
+        ResolveFiltered    = 2U,
+        ResolveAccumulated = 3U,
+    };
+
+    /** Mirror of LUMEN_PT_HISTORY_CAMERA_MOVED: the camera that rendered the history differs from this frame's. */
+    inline constexpr UInt32 HistoryFlagCameraMoved = 1U;
+    /** Mirror of LUMEN_PT_HISTORY_LIGHTING_CHANGED: the sun, sky or clouds changed since the history was rendered. */
+    inline constexpr UInt32 HistoryFlagLightingChanged = 2U;
+
     static_assert( SceneBufferSlotCount == static_cast<USize>( FRenderPathTracingShaderSet::ExpectedSceneBufferCount ),
                    "Scene buffer count must match the public shader contract." );
     static_assert( sizeof( Maths::FVec3f ) == 12ULL and alignof( Maths::FVec3f ) == 4ULL,
@@ -46,7 +68,7 @@ namespace PathTracing
 
     /**
      * @struct FPTCameraParams
-     * @brief Camera parameters for the path tracer.
+     * @brief Camera parameters for the path tracer; the shader derives Up as Right x Forward.
      */
     struct FPTCameraParams final
     {
@@ -56,8 +78,20 @@ namespace PathTracing
         Float32 AspectRatio = 1.0F;
         Maths::FVec3f Right;
         Float32 PaddingRight = 0.0F;
-        Maths::FVec3f Up;
-        Float32 PaddingUp = 0.0F;
+    };
+
+    /**
+     * @struct FPTHistoryParams
+     * @brief Previous camera and history budget used by the trace stage to reproject last frame's result.
+     */
+    struct FPTHistoryParams final
+    {
+        Maths::FVec3f PreviousPosition;
+        UInt32 HistoryCount = 0U;
+        Maths::FVec3f PreviousForward;
+        UInt32 Flags = 0U;
+        Maths::FVec3f PreviousRight;
+        Float32 PaddingRight = 0.0F;
     };
 
     /**
@@ -81,9 +115,7 @@ namespace PathTracing
         Maths::FVec3f ZenithRadiance;
         Float32 PaddingZenith = 0.0F;
         Maths::FVec3f HorizonRadiance;
-        Float32 PaddingHorizon = 0.0F;
-        Maths::FVec3f GroundRadiance;
-        Float32 PaddingGround = 0.0F;
+        Float32 GroundScale = 1.0F;
     };
 
     /**
@@ -109,25 +141,26 @@ namespace PathTracing
     struct FPTIntegratorParams final
     {
         UInt32 SampleIndex          = 0U;
-        UInt32 HistoryCount         = 0U;
         UInt32 MaxBounces           = 1U;
         UInt32 RussianRouletteDepth = DefaultRussianRouletteDepth;
+        UInt32 NodeCount            = 0U;
+        UInt32 EmissiveCount        = 0U;
         Float32 RayEpsilon          = DefaultRayEpsilon;
         Float32 MaxRadiance         = DefaultMaxRadiance;
-        Float32 PaddingA            = 0.0F;
-        Float32 PaddingB            = 0.0F;
+        Float32 EmissivePower       = 0.0F;
     };
 
     /**
      * @struct FPTSceneCounts
-     * @brief Scene counts for the path tracer.
+     * @brief CPU summary of the uploaded scene buffers, copied into the integrator parameters.
      */
     struct FPTSceneCounts final
     {
-        UInt32 NodeCount     = 0U;
-        UInt32 TriangleCount = 0U;
-        UInt32 SurfaceCount  = 0U;
-        UInt32 EmissiveCount = 0U;
+        UInt32 NodeCount      = 0U;
+        UInt32 TriangleCount  = 0U;
+        UInt32 SurfaceCount   = 0U;
+        UInt32 EmissiveCount  = 0U;
+        Float32 EmissivePower = 0.0F;
     };
 
     /**
@@ -143,18 +176,31 @@ namespace PathTracing
     };
 
     /**
+     * @struct FPTDenoiseParams
+     * @brief Post-stage pass selector and wavelet settings, rewritten before each post-stage draw.
+     */
+    struct FPTDenoiseParams final
+    {
+        UInt32 Pass            = static_cast<UInt32>( EPTPostPass::ResolveAccumulated );
+        Float32 StepWidth      = 1.0F;
+        Float32 LuminanceSigma = DenoiseLuminanceSigma;
+        Float32 PaddingA       = 0.0F;
+    };
+
+    /**
      * @struct FPTFrameParams
-     * @brief Frame parameters for the path tracer (std140, 240 bytes).
+     * @brief Frame parameters for the path tracer (std140, 256 bytes).
      */
     struct FPTFrameParams final
     {
         FPTCameraParams Camera;
+        FPTHistoryParams History;
         FPTSunParams Sun;
         FPTSkyParams Sky;
         FPTCloudParams Clouds;
         FPTIntegratorParams Integrator;
-        FPTSceneCounts Scene;
         FPTResolveParams Resolve;
+        FPTDenoiseParams Denoise;
     };
 
     static_assert( offsetof( FPTCameraParams, Position ) == 0ULL );
@@ -162,8 +208,14 @@ namespace PathTracing
     static_assert( offsetof( FPTCameraParams, Forward ) == 16ULL );
     static_assert( offsetof( FPTCameraParams, AspectRatio ) == 28ULL );
     static_assert( offsetof( FPTCameraParams, Right ) == 32ULL );
-    static_assert( offsetof( FPTCameraParams, Up ) == 48ULL );
-    static_assert( sizeof( FPTCameraParams ) == 64ULL );
+    static_assert( sizeof( FPTCameraParams ) == 48ULL );
+
+    static_assert( offsetof( FPTHistoryParams, PreviousPosition ) == 0ULL );
+    static_assert( offsetof( FPTHistoryParams, HistoryCount ) == 12ULL );
+    static_assert( offsetof( FPTHistoryParams, PreviousForward ) == 16ULL );
+    static_assert( offsetof( FPTHistoryParams, Flags ) == 28ULL );
+    static_assert( offsetof( FPTHistoryParams, PreviousRight ) == 32ULL );
+    static_assert( sizeof( FPTHistoryParams ) == 48ULL );
 
     static_assert( offsetof( FPTSunParams, Direction ) == 0ULL );
     static_assert( offsetof( FPTSunParams, CosAngularRadius ) == 12ULL );
@@ -173,8 +225,8 @@ namespace PathTracing
 
     static_assert( offsetof( FPTSkyParams, ZenithRadiance ) == 0ULL );
     static_assert( offsetof( FPTSkyParams, HorizonRadiance ) == 16ULL );
-    static_assert( offsetof( FPTSkyParams, GroundRadiance ) == 32ULL );
-    static_assert( sizeof( FPTSkyParams ) == 48ULL );
+    static_assert( offsetof( FPTSkyParams, GroundScale ) == 28ULL );
+    static_assert( sizeof( FPTSkyParams ) == 32ULL );
 
     static_assert( offsetof( FPTCloudParams, Altitude ) == 0ULL );
     static_assert( offsetof( FPTCloudParams, Thickness ) == 4ULL );
@@ -185,30 +237,34 @@ namespace PathTracing
     static_assert( sizeof( FPTCloudParams ) == 32ULL );
 
     static_assert( offsetof( FPTIntegratorParams, SampleIndex ) == 0ULL );
-    static_assert( offsetof( FPTIntegratorParams, HistoryCount ) == 4ULL );
-    static_assert( offsetof( FPTIntegratorParams, MaxBounces ) == 8ULL );
-    static_assert( offsetof( FPTIntegratorParams, RussianRouletteDepth ) == 12ULL );
-    static_assert( offsetof( FPTIntegratorParams, RayEpsilon ) == 16ULL );
-    static_assert( offsetof( FPTIntegratorParams, MaxRadiance ) == 20ULL );
+    static_assert( offsetof( FPTIntegratorParams, MaxBounces ) == 4ULL );
+    static_assert( offsetof( FPTIntegratorParams, RussianRouletteDepth ) == 8ULL );
+    static_assert( offsetof( FPTIntegratorParams, NodeCount ) == 12ULL );
+    static_assert( offsetof( FPTIntegratorParams, EmissiveCount ) == 16ULL );
+    static_assert( offsetof( FPTIntegratorParams, RayEpsilon ) == 20ULL );
+    static_assert( offsetof( FPTIntegratorParams, MaxRadiance ) == 24ULL );
+    static_assert( offsetof( FPTIntegratorParams, EmissivePower ) == 28ULL );
     static_assert( sizeof( FPTIntegratorParams ) == 32ULL );
-
-    static_assert( offsetof( FPTSceneCounts, NodeCount ) == 0ULL );
-    static_assert( offsetof( FPTSceneCounts, EmissiveCount ) == 12ULL );
-    static_assert( sizeof( FPTSceneCounts ) == 16ULL );
 
     static_assert( offsetof( FPTResolveParams, InternalExtentX ) == 0ULL );
     static_assert( offsetof( FPTResolveParams, RenderScale ) == 8ULL );
     static_assert( offsetof( FPTResolveParams, Exposure ) == 12ULL );
     static_assert( sizeof( FPTResolveParams ) == 16ULL );
 
+    static_assert( offsetof( FPTDenoiseParams, Pass ) == 0ULL );
+    static_assert( offsetof( FPTDenoiseParams, StepWidth ) == 4ULL );
+    static_assert( offsetof( FPTDenoiseParams, LuminanceSigma ) == 8ULL );
+    static_assert( sizeof( FPTDenoiseParams ) == 16ULL );
+
     static_assert( offsetof( FPTFrameParams, Camera ) == 0ULL );
-    static_assert( offsetof( FPTFrameParams, Sun ) == 64ULL );
-    static_assert( offsetof( FPTFrameParams, Sky ) == 96ULL );
-    static_assert( offsetof( FPTFrameParams, Clouds ) == 144ULL );
-    static_assert( offsetof( FPTFrameParams, Integrator ) == 176ULL );
-    static_assert( offsetof( FPTFrameParams, Scene ) == 208ULL );
+    static_assert( offsetof( FPTFrameParams, History ) == 48ULL );
+    static_assert( offsetof( FPTFrameParams, Sun ) == 96ULL );
+    static_assert( offsetof( FPTFrameParams, Sky ) == 128ULL );
+    static_assert( offsetof( FPTFrameParams, Clouds ) == 160ULL );
+    static_assert( offsetof( FPTFrameParams, Integrator ) == 192ULL );
     static_assert( offsetof( FPTFrameParams, Resolve ) == 224ULL );
-    static_assert( sizeof( FPTFrameParams ) == 240ULL );
+    static_assert( offsetof( FPTFrameParams, Denoise ) == 240ULL );
+    static_assert( sizeof( FPTFrameParams ) == 256ULL );
     static_assert( sizeof( FPTFrameParams ) == FRenderPathTracingShaderSet::ExpectedInlineConstantBytes );
 
     /**
@@ -265,14 +321,15 @@ namespace PathTracing
 
     /**
      * @struct FPTPackedEmissive
-     * @brief Packed emissive for the path tracer.
+     * @brief One emissive triangle and its share of the scene's emitted power, for power-proportional sampling.
+     * @details Cdf is the running sum of Probability up to and including this entry (the last one is 1).
      */
     struct FPTPackedEmissive final
     {
         UInt32 TriangleIndex = 0U;
         Float32 Area         = 0.0F;
-        Float32 PaddingA     = 0.0F;
-        Float32 PaddingB     = 0.0F;
+        Float32 Cdf          = 0.0F;
+        Float32 Probability  = 0.0F;
     };
 
     static_assert( offsetof( FPTBvhNode, BoundsMin ) == 0ULL );
@@ -302,6 +359,8 @@ namespace PathTracing
 
     static_assert( offsetof( FPTPackedEmissive, TriangleIndex ) == 0ULL );
     static_assert( offsetof( FPTPackedEmissive, Area ) == 4ULL );
+    static_assert( offsetof( FPTPackedEmissive, Cdf ) == 8ULL );
+    static_assert( offsetof( FPTPackedEmissive, Probability ) == 12ULL );
     static_assert( sizeof( FPTPackedEmissive ) == 16ULL );
 
 } // namespace PathTracing

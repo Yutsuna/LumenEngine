@@ -18,6 +18,7 @@
 #include <Renderer/PathTracing/PathTracingCamera.hpp>
 #include <Renderer/PathTracing/PathTracingSky.hpp>
 
+#include <cstring>
 #include <utility>
 
 /**
@@ -28,6 +29,49 @@ namespace
 {
 
 constexpr Lumen::UInt32 FullscreenTriangleVertexCount = 3U;
+
+/** Colour attachments of the trace stage, in LUMEN_PT_OUTPUT_* order. */
+constexpr Lumen::TArray<Lumen::PathTracing::EPTTarget, 3U> TraceOutputs = {
+    Lumen::PathTracing::EPTTarget::Color0,
+    Lumen::PathTracing::EPTTarget::Geometry0,
+    Lumen::PathTracing::EPTTarget::Albedo,
+};
+
+/* */
+
+/** @brief Whether two camera parameter blocks are bit-identical. */
+inline Lumen::Bool SameCamera ( const Lumen::PathTracing::FPTCameraParams &InLeft,
+                                const Lumen::PathTracing::FPTCameraParams &InRight ) noexcept
+{
+    return std::memcmp( &InLeft, &InRight, sizeof( Lumen::PathTracing::FPTCameraParams ) ) == 0;
+}
+
+/* */
+
+/** @brief Points the rendering description at the given colour views, all cleared, over InExtent. */
+void SetRenderingTargets ( Lumen::RHI::FRHIRenderingDesc &OutDesc,
+                           const Lumen::TSpan<const Lumen::TSharedRef<Lumen::RHI::IRHITextureView>> InViews,
+                           const Lumen::RHI::FRHIExtent3D &InExtent ) noexcept
+{
+    OutDesc.Area = Lumen::RHI::FRHIRect2D{ 0, 0, InExtent.Width, InExtent.Height };
+    OutDesc.ColorAttachments.resize( InViews.size() );
+    for ( Lumen::USize Index = 0ULL; Index < InViews.size(); ++Index )
+    {
+        Lumen::RHI::FRHIRenderingAttachment &Attachment = OutDesc.ColorAttachments[Index];
+        Attachment.View                                 = InViews[Index];
+        Attachment.LoadOp                               = Lumen::RHI::ERHIRenderingLoadOp::Clear;
+        Attachment.StoreOp                              = Lumen::RHI::ERHIRenderingStoreOp::Store;
+        Attachment.ClearValue                           = Lumen::RHI::FRHIColorClearValue{ .Color = { 0.0F, 0.0F, 0.0F, 0.0F } };
+    }
+}
+
+/* */
+
+/** @brief Bytes of one frame parameter block, as the inline constant range expects them. */
+inline Lumen::TSpan<const Lumen::Byte> FrameBytes ( const Lumen::PathTracing::FPTFrameParams &InParams ) noexcept
+{
+    return { reinterpret_cast<const Lumen::Byte *>( &InParams ), sizeof( InParams ) };
+}
 
 /* */
 
@@ -73,11 +117,6 @@ Lumen::TExpected<void, Lumen::FRendererError> ValidateShaderSet ( const Lumen::R
         return Lumen::RendererFailure( Lumen::ERendererError::InvalidDesc,
                                        "Path tracing shader set has an invalid scene storage buffer slot count." );
     }
-    if ( InShaders.AccumulateHistorySlot != InShaders.ResolveAccumulationSlot ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( Lumen::ERendererError::InvalidDesc,
-                                       "Accumulate and resolve shaders must share the same accumulation texture binding slot." );
-    }
 
     const Lumen::RHI::ERHIShaderFormat Format = ToRHIShaderFormat( InShaders.Format );
     if ( not InDevice.GetCapabilities().Supports( Format ) ) [[unlikely]]
@@ -114,12 +153,34 @@ CreateStageShader ( Lumen::RHI::IRHIDevice &InDevice,
 
 /* */
 
+/** @brief Binding layout of combined texture samplers on the given units, read by the pixel stage. */
+template <Lumen::USize Count>
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout>, Lumen::FRendererError>
+CreateTextureLayout ( Lumen::RHI::IRHIDevice &InDevice, const Lumen::TArray<Lumen::UInt32, Count> &InSlots ) noexcept
+{
+    Lumen::RHI::FRHIBindingLayoutDesc LayoutDesc;
+    LayoutDesc.Entries.reserve( Count );
+    for ( const Lumen::UInt32 Slot : InSlots )
+    {
+        LayoutDesc.Entries.push_back( Lumen::RHI::FRHIBindingLayoutEntry{
+            .Slot   = Slot,
+            .Type   = Lumen::RHI::ERHIBindingType::CombinedTextureSampler,
+            .Count  = 1U,
+            .Stages = Lumen::RHI::ERHIShaderStage::Pixel,
+        } );
+    }
+    LUMEN_EXPECT( Layout, InDevice.CreateBindingLayout( LayoutDesc ) );
+    return Layout;
+}
+
+/* */
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipeline>, Lumen::FRendererError>
 CreateFullscreenPipeline ( Lumen::RHI::IRHIDevice &InDevice,
                            const Lumen::TSharedRef<Lumen::RHI::IRHIShader> &InVertexShader,
                            const Lumen::TSharedRef<Lumen::RHI::IRHIShader> &InPixelShader,
                            const Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout> &InLayout,
-                           const Lumen::RHI::ERHIFormat InColorFormat ) noexcept
+                           const Lumen::TSpan<const Lumen::RHI::ERHIFormat> InColorFormats ) noexcept
 {
     Lumen::RHI::FRHIGraphicsPipelineDesc Desc;
     Desc.VertexShader         = InVertexShader;
@@ -128,7 +189,10 @@ CreateFullscreenPipeline ( Lumen::RHI::IRHIDevice &InDevice,
     Desc.Topology             = Lumen::RHI::ERHIPrimitiveTopology::TriangleList;
     Desc.Rasterizer.Cull      = Lumen::RHI::ERHICullMode::None;
     Desc.Rasterizer.FrontFace = Lumen::RHI::ERHIFrontFace::CounterClockwise;
-    Desc.ColorFormats.push_back( InColorFormat );
+    for ( const Lumen::RHI::ERHIFormat Format : InColorFormats )
+    {
+        Desc.ColorFormats.push_back( Format );
+    }
 
     LUMEN_EXPECT( Pipeline, InDevice.CreateGraphicsPipeline( Desc ) );
     return Pipeline;
@@ -160,11 +224,16 @@ Lumen::FRenderPathTracingPass::Create ( RHI::IRHIDevice &InDevice,
         SceneSlots[Index] = InShaders.SceneBufferSlots.empty() ? static_cast<UInt32>( Index ) : InShaders.SceneBufferSlots[Index];
     }
 
-    LUMEN_EXPECT( CreatedPipelines, CreatePipelines( InDevice, InShaders, { SceneSlots.data(), SceneSlots.size() },
-                                                     InShaders.AccumulateHistorySlot ) );
-    LUMEN_EXPECT( CreatedTargets, PathTracing::FPTAccumulationTargets::Create(
-                                      InDevice, InOutputExtent, InDesc.RenderScale, CreatedPipelines.TextureBindingLayout,
-                                      CreatedPipelines.NearestSampler, InShaders.AccumulateHistorySlot ) );
+    LUMEN_EXPECT( CreatedPipelines, CreatePipelines( InDevice, InShaders, { SceneSlots.data(), SceneSlots.size() } ) );
+    LUMEN_EXPECT( CreatedTargets,
+                  PathTracing::FPTAccumulationTargets::Create( InDevice, InOutputExtent, InDesc.RenderScale,
+                                                               PathTracing::FPTTargetLayouts{
+                                                                   .HistoryLayout = CreatedPipelines.HistoryBindingLayout,
+                                                                   .PostLayout    = CreatedPipelines.PostBindingLayout,
+                                                                   .Sampler       = CreatedPipelines.NearestSampler,
+                                                                   .HistorySlots  = InShaders.AccumulateTextureSlots,
+                                                                   .PostSlots     = InShaders.ResolveTextureSlots,
+                                                               } ) );
     LUMEN_EXPECT( CreatedSceneResources, PathTracing::FPTSceneGpuResources::Create( InDevice, CreatedPipelines.SceneBindingLayout,
                                                                                     { SceneSlots.data(), SceneSlots.size() } ) );
 
@@ -187,6 +256,8 @@ Lumen::FRenderPathTracingPass::Resize ( RHI::IRHIDevice &InDevice, const RHI::FR
     if ( bResized )
     {
         Accumulation.ForceReset();
+        HistoryCamera.Reset();
+        bHasFilteredResult = false;
     }
     return {};
 }
@@ -202,6 +273,7 @@ Lumen::FRenderPathTracingPass::Record ( RHI::IRHICommandList &InCommandList,
                                         const FRenderEnvironment &InEnvironment ) noexcept
 {
     bTracedPendingSample = false;
+    bFilteredPending     = false;
 
     LUMEN_TRY( Resize( InDevice, InFrame.Extent ) );
     LUMEN_EXPECT( bSceneChanged, SceneResources.SyncAndUploadIfNeeded( InDevice, InQueue, InFrame, InAssets ) );
@@ -214,33 +286,42 @@ Lumen::FRenderPathTracingPass::Record ( RHI::IRHICommandList &InCommandList,
         .Projection            = ActiveCamera != nullptr ? ActiveCamera->Projection : Maths::FMat4x4f::Identity(),
         .EnvironmentGeneration = InEnvironment.Generation,
         .InternalExtent        = Targets.GetInternalExtent(),
-        .Exposure              = Desc.Exposure,
         .MaxBounces            = Desc.MaxBounces,
         .bAccumulate           = Desc.bAccumulate,
         .SkyOverride           = UniformSkyOverride,
     };
-    static_cast<void>( Accumulation.Apply( ViewKey, bSceneChanged, Desc.bAccumulate ) );
+    if ( Accumulation.Apply( ViewKey, bSceneChanged, Desc.bAccumulate, Desc.TargetSamples ) )
+    {
+        HistoryCamera.Reset();
+    }
 
     const UInt32 CurrentSamples = Accumulation.GetSampleCount();
     const Bool bShouldTrace     = not Desc.bAccumulate or Desc.TargetSamples == 0U or CurrentSamples < Desc.TargetSamples;
 
-    const PathTracing::FPTFrameParams FrameParams = BuildFrameParams( InFrame, InEnvironment, CurrentSamples );
-    const TSpan<const Byte> FrameBytes{ reinterpret_cast<const Byte *>( &FrameParams ), sizeof( FrameParams ) };
+    const Float32 OutputAspect = static_cast<Float32>( InFrame.Extent.Width ) / static_cast<Float32>( InFrame.Extent.Height );
+    PendingCamera              = PathTracing::ExtractCameraParams( ActiveCamera, OutputAspect );
+    const PathTracing::FPTFrameParams FrameParams = BuildFrameParams( InFrame, InEnvironment, PendingCamera, CurrentSamples );
 
-    UInt32 DrawCount        = 0U;
-    UInt32 ResolveReadIndex = Accumulation.GetLastWrittenIndex();
+    UInt32 DrawCount           = 0U;
+    UInt32 ResolveHistoryIndex = Accumulation.GetLastWrittenIndex();
 
     if ( bShouldTrace )
     {
         const UInt32 WriteIndex = Accumulation.GetWriteIndex();
-        const UInt32 ReadIndex  = Accumulation.GetReadIndex();
-        LUMEN_TRY( RecordAccumulatePass( InCommandList, FrameBytes, WriteIndex, ReadIndex ) );
-        ResolveReadIndex     = WriteIndex;
+        LUMEN_TRY( RecordAccumulatePass( InCommandList, FrameParams, WriteIndex, Accumulation.GetReadIndex() ) );
+        ResolveHistoryIndex  = WriteIndex;
         bTracedPendingSample = true;
         ++DrawCount;
+
+        if ( Desc.bDenoise )
+        {
+            LUMEN_EXPECT( WaveletDraws, RecordWaveletPasses( InCommandList, FrameParams, WriteIndex ) );
+            DrawCount += WaveletDraws;
+            bFilteredPending = true;
+        }
     }
 
-    LUMEN_TRY( RecordResolvePass( InCommandList, InFrame, FrameBytes, ResolveReadIndex ) );
+    LUMEN_TRY( RecordResolvePass( InCommandList, InFrame, FrameParams, ResolveHistoryIndex ) );
     ++DrawCount;
     return DrawCount;
 }
@@ -249,8 +330,18 @@ Lumen::FRenderPathTracingPass::Record ( RHI::IRHICommandList &InCommandList,
 
 void Lumen::FRenderPathTracingPass::Commit ( FRenderFrameStatus &InOutStatus ) noexcept
 {
+    if ( bTracedPendingSample )
+    {
+        HistoryCamera.Emplace( PendingCamera );
+    }
+    if ( bFilteredPending )
+    {
+        LastFilterIndex    = ( PathTracing::DenoiseWaveletPassCount - 1U ) & 1U;
+        bHasFilteredResult = true;
+    }
     Accumulation.Commit( Desc.bAccumulate, bTracedPendingSample );
     bTracedPendingSample            = false;
+    bFilteredPending                = false;
     InOutStatus.ExtensionFrameCount = static_cast<UInt64>( Accumulation.GetSampleCount() );
 }
 
@@ -260,6 +351,7 @@ void Lumen::FRenderPathTracingPass::SetUniformSkyOverrideForTest ( const TOption
 {
     UniformSkyOverride = InRadiance;
     Accumulation.ForceReset();
+    HistoryCamera.Reset();
 }
 
 /* */
@@ -289,8 +381,7 @@ Lumen::FRenderPathTracingPass::FRenderPathTracingPass ( const FPathTracingDesc &
 Lumen::TExpected<Lumen::FRenderPathTracingPass::FPipelineState, Lumen::FRendererError>
 Lumen::FRenderPathTracingPass::CreatePipelines ( RHI::IRHIDevice &InDevice,
                                                  const FRenderPathTracingShaderSet &InShaders,
-                                                 const TSpan<const UInt32> InSceneSlots,
-                                                 const UInt32 InTextureSlot ) noexcept
+                                                 const TSpan<const UInt32> InSceneSlots ) noexcept
 {
     const RHI::ERHIShaderFormat Format = ToRHIShaderFormat( InShaders.Format );
 
@@ -318,15 +409,8 @@ Lumen::FRenderPathTracingPass::CreatePipelines ( RHI::IRHIDevice &InDevice,
         } );
     }
     LUMEN_EXPECT( SceneLayout, InDevice.CreateBindingLayout( SceneLayoutDesc ) );
-
-    RHI::FRHIBindingLayoutDesc TextureLayoutDesc;
-    TextureLayoutDesc.Entries.push_back( RHI::FRHIBindingLayoutEntry{
-        .Slot   = InTextureSlot,
-        .Type   = RHI::ERHIBindingType::CombinedTextureSampler,
-        .Count  = 1U,
-        .Stages = RHI::ERHIShaderStage::Pixel,
-    } );
-    LUMEN_EXPECT( TextureLayout, InDevice.CreateBindingLayout( TextureLayoutDesc ) );
+    LUMEN_EXPECT( HistoryLayout, CreateTextureLayout( InDevice, InShaders.AccumulateTextureSlots ) );
+    LUMEN_EXPECT( PostLayout, CreateTextureLayout( InDevice, InShaders.ResolveTextureSlots ) );
 
     RHI::FRHISamplerDesc SamplerDesc;
     SamplerDesc.MinFilter = RHI::ERHISamplerFilter::Nearest;
@@ -345,68 +429,102 @@ Lumen::FRenderPathTracingPass::CreatePipelines ( RHI::IRHIDevice &InDevice,
 
     RHI::FRHIPipelineLayoutDesc AccumulateLayoutDesc;
     AccumulateLayoutDesc.BindingLayouts.push_back( SceneLayout );
-    AccumulateLayoutDesc.BindingLayouts.push_back( TextureLayout );
+    AccumulateLayoutDesc.BindingLayouts.push_back( HistoryLayout );
     AccumulateLayoutDesc.InlineConstants.push_back( FrameRange );
     LUMEN_EXPECT( AccumulateLayout, InDevice.CreatePipelineLayout( AccumulateLayoutDesc ) );
 
-    RHI::FRHIPipelineLayoutDesc ResolveLayoutDesc;
-    ResolveLayoutDesc.BindingLayouts.push_back( TextureLayout );
-    ResolveLayoutDesc.InlineConstants.push_back( FrameRange );
-    LUMEN_EXPECT( ResolveLayout, InDevice.CreatePipelineLayout( ResolveLayoutDesc ) );
+    RHI::FRHIPipelineLayoutDesc PostLayoutDesc;
+    PostLayoutDesc.BindingLayouts.push_back( PostLayout );
+    PostLayoutDesc.InlineConstants.push_back( FrameRange );
+    LUMEN_EXPECT( PostPipelineLayout, InDevice.CreatePipelineLayout( PostLayoutDesc ) );
+
+    TArray<RHI::ERHIFormat, TraceOutputs.size()> TraceFormats{};
+    for ( USize Index = 0ULL; Index < TraceOutputs.size(); ++Index )
+    {
+        TraceFormats[Index] = PathTracing::GetTargetFormat( TraceOutputs[Index] );
+    }
+    const RHI::ERHIFormat FilterFormat  = PathTracing::GetTargetFormat( PathTracing::EPTTarget::Filter0 );
+    const RHI::ERHIFormat ResolveFormat = RHI::ERHIFormat::RGBA8Unorm;
 
     LUMEN_EXPECT( AccumulatePipe, CreateFullscreenPipeline( InDevice, VertexShader, AccumulateShader, AccumulateLayout,
-                                                            RHI::ERHIFormat::RGBA32Float ) );
-    LUMEN_EXPECT( ResolvePipe,
-                  CreateFullscreenPipeline( InDevice, VertexShader, ResolveShader, ResolveLayout, RHI::ERHIFormat::RGBA8Unorm ) );
+                                                            { TraceFormats.data(), TraceFormats.size() } ) );
+    LUMEN_EXPECT( FilterPipe, CreateFullscreenPipeline( InDevice, VertexShader, ResolveShader, PostPipelineLayout,
+                                                        { &FilterFormat, 1ULL } ) );
+    LUMEN_EXPECT( ResolvePipe, CreateFullscreenPipeline( InDevice, VertexShader, ResolveShader, PostPipelineLayout,
+                                                         { &ResolveFormat, 1ULL } ) );
 
     return FPipelineState{
         .FullscreenVertexShader   = std::move( VertexShader ),
         .AccumulatePixelShader    = std::move( AccumulateShader ),
         .ResolvePixelShader       = std::move( ResolveShader ),
         .SceneBindingLayout       = std::move( SceneLayout ),
-        .TextureBindingLayout     = std::move( TextureLayout ),
+        .HistoryBindingLayout     = std::move( HistoryLayout ),
+        .PostBindingLayout        = std::move( PostLayout ),
         .NearestSampler           = std::move( Sampler ),
         .AccumulatePipelineLayout = std::move( AccumulateLayout ),
-        .ResolvePipelineLayout    = std::move( ResolveLayout ),
+        .PostPipelineLayout       = std::move( PostPipelineLayout ),
         .AccumulatePipeline       = std::move( AccumulatePipe ),
+        .FilterPipeline           = std::move( FilterPipe ),
         .ResolvePipeline          = std::move( ResolvePipe ),
     };
 }
 
 /* */
 
-Lumen::PathTracing::FPTFrameParams Lumen::FRenderPathTracingPass::BuildFrameParams (
-    const FRenderFrameInput &InFrame, const FRenderEnvironment &InEnvironment, const UInt32 InCurrentSamples ) const noexcept
+Lumen::PathTracing::FPTFrameParams
+Lumen::FRenderPathTracingPass::BuildFrameParams ( const FRenderFrameInput &InFrame,
+                                                  const FRenderEnvironment &InEnvironment,
+                                                  const PathTracing::FPTCameraParams &InCamera,
+                                                  const UInt32 InCurrentSamples ) const noexcept
 {
-    const FRenderCameraRecord *ActiveCamera = InFrame.Snapshot.FindActiveCamera();
-    const Float32 OutputAspect = static_cast<Float32>( InFrame.Extent.Width ) / static_cast<Float32>( InFrame.Extent.Height );
     const PathTracing::FPTEnvironmentParams EnvParams = PathTracing::BuildEnvironmentParams( InEnvironment, UniformSkyOverride );
     const RHI::FRHIExtent3D &InternalExtent           = Targets.GetInternalExtent();
+    const PathTracing::FPTSceneCounts &Counts         = SceneResources.GetCounts();
+
+    const Bool bHasHistory                       = Desc.bAccumulate and HistoryCamera.HasValue();
+    const UInt32 HistoryCap                      = bHasHistory ? InCurrentSamples : 0U;
+    const PathTracing::FPTCameraParams &Previous = bHasHistory ? *HistoryCamera : InCamera;
+    UInt32 Flags = ( bHasHistory and not SameCamera( Previous, InCamera ) ) ? PathTracing::HistoryFlagCameraMoved : 0U;
+    if ( bHasHistory and Accumulation.HasLightingChanged() )
+    {
+        Flags |= PathTracing::HistoryFlagLightingChanged;
+    }
+    const Float32 Exposure =
+        Desc.bAutoExposure ? Desc.Exposure * PathTracing::EstimateEnvironmentExposure( EnvParams ) : Desc.Exposure;
 
     return PathTracing::FPTFrameParams{
-        .Camera = PathTracing::ExtractCameraParams( ActiveCamera, OutputAspect ),
+        .Camera = InCamera,
+        .History =
+            {
+                .PreviousPosition = Previous.Position,
+                .HistoryCount     = HistoryCap,
+                .PreviousForward  = Previous.Forward,
+                .Flags            = Flags,
+                .PreviousRight    = Previous.Right,
+                .PaddingRight     = 0.0F,
+            },
         .Sun    = EnvParams.Sun,
         .Sky    = EnvParams.Sky,
         .Clouds = EnvParams.Clouds,
         .Integrator =
             {
                 .SampleIndex          = Accumulation.GetRngSeedCounter(),
-                .HistoryCount         = Desc.bAccumulate ? InCurrentSamples : 0U,
                 .MaxBounces           = Desc.MaxBounces,
                 .RussianRouletteDepth = PathTracing::DefaultRussianRouletteDepth,
+                .NodeCount            = Counts.NodeCount,
+                .EmissiveCount        = Counts.EmissiveCount,
                 .RayEpsilon           = PathTracing::DefaultRayEpsilon,
                 .MaxRadiance          = PathTracing::DefaultMaxRadiance,
-                .PaddingA             = 0.0F,
-                .PaddingB             = 0.0F,
+                .EmissivePower        = Counts.EmissivePower,
             },
-        .Scene = SceneResources.GetCounts(),
         .Resolve =
             {
                 .InternalExtentX = static_cast<Float32>( InternalExtent.Width ),
                 .InternalExtentY = static_cast<Float32>( InternalExtent.Height ),
                 .RenderScale     = static_cast<Float32>( InternalExtent.Width ) / static_cast<Float32>( InFrame.Extent.Width ),
-                .Exposure        = Desc.Exposure,
+                .Exposure        = Exposure,
             },
+        .Denoise = PathTracing::FPTDenoiseParams{},
     };
 }
 
@@ -414,28 +532,84 @@ Lumen::PathTracing::FPTFrameParams Lumen::FRenderPathTracingPass::BuildFramePara
 
 Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRenderPathTracingPass::RecordAccumulatePass ( RHI::IRHICommandList &InCommandList,
-                                                      const TSpan<const Byte> InFrameBytes,
+                                                      const PathTracing::FPTFrameParams &InFrameParams,
                                                       const UInt32 InWriteIndex,
                                                       const UInt32 InReadIndex ) noexcept
 {
-    const USize WriteSlot = static_cast<USize>( InWriteIndex );
-    const USize ReadSlot  = static_cast<USize>( InReadIndex );
+    using PathTracing::EPTTarget;
+    using PathTracing::PingPongTarget;
 
-    LUMEN_TRY( Targets.TransitionTo( InCommandList, WriteSlot, RHI::ERHIResourceState::RenderTarget ) );
-    LUMEN_TRY( Targets.TransitionTo( InCommandList, ReadSlot, RHI::ERHIResourceState::ShaderResource ) );
+    const TArray<EPTTarget, TraceOutputs.size()> Outputs = {
+        PingPongTarget( EPTTarget::Color0, InWriteIndex ),
+        PingPongTarget( EPTTarget::Geometry0, InWriteIndex ),
+        EPTTarget::Albedo,
+    };
+    for ( const EPTTarget Output : Outputs )
+    {
+        LUMEN_TRY( Targets.TransitionTo( InCommandList, Output, RHI::ERHIResourceState::RenderTarget ) );
+    }
+    LUMEN_TRY( Targets.TransitionTo( InCommandList, PingPongTarget( EPTTarget::Color0, InReadIndex ),
+                                     RHI::ERHIResourceState::ShaderResource ) );
+    LUMEN_TRY( Targets.TransitionTo( InCommandList, PingPongTarget( EPTTarget::Geometry0, InReadIndex ),
+                                     RHI::ERHIResourceState::ShaderResource ) );
 
-    SetRenderingTarget( RenderingDesc, Targets.GetView( WriteSlot ), Targets.GetInternalExtent(),
-                        RHI::FRHIColorClearValue{ .Color = { 0.0F, 0.0F, 0.0F, 1.0F } } );
+    const TArray<TSharedRef<RHI::IRHITextureView>, TraceOutputs.size()> Views = {
+        Targets.GetView( Outputs[0] ),
+        Targets.GetView( Outputs[1] ),
+        Targets.GetView( Outputs[2] ),
+    };
+    SetRenderingTargets( RenderingDesc, { Views.data(), Views.size() }, Targets.GetInternalExtent() );
     LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
     LUMEN_TRY( InCommandList.SetPipeline( Pipelines.AccumulatePipeline ) );
     LUMEN_TRY( InCommandList.SetBindingSet( 0U, SceneResources.GetBindingSet() ) );
-    LUMEN_TRY( InCommandList.SetBindingSet( 1U, Targets.GetBindingSet( ReadSlot ) ) );
-    LUMEN_TRY( InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, InFrameBytes ) );
+    LUMEN_TRY( InCommandList.SetBindingSet( 1U, Targets.GetHistoryBindingSet( InReadIndex ) ) );
+    LUMEN_TRY( InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, FrameBytes( InFrameParams ) ) );
     LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
     LUMEN_TRY( InCommandList.EndRendering() );
 
-    LUMEN_TRY( Targets.TransitionTo( InCommandList, WriteSlot, RHI::ERHIResourceState::ShaderResource ) );
+    for ( const EPTTarget Output : Outputs )
+    {
+        LUMEN_TRY( Targets.TransitionTo( InCommandList, Output, RHI::ERHIResourceState::ShaderResource ) );
+    }
     return {};
+}
+
+/* */
+
+Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderPathTracingPass::RecordWaveletPasses (
+    RHI::IRHICommandList &InCommandList, const PathTracing::FPTFrameParams &InFrameParams, const UInt32 InHistoryIndex ) noexcept
+{
+    using PathTracing::EPTPostPass;
+    using PathTracing::EPTTarget;
+
+    PathTracing::FPTFrameParams PassParams = InFrameParams;
+    for ( UInt32 Pass = 0U; Pass < PathTracing::DenoiseWaveletPassCount; ++Pass )
+    {
+        const UInt32 OutputIndex                     = Pass & 1U;
+        const EPTTarget Output                       = PathTracing::PingPongTarget( EPTTarget::Filter0, OutputIndex );
+        const TSharedRef<RHI::IRHIBindingSet> &Input = Pass == 0U
+                                                           ? Targets.GetAccumulatedBindingSet( InHistoryIndex )
+                                                           : Targets.GetFilteredBindingSet( OutputIndex ^ 1U, InHistoryIndex );
+
+        PassParams.Denoise = PathTracing::FPTDenoiseParams{
+            .Pass           = static_cast<UInt32>( Pass == 0U ? EPTPostPass::FirstWavelet : EPTPostPass::Wavelet ),
+            .StepWidth      = static_cast<Float32>( 1U << Pass ),
+            .LuminanceSigma = PathTracing::DenoiseLuminanceSigma,
+            .PaddingA       = 0.0F,
+        };
+
+        LUMEN_TRY( Targets.TransitionTo( InCommandList, Output, RHI::ERHIResourceState::RenderTarget ) );
+        const TSharedRef<RHI::IRHITextureView> &View = Targets.GetView( Output );
+        SetRenderingTargets( RenderingDesc, { &View, 1ULL }, Targets.GetInternalExtent() );
+        LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
+        LUMEN_TRY( InCommandList.SetPipeline( Pipelines.FilterPipeline ) );
+        LUMEN_TRY( InCommandList.SetBindingSet( 0U, Input ) );
+        LUMEN_TRY( InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, FrameBytes( PassParams ) ) );
+        LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
+        LUMEN_TRY( InCommandList.EndRendering() );
+        LUMEN_TRY( Targets.TransitionTo( InCommandList, Output, RHI::ERHIResourceState::ShaderResource ) );
+    }
+    return PathTracing::DenoiseWaveletPassCount;
 }
 
 /* */
@@ -443,20 +617,36 @@ Lumen::FRenderPathTracingPass::RecordAccumulatePass ( RHI::IRHICommandList &InCo
 Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRenderPathTracingPass::RecordResolvePass ( RHI::IRHICommandList &InCommandList,
                                                    const FRenderFrameInput &InFrame,
-                                                   const TSpan<const Byte> InFrameBytes,
-                                                   const UInt32 InResolveReadIndex ) noexcept
+                                                   const PathTracing::FPTFrameParams &InFrameParams,
+                                                   const UInt32 InHistoryIndex ) noexcept
 {
-    const USize ReadSlot = static_cast<USize>( InResolveReadIndex );
+    using PathTracing::EPTPostPass;
+    using PathTracing::EPTTarget;
 
-    LUMEN_TRY( Targets.TransitionTo( InCommandList, ReadSlot, RHI::ERHIResourceState::ShaderResource ) );
+    const Bool bFiltered     = Desc.bDenoise and ( bFilteredPending or bHasFilteredResult );
+    const UInt32 FilterIndex = bFilteredPending ? ( ( PathTracing::DenoiseWaveletPassCount - 1U ) & 1U ) : LastFilterIndex;
+
+    LUMEN_TRY( Targets.TransitionTo( InCommandList, PathTracing::PingPongTarget( EPTTarget::Color0, InHistoryIndex ),
+                                     RHI::ERHIResourceState::ShaderResource ) );
+    LUMEN_TRY( Targets.TransitionTo( InCommandList, PathTracing::PingPongTarget( EPTTarget::Geometry0, InHistoryIndex ),
+                                     RHI::ERHIResourceState::ShaderResource ) );
+    LUMEN_TRY( Targets.TransitionTo( InCommandList, EPTTarget::Albedo, RHI::ERHIResourceState::ShaderResource ) );
+    LUMEN_TRY( Targets.TransitionTo( InCommandList, PathTracing::PingPongTarget( EPTTarget::Filter0, FilterIndex ),
+                                     RHI::ERHIResourceState::ShaderResource ) );
+
+    PathTracing::FPTFrameParams PassParams = InFrameParams;
+    PassParams.Denoise.Pass = static_cast<UInt32>( bFiltered ? EPTPostPass::ResolveFiltered : EPTPostPass::ResolveAccumulated );
+    const TSharedRef<RHI::IRHIBindingSet> &Input = bFiltered ? Targets.GetFilteredBindingSet( FilterIndex, InHistoryIndex )
+                                                             : Targets.GetAccumulatedBindingSet( InHistoryIndex );
 
     LUMEN_EXPECT( Plan, BarrierCache.GetOrResolve( InFrame.Texture ) );
     LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::BeforePass, InCommandList ) );
+    RenderingDesc.ColorAttachments.resize( 1ULL );
     SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
     LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
     LUMEN_TRY( InCommandList.SetPipeline( Pipelines.ResolvePipeline ) );
-    LUMEN_TRY( InCommandList.SetBindingSet( 0U, Targets.GetBindingSet( ReadSlot ) ) );
-    LUMEN_TRY( InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, InFrameBytes ) );
+    LUMEN_TRY( InCommandList.SetBindingSet( 0U, Input ) );
+    LUMEN_TRY( InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, FrameBytes( PassParams ) ) );
     LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
     LUMEN_TRY( InCommandList.EndRendering() );
     LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) );

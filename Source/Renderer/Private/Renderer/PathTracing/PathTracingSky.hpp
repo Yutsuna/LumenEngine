@@ -32,6 +32,12 @@ namespace PathTracing
     BuildEnvironmentParams ( const FRenderEnvironment &InEnvironment,
                              const TOptional<Maths::FVec3f> &InUniformSkyOverride = {} ) noexcept;
 
+    /**
+     * @brief Exposure that maps the light level of the environment (sun on the ground plus sky) to the middle of
+     *        the tone curve, bounded so that night stays darker than day.
+     */
+    [[nodiscard]] Float32 EstimateEnvironmentExposure ( const FPTEnvironmentParams &InEnvironment ) noexcept;
+
 } // namespace PathTracing
 
 } // namespace Lumen

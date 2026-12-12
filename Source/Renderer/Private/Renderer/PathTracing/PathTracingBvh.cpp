@@ -23,10 +23,32 @@
 namespace
 {
 
-constexpr Lumen::Float32 MinNodeBoundsPadding   = 1.0e-4F;
+/**
+ * INFO: Minimum node bounds padding, used to avoid degenerate node bounds.
+ */
+constexpr Lumen::Float32 MinNodeBoundsPadding = 1.0e-4F;
+
+/**
+ * INFO: Node bounds padding scale, used to avoid degenerate node bounds.
+ */
 constexpr Lumen::Float32 NodeBoundsPaddingScale = 1.0e-4F;
-constexpr Lumen::Float32 CentroidScale          = 1.0F / 3.0F;
-constexpr Lumen::Float32 AreaTriangleHalfScale  = 0.5F;
+
+/**
+ * INFO: Centroid scale, used to compute the centroid of a node.
+ */
+constexpr Lumen::Float32 CentroidScale = 1.0F / 3.0F;
+
+/**
+ * INFO: Area triangle half scale, used to compute the area of a triangle.
+ */
+constexpr Lumen::Float32 AreaTriangleHalfScale = 0.5F;
+
+/**
+ * INFO: Luminance Weights, the ones the shader rank emitted radiance with.
+ */
+constexpr Lumen::Float32 LuminanceRed   = 0.2126F;
+constexpr Lumen::Float32 LuminanceGreen = 0.7152F;
+constexpr Lumen::Float32 LuminanceBlue  = 0.0722F;
 
 /* */
 
@@ -611,25 +633,67 @@ Lumen::TExpected<void, Lumen::FRendererError> BuildBvh ( const Lumen::TVector<FW
 
 /* */
 
-void ExtractEmissives ( const Lumen::TVector<FWorkTriangle> &InWork,
-                        const Lumen::TVector<Lumen::UInt32> &InSourceToOutput,
-                        const Lumen::TVector<Lumen::PathTracing::FPTPackedSurface> &InSurfaces,
-                        Lumen::TVector<Lumen::PathTracing::FPTPackedEmissive> &OutEmissives ) noexcept
+/** @brief Luminance of the radiance a packed surface emits. */
+inline Lumen::Float32 EmittedLuminance ( const Lumen::PathTracing::FPTPackedSurface &InSurface ) noexcept
 {
+    const Lumen::Maths::FVec3f &Emission = InSurface.Emission;
+    return InSurface.EmissionStrength * ( LuminanceRed * Emission.X + LuminanceGreen * Emission.Y + LuminanceBlue * Emission.Z );
+}
+
+/* */
+
+/**
+ * @brief Lists the emissive triangles with the probability of sampling each, proportional to its emitted power
+ *        (area times emitted luminance), and their running sum. Triangles that emit nothing are left out.
+ * @return The total emitted power, the normalisation the shaders use to evaluate the sampling density.
+ */
+Lumen::Float32 ExtractEmissives ( const Lumen::TVector<FWorkTriangle> &InWork,
+                                  const Lumen::TVector<Lumen::UInt32> &InSourceToOutput,
+                                  const Lumen::TVector<Lumen::PathTracing::FPTPackedSurface> &InSurfaces,
+                                  Lumen::TVector<Lumen::PathTracing::FPTPackedEmissive> &OutEmissives ) noexcept
+{
+    Lumen::Float64 TotalPower = 0.0;
     for ( Lumen::USize Index = 0ULL; Index < InWork.size(); ++Index )
     {
-        if ( InSurfaces[InWork[Index].SurfaceIndex].EmissionStrength > 0.0F )
+        const Lumen::Float32 Luminance = EmittedLuminance( InSurfaces[InWork[Index].SurfaceIndex] );
+        if ( not( Luminance > 0.0F ) )
         {
-            const Lumen::Maths::FVec3f Edge0 = InWork[Index].Vertices[1] - InWork[Index].Vertices[0];
-            const Lumen::Maths::FVec3f Edge1 = InWork[Index].Vertices[2] - InWork[Index].Vertices[0];
-            OutEmissives.push_back( Lumen::PathTracing::FPTPackedEmissive{
-                .TriangleIndex = InSourceToOutput[Index],
-                .Area          = AreaTriangleHalfScale * Edge0.Cross( Edge1 ).Length(),
-                .PaddingA      = 0.0F,
-                .PaddingB      = 0.0F,
-            } );
+            continue;
         }
+
+        const Lumen::Maths::FVec3f Edge0 = InWork[Index].Vertices[1] - InWork[Index].Vertices[0];
+        const Lumen::Maths::FVec3f Edge1 = InWork[Index].Vertices[2] - InWork[Index].Vertices[0];
+        const Lumen::Float32 Area        = AreaTriangleHalfScale * Edge0.Cross( Edge1 ).Length();
+        const Lumen::Float32 Power       = Area * Luminance;
+        if ( not( Power > 0.0F ) or not Lumen::Maths::IsFinite( Power ) )
+        {
+            continue;
+        }
+
+        TotalPower += static_cast<Lumen::Float64>( Power );
+        OutEmissives.push_back( Lumen::PathTracing::FPTPackedEmissive{
+            .TriangleIndex = InSourceToOutput[Index],
+            .Area          = Area,
+            .Cdf           = 0.0F,
+            .Probability   = Power,
+        } );
     }
+
+    if ( OutEmissives.empty() )
+    {
+        return 0.0F;
+    }
+
+    Lumen::Float64 Running = 0.0;
+    for ( Lumen::PathTracing::FPTPackedEmissive &Emissive : OutEmissives )
+    {
+        const Lumen::Float64 Probability = static_cast<Lumen::Float64>( Emissive.Probability ) / TotalPower;
+        Running += Probability;
+        Emissive.Probability = static_cast<Lumen::Float32>( Probability );
+        Emissive.Cdf         = static_cast<Lumen::Float32>( Running );
+    }
+    OutEmissives.back().Cdf = 1.0F;
+    return static_cast<Lumen::Float32>( TotalPower );
 }
 
 /* */
@@ -687,7 +751,7 @@ Lumen::TExpected<Lumen::PathTracing::FPTScene, Lumen::FRendererError> Lumen::Pat
 
     TVector<UInt32> SourceToOutput;
     LUMEN_TRY( BuildBvh( Work, InOptions, Scene, SourceToOutput ) );
-    ExtractEmissives( Work, SourceToOutput, Scene.Surfaces, Scene.Emissives );
+    Scene.EmissivePower = ExtractEmissives( Work, SourceToOutput, Scene.Surfaces, Scene.Emissives );
     return Scene;
 }
 

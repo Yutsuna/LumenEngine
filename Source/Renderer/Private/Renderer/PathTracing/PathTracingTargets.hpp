@@ -1,6 +1,7 @@
 /**
  * @file PathTracingTargets.hpp
- * @brief Ping-pong RGBA32Float accumulation render targets and state transitions.
+ * @brief Path tracing render targets (temporal history, albedo, denoiser ping-pong), their sampling
+ *        bindings and state transitions.
  */
 
 #pragma once
@@ -12,8 +13,10 @@
 #include <RHI/Resources/IRHITexture.hpp>
 #include <RHI/Resources/IRHITextureView.hpp>
 #include <RHI/Types/RHIExtent.hpp>
+#include <RHI/Types/RHIFormat.hpp>
 #include <RHI/Types/RHIResourceState.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Templates/Array.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
@@ -33,20 +36,57 @@ namespace PathTracing
 {
 
     /**
+     * @enum EPTTarget
+     * @brief Render targets of the path tracer, all at the internal resolution.
+     * @details Colour and Geometry are written by the trace stage and read back by the next frame (ping-pong
+     *          by history index); Albedo is rewritten every traced frame; Filter is the ping-pong of the
+     *          wavelet passes.
+     */
+    enum class EPTTarget : USize
+    {
+        Color0 = 0ULL, /**< Radiance average, history length in alpha. */
+        Color1,
+        Geometry0, /**< Octahedral normal, camera distance, second moment of the lighting luminance. */
+        Geometry1,
+        Albedo,  /**< Demodulation albedo of the surface each pixel shows. */
+        Filter0, /**< Filtered lighting, its variance in alpha. */
+        Filter1,
+        Count,
+    };
+
+    inline constexpr USize PTTargetCount = static_cast<USize>( EPTTarget::Count );
+
+    /** @brief Format of one target; also the colour attachment format of the pipelines writing it. */
+    [[nodiscard]] RHI::ERHIFormat GetTargetFormat ( EPTTarget InTarget ) noexcept;
+
+    /** @brief Colour, Geometry or Filter target of one ping-pong index (0 or 1). */
+    [[nodiscard]] EPTTarget PingPongTarget ( EPTTarget InFirst, UInt32 InIndex ) noexcept;
+
+    /**
+     * @struct FPTTargetLayouts
+     * @brief Binding layouts, sampler and reflected texture units the targets are sampled through.
+     */
+    struct FPTTargetLayouts final
+    {
+        TSharedRef<RHI::IRHIBindingLayout> HistoryLayout;
+        TSharedRef<RHI::IRHIBindingLayout> PostLayout;
+        TSharedRef<RHI::IRHISampler> Sampler;
+        TArray<UInt32, FRenderPathTracingShaderSet::AccumulateTextureCount> HistorySlots{};
+        TArray<UInt32, FRenderPathTracingShaderSet::ResolveTextureCount> PostSlots{};
+    };
+
+    /**
      * @class FPTAccumulationTargets
-     * @brief Owns the double-buffered RGBA32Float accumulation targets and their sampling bindings.
+     * @brief Owns the path tracing render targets and every binding set that samples them.
      */
     class FPTAccumulationTargets final
     {
     public:
 
-        [[nodiscard]] static TExpected<FPTAccumulationTargets, FRendererError>
-        Create ( RHI::IRHIDevice &InDevice,
-                 const RHI::FRHIExtent3D &InOutputExtent,
-                 Float32 InRenderScale,
-                 TSharedRef<RHI::IRHIBindingLayout> InTextureLayout,
-                 TSharedRef<RHI::IRHISampler> InSampler,
-                 UInt32 InTextureSlot ) noexcept;
+        [[nodiscard]] static TExpected<FPTAccumulationTargets, FRendererError> Create ( RHI::IRHIDevice &InDevice,
+                                                                                        const RHI::FRHIExtent3D &InOutputExtent,
+                                                                                        Float32 InRenderScale,
+                                                                                        FPTTargetLayouts InLayouts ) noexcept;
 
         FPTAccumulationTargets ( const FPTAccumulationTargets & )           = delete;
         FPTAccumulationTargets &operator=( const FPTAccumulationTargets & ) = delete;
@@ -56,50 +96,60 @@ namespace PathTracing
 
     public:
 
-        /** @brief Resizes accumulation textures when the scaled extent changed; sets OutbResized true on rebuild. */
+        /** @brief Resizes every target when the scaled extent changed; sets OutbResized true on rebuild. */
         [[nodiscard]] TExpected<void, FRendererError>
         Resize ( RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InOutputExtent, Bool &OutbResized ) noexcept;
 
-        /** @brief Emits a resource transition for one ping-pong slot when its tracked state differs. */
+        /** @brief Emits a resource transition for one target when its tracked state differs. */
         [[nodiscard]] TExpected<void, FRendererError>
-        TransitionTo ( RHI::IRHICommandList &InCommandList, USize InSlotIndex, RHI::ERHIResourceState InAfter ) noexcept;
+        TransitionTo ( RHI::IRHICommandList &InCommandList, EPTTarget InTarget, RHI::ERHIResourceState InAfter ) noexcept;
 
         [[nodiscard]] const RHI::FRHIExtent3D &GetInternalExtent () const noexcept;
-        [[nodiscard]] const TSharedRef<RHI::IRHITextureView> &GetView ( USize InSlotIndex ) const noexcept;
-        [[nodiscard]] const TSharedRef<RHI::IRHIBindingSet> &GetBindingSet ( USize InSlotIndex ) const noexcept;
+        [[nodiscard]] const TSharedRef<RHI::IRHITextureView> &GetView ( EPTTarget InTarget ) const noexcept;
+
+        /** @brief Trace-stage set sampling the Colour and Geometry targets of one history index. */
+        [[nodiscard]] const TSharedRef<RHI::IRHIBindingSet> &GetHistoryBindingSet ( UInt32 InHistoryIndex ) const noexcept;
+
+        /** @brief Post-stage set reading the Colour target of InHistoryIndex, with its Geometry and the Albedo. */
+        [[nodiscard]] const TSharedRef<RHI::IRHIBindingSet> &GetAccumulatedBindingSet ( UInt32 InHistoryIndex ) const noexcept;
+
+        /** @brief Post-stage set reading the Filter target InFilterIndex, with the Geometry of InHistoryIndex and the Albedo. */
+        [[nodiscard]] const TSharedRef<RHI::IRHIBindingSet> &GetFilteredBindingSet ( UInt32 InFilterIndex,
+                                                                                     UInt32 InHistoryIndex ) const noexcept;
 
     private:
 
-        struct FTargetSlot final
+        struct FTargetTexture final
         {
             TOptional<TSharedRef<RHI::IRHITexture>> Texture;
             TOptional<TSharedRef<RHI::IRHITextureView>> View;
-            TOptional<TSharedRef<RHI::IRHIBindingSet>> SampleBindingSet;
             RHI::ERHIResourceState State = RHI::ERHIResourceState::Common;
         };
 
-        FPTAccumulationTargets ( TSharedRef<RHI::IRHIBindingLayout> InTextureLayout,
-                                 TSharedRef<RHI::IRHISampler> InSampler,
-                                 UInt32 InTextureSlot,
+        /** History sets (2), accumulated post sets (2), then filtered post sets (filter index * 2 + history index). */
+        static constexpr USize BindingSetCount = 8ULL;
+
+        struct FTargetStorage final
+        {
+            TArray<FTargetTexture, PTTargetCount> Textures{};
+            TArray<TOptional<TSharedRef<RHI::IRHIBindingSet>>, BindingSetCount> BindingSets{};
+        };
+
+        FPTAccumulationTargets ( FPTTargetLayouts InLayouts,
                                  Float32 InRenderScale,
                                  const RHI::FRHIExtent3D &InInternalExtent ) noexcept;
 
         [[nodiscard]] static RHI::FRHIExtent3D ComputeInternalExtent ( const RHI::FRHIExtent3D &InOutputExtent,
                                                                        Float32 InRenderScale ) noexcept;
 
-        [[nodiscard]] static TExpected<TArray<FTargetSlot, 2U>, FRendererError>
-        AllocateSlots ( RHI::IRHIDevice &InDevice,
-                        const RHI::FRHIExtent3D &InInternalExtent,
-                        const TSharedRef<RHI::IRHIBindingLayout> &InTextureLayout,
-                        const TSharedRef<RHI::IRHISampler> &InSampler,
-                        UInt32 InTextureSlot ) noexcept;
+        [[nodiscard]] static TExpected<FTargetStorage, FRendererError> Allocate ( RHI::IRHIDevice &InDevice,
+                                                                                  const RHI::FRHIExtent3D &InInternalExtent,
+                                                                                  const FPTTargetLayouts &InLayouts ) noexcept;
 
-        TSharedRef<RHI::IRHIBindingLayout> TextureLayout;
-        TSharedRef<RHI::IRHISampler> Sampler;
-        UInt32 TextureSlot  = 0U;
+        FPTTargetLayouts Layouts;
         Float32 RenderScale = 1.0F;
         RHI::FRHIExtent3D InternalExtent{ 1U, 1U, 1U };
-        TArray<FTargetSlot, 2U> Slots{};
+        FTargetStorage Storage{};
     };
 
 } // namespace PathTracing

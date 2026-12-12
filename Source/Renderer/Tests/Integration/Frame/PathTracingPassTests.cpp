@@ -6,6 +6,7 @@
 #include <Renderer/Backend/StartWithTestDevice.hpp>
 #include <Renderer/Execution/Renderer.hpp>
 #include <Renderer/Execution/RendererSession.hpp>
+#include <Renderer/PathTracing/PathTracingConstants.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 #include <HAL/PlatformTime.hpp>
@@ -195,7 +196,7 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, RejectsInvalidBudgetAndEnvironmen
     LUMEN_CHECK_EQ( BadEnv.Error().Code, ERendererError::InvalidDesc );
 }
 
-LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, SampleCountGrowsResetsOnEnvironmentAndStabilizesAtTarget )
+LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, SampleCountGrowsFadesOnChangesAndStabilizesAtTarget )
 {
     RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
     const auto DeviceResult                           = Factory.CreateDevice( true );
@@ -246,10 +247,15 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, SampleCountGrowsResetsOnEnvironme
     };
     LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
 
+    /**
+     * INFO: A traced frame draws the trace stage, every wavelet pass of the denoiser, then the resolve.
+     */
+    constexpr UInt64 TracedFrameDraws = 2ULL + static_cast<UInt64>( PathTracing::DenoiseWaveletPassCount );
+
     RenderOneFrameAndWait( Renderer, 1ULL );
     Renderer.SwapStatusBuffers();
     LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 1ULL );
-    LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, 2ULL );
+    LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, TracedFrameDraws );
     LUMEN_CHECK_FALSE( Renderer.GetStatus().bHasForwardPass );
 
     RenderOneFrameAndWait( Renderer, 2ULL );
@@ -267,25 +273,26 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, SampleCountGrowsResetsOnEnvironme
     RenderOneFrameAndWait( Renderer, 4ULL );
     Renderer.SwapStatusBuffers();
     LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 3ULL );
-    LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, 7ULL );
+    LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, 3ULL * TracedFrameDraws + 1ULL );
 
     /**
-     * INFO: Bumping environment generation resets accumulation back to sample 1 on the next frame.
+     * INFO: Bumping environment generation keeps at most half the target of the old samples (one here), so
+     *       tracing resumes on the next frame and the new lighting quickly outweighs the old.
      */
     FRenderEnvironment UpdatedEnv = InitialEnv;
     UpdatedEnv.Generation         = 2ULL;
     LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( UpdatedEnv ) );
     RenderOneFrameAndWait( Renderer, 5ULL );
     Renderer.SwapStatusBuffers();
-    LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 1ULL );
+    LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 2ULL );
 
     /**
-     * INFO: Moving the camera also resets accumulation without failing or dropping proxies.
+     * INFO: Moving the camera bounds the reprojected history the same way, without failing or dropping proxies.
      */
     LUMEN_CHECK_TRUE( PublishScene( Extractor, 6ULL, Maths::FVec3f{ 1.0F, 3.0F, 4.0F } ) );
     RenderOneFrameAndWait( Renderer, 6ULL );
     Renderer.SwapStatusBuffers();
-    LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 1ULL );
+    LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 2ULL );
     LUMEN_CHECK_EQ( Renderer.GetStatus().ProxyCount, 1ULL );
 
     Renderer.RequestStop();

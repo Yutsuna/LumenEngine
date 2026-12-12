@@ -5,6 +5,8 @@
 
 #include <Renderer/PathTracing/TemporalAccumulation.hpp>
 
+#include <Maths/Scalar.hpp>
+
 #include <cstring>
 
 /**
@@ -25,11 +27,11 @@ template <typename Type> inline Lumen::Bool BitwiseEqual ( const Type &InLeft, c
  * Public
  */
 
-Lumen::Bool Lumen::PathTracing::FPTViewKey::operator==( const FPTViewKey &InOther ) const noexcept
+Lumen::Bool Lumen::PathTracing::FPTViewKey::IsHistoryCompatible ( const FPTViewKey &InOther ) const noexcept
 {
-    if ( bHasActiveCamera != InOther.bHasActiveCamera or EnvironmentGeneration != InOther.EnvironmentGeneration or
-         InternalExtent != InOther.InternalExtent or MaxBounces != InOther.MaxBounces or bAccumulate != InOther.bAccumulate or
-         not BitwiseEqual( Exposure, InOther.Exposure ) or SkyOverride.HasValue() != InOther.SkyOverride.HasValue() )
+    if ( bHasActiveCamera != InOther.bHasActiveCamera or InternalExtent != InOther.InternalExtent or
+         MaxBounces != InOther.MaxBounces or bAccumulate != InOther.bAccumulate or
+         SkyOverride.HasValue() != InOther.SkyOverride.HasValue() )
     {
         return false;
     }
@@ -37,26 +39,48 @@ Lumen::Bool Lumen::PathTracing::FPTViewKey::operator==( const FPTViewKey &InOthe
     {
         return false;
     }
-    return BitwiseEqual( View, InOther.View ) and BitwiseEqual( Projection, InOther.Projection );
+    return BitwiseEqual( Projection, InOther.Projection );
+}
+
+/* */
+
+Lumen::Bool Lumen::PathTracing::FPTViewKey::HasSameView ( const FPTViewKey &InOther ) const noexcept
+{
+    return BitwiseEqual( View, InOther.View );
 }
 
 /* */
 
 Lumen::Bool Lumen::PathTracing::FTemporalAccumulationState::Apply ( const FPTViewKey &InViewKey,
                                                                     const Bool bInSceneChanged,
-                                                                    const Bool bInAccumulate ) noexcept
+                                                                    const Bool bInAccumulate,
+                                                                    const UInt32 InTargetSamples ) noexcept
 {
-    if ( bForceReset or bInSceneChanged or not bHasView or not( CachedView == InViewKey ) )
+    const Bool bDiscard = bForceReset or bInSceneChanged or not bHasView or not CachedView.IsHistoryCompatible( InViewKey );
+    bLightingChanged    = not bDiscard and CachedView.EnvironmentGeneration != InViewKey.EnvironmentGeneration;
+    if ( bDiscard )
     {
-        CachedView  = InViewKey;
-        bHasView    = true;
-        bForceReset = false;
         SampleCount = 0U;
-        return true;
     }
+    else
+    {
+        const UInt32 TargetBound = InTargetSamples == 0U ? CameraHistoryLimit : Maths::Max( InTargetSamples / 2U, 1U );
+        if ( not CachedView.HasSameView( InViewKey ) )
+        {
+            SampleCount = Maths::Min( SampleCount, Maths::Min( CameraHistoryLimit, TargetBound ) );
+        }
+        if ( bLightingChanged )
+        {
+            SampleCount = Maths::Min( SampleCount, Maths::Min( LightingHistoryLimit, TargetBound ) );
+        }
+    }
+
+    CachedView  = InViewKey;
+    bHasView    = true;
+    bForceReset = false;
     if ( not bInAccumulate )
     {
         SampleCount = 0U;
     }
-    return false;
+    return bDiscard;
 }

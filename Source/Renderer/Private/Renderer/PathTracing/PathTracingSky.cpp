@@ -34,7 +34,24 @@ struct FPTSkyPalette final
     static constexpr Lumen::Float32 MaxHaze              = 0.6F;
     static constexpr Lumen::Float32 ZenithHazeWeight     = 0.5F;
     static constexpr Lumen::Float32 GroundAlbedoScale    = 0.22F;
+
+    /**
+     * Brings the palette, authored as display colours, to radiance relative to the sun irradiance: a clear
+     * noon sky then lights a horizontal surface about four times less than the sun does, as outdoors, and a
+     * sunlit white surface is several times brighter than the blue sky behind it.
+     */
+    static constexpr Lumen::Float32 RadianceScale = 0.2F;
 };
+
+/** Exposure target: the scene light level (sun on the ground plus sky) mapped to the middle of the tone curve. */
+constexpr Lumen::Float32 AutoExposureKey = 1.6F;
+/** Exposure range of the automatic exposure: night stays dark instead of being lifted to day brightness. */
+constexpr Lumen::Float32 AutoExposureMin = 0.25F;
+constexpr Lumen::Float32 AutoExposureMax = 12.0F;
+/** Hemispherical integral of a uniform radiance against the cosine: irradiance = Pi * radiance. */
+constexpr Lumen::Float32 SkyIrradiancePerRadiance = Lumen::Maths::Pi<Lumen::Float32>;
+/** Weight of the zenith colour against the horizon colour in the average sky radiance. */
+constexpr Lumen::Float32 SkyZenithAverageWeight = 0.5F;
 
 /* */
 
@@ -95,15 +112,11 @@ LerpVec ( const Lumen::Maths::FVec3f &InA, const Lumen::Maths::FVec3f &InB, cons
     const Lumen::Maths::FVec3f Horizon =
         LerpVec( LerpVec( FPTSkyPalette::NightHorizon, DayHorizon, DayFactor ), FPTSkyPalette::TwilightHorizon,
                  Twilight * FPTSkyPalette::TwilightHorizonBlend );
-    const Lumen::Maths::FVec3f Ground = Horizon * FPTSkyPalette::GroundAlbedoScale;
-
     return Lumen::PathTracing::FPTSkyParams{
-        .ZenithRadiance  = Zenith,
+        .ZenithRadiance  = Zenith * FPTSkyPalette::RadianceScale,
         .PaddingZenith   = 0.0F,
-        .HorizonRadiance = Horizon,
-        .PaddingHorizon  = 0.0F,
-        .GroundRadiance  = Ground,
-        .PaddingGround   = 0.0F,
+        .HorizonRadiance = Horizon * FPTSkyPalette::RadianceScale,
+        .GroundScale     = FPTSkyPalette::GroundAlbedoScale,
     };
 }
 
@@ -145,9 +158,7 @@ Lumen::PathTracing::BuildEnvironmentParams ( const FRenderEnvironment &InEnviron
                     .ZenithRadiance  = *InUniformSkyOverride,
                     .PaddingZenith   = 0.0F,
                     .HorizonRadiance = *InUniformSkyOverride,
-                    .PaddingHorizon  = 0.0F,
-                    .GroundRadiance  = *InUniformSkyOverride,
-                    .PaddingGround   = 0.0F,
+                    .GroundScale     = 1.0F,
                 },
             .Clouds = FPTCloudParams{},
         };
@@ -158,4 +169,24 @@ Lumen::PathTracing::BuildEnvironmentParams ( const FRenderEnvironment &InEnviron
         .Sky    = BuildAnalyticSkyParams( InEnvironment, SunDirection ),
         .Clouds = BuildCloudParams( InEnvironment ),
     };
+}
+
+/* */
+
+Lumen::Float32 Lumen::PathTracing::EstimateEnvironmentExposure ( const FPTEnvironmentParams &InEnvironment ) noexcept
+{
+    const Maths::FVec3f &Irradiance = InEnvironment.Sun.Irradiance;
+    const Float32 SunLuminance      = ( Irradiance.X + Irradiance.Y + Irradiance.Z ) / 3.0F;
+    const Float32 SunOnGround       = SunLuminance * Maths::Max( InEnvironment.Sun.Direction.Y, 0.0F );
+
+    const Maths::FVec3f SkyAverage = InEnvironment.Sky.ZenithRadiance * SkyZenithAverageWeight +
+                                     InEnvironment.Sky.HorizonRadiance * ( 1.0F - SkyZenithAverageWeight );
+    const Float32 SkyOnGround      = SkyIrradiancePerRadiance * ( SkyAverage.X + SkyAverage.Y + SkyAverage.Z ) / 3.0F;
+
+    const Float32 LightLevel = SunOnGround + SkyOnGround;
+    if ( not Maths::IsFinite( LightLevel ) or LightLevel <= 0.0F ) [[unlikely]]
+    {
+        return AutoExposureMax;
+    }
+    return Maths::Clamp( AutoExposureKey / LightLevel, AutoExposureMin, AutoExposureMax );
 }

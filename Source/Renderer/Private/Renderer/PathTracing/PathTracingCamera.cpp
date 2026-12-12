@@ -83,7 +83,5 @@ Lumen::PathTracing::FPTCameraParams Lumen::PathTracing::ExtractCameraParams ( co
         .AspectRatio  = AspectRatio,
         .Right        = Right,
         .PaddingRight = 0.0F,
-        .Up           = Up,
-        .PaddingUp    = 0.0F,
     };
 }

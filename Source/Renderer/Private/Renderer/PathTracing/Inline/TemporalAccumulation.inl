@@ -55,6 +55,13 @@ inline Lumen::UInt32 Lumen::PathTracing::FTemporalAccumulationState::GetReadInde
 
 /* */
 
+inline Lumen::Bool Lumen::PathTracing::FTemporalAccumulationState::HasLightingChanged () const noexcept
+{
+    return bLightingChanged;
+}
+
+/* */
+
 inline Lumen::UInt32 Lumen::PathTracing::FTemporalAccumulationState::GetLastWrittenIndex () const noexcept
 {
     return LastWrittenIndex;

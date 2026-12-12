@@ -1,6 +1,6 @@
 /**
  * @file TemporalAccumulation.hpp
- * @brief View-key change detection, ping-pong slot tracking and sample counting for path tracing.
+ * @brief View-key change detection, history budget, ping-pong index tracking and sample counting for path tracing.
  */
 
 #pragma once
@@ -17,9 +17,17 @@ namespace Lumen
 namespace PathTracing
 {
 
+    /** Most samples a pixel keeps while the camera moves: reprojected history blurs a little each frame. */
+    inline constexpr UInt32 CameraHistoryLimit = 32U;
+    /** Most samples a pixel keeps while the lighting changes: the past fades within this many frames. */
+    inline constexpr UInt32 LightingHistoryLimit = 8U;
+
     /**
      * @struct FPTViewKey
-     * @brief Exact view and environment state gating temporal accumulation reuse.
+     * @brief View and environment state deciding how much accumulated history stays reusable.
+     * @details Projection, extent, bounce budget, accumulation mode and sky override describe a different
+     *          image: any change discards the history. The view and the environment generation only move the
+     *          camera or the light: the history is reprojected or faded instead (see Apply).
      */
     struct FPTViewKey final
     {
@@ -28,12 +36,13 @@ namespace PathTracing
         Maths::FMat4x4f Projection   = Maths::FMat4x4f::Identity();
         UInt64 EnvironmentGeneration = 0ULL;
         RHI::FRHIExtent3D InternalExtent{};
-        Float32 Exposure  = 1.0F;
         UInt32 MaxBounces = 1U;
         Bool bAccumulate  = true;
         TOptional<Maths::FVec3f> SkyOverride{};
 
-        [[nodiscard]] Bool operator==( const FPTViewKey &InOther ) const noexcept;
+        /** @brief Whether the history of InOther can be reused at all under this key. */
+        [[nodiscard]] Bool IsHistoryCompatible ( const FPTViewKey &InOther ) const noexcept;
+        [[nodiscard]] Bool HasSameView ( const FPTViewKey &InOther ) const noexcept;
     };
 
     /**
@@ -44,8 +53,15 @@ namespace PathTracing
     {
     public:
 
-        /** @brief Resets the sample counter on any scene, view or budget change. */
-        [[nodiscard]] Bool Apply ( const FPTViewKey &InViewKey, Bool bInSceneChanged, Bool bInAccumulate ) noexcept;
+        /**
+         * @brief Resets the sample counter on a scene or image change, bounds it to CameraHistoryLimit when the
+         *        camera moved and to LightingHistoryLimit when the environment changed.
+         * @details Both bounds also stay below half of InTargetSamples (when there is a target), so that a change
+         *          always resumes tracing and the new samples outweigh the kept ones before tracing stops again.
+         * @return Whether the history was discarded.
+         */
+        [[nodiscard]] Bool
+        Apply ( const FPTViewKey &InViewKey, Bool bInSceneChanged, Bool bInAccumulate, UInt32 InTargetSamples ) noexcept;
 
         /** @brief Advances ping-pong indices and sample counters after a successful GPU submit. */
         void Commit ( Bool bInAccumulate, Bool bInTracedSample ) noexcept;
@@ -59,11 +75,15 @@ namespace PathTracing
         [[nodiscard]] UInt32 GetLastWrittenIndex () const noexcept;
         [[nodiscard]] UInt32 GetRngSeedCounter () const noexcept;
 
+        /** @brief Whether the last Apply kept the history across an environment change (the light moved). */
+        [[nodiscard]] Bool HasLightingChanged () const noexcept;
+
     private:
 
         FPTViewKey CachedView{};
-        Bool bHasView    = false;
-        Bool bForceReset = true;
+        Bool bHasView         = false;
+        Bool bForceReset      = true;
+        Bool bLightingChanged = false;
 
         UInt32 SampleCount      = 0U;
         UInt32 WriteIndex       = 0U;

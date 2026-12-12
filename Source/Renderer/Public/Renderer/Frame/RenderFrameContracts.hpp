@@ -13,6 +13,7 @@
 
 #include <String/String.hpp>
 
+#include <Templates/Array.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -75,8 +76,12 @@ struct RENDERER_EXPORT FRenderShaderSet final
  */
 struct RENDERER_EXPORT FRenderPathTracingShaderSet final
 {
-    static constexpr UInt32 ExpectedInlineConstantBytes = 240U;
+    static constexpr UInt32 ExpectedInlineConstantBytes = 256U;
     static constexpr UInt32 ExpectedSceneBufferCount    = 6U;
+    /** Samplers of the trace stage: history colour, history geometry. */
+    static constexpr UInt32 AccumulateTextureCount = 2U;
+    /** Samplers of the post stage: filter input, geometry, albedo. */
+    static constexpr UInt32 ResolveTextureCount = 3U;
 
     TVector<Byte> VertexBytecode;
     TVector<Byte> AccumulatePixelBytecode;
@@ -87,8 +92,10 @@ struct RENDERER_EXPORT FRenderPathTracingShaderSet final
     ERenderShaderFormat Format   = ERenderShaderFormat::Source;
     UInt32 InlineConstantBytes   = 0U;
     TVector<UInt32> SceneBufferSlots;
-    UInt32 AccumulateHistorySlot   = 0U;
-    UInt32 ResolveAccumulationSlot = 0U;
+    /** Reflected texture units of the trace stage, in increasing order (the order is their meaning). */
+    TArray<UInt32, AccumulateTextureCount> AccumulateTextureSlots{ 0U, 1U };
+    /** Reflected texture units of the post stage, in increasing order (the order is their meaning). */
+    TArray<UInt32, ResolveTextureCount> ResolveTextureSlots{ 0U, 1U, 2U };
 };
 
 /**

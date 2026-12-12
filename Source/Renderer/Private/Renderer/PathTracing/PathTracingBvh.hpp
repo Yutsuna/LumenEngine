@@ -64,6 +64,7 @@ namespace PathTracing
         TVector<FPTPackedEmissive> Emissives{};
         UInt32 FilteredTriangleCount = 0U;
         UInt32 Depth                 = 0U;
+        Float32 EmissivePower        = 0.0F; /**< Sum over Emissives of area times emitted luminance. */
     };
 
     /**

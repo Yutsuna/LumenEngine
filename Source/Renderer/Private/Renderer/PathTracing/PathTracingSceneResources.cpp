@@ -194,30 +194,13 @@ Lumen::Bool Lumen::PathTracing::FPTSceneChangeTracker::Update ( const TSpan<cons
                                                                 const TSpan<const FRenderTransformRecord> InTransforms,
                                                                 const UInt64 InAssetRevision ) noexcept
 {
-    Bool bChanged = not bHasScene or CachedAssetRevision != InAssetRevision or CachedMeshes.size() != InMeshes.size() or
-                    CachedTransforms.size() != InTransforms.size();
+    Bool bChanged = not bHasScene or CachedAssetRevision != InAssetRevision or CachedMeshes.size() != InMeshes.size();
 
-    if ( not bChanged )
+    for ( USize Index = 0ULL; not bChanged and Index < InMeshes.size(); ++Index )
     {
-        for ( USize Index = 0ULL; Index < InMeshes.size(); ++Index )
-        {
-            if ( not MeshRecordsEqual( CachedMeshes[Index], InMeshes[Index] ) )
-            {
-                bChanged = true;
-                break;
-            }
-        }
-    }
-    if ( not bChanged )
-    {
-        for ( USize Index = 0ULL; Index < InTransforms.size(); ++Index )
-        {
-            if ( not TransformRecordsEqual( CachedTransforms[Index], InTransforms[Index] ) )
-            {
-                bChanged = true;
-                break;
-            }
-        }
+        const USize TransformIndex = InMeshes[Index].TransformIndex;
+        bChanged = not MeshRecordsEqual( CachedMeshes[Index], InMeshes[Index] ) or TransformIndex >= InTransforms.size() or
+                   not TransformRecordsEqual( CachedMeshTransforms[Index], InTransforms[TransformIndex] );
     }
 
     if ( not bChanged )
@@ -226,7 +209,17 @@ Lumen::Bool Lumen::PathTracing::FPTSceneChangeTracker::Update ( const TSpan<cons
     }
 
     CachedMeshes.assign( InMeshes.begin(), InMeshes.end() );
-    CachedTransforms.assign( InTransforms.begin(), InTransforms.end() );
+    CachedMeshTransforms.clear();
+    CachedMeshTransforms.reserve( InMeshes.size() );
+    for ( const FRenderMeshRecord &Mesh : InMeshes )
+    {
+        /**
+         * INFO: A mesh addressing no transform is cached with an empty record: the rebuild rejects it, and the
+         *       next call compares it as changed until the snapshot is repaired.
+         */
+        CachedMeshTransforms.push_back( Mesh.TransformIndex < InTransforms.size() ? InTransforms[Mesh.TransformIndex]
+                                                                                  : FRenderTransformRecord{} );
+    }
     CachedAssetRevision = InAssetRevision;
     bHasScene           = true;
     return true;
@@ -488,6 +481,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTSceneGpuRes
         .TriangleCount = static_cast<UInt32>( InScene.Triangles.size() ),
         .SurfaceCount  = static_cast<UInt32>( InScene.Surfaces.size() ),
         .EmissiveCount = static_cast<UInt32>( InScene.Emissives.size() ),
+        .EmissivePower = InScene.EmissivePower,
     };
     bNeedsBarrier = true;
     return {};

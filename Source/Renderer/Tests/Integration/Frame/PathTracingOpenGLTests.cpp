@@ -412,7 +412,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
         .CommandCapacity    = 64ULL,
         .Shaders            = {},
         .Technique          = ERenderTechnique::PathTracing,
-        .PathTracing        = { .MaxBounces = 2U, .TargetSamples = 32U },
+        .PathTracing        = { .MaxBounces = 2U, .TargetSamples = 32U, .bDenoise = false },
         .ProxyCapacity      = 4ULL,
         .AssetCapacity      = 4ULL,
         .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
@@ -445,6 +445,10 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
         return Variance / static_cast<Float32>( 32U * 32U );
     };
 
+    /**
+     * INFO: The denoiser is off: this measures the Monte Carlo variance of the accumulated estimator itself,
+     *       which a spatial filter would hide behind the image's own signal variance.
+     */
     RenderTargetSamples( Renderer, 1ULL );
     const auto FirstReadback = Renderer.GetReadbackData();
     LUMEN_CHECK_HAS_VALUE( FirstReadback );
