@@ -62,6 +62,16 @@
 - `Services/OrbitService.hpp`: instanced engine orbit cameras: `Orbit.Create`
   (`FOrbitDesc` -> copyable `FOrbitHandle` lease, strong `FOrbitId` per instance) and the
   `Orbit.Reset` command targeted by weak `FOrbitRef` (stale refs are no-ops).
+- `Services/EnvironmentService.hpp`: instanced per-world environments (orbit-shaped lease):
+  `Environment.Create` (one live instance per world, `FEnvironmentDesc` with a single strong
+  `HAL::FDuration` clock field) -> copyable `FEnvironmentHandle`; `Environment.Drive`/`Reset`
+  commands targeted by weak `FEnvironmentRef` set held rates (state, not increments; the
+  provider clamps to the public bounds and integrates them on `Frame.Update` together with the
+  authored drift); `Environment.RenderStateChanged` (event, no retention) publishes the assembled
+  `FRenderEnvironment` synchronously whenever clock, coverage or wind offset actually changes,
+  with generations from one provider-wide monotonic counter. Sky cubemaps are rejected by name in
+  MVP (the owned `FString` field is API-final for asset-root skies). On last lease release the
+  provider publishes the renderer default daylight state for that world.
 - `Services/WindowService.hpp`: retained `FNativeWindowHandles` and title
   command. The topic is optional for headless subscribers. `Topics::Window::Extent`
   (`FRenderExtent3D`, `Latest`) carries the drawable size by value for clients; both window
@@ -109,6 +119,14 @@
   ShaderFailed` on failure, no identifier consumed). Live assets replay at `OpenSession` (capacity
   overflow fails naming the asset identifier, registry retained for retry); after open, creation/release
   queue as ordered renderer commands and dynamic failures publish on `Renderer.AssetFailed`.
+  `Renderer.CreatePrimitive` (`FPrimitiveDesc::Validate`, sizes finite and <= 1e6) generates
+  centred plane/box/sphere/cylinder meshes with smoothed normals (private
+  `EnginePrimitiveFactory`, CCW-outside winding) through the same lease path, memoized exactly
+  (shape+size) up to a 256-entry provider cache (beyond it, fresh uncached leases).
+  A `PathTracing` session open resolves the precompiled shader set from the shader provider
+  (`ShaderFailed` by name when absent/unloadable); the environment provider's current state is
+  pulled at open and its `RenderStateChanged` publications are forwarded live (both optional
+  wirings: no provider composition keeps the renderer default daylight).
 - `Services/ShaderService.hpp`: shader program manifests (`FShaderManifest`/
   `FShaderManifestEntry`: owner module plus logical name and module-scoped relative
   `.vert`/`.frag` files) and the `Shader.Load` request topic. The provider scopes a
@@ -176,6 +194,8 @@
   identifier names, relative `.vert`/`.frag` files, no duplicate scoped programs),
   and loads are forward-interface validated and idempotent (a registered set is
   returned shared). Its config is injectable for tests (filesystem, roots).
+  `GetPathTracingShaderSet` exposes the loader's cached three-stage path tracing compilation
+  (directory scan, no stage file known to the provider) for the renderer provider's PT opens.
 - `FEngineOrbitModule` owns every orbit instance controller: optional
   `Input.*`/`FocusChanged`/`Window.Extent` subscriptions, drag deltas scaled consumer-side by
   `FInputConfig::MouseSensitivity` (wheel steps stay unscaled), aspect seeded from the latest
@@ -183,12 +203,25 @@
   journal append. Drag/wheel/extent broadcast to instances with live worlds; a press taken
   with no live instance never latches drag. Released instances drain at handler heads (camera
   destroyed while its world lives via `FOrbitController::Shutdown`).
+- `FEngineEnvironmentModule` owns every environment instance (`TMap<FEnvironmentId, Instance>`,
+  drain at handler heads like Orbit). Creation validates the full descriptor and the one-live-
+  per-world rule before mutation; generations come from one provider-wide monotonic counter and
+  bump only on actual change. `Frame.Update` integrates authored drift + held Drive rates into
+  the clock (`HAL::FDuration::FromSeconds`, saturating), clamps coverage, and wraps the wind
+  offset by whole cloud tiles (`EnvironmentCloudWindWrapMetres`); publications are collected
+  during integration and emitted after traversal (a handler answering with Drive drains
+  reentrantly). Solar position/colour math is the pure private `EnvironmentMath` helper.
+  `GetRenderEnvironment(worldId)` is the pull path the renderer provider uses at `OpenSession`.
 - `FEngineRendererModule` owns one active render session. It forwards shared
   native handles and the configured backend directly to `FRendererDesc`, retries pending render/resize requests
   on `QueueFull` and publishes frame-completion events. Closure is drained at the head of `Frame.PreRender`, before
   `OpenSession` when a close is pending, and at provider stop. These provider paths alone call
   `RequestStop()`/`Join()` before releasing the world lease; public session destructors never do. A join longer
-  than 100 ms emits a warning. `FRenderer` lives directly in the shared session state.
+  than 100 ms emits a warning. `FRenderer` lives directly in the shared session state. It also
+  retains the environment and shader providers (nullable ctor pointers, composed by
+  `FEngineRuntime::PopulateModules`): `OpenSession` pulls the environment state before `Start`,
+  resolves the path tracing shader set from the shader provider for PT sessions, and forwards
+  live `RenderStateChanged` publications for the session's world to `RequestEnvironmentUpdate`.
 
 - `Internal::FEngineRuntimeLoop` owns the ordered frame publication, fixed-step
   alpha accumulation, frame-rate pacing and OS exit-signal polling. `FEngineRuntime`
@@ -214,7 +247,18 @@ backend objects remain behind Renderer.
   with real geometry/material leases reaching the published snapshot (mesh record bound to the
   actor proxy, exact spawn transform) through the world/renderer/shader provider composition.
 - `Tests/Functional/Renderer/RendererServiceTests.cpp`: geometry/capacity plumbing, session copies,
-  deferred closure on pre-render/reopen, worker release and world storage retained by a session.
+  deferred closure on pre-render/reopen, worker release and world storage retained by a session;
+  primitives (shapes, memoization identity and cap, invalid-no-id), PT open failures by name
+  (no/empty shader provider) and the environment pull+drive wiring smoke test.
+- `Tests/Functional/Renderer/PrimitiveFactoryTests.cpp`: generated meshes — consistent spans,
+  unit normals, CCW-outside winding on every triangle, radial sphere normals, flat cap normals.
+- `Tests/Functional/Environment/EnvironmentServiceTests.cpp`: per-world uniqueness, descriptor
+  validation consuming no identifier, cubemap rejection, held Drive integration across midnight,
+  authored drift, rate clamping, Reset semantics, release publishing default daylight, stale-ref
+  no-ops and wind-offset wrapping.
+- `Tests/Functional/Environment/EnvironmentMathTests.cpp`: solar position conventions (equinox
+  noon south, midnight below horizon and black, solstice ordering, southern-hemisphere inversion,
+  sunrise east) and airmass reddening/intensity scaling.
 - `Tests/Functional/Shader/ShaderServiceTests.cpp`: scoped loads (caller, qualified, caller-less
   rejection, unknown scoped key), idempotent reload, transactional manifest validation,
   start needs no shader file, registry take/drain accounting and `FEngineRuntime` forwarding.
