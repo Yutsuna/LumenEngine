@@ -161,19 +161,39 @@ LUMEN_TEST( FRenderAssetRegistry, RetainsAuthoredNormalsCpuSideWithoutChangingVe
         .Indices   = TSpan<const UInt32>( Indices.data(), Indices.size() ),
     };
 
-    FRenderAssetRegistry Registry( 1ULL );
-    LUMEN_CHECK_HAS_VALUE( Registry.Register( **Device, **Queue, Desc ) );
-    const FRenderGeometryAsset *Asset = Registry.Find( FRenderGeometryId( 11ULL ) );
+    /**
+     * INFO: Raster registries retain no CPU geometry copy; path tracing registries retain
+     *       positions/normals/indices so the PT pass can flatten the scene.
+     */
+
+    FRenderAssetRegistry RasterRegistry( 1ULL );
+    LUMEN_CHECK_HAS_VALUE( RasterRegistry.Register( **Device, **Queue, Desc ) );
+    const FRenderGeometryAsset *RasterAsset = RasterRegistry.Find( FRenderGeometryId( 11ULL ) );
+    LUMEN_CHECK( RasterAsset != nullptr );
+    if ( RasterAsset == nullptr )
+    {
+        return;
+    }
+    LUMEN_CHECK_TRUE( RasterAsset->Positions.empty() );
+    LUMEN_CHECK_TRUE( RasterAsset->Normals.empty() );
+    LUMEN_CHECK_TRUE( RasterAsset->Indices.empty() );
+
+    FRenderAssetRegistry PathTracingRegistry( 1ULL, true );
+    LUMEN_CHECK_HAS_VALUE( PathTracingRegistry.Register( **Device, **Queue, Desc ) );
+    const FRenderGeometryAsset *Asset = PathTracingRegistry.Find( FRenderGeometryId( 11ULL ) );
     LUMEN_CHECK( Asset != nullptr );
     if ( Asset == nullptr )
     {
         return;
     }
 
+    LUMEN_CHECK_EQ( Asset->Positions.size(), 3ULL );
+    LUMEN_CHECK_TRUE( Asset->Positions[0] == Positions[0] );
     LUMEN_CHECK_EQ( Asset->Normals.size(), 3ULL );
     LUMEN_CHECK_TRUE( Asset->Normals[0] == Normals[0] );
     LUMEN_CHECK_TRUE( Asset->Normals[1] == Normals[1] );
     LUMEN_CHECK_TRUE( Asset->Normals[2] == Normals[2] );
+    LUMEN_CHECK_EQ( Asset->Indices.size(), 3ULL );
     LUMEN_CHECK_EQ( Asset->VertexBuffer->GetDesc().Size, static_cast<UInt64>( 3ULL * sizeof( FRenderGeometryVertex ) ) );
 }
 

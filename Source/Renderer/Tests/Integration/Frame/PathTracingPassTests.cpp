@@ -26,6 +26,26 @@ namespace
     constexpr FRenderProxyId FloorProxyId{ 3ULL };
     constexpr FRenderProxyId CameraProxyId{ 4ULL };
 
+    [[nodiscard]] FRenderPathTracingShaderSet MakeNullPathTracingShaders () noexcept
+    {
+        /**
+         * INFO: The Null device consumes opaque tokens, not real GLSL: one byte per stage,
+         *       the pinned frame-block size and the scene buffer slots declared by the
+         *       path tracing contract (ShaderCompiler's loader fills the same fields).
+         */
+        FRenderPathTracingShaderSet Shaders;
+        Shaders.VertexBytecode          = { Byte{ 1U } };
+        Shaders.AccumulatePixelBytecode = { Byte{ 1U } };
+        Shaders.ResolvePixelBytecode    = { Byte{ 1U } };
+        Shaders.Format                  = ERenderShaderFormat::Null;
+        Shaders.InlineConstantBytes     = FRenderPathTracingShaderSet::ExpectedInlineConstantBytes;
+        for ( UInt32 Slot = 0U; Slot < FRenderPathTracingShaderSet::ExpectedSceneBufferCount; ++Slot )
+        {
+            Shaders.SceneBufferSlots.push_back( Slot );
+        }
+        return Shaders;
+    }
+
     [[nodiscard]] TArray<Maths::FVec3f, 4U> MakeFloorPositions () noexcept
     {
         return {
@@ -129,11 +149,19 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, RejectsInvalidBudgetAndEnvironmen
 
     FRenderer BadBouncesRenderer;
     FRendererDesc BadBouncesDesc{
-        .SnapshotStream = &Stream,
-        .Extent         = { 32U, 32U, 1U },
-        .Backend        = ERendererBackend::Null,
-        .Technique      = ERenderTechnique::PathTracing,
-        .PathTracing    = { .MaxBounces = 0U },
+        .SnapshotStream  = &Stream,
+        .Extent          = { 32U, 32U, 1U },
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::Null,
+        .CommandCapacity = 64ULL,
+        .Shaders         = {},
+        .Technique       = ERenderTechnique::PathTracing,
+        .PathTracing     = { .MaxBounces = 0U, .TargetSamples = 0U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = false },
+        .ProxyCapacity   = 16ULL,
+        .AssetCapacity   = 8ULL,
+        .Readback        = {},
+        .Feature         = {},
+        .PathTracingShaders = MakeNullPathTracingShaders(),
     };
     const auto BadStart = StartWithTestDevice( BadBouncesRenderer, *DeviceResult, BadBouncesDesc );
     LUMEN_CHECK_HAS_ERROR( BadStart );
@@ -141,11 +169,19 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, RejectsInvalidBudgetAndEnvironmen
 
     FRenderer BadScaleRenderer;
     FRendererDesc BadScaleDesc{
-        .SnapshotStream = &Stream,
-        .Extent         = { 32U, 32U, 1U },
-        .Backend        = ERendererBackend::Null,
-        .Technique      = ERenderTechnique::PathTracing,
-        .PathTracing    = { .RenderScale = 2.0F },
+        .SnapshotStream  = &Stream,
+        .Extent          = { 32U, 32U, 1U },
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::Null,
+        .CommandCapacity = 64ULL,
+        .Shaders         = {},
+        .Technique       = ERenderTechnique::PathTracing,
+        .PathTracing     = { .MaxBounces = 8U, .TargetSamples = 0U, .RenderScale = 2.0F, .Exposure = 1.0F, .bAccumulate = false },
+        .ProxyCapacity   = 16ULL,
+        .AssetCapacity   = 8ULL,
+        .Readback        = {},
+        .Feature         = {},
+        .PathTracingShaders = MakeNullPathTracingShaders(),
     };
     const auto BadScaleStart = StartWithTestDevice( BadScaleRenderer, *DeviceResult, BadScaleDesc );
     LUMEN_CHECK_HAS_ERROR( BadScaleStart );
@@ -185,6 +221,7 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, SampleCountGrowsResetsOnEnvironme
                                                         .Indices   = { Indices.data(), Indices.size() } } ) );
     LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial( {
         .Id      = FloorMaterialId,
+        .Shaders = {},
         .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.75F }, .Roughness = 0.9F } },
     } ) );
 
@@ -195,13 +232,17 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, SampleCountGrowsResetsOnEnvironme
     const FRendererDesc Desc{
         .SnapshotStream  = &Stream,
         .Extent          = { 32U, 32U, 1U },
+        .NativeWindow    = {},
         .Backend         = ERendererBackend::Null,
         .CommandCapacity = 64ULL,
+        .Shaders         = {},
         .Technique       = ERenderTechnique::PathTracing,
         .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 3U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
         .ProxyCapacity   = 16ULL,
         .AssetCapacity   = 8ULL,
         .Readback        = { 32ULL * 32ULL * 4ULL },
+        .Feature         = {},
+        .PathTracingShaders = MakeNullPathTracingShaders(),
     };
     LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
 

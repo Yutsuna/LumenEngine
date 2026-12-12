@@ -9,6 +9,9 @@
 
 #include <RHIOpenGL/RHIOpenGLModule.hpp>
 
+#include <ShaderCompiler/ShaderProgramLoader.hpp>
+
+#include <Filesystem/Path.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Maths/Scalar.hpp>
 #include <Rendering/RenderSnapshotStream.hpp>
@@ -19,6 +22,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace Lumen
 {
@@ -86,13 +90,17 @@ namespace
                 const UInt32 First  = Stack * RingStride + Slice;
                 const UInt32 Second = First + RingStride;
 
+                /**
+                 * INFO: Counter-clockwise seen from the outside (engine winding contract): the geometric
+                 *       normal of every triangle points out of the sphere.
+                 */
                 Mesh.Indices.push_back( First );
-                Mesh.Indices.push_back( Second );
                 Mesh.Indices.push_back( First + 1U );
+                Mesh.Indices.push_back( Second );
 
                 Mesh.Indices.push_back( Second );
-                Mesh.Indices.push_back( Second + 1U );
                 Mesh.Indices.push_back( First + 1U );
+                Mesh.Indices.push_back( Second + 1U );
             }
         }
         return Mesh;
@@ -128,7 +136,7 @@ namespace
         const USize Offset = ( static_cast<USize>( InY ) * TestExtentSize + static_cast<USize>( InX ) ) * 4ULL;
         const auto ToFloat = [] ( const Byte InByte ) noexcept -> Float32
         {
-            return static_cast<Float32>( std::to_integer<UInt8>( InByte ) ) / 255.0F;
+            return static_cast<Float32>( InByte ) / 255.0F;
         };
         return { ToFloat( InReadback[Offset] ), ToFloat( InReadback[Offset + 1ULL] ), ToFloat( InReadback[Offset + 2ULL] ) };
     }
@@ -138,12 +146,19 @@ namespace
         return 0.2126F * InColor.X + 0.7152F * InColor.Y + 0.0722F * InColor.Z;
     }
 
+    /**
+     * INFO: Re-request the pending frame index on every poll: a still-running previous frame drops
+     *       the command (backpressure), so the fresh request is what re-arms the render thread's
+     *       completion probe. Serializing on LastConsumedFrame before requesting the next frame
+     *       would interlock both threads (the forward OpenGL test uses the same re-request shape).
+     */
     void RenderTargetSamples ( FRenderer &InRenderer, const UInt64 InTargetSamples )
     {
         const Float64 Deadline = HAL::FPlatformTime::Seconds() + 8.0;
         UInt64 NextFrameIndex  = 1ULL;
         while ( HAL::FPlatformTime::Seconds() < Deadline )
         {
+            static_cast<void>( InRenderer.RequestRender( NextFrameIndex ) );
             InRenderer.SwapStatusBuffers();
             const FRenderFrameStatus &Status = InRenderer.GetStatus();
             if ( Status.Result == ERenderFrameResult::RHIError or Status.Result == ERenderFrameResult::GraphError or
@@ -155,19 +170,16 @@ namespace
             {
                 return;
             }
-            if ( NextFrameIndex == 1ULL or Status.LastConsumedFrame >= NextFrameIndex - 1ULL )
+            if ( Status.LastConsumedFrame >= NextFrameIndex )
             {
-                if ( InRenderer.RequestRender( NextFrameIndex ).HasValue() )
-                {
-                    ++NextFrameIndex;
-                }
+                ++NextFrameIndex;
             }
             HAL::FPlatformTime::Sleep( 0.001 );
         }
         LUMEN_CHECK_MSG( false, "OpenGL path tracing samples did not complete in time." );
     }
 
-    [[nodiscard]] TSharedPtr<RHI::IRHIDevice> CreateOpenGLTestDevice ()
+    [[nodiscard]] TSharedRef<RHI::IRHIDevice> CreateOpenGLTestDevice ()
     {
         const auto Module = RHIOpenGL::CreateRHIOpenGLModule();
         LUMEN_CHECK_HAS_VALUE( Module );
@@ -176,11 +188,43 @@ namespace
         return *Device;
     }
 
+    /**
+     * INFO: The packaged Lumen/ tree sits beside this test binary (build-time copy). The loader
+     *       scans the programs directory, classifies stages by reflected bindings and compiles
+     *       them through FShaderCompiler — no shader filename is ever named in this file.
+     *       Compiled once and shared by every OpenGL test of this binary.
+     */
+    [[nodiscard]] const FRenderPathTracingShaderSet &GetPathTracingShaders ()
+    {
+        static const FRenderPathTracingShaderSet Shaders = [] () -> FRenderPathTracingShaderSet
+        {
+            const TOptional<Filesystem::FPath> ExecutableDirectory = Filesystem::GetExecutableDirectory();
+            LUMEN_CHECK( ExecutableDirectory );
+
+            FShaderProgramLoaderConfig Config;
+            Config.SearchRoots.push_back( ExecutableDirectory->ToString() );
+
+            FShaderProgramLoader Loader( std::move( Config ) );
+            FPathTracingProgramDesc Program;
+            Program.Name                             = "PathTracing";
+            Program.ProgramsDirectory                = "Lumen/PathTracing/Programs";
+            const FPathTracingShaderSetResult Result = Loader.LoadPathTracingShaderSet( Program );
+            if ( not Result ) [[unlikely]]
+            {
+                FString Message = "Path tracing shader set failed to compile: ";
+                Message += Result.Error().Message;
+                LUMEN_CHECK_MSG( false, Message );
+            }
+            return **Result;
+        }();
+        return Shaders;
+    }
+
 } // namespace
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, SphereCastsDarkerShadowOnSunlitFloor )
 {
-    const TSharedPtr<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+    const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
     const FSimpleMeshData Floor              = MakePlaneMesh( 10.0F );
     const FSimpleMeshData Sphere             = MakeSphereMesh( 0.7F );
 
@@ -239,9 +283,11 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, SphereCastsDarkerShadowOnSunlitFloo
                                                         .Indices   = { Sphere.Indices.data(), Sphere.Indices.size() } } ) );
     LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
         { .Id      = FloorMat,
+          .Shaders = {},
           .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.85F }, .Roughness = 1.0F } } } ) );
     LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
-        { .Id = SphereMat,
+        { .Id      = SphereMat,
+          .Shaders = {},
           .Surface =
               TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.8F, 0.2F, 0.2F }, .Roughness = 0.8F } } } ) );
 
@@ -251,19 +297,24 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, SphereCastsDarkerShadowOnSunlitFloo
     Env.CloudCoverage = 0.0F;
     Env.Generation    = 1ULL;
     LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
-    FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, Maths::FVec3f{ 0.02F } );
+    FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ Maths::FVec3f{ 0.02F } } );
 
     const FRendererDesc Desc{
-        .SnapshotStream = &Stream,
-        .Extent         = { TestExtentSize, TestExtentSize, 1U },
-        .Backend        = ERendererBackend::OpenGL,
-        .Technique      = ERenderTechnique::PathTracing,
-        .PathTracing    = { .MaxBounces = 4U, .TargetSamples = 16U },
-        .ProxyCapacity  = 8ULL,
-        .AssetCapacity  = 8ULL,
-        .Readback       = { TestExtentSize * TestExtentSize * 4ULL },
+        .SnapshotStream  = &Stream,
+        .Extent          = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::OpenGL,
+        .CommandCapacity = 64ULL,
+        .Shaders         = {},
+        .Technique       = ERenderTechnique::PathTracing,
+        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 16U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
+        .ProxyCapacity   = 8ULL,
+        .AssetCapacity   = 8ULL,
+        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature         = {},
+        .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, StaticCastSharedRef<RHI::IRHIDevice>( Device ), Desc ) );
+    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
     RenderTargetSamples( Renderer, 16ULL );
     Renderer.RequestStop();
@@ -276,16 +327,34 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, SphereCastsDarkerShadowOnSunlitFloo
      * INFO: Foreground center-bottom sits inside the overhead shadow beneath the sphere, while
      *       far-left and far-right floor pixels sit in direct sunlight.
      */
-    const Float32 ShadowLuma = Luminance( ReadPixelRgb( *Readback, 32U, 18U ) );
-    const Float32 LitLeft    = Luminance( ReadPixelRgb( *Readback, 6U, 18U ) );
-    const Float32 LitRight   = Luminance( ReadPixelRgb( *Readback, 58U, 18U ) );
+    /**
+     * INFO: The readback rows follow the GL convention (row 0 is the bottom row), so the pixels
+     *       below are the projection of the shadowed floor directly beneath the sphere; the same
+     *       row far-left and far-right sits in direct sunlight.
+     */
+    /**
+     * INFO: The readback rows follow the GL convention (row 0 is the bottom row). The sun is directly
+     *       overhead, so the shadowed floor sits in the dark region beneath the sphere (rows ~25-40);
+     *       the sphere also bounces indirect light there, so the assertion uses the darkest sample of a
+     *       central patch rather than one hand-picked pixel.
+     */
+    Float32 ShadowLuma = 1.0F;
+    for ( UInt32 Row = 25U; Row <= 40U; ++Row )
+    {
+        for ( UInt32 Col = 24U; Col <= 40U; Col += 2U )
+        {
+            ShadowLuma = Maths::Min( ShadowLuma, Luminance( ReadPixelRgb( *Readback, Col, Row ) ) );
+        }
+    }
+    const Float32 LitLeft  = Luminance( ReadPixelRgb( *Readback, 6U, 45U ) );
+    const Float32 LitRight = Luminance( ReadPixelRgb( *Readback, 58U, 45U ) );
     LUMEN_CHECK_TRUE( ShadowLuma < LitLeft * 0.5F );
     LUMEN_CHECK_TRUE( ShadowLuma < LitRight * 0.5F );
 }
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamples )
 {
-    const TSharedPtr<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+    const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
     const FSimpleMeshData Floor              = MakePlaneMesh( 12.0F );
 
     constexpr FRenderGeometryId FloorGeo{ 1ULL };
@@ -326,6 +395,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
                                                         .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } ) );
     LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
         { .Id      = FloorMat,
+          .Shaders = {},
           .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.85F }, .Roughness = 1.0F } } } ) );
 
     FRenderEnvironment Env;
@@ -335,16 +405,21 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
     LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
 
     const FRendererDesc Desc{
-        .SnapshotStream = &Stream,
-        .Extent         = { TestExtentSize, TestExtentSize, 1U },
-        .Backend        = ERendererBackend::OpenGL,
-        .Technique      = ERenderTechnique::PathTracing,
-        .PathTracing    = { .MaxBounces = 2U, .TargetSamples = 32U },
-        .ProxyCapacity  = 4ULL,
-        .AssetCapacity  = 4ULL,
-        .Readback       = { TestExtentSize * TestExtentSize * 4ULL },
+        .SnapshotStream     = &Stream,
+        .Extent             = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow       = {},
+        .Backend            = ERendererBackend::OpenGL,
+        .CommandCapacity    = 64ULL,
+        .Shaders            = {},
+        .Technique          = ERenderTechnique::PathTracing,
+        .PathTracing        = { .MaxBounces = 2U, .TargetSamples = 32U },
+        .ProxyCapacity      = 4ULL,
+        .AssetCapacity      = 4ULL,
+        .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature            = {},
+        .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, StaticCastSharedRef<RHI::IRHIDevice>( Device ), Desc ) );
+    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
     const auto ComputeCenterVariance = [] ( TSpan<const Byte> InReadback ) noexcept -> Float32
     {
@@ -388,7 +463,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, WhiteFurnaceConvergesToUniformSky )
 {
-    const TSharedPtr<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+    const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
     const FSimpleMeshData Floor              = MakePlaneMesh( 12.0F );
 
     constexpr FRenderGeometryId FloorGeo{ 1ULL };
@@ -429,6 +504,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, WhiteFurnaceConvergesToUniformSky )
                                                         .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } ) );
     LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
         { .Id      = WhiteMat,
+          .Shaders = {},
           .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 1.0F }, .Roughness = 1.0F } } } ) );
 
     constexpr Maths::FVec3f UniformSky{ 0.5F, 0.5F, 0.5F };
@@ -437,19 +513,24 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, WhiteFurnaceConvergesToUniformSky )
     Env.CloudCoverage = 0.0F;
     Env.Generation    = 1ULL;
     LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
-    FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, UniformSky );
+    FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ UniformSky } );
 
     const FRendererDesc Desc{
-        .SnapshotStream = &Stream,
-        .Extent         = { TestExtentSize, TestExtentSize, 1U },
-        .Backend        = ERendererBackend::OpenGL,
-        .Technique      = ERenderTechnique::PathTracing,
-        .PathTracing    = { .MaxBounces = 4U, .TargetSamples = 16U },
-        .ProxyCapacity  = 4ULL,
-        .AssetCapacity  = 4ULL,
-        .Readback       = { TestExtentSize * TestExtentSize * 4ULL },
+        .SnapshotStream  = &Stream,
+        .Extent          = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::OpenGL,
+        .CommandCapacity = 64ULL,
+        .Shaders         = {},
+        .Technique       = ERenderTechnique::PathTracing,
+        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 16U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
+        .ProxyCapacity   = 4ULL,
+        .AssetCapacity   = 4ULL,
+        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature         = {},
+        .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, StaticCastSharedRef<RHI::IRHIDevice>( Device ), Desc ) );
+    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
     RenderTargetSamples( Renderer, 16ULL );
     Renderer.RequestStop();
@@ -467,7 +548,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, WhiteFurnaceConvergesToUniformSky )
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, AnalyticLambertMatchesSunIrradiance )
 {
-    const TSharedPtr<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+    const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
     const FSimpleMeshData Floor              = MakePlaneMesh( 12.0F );
 
     constexpr FRenderGeometryId FloorGeo{ 1ULL };
@@ -510,7 +591,9 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, AnalyticLambertMatchesSunIrradiance
                                                         .Normals   = { Floor.Normals.data(), Floor.Normals.size() },
                                                         .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } ) );
     LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
-        { .Id = LambertMat, .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Albedo, .Roughness = 1.0F } } } ) );
+        { .Id      = LambertMat,
+          .Shaders = {},
+          .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Albedo, .Roughness = 1.0F } } } ) );
 
     FRenderEnvironment Env;
     Env.SunDirection  = Maths::FVec3f{ 0.0F, 1.0F, 0.0F };
@@ -518,19 +601,24 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, AnalyticLambertMatchesSunIrradiance
     Env.CloudCoverage = 0.0F;
     Env.Generation    = 1ULL;
     LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
-    FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, Maths::FVec3f{ 0.0F } );
+    FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ Maths::FVec3f{ 0.0F } } );
 
     const FRendererDesc Desc{
-        .SnapshotStream = &Stream,
-        .Extent         = { TestExtentSize, TestExtentSize, 1U },
-        .Backend        = ERendererBackend::OpenGL,
-        .Technique      = ERenderTechnique::PathTracing,
-        .PathTracing    = { .MaxBounces = 4U, .TargetSamples = 16U },
-        .ProxyCapacity  = 4ULL,
-        .AssetCapacity  = 4ULL,
-        .Readback       = { TestExtentSize * TestExtentSize * 4ULL },
+        .SnapshotStream  = &Stream,
+        .Extent          = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::OpenGL,
+        .CommandCapacity = 64ULL,
+        .Shaders         = {},
+        .Technique       = ERenderTechnique::PathTracing,
+        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 16U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
+        .ProxyCapacity   = 4ULL,
+        .AssetCapacity   = 4ULL,
+        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature         = {},
+        .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, StaticCastSharedRef<RHI::IRHIDevice>( Device ), Desc ) );
+    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
     RenderTargetSamples( Renderer, 16ULL );
     Renderer.RequestStop();
@@ -549,7 +637,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, AnalyticLambertMatchesSunIrradiance
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MirrorSphereReflectsSunDisc )
 {
-    const TSharedPtr<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+    const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
     const FSimpleMeshData Sphere             = MakeSphereMesh( 1.0F, 32U, 16U );
 
     constexpr FRenderGeometryId SphereGeo{ 1ULL };
@@ -590,6 +678,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MirrorSphereReflectsSunDisc )
                                                         .Indices   = { Sphere.Indices.data(), Sphere.Indices.size() } } ) );
     LUMEN_CHECK_HAS_VALUE(
         Renderer.RegisterMaterial( { .Id      = MirrorMat,
+                                     .Shaders = {},
                                      .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{
                                          .BaseColor = Maths::FVec3f{ 1.0F }, .Metallic = 1.0F, .Roughness = 0.0F } } } ) );
 
@@ -600,19 +689,24 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MirrorSphereReflectsSunDisc )
     Env.CloudCoverage       = 0.0F;
     Env.Generation          = 1ULL;
     LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
-    FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, Maths::FVec3f{ 0.0F } );
+    FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ Maths::FVec3f{ 0.0F } } );
 
     const FRendererDesc Desc{
-        .SnapshotStream = &Stream,
-        .Extent         = { TestExtentSize, TestExtentSize, 1U },
-        .Backend        = ERendererBackend::OpenGL,
-        .Technique      = ERenderTechnique::PathTracing,
-        .PathTracing    = { .MaxBounces = 4U, .TargetSamples = 8U },
-        .ProxyCapacity  = 4ULL,
-        .AssetCapacity  = 4ULL,
-        .Readback       = { TestExtentSize * TestExtentSize * 4ULL },
+        .SnapshotStream  = &Stream,
+        .Extent          = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::OpenGL,
+        .CommandCapacity = 64ULL,
+        .Shaders         = {},
+        .Technique       = ERenderTechnique::PathTracing,
+        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 8U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
+        .ProxyCapacity   = 4ULL,
+        .AssetCapacity   = 4ULL,
+        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature         = {},
+        .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, StaticCastSharedRef<RHI::IRHIDevice>( Device ), Desc ) );
+    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
     RenderTargetSamples( Renderer, 8ULL );
     Renderer.RequestStop();
@@ -629,7 +723,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MirrorSphereReflectsSunDisc )
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, DegenerateTriangleProducesNoNaNOrCrash )
 {
-    const TSharedPtr<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+    const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
 
     constexpr FRenderGeometryId MeshGeo{ 1ULL };
     constexpr FRenderMaterialId MeshMat{ 2ULL };
@@ -679,21 +773,27 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, DegenerateTriangleProducesNoNaNOrCr
     LUMEN_CHECK_HAS_VALUE( Renderer.RegisterGeometry(
         { .Id = MeshGeo, .Positions = { Positions.data(), Positions.size() }, .Indices = { Indices.data(), Indices.size() } } ) );
     LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
-        { .Id = MeshMat,
+        { .Id      = MeshMat,
+          .Shaders = {},
           .Surface =
               TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.6F, 0.8F, 0.6F }, .Roughness = 0.8F } } } ) );
 
     const FRendererDesc Desc{
-        .SnapshotStream = &Stream,
-        .Extent         = { TestExtentSize, TestExtentSize, 1U },
-        .Backend        = ERendererBackend::OpenGL,
-        .Technique      = ERenderTechnique::PathTracing,
-        .PathTracing    = { .MaxBounces = 4U, .TargetSamples = 4U },
-        .ProxyCapacity  = 4ULL,
-        .AssetCapacity  = 4ULL,
-        .Readback       = { TestExtentSize * TestExtentSize * 4ULL },
+        .SnapshotStream  = &Stream,
+        .Extent          = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow    = {},
+        .Backend         = ERendererBackend::OpenGL,
+        .CommandCapacity = 64ULL,
+        .Shaders         = {},
+        .Technique       = ERenderTechnique::PathTracing,
+        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 4U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
+        .ProxyCapacity   = 4ULL,
+        .AssetCapacity   = 4ULL,
+        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature         = {},
+        .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, StaticCastSharedRef<RHI::IRHIDevice>( Device ), Desc ) );
+    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
     RenderTargetSamples( Renderer, 4ULL );
     Renderer.RequestStop();
