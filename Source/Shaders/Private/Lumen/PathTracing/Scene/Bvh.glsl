@@ -39,7 +39,9 @@ bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
     {
         StackSize -= 1u;
         const FBvhNode Node = LoadBvhNode( Stack[StackSize] );
-        if ( !RayIntersectsAabb( InRay.Origin, InverseDirection, InRay.TMin, OutHit.Distance, Node.BoundsMin, Node.BoundsMax ) )
+        float NodeEntry;
+        if ( !RayAabbIntersectsEntry( InRay.Origin, InverseDirection, InRay.TMin, OutHit.Distance, Node.BoundsMin, Node.BoundsMax,
+                                      NodeEntry ) )
         {
             continue;
         }
@@ -50,9 +52,48 @@ bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
             {
                 continue;
             }
-            Stack[StackSize]      = Node.FirstChildOrTriangle + 1u;
-            Stack[StackSize + 1u] = Node.FirstChildOrTriangle;
-            StackSize += 2u;
+
+            /**
+             * INFO: Visit the nearer child first (stack pops the last pushed): finding a close hit
+             *       early shrinks OutHit.Distance and prunes the far subtree on its own entry test.
+             *       Children the ray misses entirely are not pushed at all.
+             */
+            const uint LeftChild     = Node.FirstChildOrTriangle;
+            const uint RightChild    = LeftChild + 1u;
+            const FBvhNode LeftNode  = LoadBvhNode( LeftChild );
+            const FBvhNode RightNode = LoadBvhNode( RightChild );
+            float LeftEntry;
+            float RightEntry;
+            const bool bLeftHit  = RayAabbIntersectsEntry( InRay.Origin, InverseDirection, InRay.TMin, OutHit.Distance,
+                                                           LeftNode.BoundsMin, LeftNode.BoundsMax, LeftEntry );
+            const bool bRightHit = RayAabbIntersectsEntry( InRay.Origin, InverseDirection, InRay.TMin, OutHit.Distance,
+                                                           RightNode.BoundsMin, RightNode.BoundsMax, RightEntry );
+            uint PushCount       = 0u;
+            if ( bLeftHit && bRightHit )
+            {
+                if ( LeftEntry <= RightEntry )
+                {
+                    Stack[StackSize]      = RightChild;
+                    Stack[StackSize + 1u] = LeftChild;
+                }
+                else
+                {
+                    Stack[StackSize]      = LeftChild;
+                    Stack[StackSize + 1u] = RightChild;
+                }
+                PushCount = 2u;
+            }
+            else if ( bLeftHit )
+            {
+                Stack[StackSize] = LeftChild;
+                PushCount        = 1u;
+            }
+            else if ( bRightHit )
+            {
+                Stack[StackSize] = RightChild;
+                PushCount        = 1u;
+            }
+            StackSize += PushCount;
             continue;
         }
 
