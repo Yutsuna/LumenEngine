@@ -62,14 +62,16 @@ struct FPackedSurface
 
 /**
  * @struct FPackedEmissive
- * @brief One emissive triangle, 16 bytes.
+ * @brief One emissive triangle and its share of the emitted power, 16 bytes.
+ * @details Probability is the chance of sampling this triangle (area times emitted luminance over the scene
+ *          total), Cdf the running sum of Probability up to and including this entry (the last one is 1).
  */
 struct FPackedEmissive
 {
     uint TriangleIndex;
     float Area;
-    float PaddingA;
-    float PaddingB;
+    float Cdf;
+    float Probability;
 };
 
 /**

@@ -1,6 +1,6 @@
 /**
  * @file FrameParams.glsl
- * @brief Per-frame parameter block (std140, 240 bytes), grouped by concern.
+ * @brief Per-frame parameter block (std140, 256 bytes), grouped by concern.
  */
 
 #ifndef LUMEN_PT_LAYOUT_FRAME_PARAMS_GLSL
@@ -10,7 +10,8 @@
 
 /**
  * @struct FCameraParams
- * @brief Pinhole camera. Forward, Right and Up are unit vectors forming a right-handed basis.
+ * @brief Pinhole camera. Forward and Right are orthonormal; Up completes the right-handed basis as
+ *        cross( Right, Forward ) (Camera.glsl), which is why it is not stored.
  */
 struct FCameraParams
 {
@@ -20,8 +21,22 @@ struct FCameraParams
     float AspectRatio;
     vec3 Right;
     float PaddingRight;
-    vec3 Up;
-    float PaddingUp;
+};
+
+/**
+ * @struct FHistoryParams
+ * @brief What the trace stage needs to reuse the previous frame: the camera that rendered it (same field
+ *        of view and aspect ratio as the current one, a change of either discards the history) and how many
+ *        of its samples a pixel may keep.
+ */
+struct FHistoryParams
+{
+    vec3 PreviousPosition;
+    uint HistoryCount; /**< Most samples a pixel may keep from the previous frame; 0 discards the history. */
+    vec3 PreviousForward;
+    uint Flags; /**< LUMEN_PT_HISTORY_* bits. */
+    vec3 PreviousRight;
+    float PaddingRight;
 };
 
 /**
@@ -40,16 +55,15 @@ struct FSunParams
 
 /**
  * @struct FSkyParams
- * @brief Sky gradient: radiance at the zenith, at the horizon, and below the horizon.
+ * @brief Sky gradient: radiance at the zenith and at the horizon. Below the horizon the gradient fades to
+ *        HorizonRadiance * GroundScale, the light the ground sends back.
  */
 struct FSkyParams
 {
     vec3 ZenithRadiance;
     float PaddingZenith;
     vec3 HorizonRadiance;
-    float PaddingHorizon;
-    vec3 GroundRadiance;
-    float PaddingGround;
+    float GroundScale;
 };
 
 /**
@@ -74,26 +88,14 @@ struct FCloudParams
  */
 struct FIntegratorParams
 {
-    uint SampleIndex;  /**< Decorrelates the random stream from frame to frame. */
-    uint HistoryCount; /**< Samples already averaged in the history texture; 0 discards it. */
+    uint SampleIndex; /**< Decorrelates the random stream from frame to frame. */
     uint MaxBounces;
     uint RussianRouletteDepth;
+    uint NodeCount;     /**< BVH nodes in the scene buffers; 0 means an empty scene. */
+    uint EmissiveCount; /**< Emissive triangles listed in the emissive buffer. */
     float RayEpsilon;
     float MaxRadiance;
-    float PaddingA;
-    float PaddingB;
-};
-
-/**
- * @struct FSceneCounts
- * @brief Element counts of the scene buffers.
- */
-struct FSceneCounts
-{
-    uint NodeCount;
-    uint TriangleCount;
-    uint SurfaceCount;
-    uint EmissiveCount;
+    float EmissivePower; /**< Sum over emissive triangles of area times emitted luminance. */
 };
 
 /**
@@ -108,18 +110,31 @@ struct FResolveParams
 };
 
 /**
+ * @struct FDenoiseParams
+ * @brief Settings of the post-stage pass being drawn: the C++ pass rewrites them before each draw.
+ */
+struct FDenoiseParams
+{
+    uint Pass;            /**< LUMEN_PT_PASS_* value. */
+    float StepWidth;      /**< Spacing in texels between the taps of a wavelet pass. */
+    float LuminanceSigma; /**< Edge-stopping strength on illumination, in standard deviations of the estimate. */
+    float PaddingA;
+};
+
+/**
  * @layout(std140, binding = LUMEN_PT_BINDING_FRAME_PARAMS)
  * @brief Uniform buffer holding frame parameters.
  */
 layout( std140, binding = LUMEN_PT_BINDING_FRAME_PARAMS ) uniform LumenPathTracingFrame
 {
     FCameraParams Camera;
+    FHistoryParams History;
     FSunParams Sun;
     FSkyParams Sky;
     FCloudParams Clouds;
     FIntegratorParams Integrator;
-    FSceneCounts Scene;
     FResolveParams Resolve;
+    FDenoiseParams Denoise;
 }
 Frame;
 

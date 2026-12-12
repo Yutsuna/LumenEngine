@@ -1,9 +1,15 @@
 /**
  * @file Lobes.glsl
- * @brief The four lobes of the surface model, each sampled on its own: conductor, clearcoat, glass, diffuse.
- * @details Every function returns one importance sample whose Weight multiplies the path throughput. The probability
- *          of having picked the lobe is already folded in by the caller (see Bsdf.glsl). Known limits: glass ignores
- *          roughness (always smooth), no anisotropy.
+ * @brief The five lobes of the surface model and their selection probabilities.
+ * @details The surface is a blend whose weights sum to one:
+ *            conductor     Metallic
+ *            glass         ( 1 - Metallic ) * Transmission
+ *            clearcoat     opaque base * Clearcoat * Fresnel( cos view, 1.5 )
+ *            specular      what the coat lets through * Fresnel( cos view, Ior )
+ *            diffuse       what remains of the dielectric base
+ *          where the opaque base is ( 1 - Metallic ) * ( 1 - Transmission ). Each lobe is picked with
+ *          probability equal to its weight. Known limits: glass ignores roughness (always smooth), no
+ *          anisotropy, no multiple-scattering compensation of the GGX lobes.
  */
 
 #ifndef LUMEN_PT_MATERIAL_LOBES_GLSL
@@ -12,7 +18,6 @@
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Random/Pcg.glsl>
-#include <Lumen/Sampling/Hemisphere.glsl>
 
 #include <Lumen/PathTracing/Material/BsdfSample.glsl>
 #include <Lumen/PathTracing/Material/Fresnel.glsl>
@@ -24,78 +29,57 @@ const float BsdfCoatIor       = 1.5;
 const float BsdfCoatRoughness = 0.05;
 
 /**
- * @brief Samples a conductor BSDF.
- *
- * @param InPoint The hit point.
- * @param InSurface The surface.
- * @param InView The view direction.
- * @param InOutRng The random number generator.
- * @return The sampled BSDF sample.
+ * @struct FBsdfLobes
+ * @brief Selection probability and roughness of every lobe of one surface seen from one direction.
  */
-FBsdfSample BsdfSampleConductor ( const FHitPoint InPoint, const FSurface InSurface, const vec3 InView, inout FRng InOutRng )
+struct FBsdfLobes
 {
-    FBsdfSample Sample = MakeInvalidBsdfSample();
+    float Metal;    /**< Probability of the conductor lobe. */
+    float Glass;    /**< Probability of the smooth glass lobe (delta). */
+    float Coat;     /**< Probability of the clearcoat lobe. */
+    float Specular; /**< Probability of the dielectric base specular lobe. */
+    float Diffuse;  /**< Probability of the Lambert lobe. */
+    float Base;     /**< Opaque base left under the coat: scales the base specular and diffuse lobes. */
+    float MetalAlpha;
+    float CoatAlpha;
+    float SpecularAlpha;
+};
 
-    const FGgxReflection Reflection =
-        GgxSampleReflection( InPoint.ShadingNormal, InView, GgxAlphaFromRoughness( InSurface.Roughness ), InOutRng );
-    if ( !Reflection.bValid || dot( Reflection.Direction, InPoint.GeometricNormal ) <= 0.0 )
-    {
-        return Sample;
-    }
+/* */
 
-    Sample.Direction = Reflection.Direction;
-    Sample.Weight    = FresnelSchlick( Reflection.CosViewHalf, InSurface.BaseColor ) * Reflection.Weight;
-    Sample.bSpecular = true;
-    Sample.bValid    = true;
-    return Sample;
+/**
+ * @brief Lobe probabilities of InSurface seen at InCosView.
+ * @param InAlphaFloor Smallest alpha any glossy lobe may have: raised along a path after a rough bounce
+ *        (path regularization) so that light paths a sharp lobe would only find by chance become reachable
+ *        by next-event estimation.
+ */
+FBsdfLobes BsdfMakeLobes ( const FSurface InSurface, const float InCosView, const float InAlphaFloor )
+{
+    const float Dielectric      = 1.0 - InSurface.Metallic;
+    const float Opaque          = Dielectric * ( 1.0 - InSurface.Transmission );
+    const float CoatReflectance = InSurface.Clearcoat * FresnelDielectric( InCosView, BsdfCoatIor );
+    const float Base            = Opaque * ( 1.0 - CoatReflectance );
+    const float SpecularShare   = FresnelDielectric( InCosView, max( InSurface.Ior, 1.0 + LUMEN_MIN_DIVISOR ) );
+
+    FBsdfLobes Lobes;
+    Lobes.Metal         = InSurface.Metallic;
+    Lobes.Glass         = Dielectric * InSurface.Transmission;
+    Lobes.Coat          = Opaque * CoatReflectance;
+    Lobes.Specular      = Base * SpecularShare;
+    Lobes.Diffuse       = Base * ( 1.0 - SpecularShare );
+    Lobes.Base          = Base;
+    Lobes.MetalAlpha    = max( GgxAlphaFromRoughness( InSurface.Roughness ), InAlphaFloor );
+    Lobes.CoatAlpha     = max( GgxAlphaFromRoughness( BsdfCoatRoughness ), InAlphaFloor );
+    Lobes.SpecularAlpha = max( GgxAlphaFromRoughness( InSurface.Roughness ), InAlphaFloor );
+    return Lobes;
 }
 
 /* */
 
 /**
- * @brief Samples a coat BSDF.
- *
- * @param InPoint The hit point.
- * @param InSurface The surface.
- * @param InView The view direction.
- * @param InCoatReflectance The coat reflectance.
- * @param InOutRng The random number generator.
- * @return The sampled BSDF sample.
- */
-FBsdfSample BsdfSampleCoat (
-    const FHitPoint InPoint, const FSurface InSurface, const vec3 InView, const float InCoatReflectance, inout FRng InOutRng )
-{
-    FBsdfSample Sample = MakeInvalidBsdfSample();
-
-    const FGgxReflection Reflection =
-        GgxSampleReflection( InPoint.ShadingNormal, InView, GgxAlphaFromRoughness( BsdfCoatRoughness ), InOutRng );
-    if ( !Reflection.bValid || dot( Reflection.Direction, InPoint.GeometricNormal ) <= 0.0 )
-    {
-        return Sample;
-    }
-
-    /**
-     * INFO: The lobe was picked with probability InCoatReflectance;
-     *       the Fresnel term at the half vector replaces it.
-     */
-    const float Fresnel = InSurface.Clearcoat * FresnelDielectric( Reflection.CosViewHalf, BsdfCoatIor );
-    Sample.Direction    = Reflection.Direction;
-    Sample.Weight       = vec3( Reflection.Weight * Fresnel / max( InCoatReflectance, LUMEN_NEARLY_ZERO ) );
-    Sample.bSpecular    = true;
-    Sample.bValid       = true;
-    return Sample;
-}
-
-/* */
-
-/**
- * @brief Samples a glass BSDF.
- *
- * @param InPoint The hit point.
- * @param InSurface The surface.
- * @param InIncoming The incoming direction.
- * @param InOutRng The random number generator.
- * @return The sampled BSDF sample.
+ * @brief Samples the smooth glass lobe: Fresnel-weighted choice between mirror reflection and refraction.
+ * @details The caller picked this lobe with probability InLobes.Glass, which is also its weight: they cancel,
+ *          and so do the Fresnel probabilities of reflection and refraction.
  */
 FBsdfSample BsdfSampleGlass ( const FHitPoint InPoint, const FSurface InSurface, const vec3 InIncoming, inout FRng InOutRng )
 {
@@ -108,17 +92,14 @@ FBsdfSample BsdfSampleGlass ( const FHitPoint InPoint, const FSurface InSurface,
 
     if ( RngNextFloat( InOutRng ) < Reflectance )
     {
-        /**
-         * INFO: The lobe was picked with probability Reflectance,
-         *       which is also its Fresnel weight: they cancel.
-         */
         const vec3 Direction = reflect( InIncoming, Normal );
         if ( dot( Direction, InPoint.GeometricNormal ) <= 0.0 )
         {
             return Sample;
         }
-        Sample.Direction = Direction;
-        Sample.Weight    = vec3( 1.0 );
+        Sample.Direction     = Direction;
+        Sample.Weight        = vec3( 1.0 );
+        Sample.bTransmission = false;
     }
     else
     {
@@ -127,42 +108,14 @@ FBsdfSample BsdfSampleGlass ( const FHitPoint InPoint, const FSurface InSurface,
         {
             return Sample;
         }
-        Sample.Direction = normalize( Direction );
-        Sample.Weight    = InSurface.BaseColor;
+        Sample.Direction     = normalize( Direction );
+        Sample.Weight        = InSurface.BaseColor;
+        Sample.bTransmission = true;
     }
 
-    Sample.bSpecular = true;
-    Sample.bValid    = true;
-    return Sample;
-}
-
-/* */
-
-/**
- * @brief Samples a diffuse BSDF.
- *
- * @param InPoint The hit point.
- * @param InSurface The surface.
- * @param InOutRng The random number generator.
- * @return The sampled BSDF sample.
- */
-FBsdfSample BsdfSampleDiffuse ( const FHitPoint InPoint, const FSurface InSurface, inout FRng InOutRng )
-{
-    FBsdfSample Sample = MakeInvalidBsdfSample();
-
-    const vec3 Direction = SampleCosineHemisphere( InPoint.ShadingNormal, InOutRng );
-    if ( dot( Direction, InPoint.GeometricNormal ) <= 0.0 )
-    {
-        return Sample;
-    }
-
-    /**
-     * INFO: Lambert: brdf * cos / pdf = ( BaseColor / pi ) * cos / ( cos / pi ) = BaseColor.
-     */
-    Sample.Direction = Direction;
-    Sample.Weight    = InSurface.BaseColor;
-    Sample.bSpecular = false;
-    Sample.bValid    = true;
+    Sample.Pdf    = 0.0;
+    Sample.bDelta = true;
+    Sample.bValid = true;
     return Sample;
 }
 

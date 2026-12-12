@@ -45,6 +45,16 @@ bool SunContainsDirection ( const vec3 InDirection )
 /* */
 
 /**
+ * @brief Density, per unit of solid angle, with which SampleSun draws a direction inside the disc.
+ */
+float SunPdf ()
+{
+    return 1.0 / SunSolidAngle();
+}
+
+/* */
+
+/**
  * @brief Samples the disc uniformly in solid angle. The contribution of a diffuse surface is then exactly
  *        Irradiance * cos( theta ) * Brdf.
  */
@@ -56,10 +66,10 @@ bool SampleSun ( inout FRng InOutRng, out FLightSample OutSample )
         return false;
     }
 
-    OutSample.Direction  = SampleUniformCone( Frame.Sun.Direction, Frame.Sun.CosAngularRadius, InOutRng );
-    OutSample.Distance   = LUMEN_FAR_DISTANCE;
-    OutSample.Radiance   = SunRadiance();
-    OutSample.InversePdf = SunSolidAngle();
+    OutSample.Direction = SampleUniformCone( Frame.Sun.Direction, Frame.Sun.CosAngularRadius, InOutRng );
+    OutSample.Distance  = LUMEN_FAR_DISTANCE;
+    OutSample.Radiance  = SunRadiance();
+    OutSample.Pdf       = SunPdf();
     return true;
 }
 

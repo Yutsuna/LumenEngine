@@ -1,6 +1,6 @@
 /**
  * @file Bvh.glsl
- * @brief Bounding volume hierarchy traversal: closest hit and any hit share one implementation.
+ * @brief Bounding volume hierarchy traversal: closest hit, any hit and transmittance share one implementation.
  */
 
 #ifndef LUMEN_PT_SCENE_BVH_GLSL
@@ -12,18 +12,43 @@
 #include <Lumen/Geometry/Triangle.glsl>
 
 #include <Lumen/PathTracing/Scene/Hit.glsl>
+#include <Lumen/PathTracing/Scene/Surface.glsl>
+
+/** Closest hit: the interval shrinks to each intersection found. */
+const uint BvhQueryClosest = 0u;
+/** Any hit: the walk stops at the first intersection. */
+const uint BvhQueryAny = 1u;
+/** Transmittance: transmissive surfaces attenuate the ray, the first opaque one stops it. */
+const uint BvhQueryTransmittance = 2u;
 
 /**
- * @brief Walks the hierarchy once. With InAnyHit the walk stops at the first intersection (shadow rays),
- *        otherwise it keeps shrinking the interval until the closest one is found.
- * @details InAnyHit is a constant at every call site, so the compiler folds the branch away: there is a
- *          single traversal loop to read and to fix, not one per query kind.
- *          A subtree that would overflow the stack is skipped instead of written out of bounds.
+ * @brief Fraction of the light a transmissive surface lets through one of its interfaces, without the
+ *        refraction itself: its tint, less the reflection at normal incidence.
+ * @details Shadow rays stay straight, so light focused by glass (caustics) is not reproduced; glass casts
+ *          a tinted, lighter shadow instead of a black one. The integrator does not count light reached
+ *          through glass after a diffuse bounce for the same reason, so nothing is counted twice.
  */
-bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
+vec3 BvhInterfaceTransmittance ( const FSurface InSurface )
+{
+    const float NormalReflectance = Square( ( InSurface.Ior - 1.0 ) / ( InSurface.Ior + 1.0 ) );
+    return InSurface.BaseColor * ( InSurface.Transmission * ( 1.0 - NormalReflectance ) );
+}
+
+/* */
+
+/**
+ * @brief Walks the hierarchy once for one of the BvhQuery* kinds.
+ * @details InQuery is a constant at every call site, so the compiler folds the branches away: there is a
+ *          single traversal loop to read and to fix, not one per query kind. A transmittance query never
+ *          shrinks the interval, which visits every triangle along the segment exactly once.
+ *          A subtree that would overflow the stack is skipped instead of written out of bounds.
+ * @param InOutTransmittance Multiplied by each transmissive interface crossed (transmittance query only).
+ * @return Whether an intersection was found; for a transmittance query, whether an opaque one blocks the ray.
+ */
+bool BvhTraverse ( const FRay InRay, const uint InQuery, out FHit OutHit, inout vec3 InOutTransmittance )
 {
     OutHit = MakeNoHit( InRay.TMax );
-    if ( Frame.Scene.NodeCount == 0u )
+    if ( Frame.Integrator.NodeCount == 0u )
     {
         return false;
     }
@@ -113,11 +138,22 @@ bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
                 continue;
             }
 
+            if ( InQuery == BvhQueryTransmittance )
+            {
+                const FSurface Surface = LoadSurface( Triangle.SurfaceIndex );
+                if ( Surface.Transmission <= 0.0 )
+                {
+                    return true;
+                }
+                InOutTransmittance *= BvhInterfaceTransmittance( Surface );
+                continue;
+            }
+
             OutHit.Distance      = Distance;
             OutHit.TriangleIndex = TriangleIndex;
             OutHit.Barycentric   = Barycentric;
             OutHit.bFound        = true;
-            if ( InAnyHit )
+            if ( InQuery == BvhQueryAny )
             {
                 return true;
             }
@@ -130,22 +166,41 @@ bool BvhTraverse ( const FRay InRay, const bool InAnyHit, out FHit OutHit )
 /* */
 
 /**
- * @brief Traces the closest intersection of a ray with the BVH.
+ * @brief Closest intersection of a ray with the BVH.
  */
 bool BvhTraceClosest ( const FRay InRay, out FHit OutHit )
 {
-    return BvhTraverse( InRay, false, OutHit );
+    vec3 Unused = vec3( 1.0 );
+    return BvhTraverse( InRay, BvhQueryClosest, OutHit, Unused );
 }
 
 /* */
 
 /**
- * @brief Traces the closest intersection of a ray with the BVH.
+ * @brief Whether anything intersects the ray.
  */
 bool BvhIsOccluded ( const FRay InRay )
 {
     FHit Unused;
-    return BvhTraverse( InRay, true, Unused );
+    vec3 UnusedTransmittance = vec3( 1.0 );
+    return BvhTraverse( InRay, BvhQueryAny, Unused, UnusedTransmittance );
+}
+
+/* */
+
+/**
+ * @brief Fraction of the light that travels along the ray: zero behind an opaque surface, the product of
+ *        the interface transmittances of the transmissive surfaces crossed otherwise.
+ */
+vec3 BvhTransmittance ( const FRay InRay )
+{
+    FHit Unused;
+    vec3 Transmittance = vec3( 1.0 );
+    if ( BvhTraverse( InRay, BvhQueryTransmittance, Unused, Transmittance ) )
+    {
+        return vec3( 0.0 );
+    }
+    return Transmittance;
 }
 
 #endif // LUMEN_PT_SCENE_BVH_GLSL
