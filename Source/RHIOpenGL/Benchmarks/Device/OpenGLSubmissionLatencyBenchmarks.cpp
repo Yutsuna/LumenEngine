@@ -21,6 +21,8 @@
 #include <RHI/Synchronization/IRHISemaphore.hpp>
 #include <RHI/Synchronization/RHISemaphoreDesc.hpp>
 
+#include <stdexcept>
+
 namespace
 {
 
@@ -85,7 +87,11 @@ namespace
             {
                 ++NextValue;
                 RHIOpenGL::FOpenGLSubmission Submission = MakeEmptySubmission( Retained, NextValue );
-                LUMEN_ASSERT( Executor->Submit( static_cast<RHIOpenGL::FOpenGLSubmission &&>( Submission ) ).HasValue() );
+                /* NOTE: the Submit call must stay out of any assert: LUMEN_ASSERT compiles its
+                   condition away under NDEBUG, which silently turned this benchmark into a
+                   0.5 s timeout measurement that never submitted anything. */
+                const FRHIExpected Submitted = Executor->Submit( static_cast<RHIOpenGL::FOpenGLSubmission &&>( Submission ) );
+                Benchmarks::DoNotOptimize( Submitted.HasValue() );
                 const UInt64 Start = HAL::FPlatformTime::NowNanoseconds();
                 /** NOTE: Short timeout on purpose: a wedged sequential path must fail fast, never hang the runner. */
                 const FRHIExpected Waited = Retained->Wait( NextValue, 0.5 );
@@ -102,6 +108,9 @@ namespace
             {
                 LUMEN_LOG_WARNING( LogOpenGLSubmissionBenchmark, "EmptySubmitWaitLatency: {} sequential wait(s) timed out",
                                    FailedWaitCount );
+                /* NOTE: a warning alone let this benchmark "pass" while measuring a timeout
+                   quantum; the thrown exception is recorded as the benchmark failure. */
+                throw std::runtime_error( "EmptySubmitWaitLatency: sequential submit/wait timed out." );
             }
         }
     }
@@ -131,6 +140,10 @@ namespace
             }
             const FRHIExpected Waited = Retained->Wait( NextValue, 30.0 );
             Benchmarks::DoNotOptimize( Waited.HasValue() );
+            if ( not Waited )
+            {
+                throw std::runtime_error( "BurstDrain: batched drain wait timed out." );
+            }
         }
     }
 

@@ -503,65 +503,124 @@ void Lumen::RHIOpenGL::FOpenGLContext::StepScheduler () noexcept
 
     PollPendingQueries();
 
-    for ( USize Index = 0U; Index < Blocked.size(); )
+    /* Stable in-place partition: ready submissions replay in arrival order, the rest compact to
+       the front. Erasing at the read index made draining a burst quadratic in Blocked size. */
+    const USize BlockedCountAtEntry = Blocked.size();
+    USize BlockedWriteIndex         = 0U;
+    /* Every submission replayed by this pass shares one fence, created after the last replay:
+       fences signal in stream order, so the batch completes exactly when its tail does. Entries
+       are pushed to ActiveFences as they replay (sync still nullptr, assigned below) so a
+       FailAllSubmissions from a terminal callback still sees and fails them. */
+    const USize BatchStartIndex = ActiveFences.size();
+    for ( USize BlockedReadIndex = 0U; BlockedReadIndex < Blocked.size(); ++BlockedReadIndex )
     {
-        const Bool bDependenciesReady = not Algo::AnyOf( Blocked[Index].Waits, [] ( const auto &InWait ) noexcept -> Bool
+        const Bool bDependenciesReady =
+            not Algo::AnyOf( Blocked[BlockedReadIndex].Waits, [] ( const auto &InWait ) noexcept -> Bool
         {
             return not InWait.first or InWait.first->GetValue() < InWait.second;
         } );
-        if ( bDependenciesReady )
+        if ( not bDependenciesReady )
         {
-            FOpenGLSubmission Ready = static_cast<FOpenGLSubmission &&>( Blocked[Index] );
-            Blocked.erase( Blocked.begin() + static_cast<ISize>( Index ) );
-
-            const RHI::FRHIExpected Replayed = Ready.Replay ? Ready.Replay() : RHI::FRHIExpected{};
-            if ( not Replayed )
+            if ( BlockedWriteIndex < BlockedReadIndex )
             {
-                /* D7: a failed replay is terminal. No fence, no signals, no OnComplete. */
-                RetireSubmission( static_cast<FOpenGLSubmission &&>( Ready ), Replayed );
-                continue;
+                Blocked[BlockedWriteIndex] = static_cast<FOpenGLSubmission &&>( Blocked[BlockedReadIndex] );
             }
-
-            GLsync Sync = Dispatch.FenceSync != nullptr ? Dispatch.FenceSync( GlSyncGpuCommandsComplete, 0U ) : nullptr;
-            if ( Dispatch.Flush != nullptr )
-            {
-                Dispatch.Flush();
-            }
-            if ( Sync == nullptr )
-            {
-                /* FenceSync is a required entry point; this is an unreachable fallback. */
-                RetireSubmission( static_cast<FOpenGLSubmission &&>( Ready ), RHI::FRHIExpected{} );
-            }
-            else
-            {
-                FActiveFence Fence;
-                Fence.Sync       = Sync;
-                Fence.Submission = static_cast<FOpenGLSubmission &&>( Ready );
-                ActiveFences.push_back( static_cast<FActiveFence &&>( Fence ) );
-            }
+            ++BlockedWriteIndex;
             continue;
         }
-        ++Index;
+
+        FOpenGLSubmission Ready          = static_cast<FOpenGLSubmission &&>( Blocked[BlockedReadIndex] );
+        const RHI::FRHIExpected Replayed = Ready.Replay ? Ready.Replay() : RHI::FRHIExpected{};
+        if ( not Replayed )
+        {
+            /* D7: a failed replay is terminal. No fence, no signals, no OnComplete. */
+            RetireSubmission( static_cast<FOpenGLSubmission &&>( Ready ), Replayed );
+            continue;
+        }
+
+        FActiveFence Fence;
+        Fence.Submission = static_cast<FOpenGLSubmission &&>( Ready );
+        ActiveFences.push_back( static_cast<FActiveFence &&>( Fence ) );
+    }
+    /* A RetireSubmission callback may have failed every submission (device closure), which
+       clears Blocked underneath this loop; only compact when the vector is untouched. */
+    if ( Blocked.size() == BlockedCountAtEntry )
+    {
+        Blocked.resize( BlockedWriteIndex );
+    }
+
+    if ( ActiveFences.size() > BatchStartIndex )
+    {
+        GLsync Sync = Dispatch.FenceSync != nullptr ? Dispatch.FenceSync( GlSyncGpuCommandsComplete, 0U ) : nullptr;
+        if ( Dispatch.Flush != nullptr )
+        {
+            Dispatch.Flush();
+        }
+        if ( Sync == nullptr )
+        {
+            /* FenceSync is a required entry point; this is an unreachable fallback: retire the
+               batch segment in order, unless a terminal callback cleared the vector beneath us. */
+            const USize ActiveFenceCountAfterBatch = ActiveFences.size();
+            for ( USize BatchIndex = BatchStartIndex; BatchIndex < ActiveFenceCountAfterBatch; ++BatchIndex )
+            {
+                if ( BatchIndex >= ActiveFences.size() )
+                {
+                    break;
+                }
+                FOpenGLSubmission Completed = static_cast<FOpenGLSubmission &&>( ActiveFences[BatchIndex].Submission );
+                RetireSubmission( static_cast<FOpenGLSubmission &&>( Completed ), RHI::FRHIExpected{} );
+            }
+            if ( ActiveFences.size() == ActiveFenceCountAfterBatch )
+            {
+                ActiveFences.resize( BatchStartIndex );
+            }
+        }
+        else
+        {
+            /* Only the first entry of the batch owns the shared sync; the poll scan inherits
+               its status for the nullptr followers, and FailAllSubmissions collects the sync
+               exactly once, from that owner. */
+            ActiveFences[BatchStartIndex].Sync = Sync;
+        }
     }
 
     PollPendingQueries();
 
-    for ( USize Index = 0U; Index < ActiveFences.size(); )
+    /* Fences signal in stream order, so the first timeout ends the scan: no later fence can
+       have signalled. Retired entries form a prefix, erased once below instead of per fence. */
+    const USize ActiveFenceCountAtEntry = ActiveFences.size();
+    USize RetiredFenceCount             = 0U;
+    EFenceWaitStatus LastWaitStatus     = EFenceWaitStatus::Failed;
+    Bool bHasLastWaitStatus             = false;
+    for ( USize FenceIndex = 0U; FenceIndex < ActiveFences.size(); ++FenceIndex )
     {
-        FActiveFence &Fence               = ActiveFences[Index];
-        const GLenum Status               = Dispatch.ClientWaitSync( Fence.Sync, GlSyncFlushCommandsBit, 0ULL );
-        const EFenceWaitStatus WaitStatus = ClassifyFenceWaitStatus( Status );
+        /* Batch followers carry a nullptr sync and inherit their owner's status: the owner is
+           polled first in this same scan, and a timeout breaks before any follower is reached. */
+        EFenceWaitStatus WaitStatus = EFenceWaitStatus::Failed;
+        if ( ActiveFences[FenceIndex].Sync != nullptr )
+        {
+            const GLenum Status = Dispatch.ClientWaitSync( ActiveFences[FenceIndex].Sync, GlSyncFlushCommandsBit, 0ULL );
+            WaitStatus          = ClassifyFenceWaitStatus( Status );
+            LastWaitStatus      = WaitStatus;
+            bHasLastWaitStatus  = true;
+        }
+        else if ( bHasLastWaitStatus )
+        {
+            WaitStatus = LastWaitStatus;
+        }
         if ( WaitStatus == EFenceWaitStatus::Timeout )
         {
-            ++Index;
-            continue;
+            break;
         }
-        if ( Dispatch.DeleteSync != nullptr )
+        if ( ActiveFences[FenceIndex].Sync != nullptr and Dispatch.DeleteSync != nullptr )
         {
-            Dispatch.DeleteSync( Fence.Sync );
+            Dispatch.DeleteSync( ActiveFences[FenceIndex].Sync );
         }
-        FOpenGLSubmission Completed = static_cast<FOpenGLSubmission &&>( Fence.Submission );
-        ActiveFences.erase( ActiveFences.begin() + static_cast<ISize>( Index ) );
+        FOpenGLSubmission Completed = static_cast<FOpenGLSubmission &&>( ActiveFences[FenceIndex].Submission );
+        /* Consumed before RetireSubmission: its entry is erased lazily below, and a closure
+           callback failing every submission must not delete this sync a second time. */
+        ActiveFences[FenceIndex].Sync = nullptr;
+        ++RetiredFenceCount;
 
         if ( WaitStatus == EFenceWaitStatus::Failed )
         {
@@ -574,9 +633,23 @@ void Lumen::RHIOpenGL::FOpenGLContext::StepScheduler () noexcept
             RetireSubmission(
                 static_cast<FOpenGLSubmission &&>( Completed ),
                 TUnexpected( RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Queue, "OpenGL fence wait failed." ) ) );
-            continue;
         }
-        RetireSubmission( static_cast<FOpenGLSubmission &&>( Completed ), RHI::FRHIExpected{} );
+        else
+        {
+            RetireSubmission( static_cast<FOpenGLSubmission &&>( Completed ), RHI::FRHIExpected{} );
+        }
+
+        if ( ActiveFences.size() != ActiveFenceCountAtEntry )
+        {
+            /* A terminal callback failed every remaining fence (device closure): the vector
+               was cleared underneath us, so there is no prefix left to erase. */
+            RetiredFenceCount = 0U;
+            break;
+        }
+    }
+    if ( RetiredFenceCount > 0U )
+    {
+        ActiveFences.erase( ActiveFences.begin(), ActiveFences.begin() + static_cast<ISize>( RetiredFenceCount ) );
     }
 }
 
