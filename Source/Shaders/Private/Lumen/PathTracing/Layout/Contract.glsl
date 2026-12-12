@@ -3,6 +3,9 @@
  * @brief Constants shared with the C++ pass: binding points and traversal limits.
  * @details Mirrored by Renderer/PathTracing/PathTracingConstants.hpp. Uniform buffers, storage buffers and
  *          texture units are separate binding spaces, so the same index may appear in several groups.
+ *          Stage roots include FrameParams.glsl/SceneBuffers.glsl exactly once before any path tracing
+ *          library: libraries must never include those interface headers themselves (the expander is
+ *          verbatim and reflection does not evaluate include guards; see Accumulate.frag).
  */
 
 #ifndef LUMEN_PT_LAYOUT_CONTRACT_GLSL

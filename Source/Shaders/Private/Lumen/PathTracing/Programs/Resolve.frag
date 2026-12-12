@@ -22,7 +22,7 @@ void main ()
      *       nearest-neighbour upscale.
      */
     const ivec2 LastTexel = ivec2( Frame.Resolve.InternalExtent ) - ivec2( 1 );
-    const ivec2 Texel     = clamp( ivec2( gl_FragCoord.xy / Frame.Resolve.RenderScale ), ivec2( 0 ), LastTexel );
+    const ivec2 Texel     = clamp( ivec2( gl_FragCoord.xy * Frame.Resolve.RenderScale ), ivec2( 0 ), LastTexel );
 
     vec3 Radiance = texelFetch( Accumulation, Texel, 0 ).rgb;
     if ( !IsFinite( Radiance ) )

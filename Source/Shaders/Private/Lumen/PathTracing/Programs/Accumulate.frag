@@ -5,9 +5,18 @@
 
 #version 460 core
 
+/**
+ * INFO: Interface layout headers are included exactly once, here, before every path tracing
+ *       library: the expander emits inclusions verbatim and ShaderCompiler reflection does not
+ *       evaluate include guards, so a library must never include them itself (the driver still
+ *       honours the guards, which is why function-level deduplication needs nothing else).
+ */
+
+#include <Lumen/PathTracing/Layout/FrameParams.glsl>
+#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
+
 #include <Lumen/PathTracing/Integrator/Camera.glsl>
 #include <Lumen/PathTracing/Integrator/PathIntegrator.glsl>
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
 
 #include <Lumen/Random/Pcg.glsl>
 

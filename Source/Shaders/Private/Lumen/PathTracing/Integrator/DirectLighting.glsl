@@ -11,7 +11,6 @@
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
 
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
 #include <Lumen/PathTracing/Lighting/EmissiveLights.glsl>
 #include <Lumen/PathTracing/Lighting/LightSample.glsl>
 #include <Lumen/PathTracing/Lighting/Sun.glsl>

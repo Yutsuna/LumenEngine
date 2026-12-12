@@ -11,7 +11,6 @@
 #include <Lumen/Random/Pcg.glsl>
 
 #include <Lumen/PathTracing/Integrator/DirectLighting.glsl>
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
 #include <Lumen/PathTracing/Lighting/Sky.glsl>
 #include <Lumen/PathTracing/Material/Bsdf.glsl>
 #include <Lumen/PathTracing/Scene/Bvh.glsl>

@@ -8,8 +8,6 @@
 
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Geometry/Ray.glsl>
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
-#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
 
 /**
  * @struct FHit

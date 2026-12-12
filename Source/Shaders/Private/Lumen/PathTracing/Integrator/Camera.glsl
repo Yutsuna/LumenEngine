@@ -9,8 +9,6 @@
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
-
 /**
  * @brief Ray through a continuous position of the accumulation target.
  * @param InPixelPosition Position in pixels, origin at the lower-left corner, (0.5, 0.5) being the centre of the first pixel.

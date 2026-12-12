@@ -7,7 +7,6 @@
 #define LUMEN_PT_LIGHTING_SKY_GLSL
 
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
 #include <Lumen/PathTracing/Lighting/Clouds.glsl>
 #include <Lumen/PathTracing/Lighting/Sun.glsl>
 

@@ -6,8 +6,6 @@
 #ifndef LUMEN_PT_SCENE_SURFACE_GLSL
 #define LUMEN_PT_SCENE_SURFACE_GLSL
 
-#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
-
 /**
  * @struct FSurface
  * @brief Surface description as the shading code consumes it.

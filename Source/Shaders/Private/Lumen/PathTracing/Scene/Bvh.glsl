@@ -11,8 +11,6 @@
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Geometry/Triangle.glsl>
 
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
-#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 
 /**

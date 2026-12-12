@@ -8,8 +8,6 @@
 
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
-#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
 #include <Lumen/PathTracing/Lighting/LightSample.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
 #include <Lumen/Random/Pcg.glsl>

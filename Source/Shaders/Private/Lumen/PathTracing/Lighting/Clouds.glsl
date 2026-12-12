@@ -9,7 +9,6 @@
 
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Noise/ValueNoise.glsl>
-#include <Lumen/PathTracing/Layout/FrameParams.glsl>
 
 /** Metres covered by one cell of the base noise octave. */
 const float CloudsMetresPerCell = 250.0;
