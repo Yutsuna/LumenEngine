@@ -297,42 +297,77 @@ namespace
         LUMEN_LOG_DISPLAY( LogPathTracingBenchmark, "Benchmarking 720p 1 spp path tracing on adapter '{}'.",
                            Renderer.GetDeviceName() );
 
-        UInt64 FrameIndex = 0ULL;
-        for ( auto _ : State )
+        UInt64 NextFrameIndex = 1ULL;
+
+        /**
+         * INFO: Frame time is measured as steady-state throughput, not by timing one frame's
+         *       completion. Per-frame completion signaling cannot isolate a single cycle in this
+         *       pipeline: LastCompletedTimeline for a frame is only published by the NEXT frame's
+         *       CompletePrevious, and that carrier frame is itself a full GPU frame whose tail the
+         *       measured frame's submission then pays for — every status-based protocol bills ~2
+         *       cycles per frame. Counting timeline completions over a window of consecutive
+         *       frames bills exactly the submission interval the engine sustains under its
+         *       one-frame-in-flight backpressure, which is the frame cycle the gate constrains.
+         * INFO: The window floods requests with advancing indices (the OpenGL tests' re-request
+         *       shape): a request dropped by a still-running frame carries no state and simply
+         *       re-arms on the next poll, and the index advances only once consumed. In steady
+         *       state every submission is one demo frame, so timeline deltas count frames exactly.
+         * INFO: FRenderFrameStatus::Result is never the completion signal: in a continuous loop
+         *       the probe inside SubmitFrame always times out on the just-submitted frame and
+         *       overwrites the ReadbackReady result CompletePrevious had just published.
+         * INFO: The polls are busy yields, not sleeps: a millisecond sleep quantizes the observation
+         *       to the OS timer tick and would bill that tick as frame time.
+         * INFO: The spin is bounded: a window whose completions never arrive is a named failure,
+         *       never a silent hang (asserts are compiled out in the optimized build this
+         *       benchmark exists for).
+         */
+        const auto MeasureCompletions = [&Renderer, &NextFrameIndex] ( const UInt64 InCompletionCount ) noexcept( false )
         {
-            ++FrameIndex;
-            /**
-             * INFO: Re-request the frame on every poll: a still-running previous frame drops the
-             *       command, and the fresh request is what re-arms the render thread's completion
-             *       probe. One benchmark iteration ends when a frame fully completes.
-             * INFO: The spin is bounded: a frame that neither completes nor reports an error within
-             *       the deadline is a named failure, never a silent hang (asserts are compiled out in
-             *       the optimized build this benchmark exists for).
-             */
-            const Float64 FrameDeadlineSeconds = HAL::FPlatformTime::Seconds() + 120.0;
+            Renderer.SwapStatusBuffers();
+            const UInt64 BaselineTimeline       = Renderer.GetStatus().LastCompletedTimeline;
+            const UInt64 TargetTimeline         = BaselineTimeline + InCompletionCount;
+            const Float64 WindowDeadlineSeconds = HAL::FPlatformTime::Seconds() + 120.0;
             while ( true )
             {
-                static_cast<void>( Renderer.RequestRender( FrameIndex ) );
+                static_cast<void>( Renderer.RequestRender( NextFrameIndex ) );
                 Renderer.SwapStatusBuffers();
                 const FRenderFrameStatus &Status = Renderer.GetStatus();
-                if ( Status.Result == ERenderFrameResult::Completed or Status.Result == ERenderFrameResult::ReadbackReady )
+                if ( Status.LastConsumedFrame >= NextFrameIndex )
                 {
-                    Benchmarks::DoNotOptimize( Status.DrawCallCount );
+                    ++NextFrameIndex;
+                }
+                if ( Status.LastCompletedTimeline >= TargetTimeline )
+                {
+                    Benchmarks::DoNotOptimize( Status.LastCompletedTimeline );
                     break;
                 }
                 if ( Status.Result == ERenderFrameResult::RHIError or Status.Result == ERenderFrameResult::GraphError or
                      Status.Result == ERenderFrameResult::CapacityExceeded )
                 {
-                    throw std::runtime_error(
-                        std::format( "path tracing frame {} failed: {}", FrameIndex, Meta::EnumName( Status.Result ) ) );
+                    throw std::runtime_error( std::format( "path tracing frame failed: {}", Meta::EnumName( Status.Result ) ) );
                 }
-                if ( HAL::FPlatformTime::Seconds() > FrameDeadlineSeconds )
+                if ( HAL::FPlatformTime::Seconds() > WindowDeadlineSeconds )
                 {
-                    throw std::runtime_error(
-                        std::format( "path tracing frame {} neither completed nor errored within 120 s", FrameIndex ) );
+                    throw std::runtime_error( std::format( "path tracing completions stalled at {} of {} within 120 s",
+                                                           Status.LastCompletedTimeline - BaselineTimeline, InCompletionCount ) );
                 }
-                HAL::FPlatformTime::Sleep( 0.001 );
+                FThread::Yield();
             }
+        };
+
+        /**
+         * INFO: Warmup outside the timed loop: the first frames on a fresh renderer pay the scene
+         *       build/upload and pipeline warmup, which the frame-time gate must not bill as
+         *       steady-state cost. Eight completions settle the pipeline before State runs.
+         */
+        MeasureCompletions( 8ULL );
+
+        constexpr UInt64 FramesPerIteration = 32ULL;
+        State.SetItemsPerIteration( FramesPerIteration );
+
+        for ( auto _ : State )
+        {
+            MeasureCompletions( FramesPerIteration );
         }
 
         Renderer.RequestStop();

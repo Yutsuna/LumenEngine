@@ -1,6 +1,6 @@
 /**
  * @file PathTracingBvh.cpp
- * @brief Implements the deterministic scene flattener, median BVH and CPU ray queries.
+ * @brief Implements the deterministic scene flattener, surface-area-heuristic BVH and CPU ray queries.
  */
 
 #include <Renderer/PathTracing/PathTracingBvh.hpp>
@@ -384,10 +384,168 @@ void EmitLeafNode ( const Lumen::UInt32 InNodeIndex,
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> BuildMedianBvh ( const Lumen::TVector<FWorkTriangle> &InWork,
-                                                               const Lumen::PathTracing::FPTBuildOptions &InOptions,
-                                                               Lumen::PathTracing::FPTScene &InOutScene,
-                                                               Lumen::TVector<Lumen::UInt32> &OutSourceToOutput ) noexcept
+/** @brief Number of centroid bins swept by the surface-area-heuristic split. */
+constexpr Lumen::UInt32 SahBinCount = 16U;
+
+/** @brief Surface area of a non-empty bounds box; empty accumulated boxes never reach here (count-guarded). */
+inline Lumen::Float32 BoundsSurfaceArea ( const Lumen::Maths::FAabb3f &InBounds ) noexcept
+{
+    const Lumen::Maths::FVec3f Extent = InBounds.Extent();
+    return 2.0F * ( Extent.X * Extent.Y + Extent.Y * Extent.Z + Extent.Z * Extent.X );
+}
+
+/**
+ * @brief Median-split fallback: sort the range by centroid on Axis and return the mid index.
+ * @details Used only when every centroid coincides (SAH has no plane to sweep); halving the range
+ *          still guarantees progress toward the depth cap.
+ */
+inline Lumen::UInt32 MedianSplitMiddle ( const Lumen::TVector<FWorkTriangle> &InWork,
+                                         Lumen::TVector<Lumen::UInt32> &InOrder,
+                                         const Lumen::UInt32 InBegin,
+                                         const Lumen::UInt32 InEnd,
+                                         const Lumen::USize InAxis ) noexcept
+{
+    const Lumen::USize BeginIndex = static_cast<Lumen::USize>( InBegin );
+    const Lumen::USize Count      = static_cast<Lumen::USize>( InEnd - InBegin );
+    Lumen::Algo::Sort( Lumen::TSpan<Lumen::UInt32>{ InOrder.data() + BeginIndex, Count },
+                       [&InWork, InAxis] ( const Lumen::UInt32 InLeft, const Lumen::UInt32 InRight ) noexcept -> Lumen::Bool
+    {
+        return InWork[InLeft].Centroid[InAxis] < InWork[InRight].Centroid[InAxis];
+    } );
+    return InBegin + static_cast<Lumen::UInt32>( Count / 2ULL );
+}
+
+/**
+ * @brief Partitions the range at the split minimizing the binned surface-area heuristic (SAH) cost
+ *        and returns the middle index. Order[Begin, Middle) goes left, [Middle, End) right.
+ * @details Triangles are binned by centroid along the largest centroid-extent axis; the sweep scores
+ *          SA(left)*count(left) + SA(right)*count(right) over every bin boundary with both sides
+ *          non-empty (ties keep the lowest split, so the build stays deterministic). Unlike a median
+ *          split, SAH isolates huge triangles (a ground plane) into cheap company instead of letting
+ *          their bounds inflate every node on the path. Degenerate centroid extents fall back to a
+ *          median split.
+ */
+inline Lumen::UInt32 SahSplitMiddle ( const Lumen::TVector<FWorkTriangle> &InWork,
+                                      Lumen::TVector<Lumen::UInt32> &InOrder,
+                                      const Lumen::UInt32 InBegin,
+                                      const Lumen::UInt32 InEnd ) noexcept
+{
+    Lumen::Maths::FAabb3f CentroidBounds = Lumen::Maths::FAabb3f::Empty();
+    for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
+    {
+        CentroidBounds.Extend( InWork[InOrder[Index]].Centroid );
+    }
+
+    const Lumen::USize Axis         = LargestExtentAxis( CentroidBounds.Extent() );
+    const Lumen::Float32 AxisMin    = CentroidBounds.Min[Axis];
+    const Lumen::Float32 AxisExtent = CentroidBounds.Extent()[Axis];
+    if ( not( AxisExtent > 0.0F ) ) [[unlikely]]
+    {
+        return MedianSplitMiddle( InWork, InOrder, InBegin, InEnd, Axis );
+    }
+
+    struct FBin final
+    {
+        Lumen::UInt32 Count          = 0U;
+        Lumen::Maths::FAabb3f Bounds = Lumen::Maths::FAabb3f::Empty();
+    };
+    Lumen::TArray<FBin, SahBinCount> Bins;
+
+    const auto BinIndexOf = [&InWork, Axis, AxisMin, AxisExtent] ( const Lumen::UInt32 InTriangleIndex ) noexcept -> Lumen::UInt32
+    {
+        const Lumen::Float32 Normalized = ( InWork[InTriangleIndex].Centroid[Axis] - AxisMin ) / AxisExtent;
+        const Lumen::UInt32 Bin         = static_cast<Lumen::UInt32>( Normalized * static_cast<Lumen::Float32>( SahBinCount ) );
+        return Lumen::Maths::Min( Bin, SahBinCount - 1U );
+    };
+
+    for ( Lumen::UInt32 Index = InBegin; Index < InEnd; ++Index )
+    {
+        const Lumen::UInt32 BinIndex = BinIndexOf( InOrder[Index] );
+        FBin &Bin                    = Bins[BinIndex];
+        ++Bin.Count;
+        const FWorkTriangle &Triangle = InWork[InOrder[Index]];
+        for ( Lumen::USize Corner = 0ULL; Corner < 3ULL; ++Corner )
+        {
+            Bin.Bounds.Extend( Triangle.Vertices[Corner] );
+        }
+    }
+
+    /* Suffix aggregates so each candidate split reads both sides in O(1). */
+    Lumen::TArray<Lumen::UInt32, SahBinCount + 1ULL> RightCounts;
+    Lumen::TArray<Lumen::Maths::FAabb3f, SahBinCount + 1ULL> RightBounds;
+    for ( Lumen::USize Bin = 0ULL; Bin <= SahBinCount; ++Bin )
+    {
+        RightCounts[Bin] = 0U;
+        RightBounds[Bin] = Lumen::Maths::FAabb3f::Empty();
+    }
+    for ( Lumen::ISize Bin = static_cast<Lumen::ISize>( SahBinCount ) - 1; Bin >= 0; --Bin )
+    {
+        const Lumen::USize Current = static_cast<Lumen::USize>( Bin );
+        RightCounts[Current]       = RightCounts[Current + 1ULL] + Bins[Current].Count;
+        RightBounds[Current]       = RightBounds[Current + 1ULL];
+        if ( Bins[Current].Count > 0U )
+        {
+            RightBounds[Current].Extend( Bins[Current].Bounds.Min );
+            RightBounds[Current].Extend( Bins[Current].Bounds.Max );
+        }
+    }
+
+    Lumen::UInt32 BestSplitBin       = SahBinCount - 1U;
+    Lumen::Float32 BestCost          = 0.0F;
+    Lumen::Bool bFoundSplit          = false;
+    Lumen::UInt32 LeftCount          = 0U;
+    Lumen::Maths::FAabb3f LeftBounds = Lumen::Maths::FAabb3f::Empty();
+    for ( Lumen::USize Bin = 0ULL; Bin + 1ULL < SahBinCount; ++Bin )
+    {
+        LeftCount += Bins[Bin].Count;
+        if ( Bins[Bin].Count > 0U )
+        {
+            LeftBounds.Extend( Bins[Bin].Bounds.Min );
+            LeftBounds.Extend( Bins[Bin].Bounds.Max );
+        }
+        const Lumen::UInt32 RightCount = RightCounts[Bin + 1ULL];
+        if ( LeftCount == 0U or RightCount == 0U )
+        {
+            continue;
+        }
+        const Lumen::Float32 Cost = BoundsSurfaceArea( LeftBounds ) * static_cast<Lumen::Float32>( LeftCount ) +
+                                    BoundsSurfaceArea( RightBounds[Bin + 1ULL] ) * static_cast<Lumen::Float32>( RightCount );
+        if ( not bFoundSplit or Cost < BestCost )
+        {
+            BestCost     = Cost;
+            BestSplitBin = static_cast<Lumen::UInt32>( Bin );
+            bFoundSplit  = true;
+        }
+    }
+
+    if ( not bFoundSplit ) [[unlikely]]
+    {
+        return MedianSplitMiddle( InWork, InOrder, InBegin, InEnd, Axis );
+    }
+
+    Lumen::UInt32 Left  = InBegin;
+    Lumen::UInt32 Right = InEnd;
+    while ( Left < Right )
+    {
+        if ( BinIndexOf( InOrder[Left] ) <= BestSplitBin )
+        {
+            ++Left;
+        }
+        else
+        {
+            --Right;
+            std::swap( InOrder[Left], InOrder[Right] );
+        }
+    }
+    return Left;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> BuildBvh ( const Lumen::TVector<FWorkTriangle> &InWork,
+                                                         const Lumen::PathTracing::FPTBuildOptions &InOptions,
+                                                         Lumen::PathTracing::FPTScene &InOutScene,
+                                                         Lumen::TVector<Lumen::UInt32> &OutSourceToOutput ) noexcept
 {
     Lumen::TVector<Lumen::UInt32> Order;
     Order.reserve( InWork.size() );
@@ -434,15 +592,7 @@ Lumen::TExpected<void, Lumen::FRendererError> BuildMedianBvh ( const Lumen::TVec
             continue;
         }
 
-        const Lumen::USize Axis       = LargestExtentAxis( Bounds.Extent() );
-        const Lumen::USize BeginIndex = static_cast<Lumen::USize>( Range.Begin );
-        Lumen::Algo::Sort( Lumen::TSpan<Lumen::UInt32>{ Order.data() + BeginIndex, static_cast<Lumen::USize>( Count ) },
-                           [&InWork, Axis] ( const Lumen::UInt32 InLeft, const Lumen::UInt32 InRight ) noexcept -> Lumen::Bool
-        {
-            return InWork[InLeft].Centroid[Axis] < InWork[InRight].Centroid[Axis];
-        } );
-
-        const Lumen::UInt32 Middle          = Range.Begin + Count / 2U;
+        const Lumen::UInt32 Middle          = SahSplitMiddle( InWork, Order, Range.Begin, Range.End );
         const Lumen::UInt32 LeftChildIndex  = static_cast<Lumen::UInt32>( InOutScene.Nodes.size() );
         const Lumen::UInt32 RightChildIndex = LeftChildIndex + 1U;
         LUMEN_ASSERT( RightChildIndex == LeftChildIndex + 1U );
@@ -536,7 +686,7 @@ Lumen::TExpected<Lumen::PathTracing::FPTScene, Lumen::FRendererError> Lumen::Pat
     }
 
     TVector<UInt32> SourceToOutput;
-    LUMEN_TRY( BuildMedianBvh( Work, InOptions, Scene, SourceToOutput ) );
+    LUMEN_TRY( BuildBvh( Work, InOptions, Scene, SourceToOutput ) );
     ExtractEmissives( Work, SourceToOutput, Scene.Surfaces, Scene.Emissives );
     return Scene;
 }
