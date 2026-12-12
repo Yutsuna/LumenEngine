@@ -85,18 +85,11 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     SnapshotStream = InDesc.SnapshotStream;
 
     /**
-     * INFO: Create frame resources, preferring an injected swapchain when available.
+     * INFO: Snapshot control-time environment and test override before creating frame resources.
      */
 
-    const TSharedPtr<RHI::IRHISwapchain> Swapchain = InjectedSwapchain.IsValid() ? InjectedSwapchain : Backend.Swapchain;
-    LUMEN_EXPECT( FrameResources, CreateRenderFrameResources( *Device, InDesc, Extent, Swapchain ) );
-    Resources.Emplace( std::move( FrameResources ) );
-
-    /**
-     * INFO: Reset asset storage, upload pending assets, and initialize the optional feature.
-     */
-
-    Assets.Reset( InDesc.ProxyCapacity, InDesc.AssetCapacity );
+    TOptional<Maths::FVec3f> InitialSkyOverride;
+    Assets.Reset( InDesc.ProxyCapacity, InDesc.AssetCapacity, InDesc.Technique == ERenderTechnique::PathTracing );
     {
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
         AssetInbox.clear();
@@ -106,7 +99,17 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
             LUMEN_TRY( PendingEnvironment->Validate() );
             RenderEnvironment = *PendingEnvironment;
         }
+        InitialSkyOverride = PendingSkyOverrideForTest;
     }
+
+    /**
+     * INFO: Create frame resources, preferring an injected swapchain when available.
+     */
+
+    const TSharedPtr<RHI::IRHISwapchain> Swapchain = InjectedSwapchain.IsValid() ? InjectedSwapchain : Backend.Swapchain;
+    LUMEN_EXPECT( FrameResources, CreateRenderFrameResources( *Device, InDesc, Extent, Swapchain, InitialSkyOverride ) );
+    Resources.Emplace( std::move( FrameResources ) );
+
     LUMEN_TRY( Assets.UploadPending( *Device, Resources->Channel.GetQueue() ) );
     LUMEN_TRY( Assets.ActivatePendingMaterials() );
     Resources->Channel.SyncTimeline();
@@ -115,7 +118,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     {
         LUMEN_TRY( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
     }
-    Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device );
+    Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device, RenderEnvironment );
 
     /**
      * INFO: Start the executor with the configured command capacity and initial extent.
@@ -505,12 +508,6 @@ void Lumen::FRendererSession::DrainAssetInbox () noexcept
     }
     if ( not Backend.Device or not Resources )
     {
-        /**
-         * INFO: Unreachable in the current lifecycle (commands only run post-Start, when both
-         *       exist), but swapped items must never be silently destroyed: re-queue them at
-         *       the front so the no-loss invariant survives any future lifecycle change.
-         */
-
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
         AssetInbox.insert( AssetInbox.begin(), std::make_move_iterator( Items.begin() ), std::make_move_iterator( Items.end() ) );
         return;
@@ -568,6 +565,12 @@ void Lumen::FRendererSession::DrainAssetInbox () noexcept
         case EAssetInboxKind::EnvironmentUpdate:
             RenderEnvironment = Item.Environment;
             break;
+        case EAssetInboxKind::TestSkyOverride:
+            if ( Loop )
+            {
+                Loop->SetPathTracingSkyOverrideForTest( Item.SkyOverride );
+            }
+            break;
         }
     }
 
@@ -580,6 +583,23 @@ void Lumen::FRendererSession::DrainAssetInbox () noexcept
     {
         Loop->EvictUnusedPipelines();
     }
+}
+
+/* */
+
+void Lumen::FRendererSession::SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept
+{
+    if ( Executor.IsRunning() )
+    {
+        FAssetInboxItem Item;
+        Item.Kind        = EAssetInboxKind::TestSkyOverride;
+        Item.SkyOverride = InRadiance;
+        static_cast<void>( PublishAssetItem( std::move( Item ) ) );
+        return;
+    }
+
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+    PendingSkyOverrideForTest = InRadiance;
 }
 
 /* */
@@ -605,4 +625,12 @@ Lumen::USize Lumen::FRendererInternalAccess::GetPipelineCacheSize ( FRenderer &I
 {
     FRendererSession &Session = Get( InRenderer );
     return Session.Loop ? Session.Loop->GetPipelineCacheSize() : 0ULL;
+}
+
+/* */
+
+void Lumen::FRendererInternalAccess::SetUniformSkyOverrideForTest ( FRenderer &InRenderer,
+                                                                    const TOptional<Maths::FVec3f> &InRadiance ) noexcept
+{
+    Get( InRenderer ).SetUniformSkyOverrideForTest( InRadiance );
 }

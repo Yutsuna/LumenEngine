@@ -55,10 +55,12 @@ Lumen::FRendererAssets::FRendererAssets () noexcept : Proxies( 256ULL ), Assets(
 
 /* */
 
-void Lumen::FRendererAssets::Reset ( const USize InProxyCapacity, const USize InAssetCapacity ) noexcept
+void Lumen::FRendererAssets::Reset ( const USize InProxyCapacity,
+                                     const USize InAssetCapacity,
+                                     const Bool bInRetainCpuGeometry ) noexcept
 {
     Proxies       = FRenderProxyRegistry( InProxyCapacity );
-    Assets        = FRenderAssetRegistry( InAssetCapacity );
+    Assets        = FRenderAssetRegistry( InAssetCapacity, bInRetainCpuGeometry );
     AssetCapacity = InAssetCapacity;
     PendingGeometry.reserve( InAssetCapacity );
     /**
@@ -68,6 +70,7 @@ void Lumen::FRendererAssets::Reset ( const USize InProxyCapacity, const USize In
     PendingMaterials.reserve( InAssetCapacity );
     Materials.clear();
     Materials.reserve( InAssetCapacity );
+    ++Revision;
 }
 
 /* */
@@ -116,11 +119,6 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPend
 {
     for ( const FPendingGeometry &Geometry : PendingGeometry )
     {
-
-        /**
-         * INFO: Reserving space for the pending geometry.
-         */
-
         const TSpan<const Maths::FVec3f> Positions = { Geometry.Positions.data(), Geometry.Positions.size() };
         const TSpan<const Maths::FVec3f> Colors    = { Geometry.Colors.data(), Geometry.Colors.size() };
         const TSpan<const Maths::FVec3f> Normals   = { Geometry.Normals.data(), Geometry.Normals.size() };
@@ -149,6 +147,14 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPend
             return MakeUnexpected( FRendererError{ .Code = Converted.Code, .Message = std::move( Message ) } );
         }
     }
+
+    /**
+     * INFO: Pending CPU copies are no longer needed once uploaded (path tracing sessions retain
+     *       their CPU copies inside FRenderAssetRegistry directly).
+     */
+    PendingGeometry.clear();
+    PendingGeometry.shrink_to_fit();
+    ++Revision;
     return {};
 }
 
@@ -163,6 +169,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadGeom
      */
 
     LUMEN_TRY( Assets.Register( InDevice, InQueue, InDesc ) );
+    ++Revision;
     return {};
 }
 
@@ -192,6 +199,7 @@ Lumen::FRendererAssets::RegisterMaterial ( const FRenderMaterialAssetDesc &InDes
 
     Materials.push_back(
         FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Surface = InDesc.Surface, .Cull = InDesc.Cull } );
+    ++Revision;
     return {};
 }
 
@@ -247,6 +255,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::ActivatePe
         Materials.push_back( std::move( Material ) );
     }
     PendingMaterials.clear();
+    ++Revision;
     return {};
 }
 
@@ -254,7 +263,12 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::ActivatePe
 
 Lumen::Bool Lumen::FRendererAssets::ReleaseGeometry ( const FRenderGeometryId InId ) noexcept
 {
-    return Assets.Unregister( InId );
+    if ( Assets.Unregister( InId ) )
+    {
+        ++Revision;
+        return true;
+    }
+    return false;
 }
 
 /* */
@@ -272,6 +286,7 @@ Lumen::TOptional<Lumen::FRenderMaterialAsset> Lumen::FRendererAssets::ReleaseMat
         {
             FRenderMaterialAsset Released = std::move( Materials[Index] );
             Materials.erase( Materials.begin() + static_cast<ISize>( Index ) );
+            ++Revision;
             return TOptional<FRenderMaterialAsset>( std::move( Released ) );
         }
     }
@@ -322,11 +337,6 @@ Lumen::TSpan<const Lumen::FRenderMaterialAsset> Lumen::FRendererAssets::GetMater
 
 const Lumen::FRenderMaterialAsset *Lumen::FRendererAssets::FindMaterial ( const FRenderMaterialId InId ) const noexcept
 {
-    /**
-     * INFO: Linear scan: the material count is bounded by the session asset capacity and this
-     *       runs once per drawn proxy, against a handful of distinct materials in practice.
-     */
-
     for ( const FRenderMaterialAsset &Material : Materials )
     {
         if ( Material.Id == InId )
@@ -335,4 +345,11 @@ const Lumen::FRenderMaterialAsset *Lumen::FRendererAssets::FindMaterial ( const 
         }
     }
     return nullptr;
+}
+
+/* */
+
+Lumen::UInt64 Lumen::FRendererAssets::GetRevision () const noexcept
+{
+    return Revision;
 }

@@ -59,7 +59,7 @@ public:
 
 public:
 
-    void Reset ( USize InProxyCapacity, USize InAssetCapacity ) noexcept;
+    void Reset ( USize InProxyCapacity, USize InAssetCapacity, Bool bInRetainCpuGeometry = false ) noexcept;
 
 public:
 
@@ -77,7 +77,7 @@ public:
 
 public:
 
-    /** @brief Uploads pending geometry to the renderer. */
+    /** @brief Uploads pending geometry to the renderer and releases its pending CPU copies on success. */
     [[nodiscard]] TExpected<void, FRendererError> UploadPending ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue ) noexcept;
 
     /** @brief Uploads one geometry immediately; the dynamic (render-thread) counterpart of RegisterGeometry. */
@@ -111,6 +111,9 @@ public:
     /** @brief Returns the material assets managed by this asset registry. */
     [[nodiscard]] TSpan<const FRenderMaterialAsset> GetMaterials () const noexcept;
 
+    /** @brief Monotonic asset-registry revision bumped on every mutation. */
+    [[nodiscard]] UInt64 GetRevision () const noexcept;
+
 private:
 
     struct FPendingGeometry final
@@ -128,6 +131,7 @@ private:
     FRenderAssetRegistry Assets;
     TVector<FRenderMaterialAsset> Materials;
     USize AssetCapacity = 64ULL;
+    UInt64 Revision     = 1ULL;
 };
 
 } // namespace Lumen

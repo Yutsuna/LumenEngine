@@ -7,6 +7,7 @@
 
 #include <Core/CoreTypes.hpp>
 #include <Maths/Vec.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 
 #include <cstddef>
 
@@ -17,28 +18,31 @@ namespace PathTracing
 {
 
     /**
-     * Binding points
+     * @enum EPTSceneBufferSlot
+     * @brief Canonical ordering of the six scene storage buffers consumed by the path tracer.
      */
+    enum class EPTSceneBufferSlot : USize
+    {
+        Nodes = 0ULL,
+        Triangles,
+        Normals,
+        NormalIndices,
+        Surfaces,
+        Emissives,
+        Count,
+    };
 
-    inline constexpr UInt32 BindingFrameParams         = 0U;
-    inline constexpr UInt32 BindingNodes               = 0U;
-    inline constexpr UInt32 BindingTriangles           = 1U;
-    inline constexpr UInt32 BindingNormals             = 2U;
-    inline constexpr UInt32 BindingNormalIndices       = 3U;
-    inline constexpr UInt32 BindingSurfaces            = 4U;
-    inline constexpr UInt32 BindingEmissives           = 5U;
-    inline constexpr UInt32 BindingHistoryTexture      = 0U;
-    inline constexpr UInt32 BindingAccumulationTexture = 0U;
+    inline constexpr USize SceneBufferSlotCount         = static_cast<USize>( EPTSceneBufferSlot::Count );
+    inline constexpr UInt32 MaxBvhDepth                 = 32U;
+    inline constexpr UInt32 MaxBouncesLimit             = 32U;
+    inline constexpr Float32 DefaultRayEpsilon          = 1.0e-4F;
+    inline constexpr Float32 DefaultMaxRadiance         = 32.0F;
+    inline constexpr UInt32 DefaultRussianRouletteDepth = 3U;
 
-    inline constexpr UInt32 MaxBvhDepth     = 32U;
-    inline constexpr UInt32 MaxBouncesLimit = 32U;
-
+    static_assert( SceneBufferSlotCount == static_cast<USize>( FRenderPathTracingShaderSet::ExpectedSceneBufferCount ),
+                   "Scene buffer count must match the public shader contract." );
     static_assert( sizeof( Maths::FVec3f ) == 12ULL and alignof( Maths::FVec3f ) == 4ULL,
                    "std140/std430 vec3 packing relies on a 12-byte, 4-aligned vector" );
-
-    /**
-     * Frame parameters (std140, one uniform block)
-     */
 
     /**
      * @struct FPTCameraParams
@@ -65,7 +69,7 @@ namespace PathTracing
         Maths::FVec3f Direction;
         Float32 CosAngularRadius = 1.0F;
         Maths::FVec3f Irradiance;
-        Float32 SolidAngle = 0.0F; /**< 2 pi ( 1 - CosAngularRadius ), computed in double precision. */
+        Float32 SolidAngle = 0.0F;
     };
 
     /**
@@ -107,9 +111,9 @@ namespace PathTracing
         UInt32 SampleIndex          = 0U;
         UInt32 HistoryCount         = 0U;
         UInt32 MaxBounces           = 1U;
-        UInt32 RussianRouletteDepth = 3U;
-        Float32 RayEpsilon          = 1.0e-4F;
-        Float32 MaxRadiance         = 32.0F;
+        UInt32 RussianRouletteDepth = DefaultRussianRouletteDepth;
+        Float32 RayEpsilon          = DefaultRayEpsilon;
+        Float32 MaxRadiance         = DefaultMaxRadiance;
         Float32 PaddingA            = 0.0F;
         Float32 PaddingB            = 0.0F;
     };
@@ -140,7 +144,7 @@ namespace PathTracing
 
     /**
      * @struct FPTFrameParams
-     * @brief Frame parameters for the path tracer.
+     * @brief Frame parameters for the path tracer (std140, 240 bytes).
      */
     struct FPTFrameParams final
     {
@@ -205,10 +209,7 @@ namespace PathTracing
     static_assert( offsetof( FPTFrameParams, Scene ) == 208ULL );
     static_assert( offsetof( FPTFrameParams, Resolve ) == 224ULL );
     static_assert( sizeof( FPTFrameParams ) == 240ULL );
-
-    /**
-     * Scene buffers (std430, one storage buffer each)
-     */
+    static_assert( sizeof( FPTFrameParams ) == FRenderPathTracingShaderSet::ExpectedInlineConstantBytes );
 
     /**
      * @struct FPTBvhNode

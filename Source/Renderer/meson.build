@@ -13,10 +13,16 @@ ModuleDefinition = {
     'Benchmarks' : 'Benchmarks',
     'Depends' : ['Core', 'Scene'],
     'PrivateDepends' : ['RHI', 'RHIOpenGL'],
+    'TestBuildDepends' : ['Shaders'],
+    # PT shader set is compiled by ShaderCompiler's loader in OpenGL tests (module-level
+    # dependency direction stays ShaderCompiler -> Renderer; only test/benchmark consumers link both).
+    'ExtraTestDepends' : ['ShaderCompiler'],
     'ExtraTestSources' : RHINullTestSupportSources,
     'ExtraTestIncludeDirectories' : [ RHIConformanceIncludeDirectories, RHIPrivateIncludeDirectories ],
 
     'ExtraBenchmarkSources' : RHINullTestSupportSources,
     'ExtraBenchmarkIncludeDirectories' : [ RHIConformanceIncludeDirectories, RHIPrivateIncludeDirectories ],
     'BenchmarkTestDependency' : true,
+    'ExtraBenchmarkDepends' : ['ShaderCompiler'],
+    'BenchmarkPackagedShaders' : ['Shaders'],
 }

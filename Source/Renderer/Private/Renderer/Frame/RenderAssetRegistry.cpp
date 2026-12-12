@@ -54,7 +54,8 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
                       const Lumen::UInt64 InVertexBytes,
                       const Lumen::UInt64 InIndexBytes,
                       const Lumen::UInt32 InVertexCount,
-                      const Lumen::UInt32 InIndexCount ) noexcept
+                      const Lumen::UInt32 InIndexCount,
+                      const Lumen::Bool bInRetainCpuData ) noexcept
 {
     LUMEN_ASSERT( InVertexBytes == static_cast<Lumen::UInt64>( InVertexCount ) * sizeof( Lumen::FRenderGeometryVertex ) );
 
@@ -126,16 +127,18 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
                                        .IndexBuffer  = IndexBuffer,
                                        .VertexCount  = InVertexCount,
                                        .IndexCount   = InIndexCount,
-                                       .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32,
-                                       .Normals      = {} };
+                                       .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32 };
 
     /**
-     * INFO: Keep the authored normals CPU-side only: the path tracing pass flattens the scene
-     *       from them, while the uploaded forward vertex layout stays position+color. Dropping
-     *       them here would silently discard data already validated and copied by the caller.
+     * INFO: Retain CPU copies only for path tracing sessions so raster sessions carry zero
+     *       duplicate CPU geometry storage.
      */
-
-    Asset.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
+    if ( bInRetainCpuData )
+    {
+        Asset.Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
+        Asset.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
+        Asset.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
+    }
     return Asset;
 }
 
@@ -145,7 +148,8 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
  * Public
  */
 
-Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity ) noexcept : Capacity( InCapacity )
+Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity, const Bool bInRetainCpuData ) noexcept
+    : Capacity( InCapacity ), bRetainCpuData( bInRetainCpuData )
 {
     Assets.reserve( InCapacity );
 }
@@ -196,7 +200,7 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
     }
 
     TExpected<FRenderGeometryAsset, RHI::FRHIError> Created =
-        CreateGeometryAsset( InDevice, InQueue, InDesc, *VertexBytes, *IndexBytes, *VertexCount, *IndexCount );
+        CreateGeometryAsset( InDevice, InQueue, InDesc, *VertexBytes, *IndexBytes, *VertexCount, *IndexCount, bRetainCpuData );
     LUMEN_EXPECT( Asset, std::move( Created ) );
 
     Assets.insert( Assets.begin() + static_cast<ISize>( DuplicateIndex ), std::move( Asset ) );

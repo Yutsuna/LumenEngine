@@ -14,11 +14,7 @@ namespace Lumen
 namespace PathTracing
 {
 
-    /**
-     * @brief Extracts camera basis and perspective parameters from the active camera record.
-     * @param InCamera Active camera record, or null for the default identity camera.
-     * @param InFallbackAspect Aspect ratio used if the projection matrix is degenerate.
-     */
+    /** @brief Extracts camera basis and perspective parameters from the active camera record. */
     [[nodiscard]] FPTCameraParams ExtractCameraParams ( const FRenderCameraRecord *InCamera, Float32 InFallbackAspect ) noexcept;
 
 } // namespace PathTracing

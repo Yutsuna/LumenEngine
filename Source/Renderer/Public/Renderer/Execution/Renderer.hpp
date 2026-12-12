@@ -49,6 +49,7 @@ struct RENDERER_EXPORT FRendererDesc final
     USize AssetCapacity = 64ULL;
     FRenderFrameReadbackDesc Readback;
     TSharedPtr<IRenderFeature> Feature;
+    FRenderPathTracingShaderSet PathTracingShaders{};
 };
 
 /**

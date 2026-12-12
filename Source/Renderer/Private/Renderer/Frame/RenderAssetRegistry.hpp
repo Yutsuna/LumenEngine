@@ -51,7 +51,7 @@ static_assert( offsetof( FRenderGeometryVertex, Color ) == sizeof( Maths::FVec3f
 /**
  * @struct FRenderGeometryAsset
  * @brief Device-owned vertex and index buffers produced from a descriptor.
- * @details Private to Renderer: only the asset registry and the forward pass consume it.
+ * @details Private to Renderer: only the asset registry and the built-in passes consume it.
  */
 struct FRenderGeometryAsset final
 {
@@ -63,13 +63,12 @@ struct FRenderGeometryAsset final
     RHI::ERHIIndexFormat IndexFormat = RHI::ERHIIndexFormat::Index32;
 
     /**
-     * @brief CPU-owned authored normals, retained solely for path-tracing scene flattening.
-     * @details Empty means no authored normals (the pass derives face normals while flattening).
-     *          Never uploaded to the GPU: the forward vertex layout stays position+color. The
-     *          path tracing pass consumes these when it flattens the registered scene; keeping
-     *          the copy here is what makes a validated descriptor's normals effective data.
+     * @brief CPU-owned geometry data retained solely when the session technique is path tracing.
+     * @details Raster sessions keep these vectors empty; path tracing consumes them during scene flattening.
      */
+    TVector<Maths::FVec3f> Positions{};
     TVector<Maths::FVec3f> Normals{};
+    TVector<UInt32> Indices{};
 };
 
 /**
@@ -81,7 +80,7 @@ class FRenderAssetRegistry final
 public:
 
     /** @brief Reserves storage for InCapacity assets; zero is a valid capacity. */
-    explicit FRenderAssetRegistry ( USize InCapacity ) noexcept;
+    explicit FRenderAssetRegistry ( USize InCapacity, Bool bInRetainCpuData = false ) noexcept;
 
 public:
 
@@ -126,7 +125,8 @@ public:
 private:
 
     TVector<FRenderGeometryAsset> Assets;
-    USize Capacity = 0ULL;
+    USize Capacity      = 0ULL;
+    Bool bRetainCpuData = false;
 };
 
 } // namespace Lumen

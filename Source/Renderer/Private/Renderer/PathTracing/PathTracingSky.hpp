@@ -27,12 +27,7 @@ namespace PathTracing
         FPTCloudParams Clouds;
     };
 
-    /**
-     * @brief Packs sun, analytic sky (interpolated by solar elevation) and cloud parameters.
-     * @param InEnvironment Authored session environment.
-     * @param InUniformSkyOverride Test-only uniform sky radiance; when engaged, both sky hemispheres
-     *        receive this constant radiance and the cloud layer is suppressed.
-     */
+    /** @brief Packs sun, analytic sky and cloud parameters from one frame environment. */
     [[nodiscard]] FPTEnvironmentParams
     BuildEnvironmentParams ( const FRenderEnvironment &InEnvironment,
                              const TOptional<Maths::FVec3f> &InUniformSkyOverride = {} ) noexcept;

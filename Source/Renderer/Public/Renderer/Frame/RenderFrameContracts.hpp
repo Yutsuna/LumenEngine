@@ -15,8 +15,6 @@
 
 #include <Templates/Vector.hpp>
 
-#include <cstddef>
-
 namespace Lumen
 {
 
@@ -69,6 +67,28 @@ struct RENDERER_EXPORT FRenderShaderSet final
     FString PixelEntryPoint    = "main";
     ERenderShaderFormat Format = ERenderShaderFormat::Null;
     UInt32 InlineConstantBytes = ForwardPassInlineConstantBytes;
+};
+
+/**
+ * @struct FRenderPathTracingShaderSet
+ * @brief Compiled shader programs and reflected binding slots for one path tracing session.
+ */
+struct RENDERER_EXPORT FRenderPathTracingShaderSet final
+{
+    static constexpr UInt32 ExpectedInlineConstantBytes = 240U;
+    static constexpr UInt32 ExpectedSceneBufferCount    = 6U;
+
+    TVector<Byte> VertexBytecode;
+    TVector<Byte> AccumulatePixelBytecode;
+    TVector<Byte> ResolvePixelBytecode;
+    FString VertexEntryPoint     = "main";
+    FString AccumulateEntryPoint = "main";
+    FString ResolveEntryPoint    = "main";
+    ERenderShaderFormat Format   = ERenderShaderFormat::Source;
+    UInt32 InlineConstantBytes   = 0U;
+    TVector<UInt32> SceneBufferSlots;
+    UInt32 AccumulateHistorySlot   = 0U;
+    UInt32 ResolveAccumulationSlot = 0U;
 };
 
 /**

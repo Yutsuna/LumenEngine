@@ -6,6 +6,7 @@
 #pragma once
 
 #include <HAL/PlatformMutex.hpp>
+#include <Maths/Vec.hpp>
 #include <Memory/SharedPtr.hpp>
 
 #include <Renderer/Backend/RenderBackendSelection.hpp>
@@ -80,6 +81,7 @@ private:
      */
     TOptional<FRenderEnvironment> PendingEnvironment;
     FRenderEnvironment RenderEnvironment{};
+    TOptional<Maths::FVec3f> PendingSkyOverrideForTest;
     Bool bStarted = false;
 
     TOptional<FRenderFrameLoop> Loop;
@@ -107,6 +109,7 @@ private:
         ReleaseGeometry,
         ReleaseMaterial,
         EnvironmentUpdate,
+        TestSkyOverride,
     };
 
     /**
@@ -126,10 +129,12 @@ private:
         TOptional<FSurfaceDesc> Surface{};
         ERenderCullMode Cull = ERenderCullMode::Back;
         FRenderEnvironment Environment{};
+        TOptional<Maths::FVec3f> SkyOverride{};
     };
 
     [[nodiscard]] TExpected<void, FRendererError> PublishAssetItem ( FAssetInboxItem InItem ) noexcept;
     void DrainAssetInbox () noexcept;
+    void SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
     /**
      * @brief Ordered dynamic asset operations awaiting the render thread.
@@ -152,6 +157,7 @@ struct FRendererInternalAccess final
                                     TSharedRef<RHI::IRHIDevice> InDevice,
                                     TSharedPtr<RHI::IRHISwapchain> InSwapchain ) noexcept;
     [[nodiscard]] static USize GetPipelineCacheSize ( FRenderer &InRenderer ) noexcept;
+    static void SetUniformSkyOverrideForTest ( FRenderer &InRenderer, const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 };
 
 } // namespace Lumen

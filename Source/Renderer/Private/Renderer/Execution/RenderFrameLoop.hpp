@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Maths/Vec.hpp>
 #include <RHI/Commands/RHIRenderingDesc.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
 #include <Renderer/Execution/RenderFeature.hpp>
@@ -38,7 +39,8 @@ public:
                        FRenderFeatureHost &InHost,
                        TSharedPtr<IRenderFeature> InFeature,
                        FRenderSnapshotStream &InStream,
-                       RHI::IRHIDevice &InDevice ) noexcept;
+                       RHI::IRHIDevice &InDevice,
+                       const FRenderEnvironment &InEnvironment ) noexcept;
 
     FRenderFrameLoop ( const FRenderFrameLoop & )           = delete;
     FRenderFrameLoop &operator=( const FRenderFrameLoop & ) = delete;
@@ -54,6 +56,9 @@ public:
 
     /** @brief Cached forward-pass pipeline count, or zero when no forward pass exists. */
     [[nodiscard]] USize GetPipelineCacheSize () const noexcept;
+
+    /** @brief Arms or clears the test-only uniform sky override on the active path tracing pass. */
+    void SetPathTracingSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
     /** @brief Returns (and clears) the diagnostic captured by the last failed phase, if any. Render-thread only. */
     [[nodiscard]] TOptional<FRendererError> TakeLastError () noexcept;
@@ -77,7 +82,7 @@ private:
     /** @brief Creates the forward pass from the first live material when no default shaders were supplied. */
     [[nodiscard]] TExpected<void, FRendererError> EnsureForwardPass () noexcept;
 
-    /** @brief Syncs proxies from the snapshot for the forward pass; false on capacity overflow. */
+    /** @brief Syncs proxies from the snapshot for the active pass; false on capacity overflow. */
     [[nodiscard]] Bool SyncProxies ( const FRenderSnapshotView &InView, FRenderFrameStatus &InOutStatus ) noexcept;
 
     /** @brief Acquires the presenter image when presenting; a suboptimal swapchain still continues the frame. */
@@ -105,8 +110,9 @@ private:
     TSharedPtr<IRenderFeature> Feature;
     FRenderSnapshotStream &Stream;
     RHI::IRHIDevice &Device;
+    const FRenderEnvironment &Environment;
 
-    /** @brief Reused clear-only rendering description when no forward pass exists. */
+    /** @brief Reused clear-only rendering description when no pass exists. */
     RHI::FRHIRenderingDesc ClearDesc{};
 
     /** @brief Diagnostic of the last failed phase; the status enum alone cannot carry it. */
