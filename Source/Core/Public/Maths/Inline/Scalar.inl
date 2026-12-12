@@ -7,6 +7,7 @@
 
 #include <Concepts/SameAs.hpp>
 #include <Maths/Scalar.hpp>
+#include <Templates/BitCast.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +61,20 @@ template <typename Type> constexpr Type Lumen::Maths::Clamp ( const Type V, cons
 template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Lumen::Bool Lumen::Maths::IsFinite ( const Type Value ) noexcept
 {
     return ( Value >= std::numeric_limits<Type>::lowest() ) and ( Value <= std::numeric_limits<Type>::max() );
+}
+
+/* */
+
+constexpr Lumen::UInt32 Lumen::Maths::CanonicalFloatBits ( const Float32 Value ) noexcept
+{
+    return BitCast<UInt32>( Value == Float32{ 0 } ? Float32{ 0 } : Value );
+}
+
+/* */
+
+constexpr Lumen::UInt64 Lumen::Maths::CanonicalFloatBits ( const Float64 Value ) noexcept
+{
+    return BitCast<UInt64>( Value == Float64{ 0 } ? Float64{ 0 } : Value );
 }
 
 /* */

@@ -4,6 +4,7 @@
  */
 
 #include <Maths/Scalar.hpp>
+#include <Templates/BitCast.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <format>
@@ -118,6 +119,10 @@ namespace
     static_assert( noexcept( Maths::IsFinite( 1.0 ) ) );
     static_assert( noexcept( Maths::WrapAngle( 1.0F ) ) );
     static_assert( noexcept( Maths::WrapAngle( 1.0 ) ) );
+    static_assert( Concepts::CIsSame<decltype( Maths::CanonicalFloatBits( 1.0F ) ), UInt32> );
+    static_assert( Concepts::CIsSame<decltype( Maths::CanonicalFloatBits( 1.0 ) ), UInt64> );
+    static_assert( noexcept( Maths::CanonicalFloatBits( 1.0F ) ) );
+    static_assert( noexcept( Maths::CanonicalFloatBits( 1.0 ) ) );
 
     static_assert( Maths::Pi<Float32> == std::numbers::pi_v<Float32> );
     static_assert( Maths::Pi<Float64> == std::numbers::pi_v<Float64> );
@@ -330,6 +335,70 @@ namespace
         LUMEN_CHECK_TRUE( Maths::IsEqual( -1.0e30, 1.0e30, std::numeric_limits<Float64>::infinity() ) );
         LUMEN_CHECK_FALSE( Maths::IsEqual( std::numeric_limits<Float64>::infinity(), std::numeric_limits<Float64>::infinity(),
                                            std::numeric_limits<Float64>::infinity() ) );
+    }
+
+    /**
+     *  CanonicalFloatBits
+     */
+
+    LUMEN_TEST( Scalar_CanonicalFloatBits, NegativeZeroSharesPositiveZeroBits )
+    {
+        const Float32 NegativeZeroFloat  = -Float32{ 0 };
+        const Float64 NegativeZeroDouble = -Float64{ 0 };
+
+        LUMEN_CHECK_TRUE( std::signbit( NegativeZeroFloat ) );
+        LUMEN_CHECK_TRUE( std::signbit( NegativeZeroDouble ) );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( NegativeZeroFloat ), 0x00000000U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( Float32{ 0 } ), 0x00000000U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( NegativeZeroDouble ), 0x0000000000000000ULL );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( Float64{ 0 } ), 0x0000000000000000ULL );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( NegativeZeroFloat ), Maths::CanonicalFloatBits( Float32{ 0 } ) );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( NegativeZeroDouble ), Maths::CanonicalFloatBits( Float64{ 0 } ) );
+    }
+
+    LUMEN_TEST( Scalar_CanonicalFloatBits, NonZeroValuesKeepExactBits )
+    {
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( 1.0F ), 0x3F800000U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( -2.5F ), 0xC0200000U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( 1.0 ), 0x3FF0000000000000ULL );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( -2.5 ), 0xC004000000000000ULL );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( std::numeric_limits<Float32>::infinity() ), 0x7F800000U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( -std::numeric_limits<Float32>::infinity() ), 0xFF800000U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( std::numeric_limits<Float64>::infinity() ), 0x7FF0000000000000ULL );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( std::numeric_limits<Float32>::denorm_min() ), 0x00000001U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( std::numeric_limits<Float64>::denorm_min() ), 0x0000000000000001ULL );
+    }
+
+    LUMEN_TEST( Scalar_CanonicalFloatBits, NanPayloadsArePreserved )
+    {
+        const Float32 PayloadNan    = BitCast<Float32>( 0x7FC00001U );
+        const Float32 NegativeNan   = BitCast<Float32>( 0xFFC00000U );
+        const Float64 PayloadDouble = BitCast<Float64>( 0x7FF8000000000001ULL );
+
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( PayloadNan ), 0x7FC00001U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( NegativeNan ), 0xFFC00000U );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( PayloadDouble ), 0x7FF8000000000001ULL );
+        LUMEN_CHECK_NOT_EQ( Maths::CanonicalFloatBits( PayloadNan ),
+                            Maths::CanonicalFloatBits( BitCast<Float32>( 0x7FC00000U ) ) );
+    }
+
+    LUMEN_TEST( Scalar_CanonicalFloatBits, RoundTripThroughBitCast )
+    {
+        LUMEN_CHECK_EQ( BitCast<Float32>( Maths::CanonicalFloatBits( 1.5F ) ), 1.5F );
+        LUMEN_CHECK_EQ( BitCast<Float64>( Maths::CanonicalFloatBits( -2.5 ) ), -2.5 );
+
+        const Float32 RestoredZero = BitCast<Float32>( Maths::CanonicalFloatBits( -Float32{ 0 } ) );
+        LUMEN_CHECK_EQ( RestoredZero, 0.0F );
+        LUMEN_CHECK_FALSE( std::signbit( RestoredZero ) );
+    }
+
+    LUMEN_TEST( Scalar_CanonicalFloatBits, ConstexprEvaluation )
+    {
+        static_assert( Maths::CanonicalFloatBits( -0.0F ) == 0x00000000U );
+        static_assert( Maths::CanonicalFloatBits( -0.0 ) == 0x0000000000000000ULL );
+        static_assert( Maths::CanonicalFloatBits( 1.0F ) == 0x3F800000U );
+        static_assert( Maths::CanonicalFloatBits( 1.0 ) == 0x3FF0000000000000ULL );
+        LUMEN_CHECK_EQ( Maths::CanonicalFloatBits( -0.0F ), 0x00000000U );
     }
 
     /**

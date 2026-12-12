@@ -10,8 +10,8 @@
 
 #include <Concepts/Numeric.hpp>
 #include <Concepts/SameAs.hpp>
+#include <Templates/BitCast.hpp>
 
-#include <bit>
 #include <cmath>
 
 /**
@@ -19,11 +19,11 @@
  * @param InVec The vector whose lanes are loaded.
  * @return The register holding (x, y, z, w).
  */
-[[nodiscard]] inline Lumen::Maths::SIMD::FSimdFloat
+inline Lumen::Maths::SIMD::FSimdFloat
 Lumen::Maths::Internal::LoadRegister ( const Lumen::Maths::TVec<Lumen::Float32, 4> &InVec ) noexcept
 {
-    /** bit_cast (not a union-member read) keeps the lane transfer well-defined: no inactive-member access. */
-    return std::bit_cast<SIMD::FSimdFloat>( InVec.Data );
+    /** BitCast (not a union-member read) keeps the lane transfer well-defined: no inactive-member access. */
+    return BitCast<SIMD::FSimdFloat>( InVec.Data );
 }
 
 /* */
@@ -33,7 +33,7 @@ Lumen::Maths::Internal::LoadRegister ( const Lumen::Maths::TVec<Lumen::Float32, 
  * @param InVec The vector whose lanes are loaded.
  * @return The register holding (x, y, z, 0).
  */
-[[nodiscard]] inline Lumen::Maths::SIMD::FSimdFloat
+inline Lumen::Maths::SIMD::FSimdFloat
 Lumen::Maths::Internal::LoadRegister ( const Lumen::Maths::TVec<Lumen::Float32, 3> &InVec ) noexcept
 {
     return SIMD::FSimdFloat::FromScalars( InVec.Data[0], InVec.Data[1], InVec.Data[2], 0.0F );
@@ -78,7 +78,7 @@ inline void Lumen::Maths::Internal::StoreRegister ( Lumen::Maths::TVec<Lumen::Fl
 
 /** @brief Largest absolute component; the scale factor for overflow/underflow-safe length computations. */
 template <typename Type, Lumen::USize InDimension>
-[[nodiscard]] constexpr Type
+constexpr Type
 Lumen::Maths::Internal::MaxAbsComponent ( const Lumen::Maths::TVec<Type, InDimension> &InVec ) noexcept
 {
     Type Result = static_cast<Type>( 0 );
