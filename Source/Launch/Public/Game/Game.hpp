@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Actor/StaticActor.hpp>
 #include <Engine/EngineModule.hpp>
 #include <Launch/LaunchGameBootstrap.hpp>
 #include <Services/EnvironmentService.hpp>
