@@ -60,6 +60,39 @@ on failure.
   rank-7 wait-state leaf (mutex + condition variable, no lock taken under it).
   Never call `InvokeOnGLThread`/`ExecuteOnGLThread` while a ranked lock is
   held, and release `SchedulerMutex` before polling GL or signalling semaphores.
+- **Executor wake cadence:** the worker's wait predicate covers tasks, stop, and pending
+  submissions (lock-free `PendingSubmissionCount` mirror — never lock `SchedulerMutex` under
+  the task-queue mutex). While fences are active the wait drops to a poll (with yields) so
+  completion is detected on the next scheduler pass instead of the next 10 ms timeout, which
+  the Windows timer tick quantizes to ~15 ms of pure wake latency per frame.
+- **Benchmark asserts:** never put a side-effect call inside `LUMEN_ASSERT`: under `NDEBUG`
+  the macro compiles its condition away unevaluated (`CoreDefinitions.hpp`), which silently
+  turned `EmptySubmitWaitLatency` into a 500 ms timeout measurement that never submitted.
+  Hoist the call into a variable (as `BurstDrain` does) and fail the benchmark by throwing
+  `std::runtime_error` on timeout (the runner records it as the failure); a log warning alone
+  reports as passed. Sequential submit→signal latency measured after the fix: ~125–165 µs/pair.
+- **Known intermittent teardown crash (unresolved):** repeated `RHIOpenGLBenchmarks` runs
+  crash ~1/15 at HEAD with an access violation in the GL Worker thread inside
+  `RHI::FRHIDeferredReleaseQueue::Drain` → `EnterCriticalSection` (write to `0x24`, captured
+  via vectored-handler probe; `Drain` entered with a valid `this`). The rate amplified to
+  5/10 with a `QueryPollScratch` member added to `FOpenGLContext` (poll-scratch swap), so that
+  change was reverted pending root-cause. Suspect a context-teardown race corrupting the
+  queue's `CRITICAL_SECTION`; treat any layout change to `FOpenGLContext` as crash-rate
+  sensitive until this is understood.
+- **Benchmark coverage:** `Benchmarks/` measures the raw executor (`Device/`: empty submit/burst),
+  the real queue path (`Queue/`: sequential record+submit+wait, burst, validation off/on pair —
+  decorator cost on the submit path measured within noise, <2%) and the draw path (`Commands/`:
+  recording-only vs record+submit+wait per draw; marginal recording ≈0.8–1.3 µs/draw, sequential
+  queue latency ≈135–142 µs vs ≈97–119 µs raw executor). Use `RecordSubmitWaitDraws` before/after
+  for replay-cost changes (e.g. the per-opcode `glGetError` in the replay executor).
+- **Submission batching:** all submissions replayed by one scheduler pass share a single GL fence
+  (created after the last replay; only the segment's first `ActiveFences` entry owns the sync, the
+  poll scan inherits its status for the `nullptr` followers, and `FailAllSubmissions` collects the
+  sync exactly once from that owner). Interleaved before/after measurement (3 cycles, order-rotated
+  variants): `BurstDrain/1000` 35.3 ms → 0.66 ms, `SubmitBurst/1000` 38.4 ms → 6.7 ms, sequential
+  submit→wait unchanged (batch of one). The stable `Blocked` partition and stop-at-first-timeout
+  fence scan measured neutral at n=1000 (the per-submission driver fence dominated) and remove the
+  quadratic erase/poll-all worst cases. PathTracing gate re-verified after the change: ~17 ms/frame.
 - **Header isolation:** do not include `<GL/gl.h>`, `<GL/glx.h>`, `<EGL/egl.h>`
   or `<X11/Xlib.h>` in general translation units: their macros (`None`, `Bool`,
   `Success`, `Always`, `Status`) collide with Lumen names. Keep vendor headers

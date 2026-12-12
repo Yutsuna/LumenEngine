@@ -105,7 +105,8 @@
 - Private PT pass (`Private/Renderer/PathTracing/`): `PathTracingBvh` is a pure-CPU builder
   (degenerate/non-finite filtering, exact `(position bits, normal bits)` normal dedup — the
   sort carries each corner's flat index, a key-only sort scrambles every normal index, pinned
-  by `PathTracingBvhTests`), median BVH with adjacent-child depth-first emission, packed 48B
+  by `PathTracingBvhTests`), binned-SAH BVH (16 centroid bins, median-split fallback on
+  degenerate centroid extents) with adjacent-child depth-first emission, packed 48B
   triangles + separate normal-index SSBO; generic transforms/ray queries come from Core Maths —
   `Maths::TransformPoint`/`TransformNormal`/`Determinant3`, `FAabb3f`, `IntersectsRay`,
   `IntersectRayTriangle` — while this module keeps only the PT fallback policies around them)
@@ -123,7 +124,8 @@
   `BenchmarkPackagedShaders`. The GLSL honours the documented include-once-per-stage contract:
   stage roots include the interface layout headers (`FrameParams`/`SceneBuffers`) exactly once
   before any PT library, because the expander is verbatim and reflection does not evaluate
-  include guards. Pass feature set: BVH traversal, cone-NEE sun + area-light emissives,
+  include guards. Pass feature set: ordered BVH traversal (nearer child first via AABB entry
+  distance, missed children culled at push), cone-NEE sun + area-light emissives,
   GGX/diffuse/Snell BSDF (conductor/diffuse lobes reject samples against the geometric normal:
   authored winding must be CCW from outside), analytic sky + cloud slab, RGBA32F ping-pong
   accumulation with exact scene/view keys from `TemporalAccumulation`, ACES+sRGB resolve;
@@ -163,6 +165,14 @@
   per binary through ShaderCompiler's loader from the packaged `Lumen/` tree beside the test
   executable, and the frame pump re-requests the pending frame index because a still-running
   previous frame drops the command — the fresh request re-arms the completion probe).
+- PT perf gate (`Benchmarks/Frame/PathTracingBenchmarks.cpp`, OpenGL, 1280x720, 1 spp, 8
+  bounces, demo scene): frame time is measured as steady-state timeline-completion throughput
+  (32 completions per iteration after an 8-completion warmup) because per-frame status signaling
+  bills a carrier frame per measurement (~2 cycles). Measured on the dev workstation's AMD
+  Radeon integrated GPU (OpenGL 4.6, Release): ~23 ms/frame median, inside the ≤ 33 ms MVP gate
+  (plan §8). When running the benchmark binary by hand, its `Lumen/` shader tree sits beside the
+  executable but its DLLs resolve through `PATH` — put the matching build tree's `Private/`
+  directory first or the measurement silently loads the other tree's libraries.
 - `RHINullTestSupportSources` are linked only into tests/benchmarks; production
   Renderer code includes only `RHI/Public` from `Renderer/Private`.
 

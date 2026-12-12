@@ -214,7 +214,9 @@
   `GetRenderEnvironment(worldId)` is the pull path the renderer provider uses at `OpenSession`.
 - `FEngineRendererModule` owns one active render session. It forwards shared
   native handles and the configured backend directly to `FRendererDesc`, retries pending render/resize requests
-  on `QueueFull` and publishes frame-completion events. Closure is drained at the head of `Frame.PreRender`, before
+  on `QueueFull` (the rejection warning is rate-limited to one per 5 s per request kind: at
+  `MaxFrameRate=0` a per-tick or per-episode warning outruns the async logger worker and its unbounded
+  queue drains only at shutdown) and publishes frame-completion events. Closure is drained at the head of `Frame.PreRender`, before
   `OpenSession` when a close is pending, and at provider stop. These provider paths alone call
   `RequestStop()`/`Join()` before releasing the world lease; public session destructors never do. A join longer
   than 100 ms emits a warning. `FRenderer` lives directly in the shared session state. It also
