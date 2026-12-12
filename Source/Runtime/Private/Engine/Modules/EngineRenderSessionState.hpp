@@ -33,6 +33,8 @@ namespace Runtime
             FEngineRendererModule *Owner = nullptr;
             FRenderer Renderer;
             TSharedPtr<FWorldLease> World;
+            /** @brief Session shading technique, fixed at open; gates the forward-pass diagnostics below. */
+            ERenderTechnique Technique = ERenderTechnique::Raster;
             TAtomic<UInt64> PublicLeases{ 0ULL };
             TAtomic<Bool> bCloseRequested{ false };
             TOptional<UInt64> PendingFrame;

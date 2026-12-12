@@ -323,6 +323,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     TSharedRef<Internal::FRenderSessionState> State = MakeShared<Internal::FRenderSessionState>();
     State->Owner                                    = this;
     State->World                                    = InDesc.World.GetLease();
+    State->Technique                                = InDesc.Technique;
 
     /**
      * INFO: Capacities are no longer descriptor fields: proxy capacity derives from the world's
@@ -749,7 +750,10 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
                            "First frame presented at {}x{} (draws={}, proxies={}, meshes={}, camera={}, forward={}).",
                            Current.Extent.Width, Current.Extent.Height, Current.DrawCallCount, Current.ProxyCount,
                            Current.SnapshotMeshCount, Current.bHasActiveCamera, Current.bHasForwardPass );
-        if ( Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL ) [[unlikely]]
+        /* Raster-only diagnostic: a path tracing session draws through its private pass, so a
+           zero forward draw count is its normal state, never a blank scene. */
+        if ( InState.Technique == ERenderTechnique::Raster and Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL )
+            [[unlikely]]
         {
             LUMEN_LOG_WARNING( LogRuntimeRenderer,
                                "First frame has visible proxies but no draw calls; the scene will be blank." );
@@ -782,8 +786,9 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
                            Current.ReadbackByteCount, Current.DrawCallCount, Current.ProxyCount );
     }
 
-    if ( not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and not Current.bHasForwardPass and
-         not InState.bMissingForwardPassLogged ) [[unlikely]]
+    /* Raster-only diagnostic, same reason as the first-frame guard above. */
+    if ( InState.Technique == ERenderTechnique::Raster and not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and
+         not Current.bHasForwardPass and not InState.bMissingForwardPassLogged ) [[unlikely]]
     {
         InState.bMissingForwardPassLogged = true;
         LUMEN_LOG_WARNING( LogRuntimeRenderer,
