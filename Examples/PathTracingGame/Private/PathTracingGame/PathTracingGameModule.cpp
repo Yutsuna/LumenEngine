@@ -13,12 +13,18 @@
 namespace
 {
 
-constexpr struct FPathTracingProps
+/**
+ * @struct FProp
+ * @brief Scene content only: a primitive, a surface, a position. No light, no sky, no shader.
+ */
+struct FProp final
 {
     Lumen::FPrimitiveDesc Primitive;
     Lumen::FSurfaceDesc Surface;
     Lumen::Maths::FVec3f Position;
-} DemoProps[] = {
+};
+
+constexpr FProp Props[] = {
     /* Ground: rough diffuse. */
     {
         .Primitive = { .Shape = Lumen::EPrimitiveShape::Plane, .Size = { 40.0F, 0.0F, 40.0F } },
@@ -43,10 +49,10 @@ constexpr struct FPathTracingProps
         .Surface   = { .BaseColor = { 0.8F, 0.05F, 0.05F }, .Roughness = 0.35F, .Clearcoat = 1.0F },
         .Position  = { -0.6F, 0.5F, 0.0F },
     },
-    /* Brushed copper: anisotropic conductor. */
+    /* Copper: rough conductor. */
     {
         .Primitive = { .Shape = Lumen::EPrimitiveShape::Cylinder, .Size = { 1.0F, 1.0F, 1.0F } },
-        .Surface   = { .BaseColor = { 0.95F, 0.64F, 0.54F }, .Metallic = 1.0F, .Roughness = 0.35F, .Anisotropy = 0.8F },
+        .Surface   = { .BaseColor = { 0.95F, 0.64F, 0.54F }, .Metallic = 1.0F, .Roughness = 0.35F },
         .Position  = { 0.6F, 0.5F, 0.0F },
     },
     /* Mirror: perfect specular. */
@@ -71,6 +77,7 @@ constexpr struct FPathTracingProps
 
 Lumen::Runtime::TRuntimeResult<void> Lumen::PathTracingGame::FPathTracingGameModule::OnStartImpl () noexcept
 {
+
     /**
      * INFO: Create the World.
      */
@@ -81,41 +88,58 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::PathTracingGame::FPathTracingGameMod
      * INFO: Create the Camera.
      */
 
-    const FOrbitDesc OrbitDesc = {
+    const FOrbitDesc OrbitDesc{
         .World        = World,
         .InitialState = { .Distance = 9.0F, .Target = Maths::FVec3f{ 0.0F, 0.8F, 0.0F } },
     };
     LUMEN_EXPECT_INTO( Orbit, CallService( Topics::Orbit::Create, OrbitDesc ) );
 
     /**
-     * INFO: Create the Environment.
-     *       Time is 24-hour clock.
-     *       Sky, Sun derived from time and location.
-     *       Volumetric clouds are engine-owned.
+     * INFO: Create the Environment. Sky, sun (direction, colour and angular size derived from time and
+     *       location) and the analytic cloud layer are engine-owned: only the intent is described here.
+     *       Every field has an engine default, so FEnvironmentDesc{ .World = World } is already a valid
+     *       daylight scene.
      */
-    const FEnvironmentDesc EnvironmentDesc = {
+
+    const FEnvironmentDesc EnvironmentDesc{
         .World  = World,
-        .Time   = { .Hours = 14H },
-        .Clouds = { .Density = 0.5F },
+        .Time   = { .Clock = 14H },
+        .Clouds = { .Density = 0.45F },
     };
     LUMEN_EXPECT_INTO( Environment, CallService( Topics::Environment::Create, EnvironmentDesc ) );
 
     /**
-     * INFO: Create the Props. Geometry comes from the engine primitives, materials from engine surface
-     *       descriptions. The world owns the spawned actors: the module keep no reference to them.
+     * INFO: Create the Props. Geometry comes from engine primitives, materials from engine surface
+     *       descriptions. The world owns the spawned actors: the module keeps no reference to them.
      */
 
-    for ( const FPathTracingProps &Prop : DemoProps )
+    for ( const FProp &Prop : Props )
     {
         LUMEN_EXPECT( Geometry, CallService( Topics::Renderer::CreatePrimitive, Prop.Primitive ) );
-        LUMEN_EXPECT( Material, CallService( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Surface = Prop.Surface } ) );
+        LUMEN_EXPECT( Material,
+                      CallService( Topics::Renderer::CreateMaterial,
+                                   FMaterialDesc{ .Shader = {}, .Surface = TOptional<FSurfaceDesc>{ Prop.Surface } } ) );
 
-        const FSpawnDesc SpawnDesc = {
-            .Mesh      = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Geometry, .Material = Material } },
+        const FSpawnDesc SpawnDesc{
             .Transform = Maths::FMat4x4f::Translate( Prop.Position ),
+            .Mesh      = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Geometry, .Material = Material } },
         };
         LUMEN_TRY( World.Spawn<AStaticActor>( SpawnDesc ) );
     }
+
+    /**
+     * INFO: Open the Render Session in path tracing mode. The engine builds the acceleration structure,
+     *       importance-samples sky, sun and emissives, accumulates samples while the scene is still and
+     *       resets accumulation on any change (transform, camera, sun, clouds). Capacities derive from
+     *       the world; readback follows the launch configuration.
+     */
+
+    const FRenderSessionDesc SessionDesc{
+        .World       = World,
+        .Technique   = ERenderTechnique::PathTracing,
+        .PathTracing = { .MaxBounces = 8U, .TargetSamples = 2048U },
+    };
+    LUMEN_EXPECT_INTO( Session, CallService( Topics::Renderer::OpenSession, SessionDesc ) );
 
     /**
      * INFO: Subscribing to input actions.
@@ -127,3 +151,27 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::PathTracingGame::FPathTracingGameMod
     LUMEN_LOG_DISPLAY( Log, "Path tracing showcase ready." );
     return {};
 }
+
+/**
+ * Private
+ */
+
+void Lumen::PathTracingGame::FPathTracingGameModule::OnAtmosphereInput ( const FInputAxis2D &InAxis ) noexcept
+{
+    /* Axes are held state (publishes on change only): the provider integrates these rates per frame. */
+    Send( Topics::Environment::Drive, FEnvironmentDriveRequest{ .Target                 = FEnvironmentRef{ Environment },
+                                                                .TimeRateHoursPerSecond = InAxis.X * 2.0F,
+                                                                .CloudRatePerSecond     = InAxis.Y * 0.5F } );
+}
+
+/* */
+
+void Lumen::PathTracingGame::FPathTracingGameModule::OnResetInput () noexcept
+{
+    Send( Topics::Orbit::Reset, FOrbitResetRequest{ .Target = FOrbitRef{ Orbit } } );
+    Send( Topics::Environment::Reset, FEnvironmentResetRequest{ .Target = FEnvironmentRef{ Environment } } );
+}
+
+/* */
+
+LUMEN_REGISTER_GAME_BOOTSTRAP( Lumen::PathTracingGame::FPathTracingGameModule );

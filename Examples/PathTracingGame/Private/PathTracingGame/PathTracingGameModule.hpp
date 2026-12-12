@@ -15,7 +15,8 @@ namespace PathTracingGame
 
     /**
      * @class FPathTracingGameModule
-     * @brief Owns the scene leases and translates actions into engine requests.
+     * @brief Owns the scene leases and translates actions into engine requests. No actor of its own:
+     *        everything it drives (sky, sun, clouds, accumulation) belongs to the engine.
      */
     class FPathTracingGameModule final : public Runtime::FEngineModule
     {
@@ -30,12 +31,13 @@ namespace PathTracingGame
     private:
 
         void OnAtmosphereInput ( const FInputAxis2D &InAxis ) noexcept;
-        void OnResetInputs () noexcept;
+        void OnResetInput () noexcept;
 
     private:
 
         FWorldOwner World;
         FOrbitHandle Orbit;
+        FEnvironmentHandle Environment;
         FRenderSession Session;
     };
 

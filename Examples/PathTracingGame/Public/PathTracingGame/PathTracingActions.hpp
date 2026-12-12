@@ -10,7 +10,7 @@
 namespace Lumen
 {
 
-namespace topics
+namespace Topics
 {
 
     namespace Showcase
@@ -42,6 +42,6 @@ namespace topics
 
     } // namespace Showcase
 
-} // namespace topics
+} // namespace Topics
 
 } // namespace Lumen

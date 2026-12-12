@@ -4,4 +4,4 @@
 #}
 
 subdir('TriangleGame')
-#subdir('PathTracingGame')
+subdir('PathTracingGame')
