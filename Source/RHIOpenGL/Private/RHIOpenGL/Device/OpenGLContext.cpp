@@ -231,6 +231,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLContext::Submit ( FOpenGLSubmi
         HAL::TLockGuard Lock( SchedulerMutex );
         Pending.push( static_cast<FOpenGLSubmission &&>( InSubmission ) );
     }
+    PendingSubmissionCount.fetch_add( 1ULL, std::memory_order_release );
     Wake.NotifyOne();
     return {};
 }
@@ -490,11 +491,14 @@ void Lumen::RHIOpenGL::FOpenGLContext::StepScheduler () noexcept
 {
     {
         HAL::TLockGuard Lock( SchedulerMutex );
+        UInt64 DrainedCount = 0ULL;
         while ( not Pending.empty() )
         {
             Blocked.push_back( static_cast<FOpenGLSubmission &&>( Pending.front() ) );
             Pending.pop();
+            ++DrainedCount;
         }
+        PendingSubmissionCount.fetch_sub( DrainedCount, std::memory_order_release );
     }
 
     PollPendingQueries();
@@ -593,11 +597,14 @@ void Lumen::RHIOpenGL::FOpenGLContext::FailAllSubmissions ( const RHI::FRHIError
     TVector<GLsync> ObsoleteSyncs;
     {
         HAL::TLockGuard Lock( SchedulerMutex );
+        UInt64 DrainedCount = 0ULL;
         while ( not Pending.empty() )
         {
             Abandoned.push_back( static_cast<FOpenGLSubmission &&>( Pending.front() ) );
             Pending.pop();
+            ++DrainedCount;
         }
+        PendingSubmissionCount.fetch_sub( DrainedCount, std::memory_order_release );
         Algo::ForEach( Blocked, [&Abandoned] ( FOpenGLSubmission &InSubmission ) noexcept
         {
             Abandoned.push_back( static_cast<FOpenGLSubmission &&>( InSubmission ) );
@@ -682,11 +689,24 @@ void Lumen::RHIOpenGL::FOpenGLContext::Worker ( const FStopToken InStopToken ) n
     for ( ;; )
     {
         TFunction<void()> Task;
+        /**
+         * INFO: Submissions and tasks both wake the worker. Pending submissions must be part of the
+         *       wait predicate: Submit() notifies Wake, but the predicate used to ignore Pending, so a
+         *       submission arriving while the worker slept in the timed wait was only picked up at the
+         *       10 ms timeout (quantized up to a full Windows timer tick), taxing every frame with up
+         *       to ~15 ms of pure wake latency. While fences are active the wait drops to a poll so
+         *       completion is detected on the next scheduler pass instead of the next timeout; the
+         *       yield below keeps the spin schedulable. Idle (no fences) keeps the timed wait.
+         */
+        const Float64 WaitSeconds = ActiveFences.empty() ? 0.01 : 0.0;
         {
             HAL::TUniqueLock Lock( QueueMutex );
-            ( void )Wake.WaitFor( Lock, 0.01, [this, &InStopToken] () noexcept -> Bool
+            ( void )Wake.WaitFor( Lock, WaitSeconds, [this, &InStopToken] () noexcept -> Bool
             {
-                return not Tasks.empty() or InStopToken.StopRequested();
+                /* Lock-free Pending mirror: taking SchedulerMutex here would invert the lock DAG
+                   (the task queue ranks above it), so the predicate reads the atomic counter. */
+                return not Tasks.empty() or InStopToken.StopRequested() or
+                       PendingSubmissionCount.load( std::memory_order_acquire ) > 0ULL;
             } );
             if ( not Tasks.empty() )
             {
@@ -701,6 +721,11 @@ void Lumen::RHIOpenGL::FOpenGLContext::Worker ( const FStopToken InStopToken ) n
 
         StepScheduler();
         PollResetStatus();
+
+        if ( not Task and not ActiveFences.empty() )
+        {
+            FThread::Yield();
+        }
 
         /* A submission blocked on a semaphore that is never signalled would keep the
          * worker alive forever. Fail and release all not-yet-replayed work on stop. */
