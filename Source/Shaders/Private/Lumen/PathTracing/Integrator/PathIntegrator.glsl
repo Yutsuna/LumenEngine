@@ -60,6 +60,7 @@ struct FPrimarySurface
     vec3 Albedo;           /**< Colour the lighting is divided by before filtering and multiplied by afterwards. */
     float ViewDependence;  /**< 0 when the lighting looks the same from any view, 1 when it moves with the view. */
     float LightDependence; /**< 0 when the surface scatters light evenly, 1 when it mirrors the lights' shape. */
+    float GlossAlpha;      /**< GGX alpha of its sharpest reflection: the narrower, the faster it slides as the view turns. */
     bool bShowsSky;        /**< The camera ray reaches the sky, directly or through mirrors and glass. */
 };
 
@@ -148,6 +149,19 @@ float SurfaceViewDependence ( const FSurface InSurface )
 /* */
 
 /**
+ * @brief GGX alpha of the sharpest reflection a surface shows: conductors and opaque dielectrics alike reflect
+ *        through a lobe of the surface roughness (a rough floor still shows a highlight under a bright light, and
+ *        a strong sheen at grazing angles), a clear coat adds a sharper one.
+ */
+float SurfaceGlossAlpha ( const FSurface InSurface )
+{
+    const float Alpha = GgxAlphaFromRoughness( InSurface.Roughness );
+    return InSurface.Clearcoat > 0.0 ? min( Alpha, GgxAlphaFromRoughness( BsdfCoatRoughness ) ) : Alpha;
+}
+
+/* */
+
+/**
  * @brief Follows the camera ray through mirrors and clear glass, deterministically (refraction is preferred over
  *        reflection in glass), to the surface the pixel shows. Extra rays are only traced for those surfaces.
  */
@@ -206,6 +220,7 @@ FPrimarySurface ResolvePrimarySurface ( const FRay InRay, const FHit InHit, cons
      */
     Primary.LightDependence = SurfaceViewDependence( Surface );
     Primary.ViewDependence  = bRefracted ? 1.0 : Primary.LightDependence;
+    Primary.GlossAlpha      = SurfaceGlossAlpha( Surface );
     Primary.bShowsSky       = bShowsSky;
     return Primary;
 }
@@ -228,6 +243,7 @@ vec3 PathTraceRadiance ( const FRay InPrimaryRay, inout FRng InOutRng, out FPrim
     OutPrimary.Albedo          = vec3( 1.0 );
     OutPrimary.ViewDependence  = 0.0;
     OutPrimary.LightDependence = 0.0;
+    OutPrimary.GlossAlpha      = 1.0;
     OutPrimary.bShowsSky       = true;
 
     vec3 Radiance             = vec3( 0.0 );
