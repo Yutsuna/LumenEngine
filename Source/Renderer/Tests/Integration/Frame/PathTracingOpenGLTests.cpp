@@ -354,8 +354,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, SphereCastsDarkerShadowOnSunlitFloo
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamples )
 {
-    const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
-    const FSimpleMeshData Floor              = MakePlaneMesh( 12.0F );
+    const FSimpleMeshData Floor = MakePlaneMesh( 12.0F );
 
     constexpr FRenderGeometryId FloorGeo{ 1ULL };
     constexpr FRenderMaterialId FloorMat{ 2ULL };
@@ -388,38 +387,10 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
                                                 .Meshes     = TSpan<const FRenderMeshRecord>{ &Mesh, 1ULL },
                                                 .Cameras    = TSpan<const FRenderCameraRecord>{ &Camera, 1ULL } } ) );
 
-    FRenderer Renderer;
-    LUMEN_CHECK_HAS_VALUE( Renderer.RegisterGeometry( { .Id        = FloorGeo,
-                                                        .Positions = { Floor.Positions.data(), Floor.Positions.size() },
-                                                        .Normals   = { Floor.Normals.data(), Floor.Normals.size() },
-                                                        .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } ) );
-    LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
-        { .Id      = FloorMat,
-          .Shaders = {},
-          .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.85F }, .Roughness = 1.0F } } } ) );
-
     FRenderEnvironment Env;
     Env.SunColor      = Maths::FVec3f{ 0.0F };
     Env.CloudCoverage = 0.6F;
     Env.Generation    = 1ULL;
-    LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
-
-    const FRendererDesc Desc{
-        .SnapshotStream     = &Stream,
-        .Extent             = { TestExtentSize, TestExtentSize, 1U },
-        .NativeWindow       = {},
-        .Backend            = ERendererBackend::OpenGL,
-        .CommandCapacity    = 64ULL,
-        .Shaders            = {},
-        .Technique          = ERenderTechnique::PathTracing,
-        .PathTracing        = { .MaxBounces = 2U, .TargetSamples = 32U, .bDenoise = false },
-        .ProxyCapacity      = 4ULL,
-        .AssetCapacity      = 4ULL,
-        .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
-        .Feature            = {},
-        .PathTracingShaders = GetPathTracingShaders(),
-    };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
     const auto ComputeCenterVariance = [] ( TSpan<const Byte> InReadback ) noexcept -> Float32
     {
@@ -449,18 +420,58 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
      * INFO: The denoiser is off: this measures the Monte Carlo variance of the accumulated estimator itself,
      *       which a spatial filter would hide behind the image's own signal variance.
      */
-    RenderTargetSamples( Renderer, 1ULL );
-    const auto FirstReadback = Renderer.GetReadbackData();
-    LUMEN_CHECK_HAS_VALUE( FirstReadback );
-    const Float32 VarianceAtOne = ComputeCenterVariance( *FirstReadback );
+    /**
+     * INFO: Each measurement is a complete independent run stopped and joined before its readback
+     *       is read. The readback span stays valid only until the next consumed frame reuses it,
+     *       and the polling loop leaves duplicate requests queued behind the frame that reaches the
+     *       target: reading the live span would race the render thread's next texture-to-buffer
+     *       copy into it (the same hazard ForwardOpenGLTests documents). Pinning TargetSamples to
+     *       the measured count freezes accumulation there, so the queued duplicates drained by Join
+     *       only rewrite the same resolve.
+     */
+    const auto MeasureCenterVarianceAtSamples = [&] ( const UInt64 InTargetSamples ) -> Float32
+    {
+        const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
 
-    RenderTargetSamples( Renderer, 24ULL );
-    Renderer.RequestStop();
-    Renderer.Join();
+        FRenderer Renderer;
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterGeometry( { .Id        = FloorGeo,
+                                                            .Positions = { Floor.Positions.data(), Floor.Positions.size() },
+                                                            .Normals   = { Floor.Normals.data(), Floor.Normals.size() },
+                                                            .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            { .Id      = FloorMat,
+              .Shaders = {},
+              .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.85F }, .Roughness = 1.0F } } } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
 
-    const auto FinalReadback = Renderer.GetReadbackData();
-    LUMEN_CHECK_HAS_VALUE( FinalReadback );
-    const Float32 VarianceAtMany = ComputeCenterVariance( *FinalReadback );
+        const FRendererDesc Desc{
+            .SnapshotStream  = &Stream,
+            .Extent          = { TestExtentSize, TestExtentSize, 1U },
+            .NativeWindow    = {},
+            .Backend         = ERendererBackend::OpenGL,
+            .CommandCapacity = 64ULL,
+            .Shaders         = {},
+            .Technique       = ERenderTechnique::PathTracing,
+            .PathTracing     = { .MaxBounces = 2U, .TargetSamples = static_cast<UInt32>( InTargetSamples ), .bDenoise = false },
+            .ProxyCapacity   = 4ULL,
+            .AssetCapacity   = 4ULL,
+            .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
+            .Feature         = {},
+            .PathTracingShaders = GetPathTracingShaders(),
+        };
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+
+        RenderTargetSamples( Renderer, InTargetSamples );
+        Renderer.RequestStop();
+        Renderer.Join();
+
+        const auto Readback = Renderer.GetReadbackData();
+        LUMEN_CHECK_HAS_VALUE( Readback );
+        return ComputeCenterVariance( *Readback );
+    };
+
+    const Float32 VarianceAtOne  = MeasureCenterVarianceAtSamples( 1ULL );
+    const Float32 VarianceAtMany = MeasureCenterVarianceAtSamples( 24ULL );
     LUMEN_CHECK_TRUE( VarianceAtOne > 0.0F );
     LUMEN_CHECK_TRUE( VarianceAtMany < VarianceAtOne * 0.25F );
 }
