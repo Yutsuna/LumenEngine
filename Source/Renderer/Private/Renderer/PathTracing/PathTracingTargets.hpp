@@ -38,9 +38,9 @@ namespace PathTracing
     /**
      * @enum EPTTarget
      * @brief Render targets of the path tracer, all at the internal resolution.
-     * @details Colour and Geometry are written by the trace stage and read back by the next frame (ping-pong
-     *          by history index); Albedo is rewritten every traced frame; Filter is the ping-pong of the
-     *          wavelet passes.
+     * @details Colour, Geometry and Fast are written by the trace stage and read back by the next frame
+     *          (ping-pong by history index); Albedo is rewritten every traced frame; Filter is the ping-pong of
+     *          the wavelet passes.
      */
     enum class EPTTarget : USize
     {
@@ -48,6 +48,8 @@ namespace PathTracing
         Color1,
         Geometry0, /**< Octahedral normal, camera distance, second moment of the lighting luminance. */
         Geometry1,
+        Fast0, /**< Radiance average over the last few frames only: the reference the long history is clamped to. */
+        Fast1,
         Albedo,  /**< Demodulation albedo of the surface each pixel shows. */
         Filter0, /**< Filtered lighting, its variance in alpha. */
         Filter1,
@@ -59,7 +61,7 @@ namespace PathTracing
     /** @brief Format of one target; also the colour attachment format of the pipelines writing it. */
     [[nodiscard]] RHI::ERHIFormat GetTargetFormat ( EPTTarget InTarget ) noexcept;
 
-    /** @brief Colour, Geometry or Filter target of one ping-pong index (0 or 1). */
+    /** @brief Colour, Geometry, Fast or Filter target of one ping-pong index (0 or 1). */
     [[nodiscard]] EPTTarget PingPongTarget ( EPTTarget InFirst, UInt32 InIndex ) noexcept;
 
     /**
@@ -107,7 +109,7 @@ namespace PathTracing
         [[nodiscard]] const RHI::FRHIExtent3D &GetInternalExtent () const noexcept;
         [[nodiscard]] const TSharedRef<RHI::IRHITextureView> &GetView ( EPTTarget InTarget ) const noexcept;
 
-        /** @brief Trace-stage set sampling the Colour and Geometry targets of one history index. */
+        /** @brief Trace-stage set sampling the Colour, Geometry and Fast targets of one history index. */
         [[nodiscard]] const TSharedRef<RHI::IRHIBindingSet> &GetHistoryBindingSet ( UInt32 InHistoryIndex ) const noexcept;
 
         /** @brief Post-stage set reading the Colour target of InHistoryIndex, with its Geometry and the Albedo. */

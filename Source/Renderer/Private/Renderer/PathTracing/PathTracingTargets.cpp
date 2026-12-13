@@ -59,11 +59,14 @@ Lumen::RHI::ERHIFormat Lumen::PathTracing::GetTargetFormat ( const EPTTarget InT
      * INFO: The albedo is a colour in [0, 1] and the filter targets hold demodulated lighting with its
      *       standard deviation (not its variance, whose square would overflow or underflow a half float):
      *       half floats hold both closely enough and halve the bandwidth of the wavelet passes, which read
-     *       nine taps each. The history keeps single precision: its averages blend tiny 1 / Count weights,
-     *       and the second moment is a square of the lighting.
+     *       nine taps each. The short history averages a few samples of bounded radiance and serves only as
+     *       a clamping reference, which half floats hold as well. The long history keeps single precision:
+     *       its averages blend tiny 1 / Count weights, and the second moment is a square of the lighting.
      */
     switch ( InTarget )
     {
+    case EPTTarget::Fast0:
+    case EPTTarget::Fast1:
     case EPTTarget::Albedo:
     case EPTTarget::Filter0:
     case EPTTarget::Filter1:
@@ -197,11 +200,12 @@ Lumen::PathTracing::FPTAccumulationTargets::Allocate ( RHI::IRHIDevice &InDevice
     {
         const TSharedRef<RHI::IRHITextureView> &Color    = ViewOf( PingPongTarget( EPTTarget::Color0, HistoryIndex ) );
         const TSharedRef<RHI::IRHITextureView> &Geometry = ViewOf( PingPongTarget( EPTTarget::Geometry0, HistoryIndex ) );
+        const TSharedRef<RHI::IRHITextureView> &Fast     = ViewOf( PingPongTarget( EPTTarget::Fast0, HistoryIndex ) );
         const TSharedRef<RHI::IRHITextureView> &Albedo   = ViewOf( EPTTarget::Albedo );
 
-        LUMEN_EXPECT( HistorySet,
-                      CreateSampleBindingSet<FRenderPathTracingShaderSet::AccumulateTextureCount>(
-                          InDevice, InLayouts.HistoryLayout, InLayouts.Sampler, InLayouts.HistorySlots, { Color, Geometry } ) );
+        LUMEN_EXPECT( HistorySet, CreateSampleBindingSet<FRenderPathTracingShaderSet::AccumulateTextureCount>(
+                                      InDevice, InLayouts.HistoryLayout, InLayouts.Sampler, InLayouts.HistorySlots,
+                                      { Color, Geometry, Fast } ) );
         Allocated.BindingSets[HistoryIndex].Emplace( std::move( HistorySet ) );
 
         LUMEN_EXPECT( AccumulatedSet,

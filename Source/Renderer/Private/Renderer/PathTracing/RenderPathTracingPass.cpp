@@ -31,10 +31,11 @@ namespace
 constexpr Lumen::UInt32 FullscreenTriangleVertexCount = 3U;
 
 /** Colour attachments of the trace stage, in LUMEN_PT_OUTPUT_* order. */
-constexpr Lumen::TArray<Lumen::PathTracing::EPTTarget, 3U> TraceOutputs = {
+constexpr Lumen::TArray<Lumen::PathTracing::EPTTarget, 4U> TraceOutputs = {
     Lumen::PathTracing::EPTTarget::Color0,
     Lumen::PathTracing::EPTTarget::Geometry0,
     Lumen::PathTracing::EPTTarget::Albedo,
+    Lumen::PathTracing::EPTTarget::Fast0,
 };
 
 /* */
@@ -543,6 +544,7 @@ Lumen::FRenderPathTracingPass::RecordAccumulatePass ( RHI::IRHICommandList &InCo
         PingPongTarget( EPTTarget::Color0, InWriteIndex ),
         PingPongTarget( EPTTarget::Geometry0, InWriteIndex ),
         EPTTarget::Albedo,
+        PingPongTarget( EPTTarget::Fast0, InWriteIndex ),
     };
     for ( const EPTTarget Output : Outputs )
     {
@@ -552,11 +554,14 @@ Lumen::FRenderPathTracingPass::RecordAccumulatePass ( RHI::IRHICommandList &InCo
                                      RHI::ERHIResourceState::ShaderResource ) );
     LUMEN_TRY( Targets.TransitionTo( InCommandList, PingPongTarget( EPTTarget::Geometry0, InReadIndex ),
                                      RHI::ERHIResourceState::ShaderResource ) );
+    LUMEN_TRY( Targets.TransitionTo( InCommandList, PingPongTarget( EPTTarget::Fast0, InReadIndex ),
+                                     RHI::ERHIResourceState::ShaderResource ) );
 
     const TArray<TSharedRef<RHI::IRHITextureView>, TraceOutputs.size()> Views = {
         Targets.GetView( Outputs[0] ),
         Targets.GetView( Outputs[1] ),
         Targets.GetView( Outputs[2] ),
+        Targets.GetView( Outputs[3] ),
     };
     SetRenderingTargets( RenderingDesc, { Views.data(), Views.size() }, Targets.GetInternalExtent() );
     LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
