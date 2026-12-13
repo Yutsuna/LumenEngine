@@ -9,6 +9,7 @@
 #include <Replication/ReplicationTypes.hpp>
 
 #include <Core/CoreTypes.hpp>
+#include <Maths/Scalar.hpp>
 
 #include <Algo/Sort.hpp>
 
@@ -17,8 +18,6 @@
 #include <Templates/Optional.hpp>
 #include <Templates/Unexpected.hpp>
 #include <Templates/Vector.hpp>
-
-#include <bit>
 
 namespace Lumen
 {
@@ -205,10 +204,9 @@ namespace ReplicationTests
                 {
                     for ( USize Row = 0ULL; Row < 4ULL; ++Row )
                     {
-                        const Float32 Value     = State.Transform[Column].Data[Row];
-                        const Float32 Canonical = Value == 0.0F ? 0.0F : Value;
-                        const UInt32 Bits       = std::bit_cast<UInt32>( Canonical );
-                        Digest                  = Fold( Digest, static_cast<UInt64>( Bits ) );
+                        const Float32 Value = State.Transform[Column].Data[Row];
+                        const UInt32 Bits   = Maths::CanonicalFloatBits( Value );
+                        Digest              = Fold( Digest, static_cast<UInt64>( Bits ) );
                     }
                 }
                 Digest = Fold( Digest, State.Parent == InvalidActorId ? 0ULL : 1ULL );

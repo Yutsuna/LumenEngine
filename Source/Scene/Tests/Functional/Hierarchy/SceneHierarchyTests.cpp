@@ -8,10 +8,9 @@
 #include <Actor/ActorTypes.hpp>
 
 #include <Templates/Array.hpp>
+#include <Templates/Bit.hpp>
 #include <Templates/Vector.hpp>
 #include <Tests/UnitTest.hpp>
-
-#include <bit>
 
 namespace Lumen
 {
@@ -22,11 +21,6 @@ namespace
     [[nodiscard]] FActorId HierarchyActor ( const UInt32 InSlot ) noexcept
     {
         return MakeActorId( InSlot, 1U );
-    }
-
-    [[nodiscard]] TArray<UInt32, 16ULL> MatrixBits ( const Maths::FMat4x4f &InMatrix ) noexcept
-    {
-        return std::bit_cast<TArray<UInt32, 16ULL>>( InMatrix );
     }
 
     LUMEN_TEST( FSceneHierarchy, InitializeRejectsInvalidCapacityAndDoubleInitialization )
@@ -99,7 +93,8 @@ namespace
 
         const TOptional<FActorId> RootParentBefore   = Hierarchy.GetParentId( Root );
         const TOptional<Maths::FMat4x4f> WorldBefore = Hierarchy.GetWorldTransform( Root );
-        const TArray<UInt32, 16ULL> BitsBefore       = MatrixBits( WorldBefore.ValueOr( Maths::FMat4x4f::Identity() ) );
+        const TArray<UInt32, 16ULL> BitsBefore =
+            BitCast<TArray<UInt32, 16ULL>>( WorldBefore.ValueOr( Maths::FMat4x4f::Identity() ) );
 
         const TExpected<void, ESceneHierarchyError> Cycle = Hierarchy.Attach( Root, GrandChild );
         LUMEN_CHECK_HAS_ERROR( Cycle );
@@ -108,7 +103,7 @@ namespace
         const TOptional<FActorId> RootParentAfter   = Hierarchy.GetParentId( Root );
         const TOptional<Maths::FMat4x4f> WorldAfter = Hierarchy.GetWorldTransform( Root );
         LUMEN_CHECK_EQ( RootParentBefore.ValueOr( InvalidActorId ), RootParentAfter.ValueOr( InvalidActorId ) );
-        LUMEN_CHECK_TRUE( MatrixBits( WorldAfter.ValueOr( Maths::FMat4x4f::Identity() ) ) == BitsBefore );
+        LUMEN_CHECK_TRUE( ( BitCast<TArray<UInt32, 16ULL>>( WorldAfter.ValueOr( Maths::FMat4x4f::Identity() ) ) == BitsBefore ) );
         LUMEN_CHECK_EQ( Hierarchy.GetDepth( Root ).ValueOr( 99ULL ), 0ULL );
         LUMEN_CHECK_EQ( Hierarchy.GetDepth( Child ).ValueOr( 99ULL ), 1ULL );
         LUMEN_CHECK_EQ( Hierarchy.GetDepth( GrandChild ).ValueOr( 99ULL ), 2ULL );
@@ -134,8 +129,8 @@ namespace
         const TOptional<Maths::FMat4x4f> ExpectedChildWorld = Hierarchy.GetWorldTransform( Child );
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Detach( Child ) );
         const TOptional<Maths::FMat4x4f> ChildLocal = Hierarchy.GetLocalTransform( Child );
-        LUMEN_CHECK_TRUE( MatrixBits( ChildLocal.ValueOr( Maths::FMat4x4f::Identity() ) ) ==
-                          MatrixBits( ExpectedChildWorld.ValueOr( Maths::FMat4x4f::Identity() ) ) );
+        LUMEN_CHECK_TRUE( ( BitCast<TArray<UInt32, 16ULL>>( ChildLocal.ValueOr( Maths::FMat4x4f::Identity() ) ) ==
+                            BitCast<TArray<UInt32, 16ULL>>( ExpectedChildWorld.ValueOr( Maths::FMat4x4f::Identity() ) ) ) );
         LUMEN_CHECK_EQ( Hierarchy.GetParentId( Child ).ValueOr( InvalidActorId ), InvalidActorId );
 
         LUMEN_CHECK_HAS_VALUE( Hierarchy.Attach( Child, Root ) );

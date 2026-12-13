@@ -113,6 +113,8 @@ struct SCENE_EXPORT FRenderTransformRecord final
     Maths::FMat4x4f WorldTransform = Maths::FMat4x4f::Identity();
     FRenderBounds Bounds{};
     ERenderTransformFlags Flags = ERenderTransformFlags::Visible;
+
+    [[nodiscard]] Bool Equals ( const FRenderTransformRecord &InOther ) const noexcept;
 };
 
 /**
@@ -126,6 +128,8 @@ struct SCENE_EXPORT FRenderMeshRecord final
     FRenderMaterialId MaterialId;
     USize TransformIndex   = 0ULL;
     ERenderMeshFlags Flags = ERenderMeshFlags::Visible;
+
+    [[nodiscard]] Bool Equals ( const FRenderMeshRecord &InOther ) const noexcept;
 };
 
 /**
@@ -171,3 +175,5 @@ static_assert( Concepts::CTriviallyCopyable<FRenderCameraRecord> );
 static_assert( Concepts::CTriviallyCopyable<FRenderLightRecord> );
 
 } // namespace Lumen
+
+#include "Inline/RenderRecords.inl"

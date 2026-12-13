@@ -9,10 +9,9 @@
 
 #include <AllocationTracking.hpp>
 #include <Templates/Array.hpp>
+#include <Templates/Bit.hpp>
 #include <Templates/Vector.hpp>
 #include <Tests/UnitTest.hpp>
-
-#include <bit>
 
 namespace Lumen
 {
@@ -37,7 +36,7 @@ namespace
                 Digest *= 1099511628211ULL;
             }
 
-            const TArray<UInt32, 16ULL> Words = std::bit_cast<TArray<UInt32, 16ULL>>( Record.WorldTransform );
+            const TArray<UInt32, 16ULL> Words = BitCast<TArray<UInt32, 16ULL>>( Record.WorldTransform );
             for ( const UInt32 Word : Words )
             {
                 for ( USize ByteIndex = 0ULL; ByteIndex < 4ULL; ++ByteIndex )
