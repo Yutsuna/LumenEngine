@@ -23,11 +23,12 @@
 #define LUMEN_PT_BINDING_EMISSIVES 5
 
 /**
- * Texture unit bindings of the trace stage (Accumulate.frag): the previous frame's history. The C++ pass
- * binds them in increasing unit order, colour first.
+ * Texture unit bindings of the trace stage (Accumulate.frag): the previous frame's history (long average,
+ * surface, short average). The C++ pass binds them in increasing unit order, colour first.
  */
 #define LUMEN_PT_BINDING_HISTORY_COLOR_TEXTURE 0
 #define LUMEN_PT_BINDING_HISTORY_GEOMETRY_TEXTURE 1
+#define LUMEN_PT_BINDING_HISTORY_FAST_TEXTURE 2
 
 /**
  * Texture unit bindings of the post stage (Resolve.frag): the illumination being filtered, the current
@@ -41,6 +42,7 @@
 #define LUMEN_PT_OUTPUT_COLOR 0
 #define LUMEN_PT_OUTPUT_GEOMETRY 1
 #define LUMEN_PT_OUTPUT_ALBEDO 2
+#define LUMEN_PT_OUTPUT_FAST 3
 
 /**
  * Passes of the post stage, selected by Frame.Denoise.Pass. The first wavelet pass reads the temporal
