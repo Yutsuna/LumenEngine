@@ -67,11 +67,15 @@ namespace PathTracing
         UInt32 FilteredTriangleCount = 0U;
         UInt32 Depth                 = 0U;
         Float32 EmissivePower        = 0.0F; /**< Sum over Emissives of area times emitted luminance. */
+
+        /** @brief Smooth normal of triangle InTriangleIndex interpolated at hit barycentrics (InHit.U, InHit.V). */
+        [[nodiscard]] Maths::FVec3f InterpolateNormal ( UInt32 InTriangleIndex,
+                                                        const Maths::FTriangleHit3f &InHit ) const noexcept;
     };
 
     /**
      * @class FPTSceneBuilder
-     * @brief Deterministic scene flattener and median-split BVH builder.
+     * @brief Deterministic scene flattener and surface-area-heuristic BVH builder.
      */
     class FPTSceneBuilder final
     {
@@ -106,3 +110,5 @@ namespace PathTracing
 } // namespace PathTracing
 
 } // namespace Lumen
+
+#include "Inline/PathTracingBvh.inl"

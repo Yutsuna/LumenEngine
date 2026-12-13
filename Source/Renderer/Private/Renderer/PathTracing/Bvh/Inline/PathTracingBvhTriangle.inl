@@ -24,6 +24,7 @@ inline void Lumen::PathTracing::FPTBvhTriangle::ExtendBounds ( Maths::FAabb3f &I
 inline Lumen::PathTracing::FPTBvhNormalKey Lumen::PathTracing::FPTBvhTriangle::NormalKey ( const USize InCorner ) const noexcept
 {
     LUMEN_ASSERT( InCorner < 3ULL );
+
     [[assume( InCorner < 3ULL )]];
     return FPTBvhNormalKey::Make( Geometry.Vertices[InCorner], Normals[InCorner] );
 }

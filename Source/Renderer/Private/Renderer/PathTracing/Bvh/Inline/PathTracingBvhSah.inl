@@ -35,6 +35,7 @@ inline Lumen::USize Lumen::PathTracing::FPTBvhSahSplitter::Axis () const noexcep
 inline const Lumen::PathTracing::FPTBvhSahBin &Lumen::PathTracing::FPTBvhSahSplitter::BinAt ( const USize InBin ) const noexcept
 {
     LUMEN_ASSERT( InBin < BinCount );
+
     [[assume( InBin < BinCount )]];
     return Bins[InBin];
 }
@@ -44,6 +45,7 @@ inline const Lumen::PathTracing::FPTBvhSahBin &Lumen::PathTracing::FPTBvhSahSpli
 inline Lumen::UInt32 Lumen::PathTracing::FPTBvhSahSplitter::BinIndexOf ( const UInt32 InTriangleIndex ) const noexcept
 {
     LUMEN_ASSERT( AxisLength > 0.0F );
+
     const Float32 Normalized = ( Work[InTriangleIndex].Geometry.Centroid()[SplitAxis] - AxisOrigin ) / AxisLength;
     const UInt32 Bin         = static_cast<UInt32>( Normalized * static_cast<Float32>( BinCount ) );
     return Maths::Min( Bin, BinCount - 1U );
@@ -69,5 +71,6 @@ inline Lumen::USize Lumen::PathTracing::FPTBvhSahSplitter::LargestExtentAxis ( c
 inline Lumen::Float32 Lumen::PathTracing::FPTBvhSahSplitter::BoundsSurfaceArea ( const Maths::FAabb3f &InBounds ) noexcept
 {
     const Maths::FVec3f Extent = InBounds.Extent();
-    return 2.0F * ( Extent.X * Extent.Y + Extent.Y * Extent.Z + Extent.Z * Extent.X );
+
+    return 2.0F * ( ( Extent.X * Extent.Y ) + ( Extent.Y * Extent.Z ) + ( Extent.Z * Extent.X ) );
 }

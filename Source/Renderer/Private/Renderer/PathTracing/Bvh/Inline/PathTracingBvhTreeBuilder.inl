@@ -24,4 +24,5 @@ inline Lumen::PathTracing::FPTBvhTreeBuilder::FPTBvhTreeBuilder ( TSpan<const FP
                                                                   TVector<UInt32> &OutSourceToOutput ) noexcept
     : Work( InWork ), Options( InOptions ), Scene( InOutScene ), SourceToOutput( OutSourceToOutput )
 {
+    /* */
 }
