@@ -5,8 +5,6 @@
 
 subdir('Meson/')
 
-ExternalModuleDefinition = ModuleDefinition
-
 ModuleNames = [
     'Core',
     'RHI',
@@ -37,9 +35,11 @@ foreach ModuleName : ModuleNames
     endif
 endforeach
 
-ModuleDefinitions += [ExternalModuleDefinition + {
-    'SourceDirRel' : FileSystem.relative_to(ExternalModuleDefinition.get('SourceDir'), SourceRoot)
-}]
+foreach ExternalDefinition : ExternalModuleDefinitions
+    ModuleDefinitions += [ExternalDefinition + {
+        'SourceDirRel' : FileSystem.relative_to(ExternalDefinition.get('SourceDir'), SourceRoot)
+    }]
+endforeach
 
 foreach Definition : ModuleDefinitions
     foreach Key, Value : Definition
