@@ -10,7 +10,6 @@
 #include <bit>
 #include <cstring>
 
-
 /**
  * Public
  */

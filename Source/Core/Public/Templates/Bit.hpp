@@ -5,8 +5,8 @@
 
 #pragma once
 
-#include <Core/CoreTypes.hpp>
 #include <Concepts/TriviallyCopyable.hpp>
+#include <Core/CoreTypes.hpp>
 
 namespace Lumen
 {

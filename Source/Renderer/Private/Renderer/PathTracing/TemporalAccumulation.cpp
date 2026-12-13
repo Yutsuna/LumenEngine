@@ -8,7 +8,6 @@
 
 #include <Maths/Scalar.hpp>
 
-
 /**
  * Public
  */
