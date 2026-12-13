@@ -125,7 +125,7 @@
   feeding `RenderPathTracingPass`. The pass consumes a **precompiled**
   `FRenderPathTracingShaderSet` (`FRendererDesc::PathTracingShaders`, public contract in
   `Frame/RenderFrameContracts.hpp`: bytecode per stage, format, inline size ≥ 256 bytes (the
-  OpenGL inline-constant maximum: the frame block is full), six scene-buffer slots, two sorted
+  OpenGL inline-constant maximum: the frame block is full), six scene-buffer slots, three sorted
   accumulate-stage sampler slots and three sorted post-stage sampler slots); it never loads or compiles GLSL itself —
   ShaderCompiler's `FShaderProgramLoader::LoadPathTracingShaderSet` compiles the three stages
   owned by the `Shaders` module (`Private/Lumen/PathTracing/` roots + `Public/Lumen/`
@@ -150,14 +150,24 @@
   horizon fade, sun-and-sky shading on the same radiometric scale as the ground).
   **Temporal and denoise chain** (one frame = trace + `DenoiseWaveletPassCount` (5) à-trous passes
   + resolve, so a traced frame issues 7 draws, a converged one 1; `bDenoise = false` gives 2/1):
-  the trace stage writes three MRT targets (`PathTracingTargets`: ping-pong RGBA32F colour with the
+  the trace stage writes four MRT targets (`PathTracingTargets`: ping-pong RGBA32F colour with the
   history length in alpha, ping-pong RGBA32F geometry = octahedral normal, camera distance (0 =
-  sky) and second moment of the albedo-demodulated luminance, RGBA16F albedo; the wavelet passes
+  sky) and second moment of the albedo-demodulated luminance, RGBA16F albedo, ping-pong RGBA16F
+  short history = radiance averaged over at most 4 samples with its purity in alpha; the wavelet passes
   ping-pong between two RGBA16F filter targets holding demodulated lighting and its standard
   deviation) and reprojects the
   previous frame through the previous camera carried in the frame block (bilinear taps validated
-  by normal and plane/point distance, a 3x3 search around the projection when all four fail so
-  moving silhouettes keep their history, identity texel when the camera is still). Primary surfaces
+  by normal, tangent-plane distance and point distance in pixel footprints, a 3x3 search around
+  the projection when all four fail so moving silhouettes keep their history, identity texel when
+  the camera is still). Purity is the share of a texel's average that comes from the surface its
+  geometry stores: a still camera blends both sides of a silhouette, and a moving camera keeps
+  such a texel's history only in proportion to its purity, so an emitter's rim is never stamped on
+  the floor behind it. Once the view or the lighting changed, the long average is clamped to the
+  mean ± 1.5σ of the pure short averages around its reprojection (history rectification), and
+  restarts at 4 samples when the clamp moved it noticeably; a still scene is never clamped, so it
+  converges unbiased. While the camera moves, every surface also keeps at most as many frames as
+  fit in a view turn of half the GGX alpha of its sharpest lobe, so glossy highlights and grazing
+  sheen do not slide behind the view. Primary surfaces
   are replaced through mirrors and glass (up to 3 hops) so reflections reproject; while the camera
   moves, a surface whose look follows the view (sharp metal, clear coat, anything seen through
   refraction) keeps a shorter history (down to 3 samples) so its reflections do not trail. When the
@@ -166,8 +176,9 @@
   samples and drops them when they are 1.5x brighter than the new sample (the HDR sun disc otherwise
   leaves a trail of saturated copies), and a glossy surface keeps a history shrunk by its light
   dependence; diffuse surfaces keep the `LightingHistoryLimit` cap. The post stage
-  runs edge-stopped à-trous wavelet passes (step 1..16, normal/depth/luminance-variance weights,
-  spatial variance while the history is short) on the demodulated signal, then remodulates,
+  runs edge-stopped à-trous wavelet passes (step 1..16, normal / tangent-plane (in pixel
+  footprints) / luminance-variance weights, 7x7 spatial variance while the history is short) on
+  the demodulated signal, then remodulates,
   exposes, applies ACES + sRGB and dithers. `TemporalAccumulation` discards history only on
   scene (`FPTSceneChangeTracker` compares the mesh records and the transform each mesh addresses only:
   the camera actor's transform is in the snapshot too, and comparing it rebuilt the BVH and dropped

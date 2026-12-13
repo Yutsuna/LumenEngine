@@ -49,7 +49,7 @@ assembler consumes `IRenderFeatureHost`.
   full success. Owner-thread only: the compiler cache is thread-safe, the
   registry is not.
 - `LoadPathTracingShaderSet` compiles the engine's three-stage path tracing
-  program (fullscreen vertex, trace pixel with six scene SSBOs + two history
+  program (fullscreen vertex, trace pixel with six scene SSBOs + three history
   samplers, post pixel with three samplers) from a
   declarative `FPathTracingProgramDesc`: stages come from `StageFiles` or are
   scanned under `ProgramsDirectory` and classified strictly by compiled stage and
@@ -60,7 +60,7 @@ assembler consumes `IRenderFeatureHost`.
   entry points, one shared inline block named `LumenPathTracingFrame` instanced
   `Frame` at binding 0 sized at least `ExpectedInlineConstantBytes`, exactly
   `ExpectedSceneBufferCount` storage buffers with unique slots on the accumulate
-  stage, none on resolve, exactly `AccumulateTextureCount` (2) and
+  stage, none on resolve, exactly `AccumulateTextureCount` (3) and
   `ResolveTextureCount` (3) samplers with distinct units per pixel stage
   (`ValidateStageSamplers`)). The result is a compiled `FRenderPathTracingShaderSet`
   (bytecode, format, inline size, sorted scene-buffer slots, sorted

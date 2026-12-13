@@ -50,7 +50,7 @@ deviation), `Random/`, `Sampling/`) and the complete engine-internal stages unde
 `Private/Lumen/PathTracing/` (`Layout/`, `Scene/`, `Material/`, `Lighting/`,
 `Integrator/`, `Programs/` — `Fullscreen`, `Accumulate` and `Resolve` roots
 including their `#include <Lumen/...>` closure). `Accumulate` is the trace stage
-(three MRT outputs, history reprojection); `Resolve` is the post stage, whose
+(four MRT outputs, history reprojection and rectification against a short history); `Resolve` is the post stage, whose
 mode (`Frame.Denoise.Pass`: first wavelet, wavelet, resolve filtered, resolve
 accumulated) is chosen per draw by the renderer. Binding and output numbers live
 in `Layout/Contract.glsl`. Unlike `Forward.glsl` the PT
