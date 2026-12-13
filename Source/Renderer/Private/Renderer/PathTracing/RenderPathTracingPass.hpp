@@ -20,8 +20,8 @@
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
-#include <Renderer/PathTracing/PathTracingSceneResources.hpp>
 #include <Renderer/PathTracing/PathTracingTargets.hpp>
+#include <Renderer/PathTracing/Scene/PathTracingSceneResources.hpp>
 #include <Renderer/PathTracing/TemporalAccumulation.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>

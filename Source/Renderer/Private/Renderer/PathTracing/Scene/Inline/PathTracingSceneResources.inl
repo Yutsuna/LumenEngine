@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <Renderer/PathTracing/PathTracingSceneResources.hpp>
+#include <Renderer/PathTracing/Scene/PathTracingSceneResources.hpp>
 
 /**
  * Public

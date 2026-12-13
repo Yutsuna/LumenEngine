@@ -3,7 +3,7 @@
  * @brief Device-free coverage of the path tracing scene change tracker gating BVH rebuilds and history.
  */
 
-#include <Renderer/PathTracing/PathTracingSceneResources.hpp>
+#include <Renderer/PathTracing/Scene/PathTracingSceneChangeTracker.hpp>
 
 #include <Tests/UnitTest.hpp>
 

@@ -1,19 +1,20 @@
 /**
  * @file PathTracingSceneResources.hpp
- * @brief Scene change tracking, flattening, BVH construction and SSBO GPU upload for path tracing.
+ * @brief Scene GPU resources facade: change gating, scene extraction and SSBO upload for path tracing.
  */
 
 #pragma once
 
 #include <Core/CoreTypes.hpp>
+#include <Memory/SharedPtr.hpp>
 #include <Memory/Span.hpp>
 #include <RHI/Bindings/IRHIBindingLayout.hpp>
 #include <RHI/Bindings/IRHIBindingSet.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
-#include <Renderer/PathTracing/Bvh/PathTracingBvh.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
+#include <Renderer/PathTracing/Scene/PathTracingSceneChangeTracker.hpp>
 #include <Rendering/RenderRecords.hpp>
 #include <Templates/Array.hpp>
 #include <Templates/Expected.hpp>
@@ -38,33 +39,11 @@ namespace PathTracing
 {
 
     /**
-     * @class FPTSceneChangeTracker
-     * @brief Exact snapshot/asset-revision comparator gating BVH rebuilds.
-     * @details Only what the BVH is built from is compared: the mesh records and the transform each one
-     *          addresses. Transforms no mesh addresses (the camera actor, empty spatial actors) never change
-     *          the traced scene: comparing them would rebuild the BVH and discard the accumulated history on
-     *          every frame the camera moves.
-     */
-    class FPTSceneChangeTracker final
-    {
-    public:
-
-        /** @brief Records the scene and returns whether it differs from the previous call (always true on the first). */
-        [[nodiscard]] Bool Update ( TSpan<const FRenderMeshRecord> InMeshes,
-                                    TSpan<const FRenderTransformRecord> InTransforms,
-                                    UInt64 InAssetRevision ) noexcept;
-
-    private:
-
-        TVector<FRenderMeshRecord> CachedMeshes;
-        TVector<FRenderTransformRecord> CachedMeshTransforms; /**< The transform addressed by each cached mesh. */
-        UInt64 CachedAssetRevision = 0ULL;
-        Bool bHasScene             = false;
-    };
-
-    /**
      * @class FPTSceneGpuResources
      * @brief Owns scene storage buffers, their binding set and BVH upload synchronization.
+     * @details The facade only: change gating lives in FPTSceneChangeTracker, packed-scene extraction in
+     *          FPTSceneExtractor and the staged SSBO upload in FPTSceneGpuUploader. This class owns the
+     *          resulting buffers, binding set and counts between frames.
      */
     class FPTSceneGpuResources final
     {
@@ -106,9 +85,6 @@ namespace PathTracing
                                                                          RHI::IRHIQueue &InQueue,
                                                                          const FRenderFrameInput &InFrame,
                                                                          const FRendererAssets &InAssets ) noexcept;
-
-        [[nodiscard]] TExpected<void, FRendererError>
-        UploadSceneBuffers ( RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue, const FPTScene &InScene ) noexcept;
 
         TSharedRef<RHI::IRHIBindingLayout> SceneBindingLayout;
         TSharedRef<RHI::IRHIBindingSet> BindingSet;

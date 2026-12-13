@@ -4,24 +4,10 @@
  */
 
 #include <Renderer/PathTracing/TemporalAccumulation.hpp>
+#include <Templates/Bit.hpp>
 
 #include <Maths/Scalar.hpp>
 
-#include <cstring>
-
-/**
- * Private
- */
-
-namespace
-{
-
-template <typename Type> inline Lumen::Bool BitwiseEqual ( const Type &InLeft, const Type &InRight ) noexcept
-{
-    return std::memcmp( &InLeft, &InRight, sizeof( Type ) ) == 0;
-}
-
-} // namespace
 
 /**
  * Public

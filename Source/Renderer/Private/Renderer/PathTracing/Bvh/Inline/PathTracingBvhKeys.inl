@@ -8,7 +8,7 @@
 #include <Renderer/PathTracing/Bvh/PathTracingBvhKeys.hpp>
 
 #include <Maths/Scalar.hpp>
-#include <Templates/BitCast.hpp>
+#include <Templates/Bit.hpp>
 
 /**
  * Public
