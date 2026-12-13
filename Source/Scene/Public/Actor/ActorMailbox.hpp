@@ -150,6 +150,9 @@ private:
     alignas( 64 ) TAtomic<USize> Boundary         = { NoBoundary };
     alignas( 64 ) TAtomic<UInt64> SaturationCount = { 0ULL };
 
+    /** @brief Set while a saturation episode is being reported; cleared by the next accepted push. */
+    alignas( 64 ) TAtomic<Bool> bSaturationLogged = { false };
+
     /** @brief Consumer-only cursor; equals the number of messages removed from the underlying queue. */
     USize ConsumedCount = 0ULL;
 
