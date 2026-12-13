@@ -3,20 +3,21 @@
  * @brief World-owned extraction publishes hierarchy-computed world transforms.
  */
 
+#include <Tests/UnitTest.hpp>
+
 #include <World/World.hpp>
 #include <World/WorldSpatialRegistry.hpp>
 #include <World/WorldTypes.hpp>
 
 #include <Actor/Actor.hpp>
 #include <Actor/ActorTypes.hpp>
+
 #include <Hierarchy/SceneHierarchy.hpp>
 #include <Rendering/RenderRecords.hpp>
 #include <Rendering/RenderSnapshotView.hpp>
 
 #include <Templates/Array.hpp>
-#include <Tests/UnitTest.hpp>
-
-#include <bit>
+#include <Templates/Bit.hpp>
 
 namespace Lumen
 {
@@ -24,12 +25,7 @@ namespace Lumen
 namespace
 {
 
-    [[nodiscard]] TArray<UInt32, 16ULL> MatrixBits ( const Maths::FMat4x4f &InMatrix ) noexcept
-    {
-        return std::bit_cast<TArray<UInt32, 16ULL>>( InMatrix );
-    }
-
-    [[nodiscard]] FWorldDesc MakePublicationDesc () noexcept
+    FWorldDesc MakePublicationDesc () noexcept
     {
         FWorldDesc Desc;
         Desc.WorkerCount       = 1U;
@@ -45,7 +41,7 @@ namespace
         return Desc;
     }
 
-    [[nodiscard]] TSharedRef<AActor> SpawnProbe ( FWorld &InWorld )
+    TSharedRef<AActor> SpawnProbe ( FWorld &InWorld )
     {
         class FHierarchyProbeActor final : public AActor
         {
@@ -55,6 +51,7 @@ namespace
 
             explicit FHierarchyProbeActor ( const FActorId InId ) noexcept : AActor( InId )
             {
+                /* */
             }
 
             void Receive ( const FMessage &InMessage ) noexcept override
@@ -102,12 +99,13 @@ namespace
             const FActorId Id                         = static_cast<FActorId>( Record.ProxyId.GetValue() );
             const TOptional<Maths::FMat4x4f> Expected = Hierarchy.GetWorldTransform( Id );
             LUMEN_CHECK_TRUE( Expected.HasValue() );
-            LUMEN_CHECK_TRUE( MatrixBits( Record.WorldTransform ) ==
-                              MatrixBits( Expected.ValueOr( Maths::FMat4x4f::Identity() ) ) );
+            LUMEN_CHECK_TRUE( ( BitCast<TArray<UInt32, 16ULL>>( Record.WorldTransform ) ==
+                                BitCast<TArray<UInt32, 16ULL>>( Expected.ValueOr( Maths::FMat4x4f::Identity() ) ) ) );
         }
 
-        LUMEN_CHECK_TRUE( MatrixBits( Hierarchy.GetWorldTransform( ChildId ).ValueOr( Maths::FMat4x4f::Identity() ) ) !=
-                          MatrixBits( Hierarchy.GetLocalTransform( ChildId ).ValueOr( Maths::FMat4x4f::Identity() ) ) );
+        LUMEN_CHECK_TRUE(
+            ( BitCast<TArray<UInt32, 16ULL>>( Hierarchy.GetWorldTransform( ChildId ).ValueOr( Maths::FMat4x4f::Identity() ) ) !=
+              BitCast<TArray<UInt32, 16ULL>>( Hierarchy.GetLocalTransform( ChildId ).ValueOr( Maths::FMat4x4f::Identity() ) ) ) );
         static_cast<void>( FirstId );
         static_cast<void>( SecondId );
     }

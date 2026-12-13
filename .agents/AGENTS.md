@@ -27,6 +27,23 @@ to `.agents/`; an explicit `.agents/` prefix is equally valid.
 `opencode.json` is harness-internal agent configuration (subagent depth),
 not a rule file; `agents/README.md` is an internal index.
 
+## Session discipline (non-negotiable)
+
+- **Re-read the full documentation at the start of EVERY message** — this
+  index, the applicable `.agents/rules/` files, the touched module's
+  `.agents/modules/<Module>.md`, and any plan under execution — before any
+  edit, command, or reply. Not re-read
+  means do not start: stop the session rather than work from memory.
+- **No shader filename in C++.** A single shader file name anywhere in a
+  `.cpp`/`.hpp` (literal, comment, dedicated config field, special-case
+  validation or injection) is hardcoding and forbidden. GLSL `#include`s
+  resolve generically through the documented loader (`modules/ShaderCompiler.md`:
+  search roots + environment); providers never special-case an individual
+  shader file. Verify with `rg` before declaring done.
+- **Professional rigor.** Verify against code and docs before asserting;
+  compile and run the relevant tests after every change; never leave a
+  documented rule for the reviewer to catch.
+
 ## Modules
 
 | Module | Status | Doc |
@@ -38,7 +55,7 @@ not a rule file; `agents/README.md` is an internal index.
 | `Renderer` | built (shared library; execution facade + render graph sources) | `modules/Renderer.md` |
 | `ShaderCompiler` | built (shared library; CPU frontend + declarative program library) | `modules/ShaderCompiler.md` |
 | `ShadersTests` | built (executable; build-time forward-interface validator for `ShaderFiles`) | `modules/ShadersTests.md` |
-| `Shaders` | built (static library; owns `Lumen/Forward.glsl`, no C++ sources) | `modules/Shaders.md` |
+| `Shaders` | built (static library; owns `Lumen/Forward.glsl` and the `Lumen/PathTracing/` GLSL, no C++ sources) | `modules/Shaders.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |

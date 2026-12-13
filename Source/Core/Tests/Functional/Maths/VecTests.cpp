@@ -25,12 +25,13 @@ namespace
      */
 
     /** Dimensions: 1..4 accepted, 0 and 5 rejected. */
-    static_assert( Maths::CVecDimension<Float32, 1> );
-    static_assert( Maths::CVecDimension<Float32, 2> );
-    static_assert( Maths::CVecDimension<Float32, 3> );
-    static_assert( Maths::CVecDimension<Float32, 4> );
-    static_assert( !Maths::CVecDimension<Float32, 0> );
-    static_assert( !Maths::CVecDimension<Float32, 5> );
+    static_assert( Maths::Concepts::CVecDimension<Float32, 1> );
+    static_assert( Maths::Concepts::CVecDimension<Float32, 2> );
+    static_assert( Maths::Concepts::CVecDimension<Float32, 3> );
+    static_assert( Maths::Concepts::CVecDimension<Float32, 4> );
+    static_assert( !Maths::Concepts::CVecDimension<Float32, 0> );
+    static_assert( !Maths::Concepts::CVecDimension<Float32, 5> );
+    static_assert( !Maths::Concepts::CVecDimension<Maths::FVec3f, 3> );
 
     /** The standard aliases exist with the right underlying type. */
     static_assert( Concepts::CIsSame<Maths::FVec2f, Maths::TVec<Float32, 2>> );
@@ -733,7 +734,8 @@ namespace
     LUMEN_TEST( Vec_Length, LengthIsSqrtOfLengthSquared )
     {
         const Maths::FVec3f V( 2.0F, 3.0F, 6.0F );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( V.Length(), std::sqrt( V.LengthSquared() ) ) );
+        /** Scaled computation: equal to sqrt(LengthSquared) within a few ulp, not bit-exact. */
+        LUMEN_CHECK_TRUE( std::fabs( V.Length() - std::sqrt( V.LengthSquared() ) ) < 1.0E-6F );
     }
 
     LUMEN_TEST( Vec_Length, LengthSquaredIsDotSelf )
@@ -858,7 +860,7 @@ namespace
 
     LUMEN_TEST( Vec_NormalizePlane, ZeroPlaneUnchanged )
     {
-        /** MagSq <= eps^2 → returns the plane untouched. */
+        /** Zero normal → returns the plane untouched. */
         const Maths::FVec4f P( 0.0F, 0.0F, 0.0F, 42.0F );
         const Maths::FVec4f R = Maths::NormalizePlane( P );
 
@@ -868,15 +870,16 @@ namespace
         LUMEN_CHECK_TRUE( Maths::IsEqual( R.W, 42.0F ) );
     }
 
-    LUMEN_TEST( Vec_NormalizePlane, NearlyZeroPlaneUnchanged )
+    LUMEN_TEST( Vec_NormalizePlane, NearlyZeroPlaneIsNormalized )
     {
-        /** Below epsilon → not renormalised. */
+        /** No epsilon threshold anymore: any finite non-zero normal renormalises (the scaled length path). */
         const Float32 Tiny = std::numeric_limits<Float32>::epsilon() * 0.5F;
         const Maths::FVec4f P( Tiny, Tiny, Tiny, 1.0F );
         const Maths::FVec4f R = Maths::NormalizePlane( P );
 
-        LUMEN_CHECK_TRUE( Maths::IsEqual( R.X, Tiny ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( R.W, 1.0F ) );
+        const Float32 ExpectedComponent = 1.0F / std::sqrt( 3.0F );
+        LUMEN_CHECK_TRUE( std::fabs( R.X - ExpectedComponent ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( std::fabs( R.W - ( 1.0F / ( std::sqrt( 3.0F ) * Tiny ) ) ) < 1.0F );
     }
 
     LUMEN_TEST( Vec_NormalizePlane, ResultHasUnitNormal )
@@ -961,6 +964,359 @@ namespace
         constexpr Maths::FVec3f Z = X.Cross( Y );
 
         static_assert( Z.Data[0] == 0.0F and Z.Data[1] == 0.0F and Z.Data[2] == 1.0F );
+    }
+
+    /**
+     *  NormalizeOr / IsFinite
+     */
+
+    LUMEN_TEST( Vec_NormalizeOr, NonZeroVectorIsNormalized )
+    {
+        const Maths::FVec3f Fallback( 0.0F, 0.0F, 1.0F );
+        const Maths::FVec3f R = Maths::FVec3f( 3.0F, 0.0F, 0.0F ).NormalizeOr( Fallback );
+
+        LUMEN_CHECK_TRUE( std::fabs( R.X - 1.0F ) < 1.0E-6F );
+        LUMEN_CHECK_EQ( R.Y, 0.0F );
+        LUMEN_CHECK_EQ( R.Z, 0.0F );
+    }
+
+    LUMEN_TEST( Vec_NormalizeOr, ZeroVectorReturnsFallback )
+    {
+        const Maths::FVec3f Fallback( 0.0F, 1.0F, 0.0F );
+        const Maths::FVec3f R = Maths::FVec3f( 0.0F, 0.0F, 0.0F ).NormalizeOr( Fallback );
+
+        LUMEN_CHECK_TRUE( R == Fallback );
+    }
+
+    LUMEN_TEST( Vec_IsFinite, FiniteVectorsPass )
+    {
+        LUMEN_CHECK_TRUE( Maths::FVec3f( 1.0F, 2.0F, 3.0F ).IsFinite() );
+        LUMEN_CHECK_TRUE( Maths::FVec4f( 1.0F, 2.0F, 3.0F, 4.0F ).IsFinite() );
+        LUMEN_CHECK_TRUE( Maths::FVec2f( 1.0F, 2.0F ).IsFinite() );
+    }
+
+    LUMEN_TEST( Vec_IsFinite, EveryLaneIsChecked )
+    {
+        const Float32 NaN = std::numeric_limits<Float32>::quiet_NaN();
+        const Float32 Inf = std::numeric_limits<Float32>::infinity();
+
+        LUMEN_CHECK_FALSE( Maths::FVec3f( NaN, 0.0F, 0.0F ).IsFinite() );
+        LUMEN_CHECK_FALSE( Maths::FVec3f( 0.0F, NaN, 0.0F ).IsFinite() );
+        LUMEN_CHECK_FALSE( Maths::FVec3f( 0.0F, 0.0F, NaN ).IsFinite() );
+        LUMEN_CHECK_FALSE( Maths::FVec4f( 0.0F, 0.0F, 0.0F, Inf ).IsFinite() );
+        LUMEN_CHECK_FALSE( Maths::FVec2f( 0.0F, Inf ).IsFinite() );
+    }
+
+    /**
+     *  Scaled length computations (overflow/underflow-safe)
+     */
+
+    LUMEN_TEST( Vec_Length, ExtremeMagnitudes )
+    {
+        /** Raw Float32 squaring underflows 1e-25 to 0 and overflows 1e20 to inf; the scaled path must not. */
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Maths::FVec3f( 1.0E-25F, 0.0F, 0.0F ).Length(), 1.0E-25F, 1.0E-32F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Maths::FVec3f( 1.0E20F, 0.0F, 0.0F ).Length(), 1.0E20F, 1.0E13F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Maths::FVec3f( 3.0E20F, 4.0E20F, 0.0F ).Length(), 5.0E20F, 1.0E14F ) );
+    }
+
+    LUMEN_TEST( Vec_Normalize, ExtremeMagnitudes )
+    {
+        const Maths::FVec3f Tiny = Maths::FVec3f( 1.0E-25F, 0.0F, 0.0F ).Normalize();
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Tiny.X, 1.0F, 1.0E-6F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Tiny.Length(), 1.0F, 1.0E-4F ) );
+
+        const Maths::FVec3f Huge = Maths::FVec3f( 1.0E20F, 0.0F, 0.0F ).Normalize();
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Huge.X, 1.0F, 1.0E-6F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Huge.Length(), 1.0F, 1.0E-4F ) );
+
+        const Maths::FVec3f Huge345 = Maths::FVec3f( 3.0E30F, 4.0E30F, 0.0F ).Normalize();
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Huge345.X, 0.6F, 1.0E-6F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Huge345.Y, 0.8F, 1.0E-6F ) );
+    }
+
+    LUMEN_TEST( Vec_NormalizeOr, TinyVectorIsNormalizedNotFallback )
+    {
+        const Maths::FVec3f Fallback( 0.0F, 0.0F, 1.0F );
+        const Maths::FVec3f R = Maths::FVec3f( 1.0E-25F, 0.0F, 0.0F ).NormalizeOr( Fallback );
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.X, 1.0F, 1.0E-6F ) );
+        LUMEN_CHECK_EQ( R.Z, 0.0F );
+    }
+
+    /**
+     *  Index access and scalar-on-the-left operators
+     */
+
+    LUMEN_TEST( Vec_IndexAccess, ReadsAndWritesComponents )
+    {
+        Maths::FVec3f V( 1.0F, 2.0F, 3.0F );
+        LUMEN_CHECK_EQ( V[0], 1.0F );
+        LUMEN_CHECK_EQ( V[2], 3.0F );
+
+        V[1] = 20.0F;
+        LUMEN_CHECK_EQ( V.Y, 20.0F );
+
+        const Maths::FVec4f W( 1.0F, 2.0F, 3.0F, 4.0F );
+        LUMEN_CHECK_EQ( W[3], 4.0F );
+    }
+
+    LUMEN_TEST( Vec_ScalarLeft, MirrorsMemberOperators )
+    {
+        const Maths::FVec3f V( 1.0F, 2.0F, 4.0F );
+
+        LUMEN_CHECK_TRUE( ( 2.0F * V ) == ( V * 2.0F ) );
+        LUMEN_CHECK_TRUE( ( 1.0F + V ) == ( V + 1.0F ) );
+        LUMEN_CHECK_TRUE( ( 10.0F - V ) == Maths::FVec3f( 9.0F, 8.0F, 6.0F ) );
+        LUMEN_CHECK_TRUE( ( 8.0F / V ) == Maths::FVec3f( 8.0F, 4.0F, 2.0F ) );
+    }
+
+    LUMEN_TEST( Vec_ScalarDivision, SubnormalScalarDividesDirectly )
+    {
+        /** Reciprocal multiplication would compute 1/denorm_min = inf and yield NaN lanes. */
+        const Float32 Denorm  = std::numeric_limits<Float32>::denorm_min();
+        const Maths::FVec3f R = Maths::FVec3f( Denorm, Denorm, Denorm ) / Denorm;
+
+        LUMEN_CHECK_EQ( R.X, 1.0F );
+        LUMEN_CHECK_EQ( R.Y, 1.0F );
+        LUMEN_CHECK_EQ( R.Z, 1.0F );
+    }
+
+    LUMEN_TEST( Vec_Ints, LengthOfLargeComponents )
+    {
+        /** Squared components overflow Int32; Length widens to Float64 accumulation. */
+        LUMEN_CHECK_EQ( Maths::FVec3i( 600000000, 800000000, 0 ).Length(), 1000000000 );
+        LUMEN_CHECK_EQ( Maths::FVec3i( std::numeric_limits<Int32>::max(), 0, 0 ).Length(), std::numeric_limits<Int32>::max() );
+    }
+
+    /**
+     *  Float64 scaled extremes, Vec4 scaling, huge planes, dimension-1, consteval parity
+     */
+
+    LUMEN_TEST( Vec_Double, ScaledLengthAtTinyAndHugeMagnitudes )
+    {
+        /** Raw Float64 squaring underflows 1e-300 to 0 and overflows 1e300-scale squares to inf;
+         *  the scaled path must return the magnitude itself. */
+        LUMEN_CHECK_EQ( Maths::FVec3d( 1.0E-300, 0.0, 0.0 ).Length(), 1.0E-300 );
+        LUMEN_CHECK_EQ( Maths::FVec3d( 0.0, -1.0E-300, 0.0 ).Length(), 1.0E-300 );
+
+        const Float64 HugeLength = Maths::FVec3d( 3.0E300, 4.0E300, 0.0 ).Length();
+        LUMEN_CHECK_TRUE( std::fabs( HugeLength - 5.0E300 ) <= 5.0E300 * 1.0E-15 );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( HugeLength ) );
+
+        const Float64 HugeAxis = Maths::FVec3d( 1.0E300, 0.0, 0.0 ).Length();
+        LUMEN_CHECK_EQ( HugeAxis, 1.0E300 );
+    }
+
+    LUMEN_TEST( Vec_Double, ScaledNormalizeAtTinyAndHugeMagnitudes )
+    {
+        const Maths::FVec3d Tiny = Maths::FVec3d( 1.0E-300, 0.0, 0.0 ).Normalize();
+        LUMEN_CHECK_EQ( Tiny.X, 1.0 );
+        LUMEN_CHECK_EQ( Tiny.Y, 0.0 );
+
+        const Maths::FVec3d Huge = Maths::FVec3d( 3.0E300, 4.0E300, 0.0 ).Normalize();
+        LUMEN_CHECK_TRUE( std::fabs( Huge.X - 0.6 ) < 1.0E-15 );
+        LUMEN_CHECK_TRUE( std::fabs( Huge.Y - 0.8 ) < 1.0E-15 );
+        LUMEN_CHECK_TRUE( std::fabs( Huge.Length() - 1.0 ) < 1.0E-12 );
+
+        const Maths::FVec4d Tiny4 = Maths::FVec4d( 0.0, 0.0, -1.0E-300, 0.0 ).Normalize();
+        LUMEN_CHECK_EQ( Tiny4.Z, -1.0 );
+    }
+
+    LUMEN_TEST( Vec4, ScaledNormalizeAndLength )
+    {
+        /** Components at 1e30 square to 1e60 (finite, but the 3-4-5-style sums stay exact only scaled). */
+        const Maths::FVec4f Huge( 1.0E30F, 2.0E30F, 2.0E30F, 4.0E30F );
+        const Maths::FVec4f Normalized = Huge.Normalize();
+
+        LUMEN_CHECK_TRUE( std::fabs( Normalized.X - 0.2F ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( std::fabs( Normalized.Y - 0.4F ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( std::fabs( Normalized.Z - 0.4F ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( std::fabs( Normalized.W - 0.8F ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( std::fabs( Huge.Length() - 5.0E30F ) <= 5.0E30F * 1.0E-6F );
+
+        const Maths::FVec4f Tiny = Maths::FVec4f( 1.0E-30F, 0.0F, 0.0F, 0.0F ).Normalize();
+        LUMEN_CHECK_TRUE( std::fabs( Tiny.X - 1.0F ) < 1.0E-6F );
+    }
+
+    LUMEN_TEST( Vec_NormalizePlane, HugePlanesKeepFiniteResults )
+    {
+        const Maths::FVec4d HugeDouble( 3.0E300, 4.0E300, 0.0, 2.5E301 );
+        const Maths::FVec4d NormalizedDouble = Maths::NormalizePlane( HugeDouble );
+
+        LUMEN_CHECK_TRUE( std::fabs( NormalizedDouble.X - 0.6 ) < 1.0E-15 );
+        LUMEN_CHECK_TRUE( std::fabs( NormalizedDouble.Y - 0.8 ) < 1.0E-15 );
+        LUMEN_CHECK_TRUE( std::fabs( NormalizedDouble.W - 5.0 ) < 1.0E-14 );
+        LUMEN_CHECK_TRUE( NormalizedDouble.IsFinite() );
+
+        const Maths::FVec4f HugeFloat( 3.0E30F, 4.0E30F, 0.0F, 5.0E30F );
+        const Maths::FVec4f NormalizedFloat = Maths::NormalizePlane( HugeFloat );
+
+        LUMEN_CHECK_TRUE( std::fabs( NormalizedFloat.X - 0.6F ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( std::fabs( NormalizedFloat.Y - 0.8F ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( std::fabs( NormalizedFloat.W - 1.0F ) < 1.0E-6F );
+    }
+
+    LUMEN_TEST( Vec_DimensionOne, SingleComponentOperations )
+    {
+        Maths::TVec<Float32, 1> Single( 5.0F );
+        LUMEN_CHECK_EQ( Single.Data[0], 5.0F );
+        LUMEN_CHECK_EQ( Single.LengthSquared(), 25.0F );
+        LUMEN_CHECK_EQ( Single.Dot( Single ), 25.0F );
+
+        Single[0] = -3.0F;
+        LUMEN_CHECK_EQ( Single[0], -3.0F );
+        LUMEN_CHECK_TRUE( std::fabs( Single.Length() - 3.0F ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( std::fabs( Single.Normalize().Data[0] - -1.0F ) < 1.0E-6F );
+        LUMEN_CHECK_TRUE( ( -Single ).Data[0] == 3.0F );
+        LUMEN_CHECK_TRUE( ( Single * Float32{ 2 } ).Data[0] == -6.0F );
+    }
+
+    LUMEN_TEST( Vec_ConstexprParity, RuntimeResultsMatchConstantEvaluationExactly )
+    {
+        /** Documented claim: constant evaluation takes the exact scalar path, runtime the SIMD path,
+         *  and both must agree bit-for-bit on exactly representable values. */
+        constexpr Maths::FVec3f ConstLeft( 1.5F, 2.0F, -4.0F );
+        constexpr Maths::FVec3f ConstRight( 0.5F, -2.0F, 3.0F );
+        constexpr Maths::FVec3f ConstSum   = ConstLeft + ConstRight;
+        constexpr Maths::FVec3f ConstDiff  = ConstLeft - ConstRight;
+        constexpr Maths::FVec3f ConstProd  = ConstLeft * ConstRight;
+        constexpr Maths::FVec3f ConstQuot  = ConstLeft / ConstRight;
+        constexpr Float32 ConstDot         = ConstLeft.Dot( ConstRight );
+        constexpr Maths::FVec3f ConstCross = Maths::FVec3f( 2.0F, -1.0F, 0.5F ).Cross( Maths::FVec3f( 1.0F, 3.0F, -2.0F ) );
+
+        static_assert( ConstSum == Maths::FVec3f( 2.0F, 0.0F, -1.0F ) );
+        static_assert( ConstDot == -15.25F );
+        static_assert( ConstCross == Maths::FVec3f( 0.5F, 4.5F, 7.0F ) );
+
+        const Maths::FVec3f RuntimeSum   = Maths::FVec3f( 1.5F, 2.0F, -4.0F ) + Maths::FVec3f( 0.5F, -2.0F, 3.0F );
+        const Maths::FVec3f RuntimeDiff  = Maths::FVec3f( 1.5F, 2.0F, -4.0F ) - Maths::FVec3f( 0.5F, -2.0F, 3.0F );
+        const Maths::FVec3f RuntimeProd  = Maths::FVec3f( 1.5F, 2.0F, -4.0F ) * Maths::FVec3f( 0.5F, -2.0F, 3.0F );
+        const Maths::FVec3f RuntimeQuot  = Maths::FVec3f( 1.5F, 2.0F, -4.0F ) / Maths::FVec3f( 0.5F, -2.0F, 3.0F );
+        const Float32 RuntimeDot         = Maths::FVec3f( 1.5F, 2.0F, -4.0F ).Dot( Maths::FVec3f( 0.5F, -2.0F, 3.0F ) );
+        const Maths::FVec3f RuntimeCross = Maths::FVec3f( 2.0F, -1.0F, 0.5F ).Cross( Maths::FVec3f( 1.0F, 3.0F, -2.0F ) );
+
+        LUMEN_CHECK_TRUE( RuntimeSum == ConstSum );
+        LUMEN_CHECK_TRUE( RuntimeDiff == ConstDiff );
+        LUMEN_CHECK_TRUE( RuntimeProd == ConstProd );
+        LUMEN_CHECK_TRUE( RuntimeQuot == ConstQuot );
+        LUMEN_CHECK_EQ( RuntimeDot, ConstDot );
+        LUMEN_CHECK_TRUE( RuntimeCross == ConstCross );
+        LUMEN_CHECK_TRUE( ( -Maths::FVec3f( 1.5F, -2.0F, 4.0F ) ) == Maths::FVec3f( -1.5F, 2.0F, -4.0F ) );
+
+        constexpr Maths::FVec4f Const4( 8.0F, 4.0F, 2.0F, 1.0F );
+        constexpr Maths::FVec4f Const4Scaled = Const4 * Float32{ 2 };
+        static_assert( Const4Scaled == Maths::FVec4f( 16.0F, 8.0F, 4.0F, 2.0F ) );
+        LUMEN_CHECK_TRUE( ( Maths::FVec4f( 8.0F, 4.0F, 2.0F, 1.0F ) * Float32{ 2 } ) == Const4Scaled );
+        LUMEN_CHECK_TRUE( ( Float32{ 8 } / Maths::FVec4f( 8.0F, 4.0F, 2.0F, 1.0F ) ) == Maths::FVec4f( 1.0F, 2.0F, 4.0F, 8.0F ) );
+        LUMEN_CHECK_EQ( Maths::FVec4f( 1.0F, 2.0F, 3.0F, 4.0F ).LengthSquared(), 30.0F );
+    }
+
+    /**
+     *  Integral paths at and beyond 32 bits (incl. Safety regression items)
+     */
+
+    LUMEN_TEST( Vec_Ints64, LengthClampsAtTypeMaximum )
+    {
+        /** Regression: Len and MaxType-as-Float64 are both exactly 2^63 for a max component, so a
+         *  `>` clamp used to cast 2^63 back to Int64/UInt64 (undefined). Old result: UB. */
+        const Maths::TVec<Int64, 3> MaxInt64( std::numeric_limits<Int64>::max(), 0, 0 );
+        const Maths::TVec<UInt64, 3> MaxUInt64( std::numeric_limits<UInt64>::max(), 0U, 0U );
+        const Maths::TVec<Int64, 3> MinInt64( -std::numeric_limits<Int64>::max(), 0, 0 );
+
+        LUMEN_CHECK_EQ( MaxInt64.Length(), std::numeric_limits<Int64>::max() );
+        LUMEN_CHECK_EQ( MaxUInt64.Length(), std::numeric_limits<UInt64>::max() );
+        LUMEN_CHECK_EQ( MinInt64.Length(), std::numeric_limits<Int64>::max() );
+
+        /** Just below the boundary the Float64-rounded length still converts back exactly. */
+        const Maths::TVec<Int64, 3> BelowBoundary( Int64{ 1000000000000LL }, 0, 0 );
+        LUMEN_CHECK_EQ( BelowBoundary.Length(), Int64{ 1000000000000LL } );
+    }
+
+    LUMEN_TEST( Vec_Ints, LengthSaturatesAboveTypeMaximum )
+    {
+        /** sqrt(2) * INT32_MAX exceeds Int32: Length saturates to the type maximum instead of overflowing. */
+        LUMEN_CHECK_EQ( Maths::FVec3i( std::numeric_limits<Int32>::max(), std::numeric_limits<Int32>::max(), 0 ).Length(),
+                        std::numeric_limits<Int32>::max() );
+        LUMEN_CHECK_EQ( Maths::FVec3u( std::numeric_limits<UInt32>::max(), std::numeric_limits<UInt32>::max(), 0 ).Length(),
+                        std::numeric_limits<UInt32>::max() );
+        LUMEN_CHECK_EQ( Maths::FVec3u( 3000000000U, 4000000000U, 0 ).Length(), std::numeric_limits<UInt32>::max() );
+        LUMEN_CHECK_EQ( Maths::FVec3u( 0U, 0U, 7U ).Length(), 7U );
+    }
+
+    LUMEN_TEST( Vec_Ints, NormalizeLargeComponents )
+    {
+        /** Axis-aligned large vectors normalise exactly through the widened Length. */
+        LUMEN_CHECK_TRUE( Maths::FVec3i( 1000000000, 0, 0 ).Normalize() == Maths::FVec3i( 1, 0, 0 ) );
+        LUMEN_CHECK_TRUE( Maths::FVec3i( std::numeric_limits<Int32>::max(), 0, 0 ).Normalize() == Maths::FVec3i( 1, 0, 0 ) );
+        LUMEN_CHECK_TRUE( Maths::FVec3u( 4000000000U, 0, 0 ).Normalize() == Maths::FVec3u( 1U, 0, 0 ) );
+
+        /** Documented integral truncation: every component is smaller than the length, so
+         *  component-wise integer division by Length yields the zero vector. */
+        LUMEN_CHECK_TRUE( Maths::FVec3i( 600000000, 800000000, 0 ).Normalize() == Maths::FVec3i( 0, 0, 0 ) );
+
+        const Maths::FVec3i Fallback( 0, 0, 1 );
+        LUMEN_CHECK_TRUE( Maths::FVec3i( 0, 0, 0 ).NormalizeOr( Fallback ) == Fallback );
+    }
+
+    LUMEN_TEST( Vec_IntsNormalizeOr, LargeComponentsDoNotOverflowLengthSquared )
+    {
+        /** Regression: NormalizeOr used to route through LengthSquared, whose Int32 dot product
+         *  overflows (UB) for 1e9-scale components. Old result: undefined / fallback-or-garbage.
+         *  The fix decides on the widened Length instead. */
+        const Maths::FVec3i Fallback( 0, 0, 1 );
+        LUMEN_CHECK_TRUE( Maths::FVec3i( 1000000000, 0, 0 ).NormalizeOr( Fallback ) == Maths::FVec3i( 1, 0, 0 ) );
+        LUMEN_CHECK_TRUE( Maths::FVec3i( -1000000000, 0, 0 ).NormalizeOr( Fallback ) == Maths::FVec3i( -1, 0, 0 ) );
+    }
+
+    LUMEN_TEST( Vec_NormalizePlane, IntegralPlaneDividesDirectly )
+    {
+        /** Regression: reciprocal-then-truncate computed 1/5 == 0 and zeroed the whole plane.
+         *  Old result: (0, 0, 0, 0). Direct division keeps (0, 0, 1, 2). */
+        LUMEN_CHECK_TRUE( Maths::NormalizePlane( Maths::FVec4i( 0, 0, 5, 10 ) ) == Maths::FVec4i( 0, 0, 1, 2 ) );
+        LUMEN_CHECK_TRUE( Maths::NormalizePlane( Maths::FVec4i( 0, 0, -5, 10 ) ) == Maths::FVec4i( 0, 0, -1, 2 ) );
+
+        /** Zero normal leaves an integral plane unchanged, like the floating-point policy. */
+        LUMEN_CHECK_TRUE( Maths::NormalizePlane( Maths::FVec4i( 0, 0, 0, 10 ) ) == Maths::FVec4i( 0, 0, 0, 10 ) );
+    }
+
+    LUMEN_TEST( Vec_Ints, ScalarAndComponentDivisionTruncate )
+    {
+        LUMEN_CHECK_TRUE( ( Maths::FVec3i( 7, 8, 9 ) / 2 ) == Maths::FVec3i( 3, 4, 4 ) );
+        LUMEN_CHECK_TRUE( ( Maths::FVec3i( -7, 8, -9 ) / 2 ) == Maths::FVec3i( -3, 4, -4 ) );
+        LUMEN_CHECK_TRUE( ( 100 / Maths::FVec3i( 3, 4, 6 ) ) == Maths::FVec3i( 33, 25, 16 ) );
+        LUMEN_CHECK_TRUE( ( Maths::FVec3u( 7U, 8U, 9U ) / 2U ) == Maths::FVec3u( 3U, 4U, 4U ) );
+        LUMEN_CHECK_TRUE( ( Maths::FVec3i( 7, 8, 9 ) / Maths::FVec3i( 2, 3, 4 ) ) == Maths::FVec3i( 3, 2, 2 ) );
+        LUMEN_CHECK_TRUE( ( 2 * Maths::FVec3i( 3, -4, 5 ) ) == Maths::FVec3i( 6, -8, 10 ) );
+    }
+
+    /** Cross is dim-3 only; probed through a dependent concept (a non-dependent
+     *  requires-expression is a hard error instead of false). */
+    template <typename VecType>
+    concept CHasCross = requires( VecType Left, VecType Right ) { Left.Cross( Right ); };
+
+    /* */
+
+    LUMEN_TEST( Vec_Ctor, CrossExistsOnlyForDimensionThree )
+    {
+        static_assert( CHasCross<Maths::FVec3f> );
+        static_assert( not CHasCross<Maths::FVec2f> );
+        static_assert( not CHasCross<Maths::FVec4f> );
+        static_assert( not CHasCross<Maths::TVec<Float32, 1>> );
+
+        LUMEN_CHECK_TRUE( Maths::FVec3f( 1.0F, 0.0F, 0.0F ).Cross( Maths::FVec3f( 0.0F, 1.0F, 0.0F ) ) ==
+                          Maths::FVec3f( 0.0F, 0.0F, 1.0F ) );
+    }
+
+    LUMEN_TEST( Vec_Ctor, BroadcastConstructorIsExplicit )
+    {
+        /** The all-components scalar ctor is explicit: direct-initialisation works,
+         *  implicit scalar-to-vector conversion does not compile. */
+        static_assert( !std::is_convertible_v<Float32, Maths::FVec3f> );
+        static_assert( std::is_constructible_v<Maths::FVec3f, Float32> );
+        static_assert( !std::is_convertible_v<Float64, Maths::FVec3d> );
+
+        const Maths::FVec3f Broadcast( Float32{ 4 } );
+        LUMEN_CHECK_TRUE( Broadcast == Maths::FVec3f( 4.0F, 4.0F, 4.0F ) );
     }
 
 } // namespace

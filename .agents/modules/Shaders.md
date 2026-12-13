@@ -1,13 +1,31 @@
 # Module: Shaders
 
 - **Type:** static library (`Source/Shaders/meson.build`), depends on `Core`.
-  Resources-only: no C++ sources, no `Private/` directory. The build produces
-  an empty archive; the module exists to own one shader header and to ship it
-  beside consumers through `ResourceFiles`.
+  Resources-only: no C++ sources. The build produces an empty archive; the
+  module exists to own every GLSL shader of the engine and to ship them beside
+  consumers through structured copies discovered automatically from `Public/`
+  under `Lumen/`) resolved via loader search roots. `Private/` holds
+  engine-internal stages (the path tracing programs) that only engine code
+  loads; `Public/` holds the include libraries any shader may include.
 - **Status:** built. Listed after `ShaderCompiler` in `ModuleNames`
   (`Source/meson.build`).
 
 ## Role
+
+**Hard rule — single shader owner:** this module is the *only* module allowed
+to define GLSL. Every shader (include library, header contract or complete
+stage) lives here as a `.glsl` file. Other modules may load and include these
+shaders when they need them (path tracing pass in Renderer, client programs
+through the Runtime Shader provider, …), but they must **never embed GLSL
+inline** — no shader text as C++ string literals, no code-assembled shader
+sources, and no build-time embedding of these files into a consumer's binary.
+Embedded/inline GLSL is an architectural defect: it duplicates shader
+ownership outside this module, hides the code from shader tooling and tests,
+and makes the shaders unreadable inside C++ translation units. Consumers load
+the files owned here through the mechanisms below (packaged resources
+registered as virtual includes, or loader search roots); if a consumer cannot
+reach a shader that way, the missing delivery path is fixed here or in the
+loader contract — it is never worked around by inlining.
 
 Owns the engine's forward-pass GLSL contract as a single include-only header,
 `Public/Lumen/Forward.glsl`, included by root shaders after `#version 460 core`:
@@ -24,25 +42,61 @@ There is deliberately no `LUMEN_ATTRIB_NORMAL`/`UV` yet: the forward pipeline
 declares exactly two attributes and `FRenderGeometryVertex` carries only
 position and color, so extra defines would promise an unsupported layout.
 
+The module also owns the path tracing pass GLSL: reusable include libraries
+under `Public/Lumen/` (`Color/` with `Luminance.glsl`, `Core/`, `Geometry/` with
+`Octahedral.glsl` normal encoding, `Noise/` with the tileable `GradientNoise.glsl`
+(gradient noise, fractal sum, domain-warped variant with a documented zero mean and
+deviation), `Random/`, `Sampling/`) and the complete engine-internal stages under
+`Private/Lumen/PathTracing/` (`Layout/`, `Scene/`, `Material/`, `Lighting/`,
+`Integrator/`, `Programs/` — `Fullscreen`, `Accumulate` and `Resolve` roots
+including their `#include <Lumen/...>` closure). `Accumulate` is the trace stage
+(four MRT outputs, history reprojection and rectification against a short history); `Resolve` is the post stage, whose
+mode (`Frame.Denoise.Pass`: first wavelet, wavelet, resolve filtered, resolve
+accumulated) is chosen per draw by the renderer. Binding and output numbers live
+in `Layout/Contract.glsl`. Unlike `Forward.glsl` the PT
+roots are complete programs, and the delivery rule is the same: consumers compile
+the files owned here through ShaderCompiler's loader (`LoadPathTracingShaderSet`
+scans `Programs/` and classifies stages by reflected bindings — zero shader
+filenames in consumer C++), never embedding their contents in C++. The
+include-once-per-stage contract applies verbatim here: each stage root includes
+the interface layout headers (`Layout/FrameParams.glsl`, `Layout/SceneBuffers.glsl`)
+exactly once, before any PT library, and the libraries must never include those
+headers themselves — the expander emits inclusions verbatim and reflection does
+not evaluate include guards (the driver does, which covers function-level
+deduplication). The std430/std140 offsets in the
+`.glsl` contracts mirror the `FPacked*`/`FFrameParams` structs of
+`Renderer/PathTracing/PathTracingConstants.hpp`.
+
 ## Boundary contract
 
+- **No embedded GLSL anywhere else (hard rule, see Role):** no other module
+  may contain shader source inline (string literals, assembled fragments, or
+  a build-time embedding step that copies these files into a consumer binary
+  as C++ constants). A consumer that needs a shader loads the file owned here.
 - The header carries **no `#version`** (the expander keeps only the root
   shader's, with a warning for any other) and uses an `#ifndef` guard, because
   `#pragma once` is not honored by the expander/driver path. Include it **once
   per stage**: the expander emits every inclusion verbatim and reflection does
   not evaluate guards, so a second inclusion currently fails reflection with a
   duplicate-member error (pinned by `ForwardShaderContractTests.cpp`).
-- Packaging is flat: `ResourceFiles` copies the header beside module targets
-  as plain `Forward.glsl` (no `Lumen/` directory). Meson therefore provides
-  build ordering and the `Public/` include root, **not** runtime resolution.
+- Packaging is structured and **automatic by directory** — no module declares
+  shader files: `Source/meson.build` discovers `Public/**/*.glsl` (exported:
+  copies preserving the `Public/`-relative path beside every target, executable
+  and test binary) and `Private/**/*.glsl` (self: beside the owning module's
+  targets/tests only). `Public/Lumen/Forward.glsl` lands as
+  `<dir>/Lumen/Forward.glsl`. There is no flat basename copy and no filename
+  assumed by consumer code; collisions are configure errors.
 - Runtime resolution is the consumer's job, in one of two forms:
-  - register the packaged `Forward.glsl` text as the virtual include
-    `Lumen/Forward.glsl` in the loader environment (the Runtime Shader
-    provider does this from the executable directory), or
+  - put a root holding the packaged `Lumen/` tree on the loader search roots —
+    the Runtime Shader provider defaults to the executable directory and knows
+    no individual shader file, so includes resolve by filesystem through the
+    roots (direct loader consumers/tests may instead register virtual includes
+    through the compiler environment), or
   - add `Source/Shaders/Public` to the loader search roots (in-repo tools and
     tests, whose working directory is the project root); the build-time
-    `ShadersTests` instead receives the header path explicitly.
-  A missing header fails the load with a located `IncludeNotFound` diagnostic;
+    `ShadersTests` cook instead receives this module's exported
+    `Lumen/Forward.glsl` path derived from its declared `Public/` directory.
+  A missing header fails at load with a located diagnostic (`IncludeNotFound`);
   it never falls back to silent constants.
 - Scope limit: the forward pass feeds one inline-constant block containing both
   per-frame and per-object matrices. Split per-frame/per-object UBOs would require

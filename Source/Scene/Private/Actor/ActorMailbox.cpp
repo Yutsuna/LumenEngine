@@ -42,10 +42,18 @@ Lumen::Bool Lumen::FMailBox::Push ( const FMessage &InMessage ) noexcept
 
     if ( not Result ) [[unlikely]]
     {
-        LUMEN_LOG_WARNING( LogActor, "FMailBox::Push: mailbox full, message rejected" );
+        /**
+         * INFO: One warning per saturation episode: a drain burst can reject many queued messages in a
+         *       row, and SaturationCount still records every rejection for diagnostics.
+         */
+        if ( not bSaturationLogged.exchange( true, std::memory_order_relaxed ) )
+        {
+            LUMEN_LOG_WARNING( LogActor, "FMailBox::Push: mailbox full, message rejected" );
+        }
         return false;
     }
 
+    bSaturationLogged.store( false, std::memory_order_relaxed );
     return true;
 }
 

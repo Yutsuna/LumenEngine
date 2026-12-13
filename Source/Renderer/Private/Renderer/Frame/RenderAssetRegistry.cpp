@@ -9,6 +9,8 @@
 #include <Algo/Any.hpp>
 #include <Algo/Find.hpp>
 
+#include <Maths/Scalar.hpp>
+
 #include <RHI/Commands/IRHICommandAllocator.hpp>
 #include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
@@ -23,7 +25,6 @@
 #include <RHI/Utilities/RHICheckedMath.hpp>
 
 #include <cstring>
-#include <limits>
 #include <utility>
 
 namespace
@@ -37,7 +38,10 @@ namespace
  */
 Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
 {
-    return InDesc.Id.IsValid() and Lumen::ValidateRenderGeometry( InDesc.Positions, InDesc.Colors, InDesc.Indices ).HasValue();
+    return InDesc.Id.IsValid() and
+           Lumen::ValidateRenderGeometry(
+               { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } )
+               .HasValue();
 }
 
 /* */
@@ -50,7 +54,8 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
                       const Lumen::UInt64 InVertexBytes,
                       const Lumen::UInt64 InIndexBytes,
                       const Lumen::UInt32 InVertexCount,
-                      const Lumen::UInt32 InIndexCount ) noexcept
+                      const Lumen::UInt32 InIndexCount,
+                      const Lumen::Bool bInRetainCpuData ) noexcept
 {
     LUMEN_ASSERT( InVertexBytes == static_cast<Lumen::UInt64>( InVertexCount ) * sizeof( Lumen::FRenderGeometryVertex ) );
 
@@ -117,12 +122,24 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     LUMEN_TRY( CommandAllocator->Reset( InQueue.GetCompletedValue() ) );
     UploadRange.Free();
 
-    return Lumen::FRenderGeometryAsset{ .Id           = InDesc.Id,
-                                        .VertexBuffer = VertexBuffer,
-                                        .IndexBuffer  = IndexBuffer,
-                                        .VertexCount  = InVertexCount,
-                                        .IndexCount   = InIndexCount,
-                                        .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32 };
+    Lumen::FRenderGeometryAsset Asset{ .Id           = InDesc.Id,
+                                       .VertexBuffer = VertexBuffer,
+                                       .IndexBuffer  = IndexBuffer,
+                                       .VertexCount  = InVertexCount,
+                                       .IndexCount   = InIndexCount,
+                                       .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32 };
+
+    /**
+     * INFO: Retain CPU copies only for path tracing sessions so raster sessions carry zero
+     *       duplicate CPU geometry storage.
+     */
+    if ( bInRetainCpuData )
+    {
+        Asset.Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
+        Asset.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
+        Asset.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
+    }
+    return Asset;
 }
 
 } // namespace
@@ -131,62 +148,8 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
  * Public
  */
 
-Lumen::TExpected<void, Lumen::ERenderAssetError>
-Lumen::ValidateRenderGeometry ( const Lumen::TSpan<const Lumen::Maths::FVec3f> InPositions,
-                                const Lumen::TSpan<const Lumen::Maths::FVec3f> InColors,
-                                const Lumen::TSpan<const Lumen::UInt32> InIndices ) noexcept
-{
-    /**
-     * INFO: Shape first: nonempty triangles whose optional colors match the position count,
-     *       with counts that fit the uploaded UInt32 index layout.
-     */
-
-    const Lumen::USize MaxCount = static_cast<Lumen::USize>( std::numeric_limits<Lumen::UInt32>::max() );
-    if ( InPositions.size() < 3ULL or InIndices.size() < 3ULL or ( InIndices.size() % 3ULL ) != 0ULL or
-         ( not InColors.empty() and InColors.size() != InPositions.size() ) or InPositions.size() > MaxCount or
-         InIndices.size() > MaxCount )
-    {
-        return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
-    }
-
-    /**
-     * INFO: Every index must reference an existing position.
-     */
-
-    const Lumen::Bool bHasDanglingIndex =
-        Lumen::Algo::AnyOf( InIndices, [&InPositions] ( const Lumen::UInt32 InIndex ) noexcept -> Lumen::Bool
-    {
-        return static_cast<Lumen::USize>( InIndex ) >= InPositions.size();
-    } );
-    if ( bHasDanglingIndex ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( Lumen::ERenderAssetError::InvalidDesc );
-    }
-    return {};
-}
-
-/* */
-
-Lumen::FRendererError Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::FRendererError> LUMEN_UNUSED InTag,
-                                            const Lumen::ERenderAssetError InError ) noexcept
-{
-    switch ( InError )
-    {
-    case Lumen::ERenderAssetError::InvalidDesc:
-        return { .Code    = Lumen::ERendererError::InvalidDesc,
-                 .Message = "Geometry must be nonempty triangles referencing existing positions, with matching "
-                            "optional colors and UInt32-fitting counts." };
-    case Lumen::ERenderAssetError::CapacityExceeded:
-        return { .Code = Lumen::ERendererError::CapacityExceeded, .Message = "Geometry asset capacity exceeded." };
-    case Lumen::ERenderAssetError::RHIError:
-        return { .Code = Lumen::ERendererError::RHIError, .Message = "Geometry asset operation failed in the backend." };
-    }
-    return { .Code = Lumen::ERendererError::RHIError, .Message = "Geometry asset operation failed." };
-}
-
-/* */
-
-Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity ) noexcept : Capacity( InCapacity )
+Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity, const Bool bInRetainCpuData ) noexcept
+    : Capacity( InCapacity ), bRetainCpuData( bInRetainCpuData )
 {
     Assets.reserve( InCapacity );
 }
@@ -237,7 +200,7 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
     }
 
     TExpected<FRenderGeometryAsset, RHI::FRHIError> Created =
-        CreateGeometryAsset( InDevice, InQueue, InDesc, *VertexBytes, *IndexBytes, *VertexCount, *IndexCount );
+        CreateGeometryAsset( InDevice, InQueue, InDesc, *VertexBytes, *IndexBytes, *VertexCount, *IndexCount, bRetainCpuData );
     LUMEN_EXPECT( Asset, std::move( Created ) );
 
     Assets.insert( Assets.begin() + static_cast<ISize>( DuplicateIndex ), std::move( Asset ) );

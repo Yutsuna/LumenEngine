@@ -574,6 +574,112 @@ namespace
         Renderer.Join();
     }
 
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, SurfaceMaterialUsesDefaultPipelineWithoutCrashing )
+    {
+        /**
+         * INFO: A surface material has no shader set. Raster must bind the pinned session-default
+         *       pipeline instead of dereferencing the null set, without creating a new entry.
+         */
+
+        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+        const auto DeviceResult                           = Factory.CreateDevice( false );
+        LUMEN_CHECK_HAS_VALUE( DeviceResult );
+        if ( not DeviceResult )
+        {
+            return;
+        }
+
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
+
+        FRenderer Renderer;
+        const auto Vertices                    = MakeQuadVertices();
+        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
+        const auto Indices                     = MakeQuadIndices();
+        LUMEN_CHECK_HAS_VALUE(
+            Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial( FRenderMaterialAssetDesc{
+            .Id      = FRenderMaterialId( 8ULL ),
+            .Shaders = {},
+            .Surface =
+                TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.9F, 0.5F, 0.2F }, .Roughness = 0.25F } },
+            .Cull = ERenderCullMode::Front,
+        } ) );
+
+        const FRendererDesc Desc{
+            .SnapshotStream  = &Stream,
+            .Extent          = { 64U, 64U, 1U },
+            .NativeWindow    = {},
+            .Backend         = ERendererBackend::Null,
+            .CommandCapacity = 64ULL,
+            .Shaders         = MakeNullShaders(),
+            .ProxyCapacity   = 32ULL,
+            .AssetCapacity   = 8ULL,
+            .Readback        = FRenderFrameReadbackDesc{ 64ULL * 64ULL * 4ULL },
+            .Feature         = {},
+        };
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
+
+        RequestFrame( Renderer, 1ULL );
+        WaitForFrame( Renderer, 1ULL );
+        Renderer.SwapStatusBuffers();
+
+        LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, 1ULL );
+        LUMEN_CHECK( Renderer.GetStatus().Result != ERenderFrameResult::RHIError );
+        LUMEN_CHECK( Renderer.GetStatus().Result != ERenderFrameResult::GraphError );
+        LUMEN_CHECK_EQ( FRendererInternalAccess::GetPipelineCacheSize( Renderer ), 1ULL );
+        LUMEN_CHECK_TRUE( Renderer.DrainAssetFailures().empty() );
+
+        Renderer.RequestStop();
+        Renderer.Join();
+    }
+
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, EnvironmentUpdateCrossesStartBoundary )
+    {
+        FRenderer Renderer;
+        FRenderEnvironment Invalid;
+        Invalid.CloudCoverage = 2.0F;
+        LUMEN_CHECK_HAS_ERROR( Renderer.RequestEnvironmentUpdate( Invalid ) );
+        LUMEN_CHECK_EQ( Renderer.RequestEnvironmentUpdate( Invalid ).Error().Code, ERendererError::InvalidDesc );
+
+        FRenderEnvironment Authored;
+        Authored.Generation = 7ULL;
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Authored ) );
+
+        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+        const auto DeviceResult                           = Factory.CreateDevice( false );
+        LUMEN_CHECK_HAS_VALUE( DeviceResult );
+        if ( not DeviceResult )
+        {
+            return;
+        }
+
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
+        if ( not StartForwardRenderer( Renderer, *DeviceResult, Stream ) )
+        {
+            return;
+        }
+
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Authored ) );
+        LUMEN_CHECK_HAS_ERROR( Renderer.RequestEnvironmentUpdate( Invalid ) );
+
+        RequestFrame( Renderer, 1ULL );
+        WaitForFrame( Renderer, 1ULL );
+        Renderer.SwapStatusBuffers();
+        LUMEN_CHECK_TRUE( Renderer.DrainAssetFailures().empty() );
+
+        Renderer.RequestStop();
+        Renderer.Join();
+        const TExpected<void, FRendererError> AfterStop = Renderer.RequestEnvironmentUpdate( Authored );
+        LUMEN_CHECK_HAS_ERROR( AfterStop );
+        LUMEN_CHECK_EQ( AfterStop.Error().Code, ERendererError::InvalidState );
+    }
+
 } // namespace
 
 } // namespace Lumen

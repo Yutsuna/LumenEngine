@@ -12,5 +12,4 @@ ModuleDefinition = {
     'Tests' : 'Tests',
     'Benchmarks' : 'Benchmarks',
     'Depends' : ['Core'],
-    'ResourceFiles' : files('Public/Lumen/Forward.glsl'),
 }

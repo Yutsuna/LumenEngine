@@ -17,14 +17,17 @@
 namespace
 {
 
-/** @brief Shared first-barrier validation of one material descriptor (identity, set, culling). */
-[[nodiscard]] Lumen::TExpected<void, Lumen::FRendererError>
-ValidateMaterialDesc ( const Lumen::FRenderMaterialAssetDesc &InDesc ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> ValidateMaterialDesc ( const Lumen::FRenderMaterialAssetDesc &InDesc ) noexcept
 {
-    if ( not InDesc.Id.IsValid() or InDesc.Shaders.Get() == nullptr ) [[unlikely]]
+    if ( not InDesc.Id.IsValid() or InDesc.Shaders.IsValid() == InDesc.Surface.HasValue() ) [[unlikely]]
     {
-        return Lumen::RendererFailure( Lumen::ERendererError::InvalidDesc,
-                                       "Material registration requires a valid material id and a shader set." );
+        return Lumen::RendererFailure(
+            Lumen::ERendererError::InvalidDesc,
+            "Material registration requires a valid id and exactly one of a shader set or a surface." );
+    }
+    if ( InDesc.Surface )
+    {
+        LUMEN_TRY( InDesc.Surface->Validate() );
     }
 
     switch ( InDesc.Cull )
@@ -52,10 +55,12 @@ Lumen::FRendererAssets::FRendererAssets () noexcept : Proxies( 256ULL ), Assets(
 
 /* */
 
-void Lumen::FRendererAssets::Reset ( const USize InProxyCapacity, const USize InAssetCapacity ) noexcept
+void Lumen::FRendererAssets::Reset ( const USize InProxyCapacity,
+                                     const USize InAssetCapacity,
+                                     const Bool bInRetainCpuGeometry ) noexcept
 {
     Proxies       = FRenderProxyRegistry( InProxyCapacity );
-    Assets        = FRenderAssetRegistry( InAssetCapacity );
+    Assets        = FRenderAssetRegistry( InAssetCapacity, bInRetainCpuGeometry );
     AssetCapacity = InAssetCapacity;
     PendingGeometry.reserve( InAssetCapacity );
     /**
@@ -65,6 +70,7 @@ void Lumen::FRendererAssets::Reset ( const USize InProxyCapacity, const USize In
     PendingMaterials.reserve( InAssetCapacity );
     Materials.clear();
     Materials.reserve( InAssetCapacity );
+    ++Revision;
 }
 
 /* */
@@ -83,7 +89,8 @@ Lumen::FRendererAssets::RegisterGeometry ( const FRenderGeometryAssetDesc &InDes
     {
         return RendererFailure( ERendererError::InvalidDesc, "Geometry registration requires a valid geometry id." );
     }
-    LUMEN_TRY( ValidateRenderGeometry( InDesc.Positions, InDesc.Colors, InDesc.Indices ) );
+    LUMEN_TRY( ValidateRenderGeometry(
+        { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } ) );
 
     /**
      * INFO: Reserving space for the pending geometry.
@@ -95,6 +102,10 @@ Lumen::FRendererAssets::RegisterGeometry ( const FRenderGeometryAssetDesc &InDes
     if ( not InDesc.Colors.empty() )
     {
         Geometry.Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
+    }
+    if ( not InDesc.Normals.empty() )
+    {
+        Geometry.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
     }
     Geometry.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
     PendingGeometry.push_back( std::move( Geometry ) );
@@ -108,18 +119,15 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPend
 {
     for ( const FPendingGeometry &Geometry : PendingGeometry )
     {
-
-        /**
-         * INFO: Reserving space for the pending geometry.
-         */
-
         const TSpan<const Maths::FVec3f> Positions = { Geometry.Positions.data(), Geometry.Positions.size() };
         const TSpan<const Maths::FVec3f> Colors    = { Geometry.Colors.data(), Geometry.Colors.size() };
+        const TSpan<const Maths::FVec3f> Normals   = { Geometry.Normals.data(), Geometry.Normals.size() };
         const TSpan<const UInt32> Indices          = { Geometry.Indices.data(), Geometry.Indices.size() };
         const FRenderGeometryAssetDesc Desc        = {
             .Id        = Geometry.Id,
             .Positions = Positions,
             .Colors    = Colors,
+            .Normals   = Normals,
             .Indices   = Indices,
         };
 
@@ -139,6 +147,14 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPend
             return MakeUnexpected( FRendererError{ .Code = Converted.Code, .Message = std::move( Message ) } );
         }
     }
+
+    /**
+     * INFO: Pending CPU copies are no longer needed once uploaded (path tracing sessions retain
+     *       their CPU copies inside FRenderAssetRegistry directly).
+     */
+    PendingGeometry.clear();
+    PendingGeometry.shrink_to_fit();
+    ++Revision;
     return {};
 }
 
@@ -153,6 +169,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadGeom
      */
 
     LUMEN_TRY( Assets.Register( InDevice, InQueue, InDesc ) );
+    ++Revision;
     return {};
 }
 
@@ -180,7 +197,9 @@ Lumen::FRendererAssets::RegisterMaterial ( const FRenderMaterialAssetDesc &InDes
         return RendererFailure( ERendererError::CapacityExceeded, "Material capacity exceeded." );
     }
 
-    Materials.push_back( FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Cull = InDesc.Cull } );
+    Materials.push_back(
+        FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Surface = InDesc.Surface, .Cull = InDesc.Cull } );
+    ++Revision;
     return {};
 }
 
@@ -212,7 +231,8 @@ Lumen::FRendererAssets::RegisterPendingMaterial ( const FRenderMaterialAssetDesc
         }
     }
 
-    PendingMaterials.push_back( FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Cull = InDesc.Cull } );
+    PendingMaterials.push_back(
+        FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Surface = InDesc.Surface, .Cull = InDesc.Cull } );
     return {};
 }
 
@@ -235,6 +255,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::ActivatePe
         Materials.push_back( std::move( Material ) );
     }
     PendingMaterials.clear();
+    ++Revision;
     return {};
 }
 
@@ -242,7 +263,12 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::ActivatePe
 
 Lumen::Bool Lumen::FRendererAssets::ReleaseGeometry ( const FRenderGeometryId InId ) noexcept
 {
-    return Assets.Unregister( InId );
+    if ( Assets.Unregister( InId ) )
+    {
+        ++Revision;
+        return true;
+    }
+    return false;
 }
 
 /* */
@@ -260,6 +286,7 @@ Lumen::TOptional<Lumen::FRenderMaterialAsset> Lumen::FRendererAssets::ReleaseMat
         {
             FRenderMaterialAsset Released = std::move( Materials[Index] );
             Materials.erase( Materials.begin() + static_cast<ISize>( Index ) );
+            ++Revision;
             return TOptional<FRenderMaterialAsset>( std::move( Released ) );
         }
     }
@@ -310,11 +337,6 @@ Lumen::TSpan<const Lumen::FRenderMaterialAsset> Lumen::FRendererAssets::GetMater
 
 const Lumen::FRenderMaterialAsset *Lumen::FRendererAssets::FindMaterial ( const FRenderMaterialId InId ) const noexcept
 {
-    /**
-     * INFO: Linear scan: the material count is bounded by the session asset capacity and this
-     *       runs once per drawn proxy, against a handful of distinct materials in practice.
-     */
-
     for ( const FRenderMaterialAsset &Material : Materials )
     {
         if ( Material.Id == InId )
@@ -323,4 +345,11 @@ const Lumen::FRenderMaterialAsset *Lumen::FRendererAssets::FindMaterial ( const 
         }
     }
     return nullptr;
+}
+
+/* */
+
+Lumen::UInt64 Lumen::FRendererAssets::GetRevision () const noexcept
+{
+    return Revision;
 }

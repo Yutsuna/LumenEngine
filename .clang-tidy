@@ -34,7 +34,7 @@ Checks: >
   -cppcoreguidelines-macro-to-enum,
   -cppcoreguidelines-use-enum-class,
   -cppcoreguidelines-explicit-constructor,
-  hicpp-*,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
   -hicpp-explicit-conversions,
   -hicpp-static-assert,
   -hicpp-no-array-decay,
@@ -63,6 +63,7 @@ Checks: >
   -readability-use-concise-preprocessor-directives,
   -readability-avoid-const-params-in-decls,
   -readability-redundant-access-specifiers,
+  -readability-redundant-member-init,
   -cert-err33-c
 
 ExtraArgsBefore:

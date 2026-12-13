@@ -30,9 +30,10 @@ Lumen::FRenderFrameLoop::FRenderFrameLoop ( FRenderFrameResources &InResources,
                                             FRenderFeatureHost &InHost,
                                             TSharedPtr<IRenderFeature> InFeature,
                                             FRenderSnapshotStream &InStream,
-                                            RHI::IRHIDevice &InDevice ) noexcept
+                                            RHI::IRHIDevice &InDevice,
+                                            const FRenderEnvironment &InEnvironment ) noexcept
     : Resources( InResources ), Assets( InAssets ), Host( InHost ), Feature( std::move( InFeature ) ), Stream( InStream ),
-      Device( InDevice )
+      Device( InDevice ), Environment( InEnvironment )
 {
 }
 
@@ -136,6 +137,19 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
         SetError( std::move( TargetResized ).Error() );
         return;
     }
+    if ( Resources.PathTracingPass )
+    {
+        TExpected<void, FRendererError> PassResized = Resources.PathTracingPass->Resize( Device, Extent );
+        if ( not PassResized ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Path tracing resize to {}x{} failed ({}): {}", Extent.Width, Extent.Height,
+                               Lumen::Meta::EnumName( PassResized.Error().Code ), PassResized.Error().Message );
+            InOutStatus.Result = ToFrameResult( PassResized.Error().Code );
+            SetError( std::move( PassResized ).Error() );
+            return;
+        }
+        InOutStatus.ExtensionFrameCount = static_cast<UInt64>( Resources.PathTracingPass->GetSampleCount() );
+    }
     InOutStatus.Extent = InExtent;
     if ( Feature )
     {
@@ -164,11 +178,45 @@ void Lumen::FRenderFrameLoop::Shutdown ( FRenderFrameStatus &InOutStatus ) noexc
     InOutStatus.Result = ERenderFrameResult::Shutdown;
 }
 
+/* */
+
+void Lumen::FRenderFrameLoop::EvictUnusedPipelines () noexcept
+{
+    if ( Resources.ForwardPass )
+    {
+        Resources.ForwardPass->EvictUnused( Assets );
+    }
+}
+
+/* */
+
+Lumen::USize Lumen::FRenderFrameLoop::GetPipelineCacheSize () const noexcept
+{
+    return Resources.ForwardPass ? Resources.ForwardPass->GetPipelineCacheSize() : 0ULL;
+}
+
+/* */
+
+void Lumen::FRenderFrameLoop::SetPathTracingSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept
+{
+    if ( Resources.PathTracingPass )
+    {
+        Resources.PathTracingPass->SetUniformSkyOverrideForTest( InRadiance );
+    }
+}
+
+/* */
+
+Lumen::TOptional<Lumen::FRendererError> Lumen::FRenderFrameLoop::TakeLastError () noexcept
+{
+    TOptional<FRendererError> Error = std::move( LastError );
+    LastError.Reset();
+    return Error;
+}
+
 /**
  * Private
  */
-
-/* */
 
 Lumen::ERenderFrameResult Lumen::FRenderFrameLoop::ToFrameResult ( const Lumen::ERendererError InError ) noexcept
 {
@@ -194,15 +242,6 @@ Lumen::ERenderFrameResult Lumen::FRenderFrameLoop::ToFrameResult ( const Lumen::
 void Lumen::FRenderFrameLoop::SetError ( FRendererError InError ) noexcept
 {
     LastError.Emplace( std::move( InError ) );
-}
-
-/* */
-
-Lumen::TOptional<Lumen::FRendererError> Lumen::FRenderFrameLoop::TakeLastError () noexcept
-{
-    TOptional<FRendererError> Error = std::move( LastError );
-    LastError.Reset();
-    return Error;
 }
 
 /* */
@@ -282,7 +321,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &In
     InOutStatus.RejectedProxyCount = 0ULL;
     InOutStatus.bHasActiveCamera   = InView.FindActiveCamera() != nullptr;
     InOutStatus.bHasForwardPass    = Resources.ForwardPass.HasValue();
-    if ( Resources.ForwardPass )
+    if ( Resources.ForwardPass or Resources.PathTracingPass )
     {
         UInt32 RejectedCount                   = 0U;
         TExpected<void, FRendererError> Synced = Assets.SyncProxies( InView, RejectedCount );
@@ -295,6 +334,10 @@ Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &In
         InOutStatus.ProxyCount         = static_cast<UInt64>( Assets.GetSize() );
         InOutStatus.RejectedProxyCount = RejectedCount;
     }
+    if ( Resources.PathTracingPass )
+    {
+        InOutStatus.ExtensionFrameCount = static_cast<UInt64>( Resources.PathTracingPass->GetSampleCount() );
+    }
     return true;
 }
 
@@ -304,21 +347,20 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::EnsureFor
 {
     /**
      * INFO: An explicit shader set keeps its eagerly created default. Without one, the first
-     *       registered material seeds the built-in pass on the render thread; a material created
-     *       after Start therefore enables the same path without any client-owned shader loader.
+     *       registered material seeds the built-in pass on the render thread; path tracing sessions
+     *       never construct a forward pass.
      */
 
-    if ( Feature or Resources.ForwardPass )
+    if ( Feature or Resources.ForwardPass or Resources.PathTracingPass )
     {
         return {};
     }
     const TSpan<const FRenderMaterialAsset> Materials = Assets.GetMaterials();
-    if ( Materials.empty() )
+    if ( Materials.empty() or not Materials.front().Shaders.IsValid() )
     {
         return {};
     }
 
-    LUMEN_ASSERT( Materials.front().Shaders.IsValid() );
     LUMEN_EXPECT( ForwardPass, FRenderForwardPass::Create( Device, *Materials.front().Shaders ) );
     Resources.ForwardPass.Emplace( std::move( ForwardPass ) );
     return {};
@@ -435,26 +477,22 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFr
 
 /* */
 
-void Lumen::FRenderFrameLoop::EvictUnusedPipelines () noexcept
-{
-    if ( Resources.ForwardPass )
-    {
-        Resources.ForwardPass->EvictUnused( Assets );
-    }
-}
-
-/* */
-
-Lumen::USize Lumen::FRenderFrameLoop::GetPipelineCacheSize () const noexcept
-{
-    return Resources.ForwardPass ? Resources.ForwardPass->GetPipelineCacheSize() : 0ULL;
-}
-
-/* */
-
 Lumen::Bool Lumen::FRenderFrameLoop::RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept
 {
     RHI::IRHICommandList &CommandList = Resources.Channel.GetCommandList();
+    if ( Resources.PathTracingPass )
+    {
+        const TExpected<UInt32, FRendererError> Draws =
+            Resources.PathTracingPass->Record( CommandList, Device, Resources.Channel.GetQueue(), InFrame, Assets, Environment );
+        if ( not Draws ) [[unlikely]]
+        {
+            InOutStatus.Result = ToFrameResult( Draws.Error().Code );
+            SetError( std::move( Draws ).Error() );
+            return false;
+        }
+        InOutStatus.DrawCallCount += *Draws;
+        return true;
+    }
     if ( Resources.ForwardPass )
     {
         const TExpected<UInt32, FRendererError> Draws = Resources.ForwardPass->Record( CommandList, Device, InFrame, Assets );
@@ -530,6 +568,10 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
         return false;
     }
     InOutStatus.LastSubmittedTimeline = *Value;
+    if ( Resources.PathTracingPass and not Feature )
+    {
+        Resources.PathTracingPass->Commit( InOutStatus );
+    }
     if ( Feature )
     {
         Feature->Commit( *Value, InOutStatus );

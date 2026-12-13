@@ -15,6 +15,8 @@
 #include <Templates/Array.hpp>
 #include <Tests/UnitTest.hpp>
 
+#include <limits>
+
 namespace Lumen
 {
 
@@ -125,10 +127,74 @@ LUMEN_TEST( FRenderAssetRegistry, RegistersTriangleAndQuadWithExpectedBuffers )
     LUMEN_CHECK( TriangleIndexDesc.MemoryClass == RHI::ERHIMemoryClass::DeviceLocal );
     LUMEN_CHECK_EQ( Quad.VertexBuffer->GetDesc().Size, static_cast<UInt64>( 4ULL * sizeof( FRenderGeometryVertex ) ) );
     LUMEN_CHECK_EQ( Quad.IndexBuffer->GetDesc().Size, static_cast<UInt64>( 6ULL * sizeof( UInt32 ) ) );
+    LUMEN_CHECK_TRUE( Triangle.Normals.empty() );
+    LUMEN_CHECK_TRUE( Quad.Normals.empty() );
 
     LUMEN_CHECK( Registry.Find( FRenderGeometryId( 1ULL ) ) == &Triangle );
     LUMEN_CHECK( Registry.Find( FRenderGeometryId( 2ULL ) ) == &Quad );
     LUMEN_CHECK( Registry.Find( FRenderGeometryId( 99ULL ) ) == nullptr );
+}
+
+LUMEN_TEST( FRenderAssetRegistry, RetainsAuthoredNormalsCpuSideWithoutChangingVertexLayout )
+{
+    const auto Device = MakeTestDevice();
+    LUMEN_CHECK_HAS_VALUE( Device );
+    if ( not Device )
+    {
+        return;
+    }
+    const auto Queue = MakeTestQueue( **Device );
+    LUMEN_CHECK_HAS_VALUE( Queue );
+    if ( not Queue )
+    {
+        return;
+    }
+
+    const TArray<Maths::FVec3f, 3> Positions = MakeTrianglePositions();
+    const TArray<UInt32, 3> Indices{ 0U, 1U, 2U };
+    const TArray<Maths::FVec3f, 3> Normals{ Maths::FVec3f{ 0.0F, 1.0F, 0.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F },
+                                            Maths::FVec3f{ 1.0F, 0.0F, 0.0F } };
+    const FRenderGeometryAssetDesc Desc{
+        .Id        = FRenderGeometryId( 11ULL ),
+        .Positions = TSpan<const Maths::FVec3f>( Positions.data(), Positions.size() ),
+        .Normals   = TSpan<const Maths::FVec3f>( Normals.data(), Normals.size() ),
+        .Indices   = TSpan<const UInt32>( Indices.data(), Indices.size() ),
+    };
+
+    /**
+     * INFO: Raster registries retain no CPU geometry copy; path tracing registries retain
+     *       positions/normals/indices so the PT pass can flatten the scene.
+     */
+
+    FRenderAssetRegistry RasterRegistry( 1ULL );
+    LUMEN_CHECK_HAS_VALUE( RasterRegistry.Register( **Device, **Queue, Desc ) );
+    const FRenderGeometryAsset *RasterAsset = RasterRegistry.Find( FRenderGeometryId( 11ULL ) );
+    LUMEN_CHECK( RasterAsset != nullptr );
+    if ( RasterAsset == nullptr )
+    {
+        return;
+    }
+    LUMEN_CHECK_TRUE( RasterAsset->Positions.empty() );
+    LUMEN_CHECK_TRUE( RasterAsset->Normals.empty() );
+    LUMEN_CHECK_TRUE( RasterAsset->Indices.empty() );
+
+    FRenderAssetRegistry PathTracingRegistry( 1ULL, true );
+    LUMEN_CHECK_HAS_VALUE( PathTracingRegistry.Register( **Device, **Queue, Desc ) );
+    const FRenderGeometryAsset *Asset = PathTracingRegistry.Find( FRenderGeometryId( 11ULL ) );
+    LUMEN_CHECK( Asset != nullptr );
+    if ( Asset == nullptr )
+    {
+        return;
+    }
+
+    LUMEN_CHECK_EQ( Asset->Positions.size(), 3ULL );
+    LUMEN_CHECK_TRUE( Asset->Positions[0] == Positions[0] );
+    LUMEN_CHECK_EQ( Asset->Normals.size(), 3ULL );
+    LUMEN_CHECK_TRUE( Asset->Normals[0] == Normals[0] );
+    LUMEN_CHECK_TRUE( Asset->Normals[1] == Normals[1] );
+    LUMEN_CHECK_TRUE( Asset->Normals[2] == Normals[2] );
+    LUMEN_CHECK_EQ( Asset->Indices.size(), 3ULL );
+    LUMEN_CHECK_EQ( Asset->VertexBuffer->GetDesc().Size, static_cast<UInt64>( 3ULL * sizeof( FRenderGeometryVertex ) ) );
 }
 
 LUMEN_TEST( FRenderAssetRegistry, RejectsDuplicateAndMalformedDescriptors )
@@ -265,23 +331,101 @@ LUMEN_TEST( ValidateRenderGeometry, AcceptsTrianglesAndRejectsMalformedSpans )
     const TArray<UInt32, 3> Indices{ 0U, 1U, 2U };
     const TArray<Maths::FVec3f, 3> Colors{ Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F } };
     const TArray<Maths::FVec3f, 2> ShortColors{ Maths::FVec3f{ 1.0F }, Maths::FVec3f{ 1.0F } };
+    const TArray<Maths::FVec3f, 3> Normals{ Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F },
+                                            Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
+    const TArray<Maths::FVec3f, 3> ShortNormals{ Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
+    const TArray<Maths::FVec3f, 3> ZeroNormals{ Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 0.0F }, Maths::FVec3f{ 0.0F } };
+    const TArray<Maths::FVec3f, 3> TinyNormals{ Maths::FVec3f{ 0.0F, 0.0F, 1.0e-7F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0e-7F },
+                                                Maths::FVec3f{ 0.0F, 0.0F, 1.0e-7F } };
+    const TArray<Maths::FVec3f, 3> NanNormals{ Maths::FVec3f{ std::numeric_limits<Float32>::quiet_NaN() },
+                                               Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
+    const TArray<Maths::FVec3f, 3> InfiniteNormals{ Maths::FVec3f{ std::numeric_limits<Float32>::infinity() },
+                                                    Maths::FVec3f{ 0.0F, 0.0F, 1.0F }, Maths::FVec3f{ 0.0F, 0.0F, 1.0F } };
     const TArray<UInt32, 4> PartialIndices{ 0U, 1U, 2U, 0U };
     const TArray<UInt32, 3> DanglingIndices{ 0U, 1U, 3U };
 
     const TSpan<const Maths::FVec3f> PositionSpan( Positions.data(), Positions.size() );
     const TSpan<const Maths::FVec3f> ColorSpan( Colors.data(), Colors.size() );
     const TSpan<const Maths::FVec3f> ShortColorSpan( ShortColors.data(), ShortColors.size() );
+    const TSpan<const Maths::FVec3f> NormalSpan( Normals.data(), Normals.size() );
+    const TSpan<const Maths::FVec3f> ShortNormalSpan( ShortNormals.data(), ShortNormals.size() );
+    const TSpan<const Maths::FVec3f> ZeroNormalSpan( ZeroNormals.data(), ZeroNormals.size() );
+    const TSpan<const Maths::FVec3f> TinyNormalSpan( TinyNormals.data(), TinyNormals.size() );
+    const TSpan<const Maths::FVec3f> NanNormalSpan( NanNormals.data(), NanNormals.size() );
+    const TSpan<const Maths::FVec3f> InfiniteNormalSpan( InfiniteNormals.data(), InfiniteNormals.size() );
     const TSpan<const UInt32> IndexSpan( Indices.data(), Indices.size() );
     const TSpan<const UInt32> PartialIndexSpan( PartialIndices.data(), PartialIndices.size() );
     const TSpan<const UInt32> DanglingIndexSpan( DanglingIndices.data(), DanglingIndices.size() );
 
-    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( PositionSpan, {}, IndexSpan ) );
-    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( PositionSpan, ColorSpan, IndexSpan ) );
-    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, ShortColorSpan, IndexSpan ) );
-    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, {}, PartialIndexSpan ) );
-    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( PositionSpan, {}, DanglingIndexSpan ) );
-    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( {}, {}, IndexSpan ) );
-    LUMEN_CHECK_TRUE( ValidateRenderGeometry( PositionSpan, {}, DanglingIndexSpan ).Error() == ERenderAssetError::InvalidDesc );
+    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( { .Positions = PositionSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( { .Positions = PositionSpan, .Colors = ColorSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_VALUE( ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = NormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Colors = ShortColorSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = ShortNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = ZeroNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = TinyNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = NanNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR(
+        ValidateRenderGeometry( { .Positions = PositionSpan, .Normals = InfiniteNormalSpan, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( { .Positions = PositionSpan, .Indices = PartialIndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( { .Positions = PositionSpan, .Indices = DanglingIndexSpan } ) );
+    LUMEN_CHECK_HAS_ERROR( ValidateRenderGeometry( { .Positions = {}, .Indices = IndexSpan } ) );
+    LUMEN_CHECK_TRUE( ValidateRenderGeometry( { .Positions = PositionSpan, .Indices = DanglingIndexSpan } ).Error() ==
+                      ERenderAssetError::InvalidDesc );
+}
+
+LUMEN_TEST( FSurfaceDesc, ValidateChecksFinitenessRangesAndMetallicPrecedence )
+{
+    LUMEN_CHECK_HAS_VALUE( FSurfaceDesc{}.Validate() );
+    LUMEN_CHECK_FALSE( FSurfaceDesc{}.IsRefractive() );
+
+    FSurfaceDesc Refractive;
+    Refractive.Transmission = 1.0F;
+    LUMEN_CHECK_HAS_VALUE( Refractive.Validate() );
+    LUMEN_CHECK_TRUE( Refractive.IsRefractive() );
+
+    /**
+     * INFO: Both non-zero is legal data; Metallic wins. The shader reads the same rule through the
+     *       packed surface, so the precedence is pinned here without needing a device.
+     */
+
+    Refractive.Metallic = 1.0F;
+    LUMEN_CHECK_HAS_VALUE( Refractive.Validate() );
+    LUMEN_CHECK_FALSE( Refractive.IsRefractive() );
+
+    FSurfaceDesc OverMetallic;
+    OverMetallic.Metallic = 1.5F;
+    LUMEN_CHECK_HAS_ERROR( OverMetallic.Validate() );
+
+    FSurfaceDesc NegativeRoughness;
+    NegativeRoughness.Roughness = -0.1F;
+    LUMEN_CHECK_HAS_ERROR( NegativeRoughness.Validate() );
+
+    FSurfaceDesc NanTransmission;
+    NanTransmission.Transmission = std::numeric_limits<Float32>::quiet_NaN();
+    LUMEN_CHECK_HAS_ERROR( NanTransmission.Validate() );
+
+    FSurfaceDesc InfiniteClearcoat;
+    InfiniteClearcoat.Clearcoat = std::numeric_limits<Float32>::infinity();
+    LUMEN_CHECK_HAS_ERROR( InfiniteClearcoat.Validate() );
+
+    FSurfaceDesc TooLowIor;
+    TooLowIor.IOR = 0.5F;
+    LUMEN_CHECK_HAS_ERROR( TooLowIor.Validate() );
+    LUMEN_CHECK( TooLowIor.Validate().Error().Message.find( "IOR" ) != FString::npos );
+
+    FSurfaceDesc NegativeEmission;
+    NegativeEmission.EmissionStrength = -1.0F;
+    LUMEN_CHECK_HAS_ERROR( NegativeEmission.Validate() );
+
+    FSurfaceDesc NanBaseColor;
+    NanBaseColor.BaseColor.Y = std::numeric_limits<Float32>::quiet_NaN();
+    LUMEN_CHECK_HAS_ERROR( NanBaseColor.Validate() );
 }
 
 LUMEN_TEST( FRenderAssetRegistry, UnregisterRemovesOnlyTheNamedAsset )

@@ -328,6 +328,59 @@ namespace
         LUMEN_CHECK_TRUE( Maths::IsEqual( V.Normal.Z, 0.0F ) );
     }
 
+    /**
+     *  Assignment forms and NaN/self equality corners
+     */
+
+    LUMEN_TEST( Vertex_Ctor, CopyAssignAndMoveAssign )
+    {
+        const Maths::FVertex Source( Maths::FVec3f( 1.0F, 2.0F, 3.0F ), Maths::FVec3f( 0.0F, 1.0F, 0.0F ),
+                                     Maths::FVec2f( 0.25F, 0.5F ), Maths::FVec3f( 1.0F, 0.0F, 0.0F ) );
+
+        Maths::FVertex CopyAssigned;
+        CopyAssigned = Source;
+        LUMEN_CHECK_TRUE( CopyAssigned == Source );
+
+        Maths::FVertex MovedSource = Source;
+        Maths::FVertex MoveAssigned;
+        MoveAssigned = std::move( MovedSource );
+        LUMEN_CHECK_TRUE( MoveAssigned == Source );
+    }
+
+    LUMEN_TEST( Vertex_Equality, SelfAssignmentKeepsValue )
+    {
+        Maths::FVertex V( Maths::FVec3f( 4.0F, 5.0F, 6.0F ) );
+
+        V = V;
+        LUMEN_CHECK_TRUE( V.Position == Maths::FVec3f( 4.0F, 5.0F, 6.0F ) );
+        LUMEN_CHECK_TRUE( V == V );
+    }
+
+    LUMEN_TEST( Vertex_Equality, NaNComponentIsNeverEqual )
+    {
+        /** Componentwise float equality: a NaN lane makes == false and != true, even against itself. */
+        Maths::FVertex WithNaN( Maths::FVec3f( std::numeric_limits<Float32>::quiet_NaN(), 0.0F, 0.0F ) );
+        const Maths::FVertex SameNaN = WithNaN;
+
+        LUMEN_CHECK_FALSE( WithNaN == SameNaN );
+        LUMEN_CHECK_TRUE( WithNaN != SameNaN );
+        LUMEN_CHECK_FALSE( WithNaN == WithNaN );
+    }
+
+    LUMEN_TEST( Vertex_Constexpr, AssignmentInConstantEvaluation )
+    {
+        constexpr bool bAssignsInConstexpr = []
+        {
+            Maths::FVertex V;
+            V.Position = Maths::FVec3f( 1.0F, 2.0F, 3.0F );
+            V.UV       = Maths::FVec2f( 0.5F, 0.25F );
+            return V.Position.Data[2] == 3.0F and V.UV.Data[0] == 0.5F;
+        }();
+        static_assert( bAssignsInConstexpr );
+
+        LUMEN_CHECK_TRUE( bAssignsInConstexpr );
+    }
+
 } // namespace
 
 } // namespace Lumen

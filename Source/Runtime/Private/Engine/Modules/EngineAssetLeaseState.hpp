@@ -13,6 +13,7 @@
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Rendering/RenderIds.hpp>
 #include <String/String.hpp>
+#include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -41,6 +42,7 @@ namespace Runtime
             FRenderGeometryId Id;
             TVector<Maths::FVec3f> Positions;
             TVector<Maths::FVec3f> Colors;
+            TVector<Maths::FVec3f> Normals;
             TVector<UInt32> Indices;
 
         private:
@@ -64,6 +66,7 @@ namespace Runtime
             FRenderMaterialId Id;
             FString QualifiedShaderName;
             TSharedPtr<const FRenderShaderSet> Shaders;
+            TOptional<FSurfaceDesc> Surface{};
             ERenderCullMode Cull = ERenderCullMode::Back;
 
         private:

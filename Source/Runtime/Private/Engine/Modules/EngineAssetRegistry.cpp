@@ -24,18 +24,16 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineAssetRegistry::CreateGeometr
         return RendererFailure( ERendererError::CapacityExceeded, "Geometry identifier space exhausted." );
     }
 
-    /**
-     * INFO: Direct shareable allocation instead of MakeShared in both Create* functions:
-     *       GCC Release reports a spurious array-bounds diagnostic when nested MakeShared
-     *       instantiations of the sibling lease states inline into this translation unit.
-     */
-
-    TSharedPtr<Internal::FGeometryLeaseState> Entry{ MakeShareable( new Internal::FGeometryLeaseState() ) };
+    TSharedPtr<Internal::FGeometryLeaseState> Entry{ MakeShared<Internal::FGeometryLeaseState>() };
     Entry->Id = FRenderGeometryId{ NextGeometryId };
     Entry->Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
     if ( not InDesc.Colors.empty() )
     {
         Entry->Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
+    }
+    if ( not InDesc.Normals.empty() )
+    {
+        Entry->Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
     }
     Entry->Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
 
@@ -49,21 +47,24 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineAssetRegistry::CreateGeometr
 Lumen::FCreateMaterialResult
 Lumen::Runtime::FEngineAssetRegistry::CreateMaterial ( Lumen::FString InQualifiedShaderName,
                                                        Lumen::TSharedPtr<const Lumen::FRenderShaderSet> InShaders,
-                                                       Lumen::ERenderCullMode InCull ) noexcept
+                                                       Lumen::ERenderCullMode InCull,
+                                                       Lumen::TOptional<Lumen::FSurfaceDesc> InSurface ) noexcept
 {
-    if ( not InShaders.IsValid() ) [[unlikely]]
+    if ( InShaders.IsValid() == InSurface.HasValue() ) [[unlikely]]
     {
-        return RendererFailure( ERendererError::InvalidDesc, "Material creation requires a resolved shader set." );
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Material creation requires exactly one of a resolved shader set or a surface." );
     }
     if ( NextMaterialId == std::numeric_limits<UInt64>::max() ) [[unlikely]]
     {
         return RendererFailure( ERendererError::CapacityExceeded, "Material identifier space exhausted." );
     }
 
-    TSharedPtr<Internal::FMaterialLeaseState> Entry{ MakeShareable( new Internal::FMaterialLeaseState() ) };
+    TSharedPtr<Internal::FMaterialLeaseState> Entry{ MakeShared<Internal::FMaterialLeaseState>() };
     Entry->Id                  = FRenderMaterialId{ NextMaterialId };
     Entry->QualifiedShaderName = std::move( InQualifiedShaderName );
     Entry->Shaders             = std::move( InShaders );
+    Entry->Surface             = std::move( InSurface );
     Entry->Cull                = InCull;
 
     Materials.push_back( Entry );

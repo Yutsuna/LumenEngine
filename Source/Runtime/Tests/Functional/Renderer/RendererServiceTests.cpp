@@ -3,7 +3,9 @@
  * @brief Functional tests for session-independent geometry assets and session plumbing.
  */
 
+#include <Engine/Modules/EngineEnvironmentModule.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
+#include <Engine/Modules/EngineShaderModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Services/WorldServiceTestAccess.hpp>
@@ -707,6 +709,272 @@ LUMEN_TEST( RendererReadback, ConfigPolicyNoneKeepsByteCountZeroWhileHeadlessDef
         LUMEN_CHECK_TRUE( Recorder.Statuses.back().ReadbackByteCount > 0ULL );
         static_cast<void>( Session );
     }
+}
+
+LUMEN_TEST( RendererAssetService, MaterialDescriptorEnforcesShaderSurfaceXor )
+{
+    const FMaterialDesc Neither;
+    LUMEN_CHECK_HAS_ERROR( Neither.Validate() );
+    LUMEN_CHECK( Neither.Validate().Error().Message.find( "exactly one" ) != FString::npos );
+
+    const FMaterialDesc Both{ .Shader = "TriangleGame/Triangle", .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{} } };
+    LUMEN_CHECK_HAS_ERROR( Both.Validate() );
+
+    const FMaterialDesc BadSurface{ .Shader = {}, .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .IOR = 0.5F } } };
+    LUMEN_CHECK_HAS_ERROR( BadSurface.Validate() );
+
+    const FMaterialDesc ShaderBacked{ .Shader = "TriangleGame/Triangle" };
+    LUMEN_CHECK_HAS_VALUE( ShaderBacked.Validate() );
+
+    const FMaterialDesc SurfaceOnly{ .Shader = {}, .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{} } };
+    LUMEN_CHECK_HAS_VALUE( SurfaceOnly.Validate() );
+}
+
+LUMEN_TEST( RendererAssetService, SurfaceMaterialNeedsNoShaderService )
+{
+    /**
+     * INFO: The data-only surface path skips shader resolution entirely: with no Shader provider
+     *       composed, a surface material still creates a lease with a fresh material id.
+     */
+
+    FRendererServiceFixture Fixture;
+    const TExpected<FCreateMaterialResult, Runtime::EBusError> Created = Fixture.Bus.Request(
+        Topics::Renderer::CreateMaterial,
+        FMaterialDesc{ .Shader = {}, .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .Roughness = 0.25F } } } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+    LUMEN_CHECK_TRUE( ( *Created )->IsValid() );
+}
+
+LUMEN_TEST( FRenderSessionDesc, ValidatesTechniqueAndIntegratorBudgetAtTheRuntimeFrontier )
+{
+    FRenderSessionDesc Desc;
+    LUMEN_CHECK_HAS_VALUE( Desc.Validate() );
+
+    Desc.Technique   = ERenderTechnique::PathTracing;
+    Desc.PathTracing = FPathTracingDesc{ .MaxBounces = 0U };
+    LUMEN_CHECK_HAS_ERROR( Desc.Validate() );
+    LUMEN_CHECK_EQ( Desc.Validate().Error().Code, ERendererError::InvalidDesc );
+
+    Desc.PathTracing = FPathTracingDesc{ .MaxBounces = 32U };
+    LUMEN_CHECK_HAS_VALUE( Desc.Validate() );
+
+    Desc.Technique = static_cast<ERenderTechnique>( 255 );
+    LUMEN_CHECK_HAS_ERROR( Desc.Validate() );
+}
+
+LUMEN_TEST( RendererPrimitives, CreatesEveryShapeWithMonotonicIds )
+{
+    FRendererServiceFixture Fixture;
+
+    const FPrimitiveDesc Descs[] = {
+        FPrimitiveDesc{ .Shape = EPrimitiveShape::Plane, .Size = { 40.0F, 0.0F, 40.0F } },
+        FPrimitiveDesc{ .Shape = EPrimitiveShape::Box, .Size = { 1.0F, 2.0F, 3.0F } },
+        FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { 1.0F, 1.0F, 1.0F } },
+        FPrimitiveDesc{ .Shape = EPrimitiveShape::Cylinder, .Size = { 1.0F, 2.0F, 1.0F } },
+    };
+
+    UInt64 ExpectedId = 1ULL;
+    for ( const FPrimitiveDesc &Desc : Descs )
+    {
+        auto Created = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive, Desc );
+        LUMEN_CHECK_HAS_VALUE( Created );
+        LUMEN_CHECK_HAS_VALUE( *Created );
+        LUMEN_CHECK_EQ( ( *Created )->GetId(), FRenderGeometryId{ ExpectedId } );
+        ++ExpectedId;
+    }
+}
+
+LUMEN_TEST( RendererPrimitives, IdenticalDescriptorReturnsMemoizedLease )
+{
+    FRendererServiceFixture Fixture;
+
+    auto First = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive,
+                                      FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { 1.0F, 1.0F, 1.0F } } );
+    LUMEN_CHECK_HAS_VALUE( First );
+    LUMEN_CHECK_HAS_VALUE( *First );
+
+    /* Same descriptor: same lease, and no registry identifier is consumed. */
+    auto Duplicate = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive,
+                                          FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { 1.0F, 1.0F, 1.0F } } );
+    LUMEN_CHECK_HAS_VALUE( Duplicate );
+    LUMEN_CHECK_HAS_VALUE( *Duplicate );
+    LUMEN_CHECK_EQ( ( *Duplicate )->GetId(), ( *First )->GetId() );
+
+    auto Next = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive,
+                                     FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { 2.0F, 1.0F, 1.0F } } );
+    LUMEN_CHECK_HAS_VALUE( Next );
+    LUMEN_CHECK_HAS_VALUE( *Next );
+    LUMEN_CHECK_EQ( ( *Next )->GetId(), FRenderGeometryId{ ( *First )->GetId().GetValue() + 1ULL } );
+}
+
+LUMEN_TEST( RendererPrimitives, InvalidDescriptorIsRejectedWithoutConsumingIdentifier )
+{
+    FRendererServiceFixture Fixture;
+
+    const FPrimitiveDesc BadShape{ .Shape = static_cast<EPrimitiveShape>( 255 ) };
+    auto Rejected = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive, BadShape );
+    LUMEN_CHECK_HAS_VALUE( Rejected );
+    LUMEN_CHECK_HAS_ERROR( *Rejected );
+    LUMEN_CHECK_EQ( ( *Rejected ).Error().Code, ERendererError::InvalidDesc );
+
+    const FPrimitiveDesc Negative{ .Shape = EPrimitiveShape::Sphere, .Size = { -1.0F, 1.0F, 1.0F } };
+    auto NegativeResult = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive, Negative );
+    LUMEN_CHECK_HAS_VALUE( NegativeResult );
+    LUMEN_CHECK_HAS_ERROR( *NegativeResult );
+
+    const FPrimitiveDesc Huge{ .Shape = EPrimitiveShape::Sphere, .Size = { 1.0e30F, 1.0F, 1.0F } };
+    auto HugeResult = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive, Huge );
+    LUMEN_CHECK_HAS_VALUE( HugeResult );
+    LUMEN_CHECK_HAS_ERROR( *HugeResult );
+
+    const FPrimitiveDesc FlatPlane{ .Shape = EPrimitiveShape::Plane, .Size = { 1.0F, 0.0F, 0.0F } };
+    auto FlatPlaneResult = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive, FlatPlane );
+    LUMEN_CHECK_HAS_VALUE( FlatPlaneResult );
+    LUMEN_CHECK_HAS_ERROR( *FlatPlaneResult );
+
+    /* Rejections consumed nothing: the first valid primitive still receives identifier 1. */
+    auto Created = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive,
+                                        FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { 1.0F, 1.0F, 1.0F } } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+    LUMEN_CHECK_EQ( ( *Created )->GetId(), FRenderGeometryId{ 1ULL } );
+}
+
+LUMEN_TEST( RendererPrimitives, CacheBeyondCapIsNotMemoized )
+{
+    FRendererServiceFixture Fixture;
+
+    FRenderGeometryId FirstId;
+    FRenderGeometryId OverflowId;
+    for ( UInt32 Index = 0U; Index < 300U; ++Index )
+    {
+        const Float32 Scale = 1.0F + static_cast<Float32>( Index ) * 0.01F;
+        auto Created = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive,
+                                            FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { Scale, Scale, Scale } } );
+        LUMEN_CHECK_HAS_VALUE( Created );
+        LUMEN_CHECK_HAS_VALUE( *Created );
+        if ( Index == 0U )
+        {
+            FirstId = ( *Created )->GetId();
+        }
+        if ( Index == 256U )
+        {
+            OverflowId = ( *Created )->GetId();
+        }
+    }
+
+    /* Inside the cap (first 256), the descriptor is memoized. */
+    auto Cached = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive,
+                                       FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { 1.0F, 1.0F, 1.0F } } );
+    LUMEN_CHECK_HAS_VALUE( Cached );
+    LUMEN_CHECK_HAS_VALUE( *Cached );
+    LUMEN_CHECK_EQ( ( *Cached )->GetId(), FirstId );
+
+    /* Past the cap, the same descriptor creates a fresh uncached lease. */
+    const Float32 OverflowScale = 1.0F + 256.0F * 0.01F;
+    auto Overflow               = Fixture.Bus.Request(
+        Topics::Renderer::CreatePrimitive,
+        FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { OverflowScale, OverflowScale, OverflowScale } } );
+    LUMEN_CHECK_HAS_VALUE( Overflow );
+    LUMEN_CHECK_HAS_VALUE( *Overflow );
+    LUMEN_CHECK_NOT_EQ( ( *Overflow )->GetId(), OverflowId );
+}
+
+LUMEN_TEST( RendererPrimitives, CreatedAfterSessionOpenQueuesDynamically )
+{
+    FRendererServiceFixture Fixture;
+    FWorldOwner World      = CreateRenderWorld( Fixture.Bus, 8ULL );
+    FRenderSession Session = OpenSession( Fixture, World );
+
+    auto Created = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive,
+                                        FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { 1.0F, 1.0F, 1.0F } } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+    LUMEN_CHECK_TRUE( ( *Created )->IsValid() );
+    static_cast<void>( Session );
+}
+
+LUMEN_TEST( RendererTechnique, PathTracingOpenWithoutShaderProviderFailsByName )
+{
+    FRendererServiceFixture Fixture;
+    FWorldOwner World = CreateRenderWorld( Fixture.Bus, 8ULL );
+
+    FRenderSessionDesc Desc = MakeSessionDesc( World );
+    Desc.Technique          = ERenderTechnique::PathTracing;
+    Desc.PathTracing        = FPathTracingDesc{ .MaxBounces = 8U };
+
+    auto Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_ERROR( *Opened );
+    LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::ShaderFailed );
+}
+
+LUMEN_TEST( RendererTechnique, PathTracingOpenWithEmptyShaderRootsFailsByName )
+{
+    Runtime::FEngineConfig Config = MakeConfig();
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule WorldModule{ Bus };
+    Runtime::FEngineShaderModule::FConfig ShaderConfig;
+    ShaderConfig.SearchRoots = { "definitely-not-a-real-resource-root" };
+    Runtime::FEngineShaderModule ShaderModule{ Bus, std::move( ShaderConfig ) };
+    Runtime::FEngineRendererModule RendererModule{ Bus, Config, nullptr, &ShaderModule };
+
+    LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( ShaderModule.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+
+    FWorldOwner World       = CreateRenderWorld( Bus, 8ULL );
+    FRenderSessionDesc Desc = MakeSessionDesc( World );
+    Desc.Technique          = ERenderTechnique::PathTracing;
+    Desc.PathTracing        = FPathTracingDesc{ .MaxBounces = 8U };
+
+    auto Opened = Bus.Request( Topics::Renderer::OpenSession, Desc );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_ERROR( *Opened );
+    LUMEN_CHECK_EQ( ( *Opened ).Error().Code, ERendererError::ShaderFailed );
+}
+
+LUMEN_TEST( RendererTechnique, EnvironmentPullAndDriveReachAnOpenSession )
+{
+    /**
+     * INFO: Wiring smoke test: an environment created before the open is pulled at open time,
+     *       and later publications cross the bus handler into the session. The renderer-side
+     *       effect (accumulation reset) is covered by the Renderer suite; here the full path
+     *       (create -> pull -> drive/tick -> publish -> forward) must simply work end to end.
+     */
+    Runtime::FEngineConfig Config = MakeConfig();
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule WorldModule{ Bus };
+    Runtime::FEngineEnvironmentModule EnvironmentModule{ Bus };
+    Runtime::FEngineRendererModule RendererModule{ Bus, Config, &EnvironmentModule, nullptr };
+
+    LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( EnvironmentModule.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+
+    FWorldOwner World = CreateRenderWorld( Bus, 8ULL );
+
+    auto Created = Bus.Request( Topics::Environment::Create, FEnvironmentDesc{ .World = World } );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+    const FEnvironmentHandle Environment = **Created;
+
+    auto Opened = Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_VALUE( *Opened );
+    LUMEN_CHECK_TRUE( ( *Opened )->IsActive() );
+
+    Bus.Send( Topics::Environment::Drive,
+              FEnvironmentDriveRequest{ .Target = FEnvironmentRef{ Environment }, .TimeRateHoursPerSecond = 1.0F } );
+    Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{ .DeltaSeconds = 1.0 } );
+    Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
+
+    LUMEN_CHECK_TRUE( ( *Opened )->IsActive() );
 }
 
 } // namespace Lumen

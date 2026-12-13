@@ -24,7 +24,10 @@
   `EActorLifecycle`/`EActorTickPhase` and structured send,
   spawn and destroy errors (`ActorLifecycle.hpp`), `FActorEmitContext`
   (`ActorEmitContext.hpp`, bounded per-actor outbox plus a bounded pending-event outbox drained by the
-  world at the phase fence: events emitted from `OnSpawn` survive until that first drain).
+  world at the phase fence: events emitted from `OnSpawn` survive until that first drain),
+  `StaticActor.hpp` (`AStaticActor`, a behaviour-free `TSpatialActor` declaring an empty message
+  protocol, for descriptive mesh spawns: the spawn recipe commits the initial transform and the
+  world retains the mesh lease).
 - `World/`: `FWorld` (world/phases, `bInParallelPhase` parallel phasing,
   spatial dirty tracking, fallible `Tick`/`FixedTick`/`SpawnActor`/
   `SpawnSpatialActor` (atomic order: construction with world-built `FActorContext`, insertion,
@@ -93,7 +96,7 @@ registry add/remove/lookup) and
 message/command replay at 1/2/4 workers and ingress-journal replay of 100 ticks
 × 32 runs over 3 literal seeds with per-consumer FNV digests; World-owned
 extraction across skipped frames, deletions, isolated worlds, capacity+1 and
-allocation-free publication). Replication coverage is described in the M9
+allocation-free publication; `AStaticActor` initial-transform publication). Replication coverage is described in the M9
 section below; `Tests/Functional/WorldPartition/` and
 `Tests/Integration/WorldPartition/` add bounded membership, canonical
 journal/replay, swap-remove index integrity, routing reconciliation, ingress

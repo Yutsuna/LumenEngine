@@ -51,8 +51,8 @@ namespace RHI
      */
     struct FRHIRect2D
     {
-        Maths::TVec<Int32, 2> Position = { 0 };
-        Maths::TVec<UInt32, 2> Size    = { 0 };
+        Maths::TVec<Int32, 2> Position{};
+        Maths::TVec<UInt32, 2> Size{};
 
         constexpr FRHIRect2D () noexcept;
         constexpr FRHIRect2D ( Int32 InX, Int32 InY, UInt32 InWidth, UInt32 InHeight ) noexcept;

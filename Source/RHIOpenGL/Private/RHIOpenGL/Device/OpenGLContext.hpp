@@ -228,6 +228,9 @@ namespace RHIOpenGL
         /** Rank 3: submission queue and active fences; never held across GL calls. */
         HAL::FPlatformMutex SchedulerMutex;
         TQueue<FOpenGLSubmission> Pending;
+        /** @brief Lock-free mirror of Pending's size, so the worker's wake predicate (evaluated
+         *         under QueueMutex, rank-ordered above SchedulerMutex) never locks backwards. */
+        TAtomic<UInt64> PendingSubmissionCount{ 0ULL };
         TVector<FOpenGLSubmission> Blocked;
         TVector<FActiveFence> ActiveFences;
         RHI::FRHIDeferredReleaseQueue DeferredReleases;

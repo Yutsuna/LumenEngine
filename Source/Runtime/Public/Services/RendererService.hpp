@@ -14,6 +14,7 @@
 #include <Memory/SharedPtr.hpp>
 #include <String/StringView.hpp>
 #include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
 
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
@@ -43,6 +44,11 @@ struct RUNTIME_EXPORT FRenderSessionDesc
 {
     FWorldHandle World;
     TSharedPtr<IRenderFeature> Feature{};
+    ERenderTechnique Technique = ERenderTechnique::Raster;
+    FPathTracingDesc PathTracing{};
+
+    /** @return InvalidDesc when the technique is undefined or the integrator budget leaves its range. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
 
 /**
@@ -79,12 +85,16 @@ private:
  * @details The engine allocates the identifier and copies these borrowed spans before the
  *          request returns. A successful reply means "validated, copied, lease created";
  *          not "uploaded": device visibility is guaranteed from the first frame recorded
- *          after the ordered creation is drained on the render thread.
+ *          after the ordered creation is drained on the render thread. Normals is optional:
+ *          empty means no authored normals (the path tracing pass derives face normals);
+ *          otherwise one finite, non-degenerate normal per position, validated through the
+ *          shared `FRenderGeometrySpans` core and copied into the lease state.
  */
 struct RUNTIME_EXPORT FGeometryDesc final
 {
     TSpan<const Maths::FVec3f> Positions;
     TSpan<const Maths::FVec3f> Colors{};
+    TSpan<const Maths::FVec3f> Normals{};
     TSpan<const UInt32> Indices;
 
     /** @return InvalidDesc with the shared span requirements when the shapes are malformed. */
@@ -92,18 +102,52 @@ struct RUNTIME_EXPORT FGeometryDesc final
 };
 
 /**
+ * @enum EPrimitiveShape
+ * @brief Procedural geometry kinds the engine generates on request.
+ */
+enum class EPrimitiveShape : UInt8
+{
+    Plane,
+    Box,
+    Sphere,
+    Cylinder,
+};
+
+/**
+ * @struct FPrimitiveDesc
+ * @brief Engine-generated primitive: a shape and its bounding-box dimensions.
+ * @details The generated geometry is centred on the origin (the plane lies in the XZ
+ *          plane, its Size.Y is ignored) with smoothed normals where the shape is round
+ *          and counter-clockwise winding seen from outside. Identical descriptors are
+ *          memoized by the renderer provider: a repeated request returns the same lease
+ *          without consuming a registry identifier.
+ */
+struct RUNTIME_EXPORT FPrimitiveDesc final
+{
+    EPrimitiveShape Shape = EPrimitiveShape::Sphere;
+    Maths::FVec3f Size    = { 1.0F, 1.0F, 1.0F }; /**< Bounding box dimensions. */
+
+    /** @return InvalidDesc when the shape is undefined or a dimension is non-finite, negative, zero for its shape, or above the
+     * supported bound. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
+
+/**
  * @struct FMaterialDesc
  * @brief Client-authored material for Renderer.CreateMaterial.
- * @details The shader name is resolved in the calling module's own scope (a name containing
- *          '/' is fully qualified), exactly like Shader.Load; the resolved name, the shared
- *          immutable shader set and the culling are copied before the request returns.
+ * @details Strict XOR: exactly one of `Shader` and `Surface` is authored. A shader name is resolved
+ *          in the calling module's own scope (a name containing '/' is fully qualified), exactly
+ *          like Shader.Load; the resolved name, shared immutable shader set and culling are copied
+ *          before the request returns. A data-only surface needs no shader service at all: it is
+ *          consumed by the path tracing pass and falls back to the default raster pipeline.
  */
 struct RUNTIME_EXPORT FMaterialDesc final
 {
     FStringView Shader;
+    TOptional<FSurfaceDesc> Surface{};
     ERenderCullMode Cull = ERenderCullMode::Back;
 
-    /** @return InvalidDesc when the shader name is empty or the culling value is undefined. */
+    /** @return InvalidDesc when the shader/surface XOR is violated, a surface is invalid or culling is undefined. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
 
@@ -136,6 +180,15 @@ namespace Topics
          */
         inline constexpr Runtime::TBusRequestTopic<FGeometryDesc, FCreateGeometryResult> CreateGeometry{
             .Name = "Renderer.CreateGeometry",
+        };
+
+        /**
+         * @brief Request topic creating engine-generated primitive geometry.
+         * @details Same lease contract as CreateGeometry: the reply keeps the asset alive and
+         *          identical descriptors return the memoized lease (see FPrimitiveDesc).
+         */
+        inline constexpr Runtime::TBusRequestTopic<FPrimitiveDesc, FCreateGeometryResult> CreatePrimitive{
+            .Name = "Renderer.CreatePrimitive",
         };
 
         /**

@@ -46,6 +46,14 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestResize ( 
 
 /* */
 
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept
+{
+    return Session->RequestEnvironmentUpdate( InEnvironment );
+}
+
+/* */
+
 void Lumen::FRenderer::RequestStop () noexcept
 {
     Session->RequestStop();

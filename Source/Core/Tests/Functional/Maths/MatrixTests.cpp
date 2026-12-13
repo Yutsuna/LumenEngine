@@ -4,6 +4,7 @@
  */
 
 #include <Maths/Matrix.hpp>
+#include <Maths/Ray.hpp>
 #include <Maths/Scalar.hpp>
 #include <Maths/Vec.hpp>
 #include <Tests/UnitTest.hpp>
@@ -348,12 +349,45 @@ namespace
         const Float32 HalfPi = Maths::HalfPi<Float32>;
         const auto M         = Maths::FMat4x4f::RotateY( HalfPi );
 
-        /** Z axis -> X axis with the given layout (Y rotation: [cos, -sin; sin, cos] */
-        /** placed at cols 0 and 2). Verify by inspecting entries. */
+        /** Right-handed about +Y: Z axis -> +X axis, X axis -> -Z axis (RH Ry = [cos, 0, sin; 0, 1, 0; -sin, 0, cos]). */
         LUMEN_CHECK_TRUE( std::fabs( M[0].Data[0] ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[2] - 1.0F ) < 1.0E-4F );
-        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[0] + 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[0].Data[2] + 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( M[2].Data[0] - 1.0F ) < 1.0E-4F );
         LUMEN_CHECK_TRUE( std::fabs( M[2].Data[2] ) < 1.0E-4F );
+
+        const Maths::FVec3f ZRotated = Maths::TransformDirection( M, Maths::FVec3f( 0.0F, 0.0F, 1.0F ) );
+        LUMEN_CHECK_TRUE( std::fabs( ZRotated.X - 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( ZRotated.Y ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( ZRotated.Z ) < 1.0E-4F );
+
+        const Maths::FVec3f XRotated = Maths::TransformDirection( M, Maths::FVec3f( 1.0F, 0.0F, 0.0F ) );
+        LUMEN_CHECK_TRUE( std::fabs( XRotated.X ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( XRotated.Y ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( XRotated.Z + 1.0F ) < 1.0E-4F );
+    }
+
+    LUMEN_TEST( Matrix_Rotations, QuarterTurnsAreRightHanded )
+    {
+        /** Golden RH directions for every axis (catches a sign flip on any single axis). */
+        const Float32 HalfPi = Maths::HalfPi<Float32>;
+
+        const Maths::FVec3f XByZ =
+            Maths::TransformDirection( Maths::FMat4x4f::RotateZ( HalfPi ), Maths::FVec3f( 1.0F, 0.0F, 0.0F ) );
+        LUMEN_CHECK_TRUE( std::fabs( XByZ.X ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( XByZ.Y - 1.0F ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( XByZ.Z ) < 1.0E-4F );
+
+        const Maths::FVec3f YByX =
+            Maths::TransformDirection( Maths::FMat4x4f::RotateX( HalfPi ), Maths::FVec3f( 0.0F, 1.0F, 0.0F ) );
+        LUMEN_CHECK_TRUE( std::fabs( YByX.X ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( YByX.Y ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( YByX.Z - 1.0F ) < 1.0E-4F );
+
+        const Maths::FVec3f XByY =
+            Maths::TransformDirection( Maths::FMat4x4f::RotateY( HalfPi ), Maths::FVec3f( 1.0F, 0.0F, 0.0F ) );
+        LUMEN_CHECK_TRUE( std::fabs( XByY.X ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( XByY.Y ) < 1.0E-4F );
+        LUMEN_CHECK_TRUE( std::fabs( XByY.Z + 1.0F ) < 1.0E-4F );
     }
 
     LUMEN_TEST( Matrix_RotateZ, QuarterTurnRotatesXToY )
@@ -607,7 +641,7 @@ namespace
         LUMEN_CHECK_TRUE( R == A );
     }
 
-    LUMEN_TEST( Matrix_Mul, RvalueOverloads )
+    LUMEN_TEST( Matrix_Mul, TemporariesBindToConstRefOverload )
     {
         const auto A = Maths::FMat4x4f::Translate( Maths::FVec3f( 1.0F, 0.0F, 0.0F ) );
         const auto B = Maths::FMat4x4f::Translate( Maths::FVec3f( 0.0F, 1.0F, 0.0F ) );
@@ -624,6 +658,16 @@ namespace
     /**
      *  operator*: matrix × scalar
      */
+
+    LUMEN_TEST( Matrix_ScalarDiv, SubnormalScalarDividesDirectly )
+    {
+        /** Reciprocal multiplication would compute 1/denorm_min = inf and poison the diagonal. */
+        const Float32 Denorm = std::numeric_limits<Float32>::denorm_min();
+        const auto R         = ( Maths::FMat4x4f::Identity() * Denorm ) / Denorm;
+
+        LUMEN_CHECK_EQ( R[0].Data[0], 1.0F );
+        LUMEN_CHECK_EQ( R[1].Data[1], 1.0F );
+    }
 
     LUMEN_TEST( Matrix_ScalarMul, FourByFour_Float32_SIMDPath )
     {
@@ -704,7 +748,7 @@ namespace
     }
 
     /**
-     *  TransformAABB: Arvo's method
+     *  TransformAABB: tight box around the 8 transformed corners
      */
 
     LUMEN_TEST( TransformAABB, IdentityPreservesBox )
@@ -713,18 +757,16 @@ namespace
         const Maths::FVec3f LocalMax( 1.0F, 2.0F, 3.0F );
         const auto Transform = Maths::FMat4x4f::Identity();
 
-        Maths::FVec3f OutMin;
-        Maths::FVec3f OutMax;
-        Maths::TransformAABB( LocalMin, LocalMax, Transform, OutMin, OutMax );
+        const Maths::FAabb3f Out = Maths::TransformAABB( Maths::FAabb3f{ .Min = LocalMin, .Max = LocalMax }, Transform );
 
         LUMEN_CHECK_TRUE(
             Maths::IsEqual( ( Maths::FMat4x4f::Identity() * 0.0F ) + 0.0F, Maths::FMat4x4f( 0.0F ), 1.0E-6F ) ); /** sanity */
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, -1.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, -2.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, -3.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.X, 1.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Y, 2.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Z, 3.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.X, -1.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Y, -2.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Z, -3.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.X, 1.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Y, 2.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Z, 3.0F ) );
     }
 
     LUMEN_TEST( TransformAABB, TranslationShiftsBox )
@@ -733,16 +775,14 @@ namespace
         const Maths::FVec3f LocalMax( 1.0F, 1.0F, 1.0F );
         const auto Transform = Maths::FMat4x4f::Translate( Maths::FVec3f( 10.0F, 20.0F, 30.0F ) );
 
-        Maths::FVec3f OutMin;
-        Maths::FVec3f OutMax;
-        Maths::TransformAABB( LocalMin, LocalMax, Transform, OutMin, OutMax );
+        const Maths::FAabb3f Out = Maths::TransformAABB( Maths::FAabb3f{ .Min = LocalMin, .Max = LocalMax }, Transform );
 
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, 9.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, 19.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, 29.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.X, 11.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Y, 21.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Z, 31.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.X, 9.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Y, 19.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Z, 29.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.X, 11.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Y, 21.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Z, 31.0F ) );
     }
 
     LUMEN_TEST( TransformAABB, UniformScaleScalesBox )
@@ -751,16 +791,14 @@ namespace
         const Maths::FVec3f LocalMax( 1.0F, 2.0F, 3.0F );
         const auto Transform = Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 2.0F, 2.0F ) );
 
-        Maths::FVec3f OutMin;
-        Maths::FVec3f OutMax;
-        Maths::TransformAABB( LocalMin, LocalMax, Transform, OutMin, OutMax );
+        const Maths::FAabb3f Out = Maths::TransformAABB( Maths::FAabb3f{ .Min = LocalMin, .Max = LocalMax }, Transform );
 
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, -2.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, -4.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, -6.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.X, 2.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Y, 4.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Z, 6.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.X, -2.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Y, -4.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Z, -6.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.X, 2.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Y, 4.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Z, 6.0F ) );
     }
 
     LUMEN_TEST( TransformAABB, NonUniformScale )
@@ -769,16 +807,14 @@ namespace
         const Maths::FVec3f LocalMax( 1.0F, 1.0F, 1.0F );
         const auto Transform = Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 3.0F, 4.0F ) );
 
-        Maths::FVec3f OutMin;
-        Maths::FVec3f OutMax;
-        Maths::TransformAABB( LocalMin, LocalMax, Transform, OutMin, OutMax );
+        const Maths::FAabb3f Out = Maths::TransformAABB( Maths::FAabb3f{ .Min = LocalMin, .Max = LocalMax }, Transform );
 
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, -2.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, -3.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, -4.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.X, 2.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Y, 3.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Z, 4.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.X, -2.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Y, -3.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Z, -4.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.X, 2.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Y, 3.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Z, 4.0F ) );
     }
 
     LUMEN_TEST( TransformAABB, QuarterTurnExpandsBox )
@@ -787,17 +823,15 @@ namespace
         const Float32 Angle  = Maths::Pi<Float32> / 4.0F;
         const auto Transform = Maths::FMat4x4f::RotateZ( Angle );
 
-        Maths::FVec3f OutMin;
-        Maths::FVec3f OutMax;
-        Maths::TransformAABB( Maths::FVec3f( -1.0F, -1.0F, -1.0F ), Maths::FVec3f( 1.0F, 1.0F, 1.0F ), Transform, OutMin,
-                              OutMax );
+        const Maths::FAabb3f Out = Maths::TransformAABB(
+            Maths::FAabb3f{ .Min = Maths::FVec3f( -1.0F, -1.0F, -1.0F ), .Max = Maths::FVec3f( 1.0F, 1.0F, 1.0F ) }, Transform );
 
         /** Half-extent along X/Y is now sqrt(2), ~1.414. */
         const Float32 Sqrt2 = std::numbers::sqrt2_v<Float32>;
-        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMin.X ), Sqrt2, 1.0E-4F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMax.X ), Sqrt2, 1.0E-4F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMin.Y ), Sqrt2, 1.0E-4F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( OutMax.Y ), Sqrt2, 1.0E-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( Out.Min.X ), Sqrt2, 1.0E-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( Out.Max.X ), Sqrt2, 1.0E-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( Out.Min.Y ), Sqrt2, 1.0E-4F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( std::fabs( Out.Max.Y ), Sqrt2, 1.0E-4F ) );
     }
 
     LUMEN_TEST( TransformAABB, BoxMustContainAllEightCorners )
@@ -836,16 +870,14 @@ namespace
             ExpectedMax.Z = Maths::Max( ExpectedMax.Z, C.Z );
         }
 
-        Maths::FVec3f OutMin;
-        Maths::FVec3f OutMax;
-        Maths::TransformAABB( LocalMin, LocalMax, Transform, OutMin, OutMax );
+        const Maths::FAabb3f Out = Maths::TransformAABB( Maths::FAabb3f{ .Min = LocalMin, .Max = LocalMax }, Transform );
 
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, ExpectedMin.X, 1.0E-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, ExpectedMin.Y, 1.0E-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, ExpectedMin.Z, 1.0E-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.X, ExpectedMax.X, 1.0E-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Y, ExpectedMax.Y, 1.0E-3F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Z, ExpectedMax.Z, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.X, ExpectedMin.X, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Y, ExpectedMin.Y, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Z, ExpectedMin.Z, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.X, ExpectedMax.X, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Y, ExpectedMax.Y, 1.0E-3F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Z, ExpectedMax.Z, 1.0E-3F ) );
     }
 
     LUMEN_TEST( TransformAABB, DegenerateBoxIsPoint )
@@ -853,16 +885,74 @@ namespace
         const Maths::FVec3f P( 1.0F, 2.0F, 3.0F );
         const auto Transform = Maths::FMat4x4f::Translate( Maths::FVec3f( 10.0F, 20.0F, 30.0F ) );
 
-        Maths::FVec3f OutMin;
-        Maths::FVec3f OutMax;
-        Maths::TransformAABB( P, P, Transform, OutMin, OutMax );
+        const Maths::FAabb3f Out = Maths::TransformAABB( Maths::FAabb3f{ .Min = P, .Max = P }, Transform );
 
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.X, 11.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Y, 22.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMin.Z, 33.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.X, 11.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Y, 22.0F ) );
-        LUMEN_CHECK_TRUE( Maths::IsEqual( OutMax.Z, 33.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.X, 11.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Y, 22.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Min.Z, 33.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.X, 11.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Y, 22.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Out.Max.Z, 33.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_Access, RowColumnOperator )
+    {
+        const auto M = Maths::FMat4x4f::Translate( Maths::FVec3f( 10.0F, 20.0F, 30.0F ) );
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( M( 0, 3 ), 10.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( M( 1, 3 ), 20.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( M( 2, 3 ), 30.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( M( 0, 0 ), 1.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( M( 3, 0 ), 0.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_Ctor, ColumnPack )
+    {
+        const Maths::FMat3x3f M{ Maths::FVec3f( 1.0F, 2.0F, 3.0F ), Maths::FVec3f( 4.0F, 5.0F, 6.0F ),
+                                 Maths::FVec3f( 7.0F, 8.0F, 9.0F ) };
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( M[0].Z, 3.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( M( 2, 1 ), 6.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( M( 0, 2 ), 7.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_Ops, SubtractionCompoundsAndScalarLeft )
+    {
+        Maths::FMat4x4f B = ( Maths::FMat4x4f::Identity() * 3.0F ) - Maths::FMat4x4f::Identity();
+        LUMEN_CHECK_TRUE( Maths::IsEqual( B( 0, 0 ), 2.0F ) );
+
+        B -= Maths::FMat4x4f::Identity();
+        LUMEN_CHECK_TRUE( Maths::IsEqual( B( 1, 1 ), 1.0F ) );
+
+        B *= 5.0F;
+        LUMEN_CHECK_TRUE( Maths::IsEqual( B( 2, 2 ), 5.0F ) );
+
+        B /= 5.0F;
+        LUMEN_CHECK_TRUE( Maths::IsEqual( B( 3, 3 ), 1.0F ) );
+
+        const Maths::FMat4x4f Negated = -Maths::FMat4x4f::Identity();
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Negated( 0, 0 ), -1.0F ) );
+
+        const Maths::FMat4x4f ScaledLeft = 2.0F * Maths::FMat4x4f::Identity();
+        LUMEN_CHECK_TRUE( Maths::IsEqual( ScaledLeft( 0, 0 ), 2.0F ) );
+
+        const Maths::FMat4x4f Halved = Maths::FMat4x4f::Identity() / 2.0F;
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Halved( 0, 0 ), 0.5F, 1.0E-6F ) );
+
+        const Maths::FMat4x4f Shifted = Maths::FMat4x4f::Identity() - 1.0F;
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Shifted( 0, 0 ), 0.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Shifted( 1, 0 ), -1.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_Constexpr, MatMulAndAccessInConstantEvaluation )
+    {
+        constexpr Maths::FMat4x4f Identity = Maths::FMat4x4f::Identity();
+        constexpr Maths::FMat4x4f Product  = Identity * Identity;
+        static_assert( Product( 1, 1 ) == 1.0F );
+        static_assert( Product( 0, 1 ) == 0.0F );
+
+        constexpr Maths::FVec4f Mapped = Identity * Maths::FVec4f{ 1.0F, 2.0F, 3.0F, 4.0F };
+        static_assert( Mapped.Data[1] == 2.0F );
     }
 
     LUMEN_TEST( Matrix_Mul, TwoByTwo_Float32_ScalarPath )
@@ -931,6 +1021,391 @@ namespace
         const Maths::FMat2x3d Wide{};
         const TSpan<const Byte> WideBytes = Maths::AsBytes( Wide );
         LUMEN_CHECK_EQ( WideBytes.size(), sizeof( Wide ) );
+    }
+
+    /**
+     *  operator*: matrix × vector
+     */
+
+    LUMEN_TEST( Matrix_MulVec, IdentityIsNoOp )
+    {
+        const Maths::FVec4f V( 1.0F, 2.0F, 3.0F, 4.0F );
+        const Maths::FVec4f R = Maths::FMat4x4f::Identity() * V;
+
+        LUMEN_CHECK_TRUE( R == V );
+    }
+
+    LUMEN_TEST( Matrix_MulVec, ScaleFourByFour )
+    {
+        const auto M = Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 3.0F, 4.0F ) );
+        const Maths::FVec4f V( 1.0F, 1.0F, 1.0F, 1.0F );
+        const Maths::FVec4f R = M * V;
+
+        LUMEN_CHECK_EQ( R.X, 2.0F );
+        LUMEN_CHECK_EQ( R.Y, 3.0F );
+        LUMEN_CHECK_EQ( R.Z, 4.0F );
+        LUMEN_CHECK_EQ( R.W, 1.0F );
+    }
+
+    LUMEN_TEST( Matrix_MulVec, ThreeByThreeKnownValue )
+    {
+        Maths::FMat3x3f M( 0.0F );
+        M[0].Data[0] = 1.0F;
+        M[0].Data[1] = 4.0F;
+        M[0].Data[2] = 7.0F;
+        M[1].Data[0] = 2.0F;
+        M[1].Data[1] = 5.0F;
+        M[1].Data[2] = 8.0F;
+        M[2].Data[0] = 3.0F;
+        M[2].Data[1] = 6.0F;
+        M[2].Data[2] = 9.0F;
+
+        /** Row-wise: (1*1 + 2*1 + 3*1, 4 + 5 + 6, 7 + 8 + 9) = (6, 15, 24). */
+        const Maths::FVec3f R = M * Maths::FVec3f( 1.0F, 1.0F, 1.0F );
+
+        LUMEN_CHECK_EQ( R.X, 6.0F );
+        LUMEN_CHECK_EQ( R.Y, 15.0F );
+        LUMEN_CHECK_EQ( R.Z, 24.0F );
+    }
+
+    /**
+     *  Determinant3 / Cofactor3 / transforms
+     */
+
+    LUMEN_TEST( Matrix_Determinant3, IdentityIsOne )
+    {
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Maths::Determinant3( Maths::FMat4x4f::Identity() ), 1.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_Determinant3, ScaleProduct )
+    {
+        const auto M = Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 3.0F, 4.0F ) );
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Maths::Determinant3( M ), 24.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_Determinant3, MirrorIsNegative )
+    {
+        const auto M = Maths::FMat4x4f::Scale( Maths::FVec3f( -1.0F, 1.0F, 1.0F ) );
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Maths::Determinant3( M ), -1.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_Determinant3, TranslationDoesNotContribute )
+    {
+        const auto M = Maths::FMat4x4f::Translate( Maths::FVec3f( 10.0F, 20.0F, 30.0F ) ) *
+                       Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 2.0F, 2.0F ) );
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Maths::Determinant3( M ), 8.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_Cofactor3, IdentityIsIdentity )
+    {
+        const Maths::FMat3x3f Expected = Maths::FMat3x3f::Identity();
+        const Maths::FMat3x3f R        = Maths::Cofactor3( Maths::FMat4x4f::Identity() );
+
+        LUMEN_CHECK_TRUE( R == Expected );
+    }
+
+    LUMEN_TEST( Matrix_Cofactor3, ScaleDiagonal )
+    {
+        /** Cofactors of diag(2,3,4) are the pairwise products (12, 8, 6). */
+        const auto M            = Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 3.0F, 4.0F ) );
+        const Maths::FMat3x3f R = Maths::Cofactor3( M );
+
+        LUMEN_CHECK_EQ( R[0].Data[0], 12.0F );
+        LUMEN_CHECK_EQ( R[1].Data[1], 8.0F );
+        LUMEN_CHECK_EQ( R[2].Data[2], 6.0F );
+        LUMEN_CHECK_EQ( R[0].Data[1], 0.0F );
+        LUMEN_CHECK_EQ( R[1].Data[0], 0.0F );
+    }
+
+    LUMEN_TEST( Matrix_TransformPoint, ScaleThenTranslate )
+    {
+        const auto M = Maths::FMat4x4f::Translate( Maths::FVec3f( 10.0F, 20.0F, 30.0F ) ) *
+                       Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 2.0F, 2.0F ) );
+
+        const Maths::FVec3f R = Maths::TransformPoint( M, Maths::FVec3f( 1.0F, 1.0F, 1.0F ) );
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.X, 12.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.Y, 22.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.Z, 32.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_TransformDirection, TranslationIgnored )
+    {
+        const auto M = Maths::FMat4x4f::Translate( Maths::FVec3f( 10.0F, 20.0F, 30.0F ) ) *
+                       Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 3.0F, 4.0F ) );
+
+        const Maths::FVec3f R = Maths::TransformDirection( M, Maths::FVec3f( 1.0F, 1.0F, 1.0F ) );
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.X, 2.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.Y, 3.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.Z, 4.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_TransformNormal, NonUniformScale )
+    {
+        /** Scale x by 2: the x-normal's cofactor is 1*1, divided by det 2 -> 0.5 along x. */
+        const auto M          = Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 1.0F, 1.0F ) );
+        const Maths::FVec3f R = Maths::TransformNormal( M, Maths::FVec3f( 1.0F, 1.0F, 0.0F ) );
+
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.X, 0.5F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.Y, 1.0F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( R.Z, 0.0F ) );
+    }
+
+    LUMEN_TEST( Matrix_TransformNormal, ZeroDeterminantReturnsInput )
+    {
+        const Maths::FVec3f Normal( 1.0F, 2.0F, 3.0F );
+        const Maths::FVec3f R = Maths::TransformNormal( Maths::FMat4x4f( 0.0F ), Normal );
+
+        LUMEN_CHECK_TRUE( R == Normal );
+    }
+
+    /**
+     *  Non-const element write, integral spot checks, mirror transforms, consteval parity
+     */
+
+    LUMEN_TEST( Matrix_Access, NonConstRowColumnWriteReadsBackEverywhere )
+    {
+        Maths::FMat4x4f M = Maths::FMat4x4f::Identity();
+
+        /** operator()(row, col) non-const write, read back through operator[], GetRow and (row, col). */
+        M( 1, 2 ) = 42.0F;
+        LUMEN_CHECK_EQ( M[2].Data[1], 42.0F );
+        LUMEN_CHECK_EQ( M.GetRow( 1 ).Data[2], 42.0F );
+        LUMEN_CHECK_EQ( M( 1, 2 ), 42.0F );
+
+        /** The returned reference aliases the storage. */
+        Float32 &Element = M( 0, 3 );
+        Element          = -5.0F;
+        LUMEN_CHECK_EQ( M[3].Data[0], -5.0F );
+        LUMEN_CHECK_EQ( M.GetRow( 0 ).Data[3], -5.0F );
+
+        /** operator[] non-const whole-column write, read back through (row, col) and GetRow. */
+        M[0] = Maths::FVec4f( 7.0F, 8.0F, 9.0F, 10.0F );
+        LUMEN_CHECK_EQ( M( 0, 0 ), 7.0F );
+        LUMEN_CHECK_EQ( M( 3, 0 ), 10.0F );
+        LUMEN_CHECK_EQ( M.GetRow( 3 ).Data[0], 10.0F );
+        LUMEN_CHECK_EQ( M.GetRow( 0 ).Data[0], 7.0F );
+
+        /** Const reads see the same cells through both operators. */
+        const Maths::FMat4x4f &ConstM = M;
+        LUMEN_CHECK_EQ( ConstM( 1, 2 ), 42.0F );
+        LUMEN_CHECK_EQ( ConstM[2].Data[1], 42.0F );
+        LUMEN_CHECK_EQ( ConstM.GetRow( 1 )[2], 42.0F );
+    }
+
+    LUMEN_TEST( Matrix_IntOps, TwoByTwoKnownValues )
+    {
+        /** Rows [[1,2],[3,4]] and [[5,6],[7,8]] built through (row, col). */
+        Maths::FMat2x2i A( 0 );
+        A( 0, 0 ) = 1;
+        A( 1, 0 ) = 3;
+        A( 0, 1 ) = 2;
+        A( 1, 1 ) = 4;
+
+        Maths::FMat2x2i B( 0 );
+        B( 0, 0 ) = 5;
+        B( 1, 0 ) = 7;
+        B( 0, 1 ) = 6;
+        B( 1, 1 ) = 8;
+
+        const Maths::FMat2x2i Product = A * B;
+        LUMEN_CHECK_EQ( Product( 0, 0 ), 19 );
+        LUMEN_CHECK_EQ( Product( 0, 1 ), 22 );
+        LUMEN_CHECK_EQ( Product( 1, 0 ), 43 );
+        LUMEN_CHECK_EQ( Product( 1, 1 ), 50 );
+
+        LUMEN_CHECK_EQ( ( A + B )( 1, 1 ), 12 );
+        LUMEN_CHECK_EQ( ( A - B )( 0, 0 ), -4 );
+        LUMEN_CHECK_EQ( ( -A )( 0, 1 ), -2 );
+        LUMEN_CHECK_TRUE( ( A * 3 ) == ( 3 * A ) );
+        LUMEN_CHECK_EQ( ( A * 3 )( 1, 1 ), 12 );
+
+        /** Integral scalar division truncates per element: rows [[1,2],[3,4]] / 2 = [[0,1],[1,2]]. */
+        const Maths::FMat2x2i Halved = A / 2;
+        LUMEN_CHECK_EQ( Halved( 0, 0 ), 0 );
+        LUMEN_CHECK_EQ( Halved( 0, 1 ), 1 );
+        LUMEN_CHECK_EQ( Halved( 1, 0 ), 1 );
+        LUMEN_CHECK_EQ( Halved( 1, 1 ), 2 );
+
+        Maths::FMat2x2i Compound = A;
+        Compound += B;
+        LUMEN_CHECK_EQ( Compound( 0, 0 ), 6 );
+        Compound -= B;
+        LUMEN_CHECK_TRUE( Compound == A );
+        Compound *= 4;
+        LUMEN_CHECK_EQ( Compound( 1, 1 ), 16 );
+        Compound /= 4;
+        LUMEN_CHECK_TRUE( Compound == A );
+
+        const Maths::FVec2i Mapped = A * Maths::FVec2i( 1, 1 );
+        LUMEN_CHECK_EQ( Mapped.X, 3 );
+        LUMEN_CHECK_EQ( Mapped.Y, 7 );
+
+        LUMEN_CHECK_TRUE( Maths::FMat3x3i::Identity() == Maths::FMat3x3i( 1 ) );
+        LUMEN_CHECK_FALSE( Maths::FMat2x2u::Identity() == Maths::FMat2x2u( 0 ) );
+    }
+
+    LUMEN_TEST( Matrix_IsEqual, EpsilonAndIntegralPolicies )
+    {
+        const Maths::FMat2x2f Zero( 0.0F );
+        Maths::FMat2x2f Tiny = Zero;
+        Tiny( 0, 0 )         = 1.0E-7F;
+
+        /** Default epsilon is Float32 epsilon (~1.19e-7): 1e-7 passes, a tighter bound fails. */
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Zero, Tiny ) );
+        LUMEN_CHECK_FALSE( Maths::IsEqual( Zero, Tiny, 1.0E-8F ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( Zero, Zero ) );
+
+        /** Integral matrices compare exactly; the epsilon parameter is ignored. */
+        const Maths::FMat2x2i IntZero( 0 );
+        Maths::FMat2x2i IntOne = IntZero;
+        IntOne( 1, 1 )         = 1;
+        LUMEN_CHECK_FALSE( Maths::IsEqual( IntZero, IntOne, 100 ) );
+        LUMEN_CHECK_TRUE( Maths::IsEqual( IntZero, IntZero, 0 ) );
+    }
+
+    LUMEN_TEST( Matrix_Cofactor3, DenseKnownMatrix )
+    {
+        /** Rows [1 2 3] / [0 1 4] / [5 6 0] (det = 1), so the cofactor matrix is
+         *  [-24 20 -5] / [18 -15 4] / [5 -4 1] by rows. */
+        Maths::FMat4x4f M = Maths::FMat4x4f::Identity();
+        M( 0, 0 )         = 1.0F;
+        M( 0, 1 )         = 2.0F;
+        M( 0, 2 )         = 3.0F;
+        M( 1, 0 )         = 0.0F;
+        M( 1, 1 )         = 1.0F;
+        M( 1, 2 )         = 4.0F;
+        M( 2, 0 )         = 5.0F;
+        M( 2, 1 )         = 6.0F;
+        M( 2, 2 )         = 0.0F;
+
+        LUMEN_CHECK_EQ( Maths::Determinant3( M ), 1.0F );
+
+        const Maths::FMat3x3f Cofactor = Maths::Cofactor3( M );
+        LUMEN_CHECK_EQ( Cofactor( 0, 0 ), -24.0F );
+        LUMEN_CHECK_EQ( Cofactor( 0, 1 ), 20.0F );
+        LUMEN_CHECK_EQ( Cofactor( 0, 2 ), -5.0F );
+        LUMEN_CHECK_EQ( Cofactor( 1, 0 ), 18.0F );
+        LUMEN_CHECK_EQ( Cofactor( 1, 1 ), -15.0F );
+        LUMEN_CHECK_EQ( Cofactor( 1, 2 ), 4.0F );
+        LUMEN_CHECK_EQ( Cofactor( 2, 0 ), 5.0F );
+        LUMEN_CHECK_EQ( Cofactor( 2, 1 ), -4.0F );
+        LUMEN_CHECK_EQ( Cofactor( 2, 2 ), 1.0F );
+
+        /** det == 1, so TransformNormal is exactly the cofactor acting on the normal. */
+        const Maths::FVec3f Transformed = Maths::TransformNormal( M, Maths::FVec3f( 1.0F, 0.0F, 0.0F ) );
+        LUMEN_CHECK_EQ( Transformed.X, -24.0F );
+        LUMEN_CHECK_EQ( Transformed.Y, 18.0F );
+        LUMEN_CHECK_EQ( Transformed.Z, 5.0F );
+    }
+
+    LUMEN_TEST( Matrix_TransformNormal, MirrorFlipsNormalComponent )
+    {
+        /** Mirror det = -1: cofactor diag(1,-1,-1) / det maps (1,0,0) to (-1,0,0). */
+        const auto Mirror           = Maths::FMat4x4f::Scale( Maths::FVec3f( -1.0F, 1.0F, 1.0F ) );
+        const Maths::FVec3f Flipped = Maths::TransformNormal( Mirror, Maths::FVec3f( 1.0F, 2.0F, 3.0F ) );
+        LUMEN_CHECK_EQ( Flipped.X, -1.0F );
+        LUMEN_CHECK_EQ( Flipped.Y, 2.0F );
+        LUMEN_CHECK_EQ( Flipped.Z, 3.0F );
+
+        /** Mirror plus non-uniform scale: diag cofactor (1,-2,-2) / det(-2) maps (1,1,0) to (-0.5,1,0). */
+        const auto MirrorScale     = Maths::FMat4x4f::Scale( Maths::FVec3f( -2.0F, 1.0F, 1.0F ) );
+        const Maths::FVec3f Scaled = Maths::TransformNormal( MirrorScale, Maths::FVec3f( 1.0F, 1.0F, 0.0F ) );
+        LUMEN_CHECK_EQ( Scaled.X, -0.5F );
+        LUMEN_CHECK_EQ( Scaled.Y, 1.0F );
+    }
+
+    LUMEN_TEST( Matrix_MirrorTransforms, PointAndDirectionFollowMirroring )
+    {
+        const auto Mirror = Maths::FMat4x4f::Translate( Maths::FVec3f( 10.0F, 0.0F, 0.0F ) ) *
+                            Maths::FMat4x4f::Scale( Maths::FVec3f( -1.0F, 2.0F, 1.0F ) );
+
+        const Maths::FVec3f Point = Maths::TransformPoint( Mirror, Maths::FVec3f( 1.0F, 1.0F, 1.0F ) );
+        LUMEN_CHECK_EQ( Point.X, 9.0F );
+        LUMEN_CHECK_EQ( Point.Y, 2.0F );
+
+        const Maths::FVec3f Direction = Maths::TransformDirection( Mirror, Maths::FVec3f( 1.0F, 1.0F, 0.0F ) );
+        LUMEN_CHECK_EQ( Direction.X, -1.0F );
+        LUMEN_CHECK_EQ( Direction.Y, 2.0F );
+        LUMEN_CHECK_EQ( Direction.Z, 0.0F );
+    }
+
+    LUMEN_TEST( Matrix_ConstexprParity, MatMulMatchesRuntimeExactly )
+    {
+        /** Documented claim: consteval takes the scalar loop, runtime the SIMD fast path (FMat4x4f),
+         *  and both agree exactly on integer-valued matrices. Regression coverage: Translate/Scale
+         *  read .Data[i] (the active union member) so they are constant-evaluable; reading the
+         *  inactive .X/.Y/.Z members made GCC reject them in constant expressions. */
+        constexpr Maths::FMat4x4f ConstTranslate = Maths::FMat4x4f::Translate( Maths::FVec3f( 1.0F, 2.0F, 3.0F ) );
+        constexpr Maths::FMat4x4f ConstScale     = Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 3.0F, 4.0F ) );
+        constexpr Maths::FMat4x4f ConstProduct   = ConstTranslate * ConstScale;
+        constexpr Maths::FMat4x4f ConstScaled    = ConstProduct * Float32{ 5 };
+
+        static_assert( ConstProduct( 0, 0 ) == 2.0F );
+        static_assert( ConstProduct( 1, 1 ) == 3.0F );
+        static_assert( ConstProduct( 2, 2 ) == 4.0F );
+        static_assert( ConstProduct( 0, 3 ) == 1.0F );
+        static_assert( ConstProduct( 1, 3 ) == 2.0F );
+        static_assert( ConstProduct( 2, 3 ) == 3.0F );
+        static_assert( ConstScaled( 0, 3 ) == 5.0F );
+
+        const Maths::FMat4x4f RuntimeProduct = Maths::FMat4x4f::Translate( Maths::FVec3f( 1.0F, 2.0F, 3.0F ) ) *
+                                               Maths::FMat4x4f::Scale( Maths::FVec3f( 2.0F, 3.0F, 4.0F ) );
+        LUMEN_CHECK_TRUE( RuntimeProduct == ConstProduct );
+        LUMEN_CHECK_TRUE( ( RuntimeProduct * Float32{ 5 } ) == ConstScaled );
+
+        constexpr Maths::FMat3x3d Const3x3Product = Maths::FMat3x3d::Identity() * Maths::FMat3x3d( 7.0 );
+        static_assert( Const3x3Product( 2, 2 ) == 7.0 );
+        LUMEN_CHECK_TRUE( ( Maths::FMat3x3d::Identity() * Maths::FMat3x3d( 7.0 ) ) == Const3x3Product );
+    }
+
+    /** Factory-availability probes (dependent, so unsatisfied constraints yield false). */
+    template <typename MatType>
+    concept CHasIdentityFactory = requires { MatType::Identity(); };
+    template <typename MatType>
+    concept CHasTranslateFactory = requires { MatType::Translate( Maths::FVec3f{} ); };
+    template <typename MatType>
+    concept CHasScaleFactory = requires { MatType::Scale( Maths::FVec3f{} ); };
+    template <typename MatType>
+    concept CHasRotateXFactory = requires { MatType::RotateX( Float32{} ); };
+    template <typename MatType>
+    concept CHasPerspectiveFactory = requires { MatType::Perspective( Float32{}, Float32{}, Float32{}, Float32{} ); };
+    template <typename MatType>
+    concept CHasOrthographicFactory = requires { MatType::Orthographic( Float32{}, Float32{}, Float32{}, Float32{} ); };
+    template <typename MatType>
+    concept CHasLookAtFactory = requires { MatType::LookAt( Maths::FVec3f{}, Maths::FVec3f{}, Maths::FVec3f{} ); };
+
+    /* */
+
+    LUMEN_TEST( Matrix_Aliases, IntegralAndUnsignedShapesExist )
+    {
+        static_assert( Concepts::CIsSame<Maths::FMat2x3i, Maths::TMatrix<Int32, 2, 3>> );
+        static_assert( Concepts::CIsSame<Maths::FMat3x4i, Maths::TMatrix<Int32, 3, 4>> );
+        static_assert( Concepts::CIsSame<Maths::FMat4x4i, Maths::TMatrix<Int32, 4, 4>> );
+        static_assert( Concepts::CIsSame<Maths::FMat2x2u, Maths::TMatrix<UInt32, 2, 2>> );
+        static_assert( Concepts::CIsSame<Maths::FMat3x2u, Maths::TMatrix<UInt32, 3, 2>> );
+        static_assert( Concepts::CIsSame<Maths::FMat4x4u, Maths::TMatrix<UInt32, 4, 4>> );
+        static_assert( Concepts::CIsSame<Maths::FMat2x3f, Maths::TMatrix<Float32, 2, 3>> );
+        static_assert( Concepts::CIsSame<Maths::FMat3x4f, Maths::TMatrix<Float32, 3, 4>> );
+        static_assert( Concepts::CIsSame<Maths::FMat2x3d, Maths::TMatrix<Float64, 2, 3>> );
+        static_assert( Concepts::CIsSame<Maths::FMat3x4d, Maths::TMatrix<Float64, 3, 4>> );
+
+        /** Factories exist only where their requires-clauses say: Identity needs square,
+         *  the transform builders need 4x4. Probed through dependent concepts (a
+         *  non-dependent requires-expression is a hard error instead of false). */
+        static_assert( not CHasIdentityFactory<Maths::FMat2x3f> );
+        static_assert( CHasIdentityFactory<Maths::FMat3x3f> );
+        static_assert( not CHasTranslateFactory<Maths::FMat3x3f> );
+        static_assert( not CHasScaleFactory<Maths::FMat3x3f> );
+        static_assert( not CHasRotateXFactory<Maths::FMat3x3f> );
+        static_assert( not CHasPerspectiveFactory<Maths::FMat3x3f> );
+        static_assert( not CHasOrthographicFactory<Maths::FMat3x3f> );
+        static_assert( not CHasLookAtFactory<Maths::FMat3x3f> );
+        static_assert( CHasTranslateFactory<Maths::FMat4x4f> );
     }
 
 } // namespace

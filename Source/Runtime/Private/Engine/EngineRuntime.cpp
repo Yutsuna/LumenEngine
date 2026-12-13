@@ -8,6 +8,7 @@
 #include <Engine/EngineRuntimeLoop.hpp>
 
 #include <Engine/Modules/EngineApplicationModule.hpp>
+#include <Engine/Modules/EngineEnvironmentModule.hpp>
 #include <Engine/Modules/EngineInputModule.hpp>
 #include <Engine/Modules/EngineOrbitModule.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
@@ -265,7 +266,15 @@ void Lumen::Runtime::FEngineRuntime::PopulateModules ()
     ShaderProvider                               = ShaderModule.Get();
     Modules.emplace_back( std::move( ShaderModule ) );
 
-    Modules.emplace_back( MakeUnique<FEngineRendererModule>( Bus, Config ) );
+    /**
+     * INFO: Environment precedes the renderer provider: the renderer retains its pointer for
+     *       the open-time pull, and reverse-order stop then shuts the renderer down first.
+     */
+    TUniquePtr<FEngineEnvironmentModule> EnvironmentModule = MakeUnique<FEngineEnvironmentModule>( Bus );
+    FEngineEnvironmentModule *EnvironmentProvider          = EnvironmentModule.Get();
+    Modules.emplace_back( std::move( EnvironmentModule ) );
+
+    Modules.emplace_back( MakeUnique<FEngineRendererModule>( Bus, Config, EnvironmentProvider, ShaderProvider ) );
     Modules.emplace_back( MakeUnique<FEngineOrbitModule>( Bus, Config ) );
 }
 

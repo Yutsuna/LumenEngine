@@ -13,9 +13,8 @@
 
 #include <String/String.hpp>
 
+#include <Templates/Array.hpp>
 #include <Templates/Vector.hpp>
-
-#include <cstddef>
 
 namespace Lumen
 {
@@ -34,10 +33,6 @@ enum class ERenderShaderFormat : UInt8
 /**
  * @struct FForwardInlineConstants
  * @brief Byte layout of the forward pass inline-constant block (`LumenForward` in GLSL).
- * @details The single C++ source of the contracted offsets: View at 0, Projection at 64 and
- *          the per-proxy World at 128, each one GLSL std140 `mat4` stored as the bytes of a
- *          Maths::FMat4x4f. The static assertions pin the layout so the GLSL declaration in
- *          `Lumen/Forward.glsl` cannot silently drift from what the pass writes.
  */
 struct RENDERER_EXPORT FForwardInlineConstants final
 {
@@ -73,6 +68,34 @@ struct RENDERER_EXPORT FRenderShaderSet final
     FString PixelEntryPoint    = "main";
     ERenderShaderFormat Format = ERenderShaderFormat::Null;
     UInt32 InlineConstantBytes = ForwardPassInlineConstantBytes;
+};
+
+/**
+ * @struct FRenderPathTracingShaderSet
+ * @brief Compiled shader programs and reflected binding slots for one path tracing session.
+ */
+struct RENDERER_EXPORT FRenderPathTracingShaderSet final
+{
+    static constexpr UInt32 ExpectedInlineConstantBytes = 256U;
+    static constexpr UInt32 ExpectedSceneBufferCount    = 6U;
+    /** Samplers of the trace stage: history colour, history geometry, short history. */
+    static constexpr UInt32 AccumulateTextureCount = 3U;
+    /** Samplers of the post stage: filter input, geometry, albedo. */
+    static constexpr UInt32 ResolveTextureCount = 3U;
+
+    TVector<Byte> VertexBytecode;
+    TVector<Byte> AccumulatePixelBytecode;
+    TVector<Byte> ResolvePixelBytecode;
+    FString VertexEntryPoint     = "main";
+    FString AccumulateEntryPoint = "main";
+    FString ResolveEntryPoint    = "main";
+    ERenderShaderFormat Format   = ERenderShaderFormat::Source;
+    UInt32 InlineConstantBytes   = 0U;
+    TVector<UInt32> SceneBufferSlots;
+    /** Reflected texture units of the trace stage, in increasing order (the order is their meaning). */
+    TArray<UInt32, AccumulateTextureCount> AccumulateTextureSlots{ 0U, 1U, 2U };
+    /** Reflected texture units of the post stage, in increasing order (the order is their meaning). */
+    TArray<UInt32, ResolveTextureCount> ResolveTextureSlots{ 0U, 1U, 2U };
 };
 
 /**

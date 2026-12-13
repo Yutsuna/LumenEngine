@@ -1,6 +1,6 @@
 /**
  * @file ShaderSamplerBinding.hpp
- * @brief Records reflected sampler bindings and missing-slot diagnostics.
+ * @brief Records reflected sampler and storage-buffer bindings and missing-slot diagnostics.
  */
 
 #pragma once
@@ -20,5 +20,14 @@ namespace Lumen
                                                                 EShaderCompileFlags InFlags,
                                                                 FShaderResourceTable &OutResources,
                                                                 TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept;
+
+/** @brief Records one storage-buffer binding, or diagnoses its missing layout slot. */
+[[nodiscard]] FShaderCompileStatus RecordShaderStorageBufferBinding ( FStringView InName,
+                                                                      TOptional<UInt32> InSlot,
+                                                                      Bool bInReadOnly,
+                                                                      const FShaderSourceLocation &InLocation,
+                                                                      EShaderCompileFlags InFlags,
+                                                                      FShaderResourceTable &OutResources,
+                                                                      TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept;
 
 } // namespace Lumen

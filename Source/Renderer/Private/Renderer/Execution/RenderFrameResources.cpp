@@ -14,33 +14,30 @@ Lumen::TExpected<Lumen::FRenderFrameResources, Lumen::FRendererError>
 Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
                                     const FRendererDesc &InDesc,
                                     const RHI::FRHIExtent3D &InExtent,
-                                    const TSharedPtr<RHI::IRHISwapchain> &InSwapchain ) noexcept
+                                    const TSharedPtr<RHI::IRHISwapchain> &InSwapchain,
+                                    const TOptional<Maths::FVec3f> &InInitialSkyOverride ) noexcept
 {
-    /**
-     * INFO: Resolve the enabling conditions first; readback and the target copy usage depend on them.
-     */
-
     const Bool bPresentation = FRenderFrameResources::IsPresentationEnabled( InSwapchain );
     const Bool bReadback     = FRenderFrameResources::IsReadbackEnabled( bPresentation, InDesc.Readback, InExtent );
-    const Bool bForwardPass  = FRenderFrameResources::IsForwardPassEnabled( InDesc.Shaders );
-
-    /**
-     * INFO: Create the always-required channel and target before any optional component.
-     */
+    const Bool bPathTracing  = InDesc.Technique == ERenderTechnique::PathTracing;
+    const Bool bForwardPass  = not bPathTracing and FRenderFrameResources::IsForwardPassEnabled( InDesc.Shaders );
 
     LUMEN_EXPECT( Channel, FRenderFrameChannel::Create( InDevice ) );
     LUMEN_EXPECT( Target, FRenderTarget::Create( InDevice, InExtent, bReadback ) );
-    FRenderFrameResources Resources{
-        .Channel = std::move( Channel ), .Target = std::move( Target ), .Presenter = {}, .Readback = {}, .ForwardPass = {} };
-
-    /**
-     * INFO: Fill each optional component only when its enabling condition holds.
-     */
+    FRenderFrameResources Resources{ .Channel         = std::move( Channel ),
+                                     .Target          = std::move( Target ),
+                                     .Presenter       = {},
+                                     .Readback        = {},
+                                     .ForwardPass     = {},
+                                     .PathTracingPass = {} };
 
     LUMEN_TRY(
         FRenderFrameResources::CreatePresenterIfNeeded( Resources.Presenter, InDevice, InSwapchain, InExtent, bPresentation ) );
     LUMEN_TRY(
         FRenderFrameResources::CreateForwardPassIfNeeded( Resources.ForwardPass, InDevice, InDesc.Shaders, bForwardPass ) );
+    LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( Resources.PathTracingPass, InDevice, InDesc.PathTracing,
+                                                                     InDesc.PathTracingShaders, InExtent, InInitialSkyOverride,
+                                                                     bPathTracing ) );
     LUMEN_TRY(
         FRenderFrameResources::CreateReadbackIfNeeded( Resources.Readback, InDevice, InDesc.Readback.Capacity, bReadback ) );
     return Resources;
@@ -50,14 +47,8 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
  * Private
  */
 
-/* */
-
 Lumen::Bool Lumen::FRenderFrameResources::IsPresentationEnabled ( const TSharedPtr<RHI::IRHISwapchain> &InSwapchain ) noexcept
 {
-    /**
-     * INFO: Presentation is available exactly when a swapchain was provided.
-     */
-
     return InSwapchain.IsValid();
 }
 
@@ -67,10 +58,6 @@ Lumen::Bool Lumen::FRenderFrameResources::IsReadbackEnabled ( const Bool bInPres
                                                               const FRenderFrameReadbackDesc &InReadbackDesc,
                                                               const RHI::FRHIExtent3D &InExtent ) noexcept
 {
-    /**
-     * INFO: Readback needs headless mode plus capacity for every pixel of the frame.
-     */
-
     return not bInPresentation and InReadbackDesc.Capacity > 0ULL and
            InReadbackDesc.Capacity >= static_cast<UInt64>( InExtent.Width ) * static_cast<UInt64>( InExtent.Height ) * 4ULL;
 }
@@ -79,11 +66,6 @@ Lumen::Bool Lumen::FRenderFrameResources::IsReadbackEnabled ( const Bool bInPres
 
 Lumen::Bool Lumen::FRenderFrameResources::IsForwardPassEnabled ( const FRenderShaderSet &InShaders ) noexcept
 {
-    /**
-     * INFO: Both stages need bytecode for the eager default; without one, the frame loop
-     *       initializes the pass lazily from the first registered material.
-     */
-
     return not InShaders.VertexBytecode.empty() and not InShaders.PixelBytecode.empty();
 }
 
@@ -96,10 +78,6 @@ Lumen::FRenderFrameResources::CreatePresenterIfNeeded ( TOptional<FRenderPresent
                                                         const RHI::FRHIExtent3D &InExtent,
                                                         const Bool bInPresentation ) noexcept
 {
-    /**
-     * INFO: Skip creation entirely when no swapchain enables presentation.
-     */
-
     if ( not bInPresentation )
     {
         return {};
@@ -118,10 +96,6 @@ Lumen::FRenderFrameResources::CreateForwardPassIfNeeded ( TOptional<FRenderForwa
                                                           const FRenderShaderSet &InShaders,
                                                           const Bool bInForwardPass ) noexcept
 {
-    /**
-     * INFO: Skip creation entirely when either shader stage is empty.
-     */
-
     if ( not bInForwardPass )
     {
         return {};
@@ -134,13 +108,31 @@ Lumen::FRenderFrameResources::CreateForwardPassIfNeeded ( TOptional<FRenderForwa
 
 /* */
 
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderFrameResources::CreatePathTracingPassIfNeeded ( TOptional<FRenderPathTracingPass> &OutPathTracingPass,
+                                                              RHI::IRHIDevice &InDevice,
+                                                              const FPathTracingDesc &InDesc,
+                                                              const FRenderPathTracingShaderSet &InShaders,
+                                                              const RHI::FRHIExtent3D &InExtent,
+                                                              const TOptional<Maths::FVec3f> &InInitialSkyOverride,
+                                                              const Bool bInPathTracing ) noexcept
+{
+    if ( not bInPathTracing )
+    {
+        return {};
+    }
+
+    LUMEN_EXPECT( PathTracingPass,
+                  FRenderPathTracingPass::Create( InDevice, InDesc, InShaders, InExtent, InInitialSkyOverride ) );
+    OutPathTracingPass.Emplace( std::move( PathTracingPass ) );
+    return {};
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameResources::CreateReadbackIfNeeded (
     TOptional<FRenderReadback> &OutReadback, RHI::IRHIDevice &InDevice, const UInt64 InCapacity, const Bool bInReadback ) noexcept
 {
-    /**
-     * INFO: Skip creation entirely when presenting or when capacity cannot hold the frame.
-     */
-
     if ( not bInReadback )
     {
         return {};

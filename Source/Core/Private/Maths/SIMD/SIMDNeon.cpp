@@ -11,6 +11,9 @@
 
 void Lumen::Maths::SIMD::MatrixMul4x4 ( const Float32 *InLeft, const Float32 *InRight, Float32 *OutResult ) noexcept
 {
+    LUMEN_ASSERT( ( reinterpret_cast<UPtr>( InLeft ) & 15 ) == 0 );
+    LUMEN_ASSERT( ( reinterpret_cast<UPtr>( InRight ) & 15 ) == 0 );
+    LUMEN_ASSERT( ( reinterpret_cast<UPtr>( OutResult ) & 15 ) == 0 );
     [[assume( ( reinterpret_cast<UPtr>( InLeft ) & 15 ) == 0 )]];
     [[assume( ( reinterpret_cast<UPtr>( InRight ) & 15 ) == 0 )]];
     [[assume( ( reinterpret_cast<UPtr>( OutResult ) & 15 ) == 0 )]];

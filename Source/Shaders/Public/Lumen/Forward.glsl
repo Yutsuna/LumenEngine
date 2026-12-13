@@ -11,18 +11,22 @@
  */
 
 #define LUMEN_ATTRIB_POSITION 0
-#define LUMEN_ATTRIB_COLOR    1
+#define LUMEN_ATTRIB_COLOR 1
 
 /**
- * Frame constants. View and Projection once per pass, World per draw.
- * Byte offsets: View 0, Projection 64, World 128. Total 192 bytes in std140.
+ * @layout(std140, binding = 0) uniform LumenForward
+ * @brief Uniform buffer for forward pass frame constants.
+ *
+ * @var View The view matrix.
+ * @var Projection The projection matrix.
+ * @var World The world matrix.
  */
-
 layout( std140, binding = 0 ) uniform LumenForward
 {
-    mat4 View;
-    mat4 Projection;
-    mat4 World;
-} Frame;
+    mat4 View;       /**< Offset = 0 */
+    mat4 Projection; /**< Offset = 64 */
+    mat4 World;      /**< Offset = 128 */
+}
+Frame; /**< 192 bytes in std140 */
 
 #endif // LUMEN_FORWARD_GLSL

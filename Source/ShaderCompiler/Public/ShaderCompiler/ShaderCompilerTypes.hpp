@@ -154,13 +154,32 @@ struct SHADERCOMPILER_EXPORT FShaderResourceBinding final
 };
 
 /**
+ * @struct FShaderStorageBufferBinding
+ * @brief One reflected storage buffer binding (`layout(std430, binding = N) ... buffer Name`).
+ */
+struct SHADERCOMPILER_EXPORT FShaderStorageBufferBinding final
+{
+    UInt32 Slot = 0U;
+    FString Name;
+    Bool bReadOnly = false;
+};
+
+/**
+ * @struct FShaderUniformBlockBinding
+ * @brief One reflected std140 uniform block declaration.
+ */
+struct SHADERCOMPILER_EXPORT FShaderUniformBlockBinding final
+{
+    UInt32 BufferIndex = 0U;
+    TOptional<UInt32> Binding;
+    FString Name;
+    FString InstanceName;
+    UInt32 ByteSize = 0U;
+};
+
+/**
  * @struct FShaderStageInterfaceAttribute
  * @brief One reflected `layout(location = N) in|out` stage-interface declaration.
- * @details Layout-qualified declarations without a location keep an empty Location (the
- *          slot is driver-assigned); the forward validator rejects them instead of
- *          guessing. Declarations without any layout qualifier stay invisible here, so a
- *          forward validator still rejects a program whose required attributes are
- *          unlocated instead of guessing slots.
  */
 struct SHADERCOMPILER_EXPORT FShaderStageInterfaceAttribute final
 {
@@ -171,19 +190,17 @@ struct SHADERCOMPILER_EXPORT FShaderStageInterfaceAttribute final
 
 /**
  * @struct FShaderResourceTable
- * @brief Reflected samplers and inline constant block identity and size.
- * @details The inline block fields stay empty when the source declares no block with the
- *          inline-constants name; they describe that block (name, instance, binding) so
- *          interface validators can check the declaration instead of only its byte size.
+ * @brief Reflected samplers, storage buffers, uniform blocks and inline constant block identity and size.
  */
 struct SHADERCOMPILER_EXPORT FShaderResourceTable final
 {
     TVector<FShaderResourceBinding> Bindings;
+    TVector<FShaderStorageBufferBinding> StorageBuffers;
+    TVector<FShaderUniformBlockBinding> UniformBlocks;
     UInt32 InlineConstantBytes = 0U;
     FString InlineBlockName;
     FString InlineBlockInstance;
     TOptional<UInt32> InlineBlockBinding;
-    /** @brief Buffer index of the inline block, tying its members to the recorded identity. */
     UInt32 InlineBlockBufferIndex = 0U;
 };
 
@@ -235,10 +252,11 @@ SHADERCOMPILER_EXPORT FRenderExtensionError ConvertError ( Internal::TErrorTag<F
 struct SHADERCOMPILER_EXPORT FShaderCompileInput final
 {
     FString VirtualSourceFile;
-    EShaderLanguage Language  = EShaderLanguage::GLSL;
-    ERenderShaderStage Stage  = ERenderShaderStage::Pixel;
-    FString EntryPoint        = "main";
-    EShaderCompileFlags Flags = EShaderCompileFlags::LineDirectives;
+    EShaderLanguage Language        = EShaderLanguage::GLSL;
+    ERenderShaderStage Stage        = ERenderShaderStage::Pixel;
+    FString EntryPoint              = "main";
+    FString InlineConstantBlockName = "LumenForward";
+    EShaderCompileFlags Flags       = EShaderCompileFlags::LineDirectives;
     FShaderCompilerEnvironment Environment;
     TVector<FString> IncludeDirectories;
 };
@@ -268,11 +286,8 @@ struct SHADERCOMPILER_EXPORT FShaderCompileOutput final
     FString EntryPoint;
     FShaderParameterMap ParameterMap;
     FShaderResourceTable ResourceTable;
-    /** @brief Located `in` declarations of this stage (vertex attributes, fragment varyings). */
     TVector<FShaderStageInterfaceAttribute> Inputs;
-    /** @brief Located `out` declarations of this stage (vertex varyings, fragment outputs). */
     TVector<FShaderStageInterfaceAttribute> Outputs;
-    /** @brief Whether the sanitized source declares `void <EntryPoint> (`; best-effort frontend check. */
     Bool bHasEntryPoint = false;
     TVector<FShaderDiagnostic> Diagnostics;
     UInt64 ContentHash = 0ULL;
@@ -281,7 +296,6 @@ struct SHADERCOMPILER_EXPORT FShaderCompileOutput final
     FShaderCompileStats Stats;
 };
 
-/** @brief Immutable compiled shader, shared by the cache and all consumers. */
 using FShaderCompileOutputRef   = TSharedPtr<const FShaderCompileOutput>;
 using FShaderCompileResult      = TExpected<FShaderCompileOutputRef, FShaderCompileError>;
 using FShaderCompileOwnedResult = TExpected<FShaderCompileOutput, FShaderCompileError>;
@@ -289,16 +303,13 @@ using FShaderCompileStatus      = TExpected<void, FShaderCompileError>;
 using FShaderFileResult         = TExpected<FShaderSourceFile, FShaderCompileError>;
 using FShaderPreprocessResult   = TExpected<FShaderPreprocessOutput, FShaderCompileError>;
 
-/** @brief Builds a structured compile error. */
 [[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileError MakeShaderError ( EShaderIssueCode InCode,
                                                                           FStringView InMessage ) noexcept;
 
-/** @brief Builds a structured compile error from a prefix and a subject. */
 [[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileError MakeShaderError ( EShaderIssueCode InCode,
                                                                           FStringView InPrefix,
                                                                           FStringView InSubject ) noexcept;
 
-/** @brief Builds a located diagnostic from explicit fields. */
 [[nodiscard]] SHADERCOMPILER_EXPORT FShaderDiagnostic MakeShaderDiagnostic ( EShaderDiagnosticSeverity InSeverity,
                                                                              EShaderIssueCode InCode,
                                                                              FStringView InMessage,

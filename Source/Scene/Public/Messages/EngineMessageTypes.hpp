@@ -124,7 +124,7 @@ struct SCENE_EXPORT FSubmitDrawPayload final
 struct SCENE_EXPORT FSetCameraTargetPayload final
 {
     FActorId TargetId          = 0;
-    Maths::FVec3f TargetOffset = { 0.0F, 0.0F, 0.0F };
+    Maths::FVec3f TargetOffset = Maths::FVec3f{ 0.0F, 0.0F, 0.0F };
 };
 
 /**
@@ -146,9 +146,9 @@ struct SCENE_EXPORT FCameraLookAtPayload final
 {
     LUMEN_ACTOR_MESSAGE( "Lumen.Camera.SetLookAt", 1 )
 
-    Maths::FVec3f Eye    = { 0.0F, 0.0F, 0.0F };
-    Maths::FVec3f Target = { 0.0F, 0.0F, 0.0F };
-    Maths::FVec3f Up     = { 0.0F, 1.0F, 0.0F };
+    Maths::FVec3f Eye    = Maths::FVec3f{ 0.0F, 0.0F, 0.0F };
+    Maths::FVec3f Target = Maths::FVec3f{ 0.0F, 0.0F, 0.0F };
+    Maths::FVec3f Up     = Maths::FVec3f{ 0.0F, 1.0F, 0.0F };
 };
 
 /**

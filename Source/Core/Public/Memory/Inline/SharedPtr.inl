@@ -143,11 +143,7 @@ template <typename Type> void TSharedPtr<Type>::Reset () noexcept
 
 template <typename Type> void TSharedPtr<Type>::Release () noexcept
 {
-    if ( ( Controller != nullptr ) and Controller->SharedCount.fetch_sub( 1, std::memory_order_acq_rel ) == 1 )
-    {
-        Controller->DestroyObject();
-        Controller->Deallocate();
-    }
+    Internal::ReleaseReferenceController( Controller );
 }
 
 /**

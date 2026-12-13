@@ -23,8 +23,7 @@ public:
 
     [[nodiscard]] const FRenderHostCapabilities &GetCapabilities () const noexcept override;
 
-    [[nodiscard]] TRenderExtensionExpected<FRenderShaderRef>
-    CreateShader ( const FRenderShaderDesc &InDesc ) noexcept override;
+    [[nodiscard]] TRenderExtensionExpected<FRenderShaderRef> CreateShader ( const FRenderShaderDesc &InDesc ) noexcept override;
 
     [[nodiscard]] TRenderExtensionExpected<FRenderSamplerRef>
     CreateSampler ( const FRenderSamplerDesc &InDesc ) noexcept override;

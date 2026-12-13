@@ -10,6 +10,7 @@
 #include <Concepts/ConvertibleTo.hpp>
 #include <Concepts/IsVoid.hpp>
 #include <Core/CoreTypes.hpp>
+#include <CoreExport.hpp>
 
 namespace Lumen
 {
@@ -37,6 +38,16 @@ namespace Internal
         /** @brief Frees the memory block containing the controller. */
         virtual void Deallocate () noexcept = 0;
     };
+
+    /**
+     * INFO: Single out-of-line release for the type-erased controller, defined in Core (SharedPtr.cpp).
+     *       The dispatch must stay opaque to client translation units: header-inline per-type Release
+     *       bodies exposed concrete controller sizes/destructors to GCC speculative devirtualization
+     *       at -O3, which paired allocations of one MakeShared instantiation with the destructor of
+     *       another and reported spurious -Warray-bounds errors (see the former MakeShareable
+     *       workarounds at the EngineAssetRegistry/benchmark call sites).
+     */
+    CORE_EXPORT void ReleaseReferenceController ( FReferenceController *InController ) noexcept;
 
     /**
      * @class TIntrusiveReferenceController

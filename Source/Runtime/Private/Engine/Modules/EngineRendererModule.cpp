@@ -3,8 +3,11 @@
  * @brief Renderer session ownership and game-thread status/resize dispatch.
  */
 
+#include <Engine/Modules/EngineEnvironmentModule.hpp>
+#include <Engine/Modules/EnginePrimitiveFactory.hpp>
 #include <Engine/Modules/EngineRenderSessionState.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
+#include <Engine/Modules/EngineShaderModule.hpp>
 #include <Errors/RuntimeErrorConversion.hpp>
 #include <Services/ShaderService.hpp>
 
@@ -48,14 +51,39 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
     return Lumen::TOptional<Lumen::FString>( std::move( Qualified ) );
 }
 
+/* */
+
+/**
+ * @brief Builds the renderer-side geometry descriptor of one CPU lease state.
+ * @details Single construction site shared by session-open replay and dynamic creation:
+ *          the two paths previously restated the span bundle by hand, and the dynamic path
+ *          silently dropped the optional normals (smooth shading lost, faceted path tracing).
+ *          Spans borrow the lease payloads, which outlive the synchronous registration call.
+ */
+[[nodiscard]] Lumen::FRenderGeometryAssetDesc
+MakeRendererGeometryDesc ( const Lumen::Runtime::Internal::FGeometryLeaseState &InEntry ) noexcept
+{
+    return Lumen::FRenderGeometryAssetDesc{
+        .Id        = InEntry.Id,
+        .Positions = { InEntry.Positions.data(), InEntry.Positions.size() },
+        .Colors    = { InEntry.Colors.data(), InEntry.Colors.size() },
+        .Normals   = { InEntry.Normals.data(), InEntry.Normals.size() },
+        .Indices   = { InEntry.Indices.data(), InEntry.Indices.size() },
+    };
+}
+
 } // namespace
 
 /**
  * Public
  */
 
-Lumen::Runtime::FEngineRendererModule::FEngineRendererModule ( FEngineBus &InBus, const FEngineConfig &InConfig ) noexcept
-    : FEngineModule( InBus, "Renderer" ), Config( InConfig )
+Lumen::Runtime::FEngineRendererModule::FEngineRendererModule ( FEngineBus &InBus,
+                                                               const FEngineConfig &InConfig,
+                                                               FEngineEnvironmentModule *InEnvironmentProvider,
+                                                               FEngineShaderModule *InShaderProvider ) noexcept
+    : FEngineModule( InBus, "Renderer" ), Config( InConfig ), EnvironmentProvider( InEnvironmentProvider ),
+      ShaderProvider( InShaderProvider )
 {
     /**
      * INFO: Seed the render extent from the configured window size.
@@ -87,6 +115,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
 
     Respond( Topics::Renderer::OpenSession, this, &FEngineRendererModule::OnOpenSession );
     Respond( Topics::Renderer::CreateGeometry, this, &FEngineRendererModule::OnCreateGeometry );
+    Respond( Topics::Renderer::CreatePrimitive, this, &FEngineRendererModule::OnCreatePrimitive );
     Respond( Topics::Renderer::CreateMaterial, this, &FEngineRendererModule::OnCreateMaterial );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
 
@@ -95,6 +124,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
      */
 
     Subscribe( Topics::Window::State, this, &FEngineRendererModule::OnWindowState, EBusTopicNeed::Optional );
+    Subscribe( Topics::Environment::RenderStateChanged, this, &FEngineRendererModule::OnEnvironmentRenderStateChanged,
+               EBusTopicNeed::Optional );
     Subscribe( Topics::Frame::PreRender, this, &FEngineRendererModule::OnTickPreRender );
 
     return {};
@@ -150,7 +181,25 @@ void Lumen::Runtime::FEngineRendererModule::OnTickPreRender ( const FBusFrameTic
     if ( Session.PendingResize.HasValue() )
     {
         const FResizeResult Resized = FlushPendingResize( Session );
-        if ( not Resized )
+
+        /**
+         * INFO: QueueFull is normal executor backpressure and the resize is retried next tick, so its
+         *       warning is rate-limited instead of per-tick or per-episode (episodes alternate with every
+         *       rendered frame). A warning per retry at an uncapped frame rate outruns the async logger
+         *       worker, whose unbounded queue then grows with the run and is drained by the shutdown flush.
+         */
+
+        if ( not Resized and Resized.Error().Code == ERendererError::QueueFull )
+        {
+            const Float64 NowSeconds = HAL::FPlatformTime::Seconds();
+            if ( NowSeconds >= Session.NextResizeQueueFullLogSeconds )
+            {
+                Session.NextResizeQueueFullLogSeconds = NowSeconds + QueueFullLogIntervalSeconds;
+                LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
+                                   Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
+            }
+        }
+        else if ( not Resized )
         {
             LUMEN_LOG_WARNING( LogRuntimeRenderer, "Resize request rejected ({}): {}",
                                Lumen::Meta::EnumName( Resized.Error().Code ), Resized.Error().Message );
@@ -212,9 +261,33 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 /* */
 
+void Lumen::Runtime::FEngineRendererModule::OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept
+{
+    /**
+     * INFO: Bus-first wiring: the environment provider publishes synchronously on Frame.Update,
+     *       this handler crosses the ordered renderer inbox, and Frame.PreRender drains it before
+     *       the render request — sun and transforms land in the same frame. States for other
+     *       worlds (or with no session open) are ignored here; the open-time pull covers them.
+     */
+    if ( not ActiveSession.IsValid() )
+    {
+        return;
+    }
+    if ( ActiveSession->World->World.GetWorldId() != InState.WorldId )
+    {
+        return;
+    }
+    LUMEN_LOG_DISCARD( LogRuntimeRenderer, ActiveSession->Renderer.RequestEnvironmentUpdate( InState.State ),
+                       "Environment update rejected" );
+}
+
+/* */
+
 Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession ( const FBusRequestContext &,
                                                                                  const FRenderSessionDesc &InDesc ) noexcept
 {
+    LUMEN_TRY( InDesc.Validate() );
+
     if ( ActiveSession.IsValid() and ActiveSession->IsCloseRequested() )
     {
         CloseSession( *ActiveSession );
@@ -239,12 +312,36 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     }
 
     /**
+     * INFO: A path tracing session consumes the precompiled shader set owned by the shader
+     *       provider (the renderer library itself never loads GLSL). Resolve it before any
+     *       session state exists so a failure leaves nothing to roll back; there is no silent
+     *       raster fallback — the open fails by name.
+     */
+    FRenderPathTracingShaderSet PathTracingShaders;
+    if ( InDesc.Technique == ERenderTechnique::PathTracing )
+    {
+        if ( ShaderProvider == nullptr ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::ShaderFailed,
+                                    "Path tracing session requires the shader provider to compile the path tracing "
+                                    "shader set; none is composed." );
+        }
+        const FPathTracingShaderSetResult Loaded = ShaderProvider->GetPathTracingShaderSet();
+        if ( not Loaded ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::ShaderFailed, Loaded.Error().Message );
+        }
+        PathTracingShaders = **Loaded;
+    }
+
+    /**
      * INFO: Create the session state and take the world lease.
      */
 
     TSharedRef<Internal::FRenderSessionState> State = MakeShared<Internal::FRenderSessionState>();
     State->Owner                                    = this;
     State->World                                    = InDesc.World.GetLease();
+    State->Technique                                = InDesc.Technique;
 
     /**
      * INFO: Capacities are no longer descriptor fields: proxy capacity derives from the world's
@@ -288,13 +385,16 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         .Backend         = Config.RenderingConfig.Backend,
         .CommandCapacity = 8ULL,
         .Shaders         = {},
+        .Technique       = InDesc.Technique,
+        .PathTracing     = InDesc.PathTracing,
         .ProxyCapacity   = ProxyCapacity,
         .AssetCapacity   = AssetCapacity,
         .Readback =
             {
                 .Capacity = bReadback ? static_cast<UInt64>( Extent.Width ) * static_cast<UInt64>( Extent.Height ) * 4ULL : 0ULL,
             },
-        .Feature = InDesc.Feature,
+        .Feature            = InDesc.Feature,
+        .PathTracingShaders = std::move( PathTracingShaders ),
     };
 
     /**
@@ -337,12 +437,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 
     for ( const TSharedPtr<Internal::FGeometryLeaseState> &Entry : LiveGeometries )
     {
-        const FRenderGeometryAssetDesc GeometryDesc{
-            .Id        = Entry->Id,
-            .Positions = { Entry->Positions.data(), Entry->Positions.size() },
-            .Colors    = { Entry->Colors.data(), Entry->Colors.size() },
-            .Indices   = { Entry->Indices.data(), Entry->Indices.size() },
-        };
+        const FRenderGeometryAssetDesc GeometryDesc      = MakeRendererGeometryDesc( *Entry );
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterGeometry( GeometryDesc );
         if ( not Registered ) [[unlikely]]
         {
@@ -357,7 +452,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 
     for ( const TSharedPtr<Internal::FMaterialLeaseState> &Entry : LiveMaterials )
     {
-        const FRenderMaterialAssetDesc MaterialDesc{ .Id = Entry->Id, .Shaders = Entry->Shaders, .Cull = Entry->Cull };
+        const FRenderMaterialAssetDesc MaterialDesc{
+            .Id = Entry->Id, .Shaders = Entry->Shaders, .Surface = Entry->Surface, .Cull = Entry->Cull };
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterMaterial( MaterialDesc );
         if ( not Registered ) [[unlikely]]
         {
@@ -367,6 +463,22 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             Message += Registered.Error().Message;
             CloseSession( *State );
             return RendererFailure( Registered.Error().Code, std::move( Message ) );
+        }
+    }
+
+    /**
+     * INFO: Pull the initial environment of this world before Start (control-time storage):
+     *       the bus event has no retention, so a session opening after the environment was
+     *       created would otherwise start on the renderer default daylight. Absent provider
+     *       or absent environment keeps that documented default.
+     */
+    if ( EnvironmentProvider != nullptr )
+    {
+        if ( const TOptional<FRenderEnvironment> Pulled =
+                 EnvironmentProvider->GetRenderEnvironment( State->World->World.GetWorldId() ) )
+        {
+            LUMEN_LOG_DISCARD( LogRuntimeRenderer, State->Renderer.RequestEnvironmentUpdate( *Pulled ),
+                               "Initial environment pull rejected" );
         }
     }
 
@@ -403,24 +515,62 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineRendererModule::OnCreateGeom
      */
 
     LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateGeometry( InDesc ) );
+    QueueCreatedGeometry( CreatedHandle );
+    return CreatedHandle;
+}
 
-    if ( ActiveSession.IsValid() )
+/* */
+
+Lumen::FCreateGeometryResult Lumen::Runtime::FEngineRendererModule::OnCreatePrimitive ( const FBusRequestContext &,
+                                                                                        const FPrimitiveDesc &InDesc ) noexcept
+{
+    LUMEN_TRY( InDesc.Validate() );
+
+    /**
+     * INFO: Exact memoization (shape + size bits): a cache hit returns the retained lease and
+     *       consumes no registry identifier. The cache keeps its handles alive until provider
+     *       stop; past the cap, primitives are created fresh and uncached so enumerating sizes
+     *       cannot leak registry slots.
+     */
+    for ( const TPair<FPrimitiveDesc, FGeometryHandle> &Cached : PrimitiveCache )
     {
-        const Internal::FGeometryLeaseState &Entry = *CreatedHandle.State;
-        const FRenderGeometryAssetDesc GeometryDesc{
-            .Id        = Entry.Id,
-            .Positions = { Entry.Positions.data(), Entry.Positions.size() },
-            .Colors    = { Entry.Colors.data(), Entry.Colors.size() },
-            .Indices   = { Entry.Indices.data(), Entry.Indices.size() },
-        };
-        const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateGeometry( GeometryDesc );
-        if ( not Queued ) [[unlikely]]
+        if ( Cached.first.Shape == InDesc.Shape and Cached.first.Size == InDesc.Size )
         {
-            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic geometry queueing rejected ({}): {}",
-                               Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+            return Cached.second;
         }
     }
+
+    const Internal::FGeneratedPrimitive Generated = Internal::GeneratePrimitive( InDesc );
+    const FGeometryDesc GeometryDesc{
+        .Positions = { Generated.Positions.data(), Generated.Positions.size() },
+        .Normals   = { Generated.Normals.data(), Generated.Normals.size() },
+        .Indices   = { Generated.Indices.data(), Generated.Indices.size() },
+    };
+    LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateGeometry( GeometryDesc ) );
+
+    if ( PrimitiveCache.size() < MaxCachedPrimitives )
+    {
+        PrimitiveCache.push_back( { InDesc, CreatedHandle } );
+    }
+    QueueCreatedGeometry( CreatedHandle );
     return CreatedHandle;
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::QueueCreatedGeometry ( const FGeometryHandle &InHandle ) noexcept
+{
+    if ( not ActiveSession.IsValid() )
+    {
+        return;
+    }
+    const FRenderGeometryAssetDesc GeometryDesc  = MakeRendererGeometryDesc( *InHandle.State );
+    const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateGeometry( GeometryDesc );
+    if ( not Queued ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic geometry queueing rejected ({}): {}",
+                           Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+    }
 }
 
 /* */
@@ -430,38 +580,54 @@ Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMate
 {
     LUMEN_TRY( InDesc.Validate() );
 
-    const TOptional<FString> QualifiedName = ResolveMaterialShaderName( InContext.Caller, InDesc.Shader );
-    if ( not QualifiedName ) [[unlikely]]
-    {
-        FString Message = "Material shader name '";
-        Message += InDesc.Shader;
-        Message += "' is unqualified and the request carries no caller scope.";
-        return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
-    }
-
     /**
-     * INFO: Resolve through the bus with the CALLER's context: never this module's own name,
-     *       which would scope the program under "Renderer/". The shader provider recomputes
-     *       the same qualified name; its located errors propagate unchanged (ShaderFailed).
+     * INFO: A data-only surface resolves no shader program: the path tracing pass consumes the
+     *       surface data directly, and the Raster path falls back to the pinned default pipeline.
+     *       Shader-backed materials keep the caller-scoped resolution below unchanged.
      */
 
-    TExpected<FLoadShaderResult, EBusError> Loaded = Bus->Request( Topics::Shader::Load, FString( InDesc.Shader ), InContext );
-    if ( not Loaded ) [[unlikely]]
+    FString QualifiedName;
+    TSharedPtr<const FRenderShaderSet> ShaderSet;
+    if ( not InDesc.Surface )
     {
-        FString Message = "Shader.Load request failed: ";
-        Message += Lumen::Meta::EnumName( Loaded.Error() );
-        Message += ".";
-        return RendererFailure( ERendererError::NotRunning, std::move( Message ) );
+        const TOptional<FString> ResolvedName = ResolveMaterialShaderName( InContext.Caller, InDesc.Shader );
+        if ( not ResolvedName ) [[unlikely]]
+        {
+            FString Message = "Material shader name '";
+            Message += InDesc.Shader;
+            Message += "' is unqualified and the request carries no caller scope.";
+            return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
+        }
+
+        /**
+         * INFO: Resolve through the bus with the CALLER's context: never this module's own name,
+         *       which would scope the program under "Renderer/". The shader provider recomputes
+         *       the same qualified name; its located errors propagate unchanged (ShaderFailed).
+         */
+
+        TExpected<FLoadShaderResult, EBusError> Loaded =
+            Bus->Request( Topics::Shader::Load, FString( InDesc.Shader ), InContext );
+        if ( not Loaded ) [[unlikely]]
+        {
+            FString Message = "Shader.Load request failed: ";
+            Message += Lumen::Meta::EnumName( Loaded.Error() );
+            Message += ".";
+            return RendererFailure( ERendererError::NotRunning, std::move( Message ) );
+        }
+
+        LUMEN_EXPECT( LoadedSet, std::move( *Loaded ) );
+        ShaderSet     = LoadedSet;
+        QualifiedName = *ResolvedName;
     }
 
-    LUMEN_EXPECT( ShaderSet, std::move( *Loaded ) );
-
-    LUMEN_EXPECT( CreatedHandle, AssetRegistry.CreateMaterial( *QualifiedName, ShaderSet, InDesc.Cull ) );
+    LUMEN_EXPECT( CreatedHandle,
+                  AssetRegistry.CreateMaterial( std::move( QualifiedName ), ShaderSet, InDesc.Cull, InDesc.Surface ) );
 
     if ( ActiveSession.IsValid() )
     {
         const Internal::FMaterialLeaseState &Entry = *CreatedHandle.State;
-        const FRenderMaterialAssetDesc MaterialDesc{ .Id = Entry.Id, .Shaders = Entry.Shaders, .Cull = Entry.Cull };
+        const FRenderMaterialAssetDesc MaterialDesc{
+            .Id = Entry.Id, .Shaders = Entry.Shaders, .Surface = Entry.Surface, .Cull = Entry.Cull };
         const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestCreateMaterial( MaterialDesc );
         if ( not Queued ) [[unlikely]]
         {
@@ -558,14 +724,29 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame /**<NOLINT(readabi
         InState.LastRequestedFrame.Emplace( *InState.PendingFrame );
         InState.PendingFrame.Reset();
     }
+    else if ( Queued.Error().Code == ERendererError::QueueFull )
+    {
+        /**
+         * INFO: QueueFull is normal executor backpressure (the render thread drains slower than an
+         *       uncapped game loop produces) and the pending frame is retried next tick, so its warning
+         *       is rate-limited instead of per-tick or per-episode (episodes alternate with every rendered
+         *       frame). A warning per retry at MaxFrameRate=0 outruns the async logger worker, whose
+         *       unbounded queue then grows with the run and is drained entirely by the shutdown flush.
+         */
+
+        const Float64 NowSeconds = HAL::FPlatformTime::Seconds();
+        if ( NowSeconds >= InState.NextQueueFullLogSeconds )
+        {
+            InState.NextQueueFullLogSeconds = NowSeconds + QueueFullLogIntervalSeconds;
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}",
+                               Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+        }
+    }
     else
     {
         LUMEN_LOG_WARNING( LogRuntimeRenderer, "Render request rejected ({}): {}", Lumen::Meta::EnumName( Queued.Error().Code ),
                            Queued.Error().Message );
-        if ( Queued.Error().Code != ERendererError::QueueFull )
-        {
-            InState.PendingFrame.Reset();
-        }
+        InState.PendingFrame.Reset();
     }
 }
 
@@ -602,7 +783,10 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
                            "First frame presented at {}x{} (draws={}, proxies={}, meshes={}, camera={}, forward={}).",
                            Current.Extent.Width, Current.Extent.Height, Current.DrawCallCount, Current.ProxyCount,
                            Current.SnapshotMeshCount, Current.bHasActiveCamera, Current.bHasForwardPass );
-        if ( Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL ) [[unlikely]]
+        /* Raster-only diagnostic: a path tracing session draws through its private pass, so a
+           zero forward draw count is its normal state, never a blank scene. */
+        if ( InState.Technique == ERenderTechnique::Raster and Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL )
+            [[unlikely]]
         {
             LUMEN_LOG_WARNING( LogRuntimeRenderer,
                                "First frame has visible proxies but no draw calls; the scene will be blank." );
@@ -635,8 +819,9 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
                            Current.ReadbackByteCount, Current.DrawCallCount, Current.ProxyCount );
     }
 
-    if ( not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and not Current.bHasForwardPass and
-         not InState.bMissingForwardPassLogged ) [[unlikely]]
+    /* Raster-only diagnostic, same reason as the first-frame guard above. */
+    if ( InState.Technique == ERenderTechnique::Raster and not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and
+         not Current.bHasForwardPass and not InState.bMissingForwardPassLogged ) [[unlikely]]
     {
         InState.bMissingForwardPassLogged = true;
         LUMEN_LOG_WARNING( LogRuntimeRenderer,

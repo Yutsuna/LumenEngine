@@ -184,7 +184,61 @@ Lumen::Bool Lumen::FRenderSession::IsActive () const noexcept
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FGeometryDesc::Validate () const noexcept
 {
-    LUMEN_TRY( ValidateRenderGeometry( Positions, Colors, Indices ) );
+    LUMEN_TRY( ValidateRenderGeometry( { .Positions = Positions, .Colors = Colors, .Normals = Normals, .Indices = Indices } ) );
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FPrimitiveDesc::Validate () const noexcept
+{
+    /**
+     * INFO: Dimensions are bounded above by the supported scene scale: a merely finite size
+     *       like 1e30 is finite yet produces infinities inside the acceleration structure.
+     */
+    constexpr Float32 MaxPrimitiveSize = 1.0e6F;
+
+    if ( not Size.IsFinite() or Size.X > MaxPrimitiveSize or Size.Y > MaxPrimitiveSize or Size.Z > MaxPrimitiveSize ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "Primitive size must be finite with every component at most 1e6." );
+    }
+
+    switch ( Shape )
+    {
+    case EPrimitiveShape::Plane:
+        /* The plane spans X/Z; its Y component is ignored (authored as 0 by convention). */
+        if ( Size.X <= 0.0F or Size.Z <= 0.0F ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::InvalidDesc, "Plane primitive requires positive X and Z sizes." );
+        }
+        return {};
+    case EPrimitiveShape::Box:
+    case EPrimitiveShape::Sphere:
+    case EPrimitiveShape::Cylinder:
+        if ( Size.X <= 0.0F or Size.Y <= 0.0F or Size.Z <= 0.0F ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::InvalidDesc, "Primitive size components must all be positive." );
+        }
+        return {};
+    default:
+        return RendererFailure( ERendererError::InvalidDesc, "Primitive shape is not a defined EPrimitiveShape value." );
+    }
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderSessionDesc::Validate () const noexcept
+{
+    switch ( Technique )
+    {
+    case ERenderTechnique::Raster:
+    case ERenderTechnique::PathTracing:
+        break;
+    default:
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Render session technique is not a defined ERenderTechnique value." );
+    }
+    LUMEN_TRY( PathTracing.Validate() );
     return {};
 }
 
@@ -192,9 +246,13 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FGeometryDesc::Validate () 
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FMaterialDesc::Validate () const noexcept
 {
-    if ( Shader.empty() ) [[unlikely]]
+    if ( ( not Shader.empty() ) == Surface.HasValue() ) [[unlikely]]
     {
-        return RendererFailure( ERendererError::InvalidDesc, "Material shader name must not be empty." );
+        return RendererFailure( ERendererError::InvalidDesc, "Material must author exactly one of a shader name or a surface." );
+    }
+    if ( Surface )
+    {
+        LUMEN_TRY( Surface->Validate() );
     }
 
     switch ( Cull )

@@ -127,11 +127,7 @@ TSharedRef<Type>::TSharedRef ( Type *InObject, Internal::FReferenceController *I
 
 template <typename Type> void TSharedRef<Type>::Release () noexcept
 {
-    if ( ( Controller != nullptr ) and Controller->SharedCount.fetch_sub( 1, std::memory_order_acq_rel ) == 1 )
-    {
-        Controller->DestroyObject();
-        Controller->Deallocate();
-    }
+    Internal::ReleaseReferenceController( Controller );
 }
 
 /**

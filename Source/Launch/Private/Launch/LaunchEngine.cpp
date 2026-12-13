@@ -51,5 +51,9 @@ Lumen::Int32 Lumen::Launch::GuardedMain ( const Int32 Argc, const AnsiChar *Argv
         return Ran.Error().ToExitCode();
     }
 
+    const Float64 AverageFps = Ran->ElapsedSeconds > 0.0 ? static_cast<Float64>( Ran->FrameCount ) / Ran->ElapsedSeconds : 0.0;
+    LUMEN_LOG_DISPLAY( LaunchLog, "Runtime finished: frames={}, elapsed={}s, fps={:.1f}, interrupted={}", Ran->FrameCount,
+                       Ran->ElapsedSeconds, AverageFps, Ran->bInterrupted );
+
     return LUMEN_EXIT_SUCCESS;
 }

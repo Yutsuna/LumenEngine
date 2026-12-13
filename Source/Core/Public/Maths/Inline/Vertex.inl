@@ -13,16 +13,12 @@ constexpr Lumen::Maths::FVertex::FVertex ( const FVec3f &InPosition,
                                            const FVec3f &InTangent ) noexcept
     : Position( InPosition ), Normal( InNormal ), UV( InUV ), Tangent( InTangent )
 {
-    /**
-     *
-     */
+    /* */
 }
 
 constexpr Lumen::Maths::FVertex::FVertex ( const FVec3f &InPosition ) noexcept : Position( InPosition )
 {
-    /**
-     *
-     */
+    /* */
 }
 
 constexpr Lumen::Bool Lumen::Maths::FVertex::operator==( const FVertex &Other ) const noexcept
@@ -32,5 +28,5 @@ constexpr Lumen::Bool Lumen::Maths::FVertex::operator==( const FVertex &Other ) 
 
 constexpr Lumen::Bool Lumen::Maths::FVertex::operator!=( const FVertex &Other ) const noexcept
 {
-    return !( *this == Other );
+    return not( *this == Other );
 }

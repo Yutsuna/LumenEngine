@@ -17,6 +17,7 @@
 #include <Rendering/RenderIds.hpp>
 #include <String/String.hpp>
 #include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
 
 namespace Lumen
 {
@@ -54,31 +55,78 @@ enum class ERenderCullMode : UInt8
 };
 
 /**
+ * @struct FRenderGeometrySpans
+ * @brief Borrowed geometry spans validated as one named bundle (Colors and Normals share a type:
+ *        never positional spans).
+ */
+struct FRenderGeometrySpans final
+{
+    TSpan<const Maths::FVec3f> Positions;
+    TSpan<const Maths::FVec3f> Colors{};
+    TSpan<const Maths::FVec3f> Normals{};
+    TSpan<const UInt32> Indices;
+};
+
+/**
  * @struct FRenderGeometryAssetDesc
  * @brief CPU-side geometry data borrowed for the duration of Register.
  * @details Colors is optional: empty means one white color per position; a non-empty span must
  *          hold exactly one color per position. The built-in forward pass consumes the colors as
- *          its second vertex attribute, interleaved with the positions at upload.
+ *          its second vertex attribute, interleaved with the positions at upload. Normals is
+ *          optional: empty means no authored normals; a non-empty span must hold exactly one
+ *          finite, non-degenerate normal per position. The forward pass ignores the normals:
+ *          the uploaded vertex layout stays position+color.
  */
 struct FRenderGeometryAssetDesc final
 {
     FRenderGeometryId Id;
     TSpan<const Maths::FVec3f> Positions;
     TSpan<const Maths::FVec3f> Colors{};
+    TSpan<const Maths::FVec3f> Normals{};
     TSpan<const UInt32> Indices;
 };
 
 /**
+ * @struct FSurfaceDesc
+ * @brief Physically based surface (principled BSDF subset), authored as data, never as shader code.
+ * @details The path tracing pass consumes it directly; Emission is sampled by next-event estimation.
+ *          Metallic wins over Transmission when both are non-zero: `IsRefractive()` is the single
+ *          C++ statement of that precedence. Registration validates every value: all finite,
+ *          Metallic/Roughness/Transmission/Clearcoat in [0, 1], IOR >= 1 and EmissionStrength >= 0.
+ *          Anisotropy is deliberately absent: the geometry contract carries no tangents.
+ */
+struct RENDERER_EXPORT FSurfaceDesc final
+{
+    Maths::FVec3f BaseColor  = { 0.8F, 0.8F, 0.8F };
+    Float32 Metallic         = 0.0F;
+    Float32 Roughness        = 0.5F;
+    Float32 Transmission     = 0.0F;
+    Float32 IOR              = 1.5F;
+    Float32 Clearcoat        = 0.0F;
+    Maths::FVec3f Emission   = { 0.0F, 0.0F, 0.0F };
+    Float32 EmissionStrength = 0.0F;
+
+    /** @return True when refraction is active; Metallic suppresses Transmission when both are non-zero. */
+    [[nodiscard]] Bool IsRefractive () const noexcept;
+
+    /** @return InvalidDesc naming the offending value when a surface leaves its validated range. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
+
+/**
  * @struct FRenderMaterialAssetDesc
- * @brief Session-side material: the shared shader set and authored culling for one material id.
- * @details The shader set is the immutable set returned by the shader service (or the session
- *          default wrapped once by the provider); it is retained by shared ownership so pipeline
- *          cache keys derived from its identity can never dangle.
+ * @brief Session-side material: either a shared shader set or a data-only surface, plus authored culling.
+ * @details Strict XOR: exactly one of `Shaders` and `Surface` is authored. The shader set is the
+ *          immutable set returned by the shader service (or the session default wrapped once by the
+ *          provider), retained by shared ownership so pipeline cache keys derived from its identity
+ *          can never dangle. A surface material has no shader set; under Raster it draws through the
+ *          pinned session-default pipeline without a BaseColor tint (that extension is future work).
  */
 struct FRenderMaterialAssetDesc final
 {
     FRenderMaterialId Id;
     TSharedPtr<const FRenderShaderSet> Shaders;
+    TOptional<FSurfaceDesc> Surface{};
     ERenderCullMode Cull = ERenderCullMode::Back;
 };
 
@@ -86,12 +134,13 @@ struct FRenderMaterialAssetDesc final
  * @brief Validates borrowed geometry spans before any copy or allocation.
  * @details Single shared core used by the first (provider, control-time) and second
  *          (device registry, render-thread) validation barriers. Shape only: nonempty
- *          triangles, matching optional colors, indices referencing existing positions,
- *          counts fitting the uploaded UInt32 layout. Identity, duplicate and capacity
- *          checks stay with the registries that own them.
+ *          triangles, matching optional colors, matching optional normals (every normal
+ *          finite and non-degenerate), indices referencing existing positions, counts
+ *          fitting the uploaded UInt32 layout. Identity, duplicate and capacity checks
+ *          stay with the registries that own them.
  */
-[[nodiscard]] RENDERER_EXPORT TExpected<void, ERenderAssetError> ValidateRenderGeometry (
-    TSpan<const Maths::FVec3f> InPositions, TSpan<const Maths::FVec3f> InColors, TSpan<const UInt32> InIndices ) noexcept;
+[[nodiscard]] RENDERER_EXPORT TExpected<void, ERenderAssetError>
+ValidateRenderGeometry ( const FRenderGeometrySpans &InSpans ) noexcept;
 
 /**
  * @enum ERenderAssetKind

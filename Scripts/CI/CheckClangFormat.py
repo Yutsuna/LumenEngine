@@ -1,9 +1,16 @@
 from __future__ import annotations
 
-from argparse import ArgumentParser
+from argparse import ArgumentParser, Namespace
 from pathlib import Path
+from typing import ClassVar
 
-from Library import CheckContext, ConfigurationError, Digest, SourceCheck
+from Library import (
+    GLOBAL_EXTENSIONS,
+    CheckContext,
+    ConfigurationError,
+    Digest,
+    SourceCheck,
+)
 
 
 class CheckClangFormat( SourceCheck ):
@@ -11,6 +18,7 @@ class CheckClangFormat( SourceCheck ):
     TOOL = "clang-format"
     STYLE_FILE = ".clang-format"
     HINT = "Run `python Scripts/CI/CheckClangFormat.py --fix` locally and commit the result."
+    SHADER_EXTENSIONS: ClassVar[tuple[str,...]] = (".glsl", ".vert", ".frag", ".comp")
 
     _style: Path
 
@@ -32,6 +40,9 @@ class CheckClangFormat( SourceCheck ):
     def command( self, context: CheckContext, path: Path ) -> tuple[str, ...]:
         mode = ("-i",) if context.arguments.fix else ("--dry-run", "--Werror")
         return (context.executable.path, f"--style=file:{self._style}", *mode, str(path))
+
+    def extensions(self, arguments: Namespace) -> tuple[str, ...]:
+        return (*GLOBAL_EXTENSIONS, *self.SHADER_EXTENSIONS)
 
 
 if __name__ == "__main__":
