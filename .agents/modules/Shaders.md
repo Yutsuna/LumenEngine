@@ -43,11 +43,17 @@ declares exactly two attributes and `FRenderGeometryVertex` carries only
 position and color, so extra defines would promise an unsupported layout.
 
 The module also owns the path tracing pass GLSL: reusable include libraries
-under `Public/Lumen/` (`Color/`, `Core/`, `Geometry/`, `Noise/`, `Random/`,
-`Sampling/`) and the complete engine-internal stages under
+under `Public/Lumen/` (`Color/` with `Luminance.glsl`, `Core/`, `Geometry/` with
+`Octahedral.glsl` normal encoding, `Noise/` with the tileable `GradientNoise.glsl`
+(gradient noise, fractal sum, domain-warped variant with a documented zero mean and
+deviation), `Random/`, `Sampling/`) and the complete engine-internal stages under
 `Private/Lumen/PathTracing/` (`Layout/`, `Scene/`, `Material/`, `Lighting/`,
 `Integrator/`, `Programs/` — `Fullscreen`, `Accumulate` and `Resolve` roots
-including their `#include <Lumen/...>` closure). Unlike `Forward.glsl` the PT
+including their `#include <Lumen/...>` closure). `Accumulate` is the trace stage
+(three MRT outputs, history reprojection); `Resolve` is the post stage, whose
+mode (`Frame.Denoise.Pass`: first wavelet, wavelet, resolve filtered, resolve
+accumulated) is chosen per draw by the renderer. Binding and output numbers live
+in `Layout/Contract.glsl`. Unlike `Forward.glsl` the PT
 roots are complete programs, and the delivery rule is the same: consumers compile
 the files owned here through ShaderCompiler's loader (`LoadPathTracingShaderSet`
 scans `Programs/` and classifies stages by reflected bindings — zero shader

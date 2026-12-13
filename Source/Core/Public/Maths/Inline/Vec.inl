@@ -10,7 +10,7 @@
 
 #include <Concepts/Numeric.hpp>
 #include <Concepts/SameAs.hpp>
-#include <Templates/BitCast.hpp>
+#include <Templates/Bit.hpp>
 
 #include <cmath>
 

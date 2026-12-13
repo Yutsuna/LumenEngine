@@ -4,7 +4,7 @@
  */
 
 #include <Templates/Array.hpp>
-#include <Templates/BitCast.hpp>
+#include <Templates/Bit.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen

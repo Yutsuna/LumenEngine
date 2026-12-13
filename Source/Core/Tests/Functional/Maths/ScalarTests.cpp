@@ -4,7 +4,7 @@
  */
 
 #include <Maths/Scalar.hpp>
-#include <Templates/BitCast.hpp>
+#include <Templates/Bit.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <format>

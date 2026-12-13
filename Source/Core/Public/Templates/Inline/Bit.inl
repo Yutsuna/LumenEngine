@@ -5,9 +5,11 @@
 
 #pragma once
 
-#include <Templates/BitCast.hpp>
+#include <Templates/Bit.hpp>
 
 #include <bit>
+#include <cstring>
+
 
 /**
  * Public
@@ -19,4 +21,11 @@ template <typename TTo, typename TFrom>
 constexpr TTo Lumen::BitCast ( const TFrom &InValue ) noexcept
 {
     return std::bit_cast<TTo>( InValue );
+}
+
+/* */
+
+template <typename Type> inline Lumen::Bool Lumen::BitwiseEqual ( const Type &InLeft, const Type &InRight ) noexcept
+{
+    return std::memcmp( &InLeft, &InRight, sizeof( Type ) ) == 0;
 }

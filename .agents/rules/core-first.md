@@ -19,7 +19,7 @@ That's your index reference for what Core offers and when to use each part:
    `FConditionVariable`, `HAL::FPlatformMutex`…) instead of `std::vector`,
    `std::string_view`, `std::thread`, `std::mutex`, … in your code.
 4. Not found → use `std` **only for facilities Core has not implemented yet**
-   (e.g. `std::tuple`, `std::index_sequence`, `std::bit_cast`). Do not
+   (e.g. `std::tuple`, `std::index_sequence`). Do not
    hand-roll a replacement and do not wrap a std type to avoid Core. Then
    decide where the new utility belongs:
    - Genuinely generic and reusable by all modules → add it to **Core**
@@ -98,6 +98,7 @@ condition variables, locks, the HAL and the algorithms).
 | Any match | `std::any_of` | `Algo::AnyOf` (`Algo/Any.hpp`) |
 | Range equality | `std::equal` | `Algo::Equal` (`Algo/Equal.hpp`) |
 | Type hash | `std::hash` (where applicable) | `FHash::TypeHash<T>()` (`Templates/Hash.hpp`) |
+| Bit reinterpretation | `std::bit_cast` | `BitCast<To>(From)` (`Templates/Bit.hpp`) |
 
 Platform, compiler and build-level definitions come from
 `Core/CoreDefinitions.hpp`: gate platform code with `LUMEN_PLATFORM_*`,
@@ -109,7 +110,7 @@ runtime preconditions: it traps on an `[[unlikely]]` branch in Debug and is
 removed under `NDEBUG`; use `static_assert` for compile-time invariants.
 
 Facilities with no Core equivalent (`std::tuple`, `std::index_sequence`,
-`std::bit_cast`, non-atomic `std::bitset`) remain allowed until Core grows one.
+non-atomic `std::bitset`) remain allowed until Core grows one.
 Range access and range concepts use `Algo/Range.hpp`, not `std::ranges`.
 
 ## Concepts: use Core's, not std's

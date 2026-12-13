@@ -1,10 +1,11 @@
 /**
- * @file BitCast.hpp
+ * @file Bit.hpp
  * @brief Bitwise reinterpretation between trivially copyable types of equal size.
  */
 
 #pragma once
 
+#include <Core/CoreTypes.hpp>
 #include <Concepts/TriviallyCopyable.hpp>
 
 namespace Lumen
@@ -20,6 +21,12 @@ template <typename TTo, typename TFrom>
     requires Concepts::CTriviallyCopyable<TTo> and Concepts::CTriviallyCopyable<TFrom> and ( sizeof( TTo ) == sizeof( TFrom ) )
 [[nodiscard]] constexpr TTo BitCast ( const TFrom &InValue ) noexcept;
 
+/**
+ * @brief Compares two trivially copyable values bitwise for equality.
+ * @details Both types must be trivially copyable and exactly the same size.
+ */
+template <typename Type> inline Bool BitwiseEqual ( const Type &InLeft, const Type &InRight ) noexcept;
+
 } // namespace Lumen
 
-#include "Inline/BitCast.inl"
+#include "Inline/Bit.inl"

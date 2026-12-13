@@ -92,7 +92,9 @@
   `Inline/RenderFrameTypes.inl`). `FRenderer::RequestEnvironmentUpdate` validates synchronously,
   stores control-time before `Start` (mirroring `RegisterGeometry`) and otherwise crosses the
   ordered asset inbox (`EnvironmentUpdate` item drained before the next frame). A generation bump
-  resets PT accumulation; camera motion never rebuilds the scene.
+  caps the PT history (it never discards it); camera motion never rebuilds the scene.
+  `FPathTracingDesc::bDenoise` (default true) enables the spatial denoiser and `bAutoExposure`
+  (default false) scales `Exposure` by an estimate from the sun and sky radiance.
 - Materials are strict XOR: exactly one of `Shaders` (raster) or `Surface` (`FSurfaceDesc`,
   principled subset in `Frame/RenderAssetTypes.hpp`, no anisotropy without tangents). Under
   Raster a surface material draws through the pinned session-default pipeline directly (its
@@ -103,6 +105,16 @@
   when the session technique is path tracing (raster sessions retain nothing; pending CPU
   copies are released after upload); the forward vertex layout is unchanged.
 - Private PT pass (`Private/Renderer/PathTracing/`): `PathTracingBvh` is a pure-CPU builder
+  over `FPTBvhTriangle` work triangles (`Bvh/PathTracingBvhTriangle.hpp`: world
+  `Maths::FTriangle3f` + per-corner normals, `ExtendBounds`/`NormalKey`/`Pack` helpers) and
+  the exact dedup keys of `Bvh/PathTracingBvhKeys.hpp` and their deduplicator of
+  `Bvh/PathTracingBvhNormalDeduplicator.hpp`/`.cpp`, the flattener of
+  `Bvh/PathTracingBvhFlattener.hpp`/`.cpp`, the binned SAH splitter
+  of `Bvh/PathTracingBvhSah.hpp`/`.cpp`, the tree builder of
+  `Bvh/PathTracingBvhTreeBuilder.hpp`/`.cpp` and the emissive extractor +
+  CPU trace of `Bvh/PathTracingBvhEmissiveExtractor.hpp`/`.cpp` /
+  `Bvh/PathTracingBvhTrace.cpp` (`FPTScene::InterpolateNormal` inline in
+  `Bvh/Inline/PathTracingBvh.inl`)
   (degenerate/non-finite filtering, exact `(position bits, normal bits)` normal dedup — the
   sort carries each corner's flat index, a key-only sort scrambles every normal index, pinned
   by `PathTracingBvhTests`), binned-SAH BVH (16 centroid bins, median-split fallback on
@@ -112,8 +124,9 @@
   `IntersectRayTriangle` — while this module keeps only the PT fallback policies around them)
   feeding `RenderPathTracingPass`. The pass consumes a **precompiled**
   `FRenderPathTracingShaderSet` (`FRendererDesc::PathTracingShaders`, public contract in
-  `Frame/RenderFrameContracts.hpp`: bytecode per stage, format, inline size ≥ 240 bytes, six
-  scene-buffer slots, shared history/accumulation slot); it never loads or compiles GLSL itself —
+  `Frame/RenderFrameContracts.hpp`: bytecode per stage, format, inline size ≥ 256 bytes (the
+  OpenGL inline-constant maximum: the frame block is full), six scene-buffer slots, two sorted
+  accumulate-stage sampler slots and three sorted post-stage sampler slots); it never loads or compiles GLSL itself —
   ShaderCompiler's `FShaderProgramLoader::LoadPathTracingShaderSet` compiles the three stages
   owned by the `Shaders` module (`Private/Lumen/PathTracing/` roots + `Public/Lumen/`
   libraries) from a declarative `FPathTracingProgramDesc` (directory scan, zero shader filenames
@@ -125,10 +138,42 @@
   stage roots include the interface layout headers (`FrameParams`/`SceneBuffers`) exactly once
   before any PT library, because the expander is verbatim and reflection does not evaluate
   include guards. Pass feature set: ordered BVH traversal (nearer child first via AABB entry
-  distance, missed children culled at push), cone-NEE sun + area-light emissives,
-  GGX/diffuse/Snell BSDF (conductor/diffuse lobes reject samples against the geometric normal:
-  authored winding must be CCW from outside), analytic sky + cloud slab, RGBA32F ping-pong
-  accumulation with exact scene/view keys from `TemporalAccumulation`, ACES+sRGB resolve;
+  distance, missed children culled at push; closest, any-hit and glass-transmittance queries),
+  cone-NEE sun + emissive triangles sampled in proportion to their power (CDF built by
+  `ExtractEmissives`), one shadow ray per vertex (the sun or an emitter is picked first and the
+  pick probability enters both light pdfs), one-sample-MIS BSDF over metal/coat/dielectric-specular/diffuse/glass lobes
+  with GGX visible-normal sampling and height-correlated Smith G2, power-heuristic MIS between
+  light and BSDF sampling, path regularization and an indirect luminance clamp (conductor/diffuse
+  lobes reject samples against the geometric normal: authored winding must be CCW from outside),
+  analytic sky + cloud slab (domain-warped gradient noise standardised through a logistic normal
+  CDF so `CloudCoverage` is the covered sky fraction, Beer-Lambert opacity over the slanted slab,
+  horizon fade, sun-and-sky shading on the same radiometric scale as the ground).
+  **Temporal and denoise chain** (one frame = trace + `DenoiseWaveletPassCount` (5) à-trous passes
+  + resolve, so a traced frame issues 7 draws, a converged one 1; `bDenoise = false` gives 2/1):
+  the trace stage writes three MRT targets (`PathTracingTargets`: ping-pong RGBA32F colour with the
+  history length in alpha, ping-pong RGBA32F geometry = octahedral normal, camera distance (0 =
+  sky) and second moment of the albedo-demodulated luminance, RGBA16F albedo; the wavelet passes
+  ping-pong between two RGBA16F filter targets holding demodulated lighting and its standard
+  deviation) and reprojects the
+  previous frame through the previous camera carried in the frame block (bilinear taps validated
+  by normal and plane/point distance, a 3x3 search around the projection when all four fail so
+  moving silhouettes keep their history, identity texel when the camera is still). Primary surfaces
+  are replaced through mirrors and glass (up to 3 hops) so reflections reproject; while the camera
+  moves, a surface whose look follows the view (sharp metal, clear coat, anything seen through
+  refraction) keeps a shorter history (down to 3 samples) so its reflections do not trail. When the
+  environment changed (`HistoryFlagLightingChanged`, set from `FTemporalAccumulationState::HasLightingChanged`),
+  a pixel showing the sky (directly or through mirrors and glass) or a sharp reflection keeps at most 3
+  samples and drops them when they are 1.5x brighter than the new sample (the HDR sun disc otherwise
+  leaves a trail of saturated copies), and a glossy surface keeps a history shrunk by its light
+  dependence; diffuse surfaces keep the `LightingHistoryLimit` cap. The post stage
+  runs edge-stopped à-trous wavelet passes (step 1..16, normal/depth/luminance-variance weights,
+  spatial variance while the history is short) on the demodulated signal, then remodulates,
+  exposes, applies ACES + sRGB and dithers. `TemporalAccumulation` discards history only on
+  scene (`FPTSceneChangeTracker` compares the mesh records and the transform each mesh addresses only:
+  the camera actor's transform is in the snapshot too, and comparing it rebuilt the BVH and dropped
+  the history on every frame of a camera move), projection, extent, bounce, `bAccumulate` or sky-override changes; a camera move caps it
+  at `CameraHistoryLimit` (32) and an environment change at `LightingHistoryLimit` (8), both also
+  bounded by half of `TargetSamples` so tracing always resumes after a change.
   `Status.ExtensionFrameCount` mirrors the sample count; camera-basis and analytic-sky
   extraction live in `PathTracingCamera`/`PathTracingSky`, and the packed scene is uploaded
   verbatim through one shared `FStorageBufferSpec` table with no byte-copy layer. SSBO capacity
@@ -157,8 +202,13 @@
   in `Public/`.
 - PT coverage: `Tests/Functional/Frame/PathTracingBvhTests.cpp` (builder vs brute force,
   filtering, capacity, mirror/skew normal transforms, exact normal-index mapping after dedup),
+  `Tests/Functional/Frame/PathTracingSceneChangeTrackerTests.cpp` (transforms no mesh addresses, such
+  as the camera's, never count as a scene change; mesh transform, flags, material and asset revision do),
+  `Tests/Functional/Frame/PathTracingTemporalAccumulationTests.cpp` (lighting/camera caps, discard and the
+  lighting-changed flag),
   `Tests/Integration/Frame/`
-  `PathTracingPassTests.cpp` (Null: sample-count growth/reset/stabilization, budget and
+  `PathTracingPassTests.cpp` (Null: sample-count growth, capped history on environment and camera
+  changes, per-frame draw count of the denoise chain, stabilization, budget and
   environment rejection, raster surface-material guard) and `PathTracingOpenGLTests.cpp`
   (headless 64x64 radiometry: sphere shadow, variance decay, white furnace, analytic Lambert
   sun-only, specular sun disc, degenerate-triangle robustness; the real GLSL is compiled once
@@ -169,8 +219,11 @@
   bounces, demo scene): frame time is measured as steady-state timeline-completion throughput
   (32 completions per iteration after an 8-completion warmup) because per-frame status signaling
   bills a carrier frame per measurement (~2 cycles). Measured on the dev workstation's AMD
-  Radeon integrated GPU (OpenGL 4.6, Release): ~23 ms/frame median, inside the ≤ 33 ms MVP gate
-  (plan §8). When running the benchmark binary by hand, its `Lumen/` shader tree sits beside the
+  Radeon integrated GPU (OpenGL 4.6, Release): ~21 ms/frame before the denoise chain (commit
+  dfca8a0e), ~36 ms/frame with it (trace with MRT history and reprojection, MIS next-event
+  estimation, warped-noise clouds, 5 wavelet passes ≈ 8 ms): **above the ≤ 33 ms MVP gate**
+  (plan §8). `bDenoise = false` saves the wavelet passes; `RenderScale` and `MaxBounces` remain
+  the main budget knobs. When running the benchmark binary by hand, its `Lumen/` shader tree sits beside the
   executable but its DLLs resolve through `PATH` — put the matching build tree's `Private/`
   directory first or the measurement silently loads the other tree's libraries.
 - `RHINullTestSupportSources` are linked only into tests/benchmarks; production
