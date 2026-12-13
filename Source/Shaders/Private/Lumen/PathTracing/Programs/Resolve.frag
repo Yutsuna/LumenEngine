@@ -1,16 +1,6 @@
 /**
  * @file Resolve.frag
  * @brief Post stage: the wavelet passes of the denoiser, then the displayable image (exposure, tone mapping, sRGB).
- * @details Frame.Denoise.Pass selects what one draw does:
- *          - the wavelet passes filter the lighting (the radiance divided by the albedo) with an edge-avoiding
- *            a-trous kernel whose taps spread by Frame.Denoise.StepWidth (Dammertz 2010; Schied 2017). Taps are
- *            weighted by how alike their surfaces are (normal and plane) and by how much their lighting differs
- *            compared with the noise the history still holds: a pixel that has averaged many samples is barely
- *            filtered, a pixel that has just been revealed is filtered broadly. The variance travels with the
- *            lighting from pass to pass, filtered with the squared weights, and is stored as a standard
- *            deviation so that the half-float targets neither overflow nor flush it to zero;
- *          - the resolve passes multiply the lighting back by the albedo (or read the plain average when
- *            denoising is off), then apply exposure, the ACES curve, the sRGB transfer and a dither.
  */
 
 #version 460 core
@@ -34,14 +24,16 @@ layout( location = 0 ) out vec4 OutColor;
 
 /** Sharpness of the normal weight: cos^power between the normals of two taps. */
 const float DenoiseNormalPower = 32.0;
-/** Distance from a tap to the centre's tangent plane, relative to the camera distance, dividing its weight by e. */
-const float DenoisePlaneTolerance = 0.02;
+/** Distance from a tap to the centre's tangent plane, in pixel footprints, dividing its weight by e. */
+const float DenoisePlaneFootprints = 4.0;
 /** Floor of the luminance tolerance, so that a converged pixel still blends with identical neighbours. */
 const float DenoiseMinLuminanceTolerance = 1.0e-4;
 /** Below this many accumulated samples the variance is measured across neighbours instead of over time. */
 const float DenoiseSpatialVarianceHistory = 4.0;
 /** Number of taps of the 3x3 kernel. */
 const int DenoiseTapCount = 9;
+/** Radius in texels of the window a pixel with almost no history measures its noise over (7x7, as in SVGF). */
+const int DenoiseSpatialVarianceRadius = 3;
 /** Largest lighting written to the half-float filter targets (the half-float maximum is 65504). */
 const float DenoiseMaxStoredLighting = 65000.0;
 
@@ -108,6 +100,10 @@ vec3 TapPosition ( const ivec2 InTexel, const float InDistance )
 
 /**
  * @brief How much a tap's surface is the centre's: normals alike and the tap on the centre's tangent plane.
+ * @details The plane tolerance is a few pixel footprints, not a fraction of the camera distance: two percent of
+ *          that distance reaches the top of an object standing on the floor, which faces the same way. A floor
+ *          pixel just revealed, whose noise is still unknown, then blends in the top of an emitter a wavelet step
+ *          away and shows a bright copy of its rim beside it while the camera moves.
  */
 float SurfaceWeight ( const FFilterTap InCenter, const vec3 InCenterPosition, const FFilterTap InTap, const vec3 InTapPosition )
 {
@@ -117,7 +113,44 @@ float SurfaceWeight ( const FFilterTap InCenter, const vec3 InCenterPosition, co
     }
     const float NormalWeight = pow( max( dot( InCenter.Normal, InTap.Normal ), 0.0 ), DenoiseNormalPower );
     const float PlaneOffset  = abs( dot( InCenter.Normal, InTapPosition - InCenterPosition ) );
-    return NormalWeight * exp( -PlaneOffset / ( DenoisePlaneTolerance * InCenter.Distance ) );
+    const float Footprint    = InCenter.Distance * 2.0 * Frame.Camera.TanHalfFovY / Frame.Resolve.InternalExtent.y;
+    return NormalWeight * exp( -PlaneOffset / ( DenoisePlaneFootprints * Footprint ) );
+}
+
+/* */
+
+/**
+ * @brief Variance of the lighting luminance across the texels around InTexel that show the centre's surface.
+ * @details A pixel just revealed holds one or two samples: its own history says nothing of its noise. A 3x3
+ *          window is no better, since a few neighbours that drew the same unlucky light sample look certain
+ *          and the filter then keeps them as dark or bright blotches. The 7x7 window SVGF prescribes sees
+ *          enough samples to measure the noise of the surface.
+ */
+float EstimateSpatialVariance ( const ivec2 InTexel, const FFilterTap InCenter, const vec3 InCenterPosition )
+{
+    const ivec2 LastTexel = ivec2( Frame.Resolve.InternalExtent ) - ivec2( 1 );
+    float TotalWeight     = 0.0;
+    float Mean            = 0.0;
+    float Square          = 0.0;
+    for ( int OffsetY = -DenoiseSpatialVarianceRadius; OffsetY <= DenoiseSpatialVarianceRadius; OffsetY++ )
+    {
+        for ( int OffsetX = -DenoiseSpatialVarianceRadius; OffsetX <= DenoiseSpatialVarianceRadius; OffsetX++ )
+        {
+            const ivec2 Texel        = clamp( InTexel + ivec2( OffsetX, OffsetY ), ivec2( 0 ), LastTexel );
+            const FFilterTap Tap     = LoadFilterTap( Texel );
+            const float Weight       = SurfaceWeight( InCenter, InCenterPosition, Tap, TapPosition( Texel, Tap.Distance ) );
+            const float TapLuminance = Luminance( Tap.Lighting );
+            TotalWeight += Weight;
+            Mean += Weight * TapLuminance;
+            Square += Weight * TapLuminance * TapLuminance;
+        }
+    }
+    if ( TotalWeight <= LUMEN_MIN_DIVISOR )
+    {
+        return 0.0;
+    }
+    Mean /= TotalWeight;
+    return max( Square / TotalWeight - Mean * Mean, 0.0 );
 }
 
 /* */
@@ -151,9 +184,6 @@ vec4 FilterWavelet ( const ivec2 InTexel )
 
     FFilterTap Taps[DenoiseTapCount];
     float Weights[DenoiseTapCount];
-    float SpatialWeight = 0.0;
-    float SpatialMean   = 0.0;
-    float SpatialSquare = 0.0;
     for ( int Index = 0; Index < DenoiseTapCount; Index++ )
     {
         const ivec2 Offset = ivec2( Index % 3 - 1, Index / 3 - 1 );
@@ -161,11 +191,6 @@ vec4 FilterWavelet ( const ivec2 InTexel )
         Taps[Index]        = LoadFilterTap( Texel );
         Weights[Index]     = KernelWeights[Offset.x + 1] * KernelWeights[Offset.y + 1] *
                              SurfaceWeight( Center, CenterPosition, Taps[Index], TapPosition( Texel, Taps[Index].Distance ) );
-
-        const float TapLuminance = Luminance( Taps[Index].Lighting );
-        SpatialWeight += Weights[Index];
-        SpatialMean += Weights[Index] * TapLuminance;
-        SpatialSquare += Weights[Index] * TapLuminance * TapLuminance;
     }
 
     /**
@@ -173,11 +198,9 @@ vec4 FilterWavelet ( const ivec2 InTexel )
      *       across its own surface stands in for it, on the first pass only.
      */
     float CenterVariance = Center.Variance;
-    if ( Frame.Denoise.Pass == LUMEN_PT_PASS_FIRST_WAVELET && Center.Count < DenoiseSpatialVarianceHistory &&
-         SpatialWeight > 0.0 )
+    if ( Frame.Denoise.Pass == LUMEN_PT_PASS_FIRST_WAVELET && Center.Count < DenoiseSpatialVarianceHistory )
     {
-        const float Mean = SpatialMean / SpatialWeight;
-        CenterVariance   = max( CenterVariance, max( SpatialSquare / SpatialWeight - Mean * Mean, 0.0 ) );
+        CenterVariance = max( CenterVariance, EstimateSpatialVariance( InTexel, Center, CenterPosition ) );
     }
 
     const float LuminanceTolerance = Frame.Denoise.LuminanceSigma * sqrt( CenterVariance ) + DenoiseMinLuminanceTolerance;
