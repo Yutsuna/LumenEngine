@@ -42,9 +42,9 @@ FileSystem = import('fs')
 OSName = host_machine.system()
 
 PythonInterpreter = find_program('python3')
-SourceGlobber = files(meson.project_source_root() / 'Scripts' / 'Meson' / 'MesonRGlobSourceFiles.py')
-ShaderManifestGenerator = files(meson.project_source_root() / 'Scripts' / 'Meson' / 'GenerateShaderManifest.py')
-ShaderFileCopier = files(meson.project_source_root() / 'Scripts' / 'Meson' / 'CopyFile.py')
+SourceGlobber = files(meson.current_source_dir() / '..' / '..' / 'Scripts' / 'Meson' / 'MesonRGlobSourceFiles.py')
+ShaderManifestGenerator = files(meson.current_source_dir() / '..' / '..' / 'Scripts' / 'Meson' / 'GenerateShaderManifest.py')
+ShaderFileCopier = files(meson.current_source_dir() / '..' / '..' / 'Scripts' / 'Meson' / 'CopyFile.py')
 ShaderCopyDirSuffix = '.resources'
 
 GlobalModules = {}

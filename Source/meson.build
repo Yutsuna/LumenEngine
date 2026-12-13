@@ -5,6 +5,8 @@
 
 subdir('Meson/')
 
+ExternalModuleDefinition = ModuleDefinition
+
 ModuleNames = [
     'Core',
     'RHI',
@@ -35,11 +37,9 @@ foreach ModuleName : ModuleNames
     endif
 endforeach
 
-foreach ExternalDefinition : ExternalModuleDefinitions
-    ModuleDefinitions += [ExternalDefinition + {
-        'SourceDirRel' : FileSystem.relative_to(ExternalDefinition.get('SourceDir'), SourceRoot)
-    }]
-endforeach
+ModuleDefinitions += [ExternalModuleDefinition + {
+    'SourceDirRel' : FileSystem.relative_to(ExternalModuleDefinition.get('SourceDir'), SourceRoot)
+}]
 
 foreach Definition : ModuleDefinitions
     foreach Key, Value : Definition
@@ -61,7 +61,6 @@ ExportedPackagedShaders = {}
 PrivatePackagedShaders = {}
 foreach Definition : ModuleDefinitions
     ModuleDir = Definition.get('SourceDir')
-    ModuleRelDir = Definition.get('SourceDirRel')
 
     PublicDirName = Definition.get('Public', 'Public')
     PublicPath = ModuleDir / PublicDirName
@@ -76,7 +75,7 @@ foreach Definition : ModuleDefinitions
                 if ExportedPackagedShaders.has_key(RelPath)
                     error('Conflicting exported packaged shaders for @0@: @1@ and @2@.'.format(RelPath, ExportedPackagedShaders.get(RelPath).full_path(), ModuleDir / PublicDirName / RelPath))
                 endif
-                ExportedPackagedShaders += { RelPath : files(ModuleRelDir / PublicDirName / RelPath)[0] }
+                ExportedPackagedShaders += { RelPath : files(FileSystem.relative_to(ModuleDir / PublicDirName / RelPath, meson.current_source_dir()))[0] }
             endif
         endforeach
     endif
@@ -94,7 +93,7 @@ foreach Definition : ModuleDefinitions
                 if PrivatePackagedShaders.has_key(RelPath)
                     error('Conflicting private packaged shaders for @0@: @1@ and @2@.'.format(RelPath, PrivatePackagedShaders.get(RelPath).full_path(), ModuleDir / PrivateDirName / RelPath))
                 endif
-                PrivatePackagedShaders += { RelPath : files(ModuleRelDir / PrivateDirName / RelPath)[0] }
+                PrivatePackagedShaders += { RelPath : files(FileSystem.relative_to(ModuleDir / PrivateDirName / RelPath, meson.current_source_dir()))[0] }
             endif
         endforeach
     endif

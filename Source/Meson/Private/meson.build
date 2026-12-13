@@ -342,7 +342,7 @@ foreach ModuleDefinition : ModuleDefinitions
 
     elif ModuleType == 'Game'
         GameMain = configure_file(
-            input : meson.project_source_root() / 'Scripts' / 'Meson' / 'GameMain.cpp.inl',
+            input : meson.current_source_dir() / '..' / '..' / '..' / 'Scripts' / 'Meson' / 'GameMain.cpp.inl',
             output : ModuleName + 'Main.cpp',
             copy : true,
         )
@@ -384,7 +384,7 @@ foreach ModuleDefinition : ModuleDefinitions
         ExportConfiguration.set('MODULE', ModuleName.to_upper())
 
         configure_file(
-            input : meson.project_source_root() / 'Scripts' / 'Meson' / 'ExportTemplate.hpp.inl',
+            input : meson.current_source_dir() / '..' / '..' / '..' / 'Scripts' / 'Meson' / 'ExportTemplate.hpp.inl',
             output : '@0@Export.hpp'.format(ModuleName),
             configuration : ExportConfiguration,
         )
