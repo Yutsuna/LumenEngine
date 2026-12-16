@@ -48,6 +48,7 @@ locks, the HAL, the algorithms and the math types.
 | Area / header | Provides | Use when |
 | --- | --- | --- |
 | `Algo/Sort.hpp` (+ `IntroSort.hpp`, `MergeSort.hpp`, `QuickSort.hpp`, `HeapSort.hpp`, `InsertionSort.hpp`) | `Algo::Sort`, `Algo::StableSort` (declared in `Sort.hpp`, merge-sort implementation in `MergeSort.hpp`), `Algo::IntroSort`, `Algo::QuickSort`, `Algo::HeapSort`, `Algo::InsertionSort` | sorting without `std::sort`; prefer `Sort` (introsort, in-place, O(n log n) worst case), `StableSort` only when stability is required |
+| `Algo/TopologicalSort.hpp` | `Algo::TopologicalSort` (stable Kahn over node indices, smallest ready index first; callback invoked twice per node — counting then CSR fill — must emit the same prerequisites; flat O(n+e) auxiliary buffers), `Algo::FTopologicalCycle` (`BlockedNodes`) | ordering nodes by prerequisites without a module-private sorter |
 | `Algo/Find.hpp` | `Algo::Find`, `FindIf`, `FindIfNot`, `FindIfEqual` (+ `…OrNone` returning `TOptional`) | searching ranges without `std::find` |
 | `Algo/ForEach.hpp` | `Algo::ForEach`, predicate-filtered `ForEach`, `Algo::ForEachUntil` (early-exit variants) | iterating ranges |
 | `Algo/Any.hpp` | `Algo::AnyOf` | any element matches a predicate, without `std::any_of` |

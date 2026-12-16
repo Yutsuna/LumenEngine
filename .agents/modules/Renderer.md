@@ -195,7 +195,10 @@
   by `RequestEnvironmentUpdate`; it replaces sky and clouds but keeps the sun params.
 - `Graph/RenderGraph*` and `Graph/CompiledRenderGraph.*` (under
   `Renderer/Private/Renderer/`) are private. Clients implement `IRenderFeature`
-  instead.
+  instead. `Graph/RenderGraphTopologicalSorter` is a thin adapter over Core's
+  `Algo::TopologicalSort`: the full run passes ordinals unchanged, the active-only run compacts
+  the counted (dependency-closed) active set to dense indices and translates the result back;
+  on a cycle it reports the first blocked pass and its first dependency.
 - Barrier state (Committed/Pending) is owned and committed in
   `Private/Renderer/Backend/RenderFeatureHost.cpp`; features declare intent only and
   never carry transition arrays.
