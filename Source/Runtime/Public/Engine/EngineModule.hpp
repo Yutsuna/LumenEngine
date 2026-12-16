@@ -7,6 +7,7 @@
 
 #include <Core/CoreDefinitions.hpp>
 #include <Core/CoreTypes.hpp>
+#include <String/String.hpp>
 #include <String/StringView.hpp>
 
 #include <Engine/EngineBus.hpp>
@@ -84,6 +85,9 @@ namespace Runtime
          * @brief Stops the provider exactly once: OnStopImpl runs first, then every tracked registration is detached.
          */
         void OnStop () noexcept;
+
+        /** @brief The name this module registers under; owned by the module. */
+        [[nodiscard]] FStringView GetName () const noexcept;
 
     protected:
 
@@ -230,6 +234,10 @@ namespace Runtime
         CallService ( const TBusRequestTopic<TRequest, TExpected<TReplyValue, EReply>> &InTopic,
                       const TRequest &InRequest ) noexcept;
 
+    private:
+
+        FString NameStorage; /**< Declared first: Log and Name are built from it. */
+
     protected:
 
         /** @brief Category owned by the module, named from its single build identity. */
@@ -238,6 +246,15 @@ namespace Runtime
         FStringView Name;
 
     private:
+
+        friend class FEngineRuntime;
+
+        /**
+         * @brief Cuts a never-started module from the bus before it is discarded.
+         * @details Its destructor detaches by name, which would drop the registrations of the
+         *          live module a rejected duplicate shares that name with.
+         */
+        void Abandon () noexcept;
 
         /**
          * @brief Stores a fresh subscription+binding pair, or discards both if the module was

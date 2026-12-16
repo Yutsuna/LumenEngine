@@ -16,7 +16,16 @@
 #include <Engine/Modules/EngineWindowModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 
+#include <Algo/Any.hpp>
+#include <Algo/Find.hpp>
+#include <Algo/ForEach.hpp>
+#include <Errors/RuntimeErrorConversion.hpp>
+#include <Logging/Logger.hpp>
+
 #include <cmath>
+#include <format>
+
+LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeModules, "RuntimeModules" );
 
 /**
  * Private
@@ -30,6 +39,9 @@ LUMEN_FORCE_INLINE void EngineBusAdvertise ( Lumen::Runtime::FEngineBus &InBus )
     InBus.Advertise( Lumen::Topics::Frame::Input, "Runtime" );
     InBus.Advertise( Lumen::Topics::Frame::Update, "Runtime" );
     InBus.Advertise( Lumen::Topics::Frame::PreRender, "Runtime" );
+    InBus.Advertise( Lumen::Topics::Engine::ModuleAttached, "Runtime" );
+    InBus.Advertise( Lumen::Topics::Engine::ModuleDetached, "Runtime" );
+    InBus.Advertise( Lumen::Topics::Engine::ModuleAttachFailed, "Runtime" );
 }
 
 } // namespace
@@ -86,6 +98,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::AddModule (
 {
     if ( bStarted ) [[unlikely]]
     {
+        if ( InModule )
+        {
+            InModule->Abandon();
+        }
         return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::InvalidState,
                                "AddModule must be called before Start." );
     }
@@ -97,6 +113,39 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::AddModule (
 
     Modules.push_back( std::move( InModule ) );
     return {};
+}
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::AttachModule ( TUniquePtr<FEngineModule> InModule ) noexcept
+{
+    if ( not InModule ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState, "AttachModule requires a non-null module." );
+    }
+
+    const FStringView Name = InModule->GetName();
+    if ( bStopped or IsModuleNameTaken( Name ) ) [[unlikely]]
+    {
+        FString Message = bStopped ? FString( "AttachModule: the Runtime is stopped." )
+                                   : std::format( "AttachModule: the module name '{}' is not available.", Name );
+        InModule->Abandon();
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState, std::move( Message ) );
+    }
+
+    FString OwnedName( Name );
+    PendingModuleChanges.push_back( FModuleChange{ .Name = std::move( OwnedName ), .Module = std::move( InModule ) } );
+    return {};
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRuntime::DetachModule ( const FStringView InName ) noexcept
+{
+    if ( not bStopped )
+    {
+        PendingModuleChanges.push_back( FModuleChange{ .Name = FString( InName ), .Module = {} } );
+    }
 }
 
 /* */
@@ -144,8 +193,15 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
 
     EngineBusAdvertise( Bus );
 
-    ExitSubscription = Bus.Subscribe<&FEngineRuntime::OnExitRequested>( Topics::Engine::ExitRequested, this, "Runtime",
-                                                                        EBusTopicNeed::Optional );
+    ExitSubscription   = Bus.Subscribe<&FEngineRuntime::OnExitRequested>( Topics::Engine::ExitRequested, this, "Runtime",
+                                                                          EBusTopicNeed::Optional );
+    AttachSubscription = Bus.Respond( Topics::Engine::AttachModule,
+                                      [this] ( const FBusRequestContext &, const FEngineModuleFactory &InFactory ) noexcept
+    {
+        return OnAttachModuleRequested( InFactory );
+    }, "Runtime" );
+    DetachSubscription = Bus.Subscribe<&FEngineRuntime::OnDetachModuleRequested>( Topics::Engine::DetachModule, this, "Runtime",
+                                                                                  EBusTopicNeed::Optional );
 
     /**
      * INFO: Drain the bootstrap shader-manifest registry into the provider before any module
@@ -197,7 +253,11 @@ Lumen::Runtime::TRuntimeResult<Lumen::Runtime::FEngineRunSummary> Lumen::Runtime
 
     Internal::FEngineRuntimeLoop Loop( Bus, Config.RuntimeConfig, Config.RenderingConfig.MaxFrameRate, bExitRequested,
                                        bInterrupted );
-    FEngineRunSummary Summary = Loop.Run();
+    FEngineRunSummary Summary = Loop.Run( TDelegateCallback<>{ .Context  = this,
+                                                               .Function = [] ( void *const InContext )
+    {
+        static_cast<FEngineRuntime *>( InContext )->ApplyModuleChanges();
+    } } );
     Stop();
     return Summary;
 }
@@ -206,14 +266,29 @@ Lumen::Runtime::TRuntimeResult<Lumen::Runtime::FEngineRunSummary> Lumen::Runtime
 
 void Lumen::Runtime::FEngineRuntime::Stop () noexcept
 {
+    /**
+     * INFO: Latched first: a module stopping below cannot queue further attaches.
+     */
+    bStopped = true;
     StopModules();
 
+    Algo::ForEach( PendingModuleChanges, [] ( FModuleChange &InChange ) noexcept
+    {
+        if ( InChange.Module )
+        {
+            InChange.Module->Abandon();
+        }
+    } );
+    PendingModuleChanges.clear();
+
     ShaderProvider = nullptr;
+    AttachedModules.clear();
     Modules.clear();
     ExitSubscription.Reset();
+    AttachSubscription.Reset();
+    DetachSubscription.Reset();
     Bus.Detach( "Runtime" );
     bStarted = false;
-    bStopped = true;
 
     Internal::FEngineRuntimeLoop::UnbindExitSignals();
     Internal::FEngineRuntimeLoop::ResetExitSignal();
@@ -240,6 +315,162 @@ void Lumen::Runtime::FEngineRuntime::OnExitRequested ( const FBusExitRequested &
 {
     static_cast<void>( InEvent );
     RequestExit();
+}
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<void>
+Lumen::Runtime::FEngineRuntime::OnAttachModuleRequested ( const FEngineModuleFactory &InFactory ) noexcept
+{
+    const auto Refuse = [&InFactory] ( const FStringView InReason ) noexcept
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
+                               std::format( "Engine.AttachModule '{}': {}", InFactory.Name, InReason ) );
+    };
+
+    /**
+     * INFO: Checked before building: a refused request constructs nothing.
+     */
+    if ( not InFactory.Create or IsModuleNameTaken( InFactory.Name ) ) [[unlikely]]
+    {
+        return Refuse( "a factory and an available name are required." );
+    }
+
+    TUniquePtr<FEngineModule> Module = InFactory.Create( Bus );
+    if ( Module and Module->GetName() != static_cast<FStringView>( InFactory.Name ) ) [[unlikely]]
+    {
+        Module->Abandon();
+        return Refuse( "the factory built a module with another name." );
+    }
+    return AttachModule( std::move( Module ) );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRuntime::OnDetachModuleRequested ( const FEngineModuleRef &InModule ) noexcept
+{
+    DetachModule( InModule.Name );
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::FEngineRuntime::IsModuleNameTaken ( const FStringView InName ) const noexcept
+{
+    /**
+     * INFO: "Runtime" is the bus owner of this composition root, detached like a module name.
+     */
+    if ( InName.empty() or InName == "Runtime" )
+    {
+        return true;
+    }
+
+    const auto HasName = [InName] ( const TUniquePtr<FEngineModule> &InModule ) noexcept -> Bool
+    {
+        return InModule->GetName() == InName;
+    };
+    Bool bTaken = Algo::AnyOf( Modules, HasName ) or Algo::AnyOf( AttachedModules, HasName );
+
+    Algo::ForEach( PendingModuleChanges, [this, InName, &HasName, &bTaken] ( const FModuleChange &InChange ) noexcept
+    {
+        if ( static_cast<FStringView>( InChange.Name ) != InName )
+        {
+            return;
+        }
+        if ( InChange.Module )
+        {
+            bTaken = true;
+            return;
+        }
+        /** NOTE: A queued detach frees the name only of an attached (or queued) module. */
+        bTaken = Algo::AnyOf( Modules, HasName );
+    } );
+    return bTaken;
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRuntime::ApplyModuleChanges () noexcept
+{
+    /**
+     * INFO: The count is fixed up front: what a starting or stopping module queues waits for the
+     *       next boundary. Entries are popped one at a time so the queue stays an exact picture
+     *       of what is still to come.
+     */
+    for ( USize Remaining = PendingModuleChanges.size(); Remaining > 0ULL; --Remaining )
+    {
+        FModuleChange Change = std::move( PendingModuleChanges.front() );
+        PendingModuleChanges.erase( PendingModuleChanges.begin() );
+        if ( Change.Module )
+        {
+            StartAttachedModule( std::move( Change.Module ) );
+        }
+        else
+        {
+            StopAttachedModule( Change.Name );
+        }
+    }
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRuntime::StartAttachedModule ( TUniquePtr<FEngineModule> InModule ) noexcept
+{
+    /**
+     * INFO: Listed before OnStart so the name is taken while the module starts.
+     */
+    FEngineModule &Module = *InModule;
+    AttachedModules.push_back( std::move( InModule ) );
+    const FString Name( Module.GetName() );
+
+    TRuntimeResult<void> Result = Module.OnStart().AndThen( [this, &Module, &Name] () noexcept -> TRuntimeResult<void>
+    {
+        TExpected<void, FBusWiringError> Validated = Bus.Validate( Name );
+        if ( Validated ) [[likely]]
+        {
+            return {};
+        }
+        Module.OnStop();
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WiringError, std::move( Validated.Error().Message ) );
+    } );
+
+    if ( Result ) [[likely]]
+    {
+        LUMEN_LOG_INFO( LogRuntimeModules, "Module '{}' attached.", Name );
+        Bus.Publish( Topics::Engine::ModuleAttached, FEngineModuleRef{ .Name = Name } );
+        return;
+    }
+
+    std::erase_if( AttachedModules, [&Module] ( const TUniquePtr<FEngineModule> &InAttached ) noexcept -> Bool
+    {
+        return InAttached.Get() == &Module;
+    } );
+    LUMEN_LOG_ERROR( LogRuntimeModules, "Module '{}' not attached: {}", Name, Result.Error().Message );
+    Bus.Publish( Topics::Engine::ModuleAttachFailed, FEngineModuleFailure{ .Name = Name, .Error = std::move( Result.Error() ) } );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRuntime::StopAttachedModule ( const FStringView InName ) noexcept
+{
+    TUniquePtr<FEngineModule> *const Found =
+        Algo::FindIf( AttachedModules, [InName] ( const TUniquePtr<FEngineModule> &InModule ) noexcept -> Bool
+    {
+        return InModule->GetName() == InName;
+    } );
+    if ( Found == nullptr ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogRuntimeModules, "Detach ignored: '{}' is not an attached module.", InName );
+        return;
+    }
+
+    FEngineModule *const Module = Found->Get();
+    Module->OnStop();
+    std::erase_if( AttachedModules, [Module] ( const TUniquePtr<FEngineModule> &InAttached ) noexcept -> Bool
+    {
+        return InAttached.Get() == Module;
+    } );
+    LUMEN_LOG_INFO( LogRuntimeModules, "Module '{}' detached.", InName );
+    Bus.Publish( Topics::Engine::ModuleDetached, FEngineModuleRef{ .Name = FString( InName ) } );
 }
 
 /* */
@@ -308,8 +539,13 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::StartModule
 
 void Lumen::Runtime::FEngineRuntime::StopModules () noexcept
 {
-    for ( USize Index = Modules.size(); Index > 0ULL; --Index )
+    const auto StopReversed = [] ( TVector<TUniquePtr<FEngineModule>> &InModules ) noexcept
     {
-        Modules[Index - 1ULL]->OnStop();
-    }
+        for ( USize Index = InModules.size(); Index > 0ULL; --Index )
+        {
+            InModules[Index - 1ULL]->OnStop();
+        }
+    };
+    StopReversed( AttachedModules );
+    StopReversed( Modules );
 }

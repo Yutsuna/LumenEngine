@@ -186,7 +186,7 @@ Lumen::Bool Lumen::Runtime::Internal::TBusRequestState<TRequest, void, TCallback
 template <typename TPayload>
 void Lumen::Runtime::FEngineBus::Advertise ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept
 {
-    if ( Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic ) ) [[likely]]
+    if ( Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic, InOwner ) ) [[likely]]
     {
         AddAdvertiser( *Topic, InOwner );
     }
@@ -237,7 +237,7 @@ template <typename TPayload> void Lumen::Runtime::FEngineBus::Withdraw ( const T
 template <typename TPayload>
 void Lumen::Runtime::FEngineBus::Advertise ( const TBusCommandTopic<TPayload> &InTopic, FStringView InOwner ) noexcept
 {
-    if ( Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic ) ) [[likely]]
+    if ( Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic, InOwner ) ) [[likely]]
     {
         AddAdvertiser( *Topic, InOwner );
     }
@@ -325,7 +325,7 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusEventTopi
                                                              FStringView InOwner,
                                                              const EBusTopicNeed InNeed ) noexcept
 {
-    Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic );
+    Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic, InOwner );
     return SubscribeToState( Topic, InCallback, InOwner, InNeed, GetReplayValue( Topic ) );
 }
 
@@ -337,7 +337,7 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusEventTopi
                                                              FStringView InOwner,
                                                              const EBusTopicNeed InNeed ) noexcept
 {
-    Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic );
+    Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic, InOwner );
     if ( InContext == nullptr ) [[unlikely]]
     {
         return {};
@@ -356,7 +356,7 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusCommandTo
                                                              FStringView InOwner,
                                                              const EBusTopicNeed InNeed ) noexcept
 {
-    return SubscribeToState( EnsureCommand( InTopic ), InCallback, InOwner, InNeed, nullptr );
+    return SubscribeToState( EnsureCommand( InTopic, InOwner ), InCallback, InOwner, InNeed, nullptr );
 }
 
 /* */
@@ -367,7 +367,7 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Subscribe ( const TBusCommandTo
                                                              FStringView InOwner,
                                                              const EBusTopicNeed InNeed ) noexcept
 {
-    Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic );
+    Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic, InOwner );
     if ( InContext == nullptr ) [[unlikely]]
     {
         return {};
@@ -393,17 +393,18 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Respond ( const TBusRequestTopi
         if ( Existing->RequestToken != RequestToken or Existing->ReplyToken != ReplyToken )
         {
             Existing->bPayloadMismatch = true;
+            Existing->MismatchOwner    = InOwner;
             return {};
         }
 
         /**
-         * INFO: Same-owner resurrection: an entry left detached (module stop/rollback) or
-         *       idle (its subscription released) is replaced by the fresh registration
-         *       below instead of leaving the topic permanently unanswerable.
+         * INFO: An entry left detached (module stop, rollback or live detach) is free for any
+         *       owner, and an idle one (subscription released) for its own: the fresh
+         *       registration below replaces it instead of leaving the topic unanswerable.
          */
 
-        if ( Existing->Owner == InOwner and Existing->DispatchDepth == 0U and
-             ( Existing->bDetached or not Existing->HasResponder() ) )
+        if ( Existing->DispatchDepth == 0U and
+             ( Existing->bDetached or ( Existing->Owner == InOwner and not Existing->HasResponder() ) ) )
         {
             EraseRequest( Existing );
         }
@@ -486,6 +487,7 @@ Lumen::TExpected<TReply, Lumen::Runtime::EBusError> Lumen::Runtime::FEngineBus::
 template <typename TState, typename TFind, typename TInsert>
 TState *Lumen::Runtime::FEngineBus::EnsureChannel ( FStringView InName,
                                                     const EBusTopicRetention InRetention,
+                                                    const FStringView InOwner,
                                                     TFind &&InFind,
                                                     TInsert &&InInsert ) noexcept
 {
@@ -499,6 +501,10 @@ TState *Lumen::Runtime::FEngineBus::EnsureChannel ( FStringView InName,
         if ( Existing->TypeToken != Token )
         {
             Existing->bPayloadMismatch = true;
+            if ( not InOwner.empty() )
+            {
+                Existing->MismatchOwner = InOwner;
+            }
             return nullptr;
         }
         return static_cast<TState *>( Existing );
@@ -520,10 +526,10 @@ TState *Lumen::Runtime::FEngineBus::EnsureChannel ( FStringView InName,
 
 template <typename TPayload>
 Lumen::Runtime::Internal::TBusTopicState<TPayload> *
-Lumen::Runtime::FEngineBus::EnsureTopic ( const TBusEventTopic<TPayload> &InTopic ) noexcept
+Lumen::Runtime::FEngineBus::EnsureTopic ( const TBusEventTopic<TPayload> &InTopic, const FStringView InOwner ) noexcept
 {
     return EnsureChannel<Internal::TBusTopicState<TPayload>>(
-        InTopic.Name, InTopic.Retention,
+        InTopic.Name, InTopic.Retention, InOwner,
         [this] ( const FStringView InName ) noexcept -> Internal::FBusTopic *
     {
         return FindTopic( InName );
@@ -537,10 +543,10 @@ Lumen::Runtime::FEngineBus::EnsureTopic ( const TBusEventTopic<TPayload> &InTopi
 
 template <typename TPayload>
 Lumen::Runtime::Internal::TBusCommandTopicState<TPayload> *
-Lumen::Runtime::FEngineBus::EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic ) noexcept
+Lumen::Runtime::FEngineBus::EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic, const FStringView InOwner ) noexcept
 {
     return EnsureChannel<Internal::TBusCommandTopicState<TPayload>>(
-        InTopic.Name, EBusTopicRetention::None,
+        InTopic.Name, EBusTopicRetention::None, InOwner,
         [this] ( const FStringView InName ) noexcept -> Internal::FBusTopic *
     {
         return FindCommand( InName );

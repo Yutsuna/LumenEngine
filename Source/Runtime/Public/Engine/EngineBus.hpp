@@ -164,6 +164,7 @@ namespace Runtime
             UInt64 TypeToken             = 0ULL;
             EBusTopicRetention Retention = EBusTopicRetention::None;
             Bool bPayloadMismatch        = false;
+            FString MismatchOwner; /**< Last owner that raised the mismatch; its detach clears it. */
             TVector<FStringView> Advertisers;
             TVector<FStringView> RequiredOwners;
 
@@ -259,8 +260,9 @@ namespace Runtime
 
             UInt64 RequestToken = 0ULL;
             UInt64 ReplyToken   = 0ULL;
-            FStringView Owner;
+            FString Owner; /**< Owned: the entry outlives a detached responder. */
             TVector<FStringView> ExtraResponders;
+            FString MismatchOwner;
             Bool bPayloadMismatch = false;
             Bool bDetached        = false;
             UInt32 DispatchDepth  = 0U;
@@ -418,15 +420,23 @@ namespace Runtime
                                                              const FBusRequestContext &InContext = {} ) noexcept;
 
         void Detach ( FStringView InOwner ) noexcept;
-        [[nodiscard]] TExpected<void, FBusWiringError> Validate () const noexcept;
+
+        /**
+         * @brief Reports the first wiring inconsistency.
+         * @param InOwner Restricts the check to what this owner declared (live module attach);
+         *                empty checks the whole graph (startup).
+         */
+        [[nodiscard]] TExpected<void, FBusWiringError> Validate ( FStringView InOwner = {} ) const noexcept;
 
     private:
 
         template <typename TPayload>
-        Internal::TBusTopicState<TPayload> *EnsureTopic ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
+        Internal::TBusTopicState<TPayload> *EnsureTopic ( const TBusEventTopic<TPayload> &InTopic,
+                                                          FStringView InOwner = {} ) noexcept;
 
         template <typename TPayload>
-        Internal::TBusCommandTopicState<TPayload> *EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic ) noexcept;
+        Internal::TBusCommandTopicState<TPayload> *EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic,
+                                                                   FStringView InOwner = {} ) noexcept;
 
         Internal::FBusTopic *FindTopic ( FStringView InName ) noexcept;
         const Internal::FBusTopic *FindTopic ( FStringView InName ) const noexcept;
@@ -449,11 +459,15 @@ namespace Runtime
         [[nodiscard]] TExpected<void, FBusWiringError> ValidateTopicState ( const Internal::FBusTopic &InTopic,
                                                                             const FString &InName,
                                                                             FStringView InKindLabel,
-                                                                            FStringView InRequiredKindLabel ) const noexcept;
+                                                                            FStringView InRequiredKindLabel,
+                                                                            FStringView InOwner ) const noexcept;
 
         template <typename TState, typename TFind, typename TInsert>
-        [[nodiscard]] TState *
-        EnsureChannel ( FStringView InName, EBusTopicRetention InRetention, TFind &&InFind, TInsert &&InInsert ) noexcept;
+        [[nodiscard]] TState *EnsureChannel ( FStringView InName,
+                                              EBusTopicRetention InRetention,
+                                              FStringView InOwner,
+                                              TFind &&InFind,
+                                              TInsert &&InInsert ) noexcept;
 
         template <typename TPayload>
         [[nodiscard]] const TPayload *GetReplayValue ( const Internal::TBusTopicState<TPayload> *InTopicState ) const noexcept;

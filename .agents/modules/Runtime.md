@@ -19,13 +19,24 @@
   and the free `Run(FEngineConfig, const TDelegateCallback<FEngineRuntime &> &)`
   overload that invokes the configure callback (Launch passes its registered
   `GetGameBootstrap()` there) on the freshly built composition root before
-  `Start`. Instances are
+  `Start`. `AttachModule`/`DetachModule`
+  change the composition while running (below). Instances are
   single-run: restarting after `Stop` returns `InvalidState`. The loop
   publishes `Frame.Input`, `Frame.Update`, then `Frame.PreRender` once per
   frame. It honors `RenderingConfig.MaxFrameRate`, `RuntimeConfig.MaxFrames`,
   exit topics and OS signals; shutdown runs in reverse provider order. World
   fixed stepping remains inside `FWorld::Tick`, not in a second Runtime
   scheduler.
+- `Services/EngineModuleService.hpp`: live composition. `Engine.AttachModule` (request,
+  `FEngineModuleFactory`; success means queued), `Engine.DetachModule` (command,
+  `FEngineModuleRef`) and the `Engine.ModuleAttached`/`ModuleDetached`/`ModuleAttachFailed`
+  events. Operations are applied in request order at the frame boundary, before `Frame.Input`,
+  where nothing is being dispatched. An attached module starts after every provider and stops
+  before them; a failed start, or required wiring of its own left unmet
+  (`FEngineBus::Validate( Owner )`), destroys it and leaves nothing on the bus. Names must be
+  unique (`Runtime` is reserved) and only attached modules can be detached: providers and
+  `AddModule` clients are refused with a warning. Detaching a publisher does not revoke its
+  retained values.
 - `Errors/RuntimeError.hpp`: structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
 - `Errors/RuntimeErrorConversion.hpp`: exhaustive `ConvertError` overloads into `FRuntimeError`
@@ -38,7 +49,9 @@
   retention), command topics (`TBusCommandTopic`, fire-and-forget `Send`, no retention,
   drops without a subscriber counted in `GetDroppedCommandCount` and terminally logged
   once per drop episode) and synchronous single-responder requests. Required-wiring
-  validation also rejects payload mismatches and cross-contract name collisions;
+  validation also rejects payload mismatches and cross-contract name collisions
+  (`Validate( Owner )` restricts it to one owner's declarations; detaching the owner that
+  raised a mismatch lifts it, and a detached responder's topic is free for any owner);
   `Publish`/`Send` imply idempotent advertising at module level. Actor-event relays
   (`Relay`): a per-world bounded Core `TCache` of latest events keyed by
   `(slot, event)` with sticky activation at the world's first relay, coalescing of
@@ -160,6 +173,8 @@
 ## Composition, channels and threading
 
 - `FEngineModule` uses the build-provided module identity for its name and owned `Log` category.
+  The name is owned by the module (`GetName()`), so it may come from a transient string; the bus
+  keeps views of it until the module detaches.
   `OnStart`/`OnStop` are the lifecycle entry points; `OnStartImpl`/`OnStopImpl` are the overridable hooks.
   All bus handlers and service requests execute on the game thread. `CallService` is synchronous;
   `Send` delivers an intention without a reply; `Publish` broadcasts a fact or a chosen state projection.
@@ -289,6 +304,9 @@ backend objects remain behind Renderer.
   equivalence), drag gating incl. focus interruption, unscaled wheel, extent resize/guard,
   pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted
   reset, release drain) and owner-closure forwarding gates.
+- `Tests/Functional/Engine/EngineModuleAttachTests.cpp`: next-frame start, full removal and
+  name reuse, taken names, provider detach refusal, isolated wiring failure, factory request,
+  self-detach and scoped bus validation.
 - `Tests/Functional/Engine/OwnedRegistryTests.cpp`: sharing, collisions, casing, release
   during dispatch and reentrant registration from a walk.
 - `Tests/Functional/Engine/EngineModuleRegistrationTests.cpp`: provider release once per topic

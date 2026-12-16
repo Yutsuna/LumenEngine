@@ -100,7 +100,8 @@ Lumen::Runtime::Internal::FEngineRuntimeLoop::FEngineRuntimeLoop ( Lumen::Runtim
 
 /* */
 
-Lumen::Runtime::FEngineRunSummary Lumen::Runtime::Internal::FEngineRuntimeLoop::Run () noexcept
+Lumen::Runtime::FEngineRunSummary
+Lumen::Runtime::Internal::FEngineRuntimeLoop::Run ( const TDelegateCallback<> &InAtFrameBoundary ) noexcept
 {
     const Float64 StartSeconds = HAL::FPlatformTime::Seconds();
     Float64 PreviousSeconds    = StartSeconds;
@@ -150,6 +151,15 @@ Lumen::Runtime::FEngineRunSummary Lumen::Runtime::Internal::FEngineRuntimeLoop::
         Accumulator -= ElapsedSteps * RuntimeConfig.FixedStep;
 
         const FBusFrameTick Tick{ .DeltaSeconds = DeltaSeconds, .Alpha = Accumulator / RuntimeConfig.FixedStep };
+
+        /**
+         * INFO: Frame boundary: nothing is being dispatched, the composition may change.
+         */
+
+        if ( InAtFrameBoundary.Function != nullptr )
+        {
+            InAtFrameBoundary.Function( InAtFrameBoundary.Context );
+        }
 
         /**
          * INFO: Publish frame tick
