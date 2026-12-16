@@ -300,3 +300,31 @@ inline void Lumen::AppendSignedInteger ( FString &InOut, const UInt64 InMagnitud
     }
     InOut += ToString( InMagnitude );
 }
+
+/* */
+
+constexpr Lumen::Bool Lumen::IsHighSurrogate ( const UInt32 InCodeUnit ) noexcept
+{
+    return InCodeUnit >= 0xD800U and InCodeUnit <= 0xDBFFU;
+}
+
+/* */
+
+constexpr Lumen::Bool Lumen::IsLowSurrogate ( const UInt32 InCodeUnit ) noexcept
+{
+    return InCodeUnit >= 0xDC00U and InCodeUnit <= 0xDFFFU;
+}
+
+/* */
+
+constexpr Lumen::UInt32 Lumen::CombineSurrogates ( const UInt32 InHighSurrogate, const UInt32 InLowSurrogate ) noexcept
+{
+    return 0x10000U + ( ( InHighSurrogate - 0xD800U ) << 10U ) + ( InLowSurrogate - 0xDC00U );
+}
+
+/* */
+
+constexpr Lumen::Bool Lumen::IsControlCodePoint ( const UInt32 InCodePoint ) noexcept
+{
+    return InCodePoint < 0x20U or ( InCodePoint >= 0x7FU and InCodePoint <= 0x9FU );
+}

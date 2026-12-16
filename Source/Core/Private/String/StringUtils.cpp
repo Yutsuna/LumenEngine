@@ -51,7 +51,7 @@ inline Lumen::TOptional<FUTF8Lead> ClassifyUTF8Lead ( const Lumen::UInt32 InLead
 /** @brief Checks if the value is a Unicode scalar value: in range and not a UTF-16 surrogate. */
 inline Lumen::Bool IsUnicodeScalar ( const Lumen::UInt32 InCodePoint ) noexcept
 {
-    return InCodePoint <= 0x10FFFFU and ( InCodePoint < 0xD800U or InCodePoint > 0xDFFFU );
+    return InCodePoint <= 0x10FFFFU and not Lumen::IsHighSurrogate( InCodePoint ) and not Lumen::IsLowSurrogate( InCodePoint );
 }
 
 } // namespace
@@ -144,6 +144,29 @@ Lumen::TOptional<Lumen::UInt32> Lumen::DecodeUTF8 ( const FStringView InText, US
 
     InOutOffset += Lead.Length - 1U;
     return TOptional<UInt32>( CodePoint );
+}
+
+/* */
+
+Lumen::TOptional<Lumen::UInt32> Lumen::DecodeUTF16 ( const UInt16 InCodeUnit, UInt16 &InOutHighSurrogate ) noexcept
+{
+    const UInt32 HighSurrogate = InOutHighSurrogate;
+    InOutHighSurrogate         = 0U;
+
+    if ( IsHighSurrogate( InCodeUnit ) )
+    {
+        InOutHighSurrogate = InCodeUnit;
+        return {};
+    }
+    if ( not IsLowSurrogate( InCodeUnit ) ) [[likely]]
+    {
+        return TOptional<UInt32>( static_cast<UInt32>( InCodeUnit ) );
+    }
+    if ( HighSurrogate == 0U )
+    {
+        return {};
+    }
+    return TOptional<UInt32>( CombineSurrogates( HighSurrogate, InCodeUnit ) );
 }
 
 /* */
