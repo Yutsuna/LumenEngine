@@ -7,6 +7,7 @@
 #include <Tests/UnitTest.hpp>
 
 #include <Parser/ParserJSON.hpp>
+#include <Parser/ParserPath.hpp>
 
 #include <cmath>
 
@@ -90,10 +91,12 @@ namespace
         const auto Doc = ReadYAML( "Window:\n  Width: 1280\n  Position:\n    X: 10\n" );
         LUMEN_CHECK_HAS_VALUE( Doc );
 
-        const FParserValue *Window = Doc->Find( "Window" );
-        LUMEN_CHECK_TRUE( Window != nullptr );
-        LUMEN_CHECK_EQ( Window->Find( "Width" )->Magnitude, 1280ULL );
-        LUMEN_CHECK_EQ( Window->Find( "Position" )->Find( "X" )->Magnitude, 10ULL );
+        const FParserValue *Width    = FindPath( *Doc, "Window.Width" );
+        const FParserValue *Position = FindPath( *Doc, "Window.Position.X" );
+        LUMEN_CHECK_TRUE( Width != nullptr );
+        LUMEN_CHECK_TRUE( Position != nullptr );
+        LUMEN_CHECK_EQ( Width->Magnitude, 1280ULL );
+        LUMEN_CHECK_EQ( Position->Magnitude, 10ULL );
     }
 
     LUMEN_TEST( ParserYAML_ReadStructure, BlockSequences )
