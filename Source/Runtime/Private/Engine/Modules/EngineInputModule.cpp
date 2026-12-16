@@ -221,8 +221,12 @@ Lumen::Runtime::FEngineInputModule::OnRegisterAxis ( const FBusRequestContext &I
          */
         const FOwnedCollision &Collision = Registered.Error();
         const FAxisEntry &Stored         = *Axes.Find( Collision.Name );
-        FString Message = std::format( "Input axis action '{}' already registered by '{}' with bindings {}", Collision.Name,
-                                       Collision.Owner, FormatAxisBindings( Stored.Left, Stored.Right, Stored.Up, Stored.Down ) );
+        FString Message =
+            std::format( "Input axis action '{}' already registered by '{}' with bindings {}; '{}' attempted to register '{}' "
+                         "with bindings {}.",
+                         Collision.Name, Collision.Owner, FormatAxisBindings( Stored.Left, Stored.Right, Stored.Up, Stored.Down ),
+                         InContext.Caller, InAction.Name,
+                         FormatAxisBindings( Candidate.Left, Candidate.Right, Candidate.Up, Candidate.Down ) );
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WiringError, std::move( Message ) );
     }
     if ( not Registered->bCreated )
@@ -285,8 +289,11 @@ Lumen::Runtime::FEngineInputModule::OnRegisterButton ( const FBusRequestContext 
     if ( not Registered ) [[unlikely]]
     {
         const FOwnedCollision &Collision = Registered.Error();
-        FString Message = std::format( "Input button action '{}' already registered by '{}' with keys {}", Collision.Name,
-                                       Collision.Owner, FormatKeys( Buttons.Find( Collision.Name )->Keys ) );
+        const FButtonEntry &Stored       = *Buttons.Find( Collision.Name );
+        FString Message                  = std::format(
+            "Input button action '{}' already registered by '{}' with keys {}; '{}' attempted to register '{}' with keys {}.",
+            Collision.Name, Collision.Owner, FormatKeys( Stored.Keys ), InContext.Caller, InAction.Name,
+            FormatKeys( Candidate.Keys ) );
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WiringError, std::move( Message ) );
     }
     if ( Registered->bCreated )
