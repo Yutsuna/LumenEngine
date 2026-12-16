@@ -17,6 +17,7 @@
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineConfig.hpp>
 #include <Errors/RuntimeError.hpp>
+#include <Services/EngineModuleService.hpp>
 #include <Services/ShaderService.hpp>
 
 namespace Lumen
@@ -56,6 +57,22 @@ namespace Runtime
         [[nodiscard]] TRuntimeResult<void> AddModule ( TUniquePtr<FEngineModule> InModule ) noexcept;
 
         /**
+         * @brief Queues a module to be started while running (also Topics::Engine::AttachModule).
+         * @details It starts at the next frame boundary, before Frame.Input, after every provider.
+         *          A failed start or unmet required wiring destroys it and is reported on
+         *          Topics::Engine::ModuleAttachFailed.
+         * @return InvalidState when stopped, null, or the name is already taken.
+         */
+        [[nodiscard]] TRuntimeResult<void> AttachModule ( TUniquePtr<FEngineModule> InModule ) noexcept;
+
+        /**
+         * @brief Queues the stop and destruction of an attached module (also Topics::Engine::DetachModule).
+         * @details Only modules that came through AttachModule can leave: providers and modules
+         *          added by AddModule are refused at the frame boundary with a warning.
+         */
+        void DetachModule ( FStringView InName ) noexcept;
+
+        /**
          * @brief Registers one shader manifest with the Shader provider.
          * @details May be called before or after Start; manifests accumulated through the
          *          bootstrap registry are drained by Start through this same entry point.
@@ -78,18 +95,45 @@ namespace Runtime
 
     private:
 
+        /**
+         * @struct FModuleChange
+         * @brief One queued operation: attach Module, or detach Name when Module is null.
+         */
+        struct FModuleChange final
+        {
+            FString Name;
+            TUniquePtr<FEngineModule> Module;
+        };
+
+    private:
+
         void PopulateModules ();
         TRuntimeResult<void> StartModules () noexcept;
         void StopModules () noexcept;
         void OnExitRequested ( const FBusExitRequested &InEvent ) noexcept;
+
+        [[nodiscard]] TRuntimeResult<void> OnAttachModuleRequested ( const FEngineModuleFactory &InFactory ) noexcept;
+        void OnDetachModuleRequested ( const FEngineModuleRef &InModule ) noexcept;
+
+        /** @brief True when InName is running or will be once the queue is applied. */
+        [[nodiscard]] Bool IsModuleNameTaken ( FStringView InName ) const noexcept;
+
+        /** @brief Frame boundary: applies the operations queued so far, in request order. */
+        void ApplyModuleChanges () noexcept;
+        void StartAttachedModule ( TUniquePtr<FEngineModule> InModule ) noexcept;
+        void StopAttachedModule ( FStringView InName ) noexcept;
 
     private:
 
         FEngineConfig Config;
         FEngineBus Bus;
         TVector<TUniquePtr<FEngineModule>> Modules;
+        TVector<TUniquePtr<FEngineModule>> AttachedModules; /**< Started after Modules, stopped before. */
+        TVector<FModuleChange> PendingModuleChanges;
         FEngineShaderModule *ShaderProvider = nullptr;
         FSubscription ExitSubscription;
+        FSubscription AttachSubscription;
+        FSubscription DetachSubscription;
         Bool bStarted       = false;
         Bool bStopped       = false;
         Bool bExitRequested = false;

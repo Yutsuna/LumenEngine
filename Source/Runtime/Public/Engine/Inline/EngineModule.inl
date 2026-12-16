@@ -132,7 +132,7 @@ inline Lumen::Runtime::FEngineModule::FEngineModule ( FEngineBus &InBus ) noexce
 /* */
 
 inline Lumen::Runtime::FEngineModule::FEngineModule ( FEngineBus &InBus, const FStringView InName ) noexcept
-    : Log( InName ), Bus( &InBus ), Name( InName )
+    : NameStorage( InName ), Log( static_cast<FStringView>( NameStorage ) ), Bus( &InBus ), Name( NameStorage )
 {
     /* */
 }
@@ -178,6 +178,20 @@ inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::OnSta
         }
     }
     return Result;
+}
+
+/* */
+
+inline Lumen::FStringView Lumen::Runtime::FEngineModule::GetName () const noexcept
+{
+    return Name;
+}
+
+/* */
+
+inline void Lumen::Runtime::FEngineModule::Abandon () noexcept
+{
+    Bus = nullptr;
 }
 
 /* */

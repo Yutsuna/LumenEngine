@@ -51,7 +51,8 @@ namespace Runtime
 
         public:
 
-            [[nodiscard]] FEngineRunSummary Run () noexcept;
+            /** @brief Runs frames; InAtFrameBoundary is invoked at the head of each, before Frame.Input. */
+            [[nodiscard]] FEngineRunSummary Run ( const TDelegateCallback<> &InAtFrameBoundary ) noexcept;
 
             static void BindExitSignals () noexcept;
             static void UnbindExitSignals () noexcept;
