@@ -123,6 +123,27 @@ void AppendUTF8 ( FString &InOut, UInt32 InCodePoint );
  */
 [[nodiscard]] CORE_EXPORT TOptional<UInt32> DecodeUTF8 ( FStringView InText, USize &InOutOffset ) noexcept;
 
+/** @brief Checks if the value is a UTF-16 high (leading) surrogate. */
+[[nodiscard]] constexpr Bool IsHighSurrogate ( UInt32 InCodeUnit ) noexcept;
+
+/** @brief Checks if the value is a UTF-16 low (trailing) surrogate. */
+[[nodiscard]] constexpr Bool IsLowSurrogate ( UInt32 InCodeUnit ) noexcept;
+
+/** @brief Combines a high and a low surrogate, both already checked, into their supplementary code point. */
+[[nodiscard]] constexpr UInt32 CombineSurrogates ( UInt32 InHighSurrogate, UInt32 InLowSurrogate ) noexcept;
+
+/** @brief Checks if the code point is a C0 or C1 control character, DEL included. */
+[[nodiscard]] constexpr Bool IsControlCodePoint ( UInt32 InCodePoint ) noexcept;
+
+/**
+ * @brief Decodes a UTF-16 stream delivered one code unit at a time.
+ * @param InCodeUnit The next code unit.
+ * @param InOutHighSurrogate The high surrogate still awaiting its pair, zero when none; owned by the caller.
+ * @return The completed code point; empty while a pair is incomplete or for a lone low surrogate. A high surrogate
+ *         not followed by a low one is dropped.
+ */
+[[nodiscard]] CORE_EXPORT TOptional<UInt32> DecodeUTF16 ( UInt16 InCodeUnit, UInt16 &InOutHighSurrogate ) noexcept;
+
 /** @brief Appends "true" or "false" to the output string. */
 void AppendBool ( FString &InOut, Bool bInValue );
 

@@ -23,7 +23,10 @@
 
     #include <Meta/Reflection.hpp>
 
+    #include <String/StringUtils.hpp>
+
     #include <Algo/Find.hpp>
+    #include <Algo/ForEach.hpp>
 
     #include <SDL3/SDL.h>
     #include <SDL3/SDL_events.h>
@@ -707,6 +710,7 @@ void Lumen::FLinuxApplication::InitializeWindow ( const TSharedRef<FGenericWindo
     {
         MainWindow = InWindow;
     }
+    ApplyTextInputState( *LinuxWindow );
 }
 
 void Lumen::FLinuxApplication::Shutdown () noexcept
@@ -723,6 +727,16 @@ void Lumen::FLinuxApplication::Shutdown () noexcept
     {
         GLinuxApplication.store( nullptr, std::memory_order_release );
     }
+}
+
+void Lumen::FLinuxApplication::SetTextInputEnabled ( const Bool bInEnabled ) noexcept
+{
+    FGenericApplication::SetTextInputEnabled( bInEnabled );
+
+    Algo::ForEach( Windows, [this] ( const TSharedRef<FLinuxWindow> &Window ) noexcept
+    {
+        ApplyTextInputState( *Window );
+    } );
 }
 
 void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noexcept
@@ -744,6 +758,9 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         WindowId = InEvent.key.windowID;
+        break;
+    case SDL_EVENT_TEXT_INPUT:
+        WindowId = InEvent.text.windowID;
         break;
     case SDL_EVENT_MOUSE_MOTION:
         WindowId = InEvent.motion.windowID;
@@ -810,6 +827,19 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
     case SDL_EVENT_KEY_UP:
         MessageHandler->OnKeyUp( MakeSDLKeyEvent( InEvent.key ) );
         break;
+    case SDL_EVENT_TEXT_INPUT:
+    {
+        const FStringView Text( InEvent.text.text );
+        for ( USize Offset = 0U; Offset < Text.size(); )
+        {
+            DecodeUTF8( Text, Offset )
+                .Inspect( [this] ( const UInt32 InCodePoint ) noexcept
+            {
+                DispatchTextInput( InCodePoint );
+            } );
+        }
+        break;
+    }
     case SDL_EVENT_MOUSE_MOTION:
         MessageHandler->OnMouseMove( static_cast<Int32>( InEvent.motion.x ), static_cast<Int32>( InEvent.motion.y ) );
         break;
@@ -841,6 +871,21 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
 void Lumen::FLinuxApplication::PumpMessages ( const Float64 LUMEN_UNUSED DeltaTime ) noexcept
 {
     FLinuxBackend::PumpSDLMessagesQueue();
+}
+
+void Lumen::FLinuxApplication::ApplyTextInputState ( const FLinuxWindow &InWindow ) const noexcept
+{
+    SDL_Window *const Handle = InWindow.GetOSWindowHandle();
+    if ( Handle == nullptr )
+    {
+        return;
+    }
+
+    const Bool bApplied = IsTextInputEnabled() ? SDL_StartTextInput( Handle ) : SDL_StopTextInput( Handle );
+    if ( not bApplied ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogLinuxApplication, "Failed to change the SDL text input state: {}", SDL_GetError() );
+    }
 }
 
 Lumen::TOptional<Lumen::TSharedRef<Lumen::FLinuxWindow>>

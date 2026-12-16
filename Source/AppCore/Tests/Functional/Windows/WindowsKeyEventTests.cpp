@@ -1,6 +1,6 @@
 /**
  * @file WindowsKeyEventTests.cpp
- * @brief Win32 keyboard messages to neutral key events, through a real hidden window.
+ * @brief Win32 keyboard and character messages to neutral events, through a real hidden window.
  */
 
 #include <Core/CoreDefinitions.hpp>
@@ -9,6 +9,7 @@
 #if defined( LUMEN_PLATFORM_WINDOWS )
 
     #include <Generic/GenericApplicationMessageHandler.hpp>
+    #include <Templates/Vector.hpp>
     #include <Windows/WindowsApplication.hpp>
     #include <Windows/WindowsWindow.hpp>
 
@@ -32,9 +33,25 @@ namespace
             Up = InEvent;
         }
 
+        void OnTextInput ( const UInt32 InCodePoint ) noexcept override
+        {
+            Text.push_back( InCodePoint );
+        }
+
         FGenericKeyEvent Down;
         FGenericKeyEvent Up;
+        TVector<UInt32> Text;
     };
+
+    [[nodiscard]] HWND MakeHiddenWindow ( FWindowsApplication &InApplication )
+    {
+        const TSharedRef<FGenericWindowDescription> Description = MakeShared<FGenericWindowDescription>();
+        Description->bIsVisible                                 = false;
+        const TSharedRef<FGenericWindow> Window                 = InApplication.MakeWindow();
+        InApplication.InitializeWindow( Window, Description, nullptr, false );
+
+        return StaticCastSharedRef<FWindowsWindow>( Window )->GetOSWindowHandle();
+    }
 
     LUMEN_TEST( WindowsApplicationEvents, KeyMessagesCarryLayoutPhysicalKeyAndModifiers )
     {
@@ -42,12 +59,7 @@ namespace
         const TSharedRef<FKeyRecordingHandler> Handler = MakeShared<FKeyRecordingHandler>();
         Application.SetMessageHandler( Handler );
 
-        const TSharedRef<FGenericWindowDescription> Description = MakeShared<FGenericWindowDescription>();
-        Description->bIsVisible                                 = false;
-        const TSharedRef<FGenericWindow> Window                 = Application.MakeWindow();
-        Application.InitializeWindow( Window, Description, nullptr, false );
-
-        HWND Handle = StaticCastSharedRef<FWindowsWindow>( Window )->GetOSWindowHandle();
+        HWND Handle = MakeHiddenWindow( Application );
         LUMEN_CHECK_TRUE( Handle != nullptr );
 
         /**
@@ -74,6 +86,49 @@ namespace
         LUMEN_CHECK_EQ( Handler->Up.PhysicalKey, EKeys::GraveAccent );
         LUMEN_CHECK_TRUE( Handler->Up.Modifiers == EModifierKey::None );
         LUMEN_CHECK_FALSE( Handler->Up.bIsRepeated );
+
+        Application.Shutdown();
+    }
+
+    LUMEN_TEST( WindowsApplicationEvents, CharacterMessagesBecomeCodePointsWhileTextInputIsEnabled )
+    {
+        FWindowsApplication Application;
+        const TSharedRef<FKeyRecordingHandler> Handler = MakeShared<FKeyRecordingHandler>();
+        Application.SetMessageHandler( Handler );
+
+        HWND Handle = MakeHiddenWindow( Application );
+        LUMEN_CHECK_TRUE( Handle != nullptr );
+
+        const auto Type = [Handle] ( const UInt16 InCodeUnit ) noexcept
+        {
+            SendMessageW( Handle, WM_CHAR, InCodeUnit, 0 );
+        };
+
+        /** NOTE: Disabled by default. */
+        Type( u'a' );
+        LUMEN_CHECK_TRUE( Handler->Text.empty() );
+
+        Application.SetTextInputEnabled( true );
+
+        /** NOTE: Backspace, Enter, Escape and Ctrl+Backspace arrive as characters too: they stay key events only. */
+        Type( 0x08U );
+        Type( 0x0DU );
+        Type( 0x1BU );
+        Type( 0x7FU );
+        LUMEN_CHECK_TRUE( Handler->Text.empty() );
+
+        Type( u'a' );
+        Type( 0x00B2U );
+        Type( 0xD83DU );
+        Type( 0xDE00U );
+        LUMEN_CHECK_EQ( Handler->Text.size(), 3U );
+        LUMEN_CHECK_EQ( Handler->Text[0], 0x61U );
+        LUMEN_CHECK_EQ( Handler->Text[1], 0xB2U );
+        LUMEN_CHECK_EQ( Handler->Text[2], 0x1F600U );
+
+        Application.SetTextInputEnabled( false );
+        Type( u'b' );
+        LUMEN_CHECK_EQ( Handler->Text.size(), 3U );
 
         Application.Shutdown();
     }

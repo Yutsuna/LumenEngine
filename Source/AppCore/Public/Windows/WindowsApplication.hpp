@@ -85,6 +85,7 @@ private:
     TVector<TSharedRef<FWindowsWindow>> Windows;
     HINSTANCE InstanceHandle    = nullptr;
     Bool bWindowClassRegistered = false;
+    UInt16 PendingHighSurrogate = 0U; /**< WM_CHAR delivers a supplementary character as two messages. */
 };
 
 extern APPCORE_EXPORT TAtomic<FWindowsApplication *> GWindowsApplication;

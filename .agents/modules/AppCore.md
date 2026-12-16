@@ -39,6 +39,17 @@ Physical keys come from the single table in
 `Private/Generic/PhysicalKeyTables.cpp`, shared by Win32 (set 1 scan codes) and
 SDL (USB HID usages): add a key there, never in a platform file.
 
+## Text input
+
+`OnTextInput` receives one Unicode code point per typed character, separately
+from key events (a single press usually produces both). It is off by default:
+`FGenericApplication::SetTextInputEnabled` controls it on every platform, and
+`DispatchTextInput` is the only delivery path (it also drops control
+characters, which stay key events only). Win32 feeds it from `WM_CHAR`
+(`DecodeUTF16` pairs the surrogates); SDL from `SDL_EVENT_TEXT_INPUT`, with
+`SDL_StartTextInput`/`SDL_StopTextInput` applied per window. IME composition
+preview is not exposed.
+
 ## Notes for agents
 
 - Window/application types are `F`-prefixed framework objects, the scene
