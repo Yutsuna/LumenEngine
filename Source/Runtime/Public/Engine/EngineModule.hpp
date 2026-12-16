@@ -149,6 +149,16 @@ namespace Runtime
                                                        EBusTopicNeed InNeed = EBusTopicNeed::Optional ) noexcept;
 
         /**
+         * @brief Takes exclusive input capture from the Input provider (see Topics::Input).
+         * @details Idempotent for the holder; fails naming the holder otherwise, or when no
+         *          provider is registered. Released by ReleaseInputCapture, stop and rollback.
+         */
+        [[nodiscard]] TRuntimeResult<void> CaptureInput () noexcept;
+
+        /** @brief Releases the capture taken by CaptureInput; no-op when this module holds none. */
+        void ReleaseInputCapture () noexcept;
+
+        /**
          * @brief Routes a command topic to one typed actor mailbox: Send journals the payload
          *        to the actor for the next tick, with no pre-validation at routing time.
          * @details Compile error if TActorType does not list TMessage in its Messages. The
@@ -248,6 +258,7 @@ namespace Runtime
         TVector<FSubscription> Subscriptions;
         TVector<TUniquePtr<Internal::FModuleBinding>> Bindings;
         UInt32 RegisteredInputActions = 0U;
+        Bool bHoldsInputCapture       = false;
         Bool bStarted                 = false;
         Bool bStopped                 = false;
     };
