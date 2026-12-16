@@ -80,6 +80,13 @@ public:
 
     /** @brief Called when a key is released */
     virtual void OnKeyUp ( const FGenericKeyEvent &InEvent ) noexcept;
+
+public:
+
+    /** Text message handler */
+
+    /** @brief Called for each typed character (never a control character), while text input is enabled. */
+    virtual void OnTextInput ( UInt32 InCodePoint ) noexcept;
 };
 
 } // namespace Lumen

@@ -7,6 +7,7 @@
 #include <Generic/GenericWindow.hpp>
 #include <Linux/LinuxApplication.hpp>
 #include <Linux/LinuxWindow.hpp>
+#include <Templates/Vector.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
@@ -47,7 +48,13 @@ namespace
             KeyDown = InEvent;
         }
 
+        void OnTextInput ( const UInt32 InCodePoint ) noexcept override
+        {
+            Text.push_back( InCodePoint );
+        }
+
         FGenericKeyEvent KeyDown;
+        TVector<UInt32> Text;
         Int32 MouseX                         = 0;
         Int32 MouseY                         = 0;
         Int32 WheelDelta                     = 0;
@@ -97,6 +104,16 @@ namespace
         LUMEN_CHECK_EQ( Handler->KeyDown.Key, EKeys::Apostrophe );
         LUMEN_CHECK_EQ( Handler->KeyDown.PhysicalKey, EKeys::GraveAccent );
         LUMEN_CHECK_TRUE( Handler->KeyDown.Modifiers == EModifierKey::Shift );
+
+        Application.SetTextInputEnabled( true );
+        Event               = SDL_Event{};
+        Event.type          = SDL_EVENT_TEXT_INPUT;
+        Event.text.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
+        Event.text.text     = "\xC2\xB2\xF0\x9F\x98\x80";
+        Application.AddPendingEvent( Event );
+        LUMEN_CHECK_EQ( Handler->Text.size(), 2U );
+        LUMEN_CHECK_EQ( Handler->Text[0], 0xB2U );
+        LUMEN_CHECK_EQ( Handler->Text[1], 0x1F600U );
 
         Event                 = SDL_Event{};
         Event.type            = SDL_EVENT_MOUSE_MOTION;

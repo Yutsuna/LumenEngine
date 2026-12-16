@@ -84,3 +84,12 @@ void Lumen::FGenericApplicationMessageHandler::OnKeyUp ( const FGenericKeyEvent 
 {
     /** Empty */
 }
+
+/**
+ * INFO: Text messages.
+ */
+
+void Lumen::FGenericApplicationMessageHandler::OnTextInput ( const UInt32 LUMEN_UNUSED InCodePoint ) noexcept
+{
+    /** Empty */
+}

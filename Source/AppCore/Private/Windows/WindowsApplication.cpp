@@ -21,6 +21,8 @@
 
     #include <Meta/Reflection.hpp>
 
+    #include <String/StringUtils.hpp>
+
     #include <Algo/Find.hpp>
 
 Lumen::TAtomic<Lumen::FWindowsApplication *> Lumen::GWindowsApplication{ nullptr };
@@ -636,6 +638,16 @@ LRESULT Lumen::FWindowsApplication::ProcessMessage ( HWND InWindowHandle,
         {
             break;
         }
+        return 0;
+    }
+
+    case WM_CHAR:
+    {
+        DecodeUTF16( static_cast<UInt16>( InWParam ), PendingHighSurrogate )
+            .Inspect( [this] ( const UInt32 InCodePoint ) noexcept
+        {
+            DispatchTextInput( InCodePoint );
+        } );
         return 0;
     }
 
