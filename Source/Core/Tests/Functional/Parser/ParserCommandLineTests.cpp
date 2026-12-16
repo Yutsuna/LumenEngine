@@ -4,6 +4,7 @@
  */
 
 #include <Parser/ParserCommandLine.hpp>
+#include <Parser/ParserPath.hpp>
 #include <Tests/UnitTest.hpp>
 
 /**
@@ -36,10 +37,12 @@ namespace
         const auto Doc         = ReadCommandLine( 3, Argv );
         LUMEN_CHECK_HAS_VALUE( Doc );
 
-        const FParserValue *Window = Doc->Find( "Window" );
-        LUMEN_CHECK_TRUE( Window != nullptr );
-        LUMEN_CHECK_EQ( Window->Find( "Width" )->Text, "1280" );
-        LUMEN_CHECK_EQ( Window->Find( "Position" )->Find( "X" )->Text, "10" );
+        const FParserValue *Width    = FindPath( *Doc, "Window.Width" );
+        const FParserValue *Position = FindPath( *Doc, "Window.Position.X" );
+        LUMEN_CHECK_TRUE( Width != nullptr );
+        LUMEN_CHECK_TRUE( Position != nullptr );
+        LUMEN_CHECK_EQ( Width->Text, "1280" );
+        LUMEN_CHECK_EQ( Position->Text, "10" );
     }
 
     LUMEN_TEST( ParserCommandLine_Read, BareFlagMeansTrue )

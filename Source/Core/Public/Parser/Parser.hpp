@@ -13,6 +13,7 @@
 #include <Parser/ParserCommandLine.hpp>
 #include <Parser/ParserDeserialize.hpp>
 #include <Parser/ParserJSON.hpp>
+#include <Parser/ParserPath.hpp>
 #include <Parser/ParserTOML.hpp>
 #include <Parser/ParserYAML.hpp>
 

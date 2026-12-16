@@ -19,9 +19,12 @@ Driver compilation stays authoritative at session-open time.
 
 ## Boundary contract
 
-- CLI: `--forward <path> --name <program> --stamp <path> <vertex> <pixel>`.
-  The header path is explicit (no executable-directory or cwd assumption), so
-  the tool behaves identically from any working directory.
+- CLI: `--ForwardPath=<path> --ProgramName=<program> --VertexPath=<vert> --PixelPath=<frag> --StampPath=<stamp>`
+  (all five required, bound through `Parser::FromCommandLine` like `Launch`;
+  keys are case-insensitive, unknown flags fail, and `--help`/`-h` prints the
+  reflection-generated schema). The header path is explicit (no
+  executable-directory or cwd assumption), so the tool behaves identically
+  from any working directory.
 - Wiring keys: modules declare `ShaderFiles` (paired `.vert`/`.frag` files);
   the pass validates pairs/duplicates/extensions at configure time, stages
   module-scoped copies (`<Module>.resources/<file>`, suffix from

@@ -7,6 +7,7 @@
 #include <Tests/UnitTest.hpp>
 
 #include <Parser/ParserJSON.hpp>
+#include <Parser/ParserPath.hpp>
 
 #include <cmath>
 
@@ -133,10 +134,12 @@ namespace
         LUMEN_CHECK_HAS_VALUE( Doc );
 
         LUMEN_CHECK_EQ( Doc->Find( "Top" )->Magnitude, 1ULL );
-        const FParserValue *Window = Doc->Find( "Window" );
-        LUMEN_CHECK_TRUE( Window != nullptr );
-        LUMEN_CHECK_EQ( Window->Find( "Width" )->Magnitude, 1280ULL );
-        LUMEN_CHECK_EQ( Window->Find( "Position" )->Find( "X" )->Magnitude, 10ULL );
+        const FParserValue *Width    = FindPath( *Doc, "Window.Width" );
+        const FParserValue *Position = FindPath( *Doc, "Window.Position.X" );
+        LUMEN_CHECK_TRUE( Width != nullptr );
+        LUMEN_CHECK_TRUE( Position != nullptr );
+        LUMEN_CHECK_EQ( Width->Magnitude, 1280ULL );
+        LUMEN_CHECK_EQ( Position->Magnitude, 10ULL );
     }
 
     LUMEN_TEST( ParserTOML_ReadStructure, DottedKeyAssignments )
@@ -144,7 +147,9 @@ namespace
         const auto Doc = ReadTOML( "Window.Width = 1920\n\"Quoted Key\" = 5\n" );
         LUMEN_CHECK_HAS_VALUE( Doc );
 
-        LUMEN_CHECK_EQ( Doc->Find( "Window" )->Find( "Width" )->Magnitude, 1920ULL );
+        const FParserValue *Width = FindPath( *Doc, "Window.Width" );
+        LUMEN_CHECK_TRUE( Width != nullptr );
+        LUMEN_CHECK_EQ( Width->Magnitude, 1920ULL );
         LUMEN_CHECK_EQ( Doc->Find( "Quoted Key" )->Magnitude, 5ULL );
     }
 
