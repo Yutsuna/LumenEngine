@@ -10,6 +10,7 @@
 #include <Generic/GenericApplicationInput.hpp>
 
 #include <HAL/PlatformTime.hpp>
+#include <Parser/ParserValue.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <RuntimeExport.hpp>
 #include <String/String.hpp>
@@ -141,6 +142,12 @@ namespace Runtime
         FWindowConfig WindowConfig;
         FInputConfig InputConfig;
         FRuntimeConfig RuntimeConfig;
+
+        /**
+         * @brief One untyped section per plugin ("PluginConfigs.<Plugin>.<Field>"), read by the plugin itself.
+         * @details Kept as parsed so Runtime needs no plugin type (see ReadPluginConfig).
+         */
+        Parser::FParserValue PluginConfigs;
     };
 
 } // namespace Runtime

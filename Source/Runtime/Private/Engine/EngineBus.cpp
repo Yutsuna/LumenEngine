@@ -36,8 +36,7 @@ inline void RemoveOwner ( Lumen::TVector<Lumen::FStringView> &InOwners, const Lu
 
 /* */
 
-Lumen::Bool ContainsOwner ( const Lumen::TVector<Lumen::FStringView> &InOwners,
-                                          const Lumen::FStringView InOwner ) noexcept
+Lumen::Bool ContainsOwner ( const Lumen::TVector<Lumen::FStringView> &InOwners, const Lumen::FStringView InOwner ) noexcept
 {
     return Lumen::Algo::AnyOf( InOwners, [InOwner] ( const Lumen::FStringView InOther ) noexcept -> Lumen::Bool
     {
@@ -60,8 +59,7 @@ template <typename TChannel> void ClearMismatch ( TChannel &InChannel, const Lum
 /* */
 
 /** @brief True when a scoped validation (non-empty owner) must look at this channel. */
-Lumen::Bool IsDeclaredBy ( const Lumen::Runtime::Internal::FBusTopic &InTopic,
-                                         const Lumen::FStringView InOwner ) noexcept
+Lumen::Bool IsDeclaredBy ( const Lumen::Runtime::Internal::FBusTopic &InTopic, const Lumen::FStringView InOwner ) noexcept
 {
     return InOwner.empty() or InTopic.MismatchOwner == InOwner or ContainsOwner( InTopic.Advertisers, InOwner ) or
            ContainsOwner( InTopic.RequiredOwners, InOwner );
@@ -69,8 +67,7 @@ Lumen::Bool IsDeclaredBy ( const Lumen::Runtime::Internal::FBusTopic &InTopic,
 
 /* */
 
-Lumen::Bool IsDeclaredBy ( const Lumen::Runtime::Internal::FBusRequest &InRequest,
-                                         const Lumen::FStringView InOwner ) noexcept
+Lumen::Bool IsDeclaredBy ( const Lumen::Runtime::Internal::FBusRequest &InRequest, const Lumen::FStringView InOwner ) noexcept
 {
     return InOwner.empty() or InRequest.Owner == InOwner or InRequest.MismatchOwner == InOwner or
            ContainsOwner( InRequest.ExtraResponders, InOwner );

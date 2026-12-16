@@ -4,6 +4,8 @@
  */
 
 #include <Engine/EngineModule.hpp>
+#include <Engine/EnginePlugin.hpp>
+#include <Engine/EnginePluginOrder.hpp>
 #include <Engine/EngineRuntime.hpp>
 #include <Engine/EngineRuntimeLoop.hpp>
 
@@ -21,6 +23,7 @@
 #include <Algo/ForEach.hpp>
 #include <Errors/RuntimeErrorConversion.hpp>
 #include <Logging/Logger.hpp>
+#include <String/StringUtils.hpp>
 
 #include <cmath>
 #include <format>
@@ -83,6 +86,7 @@ Lumen::Runtime::FEngineRuntime::FEngineRuntime ( FEngineConfig InConfig ) noexce
      *       through AddModule always start after them.
      */
     PopulateModules();
+    ProviderCount = Modules.size();
 }
 
 /* */
@@ -187,6 +191,14 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::Start () no
 
     bExitRequested = false;
     bInterrupted   = false;
+
+    TRuntimeResult<void> Composed = ComposePlugins();
+    if ( not Composed ) [[unlikely]]
+    {
+        FRuntimeError Error = std::move( Composed ).Error();
+        Stop();
+        return MakeUnexpected( std::move( Error ) );
+    }
 
     Internal::FEngineRuntimeLoop::ResetExitSignal();
     Internal::FEngineRuntimeLoop::BindExitSignals();
@@ -507,6 +519,57 @@ void Lumen::Runtime::FEngineRuntime::PopulateModules ()
 
     Modules.emplace_back( MakeUnique<FEngineRendererModule>( Bus, Config, EnvironmentProvider, ShaderProvider ) );
     Modules.emplace_back( MakeUnique<FEngineOrbitModule>( Bus, Config ) );
+}
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::ComposePlugins () noexcept
+{
+    const TSpan<const FEnginePluginDesc> Plugins = GetEnginePlugins();
+    LUMEN_EXPECT( Order, Internal::OrderEnginePlugins( Plugins ) );
+
+    USize InsertAt = ProviderCount;
+    for ( const UInt32 PluginIndex : Order )
+    {
+        const FEnginePluginDesc &Plugin = Plugins[PluginIndex];
+        if ( IsModuleNameTaken( Plugin.Name ) ) [[unlikely]]
+        {
+            return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::WiringError,
+                                   std::format( "Plugin '{}': the module name is not available.", Plugin.Name ) );
+        }
+
+        TUniquePtr<FEngineModule> Module = Plugin.Create( Bus, Config );
+        if ( not Module )
+        {
+            LUMEN_LOG_INFO( LogRuntimeModules, "Plugin '{}' left out of this composition.", Plugin.Name );
+            continue;
+        }
+        if ( Module->GetName() != Plugin.Name ) [[unlikely]]
+        {
+            Module->Abandon();
+            return RuntimeFailure( ERuntimeStage::PreInit, ERuntimeErrorCode::WiringError,
+                                   std::format( "Plugin '{}': the factory built a module with another name.", Plugin.Name ) );
+        }
+        Modules.insert( Modules.begin() + static_cast<ISize>( InsertAt ), std::move( Module ) );
+        ++InsertAt;
+        LUMEN_LOG_INFO( LogRuntimeModules, "Plugin '{}' composed.", Plugin.Name );
+    }
+
+    /**
+     * INFO: A section nobody reads is most likely a misspelled plugin name.
+     */
+    Algo::ForEach( Config.PluginConfigs.Keys, [Plugins] ( const FString &InSection ) noexcept
+    {
+        const Bool bKnown = Algo::AnyOf( Plugins, [&InSection] ( const FEnginePluginDesc &InPlugin ) noexcept -> Bool
+        {
+            return EqualsIgnoreCase( InPlugin.Name, InSection );
+        } );
+        if ( not bKnown ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeModules, "PluginConfigs.{} ignored: no linked plugin has that name.", InSection );
+        }
+    } );
+    return {};
 }
 
 /* */

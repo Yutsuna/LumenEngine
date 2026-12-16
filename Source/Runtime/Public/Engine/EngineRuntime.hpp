@@ -53,7 +53,7 @@ namespace Runtime
 
     public:
 
-        /** @brief Adds a module to the runtime. */
+        /** @brief Adds a client module, started after the engine providers and the linked plugins. */
         [[nodiscard]] TRuntimeResult<void> AddModule ( TUniquePtr<FEngineModule> InModule ) noexcept;
 
         /**
@@ -108,6 +108,10 @@ namespace Runtime
     private:
 
         void PopulateModules ();
+
+        /** @brief Inserts the registered plugins between the engine providers and the client modules. */
+        [[nodiscard]] TRuntimeResult<void> ComposePlugins () noexcept;
+
         TRuntimeResult<void> StartModules () noexcept;
         void StopModules () noexcept;
         void OnExitRequested ( const FBusExitRequested &InEvent ) noexcept;
@@ -131,6 +135,7 @@ namespace Runtime
         TVector<TUniquePtr<FEngineModule>> AttachedModules; /**< Started after Modules, stopped before. */
         TVector<FModuleChange> PendingModuleChanges;
         FEngineShaderModule *ShaderProvider = nullptr;
+        USize ProviderCount                 = 0ULL; /**< Leading entries of Modules owned by the engine itself. */
         FSubscription ExitSubscription;
         FSubscription AttachSubscription;
         FSubscription DetachSubscription;
