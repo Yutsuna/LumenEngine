@@ -260,7 +260,14 @@ foreach ModuleDefinition : ModuleDefinitions
                 ModuleName + '_' + ShaderStem + '_cook',
                 input : [ ShaderProgram.get('Vertex'), ShaderProgram.get('Pixel'), files(ForwardGlslPath) ],
                 output : ModuleName + '_' + ShaderStem + '.cook',
-                command : [ ShaderTestExe, '--forward', ForwardGlslPath, '--name', ShaderStem, '@INPUT0@', '@INPUT1@', '--stamp', '@OUTPUT@' ],
+                command : [
+                    ShaderTestExe,
+                    '--ForwardPath=' + ForwardGlslPath,
+                    '--ProgramName=' + ShaderStem,
+                    '--VertexPath=@INPUT0@',
+                    '--PixelPath=@INPUT1@',
+                    '--StampPath=@OUTPUT@',
+                ],
                 build_by_default : true,
             )
         endforeach

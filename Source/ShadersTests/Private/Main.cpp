@@ -9,13 +9,16 @@
 #include <Filesystem/Path.hpp>
 
 #include <Logging/Logger.hpp>
+#include <Parser/Parser.hpp>
 
 #include <ShaderCompiler/ShaderCompiler.hpp>
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
 
 #include <String/String.hpp>
-#include <Templates/Optional.hpp>
-#include <Templates/Vector.hpp>
+#include <Templates/Expected.hpp>
+#include <Templates/Unexpected.hpp>
+
+#include <new>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogShaderTest, "ShadersTests" );
 
@@ -27,7 +30,7 @@ namespace
 {
 
 /** @brief Command-line arguments of one cooking invocation. */
-struct FCookerArgs final
+struct FShaderTestsArgs final
 {
     Lumen::FString ForwardPath;
     Lumen::FString ProgramName;
@@ -50,75 +53,75 @@ void LogCompileFailure ( const Lumen::FShaderCompileError &InError ) noexcept
 
 /* */
 
-/** @brief Parses `--forward <path> --name <name> --stamp <path> <vertex> <pixel>`. */
-[[nodiscard]] Lumen::TOptional<FCookerArgs> ParseCookerArgs ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] ) noexcept
+/**
+ * @enum EShaderTestsArgError
+ * @brief Failure category of ParseShaderTestsArgs.
+ */
+enum class EShaderTestsArgError : Lumen::UInt8
 {
-    FCookerArgs Args;
-    Lumen::TVector<Lumen::FString> Positional;
-    for ( Lumen::Int32 Index = 1; Index < Argc; ++Index )
-    {
-        const Lumen::FStringView Argument( Argv[Index] );
-        const auto TakeValue = [&Argc, &Argv, &Index] () noexcept -> Lumen::TOptional<Lumen::FStringView>
-        {
-            if ( Index + 1 >= Argc )
-            {
-                return {};
-            }
-            return Lumen::TOptional<Lumen::FStringView>( Lumen::FStringView( Argv[++Index] ) );
-        };
+    InvalidArgument,
+    OutOfMemory,
+    HelpRequested,
+};
 
-        if ( Argument == "--forward" )
-        {
-            const Lumen::TOptional<Lumen::FStringView> Value = TakeValue();
-            if ( not Value )
-            {
-                return {};
-            }
-            Args.ForwardPath = Lumen::FString( *Value );
-        }
-        else if ( Argument == "--name" )
-        {
-            const Lumen::TOptional<Lumen::FStringView> Value = TakeValue();
-            if ( not Value )
-            {
-                return {};
-            }
-            Args.ProgramName = Lumen::FString( *Value );
-        }
-        else if ( Argument == "--stamp" )
-        {
-            const Lumen::TOptional<Lumen::FStringView> Value = TakeValue();
-            if ( not Value )
-            {
-                return {};
-            }
-            Args.StampPath = Lumen::FString( *Value );
-        }
-        else if ( Argument.starts_with( "-" ) )
-        {
-            return {};
-        }
-        else
-        {
-            Positional.emplace_back( Argument );
-        }
-    }
+using TShaderTestsArgsResult = Lumen::TExpected<FShaderTestsArgs, EShaderTestsArgError>;
 
-    if ( Args.ForwardPath.empty() or Args.ProgramName.empty() or Args.StampPath.empty() or Positional.size() != 2ULL )
+/* */
+
+void LogShaderTestsHelp ( const Lumen::AnsiChar *const InProgram ) noexcept
+{
+    LUMEN_LOG_DISPLAY( LogShaderTest, "Usage: {} [--Field=Value ...] (bare --Flag means true)\n",
+                       ( InProgram != nullptr ) ? InProgram : "ShadersTests" );
+    LUMEN_LOG_DISPLAY( LogShaderTest, "Parameters:\n{}", Lumen::Parser::BuildCommandLineHelp( FShaderTestsArgs{} ) );
+}
+
+/* */
+
+/** @brief Parses the cooking options bound by reflection onto FShaderTestsArgs; handles --help / -h. */
+TShaderTestsArgsResult ParseShaderTestsArgs ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] ) noexcept
+{
+    try
     {
-        return {};
+        for ( Lumen::Int32 Index = 1; Index < Argc; ++Index )
+        {
+            const Lumen::FStringView Argument =
+                ( Argv[Index] != nullptr ) ? Lumen::FStringView( Argv[Index] ) : Lumen::FStringView();
+            if ( Argument == "--help" or Argument == "-h" )
+            {
+                LogShaderTestsHelp( Argc > 0 ? Argv[0] : nullptr );
+                return Lumen::MakeUnexpected( EShaderTestsArgError::HelpRequested );
+            }
+        }
+
+        FShaderTestsArgs Args;
+        const Lumen::Parser::TParseResult<void> Parsed = Lumen::Parser::FromCommandLine( Argc, Argv, Args );
+        if ( not Parsed )
+        {
+            LUMEN_LOG_ERROR( LogShaderTest, "{}", Parsed.Error().ToString() );
+            return Lumen::MakeUnexpected( EShaderTestsArgError::InvalidArgument );
+        }
+
+        if ( Args.ForwardPath.empty() or Args.ProgramName.empty() or Args.VertexPath.empty() or Args.PixelPath.empty() or
+             Args.StampPath.empty() )
+        {
+            LUMEN_LOG_ERROR( LogShaderTest, "all options listed by --help are required and must be non-empty" );
+            return Lumen::MakeUnexpected( EShaderTestsArgError::InvalidArgument );
+        }
+        return Args;
     }
-    Args.VertexPath = std::move( Positional[0] );
-    Args.PixelPath  = std::move( Positional[1] );
-    return Lumen::TOptional<FCookerArgs>( std::move( Args ) );
+    catch ( const std::bad_alloc & )
+    {
+        LUMEN_LOG_ERROR( LogShaderTest, "out of memory while parsing the command line" );
+        return Lumen::MakeUnexpected( EShaderTestsArgError::OutOfMemory );
+    }
 }
 
 /* */
 
 /** @brief Builds one stage compile input with the engine header as a virtual include. */
-[[nodiscard]] Lumen::FShaderCompileInput MakeStageInput ( const Lumen::FString &InPath,
-                                                          const Lumen::ERenderShaderStage InStage,
-                                                          const Lumen::FString &InForwardText ) noexcept
+Lumen::FShaderCompileInput MakeStageInput ( const Lumen::FString &InPath,
+                                            const Lumen::ERenderShaderStage InStage,
+                                            const Lumen::FString &InForwardText ) noexcept
 {
     Lumen::FShaderCompileInput Input;
     Input.VirtualSourceFile = InPath;
@@ -148,14 +151,12 @@ Lumen::Int32 main ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] )
         }
     } GuardedScope{};
 
-    const Lumen::TOptional<FCookerArgs> Parsed = ParseCookerArgs( Argc, Argv );
+    const TShaderTestsArgsResult Parsed = ParseShaderTestsArgs( Argc, Argv );
     if ( not Parsed ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LogShaderTest, "Usage: ShadersTests --forward <Forward.glsl> --name <Program> "
-                                        "--stamp <stamp> <vertex.vert> <pixel.frag>" );
-        return LUMEN_EXIT_FAILURE;
+        return ( Parsed.Error() == EShaderTestsArgError::HelpRequested ) ? LUMEN_EXIT_SUCCESS : LUMEN_EXIT_FAILURE;
     }
-    const FCookerArgs &Args = *Parsed;
+    const FShaderTestsArgs &Args = *Parsed;
 
     const Lumen::TExpected<Lumen::FString, Lumen::Filesystem::EFileError> ForwardText =
         Lumen::Filesystem::FFile::ReadAllText( Lumen::Filesystem::FPath( Args.ForwardPath ) );
@@ -189,7 +190,7 @@ Lumen::Int32 main ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] )
     }
 
     Lumen::FString Stamp = Args.ProgramName;
-    Stamp += "\n";
+    Stamp += '\n';
     const Lumen::TExpected<void, Lumen::Filesystem::EFileError> Written =
         Lumen::Filesystem::FFile::WriteAllText( Lumen::Filesystem::FPath( Args.StampPath ), Stamp );
     if ( not Written ) [[unlikely]]
