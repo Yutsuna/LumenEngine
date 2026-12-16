@@ -30,25 +30,30 @@ open the file before editing it.
 ```
 meson.build                 project(), default_options, -freflection
   ├─ subdir('Scripts/Meson/') shared LumenGameDefinition defaults
-  ├─ subdir('Examples/')     combines LumenGameDefinition with module-specific values
+  ├─ subdir('Examples/')     initializes ModuleDefinition = [], then each game
+  │                          appends its LumenGameDefinition + overrides with `+=`
   └─ subdir('Source/')
        ├─ subdir('Meson/')   helpers: ALL_WARNINGS, FileSystem, OSName,
        │                     SourceRoot, GlobalModules, GlobalTestModules,
        │                     PublicIncludes, ModuleDefinitions
-       ├─ capture ModuleDefinition left by Examples (`Source:8`)
        ├─ foreach ModuleName : ModuleNames
        │     subdir(ModuleName)   declares ModuleDefinition
-       │     copy it + derive SourceDirRel from SourceDir (`Source:34-35`)
+       │     copy it + derive SourceDirRel from SourceDir (`Source:32-33`)
+       ├─ capture ExternalModuleDefinitions = ModuleDefinition before ModuleNames overwrites it (`Source:8`)
+       ├─ foreach Definition : ExternalModuleDefinitions + derive SourceDirRel (`Source:40-44`)
        └─ subdir('Meson/Public')     pass 1: include dirs
           subdir('Meson/Private')    pass 2: targets + dependencies
           subdir('Meson/Tests')      pass 3: test() targets
           subdir('Meson/Benchmarks') pass 4: benchmark() targets
 ```
 
-`subdir` order is load-bearing: an external module must be read **before**
-`Source/` so its `ModuleDefinition` is still in scope (`Source:8`), helpers
-must exist before any module file is read, and target passes must run after
-every definition has been collected (`meson.build:22-24`, `Source:52-55`).
+`subdir` order is load-bearing: `Examples/` must run **before** `Source/` so
+its `ModuleDefinition` list (which each game appends to with `+=`, since all
+`subdir()` calls share the parent scope) is captured at `Source:8` before the
+`ModuleNames` loop overwrites `ModuleDefinition`, and collected at
+`Source:40-44`; helpers must exist before any module file is read, and target
+passes must run after every definition has been collected (`meson.build:22-24`,
+`Source:52-55`).
 
 Stage files use a `#{ … #}` header with `Reads :` / `Writes :` lines, e.g.
 `Source/Meson/Private/meson.build:1-9`. Keep it accurate when editing. One
@@ -138,16 +143,18 @@ the module system receives none of it (`rules/build.md:118-121`).
    `Source/TestPlugin/` directory, so point 2's gate skips it.
 2. A `Source/` module is compiled **only if** its name is in `ModuleNames`
    **and** `Source/<Name>/meson.build` exists: the `FileSystem.is_file` gate
-   at `Source/meson.build:32`. An external module (e.g. `Examples`) is loaded
-   by the root `subdir()` **before** `Source/` and collected from the scope
-   (`Source:8,40-42`); its file only declares `ModuleDefinition`.
+   at `Source/meson.build:30`. External games under `Examples/` are loaded by
+   the root `subdir()` **before** `Source/`: `Examples/meson.build` initializes
+   `ModuleDefinition = []` and each game appends its dictionary with
+   `ModuleDefinition += LumenGameDefinition + { … }` (captured at `Source:8`,
+   collected at `Source:40-44`).
 3. Dependency order *is* `ModuleNames` order: `GlobalModules` is filled only
    after a module's targets exist (`Private:423`), and `Depends` resolution
    fails with `error()` if a dependency has not been built yet
    (`Private:92-100`). Do not move a module earlier to "make it build".
 4. Every definition is copied into `ModuleDefinitions`, never mutated; the
    copy gets `SourceDirRel` derived from its `SourceDir`
-   (`Source:34-35,40-42`).
+   (`Source:32-33,40-44`).
 5. Source discovery runs at **configure time** through
    `Scripts/Meson/MesonRGlobSourceFiles.py` (`Private:35`, `Tests:28`,
    `Benchmarks:26`): after adding, deleting or renaming any `.cpp`/`.c`,
@@ -258,7 +265,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | Construct | Evidence | Notes |
 | --- | --- | --- |
 | dict literals | every module file, e.g. `Core:21-30` | the `ModuleDefinition` variable |
-| dict `+` | `Examples:6-13`; `Source:34-35,40-42` | game defaults and the derived `SourceDirRel` |
+| dict `+` / list `+=` | `Examples/TriangleGame:6-13`; `Source:32-33,40-44` | game defaults, game list accumulation and the derived `SourceDirRel` |
 | `.get(key, default)` | `Public:10-12`; `Private:14-20,50,104,119,126,134`; `Tests:18-23,43,65-69,123`; `Benchmarks:15-21,41,63,65,70` | always supply a default for optional keys |
 | `.has_key()` | `Private:93,104,201`, `Tests:74,86`, `Benchmarks:72` | dependency, shader-tool and resource validation |
 | `.contains()` | `Source:46`; `Private:76,149,165,175`; `Benchmarks:73` | key validation, exclusions and duplicate detection |
