@@ -13,6 +13,7 @@
 #include <Errors/RuntimeError.hpp>
 #include <Meta/Reflection.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Script/ScriptError.hpp>
 #include <ShaderCompiler/ShaderCompilerTypes.hpp>
 #include <String/String.hpp>
 #include <String/StringView.hpp>
@@ -73,6 +74,22 @@ namespace Runtime
     /** @brief Identity conversion for service replies already carrying `FRuntimeError` (lvalue source). */
     [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                const FRuntimeError &InError ) noexcept;
+
+    /** @brief Converts an interactive failure, moving its message (rvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               Script::FScriptError &&InError ) noexcept;
+
+    /** @brief Converts an interactive failure, copying its message (lvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               const Script::FScriptError &InError ) noexcept;
+
+    /** @brief Converts a Runtime failure answered to the console or a script (rvalue source). */
+    [[nodiscard]] Script::FScriptError ConvertError ( Lumen::Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                      FRuntimeError &&InError ) noexcept;
+
+    /** @brief Converts a Runtime failure answered to the console or a script (lvalue source). */
+    [[nodiscard]] Script::FScriptError ConvertError ( Lumen::Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                      const FRuntimeError &InError ) noexcept;
 
     /**
      * @brief Describes a discarded error for `LUMEN_LOG_DISCARD`, without allocating: enumerator

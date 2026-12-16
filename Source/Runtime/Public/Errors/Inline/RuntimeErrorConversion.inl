@@ -226,6 +226,87 @@ inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Inter
 
 /* */
 
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    Lumen::Script::FScriptError &&InError ) noexcept
+{
+    const auto Convert = [&InError] ( const ERuntimeErrorCode InCode ) noexcept -> FRuntimeError
+    {
+        return { .Stage = ERuntimeStage::Update, .Code = InCode, .Message = std::move( InError.Message ) };
+    };
+
+    switch ( InError.Code )
+    {
+    case Lumen::Script::EScriptErrorCode::UnknownName:
+    case Lumen::Script::EScriptErrorCode::InvalidArguments:
+    case Lumen::Script::EScriptErrorCode::TypeMismatch:
+        return Convert( ERuntimeErrorCode::InvalidDesc );
+    case Lumen::Script::EScriptErrorCode::ReadOnly:
+    case Lumen::Script::EScriptErrorCode::RequiresRestart:
+    case Lumen::Script::EScriptErrorCode::Rejected:
+    case Lumen::Script::EScriptErrorCode::PermissionDenied:
+    case Lumen::Script::EScriptErrorCode::BudgetExceeded:
+        return Convert( ERuntimeErrorCode::InvalidState );
+    case Lumen::Script::EScriptErrorCode::Collision:
+        return Convert( ERuntimeErrorCode::WiringError );
+    case Lumen::Script::EScriptErrorCode::Unavailable:
+        return Convert( ERuntimeErrorCode::ServiceUnavailable );
+    case Lumen::Script::EScriptErrorCode::RuntimeError:
+        return Convert( ERuntimeErrorCode::Unknown );
+    }
+    return Convert( ERuntimeErrorCode::Unknown );
+}
+
+/* */
+
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                                                    const Lumen::Script::FScriptError &InError ) noexcept
+{
+    Lumen::Script::FScriptError Copy = InError;
+    return Lumen::Runtime::ConvertError( Lumen::Internal::TErrorTag<FRuntimeError>{}, std::move( Copy ) );
+}
+
+/* */
+
+inline Lumen::Script::FScriptError
+Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<Lumen::Script::FScriptError> LUMEN_UNUSED InTag,
+                               FRuntimeError &&InError ) noexcept
+{
+    const auto Convert = [&InError] ( const Lumen::Script::EScriptErrorCode InCode ) noexcept -> Lumen::Script::FScriptError
+    {
+        return { .Code = InCode, .Message = std::move( InError.Message ) };
+    };
+
+    switch ( InError.Code )
+    {
+    case ERuntimeErrorCode::InvalidDesc:
+        return Convert( Lumen::Script::EScriptErrorCode::InvalidArguments );
+    case ERuntimeErrorCode::InvalidState:
+        return Convert( Lumen::Script::EScriptErrorCode::Rejected );
+    case ERuntimeErrorCode::ServiceUnavailable:
+    case ERuntimeErrorCode::WiringError:
+    case ERuntimeErrorCode::PlatformInitializationFailed:
+    case ERuntimeErrorCode::WindowCreationFailed:
+        return Convert( Lumen::Script::EScriptErrorCode::Unavailable );
+    case ERuntimeErrorCode::None:
+    case ERuntimeErrorCode::OutOfMemory:
+    case ERuntimeErrorCode::Unknown:
+        return Convert( Lumen::Script::EScriptErrorCode::RuntimeError );
+    }
+    return Convert( Lumen::Script::EScriptErrorCode::RuntimeError );
+}
+
+/* */
+
+inline Lumen::Script::FScriptError
+Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<Lumen::Script::FScriptError> LUMEN_UNUSED InTag,
+                               const FRuntimeError &InError ) noexcept
+{
+    FRuntimeError Copy = InError;
+    return Lumen::Runtime::ConvertError( Lumen::Internal::TErrorTag<Lumen::Script::FScriptError>{}, std::move( Copy ) );
+}
+
+/* */
+
 template <typename TErrorType>
 inline Lumen::FStringView Lumen::Runtime::DescribeDiscardedError ( const TErrorType &InError ) noexcept
 {
