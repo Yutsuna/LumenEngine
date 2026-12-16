@@ -59,7 +59,6 @@ not a rule file; `agents/README.md` is an internal index.
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |
-| `TestPlugin` | listed in `ModuleNames` (`Source/meson.build:25`) but no `Source/TestPlugin/` exists, so the `is_file` gate (`:32`) skips it: not compiled | None |
 | `RHIVulkan` | source present but not compiled: commented out in `ModuleNames` (`Source/meson.build:26`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
@@ -71,8 +70,12 @@ absent from the `declare_dependency()` consumed by clients. `Renderer` uses it
 for `RHI`/`RHIOpenGL`; `Launch` and clients must never declare or include a
 backend.
 
+**Plugins:** a module of `Type` `'Plugin'` is an opt-in engine module, linked whole
+into the games that list it in `Plugins` (`modules/Runtime.md`); only another plugin
+may put it in `Depends`.
+
 **Games:** `Scripts/Meson/meson.build` supplies `LumenGameDefinition`. A game
-combines it with `Name`, `SourceDir` and optional `ShaderFiles`; central key
+combines it with `Name`, `SourceDir` and optional `ShaderFiles`/`Plugins`; central key
 validation rejects unknown entries. The `Game` topology creates a public
 `<Name>Module` static library and a `<Name>` executable with a generated entry
 point, retaining bootstrap and shader registrars through `link_whole`.

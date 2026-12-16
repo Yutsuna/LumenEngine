@@ -8,4 +8,6 @@ LumenGameDefinition = {
     'Private' : 'Private',
     'Public' : 'Public',
     'Depends' : ['Core', 'Scene', 'Renderer', 'Runtime', 'Launch', 'Shaders'],
+    # Modules of Type 'Plugin' linked whole into the game executable and its tests.
+    'Plugins' : [],
 }

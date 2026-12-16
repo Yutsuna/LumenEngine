@@ -7,6 +7,8 @@
 
 #include <Filesystem/File.hpp>
 
+#include <Concepts/SameAs.hpp>
+
 #include <Meta/Reflection.hpp>
 
 #include <Parser/Parser.hpp>
@@ -58,7 +60,12 @@ namespace Parser
         template <typename TValue> void AppendHelp ( FString &Out, const TValue &InValue, const FStringView InPath ) /** NOLINT */
         {
             using Bare = std::remove_cvref_t<TValue>;
-            if constexpr ( Meta::CReflected<Bare> )
+            if constexpr ( Concepts::CSameAs<Bare, FParserValue> )
+            {
+                /** NOTE: An untyped subtree: its schema belongs to whoever reads it. */
+                Out += std::format( "  --{}.<Name>.<Field> <value>\n", InPath );
+            }
+            else if constexpr ( Meta::CReflected<Bare> )
             {
                 Meta::ForEachMember( InValue, [&] ( const FStringView Name, const auto &Field )
                 {

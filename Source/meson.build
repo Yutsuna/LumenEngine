@@ -22,7 +22,6 @@ ModuleNames += [
     'AppCore',
     'Runtime',
     'Launch',
-    'TestPlugin'
     #'RHIVulkan',
 ]
 
