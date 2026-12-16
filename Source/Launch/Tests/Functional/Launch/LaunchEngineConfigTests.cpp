@@ -4,6 +4,7 @@
  */
 
 #include <Launch/LaunchEngineConfig.hpp>
+#include <Parser/Parser.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
@@ -37,6 +38,16 @@ LUMEN_TEST( FEngineConfig_FromCommandLine, ParsesNestedRuntimeOptions )
     LUMEN_CHECK_TRUE( Parsed->RuntimeConfig.bHeadless );
     LUMEN_CHECK_EQ( Parsed->RuntimeConfig.MaxFrames, 7ULL );
     LUMEN_CHECK_EQ( Parsed->WindowConfig.Title, FString( "LumenTest" ) );
+}
+
+LUMEN_TEST( FEngineConfig_FromCommandLine, KeepsPluginSectionsAsParsed )
+{
+    const AnsiChar *Argv[] = { "LumenGame", "--PluginConfigs.DevConsole.HistoryLines=12" };
+    auto Parsed            = Launch::EngineConfigFromCommandLine( 2, Argv );
+    LUMEN_CHECK_HAS_VALUE( Parsed );
+    const Parser::FParserValue *Lines = Parser::FindPath( Parsed->PluginConfigs, "DevConsole.HistoryLines" );
+    LUMEN_CHECK_TRUE( Lines != nullptr );
+    LUMEN_CHECK_EQ( Lines->Text, FString( "12" ) );
 }
 
 LUMEN_TEST( FEngineConfig_FromCommandLine, HelpIsSuccessfulEarlyExit )
