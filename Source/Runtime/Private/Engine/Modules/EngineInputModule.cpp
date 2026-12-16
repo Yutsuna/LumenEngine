@@ -504,3 +504,18 @@ void Lumen::Runtime::FEngineInputModule::RecomputeAxes () noexcept
         }
     } );
 }
+
+/* */
+
+void Lumen::Runtime::FEngineInputModule::LogResolvedAxis ( FStringView InName, const FAxisEntry &InEntry ) noexcept
+{
+    LUMEN_LOG_INFO( LogRuntimeInput, "Resolved axis action '{}' with bindings {}.", InName,
+                    FormatAxisBindings( InEntry.Left, InEntry.Right, InEntry.Up, InEntry.Down ) );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineInputModule::LogResolvedButton ( FStringView InName, const FButtonEntry &InEntry ) noexcept
+{
+    LUMEN_LOG_INFO( LogRuntimeInput, "Resolved button action '{}' with keys {}.", InName, FormatKeys( InEntry.Keys ) );
+}
