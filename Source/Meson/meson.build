@@ -55,6 +55,11 @@ GlobalTestResourceTargets = {}
 GlobalTestResourceInputs = {}
 PublicIncludes = {}
 
+# Modules of Type 'Plugin', by name: the whole-archive dependency (keeps the static registrar) and
+# the other plugins each one requires, itself included in neither.
+GlobalPluginDependencies = {}
+GlobalPluginRequirements = {}
+
 # Shared-library targets to stage next to Windows executables (no PATH needed).
 RuntimeLibraries = []
 
@@ -63,7 +68,7 @@ SourceRoot = meson.project_source_root() / 'Source'
 ModuleDefinitions = []
 KnownModuleKeys = [
     'Name', 'Type', 'SourceDir', 'SourceDirRel', 'Private', 'Public', 'Tests', 'Benchmarks',
-    'Depends', 'PrivateDepends', 'ExternalDeps', 'ExtraCppArgs',
+    'Depends', 'PrivateDepends', 'ExternalDeps', 'ExtraCppArgs', 'Plugins',
     'ResourceFiles', 'TestResourceFiles', 'ShaderFiles',
     'ExtraTestSources', 'ExtraTestIncludeDirectories', 'ExtraTestDependencies', 'TestBuildDepends',
     'ExtraTestDepends', 'TestEnvironment', 'TestWorkdir', 'TestsExcludeFiles',

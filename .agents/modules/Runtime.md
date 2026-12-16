@@ -37,6 +37,16 @@
   unique (`Runtime` is reserved) and only attached modules can be detached: providers and
   `AddModule` clients are refused with a warning. Detaching a publisher does not revoke its
   retained values.
+- `Engine/EnginePlugin.hpp`: opt-in engine modules. `LUMEN_REGISTER_ENGINE_PLUGIN( TModule )`, once
+  in a `.cpp` of a Meson module of `Type` `'Plugin'`, registers a `FEnginePluginDesc` named after that
+  module (`TModule( Bus )` or `TModule( Bus, Config )`); games select plugins with their Meson
+  `Plugins` list, which links them whole. `FEngineRuntime::Start` composes the registry between the
+  engine providers and the client modules, in dependency order (`Depends` between plugins) then by
+  name. A duplicate or taken name, a missing dependency or a cycle fails `Start`; a factory returning
+  null leaves its plugin out. Configuration lives in `FEngineConfig::PluginConfigs`, kept as parsed
+  (`[PluginConfigs.<Plugin>]` or `--PluginConfigs.<Plugin>.<Field>=`) and read by the plugin with
+  `ReadPluginConfig( Config, Name, Section )`: unknown keys inside a section are errors, a section
+  naming no linked plugin is only warned about.
 - `Errors/RuntimeError.hpp`: structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
 - `Errors/RuntimeErrorConversion.hpp`: exhaustive `ConvertError` overloads into `FRuntimeError`
@@ -304,6 +314,9 @@ backend objects remain behind Renderer.
   equivalence), drag gating incl. focus interruption, unscaled wheel, extent resize/guard,
   pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted
   reset, release drain) and owner-closure forwarding gates.
+- `Tests/Functional/Engine/EnginePluginTests.cpp`: start order and its refusals, composition
+  between providers and client modules, declined factory, taken name and config sections. The
+  Meson `Plugin` type has no in-tree user yet.
 - `Tests/Functional/Engine/EngineModuleAttachTests.cpp`: next-frame start, full removal and
   name reuse, taken names, provider detach refusal, isolated wiring failure, factory request,
   self-detach and scoped bus validation.

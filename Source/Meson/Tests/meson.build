@@ -189,7 +189,7 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
         TestWorkdir = ModuleDefinition.get('TestWorkdir', meson.project_source_root())
 
         TestCompileArguments = ModuleDefinition.get('ExtraCppArgs', [])
-        if ModuleDefinition.get('Type') == 'Game'
+        if ModuleDefinition.get('Type') == 'Game' or ModuleDefinition.get('Type') == 'Plugin'
             TestCompileArguments += '-DLUMEN_MODULE_NAME="@0@"'.format(ModuleName)
         endif
         CompileArguments = ALL_WARNINGS + TestCompileArguments
