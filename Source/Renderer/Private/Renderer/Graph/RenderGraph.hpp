@@ -7,7 +7,6 @@
 
 #include <RHI/Memory/RHITransientBatch.hpp>
 #include <Renderer/Graph/RenderGraphTypes.hpp>
-#include <Templates/BinaryHeap.hpp>
 
 namespace Lumen
 {
@@ -64,8 +63,7 @@ private:
 
     struct FPassCompilerState
     {
-        UInt32 IncomingDependencyCount = 0U;
-        Bool bActive                   = false;
+        Bool bActive = false;
     };
 
     struct FResourceCompilerState
@@ -93,7 +91,6 @@ private:
 
     TVector<UInt32> TopologicalOrder;
     TVector<UInt32> ExecutionOrder;
-    TBinaryHeap<UInt32> ReadyHeap;
     TVector<UInt32> CullingStack;
     TVector<UInt32> PassSegmentIndices;
 
