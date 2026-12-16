@@ -93,6 +93,8 @@ locks, the HAL, the algorithms and the math types.
 | `Meta/Reflection.hpp`, `Meta/Overloaded.hpp` | C++26 reflection-based introspection (`CReflected` concept), `Meta::FOverloaded` visitor helper, `Meta::EnumName` (unqualified) and `Meta::EnumQualifiedName` (qualified) enum-name helpers | field iteration, enum → name conversion |
 | `Parser/ParserPath.hpp` | `Parser::FindPath` / `AssignPath` (dotted paths over `FParserValue`; `AssignPath` is atomic on failure), `Parser::ReadAssignments` (`Key=Value` tokens to an object, bare key means `true`; `ReadCommandLine` is built on it) | dotted-path lookup/assignment and `Name=Value` arguments; never split paths by hand |
 | `Parser/Parser.hpp` (+ `ParserJSON.hpp`, `ParserTOML.hpp`, `ParserYAML.hpp`, `ParserCommandLine.hpp`, `ParserSerialize.hpp`, `ParserDeserialize.hpp`, `ParserError.hpp`, `ParserValue.hpp`) | format-agnostic `FParserValue` DOM, `ReadJSON`/`ReadTOML`/`ReadYAML`/`ReadCommandLine` + writers, reflection-driven `Serialize`/`Deserialize`, `FromJSON`/`FromTOML`/`FromYAML`/`FromCommandLine`/`FromFile` facade, `ToJSON`/`ToTOML`/`ToYAML`, `BuildCommandLineHelp`, `TParseResult`/`FParserError` | configuration parsing/serialization (replaces `Meta::SerializeToJSON`) |
+| `Parser/ParserBinding.hpp`, `ParserArena.hpp` | `TParserBinding<T>` (the one extension point of `Serialize`/`Deserialize`), `CParsable`; `TVec`/`TMatrix` bound as arrays; `FParserArena` + `FDeserializeOptions::Arena` for borrowed views | a type structural reflection cannot read or write: specialize, never write a second walker |
+| `Script/ScriptValue.hpp`, `ScriptMarshal.hpp`, `ScriptError.hpp` | `FValue` (= `FParserValue`), `ICallable`, `FScriptObject` + `TObjectTraits<T>` + `MakeMethod`, `ToValue`/`FromValue`, `CMarshalable`, `ParseLiteral`, `FScriptError`/`TScriptResult` | anything crossing the console or script boundary (no VM lives in Core) |
 | `Tests/UnitTest.hpp` (framework) | `LUMEN_TEST`, `LUMEN_INTEGRATION_TEST`, `LUMEN_CHECK*` | unit tests (see `rules/testing.md`) |
 | `Benchmarks/Benchmark.hpp` (framework) | `LUMEN_BENCHMARK*` | benchmarks (see `rules/testing.md`) |
 
@@ -108,6 +110,21 @@ Maths is part of Core (`Public/Maths/`), not a separate module.
 | `Maths/Ray.hpp` | `FRay3f`, `FAabb3f` (`Empty()` accumulator — the default box is the origin point, not empty — plus `Extend`/`Center`/`Extent`), `FTriangleHit3f`, slab test `IntersectsRay` (zero-direction safe, clipped at `InMaxT`; empty box or non-finite ray/`InMaxT` never hit), Moller-Trumbore `IntersectRayTriangle` (`TOptional`, strictly positive T, NaN-inverted acceptance; callers apply their own minimum-distance policy; three-vertex and `FTriangle3f` forms), `TransformAABB(box, mat)` returning the tight `FAabb3f` | generic ray queries (BVH traversal oracles, culling) |
 | `Maths/Triangle.hpp` | `TTriangle<Type>` (aggregate of three `TVec<Type, 3>`; aliases `FTriangle3f`/`FTriangle3d`/`FTriangle3i`/`FTriangle3u`), `operator[]`/`==`, `Centroid()` (1/3-scaled in floating point, truncated division in integral types), unnormalized `FaceNormal()` (zero when degenerate), floating-point `Area()`, exact-zero `IsDegenerate()` | triangle derived quantities (BVH builder work triangles compose an `FTriangle3f`; ray queries) |
 | `Memory/Span.hpp` (`AsBytes` overloads) | borrowing `TSpan<const Byte>`/`TSpan<Byte>` views over any trivially copyable contiguous span (`Inline/Span.inl`) | uploading packed arrays without a byte-copy layer |
+
+## Script values
+
+- A script value **is** a parser document. `EValueKind::Opaque` nodes carry a
+  `Parser::IParserOpaque` (an object or a callable), so handles nest inside
+  objects and arrays at any depth; writers emit them as `"<TypeName>"`.
+- To make a type pass by reference, specialize `Script::TObjectTraits<T>`
+  (`Name`, optional `Methods` built with `MakeMethod<T, &T::Method>`) **next to
+  `T`**, so every translation unit that sees `T` sees the traits. `T` must be
+  default-constructible and copyable (a lease).
+- `FStringView` and `TSpan<const E>` fields bind only where `ScriptMarshal.hpp`
+  is included, and borrow from the `FCallArena` given to `FromValue`. Config
+  parsing still rejects `FStringView` fields at compile time.
+- `TSharedPtr<T>` fields are native-only: written as Null, and only Null or
+  absence reads back. `TSharedPtr<Script::ICallable>` is the exception.
 
 ## Layout
 

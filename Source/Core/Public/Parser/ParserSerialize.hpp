@@ -9,6 +9,7 @@
 
 #include <Meta/Reflection.hpp>
 
+#include <Parser/ParserBinding.hpp>
 #include <Parser/ParserValue.hpp>
 
 namespace Lumen
@@ -31,6 +32,7 @@ namespace Parser
      *          strings -> String, source_location -> "file:line", ranges -> Array,
      *          TOptional/monostate -> Null when empty, variant -> { "Type", "Value" },
      *          reflected aggregates -> Object in declaration order ("Loc" skipped by Meta).
+     *          A TParserBinding specialization takes precedence; an FParserValue is returned as is.
      */
     template <typename TValue> [[nodiscard]] FParserValue Serialize ( const TValue &InValue );
 

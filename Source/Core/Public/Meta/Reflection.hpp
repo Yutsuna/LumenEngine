@@ -59,6 +59,29 @@ namespace Meta
 #endif
     }
 
+    /** @brief Whether InPredicate.template operator()<FMember>() holds for the type of every semantic field. */
+    template <CReflected TObject, typename TPredicate> [[nodiscard]] consteval Bool AllMemberTypes ( TPredicate InPredicate )
+    {
+        Bool bAll = true;
+#if LUMEN_HAS_REFLECTION
+        using Bare = std::remove_cvref_t<TObject>;
+        static constexpr auto Members =
+            std::define_static_array( std::meta::nonstatic_data_members_of( ^^Bare, std::meta::access_context::unchecked() ) );
+
+        template for ( constexpr auto Member : Members )
+        {
+            if constexpr ( std::meta::identifier_of( Member ) != Internal::HiddenField )
+            {
+                using FMember = typename[:std::meta::type_of( Member ):];
+                bAll          = bAll and InPredicate.template operator()<FMember>();
+            }
+        }
+#else
+        static_cast<void>( InPredicate );
+#endif
+        return bAll;
+    }
+
     /** @brief Number of semantic fields ForEachMember will visit. */
     template <CReflected TObject> [[nodiscard]] consteval USize MemberCount ()
     {

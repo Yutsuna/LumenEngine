@@ -7,6 +7,8 @@
 
 #include <Algo/Find.hpp>
 
+#include <format>
+
 /**
  * Static
  */
@@ -95,6 +97,21 @@ Lumen::Parser::FParserValue Lumen::Parser::FParserValue::MakeObject ( const FPar
     Lumen::Parser::FParserValue Value;
     Value.Kind     = EValueKind::Object;
     Value.Location = InLocation;
+    return Value;
+}
+
+/* */
+
+Lumen::Parser::FParserValue Lumen::Parser::FParserValue::MakeOpaque ( TSharedPtr<IParserOpaque> InOpaque ) noexcept
+{
+    Lumen::Parser::FParserValue Value;
+    if ( not InOpaque )
+    {
+        return Value;
+    }
+    Value.Kind   = EValueKind::Opaque;
+    Value.Text   = std::format( "<{}>", InOpaque->GetTypeName() );
+    Value.Opaque = std::move( InOpaque );
     return Value;
 }
 
