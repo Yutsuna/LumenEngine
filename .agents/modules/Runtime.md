@@ -58,7 +58,14 @@
   through `FEngineModule` registers owned, override-resolved copies with the Input provider
   (same name + different bindings = wiring error naming both modules) and materializes a
   `Latest` axis topic / press-only button topic. `Input.FocusChanged` follows the synthetic
-  releases the application provider publishes on focus loss.
+  releases the application provider publishes on focus loss. Key events carry `PhysicalKey`
+  and `Modifiers` beside `Key`; `Input.Text` carries one typed code point.
+  Capture: `Input.Capture` (holder = calling module, exclusive, errors name it),
+  `Input.ReleaseCapture` (`FServiceOwnerRelease`, `Services/ServiceOwner.hpp`) and the retained
+  `Input.CaptureChanged`. `FEngineModule::CaptureInput`/`ReleaseInputCapture` wrap them and
+  stop/rollback release automatically. While captured, named actions are neutral and engine
+  orbit ignores drag and wheel; a key held across either transition is inert until released.
+  Raw key/mouse topics are **not** filtered: gameplay reading them honors `CaptureChanged`.
 - `Services/OrbitService.hpp`: instanced engine orbit cameras: `Orbit.Create`
   (`FOrbitDesc` -> copyable `FOrbitHandle` lease, strong `FOrbitId` per instance) and the
   `Orbit.Reset` command targeted by weak `FOrbitRef` (stale refs are no-ops).
@@ -163,12 +170,15 @@
 
 - `FEngineApplicationModule` owns the platform application and one native
   message handler. It pumps on `Frame.Input`, publishes input/resize/exit and
-  creates native windows directly from their AppCore description. Its handler tracks held
+  creates native windows directly from their AppCore description. It follows
+  `Input.CaptureChanged`: text input is enabled only while captured, and Escape (press edge
+  only) requests exit only while not captured. Its handler tracks held
   keys/buttons; on focus loss it publishes synthetic releases in press order, clears the
   sets, re-baselines mouse position, then publishes `Input.FocusChanged`.
 - `FEngineInputModule` (always populated) owns the action registry: per-module refcounted
   registrations released on module stop, config overrides by name (`FInputConfig` vectors),
-  repeats filtered, opposites cancelling, no diagonal normalization, button press edges.
+  repeats filtered, opposites cancelling, no diagonal normalization, button press edges,
+  and capture arbitration.
   It starts before client modules and stops after them in the stock composition.
 - `FEngineWindowModule` owns the native window, publishes its shared native
   handles, applies titles and unsubscribes before native destruction.

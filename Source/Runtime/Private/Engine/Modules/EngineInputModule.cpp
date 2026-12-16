@@ -146,6 +146,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineInputModule::OnStart
      */
 
     Advertise( Topics::Input::UnregisterOwner );
+    Advertise( Topics::Input::ReleaseCapture );
+    Advertise( Topics::Input::CaptureChanged, FInputCaptureState{} );
+    Respond( Topics::Input::Capture, this, &FEngineInputModule::OnCapture );
+    Subscribe( Topics::Input::ReleaseCapture, this, &FEngineInputModule::OnReleaseCapture );
     Respond( Topics::Input::RegisterAxis, this, &FEngineInputModule::OnRegisterAxis );
     Respond( Topics::Input::RegisterButton, this, &FEngineInputModule::OnRegisterButton );
     Subscribe( Topics::Input::UnregisterOwner, this, &FEngineInputModule::OnUnregisterOwner );
@@ -166,9 +170,11 @@ void Lumen::Runtime::FEngineInputModule::OnStopImpl () noexcept
     {
         Withdraw( MakeAxisTopic( InEntry.Name ) );
     } );
+    Withdraw( Topics::Input::CaptureChanged );
     Axes.clear();
     Buttons.clear();
     HeldKeys.clear();
+    CaptureOwner.clear();
 }
 
 /**
@@ -339,7 +345,57 @@ Lumen::Runtime::FEngineInputModule::OnRegisterButton ( const FBusRequestContext 
 
 /* */
 
-void Lumen::Runtime::FEngineInputModule::OnUnregisterOwner ( const FInputUnregisterOwner &InOwner ) noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineInputModule::OnCapture ( const FBusRequestContext &InContext,
+                                                                                     const FInputCaptureRequest & ) noexcept
+{
+    if ( InContext.Caller.empty() ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidDesc,
+                               "Input.Capture requires a named calling module." );
+    }
+    if ( CaptureOwner == InContext.Caller )
+    {
+        return {};
+    }
+    if ( IsCaptured() ) [[unlikely]]
+    {
+        FString Message = "Input is already captured by '";
+        Message += CaptureOwner;
+        Message += "'; '";
+        Message += FString( InContext.Caller );
+        Message += "' cannot capture it.";
+        return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidState, std::move( Message ) );
+    }
+
+    CaptureOwner = FString( InContext.Caller );
+    Algo::ForEach( HeldKeys, [] ( FHeldKey &InHeld ) noexcept
+    {
+        InHeld.bLatched = true;
+    } );
+    RecomputeAxes();
+    PublishCaptureState();
+    return {};
+}
+
+/* */
+
+void Lumen::Runtime::FEngineInputModule::OnReleaseCapture ( const FServiceOwnerRelease &InOwner ) noexcept
+{
+    if ( not IsCaptured() or CaptureOwner != InOwner.Owner )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Held keys stay latched: the axes are already neutral and remain so, no recompute.
+     */
+    CaptureOwner.clear();
+    PublishCaptureState();
+}
+
+/* */
+
+void Lumen::Runtime::FEngineInputModule::OnUnregisterOwner ( const FServiceOwnerRelease &InOwner ) noexcept
 {
     /**
      * INFO: Entry destruction withdraws the retained axis value with it; a retained entry (other
@@ -383,14 +439,17 @@ void Lumen::Runtime::FEngineInputModule::OnKeyDown ( const FInputKeyDown &InEven
         return;
     }
 
-    const Bool bNewEdge = not IsHeld( InEvent.Key );
+    const Bool bNewEdge = not Algo::AnyOf( HeldKeys, [&InEvent] ( const FHeldKey &InHeld ) noexcept -> Bool
+    {
+        return InHeld.Key == InEvent.Key;
+    } );
     if ( bNewEdge )
     {
-        HeldKeys.push_back( InEvent.Key );
+        HeldKeys.push_back( FHeldKey{ .Key = InEvent.Key, .bLatched = IsCaptured() } );
     }
     RecomputeAxes();
 
-    if ( not bNewEdge ) [[unlikely]]
+    if ( not bNewEdge or IsCaptured() ) [[unlikely]]
     {
         return;
     }
@@ -412,7 +471,13 @@ void Lumen::Runtime::FEngineInputModule::OnKeyDown ( const FInputKeyDown &InEven
     } );
     Algo::ForEach( FiredNames, [this] ( const FString &InName ) noexcept
     {
-        Publish( MakeButtonTopic( InName ), FInputButtonPressed{} );
+        /**
+         * INFO: An earlier handler of this very press may have captured input.
+         */
+        if ( not IsCaptured() )
+        {
+            Publish( MakeButtonTopic( InName ), FInputButtonPressed{} );
+        }
     } );
 }
 
@@ -422,7 +487,7 @@ void Lumen::Runtime::FEngineInputModule::OnKeyUp ( const FInputKeyUp &InEvent ) 
 {
     for ( USize Index = 0ULL; Index < HeldKeys.size(); ++Index )
     {
-        if ( HeldKeys[Index] == InEvent.Key )
+        if ( HeldKeys[Index].Key == InEvent.Key )
         {
             HeldKeys.erase( HeldKeys.begin() + static_cast<ISize>( Index ) );
             break;
@@ -435,10 +500,28 @@ void Lumen::Runtime::FEngineInputModule::OnKeyUp ( const FInputKeyUp &InEvent ) 
 
 Lumen::Bool Lumen::Runtime::FEngineInputModule::IsHeld ( const EKeys::Type InKey ) const noexcept
 {
-    return Algo::AnyOf( HeldKeys, [InKey] ( const EKeys::Type InHeld ) noexcept -> Bool
+    return Algo::AnyOf( HeldKeys, [InKey] ( const FHeldKey &InHeld ) noexcept -> Bool
     {
-        return InHeld == InKey;
+        return InHeld.Key == InKey and not InHeld.bLatched;
     } );
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::FEngineInputModule::IsCaptured () const noexcept
+{
+    return not CaptureOwner.empty();
+}
+
+/* */
+
+void Lumen::Runtime::FEngineInputModule::PublishCaptureState () noexcept
+{
+    /**
+     * INFO: Built from the current state, so a handler that released during the axis
+     *       publications is never followed by a stale "captured" state.
+     */
+    Publish( Topics::Input::CaptureChanged, FInputCaptureState{ .Owner = CaptureOwner, .bCaptured = IsCaptured() } );
 }
 
 /* */
@@ -482,14 +565,15 @@ void Lumen::Runtime::FEngineInputModule::RecomputeAxes () noexcept
     Algo::ForEach( Dirty, [this] ( const TPair<FString, FInputAxis2D> &InDirty ) noexcept
     {
         /**
-         * INFO: Liveness is re-checked between publishes: an entry unregistered (or withdrawn
-         *       by provider stop) by an earlier handler in this same batch is not resurrected.
+         * INFO: Re-checked between publishes: an entry unregistered (or withdrawn by provider
+         *       stop) by an earlier handler in this batch is not resurrected, and a value
+         *       superseded by one (input captured mid-batch) is not replayed over the newer one.
          */
-        const Bool bStillRegistered = Algo::AnyOf( Axes, [&InDirty] ( const FAxisEntry &InEntry ) noexcept -> Bool
+        const Bool bStillCurrent = Algo::AnyOf( Axes, [&InDirty] ( const FAxisEntry &InEntry ) noexcept -> Bool
         {
-            return InEntry.Name == InDirty.first;
+            return InEntry.Name == InDirty.first and InEntry.Value == InDirty.second;
         } );
-        if ( bStillRegistered )
+        if ( bStillCurrent )
         {
             Publish( MakeAxisTopic( InDirty.first ), InDirty.second );
         }

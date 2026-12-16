@@ -170,6 +170,7 @@ inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::OnSta
         bStarted = false;
         Subscriptions.clear();
         Bindings.clear();
+        ReleaseInputCapture();
         ReleaseInputRegistrations();
         if ( Bus != nullptr )
         {
@@ -203,9 +204,48 @@ inline void Lumen::Runtime::FEngineModule::OnStop () noexcept
      * INFO: Bindings are destroyed only after disconnect, so no delegate entry can reference them anymore.
      */
     Bindings.clear();
+
+    /**
+     * INFO: Released once disconnected, so this module receives none of the resulting publications.
+     */
+    ReleaseInputCapture();
     if ( Bus != nullptr )
     {
         Bus->Detach( Name );
+    }
+}
+
+/* */
+
+inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::CaptureInput () noexcept
+{
+    if ( bStopped ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidState, "Input capture requires a live module." );
+    }
+    LUMEN_TRY( CallService( ::Lumen::Topics::Input::Capture, ::Lumen::FInputCaptureRequest{} ) );
+    bHoldsInputCapture = true;
+
+    /**
+     * INFO: The publications inside the request may have stopped this module reentrantly.
+     */
+    if ( bStopped ) [[unlikely]]
+    {
+        ReleaseInputCapture();
+        return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidState,
+                               "Module was stopped during input capture." );
+    }
+    return {};
+}
+
+/* */
+
+inline void Lumen::Runtime::FEngineModule::ReleaseInputCapture () noexcept
+{
+    if ( bHoldsInputCapture and Bus != nullptr )
+    {
+        bHoldsInputCapture = false;
+        Bus->Send( ::Lumen::Topics::Input::ReleaseCapture, Lumen::FServiceOwnerRelease{ .Owner = FString( Name ) } );
     }
 }
 
@@ -253,7 +293,7 @@ inline void Lumen::Runtime::FEngineModule::ReleaseInputRegistrations () noexcept
      */
     if ( RegisteredInputActions > 0U and Bus != nullptr )
     {
-        Bus->Send( ::Lumen::Topics::Input::UnregisterOwner, Lumen::FInputUnregisterOwner{ .Owner = FString( Name ) } );
+        Bus->Send( ::Lumen::Topics::Input::UnregisterOwner, Lumen::FServiceOwnerRelease{ .Owner = FString( Name ) } );
         RegisteredInputActions = 0U;
     }
 }

@@ -465,4 +465,26 @@ LUMEN_TEST( FEngineOrbitModule_WorldLifetime, OwnerClosureStopsForwarding )
     LUMEN_CHECK_FALSE( Fixture.World.IsValid() );
 }
 
+LUMEN_TEST( FEngineOrbitModule_Capture, FreezesDragAndWheelUntilReleased )
+{
+    FOrbitFixture Fixture{ 1.0F };
+    Fixture.Bus.Advertise( Topics::Input::CaptureChanged, "Test" );
+    const Maths::FMat4x4f InitialView = Fixture.View();
+
+    /**
+     * INFO: A drag already under way is interrupted by the capture itself.
+     */
+    Fixture.PublishButton( true, EMouseButton::Left );
+    Fixture.Bus.Publish( Topics::Input::CaptureChanged, FInputCaptureState{ .Owner = "Console", .bCaptured = true } );
+    Fixture.PublishMove( 10, 0 );
+    Fixture.Drag( 10, -5 );
+    Fixture.Bus.Publish( Topics::Input::MouseWheel, FInputMouseWheel{ .Delta = -120 } );
+    Fixture.Tick();
+    LUMEN_CHECK_TRUE( MatricesEqual( Fixture.View(), InitialView ) );
+
+    Fixture.Bus.Publish( Topics::Input::CaptureChanged, FInputCaptureState{} );
+    Fixture.Drag( 10, -5 );
+    LUMEN_CHECK_FALSE( MatricesEqual( Fixture.View(), InitialView ) );
+}
+
 } // namespace Lumen
