@@ -51,6 +51,16 @@
   by `FEngineModule::Request`; empty for caller-less bus requests) threaded through the
   erased dispatch, never stored on the bus. All service
   topics live under `Lumen::Topics`.
+- `Engine/Registry/OwnedRegistry.hpp`: `TOwnedRegistry<TEntry>`, the one way to hold entries
+  on behalf of calling modules. Names compare case-insensitively and keep the first spelling;
+  an entry is shared while the provider's predicate accepts it (else `FOwnedCollision` names
+  the first registration and its oldest owner) and removed when its last owner releases.
+  `BeginDispatch`/`ForEach` defer destruction, so callbacks may register or release.
+- `FEngineModule::RegisterWithProvider( RequestTopic, Request, ReleaseTopic, Need )`: the one way
+  to register state with a provider. The `FServiceOwnerRelease` topic is sent once per provider at
+  stop or failed-start rollback, after the module's subscriptions are disconnected. Input actions
+  and input capture go through it. `AdoptSubscription` tracks a subscription made outside the
+  typed helpers.
 - `Services/InputService.hpp`: neutral keyboard/mouse events plus named actions.
   `FInputMouseMove` carries absolute `X/Y` plus raw, unscaled `DeltaX/DeltaY` from the previous
   move published by the same provider (zero on the first move); the application provider owns
@@ -175,8 +185,9 @@
   only) requests exit only while not captured. Its handler tracks held
   keys/buttons; on focus loss it publishes synthetic releases in press order, clears the
   sets, re-baselines mouse position, then publishes `Input.FocusChanged`.
-- `FEngineInputModule` (always populated) owns the action registry: per-module refcounted
-  registrations released on module stop, config overrides by name (`FInputConfig` vectors),
+- `FEngineInputModule` (always populated) owns the action registry (two `TOwnedRegistry`):
+  actions shared per module and released on module stop, a case-only name variant refused
+  (the name is also the bus topic), config overrides by name (`FInputConfig` vectors),
   repeats filtered, opposites cancelling, no diagonal normalization, button press edges,
   and capture arbitration.
   It starts before client modules and stops after them in the stock composition.
@@ -278,6 +289,10 @@ backend objects remain behind Renderer.
   equivalence), drag gating incl. focus interruption, unscaled wheel, extent resize/guard,
   pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted
   reset, release drain) and owner-closure forwarding gates.
+- `Tests/Functional/Engine/OwnedRegistryTests.cpp`: sharing, collisions, casing, release
+  during dispatch and reentrant registration from a walk.
+- `Tests/Functional/Engine/EngineModuleRegistrationTests.cpp`: provider release once per topic
+  on stop and failed start, optional degradation, adopted subscriptions, case-only action names.
 - `Tests/Functional/Input/InputServiceTests.cpp`: action registry: axis math (opposites,
   diagonal, repeats), button edges, collisions naming both modules, shared actions, config
   overrides, unregister-on-stop lifetime, headless neutral axis, focus-loss zeroing.

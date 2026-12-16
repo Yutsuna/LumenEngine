@@ -25,7 +25,7 @@ namespace
  * INFO: Latest-event cache capacity derived from the world's simultaneous-actor bound:
  *       clamped so tiny worlds still cache useful projections and huge defaults stay bounded.
  */
-[[nodiscard]] Lumen::USize ActorEventCacheCapacity ( const Lumen::USize InMaxActors ) noexcept
+inline Lumen::USize ActorEventCacheCapacity ( const Lumen::USize InMaxActors ) noexcept
 {
     return InMaxActors < 64ULL ? 64ULL : ( InMaxActors > 4096ULL ? 4096ULL : InMaxActors );
 }

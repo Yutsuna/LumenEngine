@@ -7,6 +7,7 @@
 
 #include <Engine/EngineModule.hpp>
 
+#include <Algo/Any.hpp>
 #include <Concepts/IsVoid.hpp>
 #include <Errors/RuntimeErrorConversion.hpp>
 #include <Services/WorldService.hpp>
@@ -169,9 +170,8 @@ inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::OnSta
 
         bStarted = false;
         Subscriptions.clear();
+        ReleaseProviderRegistrations();
         Bindings.clear();
-        ReleaseInputCapture();
-        ReleaseInputRegistrations();
         if ( Bus != nullptr )
         {
             Bus->Detach( Name );
@@ -197,18 +197,17 @@ inline void Lumen::Runtime::FEngineModule::OnStop () noexcept
     }
     bStopped = true;
     OnStopImpl();
-    ReleaseInputRegistrations();
     Subscriptions.clear();
+
+    /**
+     * INFO: Released once disconnected, so this module receives none of the resulting publications.
+     */
+    ReleaseProviderRegistrations();
 
     /**
      * INFO: Bindings are destroyed only after disconnect, so no delegate entry can reference them anymore.
      */
     Bindings.clear();
-
-    /**
-     * INFO: Released once disconnected, so this module receives none of the resulting publications.
-     */
-    ReleaseInputCapture();
     if ( Bus != nullptr )
     {
         Bus->Detach( Name );
@@ -219,22 +218,8 @@ inline void Lumen::Runtime::FEngineModule::OnStop () noexcept
 
 inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::CaptureInput () noexcept
 {
-    if ( bStopped ) [[unlikely]]
-    {
-        return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidState, "Input capture requires a live module." );
-    }
-    LUMEN_TRY( CallService( ::Lumen::Topics::Input::Capture, ::Lumen::FInputCaptureRequest{} ) );
-    bHoldsInputCapture = true;
-
-    /**
-     * INFO: The publications inside the request may have stopped this module reentrantly.
-     */
-    if ( bStopped ) [[unlikely]]
-    {
-        ReleaseInputCapture();
-        return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidState,
-                               "Module was stopped during input capture." );
-    }
+    LUMEN_TRY( RegisterWithProvider( ::Lumen::Topics::Input::Capture, ::Lumen::FInputCaptureRequest{},
+                                     ::Lumen::Topics::Input::ReleaseCapture, EBusTopicNeed::Required ) );
     return {};
 }
 
@@ -242,11 +227,23 @@ inline Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::Captu
 
 inline void Lumen::Runtime::FEngineModule::ReleaseInputCapture () noexcept
 {
-    if ( bHoldsInputCapture and Bus != nullptr )
+    ReleaseProviderRegistration( ::Lumen::Topics::Input::ReleaseCapture.Name );
+}
+
+/* */
+
+inline void Lumen::Runtime::FEngineModule::AdoptSubscription ( FSubscription InSubscription ) noexcept
+{
+    /**
+     * INFO: A stopped module is already detached (a later OnStop is a no-op): a subscription made
+     *       across a reentrant stop must be disconnected, not stored.
+     */
+    if ( bStopped ) [[unlikely]]
     {
-        bHoldsInputCapture = false;
-        Bus->Send( ::Lumen::Topics::Input::ReleaseCapture, Lumen::FServiceOwnerRelease{ .Owner = FString( Name ) } );
+        InSubscription.Reset();
+        return;
     }
+    Subscriptions.emplace_back( std::move( InSubscription ) );
 }
 
 /* */
@@ -255,17 +252,15 @@ inline void Lumen::Runtime::FEngineModule::TrackBinding ( FSubscription InSubscr
                                                           TUniquePtr<Internal::FModuleBinding> InBinding ) noexcept
 {
     /**
-     * INFO: The retained replay may have stopped this module reentrantly; a stopped module is already detached
-     *       (a later OnStop is a no-op), so the new subscription must be disconnected and discarded, not stored.
-     *       Disconnect first, then let the binding parameter die.
+     * INFO: The retained replay may have stopped this module reentrantly. Adopting then disconnects
+     *       the subscription before the binding parameter dies.
      */
-    if ( bStopped ) [[unlikely]]
+    const Bool bLive = not bStopped;
+    AdoptSubscription( std::move( InSubscription ) );
+    if ( bLive ) [[likely]]
     {
-        InSubscription.Reset();
-        return;
+        Bindings.emplace_back( std::move( InBinding ) );
     }
-    Subscriptions.emplace_back( std::move( InSubscription ) );
-    Bindings.emplace_back( std::move( InBinding ) );
 }
 
 /* */
@@ -285,16 +280,43 @@ void Lumen::Runtime::FEngineModule::SubscribeBound ( TUniquePtr<TBinding> InBind
 
 /* */
 
-inline void Lumen::Runtime::FEngineModule::ReleaseInputRegistrations () noexcept
+inline Lumen::Runtime::FRuntimeError Lumen::Runtime::FEngineModule::MakeTransportError ( const FStringView InTopicName,
+                                                                                         const EBusError InError ) noexcept
 {
     /**
-     * INFO: Fire-and-forget on purpose: the provider is stopped after its clients in the runtime
-     *       composition, and when it is already gone the drop is counted at most once by the bus.
+     * INFO: Transport failures carry no topic context of their own; name the requested service
+     *       so a wiring gap is diagnosable from the message alone.
      */
-    if ( RegisteredInputActions > 0U and Bus != nullptr )
+    FRuntimeError Converted = ConvertError( Lumen::Internal::TErrorTag<FRuntimeError>{}, InError );
+    FString Message{ InTopicName.data(), InTopicName.size() };
+    Message += ": ";
+    Message += Converted.Message;
+    Converted.Message = std::move( Message );
+    return Converted;
+}
+
+/* */
+
+inline void Lumen::Runtime::FEngineModule::ReleaseProviderRegistration ( const FStringView InReleaseTopic ) noexcept
+{
+    /**
+     * INFO: Fire-and-forget on purpose: providers stop after their clients in the runtime
+     *       composition, and when one is already gone the drop is counted at most once by the bus.
+     */
+    if ( Bus != nullptr and std::erase( PendingReleaseTopics, InReleaseTopic ) > 0ULL )
     {
-        Bus->Send( ::Lumen::Topics::Input::UnregisterOwner, Lumen::FServiceOwnerRelease{ .Owner = FString( Name ) } );
-        RegisteredInputActions = 0U;
+        Bus->Send( TBusCommandTopic<Lumen::FServiceOwnerRelease>{ .Name = InReleaseTopic },
+                   Lumen::FServiceOwnerRelease{ .Owner = FString( Name ) } );
+    }
+}
+
+/* */
+
+inline void Lumen::Runtime::FEngineModule::ReleaseProviderRegistrations () noexcept
+{
+    while ( Bus != nullptr and not PendingReleaseTopics.empty() )
+    {
+        ReleaseProviderRegistration( PendingReleaseTopics.front() );
     }
 }
 
@@ -361,26 +383,49 @@ void Lumen::Runtime::FEngineModule::Subscribe ( const TBusCommandTopic<TPayload>
 
 template <typename TRequest>
 Lumen::Runtime::TRuntimeResult<Lumen::Bool>
-Lumen::Runtime::FEngineModule::RegisterInputAction ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
-                                                     const TRequest &InRequest,
-                                                     const EBusTopicNeed InNeed ) noexcept
+Lumen::Runtime::FEngineModule::RegisterWithProvider ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                      const TRequest &InRequest,
+                                                      const TBusCommandTopic<Lumen::FServiceOwnerRelease> &InReleaseTopic,
+                                                      const EBusTopicNeed InNeed ) noexcept
 {
-    TExpected<TRuntimeResult<void>, EBusError> Transport =
-        Bus->Request( InTopic, InRequest, FBusRequestContext{ .Caller = Name } );
-    if ( not Transport )
+    const auto StoppedFailure = [&InTopic] () noexcept
+    {
+        FString Message{ InTopic.Name.data(), InTopic.Name.size() };
+        Message += ": registration requires a live module.";
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState, std::move( Message ) );
+    };
+    if ( bStopped ) [[unlikely]]
+    {
+        return StoppedFailure();
+    }
+
+    TExpected<TRuntimeResult<void>, EBusError> Transport = Request( InTopic, InRequest );
+    if ( not Transport ) [[unlikely]]
     {
         if ( Transport.Error() == EBusError::NoResponder and InNeed == EBusTopicNeed::Optional )
         {
             return false;
         }
-        FString Message{ InTopic.Name.data(), InTopic.Name.size() };
-        Message += ": ";
-        Message += Transport.Error() == EBusError::NoResponder ? "no Input provider is registered." : "payload mismatch.";
-        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::ServiceUnavailable, std::move( Message ) );
+        return MakeUnexpected<FRuntimeError>( MakeTransportError( InTopic.Name, Transport.Error() ) );
     }
-    if ( not *Transport )
+    LUMEN_TRY( std::move( *Transport ) );
+
+    if ( not Algo::AnyOf( PendingReleaseTopics, [&InReleaseTopic] ( const FStringView InPending ) noexcept -> Bool
     {
-        return MakeUnexpected<FRuntimeError>( std::move( *Transport ).Error() );
+        return InPending == InReleaseTopic.Name;
+    } ) )
+    {
+        PendingReleaseTopics.push_back( InReleaseTopic.Name );
+    }
+
+    /**
+     * INFO: The provider's publications inside the request may have stopped this module
+     *       reentrantly, before the release was owed: give the registration back at once.
+     */
+    if ( bStopped ) [[unlikely]]
+    {
+        ReleaseProviderRegistration( InReleaseTopic.Name );
+        return StoppedFailure();
     }
     return true;
 }
@@ -404,26 +449,9 @@ Lumen::Runtime::FEngineModule::Subscribe ( const Lumen::FInputAxis2DAction &InAc
     /**
      * INFO: Registration first, subscription second: a collision leaves nothing behind, and the
      *       provider's neutral Latest publication replays into the subscription created below.
-     *       The counter is incremented before subscribing so a reentrant stop during that replay
-     *       releases the registration through the normal OnStop path.
      */
-    LUMEN_EXPECT( bRegistered, RegisterInputAction( ::Lumen::Topics::Input::RegisterAxis, InAction, InNeed ) );
-    if ( bRegistered )
-    {
-        ++RegisteredInputActions;
-    }
-
-    /**
-     * INFO: The provider's neutral publication inside Request may have stopped this module
-     *       reentrantly, when the counter was still zero and Release could not fire: release
-     *       the just-made registration now and subscribe nothing.
-     */
-    if ( bStopped ) [[unlikely]]
-    {
-        ReleaseInputRegistrations();
-        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
-                               "Module was stopped during input axis registration." );
-    }
+    LUMEN_TRY(
+        RegisterWithProvider( ::Lumen::Topics::Input::RegisterAxis, InAction, ::Lumen::Topics::Input::UnregisterOwner, InNeed ) );
 
     const TBusEventTopic<Lumen::FInputAxis2D> Topic{ .Name = InAction.Name, .Retention = EBusTopicRetention::Latest };
     using FBinding = Lumen::Runtime::Internal::TModuleBinding<Lumen::FInputAxis2D, TSelf>;
@@ -433,7 +461,7 @@ Lumen::Runtime::FEngineModule::Subscribe ( const Lumen::FInputAxis2DAction &InAc
     {
         /**
          * INFO: The retained replay stopped this module reentrantly: OnStop already released the
-         *       registration counted above and TrackBinding discarded the subscription.
+         *       registration made above and TrackBinding discarded the subscription.
          */
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
                                "Module was stopped during input axis subscription replay." );
@@ -457,20 +485,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineModule::Subscribe ( 
     }
 
     /**
-     * INFO: Same register-first contract as the axis overload; button topics retain nothing, so
-     *       no replay can stop the module here: the count still precedes the subscription.
+     * INFO: Same register-first contract as the axis overload.
      */
-    LUMEN_EXPECT( bRegistered, RegisterInputAction( ::Lumen::Topics::Input::RegisterButton, InAction, InNeed ) );
-    if ( bRegistered )
-    {
-        ++RegisteredInputActions;
-    }
-    if ( bStopped ) [[unlikely]]
-    {
-        ReleaseInputRegistrations();
-        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidState,
-                               "Module was stopped during input button registration." );
-    }
+    LUMEN_TRY( RegisterWithProvider( ::Lumen::Topics::Input::RegisterButton, InAction, ::Lumen::Topics::Input::UnregisterOwner,
+                                     InNeed ) );
 
     const TBusEventTopic<Lumen::FInputButtonPressed> Topic{ .Name = InAction.Name };
     using FBinding = Lumen::Runtime::Internal::TButtonBinding<TSelf>;
@@ -590,17 +608,7 @@ Lumen::Runtime::FEngineModule::CallService ( const TBusRequestTopic<TRequest, Lu
     TExpected<TExpected<TReplyValue, EReply>, EBusError> Transport = Request( InTopic, InRequest );
     if ( not Transport ) [[unlikely]]
     {
-        FRuntimeError Converted = ConvertError( Lumen::Internal::TErrorTag<FRuntimeError>{}, Transport.Error() );
-
-        /**
-         * INFO: Transport failures carry no topic context of their own; name the
-         *       requested service so a wiring gap is diagnosable from the message alone.
-         */
-        FString Message{ InTopic.Name.data(), InTopic.Name.size() };
-        Message += ": ";
-        Message += Converted.Message;
-        Converted.Message = std::move( Message );
-        return MakeUnexpected<FRuntimeError>( std::move( Converted ) );
+        return MakeUnexpected<FRuntimeError>( MakeTransportError( InTopic.Name, Transport.Error() ) );
     }
 
     /**

@@ -359,9 +359,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     }
     if ( AssetCapacity > MaxWorldCapacity ) [[unlikely]]
     {
-        FString Message = "Rendering.AssetCapacity exceeds the maximum supported capacity of ";
-        Message += ToString( static_cast<UInt64>( MaxWorldCapacity ) );
-        Message += ".";
+        FString Message = std::format( "Rendering.AssetCapacity exceeds the maximum supported capacity of {}",
+                                       static_cast<UInt64>( MaxWorldCapacity ) );
         CloseSession( *State );
         return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
     }
@@ -414,11 +413,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     const TVector<TSharedPtr<Internal::FGeometryLeaseState>> LiveGeometries = AssetRegistry.GetLiveGeometries();
     if ( LiveGeometries.size() > AssetCapacity ) [[unlikely]]
     {
-        FString Message = "Geometry asset capacity exceeded at asset ";
-        Message += ToString( LiveGeometries[AssetCapacity]->Id.GetValue() );
-        Message += ": session capacity is ";
-        Message += ToString( static_cast<UInt64>( AssetCapacity ) );
-        Message += ".";
+        FString Message = std::format( "Geometry asset capacity exceeded at asset {}: session capacity is {}.",
+                                       LiveGeometries[AssetCapacity]->Id.GetValue(), AssetCapacity );
         CloseSession( *State );
         return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
     }
@@ -426,11 +422,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     const TVector<TSharedPtr<Internal::FMaterialLeaseState>> LiveMaterials = AssetRegistry.GetLiveMaterials();
     if ( LiveMaterials.size() > AssetCapacity ) [[unlikely]]
     {
-        FString Message = "Material asset capacity exceeded at asset ";
-        Message += ToString( LiveMaterials[AssetCapacity]->Id.GetValue() );
-        Message += ": session capacity is ";
-        Message += ToString( static_cast<UInt64>( AssetCapacity ) );
-        Message += ".";
+        FString Message = std::format( "Material asset capacity exceeded at asset {}: session capacity is {}.",
+                                       LiveMaterials[AssetCapacity]->Id.GetValue(), AssetCapacity );
         CloseSession( *State );
         return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
     }
@@ -441,10 +434,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterGeometry( GeometryDesc );
         if ( not Registered ) [[unlikely]]
         {
-            FString Message = "Failed to register geometry asset ";
-            Message += ToString( Entry->Id.GetValue() );
-            Message += ": ";
-            Message += Registered.Error().Message;
+            FString Message =
+                std::format( "Failed to register geometry asset {}: {}", Entry->Id.GetValue(), Registered.Error().Message );
             CloseSession( *State );
             return RendererFailure( Registered.Error().Code, std::move( Message ) );
         }
@@ -457,10 +448,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterMaterial( MaterialDesc );
         if ( not Registered ) [[unlikely]]
         {
-            FString Message = "Failed to register material asset ";
-            Message += ToString( Entry->Id.GetValue() );
-            Message += ": ";
-            Message += Registered.Error().Message;
+            FString Message =
+                std::format( "Failed to register material asset {}: {}", Entry->Id.GetValue(), Registered.Error().Message );
             CloseSession( *State );
             return RendererFailure( Registered.Error().Code, std::move( Message ) );
         }
@@ -550,7 +539,7 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineRendererModule::OnCreatePrim
 
     if ( PrimitiveCache.size() < MaxCachedPrimitives )
     {
-        PrimitiveCache.push_back( { InDesc, CreatedHandle } );
+        PrimitiveCache.emplace_back( InDesc, CreatedHandle );
     }
     QueueCreatedGeometry( CreatedHandle );
     return CreatedHandle;
@@ -593,9 +582,8 @@ Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMate
         const TOptional<FString> ResolvedName = ResolveMaterialShaderName( InContext.Caller, InDesc.Shader );
         if ( not ResolvedName ) [[unlikely]]
         {
-            FString Message = "Material shader name '";
-            Message += InDesc.Shader;
-            Message += "' is unqualified and the request carries no caller scope.";
+            FString Message =
+                std::format( "Material shader name '{}' is unqualified and the request carries no caller scope.", InDesc.Shader );
             return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
         }
 
@@ -609,14 +597,12 @@ Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMate
             Bus->Request( Topics::Shader::Load, FString( InDesc.Shader ), InContext );
         if ( not Loaded ) [[unlikely]]
         {
-            FString Message = "Shader.Load request failed: ";
-            Message += Lumen::Meta::EnumName( Loaded.Error() );
-            Message += ".";
+            FString Message = std::format( "Shader.Load request failed: {}", Lumen::Meta::EnumName( Loaded.Error() ) );
             return RendererFailure( ERendererError::NotRunning, std::move( Message ) );
         }
 
         LUMEN_EXPECT( LoadedSet, std::move( *Loaded ) );
-        ShaderSet     = LoadedSet;
+        ShaderSet     = std::move( LoadedSet );
         QualifiedName = *ResolvedName;
     }
 

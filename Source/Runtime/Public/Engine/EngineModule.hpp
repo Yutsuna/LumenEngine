@@ -13,7 +13,9 @@
 #include <Errors/RuntimeError.hpp>
 #include <Logging/LoggingCategory.hpp>
 #include <Services/InputService.hpp>
+#include <Services/ServiceOwner.hpp>
 #include <Services/Subscription.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -159,6 +161,22 @@ namespace Runtime
         void ReleaseInputCapture () noexcept;
 
         /**
+         * @brief Register-first request to a provider that holds state per calling module.
+         * @details On success the provider's release topic is remembered and sent once, at stop or
+         *          rollback (or at once if the module was stopped during the request). The name of
+         *          InReleaseTopic is kept by view and must outlive the module.
+         * @return False when degraded (Optional need without a provider).
+         */
+        template <typename TRequest>
+        [[nodiscard]] TRuntimeResult<Bool> RegisterWithProvider ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                                  const TRequest &InRequest,
+                                                                  const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic,
+                                                                  EBusTopicNeed InNeed ) noexcept;
+
+        /** @brief Takes ownership of a subscription made outside the typed helpers; detached on stop. */
+        void AdoptSubscription ( FSubscription InSubscription ) noexcept;
+
+        /**
          * @brief Routes a command topic to one typed actor mailbox: Send journals the payload
          *        to the actor for the next tick, with no pre-validation at routing time.
          * @details Compile error if TActorType does not list TMessage in its Messages. The
@@ -239,28 +257,24 @@ namespace Runtime
                               const TTopic &InTopic,
                               EBusTopicNeed InNeed ) noexcept;
 
-        /**
-         * @brief Registers one action binding with the Input provider (register-first step of both overloads).
-         * @return True when registered, false when degraded (Optional need without a provider).
-         */
-        template <typename TRequest>
-        [[nodiscard]] TRuntimeResult<Bool> RegisterInputAction ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
-                                                                 const TRequest &InRequest,
-                                                                 EBusTopicNeed InNeed ) noexcept;
+        /** @brief Bus failure of a service request, naming the topic. */
+        [[nodiscard]] static FRuntimeError MakeTransportError ( FStringView InTopicName, EBusError InError ) noexcept;
+
+        /** @brief Sends one remembered release; no-op when nothing was registered through that topic. */
+        void ReleaseProviderRegistration ( FStringView InReleaseTopic ) noexcept;
 
         /**
-         * @brief Releases every Input action registration of this module with the provider.
-         * @details Called from OnStop (after OnStopImpl) and from the failed-start rollback,
-         *          always before Detach; dropped silently when the provider is already gone.
+         * @brief Sends every remembered release, in registration order.
+         * @details Called from OnStop (after disconnect) and from the failed-start rollback, always
+         *          before Detach; dropped silently when the provider is already gone.
          */
-        void ReleaseInputRegistrations () noexcept;
+        void ReleaseProviderRegistrations () noexcept;
 
         TVector<FSubscription> Subscriptions;
         TVector<TUniquePtr<Internal::FModuleBinding>> Bindings;
-        UInt32 RegisteredInputActions = 0U;
-        Bool bHoldsInputCapture       = false;
-        Bool bStarted                 = false;
-        Bool bStopped                 = false;
+        TVector<FStringView> PendingReleaseTopics; /**< Distinct release command topics still owed. */
+        Bool bStarted = false;
+        Bool bStopped = false;
     };
 
 } // namespace Runtime
