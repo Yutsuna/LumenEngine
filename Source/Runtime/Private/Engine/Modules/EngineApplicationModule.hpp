@@ -51,10 +51,10 @@ namespace Runtime
         void OnWindowFocusChanged ( const TSharedRef<FGenericWindow> &InWindow, Bool bFocused ) noexcept override;
 
         /** @brief Called when a key is pressed.*/
-        void OnKeyDown ( EKeys::Type InKey, Bool bIsRepeated ) noexcept override;
+        void OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept override;
 
         /** @brief Called when a key is released.*/
-        void OnKeyUp ( EKeys::Type InKey, Bool bIsRepeated ) noexcept override;
+        void OnKeyUp ( const FGenericKeyEvent &InEvent ) noexcept override;
 
         /** @brief Called when a mouse button is pressed.*/
         void OnMouseDown ( EMouseButton::Type InMouseButton ) noexcept override;

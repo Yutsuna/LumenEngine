@@ -29,6 +29,16 @@
   native handles are exposed as `ENativeWindowSystem::Win32` (HWND in
   `NativeWindow`, HINSTANCE in `NativeDisplay`).
 
+## Keyboard events
+
+`OnKeyDown`/`OnKeyUp` receive one `FGenericKeyEvent`: `Key` follows the active
+layout, `PhysicalKey` names the US-QWERTY position of the key (the key under
+Escape is `GraveAccent` on every layout), `Modifiers` is an `EModifierKey`
+bitmask sampled with the event (Windows reports AltGr as `Control | Alt`).
+Physical keys come from the single table in
+`Private/Generic/PhysicalKeyTables.cpp`, shared by Win32 (set 1 scan codes) and
+SDL (USB HID usages): add a key there, never in a platform file.
+
 ## Notes for agents
 
 - Window/application types are `F`-prefixed framework objects, the scene

@@ -105,9 +105,9 @@ LUMEN_TEST( FEngineMessageHandler_Focus, LossReleasesHeldInputsSyntheticallyThen
     Runtime::FEngineMessageHandler Handler{ Module };
     const TSharedRef<FGenericWindow> Window = MakeShared<FGenericWindow>();
 
-    Handler.OnKeyDown( EKeys::A, false );
-    Handler.OnKeyDown( EKeys::A, true );
-    Handler.OnKeyDown( EKeys::Left, false );
+    Handler.OnKeyDown( { .Key = EKeys::A } );
+    Handler.OnKeyDown( { .Key = EKeys::A, .bIsRepeated = true } );
+    Handler.OnKeyDown( { .Key = EKeys::Left } );
     Handler.OnMouseDown( EMouseButton::Left );
     Handler.OnWindowFocusChanged( Window, false );
 
@@ -123,7 +123,7 @@ LUMEN_TEST( FEngineMessageHandler_Focus, LossReleasesHeldInputsSyntheticallyThen
      * INFO: A physical release arriving after the synthetic one is idempotent: the held set is
      *       already empty, and the raw event still flows to subscribers exactly once here.
      */
-    Handler.OnKeyUp( EKeys::A, false );
+    Handler.OnKeyUp( { .Key = EKeys::A } );
     LUMEN_CHECK_EQ( Recorder.KeyUps.size(), 3ULL );
     LUMEN_CHECK_EQ( Recorder.KeyUps[2ULL], EKeys::A );
 
@@ -154,7 +154,7 @@ LUMEN_TEST( FEngineMessageHandler_Focus, RegainPublishesOnlyFocusChanged )
     Runtime::FEngineMessageHandler Handler{ Module };
     const TSharedRef<FGenericWindow> Window = MakeShared<FGenericWindow>();
 
-    Handler.OnKeyDown( EKeys::D, false );
+    Handler.OnKeyDown( { .Key = EKeys::D } );
     Handler.OnWindowFocusChanged( Window, true );
 
     /**

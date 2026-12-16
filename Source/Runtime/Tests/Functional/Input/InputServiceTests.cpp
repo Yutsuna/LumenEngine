@@ -348,7 +348,7 @@ LUMEN_TEST( FInputActions_Focus, SyntheticReleasesZeroTheAxis )
     Runtime::FEngineMessageHandler Handler{ Application };
     const TSharedRef<FGenericWindow> Window = MakeShared<FGenericWindow>();
 
-    Handler.OnKeyDown( EKeys::Right, false );
+    Handler.OnKeyDown( { .Key = EKeys::Right } );
     LUMEN_CHECK_TRUE( Client.Values.back() == Axis( 1.0F, 0.0F ) );
 
     Handler.OnWindowFocusChanged( Window, false );
