@@ -261,4 +261,16 @@ LUMEN_TEST( ConvertError_ShaderCompileError, FoldsDiagnosticsAndMapsCode )
     LUMEN_CHECK_TRUE( Converted.Message.find( "Shaders/Missing.vert:3: include failed (test)" ) != FString::npos );
 }
 
+LUMEN_TEST( ConvertError_ScriptError, CrossesBothWaysKeepingTheMessage )
+{
+    const Script::FScriptError Interactive{ .Code = Script::EScriptErrorCode::Unavailable, .Message = "No session." };
+    const Runtime::FRuntimeError Engine = ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, Interactive );
+    LUMEN_CHECK_EQ( Engine.Code, Runtime::ERuntimeErrorCode::ServiceUnavailable );
+    LUMEN_CHECK_TRUE( Engine.Message == "No session." );
+
+    const Script::FScriptError Answered = ConvertError( Internal::TErrorTag<Script::FScriptError>{}, Engine );
+    LUMEN_CHECK_TRUE( Answered.Code == Script::EScriptErrorCode::Unavailable );
+    LUMEN_CHECK_TRUE( Answered.Message == "No session." );
+}
+
 } // namespace Lumen

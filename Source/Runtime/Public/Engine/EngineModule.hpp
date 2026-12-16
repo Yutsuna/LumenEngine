@@ -89,6 +89,39 @@ namespace Runtime
         /** @brief The name this module registers under; owned by the module. */
         [[nodiscard]] FStringView GetName () const noexcept;
 
+    public:
+
+        /**
+         * @class FProviderScope
+         * @brief What a service registrar needs from a module: register with a provider and hand
+         *        over the context that provider points to.
+         * @details Obtained from GetProviderScope, so that each service keeps its own registrar and
+         *          FEngineModule knows none of them. Must not outlive the module.
+         */
+        class FProviderScope final
+        {
+        public:
+
+            /**
+             * @brief RegisterWithProvider, keeping InContext alive until after the release is sent.
+             * @return False when degraded; InContext is destroyed unless registered.
+             */
+            template <typename TRequest>
+            [[nodiscard]] TRuntimeResult<Bool> Register ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                          const TRequest &InRequest,
+                                                          const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic,
+                                                          EBusTopicNeed InNeed,
+                                                          TUniquePtr<Internal::FModuleBinding> InContext ) noexcept;
+
+        private:
+
+            friend class FEngineModule;
+
+            explicit FProviderScope ( FEngineModule &InModule ) noexcept;
+
+            FEngineModule *Module = nullptr;
+        };
+
     protected:
 
         [[nodiscard]] virtual TRuntimeResult<void> OnStartImpl () noexcept = 0;
@@ -176,6 +209,9 @@ namespace Runtime
                                                                   const TRequest &InRequest,
                                                                   const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic,
                                                                   EBusTopicNeed InNeed ) noexcept;
+
+        /** @brief Access given to a service registrar to register on behalf of this module. */
+        [[nodiscard]] FProviderScope GetProviderScope () noexcept;
 
         /** @brief Takes ownership of a subscription made outside the typed helpers; detached on stop. */
         void AdoptSubscription ( FSubscription InSubscription ) noexcept;

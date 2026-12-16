@@ -1,0 +1,77 @@
+/**
+ * @file ConsoleRegistrar.hpp
+ * @brief How a module exposes variables and commands to the console.
+ * @details Included only by the modules that register something.
+ */
+
+#pragma once
+
+#include <Core/CoreTypes.hpp>
+
+#include <Engine/EngineModule.hpp>
+#include <Errors/RuntimeError.hpp>
+
+#include <Meta/Reflection.hpp>
+
+#include <Script/ScriptMarshal.hpp>
+
+#include <Services/ConsoleService.hpp>
+
+#include <String/String.hpp>
+#include <String/StringView.hpp>
+
+namespace Lumen
+{
+
+namespace Runtime
+{
+
+    /**
+     * @class FConsoleRegistrar
+     * @brief Registers the variables and commands of one module, typically from OnStartImpl.
+     * @details Without a console provider every registration succeeds with no effect. A refusal
+     *          (collision) is returned. Everything is released when the module stops or rolls back.
+     */
+    class FConsoleRegistrar final
+    {
+    public:
+
+        explicit FConsoleRegistrar ( FEngineModule::FProviderScope InScope ) noexcept;
+
+        /** @brief Exposes a value, marshaled through Script. */
+        template <Script::CMarshalable TValue, typename TSelf>
+        [[nodiscard]] TRuntimeResult<void>
+        Variable ( FStringView InName,
+                   FStringView InHelp,
+                   TSelf *InSelf,
+                   TValue ( TSelf::*InGetter )() const noexcept,
+                   Script::TScriptResult<void> ( TSelf::*InSetter )( const TValue &InValue ) noexcept,
+                   EConsoleFlags InFlags = EConsoleFlags::None ) noexcept;
+
+        /** @brief Read-only overload of Variable. */
+        template <Script::CMarshalable TValue, typename TSelf>
+        [[nodiscard]] TRuntimeResult<void> Variable ( FStringView InName,
+                                                      FStringView InHelp,
+                                                      TSelf *InSelf,
+                                                      TValue ( TSelf::*InGetter )() const noexcept,
+                                                      EConsoleFlags InFlags = EConsoleFlags::None ) noexcept;
+
+        /** @brief Exposes a command whose arguments are the fields of the reflected TArguments. */
+        template <Meta::CReflected TArguments, typename TSelf>
+        [[nodiscard]] TRuntimeResult<void>
+        Command ( FStringView InName,
+                  FStringView InHelp,
+                  TSelf *InSelf,
+                  Script::TScriptResult<FString> ( TSelf::*InHandler )( const TArguments &InArguments ) noexcept,
+                  EConsoleFlags InFlags = EConsoleFlags::None ) noexcept;
+
+    private:
+
+        FEngineModule::FProviderScope Scope;
+    };
+
+} // namespace Runtime
+
+} // namespace Lumen
+
+#include "Inline/ConsoleRegistrar.inl"

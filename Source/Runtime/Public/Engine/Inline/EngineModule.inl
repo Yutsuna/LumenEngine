@@ -246,6 +246,38 @@ inline void Lumen::Runtime::FEngineModule::ReleaseInputCapture () noexcept
 
 /* */
 
+inline Lumen::Runtime::FEngineModule::FProviderScope::FProviderScope ( FEngineModule &InModule ) noexcept : Module( &InModule )
+{
+    /* */
+}
+
+/* */
+
+inline Lumen::Runtime::FEngineModule::FProviderScope Lumen::Runtime::FEngineModule::GetProviderScope () noexcept
+{
+    return FProviderScope( *this );
+}
+
+/* */
+
+template <typename TRequest>
+Lumen::Runtime::TRuntimeResult<Lumen::Bool>
+Lumen::Runtime::FEngineModule::FProviderScope::Register ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                          const TRequest &InRequest,
+                                                          const TBusCommandTopic<Lumen::FServiceOwnerRelease> &InReleaseTopic,
+                                                          const EBusTopicNeed InNeed,
+                                                          TUniquePtr<Internal::FModuleBinding> InContext ) noexcept
+{
+    LUMEN_EXPECT( bRegistered, Module->RegisterWithProvider( InTopic, InRequest, InReleaseTopic, InNeed ) );
+    if ( bRegistered )
+    {
+        Module->Bindings.emplace_back( std::move( InContext ) );
+    }
+    return bRegistered;
+}
+
+/* */
+
 inline void Lumen::Runtime::FEngineModule::AdoptSubscription ( FSubscription InSubscription ) noexcept
 {
     /**

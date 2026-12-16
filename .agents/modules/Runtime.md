@@ -47,11 +47,23 @@
   (`[PluginConfigs.<Plugin>]` or `--PluginConfigs.<Plugin>.<Field>=`) and read by the plugin with
   `ReadPluginConfig( Config, Name, Section )`: unknown keys inside a section are errors, a section
   naming no linked plugin is only warned about.
+- `Services/ConsoleService.hpp`: the developer console contract only (`Console.RegisterVariable`,
+  `RegisterCommand`, `UnregisterOwner`, `Execute`, `Output`, `Toggle`, `VisibilityChanged`); no
+  provider exists yet.
+- `Console/ConsoleRegistrar.hpp`: how a module exposes state, included only by modules that do:
+  `FConsoleRegistrar Console{ GetProviderScope() };` then `Console.Variable( Name, Help, Self,
+  Getter[, Setter] )` and `Console.Command( Name, Help, Self, Handler )`. Without effect when no
+  console responds, released on stop. `Console/ConsoleArguments.hpp` is its untyped half, compiled
+  once.
+  Values cross through `Script`; command arguments are the fields of a reflected struct, bound by
+  `Field=Value` (any case, `Field.Member=Value`) or by position, and a `{...}`/`[...]` literal reaches
+  structured fields. Unknown names, extra tokens and unknown enumerators are refused.
 - `Errors/RuntimeError.hpp`: structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
 - `Errors/RuntimeErrorConversion.hpp`: exhaustive `ConvertError` overloads into `FRuntimeError`
   (`EBusError`, `EActorSpawnError`, `ESpatialRegistryError`, `EOrbitControllerError`, `EWorldIngressError`,
-  `FRendererError`, `FShaderCompileError`;
+  `FRendererError`, `FShaderCompileError`, `Script::FScriptError`, plus `FRuntimeError` back into
+  `Script::FScriptError`;
   renderer messages moved, enum codes mapped with per-code messages), `FEngineModule::CallService`
   bus flattening (transport failures prefixed with the topic name) and `LUMEN_LOG_DISCARD` terminal
   logging for void handlers (enum errors logged by reflected name via `Meta::EnumName`).
@@ -79,6 +91,9 @@
   an entry is shared while the provider's predicate accepts it (else `FOwnedCollision` names
   the first registration and its oldest owner) and removed when its last owner releases.
   `BeginDispatch`/`ForEach` defer destruction, so callbacks may register or release.
+- `FEngineModule::GetProviderScope()`: the extension point for service registrars.
+  `FProviderScope::Register( …, Context )` is `RegisterWithProvider` plus ownership of the context the
+  provider points to. A new service adds its own registrar class; it adds nothing to `FEngineModule`.
 - `FEngineModule::RegisterWithProvider( RequestTopic, Request, ReleaseTopic, Need )`: the one way
   to register state with a provider. The `FServiceOwnerRelease` topic is sent once per provider at
   stop or failed-start rollback, after the module's subscriptions are disconnected. Input actions
@@ -320,6 +335,9 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Engine/EngineModuleAttachTests.cpp`: next-frame start, full removal and
   name reuse, taken names, provider detach refusal, isolated wiring failure, factory request,
   self-detach and scoped bus validation.
+- `Tests/Functional/Console/ConsoleRegistrarTests.cpp`: variables and commands through a stub
+  provider: marshaling, refusals, argument binding, release on stop, absent console.
+- `Tests/Functional/Console/ConsoleArgumentsTests.cpp`: tokens to the argument document.
 - `Tests/Functional/Engine/OwnedRegistryTests.cpp`: sharing, collisions, casing, release
   during dispatch and reentrant registration from a walk.
 - `Tests/Functional/Engine/EngineModuleRegistrationTests.cpp`: provider release once per topic
