@@ -72,16 +72,7 @@ struct SCENE_EXPORT FWorldRenderDesc final
     USize CameraCapacity    = 4ULL;
     USize LightCapacity     = 0ULL;
 
-    [[nodiscard]] constexpr FRenderSnapshotCapacities Resolve ( const USize InMaxActors ) const noexcept
-    {
-        const USize ResolvedTransform = TransformCapacity != 0ULL ? TransformCapacity : InMaxActors;
-        return {
-            .TransformCapacity = ResolvedTransform,
-            .MeshCapacity      = MeshCapacity != 0ULL ? MeshCapacity : ResolvedTransform,
-            .CameraCapacity    = CameraCapacity != 0ULL ? CameraCapacity : 4ULL,
-            .LightCapacity     = LightCapacity,
-        };
-    }
+    [[nodiscard]] constexpr FRenderSnapshotCapacities Resolve ( const USize InMaxActors ) const noexcept;
 };
 
 /**
@@ -173,3 +164,5 @@ struct SCENE_EXPORT FWorldTickResult
 };
 
 } // namespace Lumen
+
+#include "Inline/WorldTypes.inl"
