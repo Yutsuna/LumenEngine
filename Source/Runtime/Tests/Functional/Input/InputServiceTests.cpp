@@ -104,6 +104,36 @@ namespace
         const FInputButtonAction *Action = nullptr;
     };
 
+    class FCaptureClientModule final : public Runtime::FEngineModule
+    {
+    public:
+
+        FCaptureClientModule ( Runtime::FEngineBus &InBus, const FStringView InName ) noexcept : FEngineModule( InBus, InName )
+        {
+            /* */
+        }
+
+        using FEngineModule::CaptureInput;
+        using FEngineModule::ReleaseInputCapture;
+
+    protected:
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
+        {
+            return {};
+        }
+    };
+
+    struct FCaptureRecorder final
+    {
+        void OnCaptureChanged ( const FInputCaptureState &InState ) noexcept
+        {
+            States.push_back( InState );
+        }
+
+        TVector<FInputCaptureState> States;
+    };
+
     struct FInputFixture final
     {
         Runtime::FEngineBus Bus;
@@ -353,6 +383,101 @@ LUMEN_TEST( FInputActions_Focus, SyntheticReleasesZeroTheAxis )
 
     Handler.OnWindowFocusChanged( Window, false );
     LUMEN_CHECK_TRUE( Client.Values.back() == Axis( 0.0F, 0.0F ) );
+}
+
+LUMEN_TEST( FInputCapture_Exclusivity, SecondModuleFailsNamingTheHolder )
+{
+    FInputFixture Fixture;
+    FCaptureClientModule Console{ Fixture.Bus, "Console" };
+    FCaptureClientModule Editor{ Fixture.Bus, "Editor" };
+    LUMEN_CHECK_HAS_VALUE( Console.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Editor.OnStart() );
+
+    FCaptureRecorder Recorder;
+    FSubscription Subscription =
+        Fixture.Bus.Subscribe<&FCaptureRecorder::OnCaptureChanged>( Topics::Input::CaptureChanged, &Recorder, "Test" );
+    LUMEN_CHECK_EQ( Recorder.States.size(), 1ULL );
+    LUMEN_CHECK_FALSE( Recorder.States.back().bCaptured );
+
+    LUMEN_CHECK_HAS_VALUE( Console.CaptureInput() );
+    LUMEN_CHECK_HAS_VALUE( Console.CaptureInput() );
+    LUMEN_CHECK_EQ( Recorder.States.size(), 2ULL );
+    LUMEN_CHECK_TRUE( Recorder.States.back().bCaptured );
+    LUMEN_CHECK_TRUE( Recorder.States.back().Owner == "Console" );
+
+    const Runtime::TRuntimeResult<void> Refused = Editor.CaptureInput();
+    LUMEN_CHECK_HAS_ERROR( Refused );
+    LUMEN_CHECK_EQ( Refused.Error().Code, Runtime::ERuntimeErrorCode::InvalidState );
+    LUMEN_CHECK_TRUE( Refused.Error().Message.find( "Console" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Refused.Error().Message.find( "Editor" ) != FString::npos );
+
+    /**
+     * INFO: A module holding nothing releases nothing, even through the raw command.
+     */
+    Editor.ReleaseInputCapture();
+    Fixture.Bus.Send( Topics::Input::ReleaseCapture, FServiceOwnerRelease{ .Owner = "Editor" } );
+    LUMEN_CHECK_TRUE( Recorder.States.back().bCaptured );
+
+    Console.ReleaseInputCapture();
+    LUMEN_CHECK_FALSE( Recorder.States.back().bCaptured );
+    LUMEN_CHECK_TRUE( Recorder.States.back().Owner.empty() );
+    LUMEN_CHECK_HAS_VALUE( Editor.CaptureInput() );
+}
+
+LUMEN_TEST( FInputCapture_Actions, NeutralWhileCapturedAndNoPhantomEdgeAfterRelease )
+{
+    FInputFixture Fixture;
+    FAxisClientModule Axes{ Fixture.Bus, "Player", SpinAction };
+    FButtonClientModule Button{ Fixture.Bus, "Player.Reset", ResetAction };
+    FCaptureClientModule Console{ Fixture.Bus, "Console" };
+    LUMEN_CHECK_HAS_VALUE( Axes.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Button.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Console.OnStart() );
+
+    Fixture.Press( EKeys::Right );
+    LUMEN_CHECK_TRUE( Axes.Values.back() == Axis( 1.0F, 0.0F ) );
+    LUMEN_CHECK_HAS_VALUE( Console.CaptureInput() );
+    LUMEN_CHECK_TRUE( Axes.Values.back() == Axis( 0.0F, 0.0F ) );
+
+    const USize ValuesWhileCaptured = Axes.Values.size();
+    Fixture.Press( EKeys::Down );
+    Fixture.Press( EKeys::R );
+    LUMEN_CHECK_EQ( Axes.Values.size(), ValuesWhileCaptured );
+    LUMEN_CHECK_EQ( Button.PressCount, 0U );
+
+    /**
+     * INFO: Keys still down at release (one held since before capture, two pressed during it)
+     *       stay inert, repeats included, until each is physically released.
+     */
+    Console.ReleaseInputCapture();
+    Fixture.Press( EKeys::R, true );
+    Fixture.Press( EKeys::R );
+    LUMEN_CHECK_EQ( Axes.Values.size(), ValuesWhileCaptured );
+    LUMEN_CHECK_EQ( Button.PressCount, 0U );
+
+    Fixture.Release( EKeys::R );
+    Fixture.Press( EKeys::R );
+    LUMEN_CHECK_EQ( Button.PressCount, 1U );
+
+    Fixture.Release( EKeys::Right );
+    Fixture.Release( EKeys::Down );
+    LUMEN_CHECK_EQ( Axes.Values.size(), ValuesWhileCaptured );
+    Fixture.Press( EKeys::Right );
+    LUMEN_CHECK_TRUE( Axes.Values.back() == Axis( 1.0F, 0.0F ) );
+}
+
+LUMEN_TEST( FInputCapture_Lifetime, HolderStopReleasesCapture )
+{
+    FInputFixture Fixture;
+    FCaptureClientModule Console{ Fixture.Bus, "Console" };
+    FCaptureClientModule Editor{ Fixture.Bus, "Editor" };
+    LUMEN_CHECK_HAS_VALUE( Console.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Editor.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Console.CaptureInput() );
+
+    Console.OnStop();
+    LUMEN_CHECK_HAS_VALUE( Editor.CaptureInput() );
+    LUMEN_CHECK_HAS_ERROR( Console.CaptureInput() );
 }
 
 } // namespace Lumen

@@ -3,11 +3,17 @@
  * @brief Functional tests for the native message handler's input translation.
  */
 
+#include <Core/CoreDefinitions.hpp>
 #include <Engine/Modules/EngineApplicationModule.hpp>
+#include <Engine/Modules/EngineInputModule.hpp>
 #include <Generic/GenericWindow.hpp>
 #include <Services/InputService.hpp>
 #include <Templates/Vector.hpp>
 #include <Tests/UnitTest.hpp>
+
+#if defined( LUMEN_PLATFORM_WINDOWS )
+    #include <Windows/WindowsApplication.hpp>
+#endif
 
 namespace Lumen
 {
@@ -170,5 +176,166 @@ LUMEN_TEST( FEngineMessageHandler_Focus, RegainPublishesOnlyFocusChanged )
     LUMEN_CHECK_EQ( Recorder.KeyUps.size(), 1ULL );
     LUMEN_CHECK_EQ( Recorder.KeyUps[0ULL], EKeys::D );
 }
+
+LUMEN_TEST( FEngineMessageHandler_Keyboard, EscapeExitsOnlyOnAnUncapturedPress )
+{
+    struct FExitRecorder final
+    {
+        void OnExit ( const Runtime::FBusExitRequested & ) noexcept
+        {
+            ++Count;
+        }
+
+        UInt32 Count = 0U;
+    };
+
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( Topics::Engine::ExitRequested, "Test" );
+    Bus.Advertise( Topics::Input::KeyDown, "Test" );
+    FExitRecorder Recorder;
+    FSubscription Subscription = Bus.Subscribe<&FExitRecorder::OnExit>( Topics::Engine::ExitRequested, &Recorder, "Test" );
+
+    Runtime::FEngineApplicationModule Application{ Bus };
+    Runtime::FEngineMessageHandler Handler{ Application };
+
+    Handler.SetInputCaptured( true );
+    Handler.OnKeyDown( { .Key = EKeys::Escape } );
+    Handler.SetInputCaptured( false );
+    Handler.OnKeyDown( { .Key = EKeys::Escape, .bIsRepeated = true } );
+    LUMEN_CHECK_EQ( Recorder.Count, 0U );
+
+    Handler.OnKeyDown( { .Key = EKeys::Escape } );
+    LUMEN_CHECK_EQ( Recorder.Count, 1U );
+}
+
+LUMEN_TEST( FEngineMessageHandler_Keyboard, ForwardsPhysicalKeyModifiersAndText )
+{
+    struct FKeyboardRecorder final
+    {
+        void OnKeyDown ( const FInputKeyDown &InEvent ) noexcept
+        {
+            Down = InEvent;
+        }
+
+        void OnKeyUp ( const FInputKeyUp &InEvent ) noexcept
+        {
+            Up = InEvent;
+        }
+
+        void OnText ( const FInputText &InEvent ) noexcept
+        {
+            CodePoint = InEvent.CodePoint;
+        }
+
+        FInputKeyDown Down{ .Key = EKeys::Unknown };
+        FInputKeyUp Up{ .Key = EKeys::Unknown };
+        UInt32 CodePoint = 0U;
+    };
+
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( Topics::Input::KeyDown, "Test" );
+    Bus.Advertise( Topics::Input::KeyUp, "Test" );
+    Bus.Advertise( Topics::Input::Text, "Test" );
+    Bus.Advertise( Topics::Input::FocusChanged, "Test" );
+    FKeyboardRecorder Recorder;
+    FSubscription DownSubscription = Bus.Subscribe<&FKeyboardRecorder::OnKeyDown>( Topics::Input::KeyDown, &Recorder, "Test" );
+    FSubscription UpSubscription   = Bus.Subscribe<&FKeyboardRecorder::OnKeyUp>( Topics::Input::KeyUp, &Recorder, "Test" );
+    FSubscription TextSubscription = Bus.Subscribe<&FKeyboardRecorder::OnText>( Topics::Input::Text, &Recorder, "Test" );
+
+    Runtime::FEngineApplicationModule Application{ Bus };
+    Runtime::FEngineMessageHandler Handler{ Application };
+
+    Handler.OnKeyDown( { .Key = EKeys::A, .PhysicalKey = EKeys::Q, .Modifiers = EModifierKey::Shift } );
+    LUMEN_CHECK_TRUE( Recorder.Down.PhysicalKey == EKeys::Q );
+    LUMEN_CHECK_TRUE( Recorder.Down.Modifiers == EModifierKey::Shift );
+
+    Handler.OnTextInput( 0x00B2U );
+    LUMEN_CHECK_EQ( Recorder.CodePoint, 0x00B2U );
+
+    /**
+     * INFO: The release synthesized at focus loss keeps the physical key of the press.
+     */
+    Handler.OnWindowFocusChanged( MakeShared<FGenericWindow>(), false );
+    LUMEN_CHECK_TRUE( Recorder.Up.Key == EKeys::A );
+    LUMEN_CHECK_TRUE( Recorder.Up.PhysicalKey == EKeys::Q );
+    LUMEN_CHECK_TRUE( Recorder.Up.Modifiers == EModifierKey::None );
+}
+
+#if defined( LUMEN_PLATFORM_WINDOWS )
+
+LUMEN_TEST( FEngineApplicationModule_Capture, CaptureDrivesNativeTextInput )
+{
+    struct FCaptureClientModule final : public Runtime::FEngineModule
+    {
+        explicit FCaptureClientModule ( Runtime::FEngineBus &InBus ) noexcept : FEngineModule( InBus, "Console" )
+        {
+            /* */
+        }
+
+        using FEngineModule::CaptureInput;
+        using FEngineModule::ReleaseInputCapture;
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
+        {
+            return {};
+        }
+    };
+
+    struct FTextRecorder final
+    {
+        void OnText ( const FInputText &InEvent ) noexcept
+        {
+            CodePoints.push_back( InEvent.CodePoint );
+        }
+
+        TVector<UInt32> CodePoints;
+    };
+
+    /**
+     * INFO: The stock composition over a real hidden window: WM_CHAR only reaches Input.Text
+     *       while a module holds the capture.
+     */
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineConfig Config;
+    Runtime::FEngineApplicationModule Application{ Bus };
+    Runtime::FEngineInputModule Input{ Bus, Config };
+    FCaptureClientModule Console{ Bus };
+    LUMEN_CHECK_HAS_VALUE( Application.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Input.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Console.OnStart() );
+    Bus.Advertise( Topics::Frame::Input, "Test" );
+
+    FTextRecorder Recorder;
+    FSubscription Subscription = Bus.Subscribe<&FTextRecorder::OnText>( Topics::Input::Text, &Recorder, "Test" );
+
+    const TSharedRef<FGenericWindowDescription> Description = MakeShared<FGenericWindowDescription>();
+    Description->bIsVisible                                 = false;
+    const TExpected<TSharedPtr<FGenericWindow>, Runtime::EBusError> Window =
+        Bus.Request( Topics::NativeWindow::Create, Description );
+    LUMEN_CHECK_HAS_VALUE( Window );
+    const TOptional<FNativeWindowHandles> Handles = ( *Window )->GetNativeHandles();
+    LUMEN_CHECK_TRUE( Handles.HasValue() );
+    HWND Handle = reinterpret_cast<HWND>( Handles->NativeWindow );
+
+    const auto TypeAndPump = [&Bus, Handle] ( const WPARAM InCharacter )
+    {
+        LUMEN_CHECK_TRUE( PostMessageW( Handle, WM_CHAR, InCharacter, 0 ) != FALSE );
+        Bus.Publish( Topics::Frame::Input, Runtime::FBusFrameTick{} );
+    };
+
+    TypeAndPump( 'a' );
+    LUMEN_CHECK_TRUE( Recorder.CodePoints.empty() );
+
+    LUMEN_CHECK_HAS_VALUE( Console.CaptureInput() );
+    TypeAndPump( 'b' );
+    LUMEN_CHECK_EQ( Recorder.CodePoints.size(), 1ULL );
+    LUMEN_CHECK_EQ( Recorder.CodePoints.back(), static_cast<UInt32>( 'b' ) );
+
+    Console.ReleaseInputCapture();
+    TypeAndPump( 'c' );
+    LUMEN_CHECK_EQ( Recorder.CodePoints.size(), 1ULL );
+}
+
+#endif
 
 } // namespace Lumen
