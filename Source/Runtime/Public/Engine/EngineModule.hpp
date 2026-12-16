@@ -13,7 +13,6 @@
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
 #include <Logging/LoggingCategory.hpp>
-#include <Services/ConsoleService.hpp>
 #include <Services/InputService.hpp>
 #include <Services/ServiceOwner.hpp>
 #include <Services/Subscription.hpp>
@@ -57,12 +56,6 @@ namespace Runtime
          */
         template <typename TSelf> struct TButtonBinding;
 
-        /** @brief {Self, accessors} of one console variable; owned by the registering module. */
-        template <typename TValue, typename TSelf> struct TConsoleVariableBinding;
-
-        /** @brief {Self, handler} of one console command; owned by the registering module. */
-        template <typename TArguments, typename TSelf> struct TConsoleCommandBinding;
-
     } // namespace Internal
 
     /**
@@ -95,6 +88,39 @@ namespace Runtime
 
         /** @brief The name this module registers under; owned by the module. */
         [[nodiscard]] FStringView GetName () const noexcept;
+
+    public:
+
+        /**
+         * @class FProviderScope
+         * @brief What a service registrar needs from a module: register with a provider and hand
+         *        over the context that provider points to.
+         * @details Obtained from GetProviderScope, so that each service keeps its own registrar and
+         *          FEngineModule knows none of them. Must not outlive the module.
+         */
+        class FProviderScope final
+        {
+        public:
+
+            /**
+             * @brief RegisterWithProvider, keeping InContext alive until after the release is sent.
+             * @return False when degraded; InContext is destroyed unless registered.
+             */
+            template <typename TRequest>
+            [[nodiscard]] TRuntimeResult<Bool> Register ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                          const TRequest &InRequest,
+                                                          const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic,
+                                                          EBusTopicNeed InNeed,
+                                                          TUniquePtr<Internal::FModuleBinding> InContext ) noexcept;
+
+        private:
+
+            friend class FEngineModule;
+
+            explicit FProviderScope ( FEngineModule &InModule ) noexcept;
+
+            FEngineModule *Module = nullptr;
+        };
 
     protected:
 
@@ -184,39 +210,8 @@ namespace Runtime
                                                                   const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic,
                                                                   EBusTopicNeed InNeed ) noexcept;
 
-        /**
-         * @brief Exposes a value of this module to the console; no effect without a console provider.
-         * @details Values are marshaled through Script; a failed registration (collision) is returned.
-         *          Released on stop and rollback.
-         */
-        template <Script::CMarshalable TValue, typename TSelf>
-        [[nodiscard]] TRuntimeResult<void>
-        RegisterConsoleVariable ( FStringView InName,
-                                  FStringView InHelp,
-                                  TSelf *InSelf,
-                                  TValue ( TSelf::*InGetter )() const noexcept,
-                                  Script::TScriptResult<void> ( TSelf::*InSetter )( const TValue &InValue ) noexcept,
-                                  EConsoleFlags InFlags = EConsoleFlags::None ) noexcept;
-
-        /** @brief Read-only overload of RegisterConsoleVariable. */
-        template <Script::CMarshalable TValue, typename TSelf>
-        [[nodiscard]] TRuntimeResult<void> RegisterConsoleVariable ( FStringView InName,
-                                                                     FStringView InHelp,
-                                                                     TSelf *InSelf,
-                                                                     TValue ( TSelf::*InGetter )() const noexcept,
-                                                                     EConsoleFlags InFlags = EConsoleFlags::None ) noexcept;
-
-        /**
-         * @brief Exposes a command whose arguments are the fields of the reflected TArguments.
-         * @details Tokens bind by "Field=Value" or by position; same contract as the variables.
-         */
-        template <Meta::CReflected TArguments, typename TSelf>
-        [[nodiscard]] TRuntimeResult<void>
-        RegisterConsoleCommand ( FStringView InName,
-                                 FStringView InHelp,
-                                 TSelf *InSelf,
-                                 Script::TScriptResult<FString> ( TSelf::*InHandler )( const TArguments &InArguments ) noexcept,
-                                 EConsoleFlags InFlags = EConsoleFlags::None ) noexcept;
+        /** @brief Access given to a service registrar to register on behalf of this module. */
+        [[nodiscard]] FProviderScope GetProviderScope () noexcept;
 
         /** @brief Takes ownership of a subscription made outside the typed helpers; detached on stop. */
         void AdoptSubscription ( FSubscription InSubscription ) noexcept;
@@ -315,13 +310,6 @@ namespace Runtime
                               const TTopic &InTopic,
                               EBusTopicNeed InNeed ) noexcept;
 
-        /** @brief Registers with the console provider and keeps the binding it was given a pointer to. */
-        template <typename TRegistration>
-        [[nodiscard]] TRuntimeResult<void>
-        RegisterConsoleEntry ( const TBusRequestTopic<TRegistration, TRuntimeResult<void>> &InTopic,
-                               const TRegistration &InRegistration,
-                               TUniquePtr<Internal::FModuleBinding> InBinding ) noexcept;
-
         /** @brief Bus failure of a service request, naming the topic. */
         [[nodiscard]] static FRuntimeError MakeTransportError ( FStringView InTopicName, EBusError InError ) noexcept;
 
@@ -347,4 +335,3 @@ namespace Runtime
 } // namespace Lumen
 
 #include "Inline/EngineModule.inl"
-#include "Inline/EngineModuleConsole.inl"

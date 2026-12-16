@@ -1,9 +1,9 @@
 /**
- * @file EngineModuleConsoleTests.cpp
- * @brief Functional tests for console variables and commands registered through FEngineModule.
+ * @file ConsoleRegistrarTests.cpp
+ * @brief Functional tests for console variables and commands registered through FConsoleRegistrar.
  */
 
-#include <Engine/EngineModule.hpp>
+#include <Console/ConsoleRegistrar.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <Algo/Find.hpp>
@@ -131,12 +131,13 @@ namespace
 
         [[nodiscard]] Runtime::TRuntimeResult<void> Register () noexcept
         {
-            LUMEN_TRY( RegisterConsoleVariable( "Client.Speed", "Speed.", this, &FConsoleClient::GetSpeed,
-                                                &FConsoleClient::SetSpeed, EConsoleFlags::Cheat ) );
-            LUMEN_TRY( RegisterConsoleVariable( "Client.Technique", "Technique.", this, &FConsoleClient::GetTechnique,
-                                                &FConsoleClient::SetTechnique ) );
-            LUMEN_TRY( RegisterConsoleVariable( "Client.Fixed", "Read-only.", this, &FConsoleClient::GetSpeed ) );
-            LUMEN_TRY( RegisterConsoleCommand( "spawn", "Spawns.", this, &FConsoleClient::OnSpawn ) );
+            Runtime::FConsoleRegistrar Console{ GetProviderScope() };
+            LUMEN_TRY( Console.Variable( "Client.Speed", "Speed.", this, &FConsoleClient::GetSpeed, &FConsoleClient::SetSpeed,
+                                         EConsoleFlags::Cheat ) );
+            LUMEN_TRY( Console.Variable( "Client.Technique", "Technique.", this, &FConsoleClient::GetTechnique,
+                                         &FConsoleClient::SetTechnique ) );
+            LUMEN_TRY( Console.Variable( "Client.Fixed", "Read-only.", this, &FConsoleClient::GetSpeed ) );
+            LUMEN_TRY( Console.Command( "spawn", "Spawns.", this, &FConsoleClient::OnSpawn ) );
             return {};
         }
 
@@ -204,7 +205,7 @@ namespace
 
 } // namespace
 
-LUMEN_TEST( FEngineModule_ConsoleVariable, ReadsAndWritesThroughMarshaling )
+LUMEN_TEST( FConsoleRegistrar_Variable, ReadsAndWritesThroughMarshaling )
 {
     FConsoleFixture Fixture;
     LUMEN_CHECK_TRUE( Fixture.Start() );
@@ -229,7 +230,7 @@ LUMEN_TEST( FEngineModule_ConsoleVariable, ReadsAndWritesThroughMarshaling )
     LUMEN_CHECK_TRUE( Fixture.Console.Variables[2ULL].Registration.Set == nullptr );
 }
 
-LUMEN_TEST( FEngineModule_ConsoleVariable, EnumRefusalsListTheAcceptedValues )
+LUMEN_TEST( FConsoleRegistrar_Variable, EnumRefusalsListTheAcceptedValues )
 {
     FConsoleFixture Fixture;
     LUMEN_CHECK_TRUE( Fixture.Start() );
@@ -251,7 +252,7 @@ LUMEN_TEST( FEngineModule_ConsoleVariable, EnumRefusalsListTheAcceptedValues )
     LUMEN_CHECK_EQ( Values.size(), 2ULL );
 }
 
-LUMEN_TEST( FEngineModule_ConsoleCommand, BindsNamedAndPositionalArguments )
+LUMEN_TEST( FConsoleRegistrar_Command, BindsNamedAndPositionalArguments )
 {
     FConsoleFixture Fixture;
     LUMEN_CHECK_TRUE( Fixture.Start() );
@@ -272,7 +273,7 @@ LUMEN_TEST( FEngineModule_ConsoleCommand, BindsNamedAndPositionalArguments )
     LUMEN_CHECK_TRUE( Usage.find( "--" ) == FString::npos );
 }
 
-LUMEN_TEST( FEngineModule_ConsoleCommand, RefusesUnknownExcessAndMistypedArguments )
+LUMEN_TEST( FConsoleRegistrar_Command, RefusesUnknownExcessAndMistypedArguments )
 {
     FConsoleFixture Fixture;
     LUMEN_CHECK_TRUE( Fixture.Start() );
@@ -291,7 +292,7 @@ LUMEN_TEST( FEngineModule_ConsoleCommand, RefusesUnknownExcessAndMistypedArgumen
     LUMEN_CHECK_TRUE( Mentions( Mistyped.Error(), "Offsets[1]" ) );
 }
 
-LUMEN_TEST( FEngineModule_ConsoleRegistration, ReleasedOnceOnStop )
+LUMEN_TEST( FConsoleRegistrar_Registration, ReleasedOnceOnStop )
 {
     FConsoleFixture Fixture;
     LUMEN_CHECK_TRUE( Fixture.Start() );
@@ -302,7 +303,7 @@ LUMEN_TEST( FEngineModule_ConsoleRegistration, ReleasedOnceOnStop )
     LUMEN_CHECK_EQ( Fixture.Console.Commands.size(), 0ULL );
 }
 
-LUMEN_TEST( FEngineModule_ConsoleRegistration, RefusalIsReturnedAndAbsentConsoleIsIgnored )
+LUMEN_TEST( FConsoleRegistrar_Registration, RefusalIsReturnedAndAbsentConsoleIsIgnored )
 {
     Runtime::FEngineBus Headless;
     FConsoleClient Alone{ Headless };
