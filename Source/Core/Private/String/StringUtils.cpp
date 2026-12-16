@@ -9,6 +9,54 @@
 #include <format>
 
 /**
+ * Private
+ */
+
+namespace
+{
+
+/**
+ * @struct FUTF8Lead
+ * @brief Properties of a multi-byte UTF-8 sequence announced by its lead byte.
+ */
+struct FUTF8Lead final
+{
+    Lumen::USize Length;          /**< Total byte count of the sequence. */
+    Lumen::UInt32 Payload;        /**< Code point bits carried by the lead byte. */
+    Lumen::UInt32 FirstCodePoint; /**< Smallest code point that needs this length; anything below is overlong. */
+};
+
+/* */
+
+/** @brief Classifies a multi-byte lead; empty for continuation bytes and for leads of no valid length. */
+inline Lumen::TOptional<FUTF8Lead> ClassifyUTF8Lead ( const Lumen::UInt32 InLead ) noexcept
+{
+    if ( ( InLead & 0xE0U ) == 0xC0U )
+    {
+        return Lumen::TOptional<FUTF8Lead>( FUTF8Lead{ 2U, InLead & 0x1FU, 0x80U } );
+    }
+    if ( ( InLead & 0xF0U ) == 0xE0U )
+    {
+        return Lumen::TOptional<FUTF8Lead>( FUTF8Lead{ 3U, InLead & 0x0FU, 0x800U } );
+    }
+    if ( ( InLead & 0xF8U ) == 0xF0U )
+    {
+        return Lumen::TOptional<FUTF8Lead>( FUTF8Lead{ 4U, InLead & 0x07U, 0x10000U } );
+    }
+    return {};
+}
+
+/* */
+
+/** @brief Checks if the value is a Unicode scalar value: in range and not a UTF-16 surrogate. */
+inline Lumen::Bool IsUnicodeScalar ( const Lumen::UInt32 InCodePoint ) noexcept
+{
+    return InCodePoint <= 0x10FFFFU and ( InCodePoint < 0xD800U or InCodePoint > 0xDFFFU );
+}
+
+} // namespace
+
+/**
  * Public
  */
 
@@ -50,6 +98,52 @@ Lumen::FString Lumen::ToString ( const Int64 InValue ) noexcept
     FString Result         = ToString( Magnitude );
     Result.insert( Result.begin(), '-' );
     return Result;
+}
+
+/* */
+
+Lumen::TOptional<Lumen::UInt32> Lumen::DecodeUTF8 ( const FStringView InText, USize &InOutOffset ) noexcept
+{
+    if ( InOutOffset >= InText.size() )
+    {
+        return {};
+    }
+
+    const FStringView Sequence = InText.substr( InOutOffset );
+    const UInt32 LeadByte      = static_cast<UInt8>( Sequence.front() );
+
+    /** NOTE: Consumed up front, so every rejection below advances by exactly one byte. */
+    ++InOutOffset;
+
+    if ( LeadByte <= 0x7FU ) [[likely]]
+    {
+        return TOptional<UInt32>( LeadByte );
+    }
+
+    LUMEN_OPTIONAL( Lead, ClassifyUTF8Lead( LeadByte ) );
+    if ( Sequence.size() < Lead.Length )
+    {
+        return {};
+    }
+
+    UInt32 CodePoint = Lead.Payload;
+    for ( const AnsiChar Character : Sequence.substr( 1U, Lead.Length - 1U ) )
+    {
+        const UInt32 Continuation = static_cast<UInt8>( Character );
+        if ( ( Continuation & 0xC0U ) != 0x80U )
+        {
+            return {};
+        }
+        CodePoint = ( CodePoint << 6U ) | ( Continuation & 0x3FU );
+    }
+
+    if ( CodePoint < Lead.FirstCodePoint or not IsUnicodeScalar( CodePoint ) )
+    {
+        return {};
+    }
+
+    InOutOffset += Lead.Length - 1U;
+    return TOptional<UInt32>( CodePoint );
 }
 
 /* */
