@@ -291,7 +291,16 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::Internal::DeserializeValue /**<
      * INFO: Booleans accept a native bool node, or a coerced string when enabled
      */
 
-    if constexpr ( Concepts::CIsBool<Bare> )
+    if constexpr ( Concepts::CSameAs<Bare, FParserValue> )
+    {
+        OutValue = InNode;
+        return {};
+    }
+    else if constexpr ( CParserBound<Bare> )
+    {
+        return TParserBinding<Bare>::Deserialize( InNode, OutValue, InPath, InOptions );
+    }
+    else if constexpr ( Concepts::CIsBool<Bare> )
     {
         if ( InNode.Kind == EValueKind::Bool )
         {

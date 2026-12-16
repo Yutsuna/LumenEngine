@@ -7,6 +7,8 @@
 
 #include <Core/CoreTypes.hpp>
 
+#include <Memory/SharedPtr.hpp>
+
 #include <Parser/ParserError.hpp>
 
 #include <String/String.hpp>
@@ -33,7 +35,27 @@ namespace Parser
         Text,    /**< WideChar */
         Array,   /**< TArray */
         Object,  /**< Object */
+        Opaque,  /**< IParserOpaque */
     };
+
+    /**
+     * @class IParserOpaque
+     * @brief A live C++ entity carried by a document node: no format can express it, a TParserBinding reads it back.
+     */
+    class CORE_EXPORT IParserOpaque
+    {
+    public:
+
+        virtual ~IParserOpaque () noexcept = default;
+
+        /** @brief Identifies the dynamic type (FHash::TypeHash of what the implementation stands for). */
+        [[nodiscard]] virtual UInt64 GetTypeToken () const noexcept = 0;
+
+        /** @brief Human readable type name, used by writers and diagnostics. */
+        [[nodiscard]] virtual FStringView GetTypeName () const noexcept = 0;
+    };
+
+    /* */
 
     /**
      * @struct FParserValue
@@ -48,10 +70,11 @@ namespace Parser
         Bool bNegative   = false;    /**< Kind == Integer */
         UInt64 Magnitude = 0;        /**< Kind == Integer */
         Float64 Real     = 0.0;      /**< Kind == Float */
-        FString Text;                /**< Kind == String | Text */
+        FString Text;                /**< Kind == String | Text. Opaque: "<TypeName>", what writers emit. */
         TVector<FParserValue> Items; /**< Kind == Array: elements. Kind == Object: member values. */
         TVector<FString> Keys;       /**< Kind == Object: member keys. */
         FParserLocation Location;
+        TSharedPtr<IParserOpaque> Opaque{}; /**< Kind == Opaque: shared by every copy of the node. */
 
     public:
 
@@ -71,6 +94,9 @@ namespace Parser
         [[nodiscard]] static FParserValue MakeArray ( const FParserLocation InLocation = {} ) noexcept;
 
         [[nodiscard]] static FParserValue MakeObject ( const FParserLocation InLocation = {} ) noexcept;
+
+        /** @brief Wraps InOpaque; an empty pointer yields a Null node. */
+        [[nodiscard]] static FParserValue MakeOpaque ( TSharedPtr<IParserOpaque> InOpaque ) noexcept;
 
     public:
 
