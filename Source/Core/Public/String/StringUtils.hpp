@@ -15,6 +15,8 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
+#include <Templates/Optional.hpp>
+
 namespace Lumen
 {
 
@@ -111,6 +113,15 @@ template <typename TValue> [[nodiscard]] Bool TryParseNumber ( FStringView InTok
 
 /** @brief Appends a Unicode code point to the output string encoded as UTF-8. */
 void AppendUTF8 ( FString &InOut, UInt32 InCodePoint );
+
+/**
+ * @brief Decodes the UTF-8 scalar value starting at InOutOffset and advances past it.
+ * @param InText The UTF-8 encoded text.
+ * @param InOutOffset The byte offset of the sequence to decode; untouched when already at or past the end of InText.
+ * @return The code point; empty at the end of InText, or on malformed, overlong, surrogate, out-of-range or truncated
+ *         input, in which case InOutOffset advances by exactly one byte so a decoding loop always progresses.
+ */
+[[nodiscard]] CORE_EXPORT TOptional<UInt32> DecodeUTF8 ( FStringView InText, USize &InOutOffset ) noexcept;
 
 /** @brief Appends "true" or "false" to the output string. */
 void AppendBool ( FString &InOut, Bool bInValue );
