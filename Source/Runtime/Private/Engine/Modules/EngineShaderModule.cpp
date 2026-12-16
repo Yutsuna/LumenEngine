@@ -260,9 +260,7 @@ Lumen::Runtime::FEngineShaderModule::ValidateManifest ( const FShaderManifest &I
     }
     if ( InManifest.Entries.empty() ) [[unlikely]]
     {
-        FString Message = "Shader manifest for module '";
-        Message += InManifest.OwnerModule;
-        Message += "' declares no entries.";
+        FString Message = std::format( "Shader manifest for module '{}' declares no entries.", InManifest.OwnerModule );
         return MakeUnexpected( ManifestFailure( std::move( Message ) ) );
     }
 
@@ -275,17 +273,15 @@ Lumen::Runtime::FEngineShaderModule::ValidateManifest ( const FShaderManifest &I
     {
         if ( not IsValidNamePart( Entry.Name ) ) [[unlikely]]
         {
-            FString Message = "Shader manifest entry name must be a plain program name; module '";
-            Message += InManifest.OwnerModule;
-            Message += "'.";
+            FString Message =
+                std::format( "Shader manifest entry name must be a plain program name; module '{}'.", InManifest.OwnerModule );
             return MakeUnexpected( ManifestFailure( std::move( Message ) ) );
         }
         if ( not IsRelativeShaderFile( Entry.VertexFile, ".vert" ) or not IsRelativeShaderFile( Entry.PixelFile, ".frag" ) )
             [[unlikely]]
         {
-            FString Message = "Shader program '";
-            Message += ScopedManifestName( InManifest.OwnerModule, Entry.Name );
-            Message += "' must name relative .vert/.frag files.";
+            FString Message = std::format( "Shader program '{}' must name relative .vert/.frag files.",
+                                           ScopedManifestName( InManifest.OwnerModule, Entry.Name ) );
             return MakeUnexpected( ManifestFailure( std::move( Message ) ) );
         }
 
@@ -298,9 +294,7 @@ Lumen::Runtime::FEngineShaderModule::ValidateManifest ( const FShaderManifest &I
         } );
         if ( bDuplicate ) [[unlikely]]
         {
-            FString Message = "Duplicate shader program registration: ";
-            Message += ScopedName;
-            Message += '.';
+            FString Message = std::format( "Duplicate shader program registration: {}", ScopedName );
             return MakeUnexpected( ManifestFailure( std::move( Message ) ) );
         }
         InOutPendingKeys.push_back( ScopedName );
