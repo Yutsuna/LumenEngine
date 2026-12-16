@@ -12,6 +12,7 @@
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
 #include <Memory/Span.hpp>
+#include <Services/ServiceOwner.hpp>
 #include <String/String.hpp>
 
 namespace Lumen
@@ -27,8 +28,10 @@ namespace Lumen
  */
 struct FInputKeyDown
 {
-    EKeys::Type Key;
-    Bool bIsRepeated = false;
+    EKeys::Type Key;                              /**< Follows the active keyboard layout. */
+    EKeys::Type PhysicalKey = EKeys::Unknown;     /**< Layout-independent US-QWERTY position. */
+    EModifierKey Modifiers  = EModifierKey::None; /**< None on releases synthesized at focus loss. */
+    Bool bIsRepeated        = false;
 };
 
 /**
@@ -37,8 +40,10 @@ struct FInputKeyDown
  */
 struct FInputKeyUp
 {
-    EKeys::Type Key;
-    Bool bIsRepeated = false;
+    EKeys::Type Key;                              /**< Follows the active keyboard layout. */
+    EKeys::Type PhysicalKey = EKeys::Unknown;     /**< Layout-independent US-QWERTY position. */
+    EModifierKey Modifiers  = EModifierKey::None; /**< None on releases synthesized at focus loss. */
+    Bool bIsRepeated        = false;
 };
 
 /**
@@ -87,6 +92,15 @@ struct FInputMouseMove
 struct FInputMouseWheel
 {
     Int32 Delta = 0; /**< Raw, unscaled wheel delta. */
+};
+
+/**
+ * @struct FInputText
+ * @brief One typed Unicode code point; published only while input is captured.
+ */
+struct FInputText
+{
+    UInt32 CodePoint = 0U;
 };
 
 /**
@@ -146,12 +160,22 @@ struct FInputButtonAction final
 };
 
 /**
- * @struct FInputUnregisterOwner
- * @brief Command payload releasing every action registration of one module.
+ * @struct FInputCaptureRequest
+ * @brief Request for exclusive input capture; the holder is the calling module.
  */
-struct FInputUnregisterOwner final
+struct FInputCaptureRequest final
 {
-    FString Owner;
+    /* */
+};
+
+/**
+ * @struct FInputCaptureState
+ * @brief Who holds input capture, if anyone.
+ */
+struct FInputCaptureState final
+{
+    FString Owner; /**< Empty when input is not captured. */
+    Bool bCaptured = false;
 };
 
 namespace Topics
@@ -159,7 +183,10 @@ namespace Topics
 
     /**
      * @namespace Input
-     * @brief Input event topics.
+     * @brief Input topics.
+     * @details Capture gates named actions (neutral axes, no button edges) and engine camera
+     *          controls, never the raw key and mouse topics: gameplay reading raw input must
+     *          honor CaptureChanged itself.
      */
     namespace Input
     {
@@ -169,6 +196,9 @@ namespace Topics
 
         /** @brief Topic for key up events. */
         inline constexpr Runtime::TBusEventTopic<FInputKeyUp> KeyUp{ .Name = "Input.KeyUp" };
+
+        /** @brief Topic for typed text; silent while input is not captured. */
+        inline constexpr Runtime::TBusEventTopic<FInputText> Text{ .Name = "Input.Text" };
 
         /** @brief Topic for mouse down events. */
         inline constexpr Runtime::TBusEventTopic<FInputMouseDown> MouseDown{ .Name = "Input.MouseDown" };
@@ -197,7 +227,18 @@ namespace Topics
             .Name = "Input.RegisterButton" };
 
         /** @brief Releases every action registration of the named module (sent on module stop). */
-        inline constexpr Runtime::TBusCommandTopic<FInputUnregisterOwner> UnregisterOwner{ .Name = "Input.UnregisterOwner" };
+        inline constexpr Runtime::TBusCommandTopic<FServiceOwnerRelease> UnregisterOwner{ .Name = "Input.UnregisterOwner" };
+
+        /** @brief Gives the calling module exclusive capture; fails naming the current holder. */
+        inline constexpr Runtime::TBusRequestTopic<FInputCaptureRequest, Runtime::TRuntimeResult<void>> Capture{
+            .Name = "Input.Capture" };
+
+        /** @brief Releases capture when held by the named module, ignored otherwise (also sent on module stop). */
+        inline constexpr Runtime::TBusCommandTopic<FServiceOwnerRelease> ReleaseCapture{ .Name = "Input.ReleaseCapture" };
+
+        /** @brief Retained capture state. */
+        inline constexpr Runtime::TBusEventTopic<FInputCaptureState> CaptureChanged{
+            .Name = "Input.CaptureChanged", .Retention = Runtime::EBusTopicRetention::Latest };
 
     } // namespace Input
 
