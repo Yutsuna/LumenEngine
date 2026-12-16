@@ -56,9 +56,12 @@ void Lumen::Runtime::FEngineMessageHandler::OnWindowResized ( const TSharedRef<F
 
 /* */
 
-void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
+void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept
 {
-    if ( InKey == EKeys::Escape )
+    const EKeys::Type Key  = InEvent.Key;
+    const Bool bIsRepeated = InEvent.bIsRepeated;
+
+    if ( Key == EKeys::Escape )
     {
         Owner->Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
     }
@@ -67,33 +70,36 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey,
      * INFO: Only the press edge enters the held set: repeats are published raw for consumers that
      *       care, but must never double-track a key (focus synthesis would release it twice).
      */
-    if ( not bIsRepeated and not Algo::AnyOf( PressedKeys, [InKey] ( const EKeys::Type InPressed ) noexcept -> Bool
+    if ( not bIsRepeated and not Algo::AnyOf( PressedKeys, [Key] ( const EKeys::Type InPressed ) noexcept -> Bool
     {
-        return InPressed == InKey;
+        return InPressed == Key;
     } ) )
     {
-        PressedKeys.push_back( InKey );
+        PressedKeys.push_back( Key );
     }
-    Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key = InKey, .bIsRepeated = bIsRepeated } );
+    Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key = Key, .bIsRepeated = bIsRepeated } );
 }
 
 /* */
 
-void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
+void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const FGenericKeyEvent &InEvent ) noexcept
 {
+    const EKeys::Type Key  = InEvent.Key;
+    const Bool bIsRepeated = InEvent.bIsRepeated;
+
     /**
      * INFO: Erasure needs the index, which Algo does not hand back (core-abstractions §5.2): one
      *       manual pass over a press-ordered set that stays tiny.
      */
     for ( USize Index = 0ULL; Index < PressedKeys.size(); ++Index )
     {
-        if ( PressedKeys[Index] == InKey )
+        if ( PressedKeys[Index] == Key )
         {
             PressedKeys.erase( PressedKeys.begin() + static_cast<ISize>( Index ) );
             break;
         }
     }
-    Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = bIsRepeated } );
+    Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = Key, .bIsRepeated = bIsRepeated } );
 }
 
 /* */
