@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Logging/LogSink.hpp>
 #include <Logging/LoggingCategory.hpp>
 
 #include <HAL/PlatformMutex.hpp>
@@ -13,6 +14,7 @@
 
 #include <Templates/ConditionVariable.hpp>
 #include <Templates/Queue.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -41,6 +43,12 @@ public:
      */
     void Shutdown () noexcept;
 
+    /**
+     * @brief Delivers every subsequent message to InSink, after the sinks already registered.
+     * @return The registration keeping the sink attached; InSink must outlive it.
+     */
+    [[nodiscard]] FLogSinkRegistration AddSink ( ILogSink &InSink ) noexcept;
+
 public:
 
     /** @brief Gets the singleton instance of the logger. */
@@ -50,21 +58,18 @@ public:
     static void Flush ( const AnsiChar *const String ) noexcept;
     static void Flush ( const FString &String ) noexcept;
 
-public:
-
-    struct FLogMessage
-    {
-        FLogCategory Category;
-        ELogVerbosity::Type Verbosity;
-        FString Message;
-        Float64 Timestamp;
-    };
-
 private:
+
+    friend class FLogSinkRegistration;
 
     void EnqueueLogMessage ( const FLogCategory &Category, const ELogVerbosity::Type Verbosity, FString &&Message );
     void FlushLogMessages ( const FStopToken &InStopToken );
     void CoutMessage ( const FLogMessage &LogMessage ) const noexcept;
+
+    /** @brief Writes to the console, then to the sinks; raises the termination signal for Fatal messages. */
+    void Emit ( const FLogMessage &InMessage ) noexcept;
+    void DispatchToSinks ( const FLogMessage &InMessage ) noexcept;
+    void RemoveSink ( ILogSink &InSink ) noexcept;
 
 private:
 
@@ -73,11 +78,14 @@ private:
 
 private:
 
-    HAL::FPlatformMutex QueueMutex;      ///< Guards LogMessageQueue, WorkerThread and the writes to bIsAsync.
-    HAL::FPlatformMutex ShutdownMutex;   ///< Serializes concurrent Shutdown() calls.
-    FConditionVariable Condition;        ///< Manages synchronization for log message processing.
-    TQueue<FLogMessage> LogMessageQueue; ///< Holds log messages waiting to be processed.
-    FThread WorkerThread;                ///< Only access under QueueMutex.
+    HAL::FPlatformMutex QueueMutex;      /**< Guards LogMessageQueue, WorkerThread and the writes to bIsAsync. */
+    HAL::FPlatformMutex ShutdownMutex;   /**< Serializes concurrent Shutdown() calls. */
+    FConditionVariable Condition;        /**< Manages synchronization for log message processing. */
+    TQueue<FLogMessage> LogMessageQueue; /**< Holds log messages waiting to be processed. */
+    FThread WorkerThread;                /**< Only access under QueueMutex. */
+
+    HAL::FPlatformSharedMutex SinkMutex; /**< Shared while dispatching, exclusive to add or remove a sink. */
+    TVector<ILogSink *> Sinks;           /**< Only access under SinkMutex. */
 
     TAtomic<Bool> bIsAsync{ false };
 };

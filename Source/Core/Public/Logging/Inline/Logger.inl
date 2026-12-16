@@ -26,7 +26,7 @@ void Lumen::FLogger::TLog ( const FLogCategory &Category,
 
         if ( not bAsync )
         {
-            CoutMessage( {
+            Emit( {
                 .Category  = Category,
                 .Verbosity = Verbosity,
                 .Message   = std::move( FormattedMessage ),
