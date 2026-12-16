@@ -42,6 +42,12 @@ namespace
             ++ResizeCount;
         }
 
+        void OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept override
+        {
+            KeyDown = InEvent;
+        }
+
+        FGenericKeyEvent KeyDown;
         Int32 MouseX                         = 0;
         Int32 MouseY                         = 0;
         Int32 WheelDelta                     = 0;
@@ -82,6 +88,17 @@ namespace
         }
 
         SDL_Event Event{};
+        Event.type         = SDL_EVENT_KEY_DOWN;
+        Event.key.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
+        Event.key.scancode = SDL_SCANCODE_GRAVE;
+        Event.key.key      = SDLK_APOSTROPHE;
+        Event.key.mod      = SDL_KMOD_LSHIFT;
+        Application.AddPendingEvent( Event );
+        LUMEN_CHECK_EQ( Handler->KeyDown.Key, EKeys::Apostrophe );
+        LUMEN_CHECK_EQ( Handler->KeyDown.PhysicalKey, EKeys::GraveAccent );
+        LUMEN_CHECK_TRUE( Handler->KeyDown.Modifiers == EModifierKey::Shift );
+
+        Event                 = SDL_Event{};
         Event.type            = SDL_EVENT_MOUSE_MOTION;
         Event.motion.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
         Event.motion.x        = 17.0F;

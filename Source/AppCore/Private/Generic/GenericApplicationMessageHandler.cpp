@@ -6,7 +6,9 @@
 #include <Core/CoreDefinitions.hpp>
 #include <Generic/GenericApplicationMessageHandler.hpp>
 
-/** INFO: Application lifecycle messages. */
+/**
+ * INFO: Application lifecycle messages.
+ */
 
 void Lumen::FGenericApplicationMessageHandler::OnRequestExit () noexcept
 {
@@ -69,15 +71,16 @@ void Lumen::FGenericApplicationMessageHandler::OnMouseWheel ( Int32 LUMEN_UNUSED
     /** Empty */
 }
 
-/** INFO: Keyboard messages. */
+/**
+ * INFO: Keyboard messages.
+ */
 
-void Lumen::FGenericApplicationMessageHandler::OnKeyDown ( EKeys::Type LUMEN_UNUSED InKey,
-                                                           Bool LUMEN_UNUSED bIsRepeated ) noexcept
+void Lumen::FGenericApplicationMessageHandler::OnKeyDown ( const FGenericKeyEvent LUMEN_UNUSED &InEvent ) noexcept
 {
     /** Empty */
 }
 
-void Lumen::FGenericApplicationMessageHandler::OnKeyUp ( EKeys::Type LUMEN_UNUSED InKey, Bool LUMEN_UNUSED bIsRepeated ) noexcept
+void Lumen::FGenericApplicationMessageHandler::OnKeyUp ( const FGenericKeyEvent LUMEN_UNUSED &InEvent ) noexcept
 {
     /** Empty */
 }

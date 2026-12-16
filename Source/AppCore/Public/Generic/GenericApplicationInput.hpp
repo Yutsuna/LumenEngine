@@ -7,6 +7,7 @@
 
 #include <Core/CoreDefinitions.hpp>
 #include <Core/CoreTypes.hpp>
+#include <Core/EnumFlags.hpp>
 
 namespace Lumen
 {
@@ -30,23 +31,20 @@ namespace EMouseButton
 
 } // namespace EMouseButton
 
-namespace EModifierKey
+/**
+ * @enum EModifierKey
+ * @brief Modifier state sampled when a key event is produced (bitmask).
+ */
+enum class EModifierKey : UInt8
 {
+    None    = 0U,
+    Shift   = 1U << 0U,
+    Control = 1U << 1U,
+    Alt     = 1U << 2U,
+    Super   = 1U << 3U,
+};
 
-    /**
-     * @enum EModifierKey::Type
-     * @brief Enumeration of modifier key types.
-     */
-    enum Type : UInt32 /** NOLINT(performance-enum-size) */
-    {
-        None    = 0,
-        Shift   = 1 << 0, /** NOLINT */
-        Control = 1 << 1, /** NOLINT */
-        Alt     = 1 << 2, /** NOLINT */
-        Command = 1 << 3, /** NOLINT */
-    };
-
-} // namespace EModifierKey
+LUMEN_ENUM_FLAGS( EModifierKey )
 
 namespace EKeys
 {
@@ -334,5 +332,17 @@ namespace EKeys
     };
 
 } // namespace EKeys
+
+/**
+ * @struct FGenericKeyEvent
+ * @brief One keyboard transition: layout key, physical (US-QWERTY position) key and modifiers.
+ */
+struct FGenericKeyEvent final
+{
+    EKeys::Type Key         = EKeys::Unknown; /**< Follows the active keyboard layout. */
+    EKeys::Type PhysicalKey = EKeys::Unknown; /**< Layout-independent: names the key's US-QWERTY position. */
+    EModifierKey Modifiers  = EModifierKey::None;
+    Bool bIsRepeated        = false;
+};
 
 } // namespace Lumen

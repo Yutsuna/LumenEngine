@@ -76,10 +76,10 @@ public:
     /** Keyboard message handler */
 
     /** @brief Called when a key is pressed */
-    virtual void OnKeyDown ( EKeys::Type InKey, Bool bIsRepeated ) noexcept;
+    virtual void OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept;
 
     /** @brief Called when a key is released */
-    virtual void OnKeyUp ( EKeys::Type InKey, Bool bIsRepeated ) noexcept;
+    virtual void OnKeyUp ( const FGenericKeyEvent &InEvent ) noexcept;
 };
 
 } // namespace Lumen

@@ -16,6 +16,7 @@
 
     #include <Generic/GenericApplicationInput.hpp>
     #include <Generic/GenericApplicationMessageHandler.hpp>
+    #include <Generic/PhysicalKeyTables.hpp>
 
     #include <Logging/Logger.hpp>
     #include <Logging/LoggingCategory.hpp>
@@ -29,7 +30,9 @@
 
 Lumen::TAtomic<Lumen::FLinuxApplication *> Lumen::GLinuxApplication{ nullptr };
 
-/** INFO: Private helpers for SDL key translation and event dispatch. */
+/**
+ * INFO: Private helpers for SDL key translation and event dispatch.
+ */
 
 namespace
 {
@@ -578,23 +581,37 @@ inline Lumen::EMouseButton::Type TranslateSDLMouseButtonToEMouseButton ( const L
     }
 }
 
-inline void SendKeyDownEvent ( const Lumen::TSharedPtr<Lumen::FGenericApplicationMessageHandler> &InMessageHandler,
-                               const SDL_KeyboardEvent &InKeyboardEvent ) noexcept
+/** @brief Translate the SDL modifier state carried by a keyboard event. */
+inline Lumen::EModifierKey TranslateSDLModifiers ( const SDL_Keymod InModifiers ) noexcept
 {
-    const SDL_Keycode KeyCode        = InKeyboardEvent.key;
-    const Lumen::EKeys::Type KeyType = TranslateSDLKeyCodeToEKeys( KeyCode );
-    const Lumen::Bool bIsRepeated    = InKeyboardEvent.repeat;
-
-    InMessageHandler->OnKeyDown( KeyType, bIsRepeated );
+    Lumen::EModifierKey Modifiers = Lumen::EModifierKey::None;
+    if ( ( InModifiers & SDL_KMOD_SHIFT ) != 0U )
+    {
+        Modifiers |= Lumen::EModifierKey::Shift;
+    }
+    if ( ( InModifiers & SDL_KMOD_CTRL ) != 0U )
+    {
+        Modifiers |= Lumen::EModifierKey::Control;
+    }
+    if ( ( InModifiers & SDL_KMOD_ALT ) != 0U )
+    {
+        Modifiers |= Lumen::EModifierKey::Alt;
+    }
+    if ( ( InModifiers & SDL_KMOD_GUI ) != 0U )
+    {
+        Modifiers |= Lumen::EModifierKey::Super;
+    }
+    return Modifiers;
 }
 
-inline void SendKeyUpEvent ( const Lumen::TSharedPtr<Lumen::FGenericApplicationMessageHandler> &InMessageHandler,
-                             const SDL_KeyboardEvent &InKeyboardEvent ) noexcept
+/** @brief Builds the neutral key event of an SDL keyboard event (SDL scancodes are USB HID usages). */
+inline Lumen::FGenericKeyEvent MakeSDLKeyEvent ( const SDL_KeyboardEvent &InKeyboardEvent ) noexcept
 {
-    const SDL_Keycode KeyCode        = InKeyboardEvent.key;
-    const Lumen::EKeys::Type KeyType = TranslateSDLKeyCodeToEKeys( KeyCode );
-
-    InMessageHandler->OnKeyUp( KeyType, InKeyboardEvent.repeat );
+    return Lumen::FGenericKeyEvent{ .Key = TranslateSDLKeyCodeToEKeys( InKeyboardEvent.key ),
+                                    .PhysicalKey =
+                                        Lumen::TranslateUsbScancode( static_cast<Lumen::UInt32>( InKeyboardEvent.scancode ) ),
+                                    .Modifiers   = TranslateSDLModifiers( InKeyboardEvent.mod ),
+                                    .bIsRepeated = InKeyboardEvent.repeat };
 }
 
 inline void SendMouseButtonDownEvent ( const Lumen::TSharedPtr<Lumen::FGenericApplicationMessageHandler> &InMessageHandler,
@@ -694,7 +711,9 @@ void Lumen::FLinuxApplication::InitializeWindow ( const TSharedRef<FGenericWindo
 
 void Lumen::FLinuxApplication::Shutdown () noexcept
 {
-    /** INFO: Clear all tracked windows and message handlers */
+    /**
+     * INFO: Clear all tracked windows and message handlers.
+     */
     Windows.clear();
     MainWindow.Reset();
     MessageHandler.Reset();
@@ -786,10 +805,10 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
         MessageHandler->OnWindowFocusChanged( Window, false );
         break;
     case SDL_EVENT_KEY_DOWN:
-        SendKeyDownEvent( MessageHandler, InEvent.key );
+        MessageHandler->OnKeyDown( MakeSDLKeyEvent( InEvent.key ) );
         break;
     case SDL_EVENT_KEY_UP:
-        SendKeyUpEvent( MessageHandler, InEvent.key );
+        MessageHandler->OnKeyUp( MakeSDLKeyEvent( InEvent.key ) );
         break;
     case SDL_EVENT_MOUSE_MOTION:
         MessageHandler->OnMouseMove( static_cast<Int32>( InEvent.motion.x ), static_cast<Int32>( InEvent.motion.y ) );
