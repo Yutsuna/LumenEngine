@@ -7,6 +7,7 @@
 
 #include <Engine/BusScriptCodec.hpp>
 
+#include <Concepts/ConstructibleFrom.hpp>
 #include <Concepts/IsVoid.hpp>
 
 #include <Meta/Reflection.hpp>
@@ -17,262 +18,255 @@
  * Private
  */
 
-namespace Lumen
+namespace
 {
 
-namespace Runtime
-{
+/** @brief What a script can hand to C++: default constructed, then filled. */
+template <typename TValue>
+concept CScriptPayload = Lumen::Script::CMarshalable<TValue> and Lumen::Concepts::CConstructibleFrom<TValue>;
 
-    namespace Internal
+/** @brief A reply carrying its own failure, TExpected-like. */
+template <typename TReply>
+concept CExpectedReply = requires( TReply &InReply ) {
+    InReply.Error();
+    static_cast<Lumen::Bool>( InReply );
+};
+
+/** @brief Whether a reply reaches scripts: nothing, a marshalable value, or a TExpected of either. */
+template <typename TReply>  consteval Lumen::Bool IsScriptReply () noexcept
+{
+    if constexpr ( Lumen::Concepts::CIsVoid<TReply> )
     {
+        return true;
+    }
+    else if constexpr ( CExpectedReply<TReply> )
+    {
+        return IsScriptReply<std::remove_cvref_t<decltype( *std::declval<TReply &>() )>>();
+    }
+    else
+    {
+        return Lumen::Script::CMarshalable<TReply>;
+    }
+}
 
-        /** @brief What a script can hand to C++: default constructed, then filled. */
-        template <typename TValue>
-        concept CScriptPayload = Script::CMarshalable<TValue> and std::is_default_constructible_v<TValue>;
+/* */
 
-        /** @brief A reply carrying its own failure, TExpected-like. */
-        template <typename TReply>
-        concept CExpectedReply = requires( TReply &InReply ) {
-            InReply.Error();
-            static_cast<Bool>( InReply );
-        };
+/** @brief Engine errors reach scripts directly or through FRuntimeError. */
+template <typename TError>  Lumen::Script::FScriptError ToScriptError ( TError &&InError ) noexcept
+{
+    using FBare = std::remove_cvref_t<TError>;
+    const Lumen::Internal::TErrorTag<Lumen::Script::FScriptError> ScriptTag{};
 
-        /** @brief Whether a reply reaches scripts: nothing, a marshalable value, or a TExpected of either. */
-        template <typename TReply> [[nodiscard]] consteval Bool IsScriptReply () noexcept
+    if constexpr ( Lumen::Concepts::CSameAs<FBare, Lumen::Script::FScriptError> )
+    {
+        return std::forward<TError>( InError );
+    }
+    else if constexpr ( Lumen::Concepts::CSameAs<FBare, Lumen::Runtime::FRuntimeError> )
+    {
+        return Lumen::Runtime::ConvertError( ScriptTag, std::forward<TError>( InError ) );
+    }
+    else
+    {
+        return Lumen::Runtime::ConvertError(
+            ScriptTag, Lumen::Runtime::ConvertError( Lumen::Internal::TErrorTag<Lumen::Runtime::FRuntimeError>{},
+                                                     std::forward<TError>( InError ) ) );
+    }
+}
+
+/* */
+
+template <typename TReply>
+ Lumen::Script::TScriptResult<Lumen::Script::FValue> MarshalReply ( TReply &&InReply ) noexcept
+{
+    using FBare = std::remove_cvref_t<TReply>;
+
+    if constexpr ( CExpectedReply<FBare> )
+    {
+        if ( not InReply )
         {
-            if constexpr ( Concepts::CIsVoid<TReply> )
-            {
-                return true;
-            }
-            else if constexpr ( CExpectedReply<TReply> )
-            {
-                return IsScriptReply<std::remove_cvref_t<decltype( *std::declval<TReply &>() )>>();
-            }
-            else
-            {
-                return Script::CMarshalable<TReply>;
-            }
+            return Lumen::MakeUnexpected( ToScriptError( std::move( InReply.Error() ) ) );
         }
-
-        /* */
-
-        /** @brief Engine errors reach scripts directly or through FRuntimeError. */
-        template <typename TError> [[nodiscard]] Script::FScriptError ToScriptError ( TError &&InError ) noexcept
+        if constexpr ( Lumen::Concepts::CIsVoid<std::remove_cvref_t<decltype( *InReply )>> )
         {
-            using FBare = std::remove_cvref_t<TError>;
-            const Lumen::Internal::TErrorTag<Script::FScriptError> ScriptTag{};
-
-            if constexpr ( Concepts::CSameAs<FBare, Script::FScriptError> )
-            {
-                return std::forward<TError>( InError );
-            }
-            else if constexpr ( Concepts::CSameAs<FBare, FRuntimeError> )
-            {
-                return ConvertError( ScriptTag, std::forward<TError>( InError ) );
-            }
-            else
-            {
-                return ConvertError(
-                    ScriptTag, ConvertError( Lumen::Internal::TErrorTag<FRuntimeError>{}, std::forward<TError>( InError ) ) );
-            }
+            return Lumen::Script::FValue::MakeNull();
         }
-
-        /* */
-
-        template <typename TReply> [[nodiscard]] Script::TScriptResult<Script::FValue> MarshalReply ( TReply &&InReply ) noexcept
+        else
         {
-            using FBare = std::remove_cvref_t<TReply>;
-
-            if constexpr ( CExpectedReply<FBare> )
-            {
-                if ( not InReply )
-                {
-                    return MakeUnexpected( ToScriptError( std::move( InReply.Error() ) ) );
-                }
-                if constexpr ( Concepts::CIsVoid<std::remove_cvref_t<decltype( *InReply )>> )
-                {
-                    return Script::FValue::MakeNull();
-                }
-                else
-                {
-                    return Script::TakeValue( std::move( *InReply ) );
-                }
-            }
-            else
-            {
-                return Script::TakeValue( std::move( InReply ) );
-            }
+            return Lumen::Script::TakeValue( std::move( *InReply ) );
         }
+    }
+    else
+    {
+        return Lumen::Script::TakeValue( std::move( InReply ) );
+    }
+}
 
-        /* */
+/* */
 
-        /** @brief A null payload means "all defaults", so a topic can be called without "{}". */
-        template <CScriptPayload TPayload>
-        [[nodiscard]] Script::TScriptResult<TPayload> ReadPayload ( const Script::FValue &InPayload,
-                                                                    Script::FCallArena &InArena ) noexcept
+/** @brief A null payload means "all defaults", so a topic can be called without "{}". */
+template <CScriptPayload TPayload>
+ Lumen::Script::TScriptResult<TPayload> ReadPayload ( const Lumen::Script::FValue &InPayload,
+                                                                   Lumen::Script::FCallArena &InArena ) noexcept
+{
+    if ( InPayload.Kind == Lumen::Parser::EValueKind::Null )
+    {
+        return TPayload{};
+    }
+    return Lumen::Script::FromValue<TPayload>( InPayload, InArena );
+}
+
+/* */
+
+ inline Lumen::Script::FScriptError MakeUnavailableTopic ( const Lumen::FStringView InTopic,
+                                                                        const Lumen::FStringView InReason ) noexcept
+{
+    return Lumen::Script::FScriptError{ .Code    = Lumen::Script::EScriptErrorCode::Unavailable,
+                                        .Message = std::format( "{}: {}", InTopic, InReason ) };
+}
+
+/* */
+
+template <typename TRequest, typename TReply, typename TBus> struct TRequestScriptCodec
+{
+     static Lumen::Script::TScriptResult<Lumen::Script::FValue>
+    Request ( TBus &InBus,
+              const Lumen::FStringView InTopic,
+              const Lumen::Runtime::FBusRequestContext &InContext,
+              const Lumen::Script::FValue &InPayload,
+              Lumen::Script::FCallArena &InArena ) noexcept
+    {
+        LUMEN_EXPECT( Payload, ReadPayload<TRequest>( InPayload, InArena ) );
+        auto Reply = InBus.Request( Lumen::Runtime::TBusRequestTopic<TRequest, TReply>{ .Name = InTopic }, Payload, InContext );
+        if ( not Reply ) [[unlikely]]
         {
-            if ( InPayload.Kind == Parser::EValueKind::Null )
-            {
-                return TPayload{};
-            }
-            return Script::FromValue<TPayload>( InPayload, InArena );
+            Lumen::Script::FScriptError Error = ToScriptError( std::move( Reply.Error() ) );
+            Error.Message                     = std::format( "{}: {}", InTopic, Error.Message );
+            return Lumen::MakeUnexpected( std::move( Error ) );
         }
-
-        /* */
-
-        [[nodiscard]] inline Script::FScriptError MakeUnavailableTopic ( const FStringView InTopic,
-                                                                         const FStringView InReason ) noexcept
+        if constexpr ( Lumen::Concepts::CIsVoid<TReply> )
         {
-            return Script::FScriptError{ .Code    = Script::EScriptErrorCode::Unavailable,
-                                         .Message = std::format( "{}: {}", InTopic, InReason ) };
+            return Lumen::Script::FValue::MakeNull();
         }
-
-        /* */
-
-        template <typename TRequest, typename TReply, typename TBus> struct TRequestScriptCodec
+        else
         {
-            [[nodiscard]] static Script::TScriptResult<Script::FValue> Request ( FEngineBus &InBus,
-                                                                                 const FStringView InTopic,
-                                                                                 const FBusRequestContext &InContext,
-                                                                                 const Script::FValue &InPayload,
-                                                                                 Script::FCallArena &InArena ) noexcept
-            {
-                LUMEN_EXPECT( Payload, ReadPayload<TRequest>( InPayload, InArena ) );
-                auto Reply = static_cast<TBus &>( InBus ).Request( TBusRequestTopic<TRequest, TReply>{ .Name = InTopic }, Payload,
-                                                                   InContext );
-                if ( not Reply )
-                {
-                    return MakeUnexpected( MakeUnavailableTopic( InTopic, "no responder" ) );
-                }
-                if constexpr ( Concepts::CIsVoid<TReply> )
-                {
-                    return Script::FValue::MakeNull();
-                }
-                else
-                {
-                    return MarshalReply( std::move( *Reply ) );
-                }
-            }
+            return MarshalReply( std::move( *Reply ) );
+        }
+    }
 
-            /* */
+    /* */
 
-            [[nodiscard]] static Script::FValue Schema () noexcept
-            {
-                return Script::DescribeType<TRequest>();
-            }
+     static Lumen::Script::FValue Schema () noexcept
+    {
+        return Lumen::Script::DescribeType<TRequest>();
+    }
 
-            static constexpr FBusScriptCodec Value{
-                .Contract    = EBusContract::Request,
-                .PayloadType = Meta::TypeName<TRequest>(),
-                .ReplyType   = Meta::TypeName<TReply>(),
-                .Request     = &TRequestScriptCodec::Request,
-                .Schema      = &TRequestScriptCodec::Schema,
-            };
-        };
+    static constexpr Lumen::Runtime::FBusScriptCodec Value{
+        .Contract    = Lumen::Runtime::EBusContract::Request,
+        .PayloadType = Lumen::Meta::TypeName<TRequest>(),
+        .ReplyType   = Lumen::Meta::TypeName<TReply>(),
+        .Request     = &TRequestScriptCodec::Request,
+        .Schema      = &TRequestScriptCodec::Schema,
+    };
+};
 
-        /* */
+/* */
 
-        template <typename TPayload, typename TBus> struct TCommandScriptCodec
+template <typename TPayload, typename TBus> struct TCommandScriptCodec
+{
+     static Lumen::Script::TScriptResult<void> Send ( TBus &InBus,
+                                                                   const Lumen::FStringView InTopic,
+                                                                   const Lumen::Script::FValue &InPayload,
+                                                                   Lumen::Script::FCallArena &InArena ) noexcept
+    {
+        LUMEN_EXPECT( Payload, ReadPayload<TPayload>( InPayload, InArena ) );
+        if ( not InBus.Send( Lumen::Runtime::TBusCommandTopic<TPayload>{ .Name = InTopic }, Payload ) ) [[unlikely]]
         {
-            [[nodiscard]] static Script::TScriptResult<void> Send ( FEngineBus &InBus,
-                                                                    const FStringView InTopic,
-                                                                    const Script::FValue &InPayload,
-                                                                    Script::FCallArena &InArena ) noexcept
-            {
-                LUMEN_EXPECT( Payload, ReadPayload<TPayload>( InPayload, InArena ) );
-                TBus &Bus            = static_cast<TBus &>( InBus );
-                const UInt64 Dropped = Bus.GetDroppedCommandCount( InTopic );
-                Bus.Send( TBusCommandTopic<TPayload>{ .Name = InTopic }, Payload );
-                if ( Bus.GetDroppedCommandCount( InTopic ) != Dropped )
-                {
-                    return MakeUnexpected( MakeUnavailableTopic( InTopic, "no subscriber, command dropped" ) );
-                }
-                return {};
-            }
+            return Lumen::MakeUnexpected( MakeUnavailableTopic( InTopic, "no subscriber, command dropped" ) );
+        }
+        return {};
+    }
 
-            /* */
+    /* */
 
-            [[nodiscard]] static Script::FValue Schema () noexcept
-            {
-                return Script::DescribeType<TPayload>();
-            }
+     static Lumen::Script::FValue Schema () noexcept
+    {
+        return Lumen::Script::DescribeType<TPayload>();
+    }
 
-            static constexpr FBusScriptCodec Value{
-                .Contract    = EBusContract::Command,
-                .PayloadType = Meta::TypeName<TPayload>(),
-                .Send        = &TCommandScriptCodec::Send,
-                .Schema      = &TCommandScriptCodec::Schema,
-            };
-        };
+    static constexpr Lumen::Runtime::FBusScriptCodec Value{
+        .Contract    = Lumen::Runtime::EBusContract::Command,
+        .PayloadType = Lumen::Meta::TypeName<TPayload>(),
+        .Send        = &TCommandScriptCodec::Send,
+        .Schema      = &TCommandScriptCodec::Schema,
+    };
+};
 
-        /* */
+/* */
 
-        template <typename TPayload, typename TBus> struct TEventScriptCodec
+template <typename TPayload, typename TBus> struct TEventScriptCodec
+{
+    static void Invoke ( void *const InErasedContext, const TPayload &InPayload ) noexcept
+    {
+        /**
+         * INFO: Shared across the call: the callback may drop its own subscription.
+         */
+        const Lumen::TSharedPtr<Lumen::Runtime::Internal::FScriptCallbackContext> Context =
+            *static_cast<const Lumen::TSharedPtr<Lumen::Runtime::Internal::FScriptCallbackContext> *>( InErasedContext );
+        const Lumen::Script::FValue Arguments[] = { Lumen::Script::ToValue( InPayload ) };
+
+        const Lumen::Script::TScriptResult<Lumen::Script::FValue> Result = Context->Callback->Call( Arguments );
+        if ( not Result and not Context->bFailureLogged ) [[unlikely]]
         {
-            static void Invoke ( void *const InErasedContext, const TPayload &InPayload ) noexcept
-            {
-                /**
-                 * INFO: Shared across the call: the callback may drop its own subscription.
-                 */
-                const TSharedPtr<FScriptCallbackContext> Context =
-                    *static_cast<const TSharedPtr<FScriptCallbackContext> *>( InErasedContext );
-                const Script::FValue Arguments[] = { Script::ToValue( InPayload ) };
+            Context->bFailureLogged = true;
+            Lumen::Runtime::Internal::LogScriptCallbackFailure( Context->Topic, Result.Error().Message );
+        }
+    }
 
-                const Script::TScriptResult<Script::FValue> Result = Context->Callback->Call( Arguments );
-                if ( not Result and not Context->bFailureLogged ) [[unlikely]]
-                {
-                    Context->bFailureLogged = true;
-                    LogScriptCallbackFailure( Context->Topic, Result.Error().Message );
-                }
-            }
+    /* */
 
-            /* */
+     static Lumen::Script::TScriptResult<Lumen::Runtime::FScriptSubscription>
+    Subscribe ( TBus &InBus,
+                const Lumen::FStringView InTopic,
+                const Lumen::FStringView InOwner,
+                Lumen::TSharedPtr<Lumen::Script::ICallable> InCallback ) noexcept
+    {
+        if ( not InCallback )
+        {
+            return Lumen::MakeUnexpected(
+                Lumen::Script::FScriptError{ .Code    = Lumen::Script::EScriptErrorCode::InvalidArguments,
+                                             .Message = std::format( "{}: expected a function", InTopic ) } );
+        }
+        Lumen::TSharedPtr<Lumen::Runtime::Internal::FScriptCallbackContext> Context =
+            Lumen::MakeShared<Lumen::Runtime::Internal::FScriptCallbackContext>();
+        Context->Callback = std::move( InCallback );
+        Context->Topic    = Lumen::FString( InTopic );
 
-            [[nodiscard]] static Script::TScriptResult<FScriptSubscription>
-            Subscribe ( FEngineBus &InBus,
-                        const FStringView InTopic,
-                        const FStringView InOwner,
-                        TSharedPtr<Script::ICallable> InCallback ) noexcept
-            {
-                if ( not InCallback )
-                {
-                    return MakeUnexpected( Script::FScriptError{ .Code    = Script::EScriptErrorCode::InvalidArguments,
-                                                                 .Message = std::format( "{}: expected a function", InTopic ) } );
-                }
-                TSharedPtr<FScriptCallbackContext> Context = MakeShared<FScriptCallbackContext>();
-                Context->Callback                          = std::move( InCallback );
-                Context->Topic                             = FString( InTopic );
+        Lumen::Runtime::FScriptSubscription Result;
+        Result.Context =
+            Lumen::MakeUnique<Lumen::TSharedPtr<Lumen::Runtime::Internal::FScriptCallbackContext>>( std::move( Context ) );
+        Result.Subscription = InBus.Subscribe(
+            Lumen::Runtime::TBusEventTopic<TPayload>{ .Name = InTopic },
+            Lumen::TDelegateCallback<const TPayload &>{ .Context = Result.Context.Get(), .Function = &TEventScriptCodec::Invoke },
+            InOwner, Lumen::Runtime::EBusTopicNeed::Optional );
+        return Result;
+    }
 
-                FScriptSubscription Result;
-                Result.Context      = MakeUnique<TSharedPtr<FScriptCallbackContext>>( std::move( Context ) );
-                Result.Subscription = static_cast<TBus &>( InBus ).Subscribe(
-                    TBusEventTopic<TPayload>{ .Name = InTopic },
-                    TDelegateCallback<const TPayload &>{ .Context  = Result.Context.Get(),
-                                                         .Function = &TEventScriptCodec::Invoke },
-                    InOwner, EBusTopicNeed::Optional );
-                return Result;
-            }
+    /* */
 
-            /* */
+     static Lumen::Script::FValue Schema () noexcept
+    {
+        return Lumen::Script::DescribeType<TPayload>();
+    }
 
-            [[nodiscard]] static Script::FValue Schema () noexcept
-            {
-                return Script::DescribeType<TPayload>();
-            }
+    static constexpr Lumen::Runtime::FBusScriptCodec Value{
+        .Contract    = Lumen::Runtime::EBusContract::Event,
+        .PayloadType = Lumen::Meta::TypeName<TPayload>(),
+        .Subscribe   = &TEventScriptCodec::Subscribe,
+        .Schema      = &TEventScriptCodec::Schema,
+    };
+};
 
-            static constexpr FBusScriptCodec Value{
-                .Contract    = EBusContract::Event,
-                .PayloadType = Meta::TypeName<TPayload>(),
-                .Subscribe   = &TEventScriptCodec::Subscribe,
-                .Schema      = &TEventScriptCodec::Schema,
-            };
-        };
-
-    } // namespace Internal
-
-} // namespace Runtime
-
-} // namespace Lumen
+} // namespace
 
 /**
  * Public
@@ -318,7 +312,7 @@ const Lumen::Runtime::FBusScriptCodec *Lumen::Runtime::Internal::CommandScriptCo
 template <typename TPayload, typename TBus>
 const Lumen::Runtime::FBusScriptCodec *Lumen::Runtime::Internal::EventScriptCodec () noexcept
 {
-    if constexpr ( bWithScriptBridge and Script::CMarshalable<TPayload> )
+    if constexpr ( bWithScriptBridge and Lumen::Script::CMarshalable<TPayload> )
     {
         return &TEventScriptCodec<TPayload, TBus>::Value;
     }

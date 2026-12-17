@@ -160,11 +160,7 @@ Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::AttachMesh ( const FScri
                                                                      const FMeshAttachment &InMesh ) noexcept
 {
     LUMEN_TRY( CheckControl( InActor ) );
-    if ( const TExpected<void, EWorldRenderContentError> Attached = Owner->AttachMesh( InActor.Id, InMesh ); not Attached )
-    {
-        return MakeUnexpected( MakeWorldError( Script::EScriptErrorCode::Rejected,
-                                               std::format( "attach refused: {}", Meta::EnumName( Attached.Error() ) ) ) );
-    }
+    LUMEN_TRY( Owner->AttachMesh( InActor.Id, InMesh ) );
     return {};
 }
 
@@ -173,11 +169,7 @@ Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::AttachMesh ( const FScri
 Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::DetachMesh ( const FScriptActor &InActor ) noexcept
 {
     LUMEN_TRY( CheckControl( InActor ) );
-    if ( const TExpected<void, EWorldRenderContentError> Detached = Owner->DetachMesh( InActor.Id ); not Detached )
-    {
-        return MakeUnexpected( MakeWorldError( Script::EScriptErrorCode::Rejected,
-                                               std::format( "detach refused: {}", Meta::EnumName( Detached.Error() ) ) ) );
-    }
+    LUMEN_TRY( Owner->DetachMesh( InActor.Id ) );
     return {};
 }
 

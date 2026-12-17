@@ -248,12 +248,12 @@ void Lumen::Runtime::FEngineBus::Advertise ( const TBusCommandTopic<TPayload> &I
 /* */
 
 template <typename TPayload>
-void Lumen::Runtime::FEngineBus::Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+Lumen::Bool Lumen::Runtime::FEngineBus::Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
 {
     Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic );
     if ( not Topic ) [[unlikely]]
     {
-        return;
+        return false;
     }
 
     /**
@@ -264,10 +264,11 @@ void Lumen::Runtime::FEngineBus::Send ( const TBusCommandTopic<TPayload> &InTopi
     {
         ++Topic->DroppedCommandCount;
         LogCommandDropOnce( *Topic, InTopic.Name );
-        return;
+        return false;
     }
 
     Topic->Subscribers.Broadcast( InValue );
+    return true;
 }
 
 /* */

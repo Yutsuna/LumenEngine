@@ -111,6 +111,10 @@ namespace Runtime
 [[nodiscard]] FRendererError ConvertError ( Lumen::Internal::TErrorTag<FRendererError> LUMEN_UNUSED InTag,
                                             Lumen::FShaderCompileError &&InError ) noexcept;
 
+/** @brief Converts an authored mesh attachment failure into an interactive script error (ADL hook for LUMEN_TRY). */
+[[nodiscard]] Script::FScriptError ConvertError ( Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                  EWorldRenderContentError InError ) noexcept;
+
 } // namespace Lumen
 
 /**

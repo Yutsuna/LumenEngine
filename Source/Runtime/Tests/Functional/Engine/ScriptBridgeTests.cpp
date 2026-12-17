@@ -316,6 +316,105 @@ LUMEN_INTEGRATION_TEST( ScriptBridge, ACommandIsSentByNameWithAWeakReferenceToAL
 
 /* */
 
+LUMEN_INTEGRATION_TEST( ScriptBridge, AReentrantCommandSendReportsTheOuterDelivery )
+{
+    if constexpr ( not Runtime::bWithScriptBridge )
+    {
+        return;
+    }
+    Runtime::FEngineBus Bus;
+    Runtime::TBusCommandTopic<FProbePing> Topic{ .Name = "Tests.ReentrantCommand" };
+    Bus.Advertise( Topic, "Producer" );
+
+    const Runtime::FBusScriptCodec *const Codec = Bus.FindScriptTopic( Topic.Name );
+    LUMEN_CHECK_TRUE( Codec != nullptr and Codec->Send != nullptr );
+
+    struct FReentrantState final
+    {
+        Runtime::FEngineBus *Bus              = nullptr;
+        const Runtime::FBusScriptCodec *Codec = nullptr;
+        FStringView TopicName;
+        FSubscription *Inner                    = nullptr;
+        FSubscription *Outer                    = nullptr;
+        Script::TScriptResult<void> InnerResult = MakeUnexpected( Script::FScriptError{} );
+        Bool bInnerCalled                       = false;
+
+        static void OnCommand ( void *const InContext, const FProbePing & ) noexcept
+        {
+            FReentrantState &Self = *static_cast<FReentrantState *>( InContext );
+            Self.Inner->Reset();
+            Self.Outer->Reset();
+            const Script::FValue Payload = Script::ToValue( FProbePing{ .Strength = 2.0F } );
+            Script::FCallArena Arena;
+            Self.InnerResult  = Self.Codec->Send( *Self.Bus, Self.TopicName, Payload, Arena );
+            Self.bInnerCalled = true;
+        }
+    };
+
+    FSubscription OuterSubscription;
+    FSubscription InnerSubscription =
+        Bus.Subscribe( Topic,
+                       TDelegateCallback<const FProbePing &>{ .Context = nullptr,
+                                                              .Function =
+                                                                  +[] ( void *, const FProbePing & ) noexcept
+    {
+    } },
+                       "Inner" );
+    FReentrantState State{
+        .Bus = &Bus, .Codec = Codec, .TopicName = Topic.Name, .Inner = &InnerSubscription, .Outer = &OuterSubscription };
+    OuterSubscription = Bus.Subscribe(
+        Topic, TDelegateCallback<const FProbePing &>{ .Context = &State, .Function = &FReentrantState::OnCommand }, "Outer" );
+
+    const Script::FValue Payload = Script::ToValue( FProbePing{ .Strength = 1.0F } );
+    Script::FCallArena Arena;
+    const auto OuterResult = Codec->Send( Bus, Topic.Name, Payload, Arena );
+
+    LUMEN_CHECK_TRUE( State.bInnerCalled );
+    LUMEN_CHECK_HAS_VALUE( OuterResult );
+    LUMEN_CHECK_HAS_ERROR( State.InnerResult );
+    LUMEN_CHECK_TRUE( State.InnerResult.Error().Code == Script::EScriptErrorCode::Unavailable );
+    LUMEN_CHECK_EQ( Bus.GetDroppedCommandCount( Topic.Name ), 1ULL );
+}
+
+/* */
+
+LUMEN_INTEGRATION_TEST( ScriptBridge, ARequestTransportFailureKeepsTheBusDiagnostic )
+{
+    if constexpr ( not Runtime::bWithScriptBridge )
+    {
+        return;
+    }
+    Runtime::FEngineBus Bus;
+    Runtime::TBusRequestTopic<FProbePing, Int32> Topic{ .Name = "Tests.MismatchedRequest" };
+    FSubscription First = Bus.Respond( Topic, [] ( const Runtime::FBusRequestContext &, const FProbePing & ) noexcept -> Int32
+    {
+        return 1;
+    }, "First" );
+    LUMEN_CHECK_TRUE( First.IsValid() );
+
+    Runtime::TBusRequestTopic<FProbePing, Float64> Conflicting{ .Name = "Tests.MismatchedRequest" };
+    FSubscription Second =
+        Bus.Respond( Conflicting, [] ( const Runtime::FBusRequestContext &, const FProbePing & ) noexcept -> Float64
+    {
+        return 2.0;
+    }, "Second" );
+    LUMEN_CHECK_FALSE( Second.IsValid() );
+
+    const Runtime::FBusScriptCodec *const Codec = Bus.FindScriptTopic( Topic.Name );
+    LUMEN_CHECK_TRUE( Codec != nullptr and Codec->Request != nullptr );
+
+    const Script::FValue Payload = Script::ToValue( FProbePing{} );
+    Script::FCallArena Arena;
+    const auto Reply = Codec->Request( Bus, Topic.Name, Runtime::FBusRequestContext{}, Payload, Arena );
+
+    LUMEN_CHECK_HAS_ERROR( Reply );
+    LUMEN_CHECK_TRUE( Reply.Error().Message.find( "Tests.MismatchedRequest" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Reply.Error().Message.find( "does not match" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Reply.Error().Message.find( "no responder" ) == FString::npos );
+}
+
+/* */
+
 LUMEN_INTEGRATION_TEST( ScriptBridge, AnEventIsObservedByNameUntilTheSubscriptionDies )
 {
     if constexpr ( not Runtime::bWithScriptBridge )
@@ -396,6 +495,16 @@ LUMEN_INTEGRATION_TEST( ScriptBridge, AWorldSpawnsByNameAndItsActorTakesListedMe
     FWorld *const WorldPtr                         = Runtime::Internal::FWorldServiceTestAccess::GetWorld( *ScriptWorld->Owner );
     LUMEN_CHECK_TRUE( WorldPtr->SwapRenderSnapshotReadBuffers() );
     LUMEN_CHECK_EQ( WorldPtr->GetRenderSnapshot().Meshes.size(), 1ULL );
+
+    const Script::FValue EmptyMesh[] = { *Actor, Script::FValue::MakeObject() };
+    const auto BadAttach             = CallMethod( World, "AttachMesh", EmptyMesh );
+    LUMEN_CHECK_HAS_ERROR( BadAttach );
+    LUMEN_CHECK_TRUE( BadAttach.Error().Code == Script::EScriptErrorCode::InvalidArguments );
+
+    LUMEN_CHECK_HAS_VALUE( CallMethod( World, "Close", {} ) );
+    const auto ClosedPost = CallMethod( *Actor, "Post", Listed );
+    LUMEN_CHECK_HAS_ERROR( ClosedPost );
+    LUMEN_CHECK_TRUE( ClosedPost.Error().Code == Script::EScriptErrorCode::Unavailable );
 }
 
 } // namespace Lumen

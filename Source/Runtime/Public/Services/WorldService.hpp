@@ -54,6 +54,10 @@ enum class EWorldPostError : UInt8
     FrameOrderViolation,
 };
 
+/** @brief Converts a world post failure into an interactive script error (ADL hook for LUMEN_TRY). */
+[[nodiscard]] Script::FScriptError ConvertError ( Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                  EWorldPostError InError ) noexcept;
+
 /**
  * @class FWorldHandle
  * @brief Copyable lease retaining world storage after its logical closure.

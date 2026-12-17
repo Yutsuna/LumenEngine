@@ -278,7 +278,12 @@ namespace Runtime
         template <typename TPayload> void Advertise ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
         template <typename TPayload> void Advertise ( const TBusCommandTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
         template <typename TPayload> void Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
-        template <typename TPayload> void Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
+        /**
+         * @brief Dispatches a command synchronously to its current subscribers.
+         * @return True when at least one subscriber received it; false when dropped without a subscriber
+         *         or when the topic carries a mismatched payload type.
+         */
+        template <typename TPayload> Bool Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
         template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
         /** @return The number of commands dropped for want of a subscriber on this topic (0 when unknown). */

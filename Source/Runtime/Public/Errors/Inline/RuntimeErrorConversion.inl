@@ -210,6 +210,31 @@ inline Lumen::FRendererError Lumen::ConvertError ( Lumen::Internal::TErrorTag<FR
 
 /* */
 
+inline Lumen::Script::FScriptError
+Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::Script::FScriptError> LUMEN_UNUSED InTag,
+                      const EWorldRenderContentError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case EWorldRenderContentError::WorldClosed:
+        return { .Code = Lumen::Script::EScriptErrorCode::Unavailable, .Message = "World mesh update failed: world is closed." };
+    case EWorldRenderContentError::UnknownActor:
+        return { .Code = Lumen::Script::EScriptErrorCode::UnknownName, .Message = "World mesh update failed: unknown actor." };
+    case EWorldRenderContentError::NotSpatial:
+        return { .Code    = Lumen::Script::EScriptErrorCode::Rejected,
+                 .Message = "World mesh update failed: actor is not spatial." };
+    case EWorldRenderContentError::InvalidGeometry:
+        return { .Code    = Lumen::Script::EScriptErrorCode::InvalidArguments,
+                 .Message = "World mesh update failed: invalid geometry handle." };
+    case EWorldRenderContentError::CapacityExceeded:
+        return { .Code    = Lumen::Script::EScriptErrorCode::BudgetExceeded,
+                 .Message = "World mesh update failed: mesh attachment capacity exceeded." };
+    }
+    return { .Code = Lumen::Script::EScriptErrorCode::Rejected, .Message = "World mesh update failed: unknown error." };
+}
+
+/* */
+
 inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                                     Lumen::Runtime::FRuntimeError &&InError ) noexcept
 {

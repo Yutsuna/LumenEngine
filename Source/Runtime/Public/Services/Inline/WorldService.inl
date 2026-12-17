@@ -21,7 +21,7 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
 {
     if ( not IsValid() ) [[unlikely]]
     {
-        return MakeUnexpected( EActorSpawnError::WorldClosed );
+        return Lumen::MakeUnexpected( EActorSpawnError::WorldClosed );
     }
 
     /**
@@ -32,7 +32,7 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
     FWorld *const World                                            = GetWorldForSpawn();
     if ( World == nullptr ) [[unlikely]]
     {
-        return MakeUnexpected( EActorSpawnError::WorldClosed );
+        return Lumen::MakeUnexpected( EActorSpawnError::WorldClosed );
     }
     LUMEN_ASSERT( not World->IsInParallelPhase() );
 
@@ -49,7 +49,7 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
         const Bool bHasTransform = not( InDesc.Transform == Maths::FMat4x4f::Identity() );
         if ( bHasMesh or bHasTransform ) [[unlikely]]
         {
-            return MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
+            return Lumen::MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
         }
     }
     if constexpr ( bSpatial )
@@ -64,18 +64,18 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
         }
         if ( not bFinite ) [[unlikely]]
         {
-            return MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
+            return Lumen::MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
         }
     }
     if ( InDesc.Mesh )
     {
         if ( not InDesc.Mesh->Geometry.IsValid() ) [[unlikely]]
         {
-            return MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
+            return Lumen::MakeUnexpected( EActorSpawnError::InvalidSpawnDesc );
         }
         if ( World->GetAttachedMeshCount() >= World->GetMeshAttachmentCapacity() ) [[unlikely]]
         {
-            return MakeUnexpected( EActorSpawnError::MeshCapacityExceeded );
+            return Lumen::MakeUnexpected( EActorSpawnError::MeshCapacityExceeded );
         }
     }
 
@@ -110,7 +110,7 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
                                  Lumen::Meta::EnumName( Attached.Error() ) );
                 RecordPendingDestroyInternal( RetainedLease, Ref.GetId() );
             }
-            return MakeUnexpected( ConvertError( Internal::TErrorTag<EActorSpawnError>{}, Attached.Error() ) );
+            return Lumen::MakeUnexpected( ConvertError( Internal::TErrorTag<EActorSpawnError>{}, Attached.Error() ) );
         }
     }
     return Ref;
@@ -190,66 +190,68 @@ template <typename TActorType> const Lumen::FWorldHandle &Lumen::TActorRef<TActo
  * Actor messages by name
  */
 
-namespace Lumen
+inline Lumen::Script::FScriptError Lumen::ConvertError ( Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                         const EWorldPostError InError ) noexcept
 {
-
-namespace Runtime
-{
-
-    namespace Internal
+    switch ( InError )
     {
+    case EWorldPostError::InvalidHandle:
+        return { .Code = Script::EScriptErrorCode::Unavailable, .Message = "World post failed: invalid world handle." };
+    case EWorldPostError::WorldClosed:
+        return { .Code = Script::EScriptErrorCode::Unavailable, .Message = "World post failed: world is closed." };
+    case EWorldPostError::CapacityExceeded:
+        return { .Code = Script::EScriptErrorCode::BudgetExceeded, .Message = "World post failed: journal capacity exceeded." };
+    case EWorldPostError::FrameOrderViolation:
+        return { .Code = Script::EScriptErrorCode::Rejected, .Message = "World post failed: frame order violation." };
+    }
+    return { .Code = Script::EScriptErrorCode::Rejected, .Message = "World post failed: unknown error." };
+}
 
-        template <typename TMessage>
-         Script::TScriptResult<void> PostScriptMessage ( const FWorldHandle &InWorld,
-                                                                      const FActorId InTarget,
-                                                                      const Script::FValue &InPayload,
-                                                                      Script::FCallArena &InArena ) noexcept
-        {
-            LUMEN_EXPECT( Payload, ReadPayload<TMessage>( InPayload, InArena ) );
-            if ( const TExpected<void, EWorldPostError> Posted =
-                     InWorld.Post( InTarget, FMessage::Make<TMessage>( InvalidActorId, Payload ) );
-                 not Posted ) [[unlikely]]
-            {
-                return MakeUnexpected( Script::FScriptError{
-                    .Code    = Script::EScriptErrorCode::Rejected,
-                    .Message = std::format( "post refused: {}", Meta::EnumName( Posted.Error() ) ),
-                } );
-            }
-            return {};
-        }
+/* */
 
-        /* */
+namespace
+{
 
-        template <typename TMessage>  consteval FActorMessageBinding MakeMessageBinding () noexcept
-        {
-            FActorMessageBinding Binding{ .Name = TMessage::MessageSchema.Name };
-            if constexpr ( CScriptPayload<TMessage> )
-            {
-                Binding.Post = &PostScriptMessage<TMessage>;
-            }
-            return Binding;
-        }
+template <typename TMessage>
+[[nodiscard]] Lumen::Script::TScriptResult<void> PostScriptMessage ( const Lumen::FWorldHandle &InWorld,
+                                                                     const Lumen::FActorId InTarget,
+                                                                     const Lumen::Script::FValue &InPayload,
+                                                                     Lumen::Script::FCallArena &InArena ) noexcept
+{
+    LUMEN_EXPECT( Payload, ReadPayload<TMessage>( InPayload, InArena ) );
+    LUMEN_TRY( InWorld.Post( InTarget, Lumen::FMessage::Make<TMessage>( Lumen::InvalidActorId, Payload ) ) );
+    return {};
+}
 
-        /* */
+/* */
 
-        template <typename TList> struct TActorMessageTable;
+template <typename TMessage> [[nodiscard]] consteval Lumen::FActorMessageBinding MakeMessageBinding () noexcept
+{
+    Lumen::FActorMessageBinding Binding{ .Name = TMessage::MessageSchema.Name };
+    if constexpr ( CScriptPayload<TMessage> )
+    {
+        Binding.Post = &PostScriptMessage<TMessage>;
+    }
+    return Binding;
+}
 
-        template <typename... TMessages> struct TActorMessageTable<TMessageList<TMessages...>>
-        {
-            static constexpr TArray<FActorMessageBinding, sizeof...( TMessages )> Value{ MakeMessageBinding<TMessages>()... };
-        };
+/* */
 
-    } // namespace Internal
+template <typename TList> struct TActorMessageTable;
 
-} // namespace Runtime
+template <typename... TMessages> struct TActorMessageTable<Lumen::TMessageList<TMessages...>>
+{
+    static constexpr Lumen::TArray<Lumen::FActorMessageBinding, sizeof...( TMessages )> Value{
+        MakeMessageBinding<TMessages>()... };
+};
 
-} // namespace Lumen
+} // namespace
 
 /* */
 
 template <typename TActorType> Lumen::TSpan<const Lumen::FActorMessageBinding> Lumen::GetActorMessageBindings () noexcept
 {
-    return Runtime::Internal::TActorMessageTable<typename TActorType::Messages>::Value;
+    return TActorMessageTable<typename TActorType::Messages>::Value;
 }
 
 /**

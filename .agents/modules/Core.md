@@ -94,6 +94,7 @@ locks, the HAL, the algorithms and the math types.
 | `Parser/ParserPath.hpp` | `Parser::FindPath` / `AssignPath` (dotted paths over `FParserValue`; `AssignPath` is atomic on failure), `Parser::ReadAssignments` (`Key=Value` tokens to an object, bare key means `true`; `ReadCommandLine` is built on it) | dotted-path lookup/assignment and `Name=Value` arguments; never split paths by hand |
 | `Parser/Parser.hpp` (+ `ParserJSON.hpp`, `ParserTOML.hpp`, `ParserYAML.hpp`, `ParserCommandLine.hpp`, `ParserSerialize.hpp`, `ParserDeserialize.hpp`, `ParserError.hpp`, `ParserValue.hpp`) | format-agnostic `FParserValue` DOM, `ReadJSON`/`ReadTOML`/`ReadYAML`/`ReadCommandLine` + writers, reflection-driven `Serialize`/`Deserialize`, `FromJSON`/`FromTOML`/`FromYAML`/`FromCommandLine`/`FromFile` facade, `ToJSON`/`ToTOML`/`ToYAML`, `BuildCommandLineHelp`, `TParseResult`/`FParserError` | configuration parsing/serialization (replaces `Meta::SerializeToJSON`) |
 | `Parser/ParserBinding.hpp`, `ParserArena.hpp` | `TParserBinding<T>` (the one extension point of `Serialize`/`Deserialize`), `CParsable`; `TVec`/`TMatrix` bound as arrays; `FParserArena` + `FDeserializeOptions::Arena` for borrowed views | a type structural reflection cannot read or write: specialize, never write a second walker |
+| `Script/ScriptSchema.hpp` | `DescribeType<T>()`: type, enum values, fields with defaults, native-only fields | showing a script user what a payload accepts |
 | `Script/ScriptValue.hpp`, `ScriptMarshal.hpp`, `ScriptError.hpp` | `FValue` (= `FParserValue`), `ICallable`, `FScriptObject` + `TObjectTraits<T>` + `MakeMethod`, `ToValue`/`FromValue`, `CMarshalable`, `ParseLiteral`, `FScriptError`/`TScriptResult` | anything crossing the console or script boundary (no VM lives in Core) |
 | `Tests/UnitTest.hpp` (framework) | `LUMEN_TEST`, `LUMEN_INTEGRATION_TEST`, `LUMEN_CHECK*` | unit tests (see `rules/testing.md`) |
 | `Benchmarks/Benchmark.hpp` (framework) | `LUMEN_BENCHMARK*` | benchmarks (see `rules/testing.md`) |
@@ -125,6 +126,10 @@ Maths is part of Core (`Public/Maths/`), not a separate module.
   parsing still rejects `FStringView` fields at compile time.
 - `TSharedPtr<T>` fields are native-only: written as Null, and only Null or
   absence reads back. `TSharedPtr<Script::ICallable>` is the exception.
+- `HAL::FDuration` reads and writes as seconds; a strong id (built from a `UInt64`, giving it back
+  through `GetValue()`) as that integer. Neither needs a binding of its own.
+- `TakeValue` is `ToValue` for a value given away: a binding with a static `Take` receives it, which
+  is how a move-only owner becomes a script object.
 
 ## Layout
 
