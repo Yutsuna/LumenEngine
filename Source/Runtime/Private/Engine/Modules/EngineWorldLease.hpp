@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <Actors/ActorType.hpp>
+#include <Engine/Registry/OwnedRegistry.hpp>
 #include <HAL/PlatformMutex.hpp>
 #include <Services/RendererAssetHandles.hpp>
 #include <Templates/Map.hpp>
@@ -21,12 +23,21 @@ namespace Runtime
     {
 
         /**
+         * @struct FActorTypeCatalog
+         * @brief The actor types spawnable by name, shared by the provider and its worlds.
+         */
+        struct FActorTypeCatalog
+        {
+            TOwnedRegistry<const FActorType *> Types;
+        };
+
+        /**
          * @struct FWorldLease
          * @brief Holds a world instance, its ingress journal and its atomic frame/closure state.
          */
         struct FWorldLease
         {
-            explicit FWorldLease ( const FWorldDesc &InDesc ) noexcept;
+            FWorldLease ( const FWorldDesc &InDesc, TSharedRef<FActorTypeCatalog> InActorTypes ) noexcept;
 
             void RequestClose () noexcept;
             [[nodiscard]] Bool IsCloseRequested () const noexcept;
@@ -42,6 +53,8 @@ namespace Runtime
              *       pressure) so the tick-end purge replays the destroy instead of leaking it.
              */
             void RecordPendingDestroy ( FActorId InActorId ) noexcept;
+
+            TSharedRef<FActorTypeCatalog> ActorTypes;
 
             FWorld World;
             FWorldIngressJournal Journal;

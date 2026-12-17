@@ -6,6 +6,8 @@
 #include <Engine/Modules/EngineWorldLease.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 
+#include <Actor/StaticActor.hpp>
+
 #include <Algo/ForEach.hpp>
 
 #include <Logging/Logger.hpp>
@@ -49,8 +51,9 @@ void RetireWorldCaches ( Lumen::Runtime::FEngineBus *const Bus, const Lumen::Run
  * Public
  */
 
-Lumen::Runtime::Internal::FWorldLease::FWorldLease ( const FWorldDesc &InDesc ) noexcept
-    : World( InDesc ), TickFailurePolicy( InDesc.TickFailurePolicy )
+Lumen::Runtime::Internal::FWorldLease::FWorldLease ( const FWorldDesc &InDesc,
+                                                     TSharedRef<FActorTypeCatalog> InActorTypes ) noexcept
+    : ActorTypes( std::move( InActorTypes ) ), World( InDesc ), TickFailurePolicy( InDesc.TickFailurePolicy )
 {
     Journal.Reserve( FWorldIngressJournal::DefaultCapacity );
     World.SetIngressJournal( &Journal );
@@ -141,7 +144,8 @@ void Lumen::Runtime::Internal::FWorldLease::RecordPendingDestroy ( const FActorI
 
 /* */
 
-Lumen::Runtime::FEngineWorldModule::FEngineWorldModule ( FEngineBus &InBus ) noexcept : FEngineModule( InBus, "World" )
+Lumen::Runtime::FEngineWorldModule::FEngineWorldModule ( FEngineBus &InBus ) noexcept
+    : FEngineModule( InBus, "World" ), ActorTypes( MakeShared<Internal::FActorTypeCatalog>() )
 {
     /* */
 }
@@ -159,6 +163,13 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnStart
 {
     Advertise( Topics::World::TickFailed );
     Respond( Topics::World::Create, this, &FEngineWorldModule::OnCreateWorld );
+    Respond( Topics::World::RegisterActorType, this, &FEngineWorldModule::OnRegisterActorType );
+    Advertise( Topics::World::UnregisterOwner );
+    Subscribe( Topics::World::UnregisterOwner, this, &FEngineWorldModule::OnUnregisterOwner );
+    LUMEN_TRY( OnRegisterActorType(
+        FBusRequestContext{ .Caller = "World" },
+        FActorTypeRegistration{ .Name = "StaticActor",
+                                .Type = &Internal::TActorTypeOf<AStaticActor, FNoActorArguments>::Value } ) );
     Subscribe( Topics::Frame::Update, this, &FEngineWorldModule::OnTickUpdate );
 
     return {};
@@ -181,6 +192,7 @@ void Lumen::Runtime::FEngineWorldModule::OnStopImpl () noexcept
 
     Worlds.clear();
     RetiredWorlds.clear();
+    ActorTypes->Types.Clear();
 
     /**
      * INFO: Once the provider is gone there is no game-thread drain left. An external lease that
@@ -216,10 +228,48 @@ Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FBusRequestContext &, 
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc, std::move( Message ) );
     }
 
-    TSharedRef<Internal::FWorldLease> Lease = MakeShared<Internal::FWorldLease>( InDesc );
+    TSharedRef<Internal::FWorldLease> Lease = MakeShared<Internal::FWorldLease>( InDesc, ActorTypes );
     Bus->RegisterActorEventCache( Lease->World.GetWorldId(), ActorEventCacheCapacity( InDesc.MaxActors ) );
     Worlds.emplace_back( Lease );
     return FWorldOwner( Lease );
+}
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<void>
+Lumen::Runtime::FEngineWorldModule::OnRegisterActorType ( const FBusRequestContext &InContext,
+                                                          const FActorTypeRegistration &InRegistration ) noexcept
+{
+    if ( InRegistration.Name.empty() or InRegistration.Type == nullptr ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc,
+                               "An actor type registration needs a name and a type." );
+    }
+
+    const Internal::FActorType *Type = InRegistration.Type;
+    const auto Registered            = ActorTypes->Types.Register(
+        InRegistration.Name, InContext.Caller, std::move( Type ),
+        [] ( const FStringView, const Internal::FActorType *const InStored, const Internal::FActorType *const InNew ) noexcept
+    {
+        return InStored->TypeToken == InNew->TypeToken;
+    } );
+    if ( not Registered )
+    {
+        FString Message = "Actor type '";
+        Message += Registered.Error().Name;
+        Message += "' is already registered by '";
+        Message += Registered.Error().Owner;
+        Message += "' for another class.";
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc, std::move( Message ) );
+    }
+    return {};
+}
+
+/* */
+
+void Lumen::Runtime::FEngineWorldModule::OnUnregisterOwner ( const FServiceOwnerRelease &InRelease ) noexcept
+{
+    ActorTypes->Types.ReleaseOwner( InRelease.Owner );
 }
 
 /* */

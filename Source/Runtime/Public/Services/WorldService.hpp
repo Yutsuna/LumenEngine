@@ -8,6 +8,8 @@
 #include <Core/NonCopyable.hpp>
 #include <Maths/Matrix.hpp>
 #include <Memory/SharedPtr.hpp>
+#include <Script/ScriptMarshal.hpp>
+#include <String/String.hpp>
 #include <Templates/Expected.hpp>
 
 #include <RuntimeExport.hpp>
@@ -15,6 +17,7 @@
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
 #include <Services/RendererAssetHandles.hpp>
+#include <Services/ServiceOwner.hpp>
 #include <World/World.hpp>
 
 namespace Lumen
@@ -33,6 +36,7 @@ namespace Runtime
 
         struct FWorldLease;
         class FWorldServiceTestAccess;
+        struct FActorType;
 
     } // namespace Internal
 
@@ -132,6 +136,9 @@ public:
     /** @return The stable world identity this reference addresses (0 when the transport is invalid). */
     [[nodiscard]] UInt64 GetWorldId () const noexcept;
 
+    /** @return The world lease this reference posts through. */
+    [[nodiscard]] const FWorldHandle &GetWorld () const noexcept;
+
     explicit operator Bool () const noexcept;
 
 private:
@@ -209,7 +216,159 @@ private:
     TSharedPtr<Runtime::Internal::FWorldLease> Lease;
     friend class Runtime::FEngineWorldModule;
     friend class Runtime::Internal::FWorldServiceTestAccess;
+    friend struct FScriptWorld;
 };
+
+/**
+ * @struct FActorMessageBinding
+ * @brief One message an actor type lists, postable by name.
+ */
+struct FActorMessageBinding final
+{
+    FStringView Name; /**< Schema name. */
+
+    /** @brief Null when the payload is native-only. */
+    Script::TScriptResult<void> ( *Post )( const FWorldHandle &InWorld,
+                                           FActorId InTarget,
+                                           const Script::FValue &InPayload,
+                                           Script::FCallArena &InArena ) noexcept = nullptr;
+};
+
+/** @brief The bindings of TActorType::Messages, in static storage. */
+template <typename TActorType> [[nodiscard]] TSpan<const FActorMessageBinding> GetActorMessageBindings () noexcept;
+
+/**
+ * @struct FScriptActor
+ * @brief An actor seen from a script: a TActorRef whose type is only known at run time.
+ */
+struct RUNTIME_EXPORT FScriptActor final
+{
+    FWorldHandle World;
+    FActorId Id           = InvalidActorId;
+    UInt64 ActorTypeToken = 0ULL;
+    TSpan<const FActorMessageBinding> Messages{};
+
+    /** @brief Journals a listed message by schema name (any case); fields left out keep their defaults. */
+    [[nodiscard]] Script::TScriptResult<void> Post ( const FString &InMessage, const Script::FValue &InPayload ) const noexcept;
+
+    [[nodiscard]] Bool IsValid () const noexcept;
+    [[nodiscard]] UInt64 GetId () const noexcept;
+    [[nodiscard]] UInt64 GetWorldId () const noexcept;
+};
+
+/**
+ * @struct FScriptWorld
+ * @brief A world seen from a script. It controls the world when it owns it; a world received as a
+ *        handle only identifies it.
+ */
+struct RUNTIME_EXPORT FScriptWorld final
+{
+    TSharedPtr<FWorldOwner> Owner{}; /**< Empty for a handle-only value. */
+    FWorldHandle Handle{};
+
+    /**
+     * @brief Spawns a registered actor type. InOptions is null or an FSpawnDesc ("Transform", "Mesh")
+     *        with an optional "Arguments" member for the type's own arguments.
+     */
+    [[nodiscard]] Script::TScriptResult<Script::FValue> Spawn ( const FString &InType, const Script::FValue &InOptions ) noexcept;
+
+    [[nodiscard]] Script::TScriptResult<void> AttachMesh ( const FScriptActor &InActor, const FMeshAttachment &InMesh ) noexcept;
+    [[nodiscard]] Script::TScriptResult<void> DetachMesh ( const FScriptActor &InActor ) noexcept;
+
+    [[nodiscard]] Bool IsValid () const noexcept;
+    [[nodiscard]] UInt64 GetWorldId () const noexcept;
+
+    /** @brief Closes the world now, for every value sharing its ownership. */
+    void Close () noexcept;
+
+private:
+
+    [[nodiscard]] Script::TScriptResult<void> CheckControl ( const FScriptActor &InActor ) const noexcept;
+};
+
+/**
+ * @struct FActorTypeRegistration
+ * @brief World.RegisterActorType payload; use FActorTypeRegistrar rather than filling it.
+ */
+struct FActorTypeRegistration final
+{
+    FStringView Name;
+    const Runtime::Internal::FActorType *Type = nullptr; /**< Static storage. */
+};
+
+namespace Script
+{
+
+    /** @brief The "Actor" script object. */
+    template <> struct TObjectTraits<Lumen::FScriptActor>
+    {
+        static constexpr FStringView Name = "Actor";
+
+        static constexpr TArray<FMethod, 4ULL> Methods{
+            MakeMethod<Lumen::FScriptActor, &Lumen::FScriptActor::Post>( "Post" ),
+            MakeMethod<Lumen::FScriptActor, &Lumen::FScriptActor::IsValid>( "IsValid" ),
+            MakeMethod<Lumen::FScriptActor, &Lumen::FScriptActor::GetId>( "GetId" ),
+            MakeMethod<Lumen::FScriptActor, &Lumen::FScriptActor::GetWorldId>( "GetWorldId" ),
+        };
+    };
+
+    /* */
+
+    /** @brief The "World" script object. */
+    template <> struct TObjectTraits<Lumen::FScriptWorld>
+    {
+        static constexpr FStringView Name = "World";
+
+        static constexpr TArray<FMethod, 6ULL> Methods{
+            MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::Spawn>( "Spawn" ),
+            MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::AttachMesh>( "AttachMesh" ),
+            MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::DetachMesh>( "DetachMesh" ),
+            MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::IsValid>( "IsValid" ),
+            MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::GetWorldId>( "GetWorldId" ),
+            MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::Close>( "Close" ),
+        };
+    };
+
+} // namespace Script
+
+namespace Parser
+{
+
+    /** @brief A handle is read from any World value. */
+    template <> struct TParserBinding<Lumen::FWorldHandle>
+    {
+        [[nodiscard]] static FParserValue Serialize ( const Lumen::FWorldHandle &InValue );
+
+        [[nodiscard]] static TParseResult<void> Deserialize ( const FParserValue &InNode,
+                                                              Lumen::FWorldHandle &OutValue,
+                                                              FStringView InPath,
+                                                              const FDeserializeOptions &InOptions );
+    };
+
+    /** @brief An owner crosses one way: given away (Take) it becomes a controlling World value. */
+    template <> struct TParserBinding<Lumen::FWorldOwner>
+    {
+        [[nodiscard]] static FParserValue Serialize ( const Lumen::FWorldOwner &InValue );
+        [[nodiscard]] static FParserValue Take ( Lumen::FWorldOwner &&InValue );
+
+        [[nodiscard]] static TParseResult<void> Deserialize ( const FParserValue &InNode,
+                                                              Lumen::FWorldOwner &OutValue,
+                                                              FStringView InPath,
+                                                              const FDeserializeOptions &InOptions );
+    };
+
+    /** @brief A typed actor reference is an Actor value of the same type. */
+    template <typename TActorType> struct TParserBinding<Lumen::TActorRef<TActorType>>
+    {
+        [[nodiscard]] static FParserValue Serialize ( const Lumen::TActorRef<TActorType> &InValue );
+
+        [[nodiscard]] static TParseResult<void> Deserialize ( const FParserValue &InNode,
+                                                              Lumen::TActorRef<TActorType> &OutValue,
+                                                              FStringView InPath,
+                                                              const FDeserializeOptions &InOptions );
+    };
+
+} // namespace Parser
 
 namespace Topics
 {
@@ -221,6 +380,12 @@ namespace Topics
         inline constexpr Runtime::TBusRequestTopic<FWorldDesc, Runtime::TRuntimeResult<FWorldOwner>> Create{
             .Name = "World.Create",
         };
+        /** @brief World.RegisterActorType; released through World.UnregisterOwner. */
+        inline constexpr Runtime::TBusRequestTopic<FActorTypeRegistration, Runtime::TRuntimeResult<void>> RegisterActorType{
+            .Name = "World.RegisterActorType",
+        };
+        /** @brief World.UnregisterOwner */
+        inline constexpr Runtime::TBusCommandTopic<FServiceOwnerRelease> UnregisterOwner{ .Name = "World.UnregisterOwner" };
         /** @brief World.TickFailed */
         inline constexpr Runtime::TBusEventTopic<EWorldTickError> TickFailed{ .Name = "World.TickFailed" };
 

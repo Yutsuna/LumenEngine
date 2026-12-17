@@ -45,6 +45,8 @@ LUMEN_FORCE_INLINE void EngineBusAdvertise ( Lumen::Runtime::FEngineBus &InBus )
     InBus.Advertise( Lumen::Topics::Engine::ModuleAttached, "Runtime" );
     InBus.Advertise( Lumen::Topics::Engine::ModuleDetached, "Runtime" );
     InBus.Advertise( Lumen::Topics::Engine::ModuleAttachFailed, "Runtime" );
+    InBus.Advertise( Lumen::Topics::Engine::ExitRequested, "Runtime" );
+    InBus.Advertise( Lumen::Topics::Engine::DetachModule, "Runtime" );
 }
 
 } // namespace

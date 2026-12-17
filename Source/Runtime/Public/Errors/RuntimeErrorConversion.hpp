@@ -9,7 +9,7 @@
 
 #include <Actor/ActorLifecycle.hpp>
 #include <Camera/OrbitController.hpp>
-#include <Engine/EngineBus.hpp>
+#include <Engine/EngineBusTopics.hpp>
 #include <Errors/RuntimeError.hpp>
 #include <Meta/Reflection.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>

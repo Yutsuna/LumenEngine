@@ -215,3 +215,24 @@ namespace Topics
 } // namespace Topics
 
 } // namespace Lumen
+
+namespace Lumen
+{
+
+namespace Script
+{
+
+    /** @brief A RenderSession lease is a script object; dropping the last value releases it. */
+    template <> struct TObjectTraits<Lumen::FRenderSession>
+    {
+        static constexpr FStringView Name = "RenderSession";
+
+        static constexpr TArray<FMethod, 2ULL> Methods{
+            MakeMethod<Lumen::FRenderSession, &Lumen::FRenderSession::IsActive>( "IsActive" ),
+            MakeMethod<Lumen::FRenderSession, &Lumen::FRenderSession::Reset>( "Reset" ),
+        };
+    };
+
+} // namespace Script
+
+} // namespace Lumen

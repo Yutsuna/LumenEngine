@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Engine/BusScriptCodec.hpp>
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
 
@@ -176,4 +177,163 @@ template <typename TActorType> Lumen::UInt64 Lumen::TActorRef<TActorType>::GetWo
 template <typename TActorType> Lumen::TActorRef<TActorType>::operator Bool () const noexcept
 {
     return IsValid();
+}
+
+/* */
+
+template <typename TActorType> const Lumen::FWorldHandle &Lumen::TActorRef<TActorType>::GetWorld () const noexcept
+{
+    return World;
+}
+
+/**
+ * Actor messages by name
+ */
+
+namespace Lumen
+{
+
+namespace Runtime
+{
+
+    namespace Internal
+    {
+
+        template <typename TMessage>
+         Script::TScriptResult<void> PostScriptMessage ( const FWorldHandle &InWorld,
+                                                                      const FActorId InTarget,
+                                                                      const Script::FValue &InPayload,
+                                                                      Script::FCallArena &InArena ) noexcept
+        {
+            LUMEN_EXPECT( Payload, ReadPayload<TMessage>( InPayload, InArena ) );
+            if ( const TExpected<void, EWorldPostError> Posted =
+                     InWorld.Post( InTarget, FMessage::Make<TMessage>( InvalidActorId, Payload ) );
+                 not Posted ) [[unlikely]]
+            {
+                return MakeUnexpected( Script::FScriptError{
+                    .Code    = Script::EScriptErrorCode::Rejected,
+                    .Message = std::format( "post refused: {}", Meta::EnumName( Posted.Error() ) ),
+                } );
+            }
+            return {};
+        }
+
+        /* */
+
+        template <typename TMessage>  consteval FActorMessageBinding MakeMessageBinding () noexcept
+        {
+            FActorMessageBinding Binding{ .Name = TMessage::MessageSchema.Name };
+            if constexpr ( CScriptPayload<TMessage> )
+            {
+                Binding.Post = &PostScriptMessage<TMessage>;
+            }
+            return Binding;
+        }
+
+        /* */
+
+        template <typename TList> struct TActorMessageTable;
+
+        template <typename... TMessages> struct TActorMessageTable<TMessageList<TMessages...>>
+        {
+            static constexpr TArray<FActorMessageBinding, sizeof...( TMessages )> Value{ MakeMessageBinding<TMessages>()... };
+        };
+
+    } // namespace Internal
+
+} // namespace Runtime
+
+} // namespace Lumen
+
+/* */
+
+template <typename TActorType> Lumen::TSpan<const Lumen::FActorMessageBinding> Lumen::GetActorMessageBindings () noexcept
+{
+    return Runtime::Internal::TActorMessageTable<typename TActorType::Messages>::Value;
+}
+
+/**
+ * Bindings
+ */
+
+inline Lumen::Parser::FParserValue
+Lumen::Parser::TParserBinding<Lumen::FWorldHandle>::Serialize ( const Lumen::FWorldHandle &InValue )
+{
+    if ( not InValue.IsValid() )
+    {
+        return FParserValue::MakeNull();
+    }
+    return Script::MakeObjectValue( Lumen::FScriptWorld{ .Handle = InValue } );
+}
+
+/* */
+
+inline Lumen::Parser::TParseResult<void> Lumen::Parser::TParserBinding<Lumen::FWorldHandle>::Deserialize (
+    const FParserValue &InNode, Lumen::FWorldHandle &OutValue, const FStringView InPath, const FDeserializeOptions &InOptions )
+{
+    Lumen::FScriptWorld World;
+    LUMEN_TRY( Internal::DeserializeValue( InNode, World, InPath, InOptions ) );
+    OutValue = std::move( World.Handle );
+    return {};
+}
+
+/* */
+
+inline Lumen::Parser::FParserValue
+Lumen::Parser::TParserBinding<Lumen::FWorldOwner>::Serialize ( const Lumen::FWorldOwner &InValue )
+{
+    return Lumen::Parser::Serialize( static_cast<Lumen::FWorldHandle>( InValue ) );
+}
+
+/* */
+
+inline Lumen::Parser::FParserValue Lumen::Parser::TParserBinding<Lumen::FWorldOwner>::Take ( Lumen::FWorldOwner &&InValue )
+{
+    const Lumen::FWorldHandle Handle = InValue;
+    return Script::MakeObjectValue(
+        Lumen::FScriptWorld{ .Owner = MakeShared<Lumen::FWorldOwner>( std::move( InValue ) ), .Handle = Handle } );
+}
+
+/* */
+
+inline Lumen::Parser::TParseResult<void>
+Lumen::Parser::TParserBinding<Lumen::FWorldOwner>::Deserialize ( const FParserValue &InNode,
+                                                                 Lumen::FWorldOwner & /** OutValue */,
+                                                                 const FStringView InPath,
+                                                                 const FDeserializeOptions & /** InOptions */ )
+{
+    return MakeTypeMismatchFailure( "world ownership cannot be taken back from a script", InNode.Location, FString( InPath ) );
+}
+
+/* */
+
+template <typename TActorType>
+Lumen::Parser::FParserValue
+Lumen::Parser::TParserBinding<Lumen::TActorRef<TActorType>>::Serialize ( const Lumen::TActorRef<TActorType> &InValue )
+{
+    return Script::MakeObjectValue( Lumen::FScriptActor{
+        .World          = InValue.GetWorld(),
+        .Id             = InValue.GetId(),
+        .ActorTypeToken = FHash::TypeHash<TActorType>(),
+        .Messages       = Lumen::GetActorMessageBindings<TActorType>(),
+    } );
+}
+
+/* */
+
+template <typename TActorType>
+Lumen::Parser::TParseResult<void>
+Lumen::Parser::TParserBinding<Lumen::TActorRef<TActorType>>::Deserialize ( const FParserValue &InNode,
+                                                                           Lumen::TActorRef<TActorType> &OutValue,
+                                                                           const FStringView InPath,
+                                                                           const FDeserializeOptions &InOptions )
+{
+    Lumen::FScriptActor Actor;
+    LUMEN_TRY( Internal::DeserializeValue( InNode, Actor, InPath, InOptions ) );
+    if ( Actor.ActorTypeToken != FHash::TypeHash<TActorType>() )
+    {
+        return MakeTypeMismatchFailure( "this actor is of another type", InNode.Location, FString( InPath ) );
+    }
+    OutValue = Lumen::TActorRef<TActorType>{ std::move( Actor.World ), Actor.Id };
+    return {};
 }
