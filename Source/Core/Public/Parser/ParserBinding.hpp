@@ -11,6 +11,8 @@
 #include <Concepts/Numeric.hpp>
 #include <Concepts/SameAs.hpp>
 
+#include <HAL/Generic/GenericTime.hpp>
+
 #include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
 
@@ -60,6 +62,15 @@ namespace Parser
 
     } // namespace Internal
 
+    /** @brief A strong identifier: a class built from a UInt64 that only gives it back through GetValue(). */
+    template <typename TValue>
+    concept CStrongId = std::is_class_v<TValue> and not std::is_aggregate_v<TValue> and
+                        std::is_constructible_v<TValue, UInt64> and requires( const TValue &InId ) {
+                            { InId.GetValue() } -> Concepts::CSameAs<UInt64>;
+                        };
+
+    /* */
+
     /** @brief Whether TValue can round-trip through the DOM; false instead of a hard compile error. */
     template <typename TValue>
     concept CParsable = Internal::IsParsable<std::remove_cvref_t<TValue>>();
@@ -88,6 +99,30 @@ namespace Parser
                                                               Maths::TMatrix<TComponent, Rows, Columns> &OutValue,
                                                               FStringView InPath,
                                                               const FDeserializeOptions &InOptions );
+    };
+
+    /* */
+
+    /** @brief A duration is a number of seconds. */
+    template <> struct TParserBinding<HAL::FDuration>
+    {
+        [[nodiscard]] static FParserValue Serialize ( const HAL::FDuration &InValue );
+
+        [[nodiscard]] static TParseResult<void> Deserialize ( const FParserValue &InNode,
+                                                              HAL::FDuration &OutValue,
+                                                              FStringView InPath,
+                                                              const FDeserializeOptions &InOptions );
+    };
+
+    /* */
+
+    /** @brief A strong identifier is its integer value. */
+    template <CStrongId TId> struct TParserBinding<TId>
+    {
+        [[nodiscard]] static FParserValue Serialize ( const TId &InValue );
+
+        [[nodiscard]] static TParseResult<void>
+        Deserialize ( const FParserValue &InNode, TId &OutValue, FStringView InPath, const FDeserializeOptions &InOptions );
     };
 
 } // namespace Parser

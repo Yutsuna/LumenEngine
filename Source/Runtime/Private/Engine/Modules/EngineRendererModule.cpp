@@ -108,6 +108,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
      */
 
     Advertise( Topics::Renderer::FrameCompleted );
+    Advertise( Topics::Renderer::AssetFailed );
 
     /**
      * INFO: Respond to session open, geometry registration and resize requests.

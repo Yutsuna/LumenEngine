@@ -85,7 +85,28 @@
   requests carry an explicit `FBusRequestContext` (the issuing module's name, injected
   by `FEngineModule::Request`; empty for caller-less bus requests) threaded through the
   erased dispatch, never stored on the bus. All service
-  topics live under `Lumen::Topics`.
+  topics live under `Lumen::Topics`; the contract vocabulary (keys, retention, need, errors,
+  request context) is in `Engine/EngineBusTopics.hpp`.
+- `Engine/BusScriptCodec.hpp`: the script bridge. The bus installs an `FBusScriptCodec` on a
+  topic when its owner registers it (`Respond`; event `Advertise`/`Publish`; command `Advertise` or
+  `Subscribe`) and its payloads are marshalable and default constructible: nothing is exposed by
+  hand. `FindScriptTopic`/`ListScriptTopics` answer only for live topics (a responder, or a
+  publisher/required owner), so a provider must **advertise** what it wants callable by name.
+  `Request` and `Send` take a null payload as all defaults, turn a `TExpected` reply's error into
+  `Script::FScriptError` and report a missing responder or a dropped command as `Unavailable`.
+  `Subscribe` returns an `FScriptSubscription` (the callback may destroy it; a failing callback is
+  logged once). Native-only payloads (pointers, factories) get no codec. Meson option
+  `enable_script_bridge=false` installs none.
+- Script objects, declared next to their types: every lease is one (`Geometry`, `Material`,
+  `RenderSession`, `Orbit`, `Environment`; dropping the last value releases it). `World.Create`
+  replies with a `World` that owns the world (`Spawn( Type, Options )`, `AttachMesh`, `DetachMesh`,
+  `Close`); a `FWorldHandle` field reads back from any `World`. `Actor.Post( Message, Payload )`
+  takes the schema name of any listed message. A weak reference (`FOrbitRef`, `FEnvironmentRef`)
+  reads from its lease object or its id: declare `TScriptRefTraits<TRef>` (`Services/ScriptRef.hpp`).
+- `Actors/ActorTypeRegistrar.hpp`: `FActorTypeRegistrar{ GetProviderScope() }.Register<TActor[,
+  TArguments]>( Name )` makes a type spawnable by name until the module stops. `TArguments` is a
+  reflected aggregate the constructor receives, passed as the `Arguments` member of the spawn
+  options. The world provider registers `StaticActor`.
 - `Engine/Registry/OwnedRegistry.hpp`: `TOwnedRegistry<TEntry>`, the one way to hold entries
   on behalf of calling modules. Names compare case-insensitively and keep the first spelling;
   an entry is shared while the provider's predicate accepts it (else `FOwnedCollision` names
@@ -338,6 +359,8 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Console/ConsoleRegistrarTests.cpp`: variables and commands through a stub
   provider: marshaling, refusals, argument binding, release on stop, absent console.
 - `Tests/Functional/Console/ConsoleArgumentsTests.cpp`: tokens to the argument document.
+- `Tests/Functional/Engine/ScriptBridgeTests.cpp`: the headless providers driven by name only:
+  topic listing and schemas, request/send/subscribe, lease release, spawn and post by name.
 - `Tests/Functional/Engine/OwnedRegistryTests.cpp`: sharing, collisions, casing, release
   during dispatch and reentrant registration from a walk.
 - `Tests/Functional/Engine/EngineModuleRegistrationTests.cpp`: provider release once per topic

@@ -1,4 +1,4 @@
-/**G
+/**
  * @file EngineBus.inl
  * @brief Inline implementation of the typed Runtime bus.
  */
@@ -189,6 +189,7 @@ void Lumen::Runtime::FEngineBus::Advertise ( const TBusEventTopic<TPayload> &InT
     if ( Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic, InOwner ) ) [[likely]]
     {
         AddAdvertiser( *Topic, InOwner );
+        Topic->ScriptCodec = Internal::EventScriptCodec<TPayload, FEngineBus>();
     }
 }
 
@@ -204,6 +205,7 @@ void Lumen::Runtime::FEngineBus::Publish ( const TBusEventTopic<TPayload> &InTop
     {
         return;
     }
+    Topic->ScriptCodec = Internal::EventScriptCodec<TPayload, FEngineBus>();
 
     /**
      * INFO: Store the latest published value before notifying subscribers so new subscribers
@@ -246,12 +248,12 @@ void Lumen::Runtime::FEngineBus::Advertise ( const TBusCommandTopic<TPayload> &I
 /* */
 
 template <typename TPayload>
-void Lumen::Runtime::FEngineBus::Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
+Lumen::Bool Lumen::Runtime::FEngineBus::Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept
 {
     Internal::TBusCommandTopicState<TPayload> *Topic = EnsureCommand( InTopic );
     if ( not Topic ) [[unlikely]]
     {
-        return;
+        return false;
     }
 
     /**
@@ -262,10 +264,11 @@ void Lumen::Runtime::FEngineBus::Send ( const TBusCommandTopic<TPayload> &InTopi
     {
         ++Topic->DroppedCommandCount;
         LogCommandDropOnce( *Topic, InTopic.Name );
-        return;
+        return false;
     }
 
     Topic->Subscribers.Broadcast( InValue );
+    return true;
 }
 
 /* */
@@ -423,6 +426,7 @@ Lumen::FSubscription Lumen::Runtime::FEngineBus::Respond ( const TBusRequestTopi
     NewRequest->RequestToken             = RequestToken;
     NewRequest->ReplyToken               = ReplyToken;
     NewRequest->Owner                    = InOwner;
+    NewRequest->ScriptCodec              = Internal::RequestScriptCodec<TRequest, TReply, FEngineBus>();
 
     FSubscription Subscription = NewRequest->MakeSubscription();
     InsertRequest( InTopic.Name, std::move( NewRequest ) );
@@ -545,7 +549,7 @@ template <typename TPayload>
 Lumen::Runtime::Internal::TBusCommandTopicState<TPayload> *
 Lumen::Runtime::FEngineBus::EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic, const FStringView InOwner ) noexcept
 {
-    return EnsureChannel<Internal::TBusCommandTopicState<TPayload>>(
+    Internal::TBusCommandTopicState<TPayload> *const Command = EnsureChannel<Internal::TBusCommandTopicState<TPayload>>(
         InTopic.Name, EBusTopicRetention::None, InOwner,
         [this] ( const FStringView InName ) noexcept -> Internal::FBusTopic *
     {
@@ -554,6 +558,15 @@ Lumen::Runtime::FEngineBus::EnsureCommand ( const TBusCommandTopic<TPayload> &In
     {
         InsertCommand( InName, std::move( InState ) );
     } );
+
+    /**
+     * INFO: Every side of a command names the same payload, so whoever reaches it installs the codec.
+     */
+    if ( Command != nullptr )
+    {
+        Command->ScriptCodec = Internal::CommandScriptCodec<TPayload, FEngineBus>();
+    }
+    return Command;
 }
 
 /* */

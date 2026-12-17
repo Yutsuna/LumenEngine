@@ -15,6 +15,11 @@ namespace Lumen
 
 namespace Runtime
 {
+    namespace Internal
+    {
+        struct FActorTypeCatalog;
+    } // namespace Internal
+
     class FEngineWorldModule final : public FEngineModule
     {
     public:
@@ -30,12 +35,16 @@ namespace Runtime
     private:
 
         [[nodiscard]] TRuntimeResult<FWorldOwner> OnCreateWorld ( const FBusRequestContext &, const FWorldDesc &InDesc ) noexcept;
+        [[nodiscard]] TRuntimeResult<void> OnRegisterActorType ( const FBusRequestContext &InContext,
+                                                                 const FActorTypeRegistration &InRegistration ) noexcept;
+        void OnUnregisterOwner ( const FServiceOwnerRelease &InRelease ) noexcept;
         void OnTickUpdate ( const FBusFrameTick &InTick ) noexcept;
         void RetireWorld ( USize InIndex ) noexcept;
         void DrainRetiredWorlds () noexcept;
 
     private:
 
+        TSharedRef<Internal::FActorTypeCatalog> ActorTypes;
         TVector<TSharedPtr<Internal::FWorldLease>> Worlds;
         TVector<TSharedPtr<Internal::FWorldLease>> RetiredWorlds;
     };

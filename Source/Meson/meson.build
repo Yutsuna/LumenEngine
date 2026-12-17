@@ -28,6 +28,8 @@ ALL_WARNINGS = [
     '-Wno-error=cpp',
 ]
 
+add_project_arguments('-DLUMEN_WITH_SCRIPT_BRIDGE=' + get_option('enable_script_bridge').to_int().to_string(), language : 'cpp')
+
 if get_option('buildtype') in ['debug', 'debugoptimized']
     add_project_arguments('-DLUMEN_BUILD_DEBUG', language: 'cpp')
 endif

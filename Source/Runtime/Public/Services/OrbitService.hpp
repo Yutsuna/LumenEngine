@@ -8,6 +8,7 @@
 #include <Camera/OrbitController.hpp>
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
+#include <Services/ScriptRef.hpp>
 #include <Services/WorldService.hpp>
 
 #include <Memory/SharedPtr.hpp>
@@ -141,6 +142,38 @@ struct FOrbitResetRequest final
 {
     FOrbitRef Target;
 };
+
+} // namespace Lumen
+
+namespace Lumen
+{
+
+namespace Script
+{
+
+    /** @brief A Orbit lease is a script object; dropping the last value releases it. */
+    template <> struct TObjectTraits<Lumen::FOrbitHandle>
+    {
+        static constexpr FStringView Name = "Orbit";
+
+        static constexpr TArray<FMethod, 3ULL> Methods{
+            MakeMethod<Lumen::FOrbitHandle, &Lumen::FOrbitHandle::IsValid>( "IsValid" ),
+            MakeMethod<Lumen::FOrbitHandle, &Lumen::FOrbitHandle::GetId>( "GetId" ),
+            MakeMethod<Lumen::FOrbitHandle, &Lumen::FOrbitHandle::Reset>( "Reset" ),
+        };
+    };
+
+} // namespace Script
+
+} // namespace Lumen
+
+template <> struct Lumen::Runtime::TScriptRefTraits<Lumen::FOrbitRef>
+{
+    using FHandle = Lumen::FOrbitHandle;
+};
+
+namespace Lumen
+{
 
 namespace Topics
 {

@@ -458,8 +458,9 @@ LUMEN_TEST( FWorldOwner_Reset, ProviderDrainsRetainedStorageAfterLastLease )
     Bool bDestroyed   = false;
     FWorldOwner Owner = CreateWorld( Bus );
     {
-        auto Actor =
-            Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->SpawnActor<FWorldStorageProbeActor>( &bDestroyed );
+        FWorld *const World = Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner );
+        LUMEN_CHECK_TRUE( World != nullptr );
+        auto Actor = World->SpawnActor<FWorldStorageProbeActor>( &bDestroyed );
         LUMEN_CHECK_HAS_VALUE( Actor );
     }
     FWorldHandle Retained = Owner;

@@ -151,6 +151,22 @@ struct FDispatchKey
 
 /* */
 
+/** @brief A detached responder keeps its entry but answers nothing. */
+Lumen::Bool IsAnswerable ( const Lumen::Runtime::Internal::FBusRequest &InRequest ) noexcept
+{
+    return not InRequest.bDetached and InRequest.HasResponder();
+}
+
+/* */
+
+/** @brief Topics outlive their owners: one nobody advertises or requires any more is not offered to scripts. */
+Lumen::Bool IsInUse ( const Lumen::Runtime::Internal::FBusTopic &InTopic ) noexcept
+{
+    return not InTopic.Advertisers.empty() or not InTopic.RequiredOwners.empty();
+}
+
+/* */
+
 void UpsertActorEvent ( FWorldEventCache &InCache, const Lumen::FMessage &InEvent ) noexcept
 {
     if ( InEvent.Sender == 0ULL ) [[unlikely]]
@@ -479,6 +495,47 @@ void Lumen::Runtime::FEngineBus::InsertCommand ( const FStringView InName, TUniq
 {
     InsertChannelEntry( State->Commands, State->CommandIndex,
                         FEngineBusState::FChannelEntry{ FString( InName ), std::move( InTopic ) } );
+}
+
+/* */
+
+const Lumen::Runtime::FBusScriptCodec *Lumen::Runtime::FEngineBus::FindScriptTopic ( const FStringView InName ) const noexcept
+{
+    if ( const auto Request = State->RequestIndex.find( InName ); Request != State->RequestIndex.end() )
+    {
+        return IsAnswerable( *Request->second ) ? Request->second->ScriptCodec : nullptr;
+    }
+    if ( const Internal::FBusTopic *const Command = FindCommand( InName ); Command != nullptr )
+    {
+        return IsInUse( *Command ) ? Command->ScriptCodec : nullptr;
+    }
+    const Internal::FBusTopic *const Topic = FindTopic( InName );
+    return Topic != nullptr and IsInUse( *Topic ) ? Topic->ScriptCodec : nullptr;
+}
+
+/* */
+
+Lumen::TVector<Lumen::Runtime::FBusScriptTopic> Lumen::Runtime::FEngineBus::ListScriptTopics () const noexcept
+{
+    TVector<FBusScriptTopic> Listed;
+    const auto List = [this, &Listed] ( const auto &InEntry ) noexcept
+    {
+        if ( const FBusScriptCodec *const Codec = FindScriptTopic( InEntry.Name ); Codec != nullptr )
+        {
+            Listed.push_back( FBusScriptTopic{ .Name = InEntry.Name, .Codec = Codec } );
+        }
+    };
+    Algo::ForEach( State->Requests, List );
+    Algo::ForEach( State->Commands, List );
+    Algo::ForEach( State->Topics, List );
+    return Listed;
+}
+
+/* */
+
+void Lumen::Runtime::Internal::LogScriptCallbackFailure ( const FStringView InTopic, const FStringView InMessage ) noexcept
+{
+    LUMEN_LOG_ERROR( LogRuntimeBus, "Script callback of topic '{}' failed: {}", InTopic, InMessage );
 }
 
 /* */
