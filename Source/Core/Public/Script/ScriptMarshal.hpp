@@ -36,6 +36,14 @@ namespace Script
     template <CMarshalable TValue> [[nodiscard]] FValue ToValue ( const TValue &InValue ) noexcept;
 
     /**
+     * @brief ToValue for a value the caller gives away: a binding with a static Take receives it, so a
+     *        move-only owner can become a script object.
+     */
+    template <CMarshalable TValue>
+        requires( not std::is_reference_v<TValue> )
+    [[nodiscard]] FValue TakeValue ( TValue &&InValue ) noexcept;
+
+    /**
      * @brief Script to C++, coercing strings (console input). Fields absent from InValue keep their default.
      * @param InArena Backs the views of the result.
      * @param InPath Names the value in diagnostics.

@@ -122,7 +122,7 @@ Lumen::Parser::FParserValue Lumen::Parser::TParserBinding<Lumen::Maths::TMatrix<
     FParserValue Node = FParserValue::MakeArray();
     for ( USize Column = 0U; Column < Columns; ++Column )
     {
-        Node.Items.push_back( Lumen::Parser::Serialize( InValue.Data[Column] ) );
+        Node.Items.push_back( Lumen::Parser::Serialize( InValue[Column] ) );
     }
     return Node;
 }
@@ -143,8 +143,49 @@ Lumen::Parser::TParseResult<void> Lumen::Parser::TParserBinding<Lumen::Maths::TM
     }
     for ( USize Column = 0U; Column < Columns; ++Column )
     {
-        LUMEN_TRY( Internal::DeserializeValue( InNode.Items[Column], OutValue.Data[Column],
-                                               std::format( "{}[{}]", InPath, Column ), InOptions ) );
+        LUMEN_TRY( Internal::DeserializeValue( InNode.Items[Column], OutValue[Column], std::format( "{}[{}]", InPath, Column ),
+                                               InOptions ) );
     }
+    return {};
+}
+
+/* */
+
+inline Lumen::Parser::FParserValue
+Lumen::Parser::TParserBinding<Lumen::HAL::FDuration>::Serialize ( const HAL::FDuration &InValue )
+{
+    return FParserValue::MakeFloat( InValue.ToSeconds() );
+}
+
+/* */
+
+inline Lumen::Parser::TParseResult<void> Lumen::Parser::TParserBinding<Lumen::HAL::FDuration>::Deserialize (
+    const FParserValue &InNode, HAL::FDuration &OutValue, const FStringView InPath, const FDeserializeOptions &InOptions )
+{
+    Float64 Seconds = 0.0;
+    LUMEN_TRY( Internal::DeserializeValue( InNode, Seconds, InPath, InOptions ) );
+    OutValue = HAL::FDuration::FromSeconds( Seconds );
+    return {};
+}
+
+/* */
+
+template <Lumen::Parser::CStrongId TId>
+Lumen::Parser::FParserValue Lumen::Parser::TParserBinding<TId>::Serialize ( const TId &InValue )
+{
+    return FParserValue::MakeInteger( InValue.GetValue(), false );
+}
+
+/* */
+
+template <Lumen::Parser::CStrongId TId>
+Lumen::Parser::TParseResult<void> Lumen::Parser::TParserBinding<TId>::Deserialize ( const FParserValue &InNode,
+                                                                                    TId &OutValue,
+                                                                                    const FStringView InPath,
+                                                                                    const FDeserializeOptions &InOptions )
+{
+    UInt64 Value = 0ULL;
+    LUMEN_TRY( Internal::DeserializeValue( InNode, Value, InPath, InOptions ) );
+    OutValue = TId( Value );
     return {};
 }

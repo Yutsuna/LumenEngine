@@ -151,6 +151,22 @@ template <Lumen::Script::CMarshalable TValue> Lumen::Script::FValue Lumen::Scrip
 /* */
 
 template <Lumen::Script::CMarshalable TValue>
+    requires( not std::is_reference_v<TValue> )
+Lumen::Script::FValue Lumen::Script::TakeValue ( TValue &&InValue ) noexcept
+{
+    if constexpr ( requires { Parser::TParserBinding<TValue>::Take( std::move( InValue ) ); } )
+    {
+        return Parser::TParserBinding<TValue>::Take( std::move( InValue ) );
+    }
+    else
+    {
+        return ToValue( InValue );
+    }
+}
+
+/* */
+
+template <Lumen::Script::CMarshalable TValue>
 Lumen::Script::TScriptResult<TValue>
 Lumen::Script::FromValue ( const FValue &InValue, FCallArena &InArena, const FStringView InPath ) noexcept
 {
