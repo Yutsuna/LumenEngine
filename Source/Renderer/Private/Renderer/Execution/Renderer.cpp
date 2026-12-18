@@ -68,6 +68,14 @@ void Lumen::FRenderer::Join () noexcept
 
 /* */
 
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RequestTechnique ( const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing ) noexcept
+{
+    return Session->RequestTechnique( InTechnique, InPathTracing );
+}
+
+/* */
+
 void Lumen::FRenderer::Shutdown () noexcept
 {
     RequestStop();

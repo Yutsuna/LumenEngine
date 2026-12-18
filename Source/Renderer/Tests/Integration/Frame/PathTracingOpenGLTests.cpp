@@ -7,6 +7,8 @@
 #include <Renderer/Execution/Renderer.hpp>
 #include <Renderer/Execution/RendererSession.hpp>
 
+#include <Integration/Frame/ForwardTestShaders.hpp>
+
 #include <RHIOpenGL/RHIOpenGLModule.hpp>
 
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
@@ -218,6 +220,119 @@ namespace
             return **Result;
         }();
         return Shaders;
+    }
+
+    /**
+     * @brief Starts on one technique, switches to the other on the real OpenGL device and returns the final readback.
+     * @details The frame pump re-requests the pending index like RenderTargetSamples; the readback is only read after
+     *          stop+join, when no queued frame can still overwrite it. A sun-lit white floor fills the whole view.
+     */
+    [[nodiscard]] TVector<Byte> RunOpenGLTechniqueSwitch ( const ERenderTechnique InStart, const ERenderTechnique InTarget )
+    {
+        const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+        const FSimpleMeshData Floor              = MakePlaneMesh( 10.0F );
+
+        constexpr FRenderGeometryId FloorGeo{ 1ULL };
+        constexpr FRenderMaterialId FloorMat{ 10ULL };
+        constexpr FRenderProxyId CameraProxy{ 1ULL };
+        constexpr FRenderProxyId FloorProxy{ 2ULL };
+
+        const FRenderCameraRecord Camera{
+            .ProxyId    = CameraProxy,
+            .View       = Maths::FMat4x4f::LookAt( Maths::FVec3f{ 0.0F, 3.0F, 3.6F }, Maths::FVec3f{ 0.0F, 0.0F, 0.2F },
+                                                   Maths::FVec3f{ 0.0F, 1.0F, 0.0F } ),
+            .Projection = Maths::FMat4x4f::Perspective( 50.0F * Maths::DegToRad<Float32>, 1.0F, 0.1F, 100.0F ),
+            .Flags      = ERenderCameraFlags::Active,
+        };
+        const FRenderTransformRecord Transforms[] = {
+            { .ProxyId = CameraProxy, .Flags = ERenderTransformFlags::Visible },
+            { .ProxyId = FloorProxy, .WorldTransform = Maths::FMat4x4f::Identity(), .Flags = ERenderTransformFlags::Visible },
+        };
+        const FRenderMeshRecord Mesh{ .ProxyId        = FloorProxy,
+                                      .GeometryId     = FloorGeo,
+                                      .MaterialId     = FloorMat,
+                                      .TransformIndex = 1ULL,
+                                      .Flags          = ERenderMeshFlags::Visible };
+
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_HAS_VALUE( Extractor.Publish( { .WorldId    = 1ULL,
+                                                    .FrameIndex = 1ULL,
+                                                    .Transforms = TSpan<const FRenderTransformRecord>{ Transforms },
+                                                    .Meshes     = TSpan<const FRenderMeshRecord>{ &Mesh, 1ULL },
+                                                    .Cameras    = TSpan<const FRenderCameraRecord>{ &Camera, 1ULL } } ) );
+
+        FRenderer Renderer;
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterGeometry( { .Id        = FloorGeo,
+                                                            .Positions = { Floor.Positions.data(), Floor.Positions.size() },
+                                                            .Normals   = { Floor.Normals.data(), Floor.Normals.size() },
+                                                            .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            { .Id      = FloorMat,
+              .Shaders = {},
+              .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.85F }, .Roughness = 1.0F } } } ) );
+
+        const FPathTracingDesc Budget{ .MaxBounces = 2U, .TargetSamples = 0U, .RenderScale = 1.0F, .Exposure = 1.0F };
+        const FRendererDesc Desc{
+            .SnapshotStream     = &Stream,
+            .Extent             = { TestExtentSize, TestExtentSize, 1U },
+            .NativeWindow       = {},
+            .Backend            = ERendererBackend::OpenGL,
+            .CommandCapacity    = 64ULL,
+            .Shaders            = MakeTriangleShaders(),
+            .Technique          = InStart,
+            .PathTracing        = Budget,
+            .ProxyCapacity      = 8ULL,
+            .AssetCapacity      = 8ULL,
+            .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
+            .Feature            = {},
+            .PathTracingShaders = GetPathTracingShaders(),
+            .AllowedTechniques  = ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing,
+        };
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+
+        const auto PumpFrames = [&Renderer] ( const UInt64 InFirstFrame, const UInt64 InFrameCount,
+                                              const ERenderTechnique InExpected ) -> UInt64
+        {
+            const Float64 Deadline  = HAL::FPlatformTime::Seconds() + 8.0;
+            UInt64 NextFrameIndex   = InFirstFrame;
+            const UInt64 LastWanted = InFirstFrame + InFrameCount - 1ULL;
+            while ( HAL::FPlatformTime::Seconds() < Deadline )
+            {
+                static_cast<void>( Renderer.RequestRender( NextFrameIndex ) );
+                Renderer.SwapStatusBuffers();
+                const FRenderFrameStatus &Status = Renderer.GetStatus();
+                if ( Status.Result == ERenderFrameResult::RHIError or Status.Result == ERenderFrameResult::GraphError or
+                     Status.Result == ERenderFrameResult::CapacityExceeded )
+                {
+                    break;
+                }
+                if ( Status.LastConsumedFrame >= LastWanted and Status.Technique == InExpected and
+                     Status.ReadbackByteCount > 0ULL )
+                {
+                    return LastWanted + 1ULL;
+                }
+                if ( Status.LastConsumedFrame >= NextFrameIndex )
+                {
+                    ++NextFrameIndex;
+                }
+                HAL::FPlatformTime::Sleep( 0.001 );
+            }
+            LUMEN_CHECK_MSG( false, "OpenGL technique switch frames did not complete in time." );
+            return LastWanted + 1ULL;
+        };
+
+        const UInt64 SwitchFrame = PumpFrames( 1ULL, 3ULL, InStart );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestTechnique( InTarget, Budget ) );
+        static_cast<void>( PumpFrames( SwitchFrame, 6ULL, InTarget ) );
+        LUMEN_CHECK_TRUE( Renderer.DrainAssetFailures().empty() );
+
+        Renderer.RequestStop();
+        Renderer.Join();
+        const auto Readback = Renderer.GetReadbackData();
+        LUMEN_CHECK_HAS_VALUE( Readback );
+        return Readback ? TVector<Byte>( Readback->begin(), Readback->end() ) : TVector<Byte>{};
     }
 
 } // namespace
@@ -820,6 +935,37 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, DegenerateTriangleProducesNoNaNOrCr
 
     const Maths::FVec3f Center = ReadPixelRgb( *Readback, 32U, 32U );
     LUMEN_CHECK_TRUE( Luminance( Center ) > 0.05F );
+}
+
+LUMEN_INTEGRATION_TEST( FTechniqueSwitch_OpenGL, RasterToPathTracingReplacesFlatForwardColorWithLighting )
+{
+    const TVector<Byte> Readback = RunOpenGLTechniqueSwitch( ERenderTechnique::Raster, ERenderTechnique::PathTracing );
+    LUMEN_CHECK_EQ( Readback.size(), static_cast<USize>( TestExtentSize ) * TestExtentSize * 4ULL );
+    if ( Readback.size() != static_cast<USize>( TestExtentSize ) * TestExtentSize * 4ULL )
+    {
+        return;
+    }
+
+    /**
+     * INFO: The forward program paints the white floor at exactly (1,1,1); the lit, tonemapped path traced
+     *       floor is bright but never that saturated, which tells the two techniques apart on real pixels.
+     */
+    const Maths::FVec3f Center = ReadPixelRgb( { Readback.data(), Readback.size() }, TestExtentSize / 2U, TestExtentSize / 2U );
+    LUMEN_CHECK_TRUE( Luminance( Center ) > 0.02F );
+    LUMEN_CHECK_TRUE( Maths::Min( Center.X, Maths::Min( Center.Y, Center.Z ) ) < 0.995F );
+}
+
+LUMEN_INTEGRATION_TEST( FTechniqueSwitch_OpenGL, PathTracingToRasterRestoresTheForwardPass )
+{
+    const TVector<Byte> Readback = RunOpenGLTechniqueSwitch( ERenderTechnique::PathTracing, ERenderTechnique::Raster );
+    LUMEN_CHECK_EQ( Readback.size(), static_cast<USize>( TestExtentSize ) * TestExtentSize * 4ULL );
+    if ( Readback.size() != static_cast<USize>( TestExtentSize ) * TestExtentSize * 4ULL )
+    {
+        return;
+    }
+
+    const Maths::FVec3f Center = ReadPixelRgb( { Readback.data(), Readback.size() }, TestExtentSize / 2U, TestExtentSize / 2U );
+    LUMEN_CHECK_TRUE( Maths::Min( Center.X, Maths::Min( Center.Y, Center.Z ) ) > 0.995F );
 }
 
 } // namespace Lumen

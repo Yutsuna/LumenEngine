@@ -50,6 +50,13 @@ struct RENDERER_EXPORT FRendererDesc final
     FRenderFrameReadbackDesc Readback;
     TSharedPtr<IRenderFeature> Feature;
     FRenderPathTracingShaderSet PathTracingShaders{};
+
+    /**
+     * Techniques RequestTechnique may switch to at runtime; Technique itself is always allowed, so the
+     * default (None) keeps the session on its starting technique. Allowing PathTracing requires
+     * PathTracingShaders and keeps CPU copies of every geometry for the BVH.
+     */
+    ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
 };
 
 /**
@@ -81,6 +88,22 @@ public:
      *          values fail synchronously with InvalidDesc; after a stopped session, InvalidState.
      */
     [[nodiscard]] TExpected<void, FRendererError> RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept;
+
+    /**
+     * @brief Switches the shading technique of a running session without recreating the device.
+     * @details Validated synchronously (defined technique, PathTracing budget, allowed set, no custom
+     *          render feature), then applied on the render thread before the next frame: the in-flight
+     *          frame completes, the previous technique's pass is released and the new one is created.
+     *          `InPathTracing` is the integrator budget used when switching to (or staying on)
+     *          PathTracing; a budget change on PathTracing restarts the accumulation. A failure on the
+     *          render thread keeps the previous technique and is drained as an
+     *          `ERenderAssetKind::Technique` failure; `FRenderFrameStatus::Technique` reports the
+     *          technique in effect. Raster to Raster is a no-op.
+     * @return NotRunning, InvalidDesc (undefined technique or budget), CapabilityUnsupported (not in
+     *         AllowedTechniques) or InvalidState (custom render feature present).
+     */
+    [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique,
+                                                                     const FPathTracingDesc &InPathTracing ) noexcept;
 
     /** @brief Drains queued commands, then stops the render thread. Idempotent. */
     void RequestStop () noexcept;

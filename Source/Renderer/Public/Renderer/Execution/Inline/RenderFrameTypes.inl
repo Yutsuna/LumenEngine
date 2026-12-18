@@ -54,6 +54,30 @@ constexpr Lumen::FRenderCommand Lumen::FRenderCommand::MakeSimple ( const ERende
 }
 
 /**
+ * ERenderTechniqueMask
+ */
+
+constexpr Lumen::ERenderTechniqueMask Lumen::ToTechniqueMask ( const ERenderTechnique InTechnique ) noexcept
+{
+    return InTechnique == ERenderTechnique::PathTracing ? ERenderTechniqueMask::PathTracing : ERenderTechniqueMask::Raster;
+}
+
+/* */
+
+constexpr Lumen::Bool Lumen::Contains ( const ERenderTechniqueMask InMask, const ERenderTechnique InTechnique ) noexcept
+{
+    return ( InMask & ToTechniqueMask( InTechnique ) ) != ERenderTechniqueMask::None;
+}
+
+/* */
+
+constexpr Lumen::ERenderTechniqueMask Lumen::ResolveAllowedTechniques ( const ERenderTechniqueMask InDeclared,
+                                                                        const ERenderTechnique InInitial ) noexcept
+{
+    return InDeclared | ToTechniqueMask( InInitial );
+}
+
+/**
  * RenderFailure
  */
 
