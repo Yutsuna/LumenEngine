@@ -30,9 +30,41 @@ namespace Runtime
     namespace Internal
     {
         struct FRenderSessionState;
+        struct FPostFeatureLeaseState;
     } // namespace Internal
 
 } // namespace Runtime
+
+/**
+ * @class FRenderPostFeatureHandle
+ * @brief Copyable lease on one registered post feature; the last release removes it from the frame.
+ * @details Registered post features outlive render sessions: each session opened afterwards starts with them,
+ *          and the renderer initializes them again on the new device. The handle carries no operations.
+ */
+class RUNTIME_EXPORT FRenderPostFeatureHandle final
+{
+public:
+
+    FRenderPostFeatureHandle () noexcept = default;
+    FRenderPostFeatureHandle ( const FRenderPostFeatureHandle &InOther ) noexcept;
+    FRenderPostFeatureHandle ( FRenderPostFeatureHandle &&InOther ) noexcept;
+    FRenderPostFeatureHandle &operator=( const FRenderPostFeatureHandle &InOther ) noexcept;
+    FRenderPostFeatureHandle &operator=( FRenderPostFeatureHandle &&InOther ) noexcept;
+    ~FRenderPostFeatureHandle () noexcept;
+
+    void Reset () noexcept;
+    [[nodiscard]] Bool IsValid () const noexcept;
+    [[nodiscard]] FStringView GetName () const noexcept;
+
+private:
+
+    explicit FRenderPostFeatureHandle ( TSharedPtr<Runtime::Internal::FPostFeatureLeaseState> InState ) noexcept;
+
+private:
+
+    TSharedPtr<Runtime::Internal::FPostFeatureLeaseState> State;
+    friend class Runtime::FEngineRendererModule;
+};
 
 /**
  * @struct FRenderSessionDesc
@@ -56,6 +88,22 @@ struct RUNTIME_EXPORT FRenderSessionDesc
     ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
 
     /** @return InvalidDesc when the technique or the allowed mask is undefined or the integrator budget leaves its range. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
+
+/**
+ * @struct FRenderPostFeatureDesc
+ * @brief Payload of Renderer.AddPostFeature: a feature recorded after every frame's main content.
+ * @details Native-only (the feature is a C++ object). Names are unique among live post features; equal orders
+ *          keep registration order.
+ */
+struct RUNTIME_EXPORT FRenderPostFeatureDesc final
+{
+    FString Name;
+    Int32 Order = 0;
+    TSharedPtr<IRenderFeature> Feature{};
+
+    /** @return InvalidDesc for an empty name or a null feature. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
 
@@ -199,6 +247,7 @@ using FOpenSessionResult    = TExpected<FRenderSession, FRendererError>;
 using FCreateGeometryResult = TExpected<FGeometryHandle, FRendererError>;
 using FCreateMaterialResult = TExpected<FMaterialHandle, FRendererError>;
 using FResizeResult         = TExpected<void, FRendererError>;
+using FAddPostFeatureResult = TExpected<FRenderPostFeatureHandle, FRendererError>;
 
 namespace Topics
 {
@@ -242,6 +291,16 @@ namespace Topics
          */
         inline constexpr Runtime::TBusRequestTopic<FMaterialDesc, FCreateMaterialResult> CreateMaterial{
             .Name = "Renderer.CreateMaterial",
+        };
+
+        /**
+         * @brief Request topic registering a post feature; the reply lease keeps it in the frame.
+         * @details With a session open the feature is added on the render thread before the next frame
+         *          (an Initialize failure surfaces on AssetFailed); without one it is replayed at the next
+         *          open. Releasing the last lease removes it.
+         */
+        inline constexpr Runtime::TBusRequestTopic<FRenderPostFeatureDesc, FAddPostFeatureResult> AddPostFeature{
+            .Name = "Renderer.AddPostFeature",
         };
 
         /** @brief Published when a dynamic (post-open) asset creation fails on the render thread. */

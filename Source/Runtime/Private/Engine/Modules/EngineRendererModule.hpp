@@ -9,6 +9,7 @@
 #include <Engine/EngineConfig.hpp>
 #include <Engine/EngineModule.hpp>
 #include <Engine/Modules/EngineAssetRegistry.hpp>
+#include <Engine/Modules/EnginePostFeatureLeaseState.hpp>
 #include <Errors/RuntimeError.hpp>
 
 #include <HAL/NativeWindowHandles.hpp>
@@ -79,11 +80,15 @@ namespace Runtime
         void QueueCreatedGeometry ( const FGeometryHandle &InHandle ) noexcept;
         [[nodiscard]] FCreateMaterialResult OnCreateMaterial ( const FBusRequestContext &InContext,
                                                                const FMaterialDesc &InDesc ) noexcept;
+        [[nodiscard]] FAddPostFeatureResult OnAddPostFeature ( const FBusRequestContext &,
+                                                               const FRenderPostFeatureDesc &InDesc ) noexcept;
         [[nodiscard]] FResizeResult OnRequestResize ( const FBusRequestContext &, const FRenderExtent3D &InExtent ) noexcept;
         [[nodiscard]] FResizeResult FlushPendingResize ( Internal::FRenderSessionState &InState ) noexcept;
         void FlushPendingFrame ( Internal::FRenderSessionState &InState ) const noexcept;
         void PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept;
         void DrainRetiredAssets () noexcept;
+        /** @brief Erases retired post feature registrations and queues their removal while a session is open. */
+        void DrainRetiredPostFeatures () noexcept;
         void PublishAssetFailures ( Internal::FRenderSessionState &InState ) noexcept;
         /** @brief Publishes the session's technique state when it differs from the last one published. */
         void PublishTechniqueIfChanged ( Internal::FRenderSessionState &InState, ERenderTechnique InEffective ) noexcept;
@@ -99,6 +104,9 @@ namespace Runtime
         TSharedPtr<Internal::FRenderSessionState> ActiveSession;
         FEngineAssetRegistry AssetRegistry;
         TVector<TPair<FPrimitiveDesc, FGeometryHandle>> PrimitiveCache;
+
+        /** @brief Live post feature registrations, in registration order; replayed into every session opened. */
+        TVector<TSharedPtr<Internal::FPostFeatureLeaseState>> PostFeatures;
     };
 
 } // namespace Runtime
