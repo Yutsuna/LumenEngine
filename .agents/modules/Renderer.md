@@ -87,7 +87,7 @@
   the device registry re-validates as second barrier); `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.
 - Session shading technique: `FRendererDesc::Technique` (`ERenderTechnique::Raster` default
-  or `PathTracing`) plus `FPathTracingDesc` budget and `FRenderEnvironment` state live in
+  or `PathTracing`) is the starting technique; `FPathTracingDesc` budget and `FRenderEnvironment` state live in
   `Execution/RenderFrameTypes.hpp` (both validated at their frontiers, `Validate()` bodies in
   `Inline/RenderFrameTypes.inl`). `FRenderer::RequestEnvironmentUpdate` validates synchronously,
   stores control-time before `Start` (mirroring `RegisterGeometry`) and otherwise crosses the
@@ -95,6 +95,30 @@
   caps the PT history (it never discards it); camera motion never rebuilds the scene.
   `FPathTracingDesc::bDenoise` (default true) enables the spatial denoiser and `bAutoExposure`
   (default false) scales `Exposure` by an estimate from the sun and sky radiance.
+- **Live technique switch** (`FRenderer::RequestTechnique( Technique, FPathTracingDesc )`): the
+  session allows `FRendererDesc::AllowedTechniques` (`ERenderTechniqueMask`, always including the
+  starting technique; default `None` = starting technique only, i.e. the former immutable session).
+  Allowing path tracing is a Start-time promise: `PathTracingShaders` must be present
+  (`InvalidDesc` otherwise) and the asset registry retains CPU geometry copies so a later flatten
+  never lacks data; allowing raster prepares the forward pass eagerly when `Shaders` is explicit
+  (otherwise the first material seeds it, as before). The request is validated synchronously
+  (`NotRunning`, `InvalidDesc` for an undefined technique or budget, `CapabilityUnsupported` outside
+  the allowed set, `InvalidState` with a custom `IRenderFeature`) and crosses the ordered asset inbox
+  (`EAssetInboxKind::TechniqueChange`). On the render thread `FRenderFrameLoop::SwitchTechnique`
+  completes the in-flight frame (`CompleteInFlightFrame`, shared with `Resize`), builds the new
+  `FRenderPathTracingPass` through `FRenderFrameResources::CreatePathTracingPassIfNeeded` *before*
+  releasing the old pass (a failure keeps the previous technique and is drained as an
+  `ERenderAssetKind::Technique` failure whose id is the requested technique) or resets the pass to
+  fall back to the retained forward pass. The technique in effect is "path tracing exactly while its
+  pass exists"; `FRenderFrameStatus::Technique` mirrors it (stamped at the head of every render
+  command) and `bHasForwardPass` is false while path tracing runs. A fresh pass has no history and
+  flattens the retained geometry on its first frame, so no explicit scene rebuild exists; a switch to
+  PathTracing with a new budget (or the same technique again) restarts the accumulation. The device,
+  swapchain and extent are untouched. Coverage: `FTechniqueSwitch_Null.*` (Raster/PathTracing
+  round trips, draw counts, sample reset, rejections, failure reporting) in
+  `PathTracingPassTests.cpp` and `FTechniqueSwitch_OpenGL.*` (real pixels in both directions) in
+  `PathTracingOpenGLTests.cpp`; the shared Source-format forward program is
+  `Tests/Integration/Frame/ForwardTestShaders.hpp`.
 - Materials are strict XOR: exactly one of `Shaders` (raster) or `Surface` (`FSurfaceDesc`,
   principled subset in `Frame/RenderAssetTypes.hpp`, no anisotropy without tangents). Under
   Raster a surface material draws through the pinned session-default pipeline directly (its
