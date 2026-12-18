@@ -11,7 +11,6 @@
 
 #include <View/ConsoleTextLayout.hpp>
 
-#include <cmath>
 #include <format>
 
 /**
@@ -45,7 +44,7 @@ inline Lumen::Maths::FColor GetLineColor ( const Lumen::DevConsole::FConsoleThem
 /** @brief The whole cells of InCellSize that InSize holds, never less than InLeast. */
 Lumen::USize CountCells ( const Lumen::Float32 InSize, const Lumen::Float32 InCellSize, const Lumen::USize InLeast ) noexcept
 {
-    const Lumen::Float32 Cells = std::floor( InSize / InCellSize );
+    const Lumen::Float32 Cells = Lumen::Maths::Floor( InSize / InCellSize );
     return Cells > static_cast<Lumen::Float32>( InLeast ) ? static_cast<Lumen::USize>( Cells ) : InLeast;
 }
 
@@ -55,8 +54,8 @@ Lumen::USize CountCells ( const Lumen::Float32 InSize, const Lumen::Float32 InCe
  * Public
  */
 
-Lumen::DevConsole::FConsolePainter::FConsolePainter ( TSharedPtr<const UI::FFontAtlas> InFont, FConsoleStyle InStyle ) noexcept
-    : Font( std::move( InFont ) ), Style( InStyle ), Builder( *Font )
+Lumen::DevConsole::FConsolePainter::FConsolePainter ( UI::FOverlayFont InFont, FConsoleStyle InStyle ) noexcept
+    : Font( std::move( InFont ) ), Style( InStyle ), Builder( Font )
 {
     /* */
 }
@@ -66,7 +65,7 @@ Lumen::DevConsole::FConsolePainter::FConsolePainter ( TSharedPtr<const UI::FFont
 const Lumen::UI::FRenderOverlayFrame &Lumen::DevConsole::FConsolePainter::Paint ( const FConsoleScene &InScene,
                                                                                   FConsoleScrollback &InOutScrollback ) noexcept
 {
-    const Float32 LineHeight = Font->GetLineHeight();
+    const Float32 LineHeight = Font.LineHeight;
     const Float32 Width      = static_cast<Float32>( InScene.Extent.Width );
     const Float32 Margin     = Style.Metrics.Margin;
 
@@ -75,7 +74,7 @@ const Lumen::UI::FRenderOverlayFrame &Lumen::DevConsole::FConsolePainter::Paint 
      */
     const Float32 Room       = ( static_cast<Float32>( InScene.Extent.Height ) * Style.Metrics.CurtainShare ) - ( 2.0F * Margin );
     const USize TotalRows    = CountCells( Room, LineHeight, 2ULL );
-    const USize Columns      = CountCells( Width - ( 2.0F * Margin ) - Style.Metrics.BarWidth, Font->GetAdvance(), 1ULL );
+    const USize Columns      = CountCells( Width - ( 2.0F * Margin ) - Style.Metrics.BarWidth, Font.Advance, 1ULL );
     const FInputRows Input   = LayOutInput( InScene, Columns, TotalRows / 2ULL );
     const USize OutputRows   = TotalRows - Input.ShownRows;
     const Float32 InputRoom  = ( static_cast<Float32>( Input.ShownRows ) * LineHeight ) + Margin;
@@ -169,7 +168,7 @@ void Lumen::DevConsole::FConsolePainter::PaintOutput ( const FConsoleScrollback 
 
     Algo::ForEach( InScrollback.GetVisibleRows(), [&] ( const FConsoleRow &Row )
     {
-        LineTop -= Font->GetLineHeight();
+        LineTop -= Font.LineHeight;
         Builder.AddText( { Style.Metrics.Margin, LineTop }, Row.Text, GetLineColor( Style.Theme, Row.Kind ) );
     } );
 
@@ -185,7 +184,7 @@ void Lumen::DevConsole::FConsolePainter::PaintScrollBar ( const FConsoleScrollba
 {
     const Float32 AllRows   = static_cast<Float32>( InScrollback.GetRowCount() );
     const Float32 Track     = InBottom - InTop;
-    const Float32 ShownRows = ( Track - Style.Metrics.Margin ) / Font->GetLineHeight();
+    const Float32 ShownRows = ( Track - Style.Metrics.Margin ) / Font.LineHeight;
     if ( ShownRows >= AllRows )
     {
         return;
@@ -204,8 +203,8 @@ void Lumen::DevConsole::FConsolePainter::PaintInput ( const FConsoleScene &InSce
                                                       const FInputRows &InRows,
                                                       const Float32 InTop ) noexcept
 {
-    const Float32 LineHeight = Font->GetLineHeight();
-    const Float32 TextLeft   = Style.Metrics.Margin + Builder.MeasureText( InScene.Prompt ) + Font->GetAdvance();
+    const Float32 LineHeight = Font.LineHeight;
+    const Float32 TextLeft   = Style.Metrics.Margin + Builder.MeasureText( InScene.Prompt ) + Font.Advance;
 
     Builder.AddText( { Style.Metrics.Margin, InTop }, InScene.Prompt, Style.Theme.Accent );
     for ( USize Shown = 0ULL; Shown < InRows.ShownRows; ++Shown )
@@ -216,7 +215,7 @@ void Lumen::DevConsole::FConsolePainter::PaintInput ( const FConsoleScene &InSce
     }
     if ( InScene.bCaretVisible )
     {
-        Builder.AddRect( { TextLeft + ( static_cast<Float32>( InRows.CaretColumn ) * Font->GetAdvance() ),
+        Builder.AddRect( { TextLeft + ( static_cast<Float32>( InRows.CaretColumn ) * Font.Advance ),
                            InTop + ( static_cast<Float32>( InRows.CaretRow - InRows.FirstRow ) * LineHeight ) },
                          { Style.Metrics.CaretWidth, LineHeight }, Style.Theme.Accent );
     }
@@ -241,7 +240,7 @@ void Lumen::DevConsole::FConsolePainter::PaintSuggestions ( const FConsoleScene 
         ++RowCount;
     }
 
-    const Float32 BoxHeight = ( static_cast<Float32>( RowCount ) * Font->GetLineHeight() ) + Style.Metrics.Margin;
+    const Float32 BoxHeight = ( static_cast<Float32>( RowCount ) * Font.LineHeight ) + Style.Metrics.Margin;
 
     const Maths::FVec2f Position     = { 0.0F, InTop };
     const Maths::FVec2f Size         = { Builder.MeasureText( Text ) + ( 2.0F * Style.Metrics.Margin ), BoxHeight };

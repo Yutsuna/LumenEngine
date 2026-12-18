@@ -35,6 +35,8 @@
 namespace Lumen
 {
 
+struct FGenericWindowMetrics;
+
 namespace DevConsole
 {
 
@@ -62,7 +64,7 @@ namespace DevConsole
         void OnClear ( const FConsoleClear &InClear ) noexcept;
         void OnPromptChanged ( const FConsolePrompt &InPrompt ) noexcept;
         void OnToggle ( const FConsoleToggle &InToggle ) noexcept;
-        void OnExtent ( const FRenderExtent3D &InExtent ) noexcept;
+        void OnWindowMetrics ( const FGenericWindowMetrics &InMetrics ) noexcept;
         void OnKeyDown ( const FInputKeyDown &InKey ) noexcept;
         void OnText ( const FInputText &InText ) noexcept;
         void OnMouseWheel ( const FInputMouseWheel &InWheel ) noexcept;
@@ -71,8 +73,9 @@ namespace DevConsole
         void Open () noexcept;
         void Close () noexcept;
 
-        /** @brief Acquires the font and builds the painter; tried once. */
+        /** @brief Acquires the font and builds the painter when absent or at another content scale. */
         [[nodiscard]] Bool EnsurePainter () noexcept;
+        [[nodiscard]] TOptional<FConsolePainter> BuildPainter () noexcept;
 
         /** @brief One key of the open console. */
         void HandleKey ( const FInputKeyDown &InKey ) noexcept;
@@ -105,6 +108,8 @@ namespace DevConsole
         FString Prompt = FConsolePrompt{}.Text;
         FRenderExtent3D Extent{};
         Float64 BlinkSeconds     = 0.0;
+        Float32 ContentScale     = 1.0F;
+        Float32 PainterScale     = 1.0F;
         UInt32 SwallowTextFrames = 0U; /**< How long the text of the key that toggled the console may still come. */
         Bool bPainterFailed      = false;
         Bool bChanged            = false;

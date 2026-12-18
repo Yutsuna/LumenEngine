@@ -39,7 +39,7 @@ namespace DevConsole
 
     /**
      * @struct FConsoleMetrics
-     * @brief The console's layout metrics, in pixels unless stated otherwise.
+     * @brief The console's layout metrics, in logical UI units unless stated otherwise.
      */
     struct FConsoleMetrics final
     {

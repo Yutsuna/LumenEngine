@@ -13,7 +13,7 @@ namespace Lumen
 
 LUMEN_TEST( ConsoleStyle, DerivesEveryRoleFromTheUiTheme )
 {
-    const UI::FColorTheme &Theme               = UI::Themes::CatppuccinMocha;
+    const UI::FColorTheme &Theme          = UI::Themes::CatppuccinMocha;
     const DevConsole::FConsoleStyle Style = DevConsole::MakeConsoleStyle( Theme );
 
     LUMEN_CHECK_TRUE( Style.Theme.CurtainTop == Theme.Background.WithAlpha( 0.94F ) );

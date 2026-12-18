@@ -16,8 +16,7 @@
 namespace
 {
 
-inline constexpr Lumen::UInt32 LineBreak        = static_cast<Lumen::UInt32>( '\n' );
-inline constexpr Lumen::UInt32 ReplacementPoint = 0xFFFDU;
+inline constexpr Lumen::UInt32 LineBreak = static_cast<Lumen::UInt32>( '\n' );
 
 /* */
 
@@ -27,7 +26,7 @@ Lumen::TVector<Lumen::UInt32> Decode ( const Lumen::FStringView InText ) noexcep
     CodePoints.reserve( InText.size() );
     for ( Lumen::USize Offset = 0ULL; Offset < InText.size(); )
     {
-        CodePoints.push_back( Lumen::DecodeUTF8( InText, Offset ).ValueOr( ReplacementPoint ) );
+        CodePoints.push_back( Lumen::DecodeUTF8( InText, Offset ).ValueOr( Lumen::ReplacementPoint ) );
     }
     return CodePoints;
 }

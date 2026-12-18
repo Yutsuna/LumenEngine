@@ -13,10 +13,11 @@
 
 #include <Services/WindowService.hpp>
 
+#include <Maths/Scalar.hpp>
 #include <String/StringUtils.hpp>
 
-#include <UI/OverlayService.hpp>
 #include <UI/ColorTheme.hpp>
+#include <UI/OverlayService.hpp>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogConsoleView, "ConsoleView" );
 
@@ -96,7 +97,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FConsoleViewModule::OnSt
     Subscribe( Topics::Console::Output, this, &FConsoleViewModule::OnOutput, Optional );
     Subscribe( Topics::Console::Clear, this, &FConsoleViewModule::OnClear, Optional );
     Subscribe( Topics::Console::PromptChanged, this, &FConsoleViewModule::OnPromptChanged, Optional );
-    Subscribe( Topics::Window::Extent, this, &FConsoleViewModule::OnExtent, Optional );
+    Subscribe( Topics::Window::Metrics, this, &FConsoleViewModule::OnWindowMetrics, Optional );
     Subscribe( Topics::Input::KeyDown, this, &FConsoleViewModule::OnKeyDown, Optional );
     Subscribe( Topics::Input::Text, this, &FConsoleViewModule::OnText, Optional );
     Subscribe( Topics::Input::MouseWheel, this, &FConsoleViewModule::OnMouseWheel, Optional );
@@ -159,9 +160,16 @@ void Lumen::DevConsole::FConsoleViewModule::OnToggle ( const FConsoleToggle & /*
 
 /* */
 
-void Lumen::DevConsole::FConsoleViewModule::OnExtent ( const FRenderExtent3D &InExtent ) noexcept
+void Lumen::DevConsole::FConsoleViewModule::OnWindowMetrics ( const FGenericWindowMetrics &InMetrics ) noexcept
 {
-    Extent   = InExtent;
+    Extent         = MakeWindowExtent( static_cast<UInt32>( Maths::Max( InMetrics.LogicalSize.X, 0 ) ),
+                                       static_cast<UInt32>( Maths::Max( InMetrics.LogicalSize.Y, 0 ) ) );
+    ContentScale   = InMetrics.ContentScale;
+    bPainterFailed = false;
+    if ( Painter and not Curtain.IsHidden() )
+    {
+        static_cast<void>( EnsurePainter() );
+    }
     bChanged = true;
 }
 
@@ -296,21 +304,40 @@ void Lumen::DevConsole::FConsoleViewModule::Close () noexcept
 
 Lumen::Bool Lumen::DevConsole::FConsoleViewModule::EnsurePainter () noexcept
 {
-    if ( Painter or bPainterFailed )
+    if ( Painter and PainterScale == ContentScale )
     {
-        return Painter.HasValue();
+        return true;
     }
-
-    Runtime::TRuntimeResult<TSharedPtr<const UI::FFontAtlas>> Font =
-        CallService( Topics::Overlay::AcquireFont, UI::FOverlayFontRequest{} );
-    if ( not Font )
+    if ( bPainterFailed and not Painter )
     {
-        LUMEN_LOG_ERROR( LogConsoleView, "The console stays headless, it has no font: {}", Font.Error().Message );
-        bPainterFailed = true;
         return false;
     }
-    Painter.Emplace( std::move( *Font ), MakeConsoleStyle( ResolveConsoleTheme( Settings->Theme ) ) );
+
+    TOptional<FConsolePainter> Updated = BuildPainter();
+    if ( not Updated )
+    {
+        LUMEN_LOG_ERROR( LogConsoleView, "The console cannot acquire a font at content scale {}.", ContentScale );
+        bPainterFailed = not Painter.HasValue();
+        return false;
+    }
+
+    Painter.Emplace( std::move( *Updated ) );
+    PainterScale = ContentScale;
     return true;
+}
+
+/* */
+
+Lumen::TOptional<Lumen::DevConsole::FConsolePainter> Lumen::DevConsole::FConsoleViewModule::BuildPainter () noexcept
+{
+    Runtime::TRuntimeResult<UI::FOverlayFont> Font = CallService( Topics::Overlay::AcquireFont, UI::FOverlayFontRequest{} );
+    if ( not Font )
+    {
+        LUMEN_LOG_ERROR( LogConsoleView, "The console has no font: {}", Font.Error().Message );
+        return {};
+    }
+    return TOptional<FConsolePainter>(
+        FConsolePainter( std::move( *Font ), MakeConsoleStyle( ResolveConsoleTheme( Settings->Theme ) ) ) );
 }
 
 /* */
@@ -485,8 +512,10 @@ void Lumen::DevConsole::FConsoleViewModule::SubmitLayer () noexcept
                                .CaretOffset   = Editor.GetTextBeforeCaret().size(),
                                .bCaretVisible = bCaretVisible,
                                .Suggestions   = Suggestions };
-    Send( Topics::Overlay::SubmitLayer,
-          UI::FOverlayLayer{ .Name = FString( LayerName ), .Order = LayerOrder, .Frame = Painter->Paint( Scene, Scrollback ) } );
+    Send( Topics::Overlay::SubmitLayer, UI::FOverlayLayer{ .Name           = FString( LayerName ),
+                                                           .Order          = LayerOrder,
+                                                           .FontGeneration = Painter->GetFontGeneration(),
+                                                           .Frame          = Painter->Paint( Scene, Scrollback ) } );
 }
 
 /* */

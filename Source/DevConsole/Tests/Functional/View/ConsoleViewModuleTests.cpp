@@ -11,9 +11,9 @@
 
 #include <Tests/UnitTest.hpp>
 
+#include <UI/ColorTheme.hpp>
 #include <UI/FontAtlas.hpp>
 #include <UI/OverlayService.hpp>
-#include <UI/ColorTheme.hpp>
 
 namespace Lumen
 {
@@ -36,11 +36,13 @@ namespace
         TVector<FString> Candidates;
         TVector<FString> HistoryLines;
 
-        Bool bCaptured      = false;
-        Bool bVisible       = false;
-        UInt32 FontRequests = 0U;
-        UInt32 Submissions  = 0U;
-        UInt32 Clears       = 0U;
+        Bool bCaptured        = false;
+        Bool bVisible         = false;
+        Float32 ContentScale  = 1.0F;
+        UInt64 FontGeneration = 0ULL;
+        UInt32 FontRequests   = 0U;
+        UInt32 Submissions    = 0U;
+        UInt32 Clears         = 0U;
         TVector<FString> Executed;
         TVector<FString> Completed;
         TOptional<UI::FOverlayLayer> Layer;
@@ -94,6 +96,15 @@ namespace
             Send( Topics::Console::Toggle, FConsoleToggle{} );
         }
 
+        void SetContentScale ( const Float32 InScale ) noexcept
+        {
+            ContentScale = InScale;
+            Publish( Topics::Window::Metrics, FGenericWindowMetrics{ .LogicalSize  = { 800, 600 },
+                                                                     .DrawableSize = { static_cast<Int32>( 800.0F * InScale ),
+                                                                                       static_cast<Int32>( 600.0F * InScale ) },
+                                                                     .ContentScale = InScale } );
+        }
+
         /** @brief What executing the current input line would send, without keeping it. */
         [[nodiscard]] FString Submit ()
         {
@@ -109,7 +120,8 @@ namespace
             Advertise( Topics::Input::Text );
             Advertise( Topics::Frame::Update );
             Advertise( Topics::Console::Output );
-            Publish( Topics::Window::Extent, FRenderExtent3D{ .Width = 800U, .Height = 600U, .Depth = 1U } );
+            Publish( Topics::Window::Metrics,
+                     FGenericWindowMetrics{ .LogicalSize = { 800, 600 }, .DrawableSize = { 800, 600 } } );
 
             Respond( Topics::Input::Capture, this, &FEngineProbe::OnCapture );
             Subscribe( Topics::Input::ReleaseCapture, this, &FEngineProbe::OnReleaseCapture );
@@ -191,13 +203,21 @@ namespace
                 return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Update, Runtime::ERuntimeErrorCode::WiringError,
                                                 "The font is missing." );
             }
-            auto Baked = UI::FFontAtlas::Bake( { .FontPath = "Lumen/Fonts/JetBrainsMono-Regular.ttf", .PixelHeight = 16U } );
+            const auto PixelHeight = UI::ResolveOverlayFontPixelHeight( 16U, ContentScale );
+            if ( not PixelHeight )
+            {
+                return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Update, Runtime::ERuntimeErrorCode::WiringError,
+                                                std::move( PixelHeight.Error().Message ) );
+            }
+            auto Baked =
+                UI::FFontAtlas::Bake( { .FontPath = "Lumen/Fonts/JetBrainsMono-Regular.ttf", .PixelHeight = *PixelHeight } );
             if ( not Baked )
             {
                 return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Update, Runtime::ERuntimeErrorCode::WiringError,
                                                 std::move( Baked.Error().Message ) );
             }
-            return TSharedPtr<const UI::FFontAtlas>( MakeShared<const UI::FFontAtlas>( std::move( *Baked ) ) );
+            ++FontGeneration;
+            return UI::MakeOverlayFont( MakeShared<const UI::FFontAtlas>( std::move( *Baked ) ), ContentScale, FontGeneration );
         }
 
         void OnSubmitLayer ( const UI::FOverlayLayer &InLayer ) noexcept
@@ -280,6 +300,27 @@ LUMEN_TEST( FConsoleViewModule_Toggle, TakesTheKeyboardShowsALayerAndGivesBothBa
     Fixture.Engine.Press( EKeys::Escape );
     LUMEN_CHECK_FALSE( Fixture.Engine.bCaptured );
     LUMEN_CHECK_EQ( Fixture.Engine.FontRequests, 1U );
+}
+
+LUMEN_TEST( FConsoleViewModule_Metrics, ContentScaleRebuildsTheOpenPainterAndStaysLazyWhenClosed )
+{
+    FViewFixture Fixture;
+    Fixture.Engine.SetContentScale( 2.0F );
+    LUMEN_CHECK_EQ( Fixture.Engine.FontRequests, 0U );
+
+    Fixture.Open();
+    LUMEN_CHECK_EQ( Fixture.Engine.FontRequests, 1U );
+    const UInt64 FirstGeneration = Fixture.Engine.Layer->FontGeneration;
+
+    Fixture.Engine.SetContentScale( 1.5F );
+    Fixture.Engine.Tick();
+    LUMEN_CHECK_EQ( Fixture.Engine.FontRequests, 2U );
+    LUMEN_CHECK_TRUE( Fixture.Engine.Layer->FontGeneration != FirstGeneration );
+    LUMEN_CHECK_FALSE( Fixture.Engine.Layer->Frame.IsEmpty() );
+
+    Fixture.Engine.SetContentScale( 1.5F );
+    Fixture.Engine.Tick();
+    LUMEN_CHECK_EQ( Fixture.Engine.FontRequests, 2U );
 }
 
 LUMEN_TEST( FConsoleViewModule_Toggle, TheKeyTypesNothingAndDoesNotFlickerWhileHeld )

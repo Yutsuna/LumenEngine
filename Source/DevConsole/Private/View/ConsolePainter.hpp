@@ -17,8 +17,8 @@
 
 #include <Templates/Vector.hpp>
 
-#include <UI/FontAtlas.hpp>
 #include <UI/OverlayBuilder.hpp>
+#include <UI/OverlayFont.hpp>
 #include <UI/OverlayFrame.hpp>
 
 #include <View/ConsoleScrollback.hpp>
@@ -36,8 +36,8 @@ namespace DevConsole
      */
     struct FConsoleScene final
     {
-        FRenderExtent3D Extent{};
-        Float32 Opening = 1.0F; /**< The part of the curtain that shows, from zero to one. */
+        FRenderExtent3D Extent{}; /**< Logical window size used for layout; the builder emits physical pixels. */
+        Float32 Opening = 1.0F;   /**< The part of the curtain that shows, from zero to one. */
         FStringView Prompt{};
         FStringView Input{};                /**< The text being typed, one or several lines. */
         USize CaretOffset  = 0ULL;          /**< In bytes of Input. */
@@ -53,7 +53,7 @@ namespace DevConsole
     {
     public:
 
-        explicit FConsolePainter ( TSharedPtr<const UI::FFontAtlas> InFont, FConsoleStyle InStyle = MakeConsoleStyle() ) noexcept;
+        explicit FConsolePainter ( UI::FOverlayFont InFont, FConsoleStyle InStyle = MakeConsoleStyle() ) noexcept;
 
         /**
          * @brief Draws InScene over a fresh frame, kept until the next call.
@@ -62,6 +62,11 @@ namespace DevConsole
          */
         [[nodiscard]] const UI::FRenderOverlayFrame &Paint ( const FConsoleScene &InScene,
                                                              FConsoleScrollback &InOutScrollback ) noexcept;
+
+        [[nodiscard]] UInt64 GetFontGeneration () const noexcept
+        {
+            return Font.Generation;
+        }
 
     private:
 
@@ -87,7 +92,7 @@ namespace DevConsole
         void PaintInput ( const FConsoleScene &InScene, const FInputRows &InRows, Float32 InTop ) noexcept;
         void PaintSuggestions ( const FConsoleScene &InScene, Float32 InTop ) noexcept;
 
-        TSharedPtr<const UI::FFontAtlas> Font;
+        UI::FOverlayFont Font;
         FConsoleStyle Style;
         UI::FOverlayBuilder Builder; /**< Declared after the font it measures with. */
     };
