@@ -14,6 +14,7 @@
 #include <Engine/Modules/EngineInputModule.hpp>
 #include <Engine/Modules/EngineOrbitModule.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
+#include <Engine/Modules/EngineRuntimeSettingsModule.hpp>
 #include <Engine/Modules/EngineShaderModule.hpp>
 #include <Engine/Modules/EngineWindowModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
@@ -556,6 +557,15 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::ComposePlug
         ++InsertAt;
         LUMEN_LOG_INFO( LogRuntimeModules, "Plugin '{}' composed.", Plugin.Name );
     }
+
+    /**
+     * INFO: The Runtime's own console surface goes after the plugins (the console is one) and
+     *       before the clients, so its registrations find the provider and stop while it still
+     *       listens. It edits the configuration fields the loop reads every frame.
+     */
+    Modules.insert(
+        Modules.begin() + static_cast<ISize>( InsertAt ),
+        MakeUnique<FEngineRuntimeSettingsModule>( Bus, Config.RenderingConfig.MaxFrameRate, Config.RuntimeConfig.MaxFrameTime ) );
 
     /**
      * INFO: A section nobody reads is most likely a misspelled plugin name.

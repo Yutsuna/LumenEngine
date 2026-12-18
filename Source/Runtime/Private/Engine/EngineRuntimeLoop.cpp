@@ -57,6 +57,12 @@ Lumen::Float64 WaitUntil ( const Lumen::Float64 InDeadline ) noexcept
     return NowSeconds;
 }
 
+/** @return Seconds one frame may take under the cap; 0 when uncapped. */
+Lumen::Float64 BudgetFor ( const Lumen::UInt32 InMaxFrameRate ) noexcept
+{
+    return InMaxFrameRate > 0U ? 1.0 / static_cast<Lumen::Float64>( InMaxFrameRate ) : 0.0;
+}
+
 } // namespace
 
 /**
@@ -64,10 +70,23 @@ Lumen::Float64 WaitUntil ( const Lumen::Float64 InDeadline ) noexcept
  */
 
 Lumen::Runtime::Internal::FFrameLimiter::FFrameLimiter ( const Lumen::UInt32 InMaxFrameRate ) noexcept
-    : FrameBudget( InMaxFrameRate > 0U ? 1.0 / static_cast<Lumen::Float64>( InMaxFrameRate ) : 0.0 ),
+    : MaxFrameRate( InMaxFrameRate ), FrameBudget( BudgetFor( InMaxFrameRate ) ),
       NextDeadline( Lumen::HAL::FPlatformTime::Seconds() )
 {
     /* */
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FFrameLimiter::SetMaxFrameRate ( const Lumen::UInt32 InMaxFrameRate ) noexcept
+{
+    if ( InMaxFrameRate == MaxFrameRate )
+    {
+        return;
+    }
+    MaxFrameRate = InMaxFrameRate;
+    FrameBudget  = BudgetFor( InMaxFrameRate );
+    NextDeadline = Lumen::HAL::FPlatformTime::Seconds();
 }
 
 /* */
@@ -89,11 +108,11 @@ void Lumen::Runtime::Internal::FFrameLimiter::Wait () noexcept
 
 Lumen::Runtime::Internal::FEngineRuntimeLoop::FEngineRuntimeLoop ( Lumen::Runtime::FEngineBus &InBus,
                                                                    const Lumen::Runtime::FRuntimeConfig &InRuntimeConfig,
-                                                                   const Lumen::UInt32 InMaxFrameRate,
+                                                                   const Lumen::UInt32 &InMaxFrameRate,
                                                                    Lumen::Bool &InOutExitRequested,
                                                                    Lumen::Bool &InOutInterrupted ) noexcept
-    : Bus( InBus ), RuntimeConfig( InRuntimeConfig ), Limiter( InMaxFrameRate ), bExitRequested( InOutExitRequested ),
-      bInterrupted( InOutInterrupted )
+    : Bus( InBus ), RuntimeConfig( InRuntimeConfig ), MaxFrameRate( InMaxFrameRate ), Limiter( InMaxFrameRate ),
+      bExitRequested( InOutExitRequested ), bInterrupted( InOutInterrupted )
 {
     /* */
 }
@@ -176,9 +195,10 @@ Lumen::Runtime::Internal::FEngineRuntimeLoop::Run ( const TDelegateCallback<> &I
         }
 
         /**
-         * INFO: Wait for next frame
+         * INFO: Wait for next frame; the cap is read here so a live change applies to this very wait.
          */
 
+        Limiter.SetMaxFrameRate( MaxFrameRate );
         Limiter.Wait();
     }
 

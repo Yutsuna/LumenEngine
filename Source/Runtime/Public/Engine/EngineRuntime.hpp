@@ -109,7 +109,10 @@ namespace Runtime
 
         void PopulateModules ();
 
-        /** @brief Inserts the registered plugins between the engine providers and the client modules. */
+        /**
+         * @brief Inserts the registered plugins, then the Runtime's own console surface, between the
+         *        engine providers and the client modules.
+         */
         [[nodiscard]] TRuntimeResult<void> ComposePlugins () noexcept;
 
         TRuntimeResult<void> StartModules () noexcept;

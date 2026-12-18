@@ -55,7 +55,7 @@
   `FConsoleRegistrar Console{ GetProviderScope() };` then `Console.Variable( Name, Help, Self,
   Getter[, Setter] )` and `Console.Command( Name, Help, Self, Handler )`. Without effect when no
   console responds, released on stop. `Console/ConsoleArguments.hpp` is its untyped half, compiled
-  once.
+  once. `FConsoleNoArguments` is the argument type of a command that takes none.
   Values cross through `Script`; command arguments are the fields of a reflected struct, bound by
   `Field=Value` (any case, `Field.Member=Value`) or by position, and a `{...}`/`[...]` literal reaches
   structured fields. Unknown names, extra tokens and unknown enumerators are refused.
@@ -311,8 +311,19 @@
   resolves the path tracing shader set from the shader provider for PT sessions, and forwards
   live `RenderStateChanged` publications for the session's world to `RequestEnvironmentUpdate`.
 
+- `FEngineRuntimeSettingsModule` is the Runtime's own console surface. It registers
+  `RenderingConfig.MaxFrameRate` and `RuntimeConfig.MaxFrameTime` as variables **on the configuration
+  fields themselves** (one name for the command line and the console; the configuration stays what is
+  running), plus `quit` (`Engine.ExitRequested`) and `stat` (frame count, last and averaged frame
+  milliseconds, latest `Renderer.FrameCompleted` as JSON). `MaxFrameTime` must stay positive and finite.
+  `FEngineRuntime::ComposePlugins` inserts it right after the plugins, before client modules:
+  a module that registers console state at its own start must come after the console provider, and it
+  stops (releasing its entries) while the console still listens. Providers earlier in the list (Input,
+  World, Renderer…) therefore cannot register variables at start; give them a later module like this one.
 - `Internal::FEngineRuntimeLoop` owns the ordered frame publication, fixed-step
-  alpha accumulation, frame-rate pacing and OS exit-signal polling. `FEngineRuntime`
+  alpha accumulation, frame-rate pacing and OS exit-signal polling. It reads
+  `RenderingConfig.MaxFrameRate` and `RuntimeConfig.MaxFrameTime` by reference every frame, so a live
+  edit applies at once (`FFrameLimiter::SetMaxFrameRate` restarts the deadline when the cap changes). `FEngineRuntime`
   remains the composition root: it creates and starts the providers, then delegates
   the loop and finally stops providers in reverse order.
 
@@ -357,6 +368,8 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Engine/EnginePluginTests.cpp`: start order and its refusals, composition
   between providers and client modules, declined factory, taken name and config sections. `DevConsole` is the in-tree
   user of the Meson `Plugin` type.
+- `Tests/Functional/Engine/EngineFrameLimiterTests.cpp`: live cap change (budget, unchanged rate keeps the
+  deadline, fresh deadline after an uncapped period, lower-bound timing of a 30 Hz cap).
 - `Tests/Functional/Engine/EngineModuleAttachTests.cpp`: next-frame start, full removal and
   name reuse, taken names, provider detach refusal, isolated wiring failure, factory request,
   self-detach and scoped bus validation.

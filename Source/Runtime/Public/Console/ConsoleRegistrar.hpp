@@ -27,6 +27,15 @@ namespace Runtime
 {
 
     /**
+     * @struct FConsoleNoArguments
+     * @brief Arguments of a command that takes none: still a reflected type, as the registrar requires.
+     */
+    struct FConsoleNoArguments final
+    {
+        /* */
+    };
+
+    /**
      * @class FConsoleRegistrar
      * @brief Registers the variables and commands of one module, typically from OnStartImpl.
      * @details Without a console provider every registration succeeds with no effect. A refusal
