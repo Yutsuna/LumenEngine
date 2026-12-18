@@ -908,8 +908,8 @@ void Lumen::Runtime::FEngineRendererModule::PublishAssetFailures ( Internal::FRe
 
     for ( const FRenderAssetFailure &Failure : InState.Renderer.DrainAssetFailures() )
     {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic {} asset creation failed (id {}): {}",
-                           Failure.Kind == ERenderAssetKind::Geometry ? "geometry" : "material", Failure.Id, Failure.Message );
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic {} operation failed (id {}): {}", Meta::EnumName( Failure.Kind ),
+                           Failure.Id, Failure.Message );
         Publish( Topics::Renderer::AssetFailed, Failure );
     }
 }
