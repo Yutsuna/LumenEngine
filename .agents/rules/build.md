@@ -100,8 +100,8 @@ intentionally touching one tree with different flags.
 - clangd cannot parse reflection code; `.clangd` strips `-freflection` for
   tooling. Don't "fix" that config by adding it back.
 - `meson.options`: `enable_testing`, `enable_benchmarking`,
-  `enable_script_bridge` (default true; `false` installs no bus codecs and builds and links no `Scripting`
-  plugin), `enable_console` (default true; `false` builds and links no `DevConsole` plugin),
+  `enable_script_bridge` (default true; `false` installs no bus codecs and builds and links no `Scripting` or
+  `ScriptingLua` plugin), `enable_console` (default true; `false` builds and links no `DevConsole` plugin),
   `enable_lto` (declared, release-oriented, default false: but **no meson
   file consumes it yet**, so `-Denable_lto` currently changes nothing; see
   `skills/meson-build-customization.md`).
@@ -109,7 +109,7 @@ intentionally touching one tree with different flags.
   and compiles out in Release. Keep Debug assertion-enabled when testing
   preconditions.
 - Nix devshell (Linux/macOS; `Scripts/Linux/Nix/shell.nix`, `Scripts/Linux/Nix/deps.nix`): GCC, Meson, Ninja, SDL3,
-  FreeType, Vulkan loader/headers, clang-tools, shaderc, spirv-tools and spirv-cross;
+  FreeType, Lua 5.5, Vulkan loader/headers, clang-tools, shaderc, spirv-tools and spirv-cross;
   exports `LD_LIBRARY_PATH`, sets `VK_LAYER_PATH` to validation layers, links
   with `mold`. Shader tooling is available there; no shader generation target
   exists yet.

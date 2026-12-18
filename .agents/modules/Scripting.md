@@ -12,14 +12,14 @@
 - **Role:** the language-agnostic layer of scripting. It knows no VM and no script file: it defines what a
   language is, what a script can call, what it is allowed to call, and where languages register.
   It also runs the **mods**: directories of scripts, each one an engine module attached at run time.
-  Language backends (a later plugin per language) plug into it.
+  Language backends (one plugin per language: `ScriptingLua`, `modules/ScriptingLua.md`) plug into it.
 
 ## Public surface (`Source/Scripting/Public/Scripting/`)
 
 - `ScriptLanguage.hpp`: `IScriptLanguage` (`GetName`, `GetExtensions` with their dot, `CreateContext`) and
   `IScriptContext`, one isolated environment (`Execute` a chunk and get its values back, `HasHook`/`CallHook`
   for lifecycle functions such as `OnLoad`, `InstallApi`). `FScriptContextDesc` carries the context name,
-  the directories it may load chunks from and its budgets per call (`InstructionBudget`,
+  the directories it may load chunks from (and the filesystem to read them through; null is the disk) and its budgets per call (`InstructionBudget`,
   `MemoryBudgetBytes`; zero is unlimited; an overrun is `BudgetExceeded`). A context shares the API it is
   given (`TSharedRef<const FScriptApi>`): its callbacks may outlive whoever created it.
 - `ScriptApi.hpp`: `FScriptApi`, the engine as a script sees it. A **live view of the bus**, built from
@@ -129,11 +129,10 @@ unregistered language). `FakeLanguage.hpp` also logs what its contexts did (`FFa
 
 ## Known limits
 
-- No language exists yet: `script.languages` is empty until a backend plugin registers one, and no mod can
-  run before then.
+- A mod runs only when a language backend is linked: `script.languages` lists them (`Lua` with `ScriptingLua`).
 - What a script registers **by name** with a provider on the mod's behalf (a console command through
   `Console.RegisterCommand`, for example) is attributed to the caller module `Mod.<Name>` and released with
-  it; wrappers owned by the language backend arrive with it.
+  it; the Lua backend does not wrap console registration yet (`modules/ScriptingLua.md`).
 - The in-memory filesystem cannot create files through a handle: the `mod.new` test runs on the real disk
   beside the test binary.
 - Console variables and commands, and actor types, are not API functions of their own: they are reachable
