@@ -8,6 +8,66 @@
 #include <Algo/Find.hpp>
 
 /**
+ * Private
+ */
+
+namespace
+{
+
+/** @return The GL blend factor of a portable one. */
+[[nodiscard]] constexpr Lumen::RHIOpenGL::GLenum ToGLBlendFactor ( const Lumen::RHI::ERHIBlendFactor InFactor ) noexcept
+{
+    switch ( InFactor )
+    {
+    case Lumen::RHI::ERHIBlendFactor::Zero:
+        return Lumen::RHIOpenGL::GlZero;
+    case Lumen::RHI::ERHIBlendFactor::One:
+        return Lumen::RHIOpenGL::GlOne;
+    case Lumen::RHI::ERHIBlendFactor::SourceAlpha:
+        return Lumen::RHIOpenGL::GlSrcAlpha;
+    case Lumen::RHI::ERHIBlendFactor::InverseSourceAlpha:
+        return Lumen::RHIOpenGL::GlOneMinusSrcAlpha;
+    case Lumen::RHI::ERHIBlendFactor::DestinationColor:
+        return Lumen::RHIOpenGL::GlDstColor;
+    case Lumen::RHI::ERHIBlendFactor::InverseDestinationColor:
+        return Lumen::RHIOpenGL::GlOneMinusDstColor;
+    }
+    return Lumen::RHIOpenGL::GlOne;
+}
+
+/* */
+
+/** @return The GL blend equation of a portable operation. */
+[[nodiscard]] constexpr Lumen::RHIOpenGL::GLenum ToGLBlendEquation ( const Lumen::RHI::ERHIBlendOp InOp ) noexcept
+{
+    switch ( InOp )
+    {
+    case Lumen::RHI::ERHIBlendOp::Add:
+        return Lumen::RHIOpenGL::GlFuncAdd;
+    case Lumen::RHI::ERHIBlendOp::Subtract:
+        return Lumen::RHIOpenGL::GlFuncSubtract;
+    case Lumen::RHI::ERHIBlendOp::ReverseSubtract:
+        return Lumen::RHIOpenGL::GlFuncRevSubtract;
+    case Lumen::RHI::ERHIBlendOp::Min:
+        return Lumen::RHIOpenGL::GlMin;
+    case Lumen::RHI::ERHIBlendOp::Max:
+        return Lumen::RHIOpenGL::GlMax;
+    }
+    return Lumen::RHIOpenGL::GlFuncAdd;
+}
+
+/* */
+
+/** @return Whether InMask writes the channel of rank InChannel (red is zero). */
+[[nodiscard]] constexpr Lumen::RHIOpenGL::GLboolean WritesChannel ( const Lumen::UInt8 InMask,
+                                                                    const Lumen::UInt32 InChannel ) noexcept
+{
+    return static_cast<Lumen::RHIOpenGL::GLboolean>( ( static_cast<Lumen::UInt32>( InMask ) >> InChannel ) & 1U );
+}
+
+} // namespace
+
+/**
  * Public
  */
 
@@ -234,6 +294,40 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetFrontFace ( const GLenum InMode ) n
         Dispatch.FrontFace( InMode );
     }
     CurrentFrontFace = InMode;
+}
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetBlend ( const UInt32 InIndex, const RHI::FRHIBlendAttachmentState &InBlend ) noexcept
+{
+    LUMEN_ASSERT( InIndex < MaxOpenGLCommandColorAttachments );
+    RHI::FRHIBlendAttachmentState &Current = CurrentBlends[InIndex];
+    if ( Current == InBlend )
+    {
+        return;
+    }
+
+    if ( Current.WriteMask != InBlend.WriteMask )
+    {
+        Dispatch.ColorMaski( InIndex, WritesChannel( InBlend.WriteMask, 0U ), WritesChannel( InBlend.WriteMask, 1U ),
+                             WritesChannel( InBlend.WriteMask, 2U ), WritesChannel( InBlend.WriteMask, 3U ) );
+    }
+    if ( InBlend.bEnabled )
+    {
+        Dispatch.Enablei( GlBlend, InIndex );
+        Dispatch.BlendFuncSeparatei( InIndex, ToGLBlendFactor( InBlend.SourceColor ), ToGLBlendFactor( InBlend.DestinationColor ),
+                                     ToGLBlendFactor( InBlend.SourceAlpha ), ToGLBlendFactor( InBlend.DestinationAlpha ) );
+        Dispatch.BlendEquationSeparatei( InIndex, ToGLBlendEquation( InBlend.ColorOp ), ToGLBlendEquation( InBlend.AlphaOp ) );
+    }
+    else if ( Current.bEnabled )
+    {
+        Dispatch.Disablei( GlBlend, InIndex );
+    }
+    Current = InBlend;
+}
+
+const Lumen::RHI::FRHIBlendAttachmentState &Lumen::RHIOpenGL::FOpenGLStateCache::GetBlend ( const UInt32 InIndex ) const noexcept
+{
+    LUMEN_ASSERT( InIndex < MaxOpenGLCommandColorAttachments );
+    return CurrentBlends[InIndex];
 }
 
 void Lumen::RHIOpenGL::FOpenGLStateCache::MemoryBarrier ( const GLbitfield InBarrierBits ) noexcept

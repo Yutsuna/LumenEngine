@@ -162,8 +162,18 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
         {
             for ( Lumen::UInt32 Index = 0U; Index < ColorCount; ++Index )
             {
+                /**
+                 * INFO: A load clear fills every channel, but GL applies the write mask of the bound pipeline to it:
+                 *       the mask is lifted for the clear, then put back for the draws to come.
+                 */
+                const Lumen::RHI::FRHIBlendAttachmentState Authored = InState.State.GetBlend( Index );
+                Lumen::RHI::FRHIBlendAttachmentState Unmasked       = Authored;
+                Unmasked.WriteMask                                  = Lumen::RHI::FRHIBlendAttachmentState{}.WriteMask;
+
+                InState.State.SetBlend( Index, Unmasked );
                 InState.Dispatch.ClearNamedFramebufferfv( Framebuffer, GlColorBuffer,
                                                           static_cast<Lumen::RHIOpenGL::GLint>( Index ), Payload.ClearColor );
+                InState.State.SetBlend( Index, Authored );
             }
         }
         if ( Payload.bClearDepthStencil )
@@ -340,7 +350,8 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
             /**
              * INFO: Graphics pipelines carry their authored rasterization into the replay:
              *       culling is enabled/disabled and faced per pipeline, front-face winding
-             *       is explicit. The state cache makes rebinding the same state free.
+             *       is explicit, and every color attachment gets its blending and write mask.
+             *       The state cache makes rebinding the same state free.
              */
 
             if ( not InPayload.bIsCompute )
@@ -365,6 +376,10 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
                                                     Lumen::RHI::ERHIFrontFace::Clockwise
                                                 ? Lumen::RHIOpenGL::GlCw
                                                 : Lumen::RHIOpenGL::GlCcw );
+                for ( Lumen::UInt32 Index = 0U; Index < Lumen::RHIOpenGL::MaxOpenGLCommandColorAttachments; ++Index )
+                {
+                    InState.State.SetBlend( Index, InPayload.Blend[Index] );
+                }
 
                 if ( InPayload.VertexArray != 0U )
                 {

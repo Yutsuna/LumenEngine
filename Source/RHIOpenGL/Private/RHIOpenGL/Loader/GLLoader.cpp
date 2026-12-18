@@ -64,10 +64,10 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
            CopyImageSubData != nullptr and CreateQueries != nullptr and DeleteQueries != nullptr and BeginQuery != nullptr and
            EndQuery != nullptr and QueryCounter != nullptr and GetQueryObjectuiv != nullptr and GetQueryObjectui64v != nullptr and
            GetQueryiv != nullptr and FenceSync != nullptr and DeleteSync != nullptr and ClientWaitSync != nullptr and
-           Flush != nullptr and NamedBufferSubData != nullptr and BlendColor != nullptr and BlendEquationSeparate != nullptr and
-           BlendFuncSeparate != nullptr and PolygonOffset != nullptr and CullFace != nullptr and FrontFace != nullptr and
-           StencilFunc != nullptr and BindBuffer != nullptr and GetBufferSubData != nullptr and GetTextureImage != nullptr and
-           BlitFramebuffer != nullptr;
+           Flush != nullptr and NamedBufferSubData != nullptr and BlendColor != nullptr and BlendEquationSeparatei != nullptr and
+           BlendFuncSeparatei != nullptr and ColorMaski != nullptr and Enablei != nullptr and Disablei != nullptr and
+           PolygonOffset != nullptr and CullFace != nullptr and FrontFace != nullptr and StencilFunc != nullptr and
+           BindBuffer != nullptr and GetBufferSubData != nullptr and GetTextureImage != nullptr and BlitFramebuffer != nullptr;
 }
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
@@ -181,8 +181,11 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
 
     ResolveProcedure( OutDispatch.NamedBufferSubData, InContext, "glNamedBufferSubData" );
     ResolveProcedure( OutDispatch.BlendColor, InContext, "glBlendColor" );
-    ResolveProcedure( OutDispatch.BlendEquationSeparate, InContext, "glBlendEquationSeparate" );
-    ResolveProcedure( OutDispatch.BlendFuncSeparate, InContext, "glBlendFuncSeparate" );
+    ResolveProcedure( OutDispatch.BlendEquationSeparatei, InContext, "glBlendEquationSeparatei" );
+    ResolveProcedure( OutDispatch.BlendFuncSeparatei, InContext, "glBlendFuncSeparatei" );
+    ResolveProcedure( OutDispatch.ColorMaski, InContext, "glColorMaski" );
+    ResolveProcedure( OutDispatch.Enablei, InContext, "glEnablei" );
+    ResolveProcedure( OutDispatch.Disablei, InContext, "glDisablei" );
     ResolveProcedure( OutDispatch.PolygonOffset, InContext, "glPolygonOffset" );
     ResolveProcedure( OutDispatch.CullFace, InContext, "glCullFace" );
     ResolveProcedure( OutDispatch.FrontFace, InContext, "glFrontFace" );
