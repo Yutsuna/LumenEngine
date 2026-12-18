@@ -72,7 +72,8 @@ Lumen::DevConsole::FConsoleSessionCommands::OnEcho ( const FEchoArguments &InArg
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString> Lumen::DevConsole::FConsoleSessionCommands::OnClear ( const FNoArguments & ) noexcept
+Lumen::Script::TScriptResult<Lumen::FString>
+Lumen::DevConsole::FConsoleSessionCommands::OnClear ( const Runtime::FConsoleNoArguments & ) noexcept
 {
     if ( ClearOutput )
     {
@@ -84,7 +85,7 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::DevConsole::FConsoleSessionC
 /* */
 
 Lumen::Script::TScriptResult<Lumen::FString>
-Lumen::DevConsole::FConsoleSessionCommands::OnHistory ( const FNoArguments & ) noexcept
+Lumen::DevConsole::FConsoleSessionCommands::OnHistory ( const Runtime::FConsoleNoArguments & ) noexcept
 {
     const TSpan<const FString> Lines = History.GetLines();
     if ( Lines.empty() )

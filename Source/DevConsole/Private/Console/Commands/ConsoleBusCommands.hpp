@@ -7,7 +7,6 @@
 
 #include <Core/CoreTypes.hpp>
 
-#include <Console/Commands/ConsoleNoArguments.hpp>
 #include <Console/ConsoleHandles.hpp>
 #include <Console/ConsoleRegistrar.hpp>
 
@@ -65,7 +64,7 @@ namespace DevConsole
     private:
 
         [[nodiscard]] Script::TScriptResult<FString> OnCall ( const FCallArguments &InArguments ) noexcept;
-        [[nodiscard]] Script::TScriptResult<FString> OnHandles ( const FNoArguments &InArguments ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FString> OnHandles ( const Runtime::FConsoleNoArguments &InArguments ) noexcept;
         [[nodiscard]] Script::TScriptResult<FString> OnRelease ( const FReleaseArguments &InArguments ) noexcept;
 
         Runtime::FEngineBus &Bus;

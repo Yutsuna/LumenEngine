@@ -68,7 +68,9 @@
 
 Tokenizer, completion, history (memory filesystem for loading, a temporary real file for the write),
 log sink (order, overflow count, UTF-8 truncation), handle table (stash, nested, resolve, stale names),
-and `DevConsoleModuleTests.cpp`: the module on a headless bus with a client module and a caller that
+`RuntimeSettingsTests.cpp` (a real headless `FEngineRuntime` with this plugin composed: the loop variables
+read and set through `Console.Execute`, refusals, `stat`, `quit` ending the run, the live frame-rate cap
+holding, no console without effect), and `DevConsoleModuleTests.cpp`: the module on a headless bus with a client module and a caller that
 sends `Console.Execute` the way a view would: variables, cheats, commands, suggestions, statements,
 published lines, `clear`, log relay on the next frame, collisions, release on owner stop, disabled
 config, builtins, `exec`, `call` on a test topic.
@@ -76,6 +78,6 @@ config, builtins, `exec`, `call` on a test topic.
 ## Known limits
 
 - The plugin starts after the engine providers: a provider registering variables during its own start
-  finds no console yet and registers nothing. Such settings arrive with the live-settings story, which
-  must settle the order first.
+  finds no console yet and registers nothing. The Runtime's own settings avoid it by living in a module
+  composed after the plugins (`modules/Runtime.md`, `FEngineRuntimeSettingsModule`); do the same.
 - No view yet: the drop-down overlay, key toggle and input capture are later stories.
