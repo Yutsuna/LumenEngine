@@ -30,6 +30,11 @@ namespace
             return *Total;
         }
 
+        [[nodiscard]] Bool IsFree ( const Int32 InAmount, const Script::FValue &InOptions ) const noexcept
+        {
+            return InAmount == *Total and InOptions.Kind == Parser::EValueKind::Null;
+        }
+
         [[nodiscard]] Script::TScriptResult<void> Fail () const noexcept
         {
             return MakeUnexpected( Script::FScriptError{ .Code = Script::EScriptErrorCode::Rejected, .Message = "no" } );
@@ -45,9 +50,10 @@ namespace Script
     {
         static constexpr FStringView Name = "Counter";
 
-        static constexpr TArray<FMethod, 2U> Methods{
+        static constexpr TArray<FMethod, 3U> Methods{
             MakeMethod<FTestCounter, &FTestCounter::Add>( "Add" ),
             MakeMethod<FTestCounter, &FTestCounter::Fail>( "Fail" ),
+            MakeMethod<FTestCounter, &FTestCounter::IsFree>( "IsFree" ),
         };
     };
 
@@ -196,6 +202,27 @@ namespace
         const auto Rejected = Object->GetType().Methods[1].Invoke( Object->GetInstance(), {} );
         LUMEN_CHECK_HAS_ERROR( Rejected );
         LUMEN_CHECK_TRUE( Rejected.Error().Code == EScriptErrorCode::Rejected );
+    }
+
+    LUMEN_TEST( ScriptMarshal_Method, TrailingFreeFormArgumentsMayBeLeftOut )
+    {
+        const TSharedPtr<FScriptObject> Object = FindObject( MakeCounterValue() );
+        const FMethod &IsFree                  = Object->GetType().Methods[2];
+
+        const TArray<FValue, 3U> Arguments{ ParseLiteral( "0" ), ParseLiteral( "{}" ), ParseLiteral( "1" ) };
+        const TSpan<const FValue> Given{ Arguments };
+        const auto Short = IsFree.Invoke( Object->GetInstance(), Given.first( 1ULL ) );
+        const auto Full  = IsFree.Invoke( Object->GetInstance(), Given.first( 2ULL ) );
+        LUMEN_CHECK_HAS_VALUE( Short );
+        LUMEN_CHECK_TRUE( Short->bBoolean );
+        LUMEN_CHECK_HAS_VALUE( Full );
+        LUMEN_CHECK_FALSE( Full->bBoolean );
+
+        const auto None = IsFree.Invoke( Object->GetInstance(), {} );
+        const auto Many = IsFree.Invoke( Object->GetInstance(), Given );
+        LUMEN_CHECK_HAS_ERROR( None );
+        LUMEN_CHECK_TRUE( None.Error().Message.find( "1 to 2" ) != FString::npos );
+        LUMEN_CHECK_HAS_ERROR( Many );
     }
 
     LUMEN_TEST( ScriptMarshal_Literal, ReadsJsonAndFallsBackToAString )

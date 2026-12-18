@@ -10,6 +10,7 @@
 #include <Algo/ForEach.hpp>
 
 #include <Concepts/IsVoid.hpp>
+#include <Concepts/SameAs.hpp>
 
 #include <format>
 #include <tuple>
@@ -45,7 +46,7 @@ namespace Script
         /* */
 
         /** @brief void, TExpected or a plain value, as a script result. */
-        template <typename TCall> [[nodiscard]] TScriptResult<FValue> MarshalResult ( TCall &&InCall ) noexcept
+        template <typename TCall> TScriptResult<FValue> MarshalResult ( TCall &&InCall ) noexcept
         {
             using FResult = decltype( InCall() );
 
@@ -82,27 +83,40 @@ namespace Script
 
         /* */
 
+        /** @brief How many arguments a call must give: all of them but the trailing free-form values. */
+        template <typename TArguments, USize... Indices>
+        consteval USize CountRequiredArguments ( LUMEN_UNUSED const std::index_sequence<Indices...> InSequence ) noexcept
+        {
+            USize Required = 0ULL;
+            ( ( Required = Concepts::CSameAs<std::tuple_element_t<Indices, TArguments>, FValue> ? Required : Indices + 1ULL ),
+              ... );
+            return Required;
+        }
+
+        /* */
+
         template <typename TObject, auto InMethod> struct TMethodThunk
         {
-            using FArguments = typename TMethodTraits<decltype( InMethod )>::FArguments;
+            using FArguments = TMethodTraits<decltype( InMethod )>::FArguments;
 
-            [[nodiscard]] static TScriptResult<FValue> Invoke ( void *InInstance, TSpan<const FValue> InArguments ) noexcept
+            static TScriptResult<FValue> Invoke ( void *InInstance, TSpan<const FValue> InArguments ) noexcept
             {
-                constexpr USize Arity = std::tuple_size_v<FArguments>;
-                if ( InArguments.size() != Arity )
+                constexpr USize Arity    = std::tuple_size_v<FArguments>;
+                constexpr USize Required = CountRequiredArguments<FArguments>( std::make_index_sequence<Arity>{} );
+                if ( InArguments.size() < Required or InArguments.size() > Arity )
                 {
-                    return MakeUnexpected( FScriptError{
-                        .Code    = EScriptErrorCode::InvalidArguments,
-                        .Message = std::format( "expected {} argument(s), got {}", Arity, InArguments.size() ),
-                    } );
+                    const FString Expected =
+                        Required == Arity ? std::format( "{}", Arity ) : std::format( "{} to {}", Required, Arity );
+                    return MakeScriptFailure( EScriptErrorCode::InvalidArguments,
+                                              std::format( "expected {} argument(s), got {}", Expected, InArguments.size() ) );
                 }
                 return Apply( *static_cast<TObject *>( InInstance ), InArguments, std::make_index_sequence<Arity>{} );
             }
 
             template <USize... Indices>
-            [[nodiscard]] static TScriptResult<FValue> Apply ( TObject &InObject,
-                                                               LUMEN_UNUSED TSpan<const FValue> InArguments,
-                                                               std::index_sequence<Indices...> /** InSequence */ ) noexcept
+            static TScriptResult<FValue> Apply ( TObject &InObject,
+                                                 LUMEN_UNUSED TSpan<const FValue> InArguments,
+                                                 std::index_sequence<Indices...> /** InSequence */ ) noexcept
             {
                 FCallArena Arena;
                 FArguments Arguments{};
@@ -122,7 +136,9 @@ namespace Script
                     return true;
                 };
 
-                if ( not( Bind( InArguments[Indices], std::get<Indices>( Arguments ), Indices + 1U ) and ... ) )
+                if ( not( ( Indices >= InArguments.size() or
+                            Bind( InArguments[Indices], std::get<Indices>( Arguments ), Indices + 1U ) ) and
+                          ... ) )
                 {
                     return MakeUnexpected( Status.Error() );
                 }

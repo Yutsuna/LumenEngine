@@ -217,6 +217,43 @@ namespace
         LUMEN_CHECK_FALSE( EqualsIgnoreCase( FStringView( "a\0B", 3U ), FStringView( "a b", 3U ) ) );
     }
 
+    LUMEN_TEST( CoreStringUtils, StartsWithIgnoreCase )
+    {
+        static_assert( StartsWithIgnoreCase( FStringView( "Renderer.Create" ), FStringView( "renderer." ) ) );
+        static_assert( StartsWithIgnoreCase( FStringView( "abc" ), FStringView() ) );
+        static_assert( not StartsWithIgnoreCase( FStringView( "ab" ), FStringView( "abc" ) ) );
+
+        LUMEN_CHECK_TRUE( StartsWithIgnoreCase( FStringView( "Hello" ), FStringView( "HELLO" ) ) );
+        LUMEN_CHECK_TRUE( StartsWithIgnoreCase( FStringView(), FStringView() ) );
+        LUMEN_CHECK_FALSE( StartsWithIgnoreCase( FStringView( "Hello" ), FStringView( "ello" ) ) );
+    }
+
+    LUMEN_TEST( CoreStringUtils, AppendSeparated )
+    {
+        FString List;
+        AppendSeparated( List, "first", ", " );
+        LUMEN_CHECK_EQ( List, FString( "first" ) );
+        AppendSeparated( List, "second", ", " );
+        LUMEN_CHECK_EQ( List, FString( "first, second" ) );
+    }
+
+    LUMEN_TEST( CoreStringUtils, JoinStrings )
+    {
+        LUMEN_CHECK_EQ( JoinStrings( TVector<FString>{}, ", " ), FString() );
+        LUMEN_CHECK_EQ( JoinStrings( TVector<FString>{ "one" }, ", " ), FString( "one" ) );
+
+        /** NOTE: An empty item still counts: it keeps its separators. */
+        LUMEN_CHECK_EQ( JoinStrings( TVector<FString>{ "", "b", "" }, "|" ), FString( "|b|" ) );
+
+        const TVector<UInt32> Numbers{ 1U, 2U, 3U };
+        LUMEN_CHECK_EQ( JoinStrings( Numbers, "+",
+                                     [] ( const UInt32 InNumber ) noexcept -> FString
+        {
+            return ToString( UInt64{ InNumber } );
+        } ),
+                        FString( "1+2+3" ) );
+    }
+
     LUMEN_TEST( CoreStringUtils, ToStringUnsigned )
     {
         LUMEN_CHECK_EQ( ToString( UInt64( 0ULL ) ), FString( "0" ) );
