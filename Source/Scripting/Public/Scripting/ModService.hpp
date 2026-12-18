@@ -49,9 +49,12 @@ namespace Scripting
      */
     struct FModExecuteRequest final
     {
-        FString Mod; /**< Empty: the attached mod. */
+        FString Mod; /**< Empty: the attached mod, else the console's own context. */
         FString Source;
         FString ChunkName = "console";
+
+        /** The chunk is what a person typed (IScriptContext::Evaluate): an expression gives its value. */
+        Bool bAsExpression = false;
     };
 
     /**
@@ -84,7 +87,8 @@ namespace Topics
             .Retention = Runtime::EBusTopicRetention::Latest,
         };
 
-        /** @brief Runs a chunk in a mod; `Unavailable` when the mod is not running. */
+        /** @brief Runs a chunk in a mod (or in the console's context when none is named or attached); `Unavailable` when the mod
+         * is not running. */
         inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModExecuteRequest, ::Lumen::Scripting::FModExecuteResult>
             ExecuteInMod = {
                 .Name = "Scripting.ExecuteInMod",

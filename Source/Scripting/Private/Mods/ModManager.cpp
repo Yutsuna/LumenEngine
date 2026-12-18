@@ -449,6 +449,30 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Gran
 
 /* */
 
+Lumen::Scripting::FAttachedMod Lumen::Scripting::FModManager::GetAttached () const noexcept
+{
+    const FEntry *const Entry = AttachedName.empty() ? nullptr : FindEntry( AttachedName );
+    if ( Entry == nullptr )
+    {
+        return {};
+    }
+    return FAttachedMod{ .Name = Entry->Descriptor.Name, .Language = Entry->Descriptor.Language };
+}
+
+/* */
+
+Lumen::TSharedPtr<const Lumen::Scripting::FScriptApi> Lumen::Scripting::FModManager::GetAttachedApi () const noexcept
+{
+    const FEntry *const Entry = AttachedName.empty() ? nullptr : FindEntry( AttachedName );
+    if ( Entry == nullptr or not Entry->Instance or not Entry->Instance->Context )
+    {
+        return {};
+    }
+    return TSharedPtr<const FScriptApi>( Entry->Instance->Api );
+}
+
+/* */
+
 Lumen::Scripting::FModExecuteResult Lumen::Scripting::FModManager::Execute ( const FModExecuteRequest &InRequest ) noexcept
 {
     const FStringView Target = InRequest.Mod.empty() ? FStringView( AttachedName ) : FStringView( InRequest.Mod );
@@ -469,7 +493,9 @@ Lumen::Scripting::FModExecuteResult Lumen::Scripting::FModManager::Execute ( con
             std::format( "the mod {} is not running ({}).", Entry->Descriptor.Name, Meta::EnumName( Entry->State ) ) ) );
     }
 
-    LUMEN_EXPECT( Values, Entry->Instance->Context->Execute( InRequest.Source, InRequest.ChunkName ) );
+    IScriptContext &Context = *Entry->Instance->Context;
+    LUMEN_EXPECT( Values, InRequest.bAsExpression ? Context.Evaluate( InRequest.Source, InRequest.ChunkName )
+                                                  : Context.Execute( InRequest.Source, InRequest.ChunkName ) );
     return FModExecuteReply{ .Values = std::move( Values ) };
 }
 

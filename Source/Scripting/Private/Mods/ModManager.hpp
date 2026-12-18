@@ -124,6 +124,12 @@ namespace Scripting
         [[nodiscard]] Script::TScriptResult<FString> Grant ( FStringView InName, FStringView InPattern ) noexcept;
         /** @} */
 
+        /** @brief The mod the console runs script in (`mod.attach`); empty name when none. */
+        [[nodiscard]] FAttachedMod GetAttached () const noexcept;
+
+        /** @brief The API of the attached mod while it runs: what its script may use; null otherwise. */
+        [[nodiscard]] TSharedPtr<const FScriptApi> GetAttachedApi () const noexcept;
+
         /** @brief Runs a chunk in the mod named by the request, or in the attached one. */
         [[nodiscard]] FModExecuteResult Execute ( const FModExecuteRequest &InRequest ) noexcept;
 

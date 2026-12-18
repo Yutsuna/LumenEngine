@@ -47,7 +47,8 @@
   broke while running), `Scripting.AttachedModChanged` (event, `Latest`, `FAttachedMod{ Name, Language }`:
   the mod the console runs scripts in, empty name = none) and `Scripting.ExecuteInMod` (request,
   `FModExecuteRequest{ Mod, Source, ChunkName }` to `FModExecuteResult`: runs a chunk in the named mod, or in
-  the attached one when `Mod` is empty; the console REPL builds on it).
+  the attached one when `Mod` is empty, **else in the console's own context**; `bAsExpression` is `Evaluate`
+  instead of `Execute`; the console REPL builds on it).
 - `ScriptLanguageRegistrar.hpp`: `FScriptLanguageRegistrar{ GetProviderScope() }.Register( Language )`, the
   one way a language plugin registers; released automatically when the module stops.
 
@@ -58,8 +59,8 @@
   (`ScriptingConfig.hpp`): `bEnabled` (default true; off, nothing answers, so a language registration is
   refused), `bLoadMods` (default true: load the installed mods at the first frame), `ModRoots` (directories
   holding one directory per mod; empty = `<exe>/Mods`), `ModTemplateDirectory` (empty =
-  `<exe>/Lumen/ModTemplate`), `StdLibraryDirectory` (empty = `<exe>/Lumen/Scripts/Std`), `ModInstructionBudget`
-  and `ModMemoryBudgetBytes` (per call / per mod), `ModPollSeconds` (hot reload poll period). Hot reload
+  `<exe>/Lumen/ModTemplate`), `StdLibraryDirectory` (empty = `<exe>/Lumen/Scripts/Std`), `ConsoleLanguage` (default
+  `Lua`: the language of the console's own context), `ModInstructionBudget` and `ModMemoryBudgetBytes` (per call / per mod), `ModPollSeconds` (hot reload poll period). Hot reload
   itself follows `RuntimeConfig.bEnableHotReload`. A second constructor takes the `IFileSystem` the mods live
   on (the in-memory one in the tests).
 - `ScriptLanguageCatalog`: a `TOwnedRegistry` of languages. Names and extensions are each held by one
@@ -104,6 +105,28 @@ on. `Content/Lumen/ModTemplate` is the template `mod.new` copies (`@ModName@` is
   (prints the directory: no shell abstraction exists), `mod.attach <Name>` / `mod.detach` (the mod
   `Scripting.ExecuteInMod` runs in), `mod.grant <Name> <Pattern>`.
 
+## Script from the console (`Source/Scripting/Private/Repl/`)
+
+- `FScriptRepl`: where the text typed at the console runs. In the **attached mod** (`mod.attach`) while it runs;
+  otherwise in the **console's own context**: one environment of `ConsoleLanguage`, created at the first line, named
+  `Console` (the caller seen by providers), allowed to call the **whole** API (it is the developer's), built with the
+  standard library as search root and the mods' budgets, and kept until the engine stops, so what a line defined is
+  there for the next. `Scripting.ExecuteInMod` goes through it too (no mod named, none attached: the console's context).
+  It knows no language but the one named by the config.
+- `FReplConsoleCommands`:
+  - `lua <text>`: a **RawLine** command (`modules/Runtime.md`): the text arrives as written, quotes and `;` included.
+    It runs through `IScriptContext::Evaluate`: `1 + 2` prints `3`, a statement prints nothing (the Lua backend tries
+    `return <text>` first and falls back on the statements, so a syntax error is the statements' and a call that
+    fails runs once). Results print through the console's formatter: nothing for none, the value for one, an array
+    for several, `<TypeName>` for an object.
+  - `lua` alone enters the **input mode**: every line is script, the prompt is `lua>` (`Rainbow:lua>` once attached to
+    a mod), `.exit` leaves (`modules/DevConsole.md`).
+  - `run <file>`: runs a file in the same target; its extension must be one of the target's language (otherwise
+    `Rejected` naming both), a missing file is `Unavailable`.
+  - Tab completes `Lumen.<Namespace>.<Function>` (any case typed, the spelling of the API comes back) from the API
+    the target may use: the whole one in the console, the permitted subset in a mod. Completion goes through the
+    `Complete` of the command registration.
+
 ## Writing a language backend
 
 A plugin that `Depends` on `Scripting`: implement `IScriptLanguage` and `IScriptContext`, register the
@@ -124,7 +147,11 @@ console stub, release of the commands). The mod system: `ModDescriptorTests` (de
 order and cycles), `ModManagerTests` (a real headless `FEngineRuntime` with the fake language: load order,
 failing mods and dependents, hot reload by file change, broken then fixed reload, failing `OnUpdate`,
 unload cascade, `ExecuteInMod` with permissions and grants, `mod.new` from the template, manual load,
-unregistered language). `FakeLanguage.hpp` also logs what its contexts did (`FFakeLog`) and
+unregistered language). `ScriptReplTests` (the real Lua language behind the console stub: expressions and statements, state kept between
+lines, several values, a syntax error and a failing call that runs once, the whole API from the console context with
+the caller `Console`, the prompt, `run` on a file / an unknown extension / a missing file, Tab on root, namespaces
+and functions); `ModManagerTests` checks `lua` follows `mod.attach` (prompt, the mod's context) and falls back on
+the console's context after `mod.detach`. `FakeLanguage.hpp` also logs what its contexts did (`FFakeLog`) and
 `ScriptingTestModules.hpp` holds the language host and the console stub shared by the suites.
 
 ## Lua backend
@@ -228,7 +255,7 @@ folder never includes a higher one). One file holds one responsibility; none exc
 
 ## Lua tests (`Source/Scripting/Tests/Functional/Scripting/Lua/`)
 
-`LuaContextTests` (values, errors with traceback, `print`, hooks, instruction and memory budgets including the
+`LuaContextTests` (values, `Evaluate` (expression first, statements otherwise, a call that fails runs once), errors with traceback, `print`, hooks, instruction and memory budgets including the
 `pcall`/coroutine escapes, sandbox, `load`, `require`), `LuaApiTests` (request, command, event, `Unsubscribe`,
 release with the context, a failing callback, payload errors with their path, permissions and the error object a
 script catches, grants, `List`/`Describe`, the standard library, objects and their release, **10 000 errors raised
@@ -242,6 +269,8 @@ end to end runs in the game: see the launch proof in the story.
   subscriptions pays for them in its memory budget.
 - `load` with a function chunk (a reader) is not supported.
 - An empty table is an empty **object**: a field that wants an empty array receives an error that names it.
+- A chunk typed at the console runs with the budgets of a mod: an endless `while true do end` ends in
+  `BudgetExceeded`, and the console's context goes on.
 - Console commands and variables a script wants to register are not wrapped yet (`Console.RegisterCommand` takes
   native pointers); the `Console.*` topics that carry a payload are reachable.
 - The Std library has `Maths` only.

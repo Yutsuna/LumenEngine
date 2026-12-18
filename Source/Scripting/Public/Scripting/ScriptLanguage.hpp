@@ -64,6 +64,14 @@ namespace Scripting
         [[nodiscard]] virtual Script::TScriptResult<TVector<Script::FValue>> Execute ( FStringView InSource,
                                                                                        FStringView InChunkName ) noexcept = 0;
 
+        /**
+         * @brief Execute for what a person types at a prompt: a chunk that is an expression gives its value.
+         * @details A language with expressions reads InSource as one when it is (`1 + 2` gives 3), and as statements
+         *          otherwise; a syntax error is the one of the statements. A language without the distinction runs the chunk.
+         */
+        [[nodiscard]] virtual Script::TScriptResult<TVector<Script::FValue>> Evaluate ( FStringView InSource,
+                                                                                        FStringView InChunkName ) noexcept = 0;
+
         /** @brief Whether the environment defines a function named InName (lifecycle hooks: OnLoad, OnUpdate...). */
         [[nodiscard]] virtual Bool HasHook ( FStringView InName ) const noexcept = 0;
 

@@ -27,6 +27,47 @@ LUMEN_TEST( LuaContext, AChunkReturnsItsValuesAsScriptValues )
     LUMEN_CHECK_TRUE( Tests::IsInteger( Values[7], 3 ) );
 }
 
+LUMEN_TEST( LuaContext, EvaluateGivesTheValueOfAnExpressionAndRunsStatementsOtherwise )
+{
+    Tests::FLuaFixture Fixture;
+    Scripting::IScriptContext &Context = Fixture.Make();
+
+    const auto Sum = Context.Evaluate( "20 + 22", "console" );
+    LUMEN_CHECK_HAS_VALUE( Sum );
+    LUMEN_CHECK_EQ( Sum->size(), 1ULL );
+    LUMEN_CHECK_TRUE( Tests::IsInteger( Sum->front(), 42 ) );
+
+    /** NOTE: Not an expression: the same text Execute would run, with nothing to give back. */
+    const auto Statement = Context.Evaluate( "Seen = 5", "console" );
+    LUMEN_CHECK_HAS_VALUE( Statement );
+    LUMEN_CHECK_TRUE( Statement->empty() );
+    const auto Read = Context.Evaluate( "Seen", "console" );
+    LUMEN_CHECK_HAS_VALUE( Read );
+    LUMEN_CHECK_TRUE( Tests::IsInteger( Read->front(), 5 ) );
+
+    /** NOTE: Statements that return keep their values, and several values stay several. */
+    const auto Returned = Context.Evaluate( "return 1, 2", "console" );
+    LUMEN_CHECK_HAS_VALUE( Returned );
+    LUMEN_CHECK_EQ( Returned->size(), 2ULL );
+}
+
+LUMEN_TEST( LuaContext, EvaluateReportsTheSyntaxErrorOfTheTextNotOfTheWrappedExpression )
+{
+    Tests::FLuaFixture Fixture;
+    Scripting::IScriptContext &Context = Fixture.Make();
+
+    const auto Broken = Context.Evaluate( "x = = 1", "console" );
+    LUMEN_CHECK_HAS_ERROR( Broken );
+    LUMEN_CHECK_TRUE( Broken.Error().Message.find( "return" ) == FString::npos );
+
+    /** NOTE: The expression that compiles runs once: a failing call is not tried again as a statement. */
+    LUMEN_CHECK_HAS_VALUE( Context.Evaluate( "Calls = 0", "console" ) );
+    LUMEN_CHECK_HAS_ERROR( Context.Evaluate( "(function () Calls = Calls + 1 error('no') end)()", "console" ) );
+    const auto Calls = Context.Evaluate( "Calls", "console" );
+    LUMEN_CHECK_HAS_VALUE( Calls );
+    LUMEN_CHECK_TRUE( Tests::IsInteger( Calls->front(), 1 ) );
+}
+
 LUMEN_TEST( LuaContext, NegativeAndLargeIntegersKeepTheirValue )
 {
     Tests::FLuaFixture Fixture;

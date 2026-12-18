@@ -60,6 +60,19 @@ Lumen::Scripting::FModManagerSettings MakeModSettings ( const Lumen::Scripting::
     return Settings;
 }
 
+/** @brief The console's own context: its language and budgets are the mods', its library the standard one. */
+Lumen::Scripting::FScriptReplSettings MakeReplSettings ( const Lumen::Scripting::FScriptingConfig &InConfig )
+{
+    const Lumen::Scripting::FModManagerSettings Mods = MakeModSettings( InConfig, false );
+
+    Lumen::Scripting::FScriptReplSettings Settings;
+    Settings.Language            = InConfig.ConsoleLanguage;
+    Settings.StdLibraryDirectory = Mods.StdLibraryDirectory;
+    Settings.InstructionBudget   = InConfig.ModInstructionBudget;
+    Settings.MemoryBudgetBytes   = InConfig.ModMemoryBudgetBytes;
+    return Settings;
+}
+
 } // namespace
 
 /**
@@ -80,7 +93,8 @@ Lumen::Scripting::FScriptingModule::FScriptingModule ( Runtime::FEngineBus &InBu
                                                        Filesystem::IFileSystem &InFileSystem ) noexcept
     : FEngineModule( InBus ), Settings( ReadSettings( InConfig, GetName(), ConfigStatus ) ),
       Mods( InBus, InFileSystem, Languages, MakeModSettings( Settings, InConfig.RuntimeConfig.bEnableHotReload ) ),
-      ConsoleCommands( InBus, Languages ), ModCommands( Mods )
+      Repl( InBus, InFileSystem, Languages, Mods, MakeReplSettings( Settings ) ), ConsoleCommands( InBus, Languages ),
+      ModCommands( Mods ), ReplCommands( InFileSystem, Languages, Repl )
 {
     /* */
 }
@@ -135,6 +149,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FScriptingModule::OnStart
     Runtime::FConsoleRegistrar Console{ GetProviderScope() };
     LUMEN_TRY( ConsoleCommands.Register( Console ) );
     LUMEN_TRY( ModCommands.Register( Console ) );
+    LUMEN_TRY( ReplCommands.Register( Console ) );
 
     LUMEN_LOG_DISPLAY( LogScripting, "Scripting ready." );
     return {};
@@ -145,6 +160,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FScriptingModule::OnStart
 void Lumen::Scripting::FScriptingModule::OnStopImpl () noexcept
 {
     /** NOTE: The engine has stopped the mods already: they are attached modules, which stop before the providers. */
+    Repl.Shutdown();
     Mods.Shutdown();
     Languages.Clear();
 }
@@ -209,7 +225,7 @@ Lumen::Scripting::FModExecuteResult
 Lumen::Scripting::FScriptingModule::OnExecuteInMod ( const Runtime::FBusRequestContext & /** InContext */,
                                                      const FModExecuteRequest &InRequest ) noexcept
 {
-    return Mods.Execute( InRequest );
+    return Repl.Run( InRequest );
 }
 
 /* */

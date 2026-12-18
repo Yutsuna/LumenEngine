@@ -62,32 +62,51 @@ namespace Tests
 
         [[nodiscard]] Script::TScriptResult<FString> Run ( const FStringView InCommand, const TVector<FString> &InArguments = {} )
         {
-            for ( const FEntry &Entry : Commands )
+            auto Reply = RunValue( InCommand, InArguments );
+            if ( not Reply )
             {
-                if ( Entry.Name == InCommand )
-                {
-                    auto Reply = Entry.Registration.Execute( Entry.Registration.Context, InArguments );
-                    if ( not Reply )
-                    {
-                        return MakeUnexpected( std::move( Reply.Error() ) );
-                    }
-                    return Reply->Kind == Parser::EValueKind::String ? Reply->Text : FString{};
-                }
+                return MakeUnexpected( std::move( Reply.Error() ) );
             }
-            return MakeUnexpected(
-                Script::FScriptError{ .Code = Script::EScriptErrorCode::UnknownName, .Message = "no such command" } );
+            return Reply->Kind == Parser::EValueKind::String ? Reply->Text : FString{};
+        }
+
+        /** @brief Runs a command and keeps what it answered as a value (a script result is not always text). */
+        [[nodiscard]] Script::TScriptResult<Script::FValue> RunValue ( const FStringView InCommand,
+                                                                       const TVector<FString> &InArguments = {} )
+        {
+            const FEntry *const Entry = Find( InCommand );
+            if ( Entry == nullptr )
+            {
+                return MakeUnexpected(
+                    Script::FScriptError{ .Code = Script::EScriptErrorCode::UnknownName, .Message = "no such command" } );
+            }
+            return Entry->Registration.Execute( Entry->Registration.Context, InArguments );
+        }
+
+        /** @brief What a raw-line command shows as its prompt; empty when it has no input mode. */
+        [[nodiscard]] FString PromptOf ( const FStringView InCommand ) const
+        {
+            const FEntry *const Entry = Find( InCommand );
+            return Entry != nullptr and Entry->Registration.GetPrompt != nullptr
+                       ? Entry->Registration.GetPrompt( Entry->Registration.Context )
+                       : FString{};
+        }
+
+        /** @brief What a raw-line command completes for InText. */
+        [[nodiscard]] TVector<FString> CompleteOf ( const FStringView InCommand, const FStringView InText ) const
+        {
+            TVector<FString> Completions;
+            const FEntry *const Entry = Find( InCommand );
+            if ( Entry != nullptr and Entry->Registration.Complete != nullptr )
+            {
+                Entry->Registration.Complete( Entry->Registration.Context, InText, Completions );
+            }
+            return Completions;
         }
 
         [[nodiscard]] Bool Has ( const FStringView InCommand ) const noexcept
         {
-            for ( const FEntry &Entry : Commands )
-            {
-                if ( Entry.Name == InCommand )
-                {
-                    return true;
-                }
-            }
-            return false;
+            return Find( InCommand ) != nullptr;
         }
 
         UInt32 Releases = 0U;
@@ -109,6 +128,18 @@ namespace Tests
             FString Name;
             FConsoleCommandRegistration Registration;
         };
+
+        [[nodiscard]] const FEntry *Find ( const FStringView InCommand ) const noexcept
+        {
+            for ( const FEntry &Entry : Commands )
+            {
+                if ( Entry.Name == InCommand )
+                {
+                    return &Entry;
+                }
+            }
+            return nullptr;
+        }
 
         [[nodiscard]] Runtime::TRuntimeResult<void>
         OnRegisterCommand ( const Runtime::FBusRequestContext &, const FConsoleCommandRegistration &InRegistration ) noexcept

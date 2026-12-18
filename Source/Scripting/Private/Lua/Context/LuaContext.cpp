@@ -35,6 +35,22 @@ Lumen::Script::TScriptResult<void> Lumen::Lua::FLuaContext::Initialize () noexce
 Lumen::Script::TScriptResult<Lumen::TVector<Lumen::Script::FValue>>
 Lumen::Lua::FLuaContext::Execute ( const FStringView InSource, const FStringView InChunkName ) noexcept
 {
+    return Run( InSource, InChunkName, false );
+}
+
+/* */
+
+Lumen::Script::TScriptResult<Lumen::TVector<Lumen::Script::FValue>>
+Lumen::Lua::FLuaContext::Evaluate ( const FStringView InSource, const FStringView InChunkName ) noexcept
+{
+    return Run( InSource, InChunkName, true );
+}
+
+/* */
+
+Lumen::Script::TScriptResult<Lumen::TVector<Lumen::Script::FValue>>
+Lumen::Lua::FLuaContext::Run ( const FStringView InSource, const FStringView InChunkName, const Bool bInAsExpression ) noexcept
+{
     lua_State *const Lua = State.Get();
     if ( lua_checkstack( Lua, LUA_MINSTACK ) == 0 )
     {
@@ -44,7 +60,25 @@ Lumen::Lua::FLuaContext::Execute ( const FStringView InSource, const FStringView
     const Int32 Base = lua_gettop( Lua );
 
     const FString ChunkName = FString( "@" ) + FString( InChunkName );
-    const Int32 Loaded      = luaL_loadbufferx( Lua, InSource.data(), InSource.size(), ChunkName.c_str(), "t" );
+
+    /**
+     * INFO: Like the reference interpreter: `return <text>` when that compiles, so an expression prints its value; the
+     *       statements otherwise, whose syntax error is the one reported (never the one of the wrapped text).
+     */
+    Int32 Loaded = LUA_ERRSYNTAX;
+    if ( bInAsExpression )
+    {
+        const FString Wrapped = FString( "return " ) + FString( InSource );
+        Loaded                = luaL_loadbufferx( Lua, Wrapped.c_str(), Wrapped.size(), ChunkName.c_str(), "t" );
+        if ( Loaded != LUA_OK )
+        {
+            lua_settop( Lua, Base );
+        }
+    }
+    if ( Loaded != LUA_OK )
+    {
+        Loaded = luaL_loadbufferx( Lua, InSource.data(), InSource.size(), ChunkName.c_str(), "t" );
+    }
     if ( Loaded != LUA_OK )
     {
         Script::FScriptError Error = State.ReadFailure( Loaded );
