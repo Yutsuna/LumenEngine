@@ -137,7 +137,7 @@ still the seam its tests drive with a fake language, but nothing else is promise
   `Source/Scripting/meson.build`). MSYS2 ships **Lua 5.5** only (`mingw-w64-ucrt-x86_64-lua`, in
   `Scripts/Windows/LumenDeps/Private/Deps.ps1`), the Nix devshell has `lua5_5` (`Scripts/Linux/Nix/deps.nix`). The
   code builds against 5.4 too (`LUA_VERSION_NUM` guards the one signature that changed, `lua_newstate`).
-- **Role:** mods written in `.lua` run on it, in the sandbox below, with the engine API as the global `lumen`.
+- **Role:** mods written in `.lua` run on it, in the sandbox below, with the engine API as the global `Lumen`.
 
 ## What a script sees
 
@@ -147,16 +147,16 @@ still the seam its tests drive with a fake language, but nothing else is promise
 - **`require( name )`:** letters, digits, `_`, `-` and `.` (a directory separator), looked up as `<name>.lua` under
   each search root of the context (the mod directory, then the standard library), loaded once per state.
   Nothing outside the roots is reachable.
-- **`lumen`:** generated from `FScriptApi`, no function list in the backend, so a new engine service is there with no
+- **`Lumen`:** generated from `FScriptApi`, no function list in the backend, so a new engine service is there with no
   scripting code (`Source/Scripting/Private/Lua/LuaApiBinding.cpp`).
-  - `lumen.<Namespace>.<Function>( payload )` calls a request (returns its reply) or a command (returns nothing);
+  - `Lumen.<Namespace>.<Function>( payload )` calls a request (returns its reply) or a command (returns nothing);
     the payload is a table, its fields are checked and converted by the same reflection the console uses, an error
     names the field.
-  - `lumen.<Namespace>.<Event>:Subscribe( function )` observes an event and returns a subscription with
+  - `Lumen.<Namespace>.<Event>:Subscribe( function )` observes an event and returns a subscription with
     `Unsubscribe()` and `IsActive()`; it ends with the context.
-  - `lumen.List( [Namespace] )` and `lumen.Describe( "Namespace.Function" )` explore what the script may use.
-  - Any other `lumen.<Name>` is loaded as a script of the search roots: the standard library
-    (`Content/Lumen/Scripts/Std`, for example `lumen.Maths`).
+  - `Lumen.List( [Namespace] )` and `Lumen.Describe( "Namespace.Function" )` explore what the script may use.
+  - Any other `Lumen.<Name>` is loaded as a script of the search roots: the standard library
+    (`Content/Lumen/Scripts/Std`, for example `Lumen.Maths`).
   - Permissions are the ones of the mod (`Capabilities`, session grants), checked at the single point in
     `FScriptApi`. A refusal, an unknown name or a bad payload is a Lua error whose value is a table
     `{ Code = "PermissionDenied", Message = "...", [1] = code, [2] = message }` with a `__tostring`.
@@ -210,7 +210,7 @@ catalog at `OnStartImpl` under its own name, like any other language; nothing ou
   context clears before closing, so a callable that outlives it (an engine subscription) answers `Unavailable`.
   A callable that fails is disabled until its mod is reloaded: a broken per-frame callback does not fail and
   log every frame.
-- `LuaSandbox`, `LuaApiBinding`: the environment and the `lumen` table.
+- `LuaSandbox`, `LuaApiBinding`: the environment and the `Lumen` table.
 
 ## Lua tests (`Source/Scripting/Tests/Functional/Scripting/Lua/`)
 
