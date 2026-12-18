@@ -123,6 +123,14 @@ void AppendUTF8 ( FString &InOut, UInt32 InCodePoint );
  */
 [[nodiscard]] CORE_EXPORT TOptional<UInt32> DecodeUTF8 ( FStringView InText, USize &InOutOffset ) noexcept;
 
+/**
+ * @brief Matches InText against a glob pattern, case-sensitively and over the whole text.
+ * @param InPattern `*` matches any run of characters (possibly empty), `?` exactly one; anything else matches itself.
+ * @param InText The text to test.
+ * @return True when the pattern covers all of InText.
+ */
+[[nodiscard]] CORE_EXPORT Bool MatchesWildcard ( FStringView InPattern, FStringView InText ) noexcept;
+
 /** @brief Checks if the value is a UTF-16 high (leading) surrogate. */
 [[nodiscard]] constexpr Bool IsHighSurrogate ( UInt32 InCodeUnit ) noexcept;
 
@@ -155,6 +163,12 @@ void AppendJsonQuotedString ( FString &InOut, FStringView InText );
 
 /** @brief Appends a floating-point value, writing NaN/Inf as the requested text tokens. */
 void AppendFloatKindPreserving ( FString &InOut, Float64 InValue, FStringView InNanText, FStringView InInfText );
+
+/**
+ * @brief Appends one line to InOut, preceded by a single '\n' separator when InOut is not empty.
+ * @details No trailing '\n' is written: consecutive lines stay joined without a final newline.
+ */
+void AppendLine ( FString &InOut, FStringView InLine );
 
 } // namespace Lumen
 

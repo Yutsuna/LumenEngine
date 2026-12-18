@@ -303,6 +303,17 @@ inline void Lumen::AppendSignedInteger ( FString &InOut, const UInt64 InMagnitud
 
 /* */
 
+inline void Lumen::AppendLine ( FString &InOut, const FStringView InLine )
+{
+    if ( not InOut.empty() )
+    {
+        InOut += '\n';
+    }
+    InOut += InLine;
+}
+
+/* */
+
 constexpr Lumen::Bool Lumen::IsHighSurrogate ( const UInt32 InCodeUnit ) noexcept
 {
     return InCodeUnit >= 0xD800U and InCodeUnit <= 0xDBFFU;
