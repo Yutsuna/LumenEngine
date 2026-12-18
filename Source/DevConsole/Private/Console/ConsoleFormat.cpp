@@ -7,6 +7,8 @@
 
 #include <Parser/ParserJSON.hpp>
 
+#include <String/StringUtils.hpp>
+
 /**
  * Public
  */
@@ -24,23 +26,12 @@ Lumen::FString Lumen::DevConsole::FormatConsoleValue ( const Script::FValue &InV
 
 /* */
 
-void Lumen::DevConsole::AppendConsoleLine ( FString &InOutText, const FStringView InLine ) noexcept
-{
-    if ( not InOutText.empty() )
-    {
-        InOutText += '\n';
-    }
-    InOutText += InLine;
-}
-
-/* */
-
 Lumen::FString Lumen::DevConsole::JoinConsoleLines ( const TSpan<const FString> InLines ) noexcept
 {
     FString Text;
     for ( const FString &Line : InLines )
     {
-        AppendConsoleLine( Text, Line );
+        AppendLine( Text, Line );
     }
     return Text;
 }

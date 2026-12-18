@@ -33,6 +33,12 @@ if get_option('enable_console')
     ]
 endif
 
+if get_option('enable_script_bridge')
+    ModuleNames += [
+        'Scripting',
+    ]
+endif
+
 ModuleDefinitions = []
 
 foreach ModuleName : ModuleNames

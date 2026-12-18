@@ -11,6 +11,8 @@
 
 #include <Parser/ParserJSON.hpp>
 
+#include <String/StringUtils.hpp>
+
 #include <format>
 
 /**
@@ -116,7 +118,7 @@ Lumen::DevConsole::FConsoleBusCommands::OnHandles ( const Runtime::FConsoleNoArg
     FString Text;
     Handles.ForEach( [&Text] ( const FString &InName, const FStringView InType )
     {
-        AppendConsoleLine( Text, std::format( "{}  {}", InName, InType ) );
+        AppendLine( Text, std::format( "{}  {}", InName, InType ) );
     } );
     return Text;
 }

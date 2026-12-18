@@ -16,6 +16,8 @@
 
 #include <Meta/Reflection.hpp>
 
+#include <String/StringUtils.hpp>
+
 #include <format>
 #include <type_traits>
 
@@ -166,7 +168,7 @@ Lumen::DevConsole::FConsoleIntrospectionCommands::OnList ( const FListArguments 
             const TOptional<Runtime::FBusScriptTopic> Topic = FindConsoleTopic( Bus, InName );
             Kind = Topic ? Meta::EnumName( Topic->Codec->Contract ) : FStringView( "?" );
         }
-        AppendConsoleLine( Text, std::format( "{:<{}}  {}", InName, Width, Kind ) );
+        AppendLine( Text, std::format( "{:<{}}  {}", InName, Width, Kind ) );
     } );
     return Text;
 }
@@ -196,20 +198,20 @@ Lumen::FString Lumen::DevConsole::FConsoleIntrospectionCommands::Overview () noe
     FString Text;
     const auto AppendSection = [&] ( const FStringView InTitle, const TVector<FString> &InNames, const Bool bInCommands ) noexcept
     {
-        AppendConsoleLine( Text, InTitle );
+        AppendLine( Text, InTitle );
         const TVector<FString> Sorted = CompleteConsolePrefix( InNames, {} );
         const USize Width             = WidestName( Sorted );
         Algo::ForEach( Sorted, [&] ( const FString &InName )
         {
             const FStringView Help = bInCommands ? FStringView( Registry.FindCommand( InName )->Help )
                                                  : FStringView( Registry.FindVariable( InName )->Help );
-            AppendConsoleLine( Text, std::format( "  {:<{}}  {}", InName, Width, Help ) );
+            AppendLine( Text, std::format( "  {:<{}}  {}", InName, Width, Help ) );
         } );
     };
 
     AppendSection( "Commands:", Commands, true );
     AppendSection( "Variables:", Variables, false );
-    AppendConsoleLine( Text, "'help <name>' describes one name; 'list [prefix]' browses names, scriptable bus topics included;" );
-    AppendConsoleLine( Text, "'call <Topic> [json]' calls one." );
+    AppendLine( Text, "'help <name>' describes one name; 'list [prefix]' browses names, scriptable bus topics included;" );
+    AppendLine( Text, "'call <Topic> [json]' calls one." );
     return Text;
 }
