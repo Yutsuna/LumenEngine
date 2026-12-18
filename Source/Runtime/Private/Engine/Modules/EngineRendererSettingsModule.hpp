@@ -25,8 +25,8 @@ namespace Runtime
      * @details A client of the renderer provider like any other: it learns the session from the retained
      *          `Renderer.TechniqueChanged` and acts through `Renderer.SetTechnique`, so it owns no
      *          renderer state and works for whichever session is open. With no session a read returns the
-     *          defaults and a write fails with `Unavailable`. A write is a request: the effective
-     *          technique, which is what reads return, follows on the render thread a frame later.
+     *          defaults and a write fails with `Unavailable`. A write is a request: reads return it at
+     *          once, and the render thread switches a frame later.
      *          Like the Runtime settings it must start after the console provider, which is why
      *          `FEngineRuntime` composes it right after the plugins.
      */

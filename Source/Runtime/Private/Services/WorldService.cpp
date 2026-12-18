@@ -160,30 +160,142 @@ Lumen::FWorldOwner::operator Lumen::FWorldHandle () const noexcept
 
 /* */
 
+Lumen::FWorldOwner::operator Lumen::FWorldControl () const noexcept
+{
+    return FWorldControl( Lease );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorldOwner::DestroyActor ( const FActorId InActorId ) noexcept
+{
+    return FWorldControl( Lease ).DestroyActor( InActorId );
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::AttachMesh ( const FActorId InActorId,
                                                                                          const FMeshAttachment &InMesh ) noexcept
 {
-    if ( not IsValid() ) [[unlikely]]
-    {
-        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
-    }
-
-    const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
-    return AttachMeshInternal( RetainedLease, InActorId, InMesh );
+    return FWorldControl( Lease ).AttachMesh( InActorId, InMesh );
 }
 
 /* */
 
 Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::DetachMesh ( const FActorId InActorId ) noexcept
 {
-    if ( not IsValid() ) [[unlikely]]
+    return FWorldControl( Lease ).DetachMesh( InActorId );
+}
+
+/* */
+
+Lumen::FWorldControl::FWorldControl ( TSharedPtr<Runtime::Internal::FWorldLease> InLease, FString InGuest ) noexcept
+    : Lease( std::move( InLease ) ), Guest( std::move( InGuest ) )
+{
+    /* */
+}
+
+/* */
+
+Lumen::Bool Lumen::FWorldControl::IsValid () const noexcept
+{
+    return Lease.IsValid() and not Lease->IsCloseRequested();
+}
+
+/* */
+
+Lumen::UInt64 Lumen::FWorldControl::GetWorldId () const noexcept
+{
+    return FWorldHandle( Lease ).GetWorldId();
+}
+
+/* */
+
+Lumen::FWorldControl::operator Lumen::FWorldHandle () const noexcept
+{
+    return FWorldHandle( Lease );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EActorDestroyError> Lumen::FWorldControl::DestroyActor ( const FActorId InActorId ) const noexcept
+{
+    /**
+     * INFO: Destroying runs the actor's teardown hooks, which may drop the last lease but this one.
+     */
+    const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
+    FWorld *const World                                            = GetOpenWorld();
+    if ( World == nullptr ) [[unlikely]]
+    {
+        return MakeUnexpected( EActorDestroyError::WorldClosed );
+    }
+    return World->DestroyActor( InActorId );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError>
+Lumen::FWorldControl::AttachMesh ( const FActorId InActorId, const FMeshAttachment &InMesh ) const noexcept
+{
+    /**
+     * INFO: Lease liveness is a Runtime fact and is checked first: a default-constructed or
+     *       moved-from handle must never reach the world's POD record. The scene-level id guard
+     *       remains as defense in depth. Closure is rechecked before the world call and again before
+     *       retention (a reentrant owner reset during OnSpawn must not resurrect a lease into the
+     *       closed world); handles are retained only after the world accepts the attachment, so a
+     *       refusal leaves no orphan lease behind.
+     */
+    const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
+    FWorld *const World                                            = GetOpenWorld();
+    if ( World == nullptr ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
+    }
+    if ( not InMesh.Geometry.IsValid() ) [[unlikely]]
+    {
+        return MakeUnexpected( EWorldRenderContentError::InvalidGeometry );
+    }
+
+    LUMEN_TRY( World->AttachMesh( InActorId, InMesh.Geometry.GetId(), InMesh.Material.GetId() ) );
+
+    /**
+     * INFO: The last closure recheck runs inside the lock, atomically with the retention insert: a
+     *       racing RequestClose either lands first (seen here, record undone below) or clears after
+     *       the insert and takes the entry with it.
+     */
+    Bool bClosed = false;
+    {
+        const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( RetainedLease->Mutex );
+        if ( RetainedLease->IsCloseRequested() ) [[unlikely]]
+        {
+            bClosed = true;
+        }
+        else
+        {
+            RetainedLease->MeshAttachments.insert_or_assign( InActorId, InMesh );
+        }
+    }
+    if ( bClosed ) [[unlikely]]
+    {
+        static_cast<void>( World->DetachMesh( InActorId ) );
+        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
+    }
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::EWorldRenderContentError>
+Lumen::FWorldControl::DetachMesh ( const FActorId InActorId ) const noexcept
+{
+    const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
+    FWorld *const World                                            = GetOpenWorld();
+    if ( World == nullptr ) [[unlikely]]
     {
         return MakeUnexpected( EWorldRenderContentError::WorldClosed );
     }
 
-    const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
-
-    const TExpected<void, EWorldRenderContentError> Detached = RetainedLease->World.DetachMesh( InActorId );
+    const TExpected<void, EWorldRenderContentError> Detached = World->DetachMesh( InActorId );
     if ( Detached or Detached.Error() == EWorldRenderContentError::UnknownActor )
     {
         /**
@@ -199,70 +311,24 @@ Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::Deta
  * Private
  */
 
-Lumen::FWorld *Lumen::FWorldOwner::GetWorldForSpawn () noexcept
+Lumen::FWorld *Lumen::FWorldControl::GetOpenWorld () const noexcept
 {
     return IsValid() ? &Lease->World : nullptr;
 }
 
 /* */
 
-/* */
-
-void Lumen::FWorldOwner::RecordPendingDestroyInternal ( const TSharedPtr<Runtime::Internal::FWorldLease> &InLease,
-                                                        const FActorId InActorId ) noexcept
+void Lumen::FWorldControl::RecordSpawn ( const FActorId InActorId ) const noexcept
 {
-    LUMEN_ASSERT( InLease.IsValid() );
-    InLease->RecordPendingDestroy( InActorId );
+    if ( not Guest.empty() )
+    {
+        Lease->GuestActors[Guest].push_back( InActorId );
+    }
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorldOwner::AttachMeshInternal (
-    const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, const FActorId InActorId, const FMeshAttachment &InMesh ) noexcept
+void Lumen::FWorldControl::RecordPendingDestroy ( const FActorId InActorId ) const noexcept
 {
-    /**
-     * INFO: Lease liveness is a Runtime fact and is checked first: a default-constructed or
-     *       moved-from handle must never reach the world's POD record. The scene-level id guard
-     *       remains as defense in depth. Closure is rechecked before the world call and again before
-     *       retention (a reentrant owner reset during OnSpawn must not resurrect a lease into the
-     *       closed world); handles are retained only after the world accepts the attachment, so a
-     *       refusal leaves no orphan lease behind.
-     */
-
-    LUMEN_ASSERT( InLease.IsValid() );
-
-    if ( InLease->IsCloseRequested() ) [[unlikely]]
-    {
-        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
-    }
-    if ( not InMesh.Geometry.IsValid() ) [[unlikely]]
-    {
-        return MakeUnexpected( EWorldRenderContentError::InvalidGeometry );
-    }
-
-    LUMEN_TRY( InLease->World.AttachMesh( InActorId, InMesh.Geometry.GetId(), InMesh.Material.GetId() ) );
-
-    /**
-     * INFO: The last closure recheck runs inside the lock, atomically with the retention insert: a
-     *       racing RequestClose either lands first (seen here, record undone below) or clears after
-     *       the insert and takes the entry with it.
-     */
-    Bool bClosed = false;
-    {
-        const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( InLease->Mutex );
-        if ( InLease->IsCloseRequested() ) [[unlikely]]
-        {
-            bClosed = true;
-        }
-        else
-        {
-            InLease->MeshAttachments.insert_or_assign( InActorId, InMesh );
-        }
-    }
-    if ( bClosed ) [[unlikely]]
-    {
-        static_cast<void>( InLease->World.DetachMesh( InActorId ) );
-        return MakeUnexpected( EWorldRenderContentError::WorldClosed );
-    }
-    return {};
+    Lease->RecordPendingDestroy( InActorId );
 }

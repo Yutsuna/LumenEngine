@@ -12,21 +12,6 @@
 #include <format>
 
 /**
- * Private
- */
-
-namespace
-{
-
-[[nodiscard]] Lumen::Script::FScriptError MakeScriptError ( const Lumen::Script::EScriptErrorCode InCode,
-                                                            Lumen::FString InMessage ) noexcept
-{
-    return Lumen::Script::FScriptError{ .Code = InCode, .Message = std::move( InMessage ) };
-}
-
-} // namespace
-
-/**
  * Public
  */
 
@@ -89,19 +74,25 @@ Lumen::Runtime::FEngineRendererSettingsModule::SetTechnique ( const ERenderTechn
 {
     if ( not State.bSessionOpen )
     {
-        return MakeUnexpected( MakeScriptError( Script::EScriptErrorCode::Unavailable, "No render session is open." ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::Unavailable, "No render session is open." );
     }
     if ( not State.Allows( InValue ) )
     {
-        return MakeUnexpected( MakeScriptError(
+        return Script::MakeScriptFailure(
             Script::EScriptErrorCode::Rejected,
             std::format( "The open session does not allow the {} technique: it was not part of its allowed techniques "
                          "(FRenderSessionDesc::AllowedTechniques) or live switching is disabled "
                          "(RenderingConfig.bAllowLiveTechniqueSwitch).",
-                         Meta::EnumName( InValue ) ) ) );
+                         Meta::EnumName( InValue ) ) );
     }
 
     Send( Topics::Renderer::SetTechnique, FRenderTechniqueRequest{ .Technique = InValue, .PathTracing = State.PathTracing } );
+
+    /**
+     * INFO: Kept now rather than when the render thread reports it: a read answers what was asked for, and
+     *       a budget edited in the meantime does not ask for the former technique again.
+     */
+    State.Technique = InValue;
     return {};
 }
 
@@ -193,13 +184,13 @@ Lumen::Runtime::FEngineRendererSettingsModule::ApplyPathTracing ( const FPathTra
 {
     if ( not State.bSessionOpen )
     {
-        return MakeUnexpected( MakeScriptError( Script::EScriptErrorCode::Unavailable, "No render session is open." ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::Unavailable, "No render session is open." );
     }
 
     const TExpected<void, FRendererError> Valid = InEdited.Validate();
     if ( not Valid ) [[unlikely]]
     {
-        return MakeUnexpected( MakeScriptError( Script::EScriptErrorCode::InvalidArguments, Valid.Error().Message ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments, Valid.Error().Message );
     }
 
     State.PathTracing = InEdited;

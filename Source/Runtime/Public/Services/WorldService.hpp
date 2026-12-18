@@ -61,8 +61,8 @@ enum class EWorldPostError : UInt8
 /**
  * @class FWorldHandle
  * @brief Copyable lease retaining world storage after its logical closure.
- * @details Releasing a lease never closes the world or joins its workers. Control operations require an active
- *          FWorldOwner/provider pair; the last completed frame remains readable after logical closure.
+ * @details Releasing a lease never closes the world or joins its workers. Changing the world takes an
+ *          FWorldControl; the last completed frame remains readable after logical closure.
  */
 class RUNTIME_EXPORT FWorldHandle final
 {
@@ -100,6 +100,7 @@ private:
 private:
 
     TSharedPtr<Runtime::Internal::FWorldLease> Lease;
+    friend class FWorldControl;
     friend class FWorldOwner;
     friend class Runtime::FEngineWorldModule;
     friend class Runtime::FEngineRendererModule;
@@ -152,6 +153,74 @@ private:
 };
 
 /**
+ * @class FWorldControl
+ * @brief Copyable right to change a world without owning it: the owner closes the world, not a control.
+ * @details Every operation is control-thread only, outside actor phases. A control obtained with World.Find
+ *          belongs to a guest: what it spawned is destroyed when World.UnregisterOwner names that guest.
+ */
+class RUNTIME_EXPORT FWorldControl final
+{
+public:
+
+    FWorldControl () noexcept = default;
+
+public:
+
+    [[nodiscard]] Bool IsValid () const noexcept;
+    /** @brief Returns the stable world identity while the world is open, or zero otherwise. */
+    [[nodiscard]] UInt64 GetWorldId () const noexcept;
+    [[nodiscard]] operator FWorldHandle () const noexcept;
+
+    /**
+     * @brief Descriptive typed spawn: applies the transform, attaches the mesh and returns a weak typed reference.
+     * @details Validation (closed world, descriptor shape, transform finiteness, handle liveness, mesh
+     *          capacity) runs before any mutation. If attaching fails after the spawn recipe, the actor is
+     *          destroyed again; that rollback can itself be refused (partition journal pressure), in which
+     *          case the refusal is logged terminally and the destroy is queued on the lease for the
+     *          tick-end purge.
+     */
+    template <typename TActorType, typename... Args>
+    [[nodiscard]] TExpected<TActorRef<TActorType>, EActorSpawnError> Spawn ( const FSpawnDesc &InDesc = {},
+                                                                             Args &&...InArgs ) const noexcept;
+
+    /** @brief Destroys an actor; the mesh it retained is released at the end of the tick. */
+    [[nodiscard]] TExpected<void, EActorDestroyError> DestroyActor ( FActorId InActorId ) const noexcept;
+
+    /**
+     * @brief Attaches authored mesh content to an existing actor, replacing any previous attachment.
+     * @details Handle liveness is validated here, before the world's POD record is written; the world
+     *          retains the handles until detach, actor destruction or world closure.
+     */
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMesh ( FActorId InActorId,
+                                                                         const FMeshAttachment &InMesh ) const noexcept;
+
+    /**
+     * @brief Detaches the authored mesh of an actor, if any.
+     * @details Idempotent for an existing actor without a mesh. When the actor is already gone the
+     *          retained handles are still released and UnknownActor is returned.
+     */
+    [[nodiscard]] TExpected<void, EWorldRenderContentError> DetachMesh ( FActorId InActorId ) const noexcept;
+
+private:
+
+    explicit FWorldControl ( TSharedPtr<Runtime::Internal::FWorldLease> InLease, FString InGuest = {} ) noexcept;
+
+    /** @return Null once the world is closed. */
+    [[nodiscard]] FWorld *GetOpenWorld () const noexcept;
+    void RecordSpawn ( FActorId InActorId ) const noexcept;
+    void RecordPendingDestroy ( FActorId InActorId ) const noexcept;
+
+private:
+
+    TSharedPtr<Runtime::Internal::FWorldLease> Lease;
+    FString Guest; /**< Module the spawned actors belong to; empty when they belong to the world. */
+
+    friend class FWorldOwner;
+    friend class Runtime::FEngineWorldModule;
+    friend struct FScriptWorld;
+};
+
+/**
  * @class FWorldOwner
  * @brief Move-only owner requesting logical world closure while copied leases retain its storage.
  */
@@ -174,53 +243,32 @@ public:
     [[nodiscard]] UInt64 GetWorldId () const noexcept;
     [[nodiscard]] TExpected<void, EWorldPostError> Post ( FActorId InTarget, const FMessage &InMessage ) const noexcept;
     [[nodiscard]] operator FWorldHandle () const noexcept;
+    [[nodiscard]] operator FWorldControl () const noexcept;
 
-    /**
-     * @brief Descriptive typed spawn: applies the transform, attaches the mesh and returns a weak typed reference.
-     * @details Control-thread only, outside actor phases. Validation (closed world, descriptor shape,
-     *          transform finiteness, handle liveness, mesh capacity) runs before any mutation. If attaching
-     *          fails after the spawn recipe, the actor is destroyed again; that rollback can itself be
-     *          refused (partition journal pressure), in which case the refusal is logged terminally and the
-     *          destroy is queued on the lease for the tick-end purge.
-     */
+    /** @brief FWorldControl::Spawn. */
     template <typename TActorType, typename... Args>
     [[nodiscard]] TExpected<TActorRef<TActorType>, EActorSpawnError> Spawn ( const FSpawnDesc &InDesc = {},
                                                                              Args &&...InArgs ) noexcept;
 
-    /**
-     * @brief Attaches authored mesh content to an existing actor, replacing any previous attachment.
-     * @details Control-thread only, outside actor phases. Handle liveness is validated here, before the
-     *          world's POD record is written; the world retains the handles until detach, actor destruction
-     *          or world closure.
-     */
+    /** @brief FWorldControl::DestroyActor. */
+    [[nodiscard]] TExpected<void, EActorDestroyError> DestroyActor ( FActorId InActorId ) noexcept;
+
+    /** @brief FWorldControl::AttachMesh. */
     [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMesh ( FActorId InActorId,
                                                                          const FMeshAttachment &InMesh ) noexcept;
 
-    /**
-     * @brief Detaches the authored mesh of an actor, if any.
-     * @details Control-thread only, outside actor phases. Idempotent for an existing actor without a mesh.
-     *          When the actor is already gone the retained handles are still released and UnknownActor is
-     *          returned.
-     */
+    /** @brief FWorldControl::DetachMesh. */
     [[nodiscard]] TExpected<void, EWorldRenderContentError> DetachMesh ( FActorId InActorId ) noexcept;
 
 private:
 
     explicit FWorldOwner ( TSharedPtr<Runtime::Internal::FWorldLease> InLease ) noexcept;
 
-    [[nodiscard]] FWorld *GetWorldForSpawn () noexcept;
-
-    [[nodiscard]] TExpected<void, EWorldRenderContentError> AttachMeshInternal (
-        const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, FActorId InActorId, const FMeshAttachment &InMesh ) noexcept;
-
-    void RecordPendingDestroyInternal ( const TSharedPtr<Runtime::Internal::FWorldLease> &InLease, FActorId InActorId ) noexcept;
-
 private:
 
     TSharedPtr<Runtime::Internal::FWorldLease> Lease;
     friend class Runtime::FEngineWorldModule;
     friend class Runtime::Internal::FWorldServiceTestAccess;
-    friend struct FScriptWorld;
 };
 
 /**
@@ -262,12 +310,13 @@ struct RUNTIME_EXPORT FScriptActor final
 
 /**
  * @struct FScriptWorld
- * @brief A world seen from a script. It controls the world when it owns it; a world received as a
- *        handle only identifies it.
+ * @brief A world seen from a script: owned (World.Create), controlled (World.Find) or only
+ *        identified, when it was received as a handle.
  */
 struct RUNTIME_EXPORT FScriptWorld final
 {
-    TSharedPtr<FWorldOwner> Owner{}; /**< Empty for a handle-only value. */
+    TSharedPtr<FWorldOwner> Owner{}; /**< Empty unless the script owns the world. */
+    FWorldControl Control{};         /**< Invalid for a handle-only value. */
     FWorldHandle Handle{};
 
     /**
@@ -276,17 +325,19 @@ struct RUNTIME_EXPORT FScriptWorld final
      */
     [[nodiscard]] Script::TScriptResult<Script::FValue> Spawn ( const FString &InType, const Script::FValue &InOptions ) noexcept;
 
+    [[nodiscard]] Script::TScriptResult<void> DestroyActor ( const FScriptActor &InActor ) noexcept;
     [[nodiscard]] Script::TScriptResult<void> AttachMesh ( const FScriptActor &InActor, const FMeshAttachment &InMesh ) noexcept;
     [[nodiscard]] Script::TScriptResult<void> DetachMesh ( const FScriptActor &InActor ) noexcept;
 
     [[nodiscard]] Bool IsValid () const noexcept;
     [[nodiscard]] UInt64 GetWorldId () const noexcept;
 
-    /** @brief Closes the world now, for every value sharing its ownership. */
-    void Close () noexcept;
+    /** @brief Closes the world now, for every value sharing its ownership; refused to a script that does not own it. */
+    [[nodiscard]] Script::TScriptResult<void> Close () noexcept;
 
 private:
 
+    [[nodiscard]] Script::TScriptResult<void> CheckControl () const noexcept;
     [[nodiscard]] Script::TScriptResult<void> CheckControl ( const FScriptActor &InActor ) const noexcept;
 };
 
@@ -298,6 +349,25 @@ struct FActorTypeRegistration final
 {
     FStringView Name;
     const Runtime::Internal::FActorType *Type = nullptr; /**< Static storage. */
+};
+
+/**
+ * @struct FWorldShare
+ * @brief World.Share payload: the name other modules find a world by.
+ */
+struct FWorldShare final
+{
+    FString Name;
+    FWorldControl World;
+};
+
+/**
+ * @struct FWorldQuery
+ * @brief World.Find payload.
+ */
+struct FWorldQuery final
+{
+    FString Name; /**< Any case. */
 };
 
 namespace Script
@@ -323,8 +393,9 @@ namespace Script
     {
         static constexpr FStringView Name = "World";
 
-        static constexpr TArray<FMethod, 6ULL> Methods{
+        static constexpr TArray<FMethod, 7ULL> Methods{
             MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::Spawn>( "Spawn" ),
+            MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::DestroyActor>( "DestroyActor" ),
             MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::AttachMesh>( "AttachMesh" ),
             MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::DetachMesh>( "DetachMesh" ),
             MakeMethod<Lumen::FScriptWorld, &Lumen::FScriptWorld::IsValid>( "IsValid" ),
@@ -345,6 +416,17 @@ namespace Parser
 
         [[nodiscard]] static TParseResult<void> Deserialize ( const FParserValue &InNode,
                                                               Lumen::FWorldHandle &OutValue,
+                                                              FStringView InPath,
+                                                              const FDeserializeOptions &InOptions );
+    };
+
+    /** @brief A control is read from a World value that is owned or was found, never from a handle. */
+    template <> struct TParserBinding<Lumen::FWorldControl>
+    {
+        [[nodiscard]] static FParserValue Serialize ( const Lumen::FWorldControl &InValue );
+
+        [[nodiscard]] static TParseResult<void> Deserialize ( const FParserValue &InNode,
+                                                              Lumen::FWorldControl &OutValue,
                                                               FStringView InPath,
                                                               const FDeserializeOptions &InOptions );
     };
@@ -384,11 +466,17 @@ namespace Topics
         inline constexpr Runtime::TBusRequestTopic<FWorldDesc, Runtime::TRuntimeResult<FWorldOwner>> Create{
             .Name = "World.Create",
         };
+        /** @brief World.Share: lets other modules find a world by name; released through World.UnregisterOwner. */
+        inline constexpr Runtime::TBusRequestTopic<FWorldShare, Runtime::TRuntimeResult<void>> Share{ .Name = "World.Share" };
+        /** @brief World.Find: a shared world, controlled as a guest of the calling module. */
+        inline constexpr Runtime::TBusRequestTopic<FWorldQuery, Runtime::TRuntimeResult<FWorldControl>> Find{
+            .Name = "World.Find",
+        };
         /** @brief World.RegisterActorType; released through World.UnregisterOwner. */
         inline constexpr Runtime::TBusRequestTopic<FActorTypeRegistration, Runtime::TRuntimeResult<void>> RegisterActorType{
             .Name = "World.RegisterActorType",
         };
-        /** @brief World.UnregisterOwner */
+        /** @brief World.UnregisterOwner: takes back the actor types, the shared names and the guest actors of a module. */
         inline constexpr Runtime::TBusCommandTopic<FServiceOwnerRelease> UnregisterOwner{ .Name = "World.UnregisterOwner" };
         /** @brief World.TickFailed */
         inline constexpr Runtime::TBusEventTopic<EWorldTickError> TickFailed{ .Name = "World.TickFailed" };

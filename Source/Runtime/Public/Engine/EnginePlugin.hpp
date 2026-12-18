@@ -75,6 +75,31 @@ namespace Runtime
     [[nodiscard]] TRuntimeResult<void>
     ReadPluginConfig ( const FEngineConfig &InConfig, FStringView InPlugin, TSection &InOutSection ) noexcept;
 
+    /**
+     * @class TPluginSettings
+     * @brief The settings of one plugin: read while its module is constructed, checked when it starts.
+     * @details A constructor cannot fail, and the members of a module are built from its settings: the section is read
+     *          here, and OnStartImpl begins with `LUMEN_TRY( Settings.GetStatus() )`.
+     */
+    template <typename TSection> class TPluginSettings final
+    {
+    public:
+
+        /** @param InPlugin The name of the plugin, its module's. */
+        TPluginSettings ( const FEngineConfig &InConfig, FStringView InPlugin ) noexcept;
+
+        /** @brief Why the section could not be read, when it could not. */
+        [[nodiscard]] const TRuntimeResult<void> &GetStatus () const noexcept;
+
+        [[nodiscard]] const TSection &operator*() const noexcept;
+        [[nodiscard]] const TSection *operator->() const noexcept;
+
+    private:
+
+        TSection Section;
+        TRuntimeResult<void> Status;
+    };
+
 } // namespace Runtime
 
 } // namespace Lumen

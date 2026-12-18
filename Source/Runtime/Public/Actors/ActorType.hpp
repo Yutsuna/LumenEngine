@@ -39,7 +39,7 @@ namespace Runtime
             UInt64 TypeToken                                           = 0ULL;
             TSpan<const FActorMessageBinding> ( *Messages )() noexcept = nullptr;
 
-            Script::TScriptResult<FActorId> ( *Spawn )( FWorldOwner &InOwner,
+            Script::TScriptResult<FActorId> ( *Spawn )( const FWorldControl &InWorld,
                                                         const FSpawnDesc &InDesc,
                                                         const Script::FValue &InArguments,
                                                         Script::FCallArena &InArena ) noexcept = nullptr;
@@ -53,7 +53,7 @@ namespace Runtime
          */
         template <typename TActorType, Meta::CReflected TArguments> struct TActorTypeOf
         {
-            [[nodiscard]] static Script::TScriptResult<FActorId> Spawn ( FWorldOwner &InOwner,
+            [[nodiscard]] static Script::TScriptResult<FActorId> Spawn ( const FWorldControl &InWorld,
                                                                          const FSpawnDesc &InDesc,
                                                                          const Script::FValue &InArguments,
                                                                          Script::FCallArena &InArena ) noexcept;

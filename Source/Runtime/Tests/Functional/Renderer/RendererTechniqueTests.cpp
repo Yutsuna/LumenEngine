@@ -202,6 +202,21 @@ LUMEN_TEST( FRendererSettings, EditsTheBudgetWithoutSwitchingAwayFromRaster )
     LUMEN_CHECK_EQ( Fixture.Sink.Requests[0ULL].PathTracing.MaxBounces, 12U );
 }
 
+LUMEN_TEST( FRendererSettings, AWriteIsReadBackBeforeTheRendererReportsIt )
+{
+    FSettingsFixture Fixture;
+    Fixture.Announce( MakeState( true, ERenderTechnique::PathTracing, BothTechniques ) );
+
+    LUMEN_CHECK_HAS_VALUE( Fixture.Set( FSettingsFixture::Technique, "Raster" ) );
+    const Script::TScriptResult<Script::FValue> Read = Fixture.Get( FSettingsFixture::Technique );
+    LUMEN_CHECK_HAS_VALUE( Read );
+    LUMEN_CHECK_EQ( Read->Text, FString( "Raster" ) );
+
+    /* A budget edited before the switch is reported does not ask for path tracing again. */
+    LUMEN_CHECK_HAS_VALUE( Fixture.Set( FSettingsFixture::MaxBounces, "12" ) );
+    LUMEN_CHECK_EQ( Fixture.Sink.Requests.size(), 1ULL );
+}
+
 LUMEN_TEST( FRendererSettings, ResendsTheBudgetWhilePathTracingRuns )
 {
     FSettingsFixture Fixture;

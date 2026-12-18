@@ -284,7 +284,8 @@ namespace Runtime
          *         or when the topic carries a mismatched payload type.
          */
         template <typename TPayload> Bool Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
-        template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
+        /** @brief Undoes Advertise and Publish: InOwner offers the topic no more and its retained value is forgotten. */
+        template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
 
         /** @return The number of commands dropped for want of a subscriber on this topic (0 when unknown). */
         [[nodiscard]] UInt64 GetDroppedCommandCount ( FStringView InName ) const noexcept;
@@ -397,6 +398,7 @@ namespace Runtime
          */
         void LogCommandDropOnce ( Internal::FBusTopic &InTopic, FStringView InName ) noexcept;
         void AddAdvertiser ( Internal::FBusTopic &InTopic, FStringView InOwner ) noexcept;
+        void RemoveAdvertiser ( Internal::FBusTopic &InTopic, FStringView InOwner ) noexcept;
         [[nodiscard]] TExpected<void, FBusWiringError> ValidateTopicState ( const Internal::FBusTopic &InTopic,
                                                                             const FString &InName,
                                                                             FStringView InKindLabel,

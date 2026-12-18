@@ -507,4 +507,34 @@ LUMEN_INTEGRATION_TEST( ScriptBridge, AWorldSpawnsByNameAndItsActorTakesListedMe
     LUMEN_CHECK_TRUE( ClosedPost.Error().Code == Script::EScriptErrorCode::Unavailable );
 }
 
+LUMEN_INTEGRATION_TEST( ScriptBridge, AGuestControlsASharedWorldButDoesNotCloseIt )
+{
+    if constexpr ( not Runtime::bWithScriptBridge )
+    {
+        return;
+    }
+    FBridgeFixture Fixture;
+    const Script::FValue Owned = MakeWorld( Fixture );
+
+    Script::FValue Share = Script::FValue::MakeObject();
+    Share.Append( "Name", Script::FValue::MakeString( "Main" ) );
+    Share.Append( "World", Owned );
+    LUMEN_CHECK_HAS_VALUE( Fixture.Request( "World.Share", Share ) );
+
+    const Script::FValue Found    = Fixture.RequestLiteral( "World.Find", R"({"Name":"main"})" );
+    const Script::FValue Static[] = { Script::FValue::MakeString( "StaticActor" ), Script::FValue::MakeNull() };
+    const auto Spawned            = CallMethod( Found, "Spawn", Static );
+    LUMEN_CHECK_HAS_VALUE( Spawned );
+
+    const auto Closed = CallMethod( Found, "Close", {} );
+    LUMEN_CHECK_HAS_ERROR( Closed );
+    LUMEN_CHECK_TRUE( Closed.Error().Code == Script::EScriptErrorCode::PermissionDenied );
+
+    const Script::FValue Actor[] = { *Spawned };
+    LUMEN_CHECK_HAS_VALUE( CallMethod( Found, "DestroyActor", Actor ) );
+    const auto Again = CallMethod( Found, "DestroyActor", Actor );
+    LUMEN_CHECK_HAS_ERROR( Again );
+    LUMEN_CHECK_TRUE( Again.Error().Code == Script::EScriptErrorCode::UnknownName );
+}
+
 } // namespace Lumen

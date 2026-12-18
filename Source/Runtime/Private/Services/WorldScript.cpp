@@ -16,33 +16,6 @@
 #include <format>
 
 /**
- * Private
- */
-
-namespace
-{
-
-[[nodiscard]] Lumen::Script::FScriptError MakeWorldError ( const Lumen::Script::EScriptErrorCode InCode,
-                                                           Lumen::FString InMessage ) noexcept
-{
-    return Lumen::Script::FScriptError{ .Code = InCode, .Message = std::move( InMessage ) };
-}
-
-/* */
-
-/** @brief "A, B, C", or "none". */
-void AppendName ( Lumen::FString &InOutList, const Lumen::FStringView InName ) noexcept
-{
-    if ( not InOutList.empty() )
-    {
-        InOutList += ", ";
-    }
-    InOutList += InName;
-}
-
-} // namespace
-
-/**
  * Public
  */
 
@@ -54,20 +27,20 @@ Lumen::Script::TScriptResult<void> Lumen::FScriptActor::Post ( const FString &In
     {
         if ( not EqualsIgnoreCase( Binding.Name, InMessage ) )
         {
-            AppendName( Listed, Binding.Name );
+            AppendSeparated( Listed, Binding.Name, ", " );
             continue;
         }
         if ( Binding.Post == nullptr )
         {
-            return MakeUnexpected( MakeWorldError( Script::EScriptErrorCode::TypeMismatch,
-                                                   std::format( "message '{}' is native-only", Binding.Name ) ) );
+            return Script::MakeScriptFailure( Script::EScriptErrorCode::TypeMismatch,
+                                              std::format( "message '{}' is native-only", Binding.Name ) );
         }
         Script::FCallArena Arena;
         return Binding.Post( World, Id, InPayload, Arena );
     }
-    return MakeUnexpected( MakeWorldError( Script::EScriptErrorCode::UnknownName,
-                                           std::format( "'{}' is not a message of this actor (messages: {})", InMessage,
-                                                        Listed.empty() ? FString( "none" ) : Listed ) ) );
+    return Script::MakeScriptFailure( Script::EScriptErrorCode::UnknownName,
+                                      std::format( "'{}' is not a message of this actor (messages: {})", InMessage,
+                                                   Listed.empty() ? FString( "none" ) : Listed ) );
 }
 
 /* */
@@ -96,16 +69,12 @@ Lumen::UInt64 Lumen::FScriptActor::GetWorldId () const noexcept
 Lumen::Script::TScriptResult<Lumen::Script::FValue> Lumen::FScriptWorld::Spawn ( const FString &InType,
                                                                                  const Script::FValue &InOptions ) noexcept
 {
-    if ( not Owner or not Owner->IsValid() )
-    {
-        return MakeUnexpected( MakeWorldError( Script::EScriptErrorCode::Unavailable,
-                                               "Spawn needs a live world owned by the script (World.Create)" ) );
-    }
+    LUMEN_TRY( CheckControl() );
 
     /**
      * INFO: Held across the spawn: OnSpawn may close this world.
      */
-    const TSharedPtr<Runtime::Internal::FWorldLease> Lease                = Owner->Lease;
+    const TSharedPtr<Runtime::Internal::FWorldLease> Lease                = Control.Lease;
     Runtime::TOwnedRegistry<const Runtime::Internal::FActorType *> &Types = Lease->ActorTypes->Types;
 
     const Runtime::Internal::FActorType *const *const Found = Types.Find( InType );
@@ -114,10 +83,10 @@ Lumen::Script::TScriptResult<Lumen::Script::FValue> Lumen::FScriptWorld::Spawn (
         FString Listed;
         Types.ForEach( [&Listed] ( const FStringView InName, const Runtime::Internal::FActorType * ) noexcept
         {
-            AppendName( Listed, InName );
+            AppendSeparated( Listed, InName, ", " );
         } );
-        return MakeUnexpected( MakeWorldError( Script::EScriptErrorCode::UnknownName,
-                                               std::format( "unknown actor type '{}' (types: {})", InType, Listed ) ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::UnknownName,
+                                          std::format( "unknown actor type '{}' (types: {})", InType, Listed ) );
     }
     const Runtime::Internal::FActorType &Type = **Found;
 
@@ -139,12 +108,12 @@ Lumen::Script::TScriptResult<Lumen::Script::FValue> Lumen::FScriptWorld::Spawn (
     }
     else if ( InOptions.Kind != Parser::EValueKind::Null )
     {
-        return MakeUnexpected( MakeWorldError( Script::EScriptErrorCode::TypeMismatch, "spawn options must be an object" ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::TypeMismatch, "spawn options must be an object" );
     }
 
     Script::FCallArena Arena;
     LUMEN_EXPECT( Desc, Script::FromValue<FSpawnDesc>( Descriptor, Arena, "Options" ) );
-    LUMEN_EXPECT( Spawned, Type.Spawn( *Owner, Desc, Arguments, Arena ) );
+    LUMEN_EXPECT( Spawned, Type.Spawn( Control, Desc, Arguments, Arena ) );
 
     return Script::MakeObjectValue( FScriptActor{
         .World          = Handle,
@@ -156,11 +125,20 @@ Lumen::Script::TScriptResult<Lumen::Script::FValue> Lumen::FScriptWorld::Spawn (
 
 /* */
 
+Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::DestroyActor ( const FScriptActor &InActor ) noexcept
+{
+    LUMEN_TRY( CheckControl( InActor ) );
+    LUMEN_TRY( Control.DestroyActor( InActor.Id ) );
+    return {};
+}
+
+/* */
+
 Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::AttachMesh ( const FScriptActor &InActor,
                                                                      const FMeshAttachment &InMesh ) noexcept
 {
     LUMEN_TRY( CheckControl( InActor ) );
-    LUMEN_TRY( Owner->AttachMesh( InActor.Id, InMesh ) );
+    LUMEN_TRY( Control.AttachMesh( InActor.Id, InMesh ) );
     return {};
 }
 
@@ -169,7 +147,7 @@ Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::AttachMesh ( const FScri
 Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::DetachMesh ( const FScriptActor &InActor ) noexcept
 {
     LUMEN_TRY( CheckControl( InActor ) );
-    LUMEN_TRY( Owner->DetachMesh( InActor.Id ) );
+    LUMEN_TRY( Control.DetachMesh( InActor.Id ) );
     return {};
 }
 
@@ -177,7 +155,7 @@ Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::DetachMesh ( const FScri
 
 Lumen::Bool Lumen::FScriptWorld::IsValid () const noexcept
 {
-    return Owner ? Owner->IsValid() : Handle.IsValid();
+    return Handle.IsValid();
 }
 
 /* */
@@ -189,29 +167,38 @@ Lumen::UInt64 Lumen::FScriptWorld::GetWorldId () const noexcept
 
 /* */
 
-void Lumen::FScriptWorld::Close () noexcept
+Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::Close () noexcept
 {
-    if ( Owner )
+    if ( not Owner )
     {
-        Owner->Reset();
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::PermissionDenied, "only the owner of a world closes it" );
     }
+    Owner->Reset();
+    return {};
 }
 
 /**
  * Private
  */
 
+Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::CheckControl () const noexcept
+{
+    if ( not Control.IsValid() )
+    {
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::Unavailable,
+                                          "this needs an open world the script controls (World.Create or World.Find)" );
+    }
+    return {};
+}
+
+/* */
+
 Lumen::Script::TScriptResult<void> Lumen::FScriptWorld::CheckControl ( const FScriptActor &InActor ) const noexcept
 {
-    if ( not Owner or not Owner->IsValid() )
+    LUMEN_TRY( CheckControl() );
+    if ( InActor.GetWorldId() != Control.GetWorldId() )
     {
-        return MakeUnexpected( MakeWorldError( Script::EScriptErrorCode::Unavailable,
-                                               "this needs a live world owned by the script (World.Create)" ) );
-    }
-    if ( InActor.GetWorldId() != Owner->GetWorldId() )
-    {
-        return MakeUnexpected(
-            MakeWorldError( Script::EScriptErrorCode::InvalidArguments, "this actor belongs to another world" ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments, "this actor belongs to another world" );
     }
     return {};
 }

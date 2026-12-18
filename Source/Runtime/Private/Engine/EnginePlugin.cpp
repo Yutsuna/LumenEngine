@@ -6,7 +6,6 @@
 #include <Engine/EnginePlugin.hpp>
 #include <Engine/EnginePluginOrder.hpp>
 
-#include <Algo/Find.hpp>
 #include <Algo/ForEach.hpp>
 #include <Algo/Sort.hpp>
 #include <Algo/TopologicalSort.hpp>
@@ -147,11 +146,10 @@ Lumen::Runtime::Internal::OrderEnginePlugins ( const TSpan<const FEnginePluginDe
     } );
     if ( not Sorted ) [[unlikely]]
     {
-        FString Blocked;
-        Algo::ForEach( Sorted.Error().BlockedNodes, [&] ( const UInt32 InNode ) noexcept
+        const FString Blocked =
+            JoinStrings( Sorted.Error().BlockedNodes, ", ", [&] ( const UInt32 InNode ) noexcept -> FStringView
         {
-            Blocked += Blocked.empty() ? "" : ", ";
-            Blocked += InPlugins[ByName[InNode]].Name;
+            return InPlugins[ByName[InNode]].Name;
         } );
         return PluginFailure( std::format( "Plugin dependency cycle involving: {}.", Blocked ) );
     }

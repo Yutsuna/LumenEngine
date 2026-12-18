@@ -226,11 +226,13 @@ void Lumen::Runtime::FEngineBus::Publish ( const TBusEventTopic<TPayload> &InTop
 
 /* */
 
-template <typename TPayload> void Lumen::Runtime::FEngineBus::Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept
+template <typename TPayload>
+void Lumen::Runtime::FEngineBus::Withdraw ( const TBusEventTopic<TPayload> &InTopic, const FStringView InOwner ) noexcept
 {
     if ( Internal::TBusTopicState<TPayload> *Topic = EnsureTopic( InTopic ) )
     {
         Topic->Retained.Reset();
+        RemoveAdvertiser( *Topic, InOwner );
     }
 }
 

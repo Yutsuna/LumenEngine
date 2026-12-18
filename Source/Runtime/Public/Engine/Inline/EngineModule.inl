@@ -640,7 +640,7 @@ void Lumen::Runtime::FEngineModule::Send ( const TBusCommandTopic<TPayload> &InT
 
 template <typename TPayload> void Lumen::Runtime::FEngineModule::Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept
 {
-    Bus->Withdraw( InTopic );
+    Bus->Withdraw( InTopic, Name );
 }
 
 /* */

@@ -737,6 +737,13 @@ void Lumen::Runtime::FEngineBus::AddAdvertiser ( Internal::FBusTopic &InTopic, F
 
 /* */
 
+void Lumen::Runtime::FEngineBus::RemoveAdvertiser ( Internal::FBusTopic &InTopic, const FStringView InOwner ) noexcept
+{
+    RemoveOwner( InTopic.Advertisers, InOwner );
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::Runtime::FBusWiringError>
 Lumen::Runtime::FEngineBus::ValidateTopicState ( const Internal::FBusTopic &InTopic,
                                                  const FString &InName,
