@@ -21,6 +21,9 @@
 namespace Lumen
 {
 
+/** @brief Unicode replacement character U+FFFD substituted for undecodable input. */
+inline constexpr UInt32 ReplacementPoint = 0xFFFDU;
+
 /** @brief Checks if the given character is a space character. */
 [[nodiscard]] constexpr Bool IsSpace ( const AnsiChar InChar ) noexcept;
 

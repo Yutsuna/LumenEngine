@@ -23,6 +23,16 @@ template <typename ObjectType>
 
 template <typename ObjectType>
     requires Lumen::Concepts::CTriviallyCopyable<ObjectType>
+[[nodiscard]] constexpr Lumen::TSpan<const Lumen::Byte> Lumen::AsBytes ( const ObjectType *InData,
+                                                                         const Lumen::USize InCount ) noexcept
+{
+    return { reinterpret_cast<const Lumen::Byte *>( InData ), InCount * sizeof( ObjectType ) };
+}
+
+/* */
+
+template <typename ObjectType>
+    requires Lumen::Concepts::CTriviallyCopyable<ObjectType>
 [[nodiscard]] constexpr Lumen::TSpan<Lumen::Byte> Lumen::AsBytes ( Lumen::TSpan<ObjectType> InSpan ) noexcept
 {
     return { reinterpret_cast<Lumen::Byte *>( InSpan.data() ), InSpan.size() * sizeof( ObjectType ) };

@@ -52,10 +52,10 @@ namespace
     static_assert( Concepts::CIsFloatingPoint<Float32> );
     static_assert( Concepts::CIsFloatingPoint<Float64> );
     static_assert( Concepts::CIsFloatingPoint<long double> );
-    static_assert( !Concepts::CIsFloatingPoint<Int32> );
-    static_assert( !Concepts::CIsFloatingPoint<UInt64> );
-    static_assert( !Concepts::CIsFloatingPoint<Bool> );
-    static_assert( !Concepts::CIsFloatingPoint<Float32 *> );
+    static_assert( not Concepts::CIsFloatingPoint<Int32> );
+    static_assert( not Concepts::CIsFloatingPoint<UInt64> );
+    static_assert( not Concepts::CIsFloatingPoint<Bool> );
+    static_assert( not Concepts::CIsFloatingPoint<Float32 *> );
 
     /** The scalar helpers are constrained to floating point; integers are rejected. */
     template <typename Type>
@@ -75,14 +75,14 @@ namespace
     template <typename Type>
     concept CHasWrapAngle = requires( Type Value ) { Maths::WrapAngle( Value ); };
 
-    static_assert( !CHasAbs<Int32> );
-    static_assert( !CHasSin<Int32> );
-    static_assert( !CHasCos<Int32> );
+    static_assert( not CHasAbs<Int32> );
+    static_assert( not CHasSin<Int32> );
+    static_assert( not CHasCos<Int32> );
     static_assert( not CHasAtan2<Int32> );
-    static_assert( !CHasTan<Int32> );
-    static_assert( !CHasExp<Int32> );
-    static_assert( !CHasIsFinite<Int32> );
-    static_assert( !CHasWrapAngle<Int32> );
+    static_assert( not CHasTan<Int32> );
+    static_assert( not CHasExp<Int32> );
+    static_assert( not CHasIsFinite<Int32> );
+    static_assert( not CHasWrapAngle<Int32> );
     static_assert( CHasAbs<Float32> );
     static_assert( CHasSin<Float32> );
     static_assert( CHasCos<Float32> );
@@ -1373,6 +1373,26 @@ namespace
         CheckNear( Maths::WrapAngle( JustInside + ( 2.0e-12 * Maths::Pi<Float64> )), -JustInside, 1.0e-12 );
         CheckNear( Maths::WrapAngle( Maths::Pi<Float64> + 0.25 ), -( Maths::Pi<Float64> - 0.25 ), 1.0e-15 );
         CheckNear( Maths::WrapAngle( -Maths::Pi<Float64> - 0.25 ), Maths::Pi<Float64> - 0.25, 1.0e-15 );
+    }
+
+    LUMEN_TEST( Scalar_Primitives, FloorCeilSqrtAndNanPredicates )
+    {
+        LUMEN_CHECK_EQ( Maths::Floor( 1.75F ), 1.0F );
+        LUMEN_CHECK_EQ( Maths::Floor( -1.25 ), -2.0 );
+        LUMEN_CHECK_EQ( Maths::Ceil( 1.25F ), 2.0F );
+        LUMEN_CHECK_EQ( Maths::Ceil( -1.75 ), -1.0 );
+        LUMEN_CHECK_EQ( Maths::Sqrt( 9.0F ), 3.0F );
+        LUMEN_CHECK_EQ( Maths::Sqrt( 16.0 ), 4.0 );
+        LUMEN_CHECK_TRUE( Maths::IsNaN( Maths::QuietNaN<Float32>() ) );
+        LUMEN_CHECK_TRUE( Maths::IsNaN( Maths::QuietNaN<Float64>() ) );
+        LUMEN_CHECK_FALSE( Maths::IsNaN( 1.0F ) );
+        LUMEN_CHECK_FALSE( Maths::IsNaN( Maths::Infinity<Float64>() ) );
+        LUMEN_CHECK_FALSE( Maths::IsFinite( Maths::Infinity<Float32>() ) );
+        LUMEN_CHECK_FALSE( Maths::IsFinite( Maths::QuietNaN<Float64>() ) );
+        LUMEN_CHECK_TRUE( Maths::IsFinite( -3.5 ) );
+        static_assert( Maths::Infinity<Float32>() > Maths::MaxValue<Float32> );
+        static_assert( Maths::Infinity<Float64>() > Maths::MaxValue<Float64> );
+        static_assert( static_cast<Float64>( Maths::MinValue<Float32> ) > Maths::MinValue<Float64> );
     }
 
     LUMEN_TEST( Scalar_IsEqual, ConstexprForBothFloatOverloads )

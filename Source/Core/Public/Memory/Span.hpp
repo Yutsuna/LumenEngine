@@ -29,6 +29,18 @@ template <typename ObjectType>
 [[nodiscard]] constexpr TSpan<const Byte> AsBytes ( TSpan<const ObjectType> InSpan ) noexcept;
 
 /**
+ * @brief Returns a read-only byte view over a contiguous array of objects.
+ * @details The view borrows the storage: it stays valid only while the underlying objects
+ *          outlive it and are not mutated through another alias.
+ * @param InData Pointer to the first object; may be null when InCount is zero.
+ * @param InCount Number of contiguous objects starting at InData.
+ * @return A byte span of InCount * sizeof(ObjectType) over the same storage.
+ */
+template <typename ObjectType>
+    requires Concepts::CTriviallyCopyable<ObjectType>
+[[nodiscard]] constexpr TSpan<const Byte> AsBytes ( const ObjectType *InData, USize InCount ) noexcept;
+
+/**
  * @brief Returns a mutable byte view over a contiguous span's object representation.
  * @details The view borrows the span storage: it stays valid only while the underlying objects
  *          outlive it and are not mutated through another alias.
