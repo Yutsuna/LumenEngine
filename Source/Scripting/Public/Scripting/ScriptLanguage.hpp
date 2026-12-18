@@ -9,6 +9,8 @@
 
 #include <Core/CoreTypes.hpp>
 
+#include <Filesystem/IFileSystem.hpp>
+
 #include <Memory/SharedPtr.hpp>
 #include <Memory/Span.hpp>
 #include <Memory/UniquePtr.hpp>
@@ -40,6 +42,9 @@ namespace Scripting
         /** Directories the context may load further chunks from; nothing outside them is reachable. */
         TVector<FString> SearchRoots;
 
+        /** Where the chunks of SearchRoots are read from; null is the default (disk) filesystem. Must outlive the context. */
+        Filesystem::IFileSystem *FileSystem = nullptr;
+
         UInt64 InstructionBudget = 0ULL; /**< Per call (Execute, CallHook, a callback); zero is unlimited. */
         USize MemoryBudgetBytes  = 0ULL; /**< Zero is unlimited. */
     };
@@ -67,7 +72,7 @@ namespace Scripting
         CallHook ( FStringView InName, TSpan<const Script::FValue> InArguments ) noexcept = 0;
 
         /**
-         * @brief Exposes the API as the environment's `lumen` root.
+         * @brief Exposes the API as the environment's `Lumen` root.
          * @details The context shares the API: its callbacks and subscriptions may outlive the caller's reference.
          */
         [[nodiscard]] virtual Script::TScriptResult<void> InstallApi ( TSharedRef<const FScriptApi> InApi ) noexcept = 0;

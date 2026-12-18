@@ -9,17 +9,17 @@
 - **Status:** built. Option `enable_script_bridge` (`meson.options`, default true) adds it to
   `ModuleNames` (`Source/meson.build`) and to `LumenGameDefinition`'s `Plugins`
   (`Scripts/Meson/meson.build`): the script API is made of the bus codecs, which that option installs.
-- **Role:** the language-agnostic layer of scripting. It knows no VM and no script file: it defines what a
-  language is, what a script can call, what it is allowed to call, and where languages register.
+- **Role:** the scripting layer. Its core knows no VM and no script file: it defines what a language is, what a
+  script can call, what it is allowed to call, and where languages register.
   It also runs the **mods**: directories of scripts, each one an engine module attached at run time.
-  Language backends (a later plugin per language) plug into it.
+  The Lua language lives in `Private/Lua/` and registers like any other (see "Lua backend").
 
 ## Public surface (`Source/Scripting/Public/Scripting/`)
 
 - `ScriptLanguage.hpp`: `IScriptLanguage` (`GetName`, `GetExtensions` with their dot, `CreateContext`) and
   `IScriptContext`, one isolated environment (`Execute` a chunk and get its values back, `HasHook`/`CallHook`
   for lifecycle functions such as `OnLoad`, `InstallApi`). `FScriptContextDesc` carries the context name,
-  the directories it may load chunks from and its budgets per call (`InstructionBudget`,
+  the directories it may load chunks from (and the filesystem to read them through; null is the disk) and its budgets per call (`InstructionBudget`,
   `MemoryBudgetBytes`; zero is unlimited; an overrun is `BudgetExceeded`). A context shares the API it is
   given (`TSharedRef<const FScriptApi>`): its callbacks may outlive whoever created it.
 - `ScriptApi.hpp`: `FScriptApi`, the engine as a script sees it. A **live view of the bus**, built from
@@ -127,13 +127,131 @@ unload cascade, `ExecuteInMod` with permissions and grants, `mod.new` from the t
 unregistered language). `FakeLanguage.hpp` also logs what its contexts did (`FFakeLog`) and
 `ScriptingTestModules.hpp` holds the language host and the console stub shared by the suites.
 
+## Lua backend
+
+Lua is the one script language of the engine (one language keeps the console and the mods simple), built into this
+plugin rather than split into a plugin per language: the layer above stays language-agnostic, `IScriptLanguage` is
+still the seam its tests drive with a fake language, but nothing else is promised.
+
+- **External dependency:** Lua through pkg-config (`dependency(['lua5.5', 'lua5.4', 'lua'], version : '>=5.4')` in
+  `Source/Scripting/meson.build`). MSYS2 ships **Lua 5.5** only (`mingw-w64-ucrt-x86_64-lua`, in
+  `Scripts/Windows/LumenDeps/Private/Deps.ps1`), the Nix devshell has `lua5_5` (`Scripts/Linux/Nix/deps.nix`). The
+  code builds against 5.4 too (`LUA_VERSION_NUM` guards the one signature that changed, `lua_newstate`).
+- **Role:** mods written in `.lua` run on it, in the sandbox below, with the engine API as the global `Lumen`.
+
+## What a script sees
+
+- **Libraries:** `base`, `table`, `string`, `math`, `utf8`, `coroutine`. No `io`, `os`, `package`, `debug`,
+  `dofile`, `loadfile`, `string.dump`. `load` takes text chunks only (never bytecode). `print` goes to the output of
+  the language (the log by default: `[<context>] <text>`; `FLuaLanguage::SetOutputHandler` redirects it).
+- **`require( name )`:** letters, digits, `_`, `-` and `.` (a directory separator), looked up as `<name>.lua` under
+  each search root of the context (the mod directory, then the standard library), loaded once per state.
+  Nothing outside the roots is reachable.
+- **`Lumen`:** generated from `FScriptApi`, no function list in the backend, so a new engine service is there with no
+  scripting code (`Source/Scripting/Private/Lua/Api/`).
+  - `Lumen.<Namespace>.<Function>( payload )` calls a request (returns its reply) or a command (returns nothing);
+    the payload is a table, its fields are checked and converted by the same reflection the console uses, an error
+    names the field.
+  - `Lumen.<Namespace>.<Event>:Subscribe( function )` observes an event and returns a subscription with
+    `Unsubscribe()` and `IsActive()` (a script object like any other: `FLuaSubscription`); it ends with the context.
+  - `Lumen.List( [Namespace] )` and `Lumen.Describe( "Namespace.Function" )` explore what the script may use.
+  - Any other `Lumen.<Name>` is loaded as a script of the search roots: the standard library
+    (`Content/Lumen/Scripts/Std`, for example `Lumen.Maths`).
+  - Permissions are the ones of the mod (`Capabilities`, session grants), checked at the single point in
+    `FScriptApi`. A refusal, an unknown name or a bad payload is a Lua error whose value is a table
+    `{ Code = "PermissionDenied", Message = "...", [1] = code, [2] = message }` with a `__tostring`.
+- **Values:** `nil`, booleans, numbers (a float holding a whole number is an integer to the engine), strings,
+  tables (a sequence is an array, string keys an object, an empty table an empty object; a table mixing both or
+  nested past 64 levels is refused with its path), functions (become `ICallable`), and the C++ objects the engine
+  hands out (leases, actor references): userdata with the methods of their `FObjectType` (`object:Method( ... )`),
+  released with the garbage collector or the context.
+- **Hooks:** `OnLoad`, `OnUpdate( dt )`, `OnUnload` are the global functions the script defines (`HasHook` /
+  `CallHook` read the globals raw, a metatable on `_G` is never consulted).
+
+## Budgets
+
+Per mod, from `FScriptContextDesc` (the Scripting config `ModInstructionBudget`, `ModMemoryBudgetBytes`):
+
+- **Instructions** per call into the script (`Execute`, a hook, a callback): a count hook spends the budget,
+  1000 instructions at a time, and raises `BudgetExceeded` when it is gone. `pcall` and `xpcall` are replaced by
+  versions that **re-raise once the budget is gone**, otherwise a script could catch every error the budget
+  raises and loop forever. A coroutine shares the budget of the call that resumed it.
+- **Memory** per state: the allocator refuses what would pass the limit, the call fails with `BudgetExceeded`
+  and what it allocated is garbage once it unwinds.
+
+## The `longjmp` rule (read before touching the backend)
+
+Lua raises with `longjmp`, which must never cross a C++ frame that holds an object with a destructor. The rule is
+written once, in `Boundary/LuaFailure.hpp`, and each discipline has one owner:
+
+1. **A function Lua calls does its C++ work in an inner scope that returns a value, closes (everything is
+   destroyed), and only then raises or pushes.** `RunOrRaise<T>( State, Work )` is the form for a trivially
+   destructible answer (a member kind, a boolean, a status); `ValueFunction<Body>` (`Marshal/`) is the form for a
+   script value, which is pushed under pcall. The error to raise is a trivially destructible `FLuaFailure`.
+2. **Whatever can raise from C++ runs as a C function under `lua_pcall`**: pushing a value or a userdata
+   (`PushProtected`), taking a registry reference (`FLuaFunction::Capture`), every call from C++ into the state
+   (`FLuaState::RunProtected`: hooks, callbacks, the install of the API). A failure comes back as a status.
+3. **Reading the stack never raises** (`ReadValue`, `ReadArguments` use raw accessors only), so it can run under
+   live C++ objects.
+
+The userdata of the backend is one type, `FOpaqueBox` (a shared engine object or callable), with a tag in its first
+member; scripts cannot forge a userdata, and the backend opens no library that makes one.
+
+## Source layout (`Source/Scripting/Private/Lua/`)
+
+The Lua language is private to the plugin: `FScriptingModule` owns an `FLuaLanguage` and registers it in the
+catalog at `OnStartImpl` under its own name, like any other language; nothing outside `Lua/` includes these headers.
+
+The code is **layered**, one folder per layer, and a layer includes only the layers above it in this list (a lower
+folder never includes a higher one). One file holds one responsibility; none exceeds what fits on a screen or two.
+
+| Layer | Holds | Knows |
+| --- | --- | --- |
+| `Boundary/` | `FLuaFailure` + `Raise` + `RunOrRaise` (the longjmp rule); the error object scripts catch (`LuaErrorObject`: push, read, traceback handler) | the C API only |
+| `State/` | `FLuaState` (owns the `lua_State`, enters it with `RunProtected`, `FCallScope`), `FLuaMemoryBudget` (the allocator), `FLuaInstructionBudget` (the count hook), `ILuaHost` (the narrow seam to whoever owns the state) | Boundary |
+| `Marshal/` | the conversion `FValue` <-> stack (`LuaValueReader`, `LuaValueWriter`, `ValueFunction`), `FOpaqueBox` + the metatables of engine objects and callables (`LuaBox`, `LuaOpaqueBinding`), `FLuaFunction` (a Lua function as an `ICallable`), `Invoke` (calling a Lua function from C++) | Boundary, State |
+| `Sandbox/` | `OpenSandbox` (the library whitelist), `LuaBaseOverrides` (`print`, `load`, budget-aware `pcall`/`xpcall`), `LuaModules` (`require`) | Boundary, State, Marshal |
+| `Api/` | the global `Lumen`: `LuaApi` (root), `LuaApiNamespace`, `LuaApiFunction`, `LuaApiEvent`, `FLuaSubscription`, `LuaApiAccess` | Boundary, State, Marshal, Sandbox (`require`) |
+| `Context/` | `FLuaContext`: `IScriptContext` + `ILuaHost`, nothing else | everything below |
+| (root) | `FLuaLanguage` | Context |
+
+- **The host seam.** The libraries and the `Lumen` binding never include the context: they ask `ILuaHost` (the
+  descriptor, the file system `require` reads from, the installed API, the output of `print`). A state is found from
+  a `lua_State` (a coroutine too) through `FLuaState::Of`, which reads the main state's extra space.
+- **A function the engine holds** (`FLuaFunction`) reaches its state through an `FLuaStateLink` that the state clears
+  before closing, so a callback that outlives its mod (an engine subscription) answers `Unavailable`. A function
+  that fails is disabled until its mod is reloaded: a broken per-frame callback does not fail and log every frame.
+- **Each unit owns the registry state it needs** (the error metatable, the callable metatable and the object type
+  cache, the loaded modules): `OpenSandbox` calls their `Create...`/`Install...` once per state.
+- **Adding something to a script** is adding one file in the layer it belongs to: a new library goes in `Sandbox/`, a
+  new kind of member of the `Lumen` table in `Api/`; neither touches the context.
+
+## Lua tests (`Source/Scripting/Tests/Functional/Scripting/Lua/`)
+
+`LuaContextTests` (values, errors with traceback, `print`, hooks, instruction and memory budgets including the
+`pcall`/coroutine escapes, sandbox, `load`, `require`), `LuaApiTests` (request, command, event, `Unsubscribe`,
+release with the context, a failing callback, payload errors with their path, permissions and the error object a
+script catches, grants, `List`/`Describe`, the standard library, objects and their release, **10 000 errors raised
+from thunks**). `ScriptingModuleTests` checks that the provider registers Lua and that its contexts run.
+`LuaTestSupport.hpp` is the engine side (one topic per contract, a lease object) and the fixture. The mod system
+end to end runs in the game: see the launch proof in the story.
+
+## Lua known limits
+
+- A Lua function passed to the engine is held by a registry reference; a script that keeps thousands of
+  subscriptions pays for them in its memory budget.
+- `load` with a function chunk (a reader) is not supported.
+- An empty table is an empty **object**: a field that wants an empty array receives an error that names it.
+- Console commands and variables a script wants to register are not wrapped yet (`Console.RegisterCommand` takes
+  native pointers); the `Console.*` topics that carry a payload are reachable.
+- The Std library has `Maths` only.
+
 ## Known limits
 
-- No language exists yet: `script.languages` is empty until a backend plugin registers one, and no mod can
-  run before then.
+- A mod runs on a registered language: `script.languages` lists them (`Lua` is always there).
 - What a script registers **by name** with a provider on the mod's behalf (a console command through
   `Console.RegisterCommand`, for example) is attributed to the caller module `Mod.<Name>` and released with
-  it; wrappers owned by the language backend arrive with it.
+  it; the Lua backend does not wrap console registration yet (see "Lua known limits").
 - The in-memory filesystem cannot create files through a handle: the `mod.new` test runs on the real disk
   beside the test binary.
 - Console variables and commands, and actor types, are not API functions of their own: they are reachable

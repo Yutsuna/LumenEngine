@@ -13,6 +13,7 @@
 #include <String/String.hpp>
 
 #include <Templates/Expected.hpp>
+#include <Templates/Unexpected.hpp>
 
 namespace Lumen
 {
@@ -50,6 +51,12 @@ namespace Script
     };
 
     template <typename TValue> using TScriptResult = TExpected<TValue, FScriptError>;
+
+    /** @brief The failure of a script operation, ready to return from a function that yields a TScriptResult. */
+    [[nodiscard]] inline TUnexpected<FScriptError> MakeScriptFailure ( const EScriptErrorCode InCode, FString InMessage ) noexcept
+    {
+        return MakeUnexpected( FScriptError{ .Code = InCode, .Message = std::move( InMessage ) } );
+    }
 
     /** @brief Marshaling failures keep the parser's path and message. */
     [[nodiscard]] CORE_EXPORT FScriptError ConvertError ( Lumen::Internal::TErrorTag<FScriptError> InTag,

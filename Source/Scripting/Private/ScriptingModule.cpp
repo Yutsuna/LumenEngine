@@ -16,6 +16,8 @@
 
 #include <String/StringUtils.hpp>
 
+#include <lua.hpp>
+
 #include <format>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogScripting, "Scripting" );
@@ -124,6 +126,9 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FScriptingModule::OnStart
                Runtime::EBusTopicNeed::Optional );
     Subscribe( Topics::Frame::Update, this, &FScriptingModule::OnFrameUpdate, Runtime::EBusTopicNeed::Optional );
     Respond( Topics::Scripting::ExecuteInMod, this, &FScriptingModule::OnExecuteInMod );
+
+    LUMEN_TRY( Languages.Register( LuaLanguage, GetName() ) );
+    LUMEN_LOG_DISPLAY( LogScripting, "Language '{}' registered ({}).", LuaLanguage.GetName(), LUA_RELEASE );
 
     Mods.Discover();
 
