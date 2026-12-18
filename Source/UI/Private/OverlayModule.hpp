@@ -9,6 +9,7 @@
 
 #include <Engine/EngineConfig.hpp>
 #include <Engine/EngineModule.hpp>
+#include <Engine/EnginePlugin.hpp>
 
 #include <Errors/RuntimeError.hpp>
 
@@ -52,10 +53,6 @@ namespace UI
 
     private:
 
-        [[nodiscard]] static FOverlayConfig ReadSettings ( const Runtime::FEngineConfig &InConfig,
-                                                           FStringView InPlugin,
-                                                           Runtime::TRuntimeResult<void> &OutStatus ) noexcept;
-
         void OnSubmitLayer ( const FOverlayLayer &InLayer ) noexcept;
         void OnRemoveLayer ( const FOverlayLayerRemoval &InRemoval ) noexcept;
         [[nodiscard]] FOverlayFontResult OnAcquireFont ( const Runtime::FBusRequestContext &InContext,
@@ -71,8 +68,7 @@ namespace UI
         /** @brief Rewrites the writer slot of the mailbox from the layers, in composite order. */
         void PublishLayers () noexcept;
 
-        Runtime::TRuntimeResult<void> ConfigStatus; /**< Declared before Settings, which reports into it. */
-        FOverlayConfig Settings;
+        Runtime::TPluginSettings<FOverlayConfig> Settings;
         FOverlayLayerStack Layers;
         TSharedPtr<const FFontAtlas> Atlas;
         TSharedPtr<FOverlayRenderFeature::FFrameBuffer> Frames;

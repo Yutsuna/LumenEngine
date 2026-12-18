@@ -1,8 +1,8 @@
 # Module: UI
 
 - **Type:** `Plugin` (static library linked whole into the games listing it in `Plugins`;
-  `Source/UI/meson.build`). It has a `Public/` directory: another plugin (the console view, a later
-  story) builds frames with it and lists `UI` in its `Depends`.
+  `Source/UI/meson.build`). It has a `Public/` directory: another plugin (the view of `DevConsole`)
+  builds frames with it and lists `UI` in its `Depends`.
 - **Depends:** Core, Renderer, Runtime, ShaderCompiler, Shaders (the overlay program) and Content
   (the font). External dependency: FreeType (`freetype2` through pkg-config; `mingw-w64-ucrt-x86_64-freetype`
   in `Scripts/Windows/LumenDeps/Private/Deps.ps1`, `freetype` in `Scripts/Linux/Nix/deps.nix`).
