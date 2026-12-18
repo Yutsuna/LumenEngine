@@ -35,10 +35,17 @@
 - `OverlayFrame.hpp`: `FRenderOverlayFrame` (vertices, `UInt32` indices, draws), `FOverlayVertex` (32 bytes:
   pixel position, UV, premultiplied RGBA), `FOverlayDraw` (a run of indices under one scissor). Defined here:
   the renderer knows nothing about the overlay.
-- `OverlayBuilder.hpp`: `FOverlayBuilder` records `AddRect`, `AddText` (UTF-8 through `DecodeUTF8`; `\n`,
+- `OverlayBuilder.hpp`: `FOverlayBuilder` records `AddRect`, `AddVerticalGradient` / `AddHorizontalGradient`
+  (one quad per gradient with interpolated vertex colors), `AddText` (UTF-8 through `DecodeUTF8`; `\n`,
   `\t`; a malformed byte draws the fallback glyph), `MeasureText`, `PushScissor` / `PopScissor` (nested
   scissors intersect). Coordinates are pixels, origin top-left, y down; colors are straight RGBA, the builder
   premultiplies. `Reset` keeps the capacity, so a frame rebuilt every tick stops allocating.
+- `ColorPalette.hpp`: `FCatppuccinPalette` and the four official flavors in `UI::Catppuccin` (`Latte`, `Frappe`,
+  `Macchiato`, `Mocha`), 26 `Maths::FColor` entries each built with `FColor::FromHex`.
+- `Theme.hpp`: `FTheme`, the semantic color roles a surface draws with (`Background`, `BackgroundAlt`,
+  `BackgroundDeep`, `Surface`, `Border`, `Control`, `Accent`, `AccentSecondary`, `Text`, `TextMuted`, `Error`,
+  `Warning`, `Success`), and the built-in themes `UI::Themes::CatppuccinLatte`, `CatppuccinFrappe`,
+  `CatppuccinMacchiato` and `CatppuccinMocha`.
 - `OverlayRenderFeature.hpp`: `FOverlayRenderFeature`, an `IRenderFeature` registered as a post feature. It
   reads the newest frame of a `Thread::TTripleBuffer<FRenderOverlayFrame>` (the producer writes on the game
   thread, `Record` reads on the render thread), keeps drawing the last frame until a newer one arrives, and
@@ -72,12 +79,15 @@ accumulation history.
 ## Tests (`Source/UI/Tests/Functional/UI/`)
 
 - `FontAtlasTests`: ranges, glyph coverage, fallback, solid texel, scaling, determinism, every failure path.
-- `OverlayBuilderTests`: quads, premultiplication, scissor splitting and intersection, text advance, UTF-8,
-  tabs, newlines, measuring, stable capacity after `Reset`.
+- `ThemeTests`: every Catppuccin flavor against its official hex values, semantic role mapping of the built-in
+  themes.
+- `OverlayBuilderTests`: quads, premultiplication, vertical and horizontal gradients (one quad, endpoint colors),
+  scissor splitting and intersection, text advance, UTF-8, tabs, newlines, measuring, stable capacity after
+  `Reset`.
 - `OverlayLayerStackTests`: order, ties, replacement, index and draw rebasing, removal.
 - `OverlayRenderFeatureTests`: a real renderer on the headless OpenGL device, read back pixel by pixel:
-  rectangles, premultiplied blending, scissor, text confined to its cells, an empty frame. OpenGL reads the
-  target back bottom row first: the tests flip it.
+  rectangles, premultiplied blending, scissor, gradient interpolation, text confined to its cells, an empty
+  frame. OpenGL reads the target back bottom row first: the tests flip it.
 - `OverlayModuleTests`: a real headless run: the post feature is registered with the first layer and released
   with the last (probed through the renderer's unique post-feature names), font acquisition, a disabled
   config.

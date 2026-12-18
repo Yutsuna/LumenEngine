@@ -30,6 +30,7 @@
 | `HistoryLines` | `256` | Executed lines kept for `history`; `0` keeps none. |
 | `LogQueueCapacity` | `1024` | Log messages waiting for the next frame; the excess is dropped and counted. |
 | `HistoryFile` | empty | Where the history is kept between runs (loaded at start, saved at stop); empty keeps it in memory. |
+| `Theme` | `Mocha` | Catppuccin flavor of the view: `Latte`, `Frappe`, `Macchiato` or `Mocha` (case-insensitive; an unknown name fails the start). |
 | `ToggleKeys` | `["GraveAccent"]` | Keys that open and close the view, by **physical** position: the key above Tab on any layout (`²` in AZERTY, `` ` `` in QWERTY). |
 | `ScrollbackLines` | `2048` | Output lines the view keeps; the oldest go first. |
 
@@ -94,9 +95,13 @@
 - `ConsoleScrollback`: bounded ring of output lines wrapped to a grid; scrolled up, the rows on screen stay put
   while new lines arrive.
 - `ConsoleTextLayout`: counting cells and wrapping UTF-8 text.
+- `ConsoleStyle`: maps a `UI::FTheme` to the console's color roles (`FConsoleTheme`) and groups the layout
+  metrics (`FConsoleMetrics`: curtain share, margins, caret and scroll-bar widths, suggestion box);
+  `MakeConsoleStyle` defaults to `UI::Themes::CatppuccinMocha`. `ConsoleViewModule` resolves the configured
+  `Theme` flavor to a built-in theme.
 - `ConsolePainter`: lays the scene out with `UI::FOverlayBuilder` (output, scroll bar, input line, caret,
-  suggestions) over 40 % of the window, in the Catppuccin Mocha palette (dark vertical gradient, Mauve-to-Blue
-  accent edge).
+  suggestions) over 40 % of the window, using the colors and metrics of its `FConsoleStyle` (vertical
+  curtain and input gradients as single quads, accent-to-secondary edge). It contains layout only.
 
 | Key | Effect |
 | --- | --- |
@@ -110,9 +115,10 @@
 
 ## Tests (`Source/DevConsole/Tests/Functional/`)
 
-`View/`: one suite per piece of the view, and `ConsoleViewModuleTests.cpp`, the view on a headless bus against a
-played console, overlay and input (toggle and swallowed text, capture taken and given back, every key above, layer
-submitted and removed, no font).
+`View/`: one suite per piece of the view, `ConsoleStyleTests.cpp` (theme role mapping, default style, every
+flavor), and `ConsoleViewModuleTests.cpp`, the view on a headless bus against a played console, overlay and input
+(toggle and swallowed text, capture taken and given back, every key above, layer submitted and removed, no font,
+configured theme and rejected unknown flavor).
 
 `Console/`: `ConsoleInputModeTests.cpp` (a raw command takes the line as written and must start it, the mode routes lines until
 `.exit`, the prompt follows, the mode ends with the owner, Tab on names and on the command's text), tokenizer,
