@@ -113,6 +113,14 @@ namespace Runtime
                                                           EBusTopicNeed InNeed,
                                                           TUniquePtr<Internal::FModuleBinding> InContext ) noexcept;
 
+            /**
+             * @brief Sends the release of InReleaseTopic now instead of at stop.
+             * @details For a provider registering with itself: the automatic release goes out after
+             *          its subscriptions are gone, where nobody would receive it. Call it from
+             *          OnStopImpl, while the provider still listens. No-op when nothing is owed.
+             */
+            void Release ( const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic ) noexcept;
+
         private:
 
             friend class FEngineModule;

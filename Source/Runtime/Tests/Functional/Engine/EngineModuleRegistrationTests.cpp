@@ -94,6 +94,53 @@ namespace
         Bool bFail = false;
     };
 
+    /** @brief A provider that registers with itself, as the console does for its builtins. */
+    class FSelfProvider final : public Runtime::FEngineModule
+    {
+    public:
+
+        explicit FSelfProvider ( Runtime::FEngineBus &InBus ) noexcept : FEngineModule( InBus, "Self" )
+        {
+            /* */
+        }
+
+        TVector<FString> Released;
+        UInt32 EarlyReleases = 0U;
+        UInt32 RegisterCount = 0U;
+
+    protected:
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
+        {
+            Respond( RegisterThing, this, &FSelfProvider::OnRegister );
+            Subscribe( UnregisterThings, this, &FSelfProvider::OnUnregister );
+            LUMEN_TRY(
+                RegisterWithProvider( RegisterThing, FRegisterThing{}, UnregisterThings, Runtime::EBusTopicNeed::Required ) );
+            return {};
+        }
+
+        void OnStopImpl () noexcept override
+        {
+            GetProviderScope().Release( UnregisterThings );
+            EarlyReleases = static_cast<UInt32>( Released.size() );
+            GetProviderScope().Release( UnregisterThings );
+        }
+
+    private:
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnRegister ( const Runtime::FBusRequestContext &,
+                                                                 const FRegisterThing & ) noexcept
+        {
+            ++RegisterCount;
+            return {};
+        }
+
+        void OnUnregister ( const FServiceOwnerRelease &InOwner ) noexcept
+        {
+            Released.push_back( InOwner.Owner );
+        }
+    };
+
     struct FTickCounter final
     {
         void OnTick ( const Runtime::FBusFrameTick & ) noexcept
@@ -160,6 +207,19 @@ LUMEN_TEST( FEngineModule_ProviderRegistration, ReleasesOncePerProviderTopicOnSt
 
     LUMEN_CHECK_EQ( Provider.Released.size(), 1ULL );
     LUMEN_CHECK_TRUE( Provider.Released[0ULL] == "Client" );
+}
+
+LUMEN_TEST( FEngineModule_ProviderRegistration, AProviderCanReleaseItsOwnRegistrationsBeforeItsSubscriptionsGo )
+{
+    Runtime::FEngineBus Bus;
+    FSelfProvider Provider{ Bus };
+    LUMEN_CHECK_HAS_VALUE( Provider.OnStart() );
+    LUMEN_CHECK_EQ( Provider.Released.size(), 0ULL );
+
+    Provider.OnStop();
+    LUMEN_CHECK_EQ( Provider.EarlyReleases, 1U );
+    LUMEN_CHECK_EQ( Provider.Released.size(), 1ULL );
+    LUMEN_CHECK_TRUE( Provider.Released[0ULL] == "Self" );
 }
 
 LUMEN_TEST( FEngineModule_ProviderRegistration, FailedStartReleases )
