@@ -105,7 +105,8 @@ Lumen::DevConsole::FConsoleBusCommands::OnCall ( const FCallArguments &InArgumen
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString> Lumen::DevConsole::FConsoleBusCommands::OnHandles ( const FNoArguments & ) noexcept
+Lumen::Script::TScriptResult<Lumen::FString>
+Lumen::DevConsole::FConsoleBusCommands::OnHandles ( const Runtime::FConsoleNoArguments & ) noexcept
 {
     if ( Handles.GetCount() == 0ULL )
     {

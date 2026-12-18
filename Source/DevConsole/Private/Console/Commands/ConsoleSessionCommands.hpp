@@ -7,7 +7,6 @@
 
 #include <Core/CoreTypes.hpp>
 
-#include <Console/Commands/ConsoleNoArguments.hpp>
 #include <Console/ConsoleHistory.hpp>
 #include <Console/ConsoleInterpreter.hpp>
 #include <Console/ConsoleRegistrar.hpp>
@@ -65,8 +64,8 @@ namespace DevConsole
     private:
 
         [[nodiscard]] Script::TScriptResult<FString> OnEcho ( const FEchoArguments &InArguments ) noexcept;
-        [[nodiscard]] Script::TScriptResult<FString> OnClear ( const FNoArguments &InArguments ) noexcept;
-        [[nodiscard]] Script::TScriptResult<FString> OnHistory ( const FNoArguments &InArguments ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FString> OnClear ( const Runtime::FConsoleNoArguments &InArguments ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FString> OnHistory ( const Runtime::FConsoleNoArguments &InArguments ) noexcept;
         [[nodiscard]] Script::TScriptResult<FString> OnExec ( const FExecArguments &InArguments ) noexcept;
 
         FConsoleInterpreter &Interpreter;
