@@ -1,6 +1,7 @@
--- Lumen standard library: Maths.
--- Pure Lua vector and matrix helpers shared by every mod; no engine call is made here.
--- Vectors are arrays { X, Y, Z }; matrices are column-major arrays of 16 numbers.
+--[[
+-- @file Maths.lua
+-- @brief Lumen standard Maths standard library.
+]]
 
 local Maths = {}
 
@@ -53,30 +54,27 @@ function Maths.Clamp (Value, Minimum, Maximum)
 end
 
 function Maths.Identity ()
-    return { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }
+    return { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } }
 end
 
 function Maths.Translate (X, Y, Z)
-    local Matrix = Maths.Identity()
-    Matrix[13], Matrix[14], Matrix[15] = X, Y, Z
-    return Matrix
+    return { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { X, Y, Z, 1 } }
 end
 
 function Maths.ScaleMatrix (X, Y, Z)
-    local Matrix = Maths.Identity()
-    Matrix[1], Matrix[6], Matrix[11] = X, Y, Z
-    return Matrix
+    return { { X, 0, 0, 0 }, { 0, Y, 0, 0 }, { 0, 0, Z, 0 }, { 0, 0, 0, 1 } }
 end
 
 function Maths.Multiply (Left, Right)
     local Result = {}
-    for Column = 0, 3 do
-        for Row = 0, 3 do
+    for Column = 1, 4 do
+        Result[Column] = {}
+        for Row = 1, 4 do
             local Sum = 0.0
-            for Inner = 0, 3 do
-                Sum = Sum + Left[Inner * 4 + Row + 1] * Right[Column * 4 + Inner + 1]
+            for Inner = 1, 4 do
+                Sum = Sum + Left[Inner][Row] * Right[Column][Inner]
             end
-            Result[Column * 4 + Row + 1] = Sum
+            Result[Column][Row] = Sum
         end
     end
     return Result

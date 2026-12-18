@@ -444,13 +444,23 @@ foreach ModuleDefinition : ModuleDefinitions
             link_whole : ModuleTarget,
             dependencies : TargetDependencies,
         )
-        RequiredDependencies = []
+        # Everything a composition of this plugin needs: its requirements and, plugins being declared after theirs,
+        # what those need in turn.
+        AllRequiredPlugins = []
         foreach RequiredName : RequiredPlugins
+            foreach TransitiveName : GlobalPluginRequirements.get(RequiredName) + [ RequiredName ]
+                if not AllRequiredPlugins.contains(TransitiveName)
+                    AllRequiredPlugins += TransitiveName
+                endif
+            endforeach
+        endforeach
+        RequiredDependencies = []
+        foreach RequiredName : AllRequiredPlugins
             RequiredDependencies += GlobalPluginDependencies.get(RequiredName)
         endforeach
         ModuleTestDependency = declare_dependency(dependencies : [ WholeDependency ] + RequiredDependencies)
         GlobalPluginDependencies += { ModuleName : WholeDependency }
-        GlobalPluginRequirements += { ModuleName : RequiredPlugins }
+        GlobalPluginRequirements += { ModuleName : AllRequiredPlugins }
 
     elif ModuleType == 'SharedLibrary'
         ExportConfiguration = configuration_data()
