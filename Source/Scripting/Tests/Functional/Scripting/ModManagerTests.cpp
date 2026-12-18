@@ -387,6 +387,12 @@ LUMEN_TEST( ModManager, TheConsoleRunsChunksInTheAttachedModWithItsPermissions )
             LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.attach", { "Missing" } ), "no mod named" ) );
             LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.attach", { "Scripty" } ), "runs in the mod Scripty" ) );
 
+            /** NOTE: `lua` follows the attachment: the prompt names the mod, and the text runs in its context. */
+            LUMEN_CHECK_EQ( World.Console->PromptOf( "lua" ), FString( "Scripty:fake>" ) );
+            const auto Typed = World.Console->RunValue( "lua", { "Tests.Double {\"Value\":4}" } );
+            LUMEN_CHECK_HAS_VALUE( Typed );
+            LUMEN_CHECK_TRUE( Typed->Kind == Parser::EValueKind::Object );
+
             const auto Echo = Bus.Request( Topics::Scripting::ExecuteInMod, Execute( "Tests.Double {\"Value\":4}" ) );
             LUMEN_CHECK_HAS_VALUE( Echo );
             LUMEN_CHECK_HAS_VALUE( *Echo );
@@ -412,9 +418,14 @@ LUMEN_TEST( ModManager, TheConsoleRunsChunksInTheAttachedModWithItsPermissions )
         if ( InFrame == 6U )
         {
             LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.detach" ), "Detached from the mod Scripty" ) );
-            const auto Nowhere = Bus.Request( Topics::Scripting::ExecuteInMod, Execute( "Tests.Double 1" ) );
-            LUMEN_CHECK_HAS_VALUE( Nowhere );
-            LUMEN_CHECK_TRUE( ( *Nowhere ).Error().Code == Script::EScriptErrorCode::Unavailable );
+            LUMEN_CHECK_EQ( World.Console->PromptOf( "lua" ), FString( "lua>" ) );
+
+            /** NOTE: Attached to nothing, a chunk runs in the console's own context, not in a mod. */
+            const auto Own = Bus.Request( Topics::Scripting::ExecuteInMod, Execute( "return 6 * 7" ) );
+            LUMEN_CHECK_HAS_VALUE( Own );
+            LUMEN_CHECK_HAS_VALUE( *Own );
+            LUMEN_CHECK_EQ( ( *Own )->Values.size(), 1ULL );
+            LUMEN_CHECK_EQ( ( *Own )->Values.front().Magnitude, 42ULL );
         }
     } );
 }

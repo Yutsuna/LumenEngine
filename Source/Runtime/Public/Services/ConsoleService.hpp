@@ -35,6 +35,12 @@ enum class EConsoleFlags : UInt8
 {
     None  = 0U,
     Cheat = 1U << 0U, /**< Listed and usable only when the console enables cheats. */
+
+    /**
+     * Takes the rest of the line verbatim as its one argument: no tokens, no quotes, no ';' separator. Such a command
+     * must start the line, and without text it enters its input mode when it has a prompt (see GetPrompt).
+     */
+    RawLine = 1U << 1U,
 };
 
 LUMEN_ENUM_FLAGS( EConsoleFlags )
@@ -77,6 +83,16 @@ struct FConsoleCommandRegistration final
     void *Context       = nullptr;
 
     Script::TScriptResult<Script::FValue> ( *Execute )( void *InContext, TSpan<const FString> InArguments ) noexcept = nullptr;
+
+    /**
+     * @brief The prompt of the input mode of a RawLine command; null: the command has no mode.
+     * @details Entering the mode (the command typed without text) sends every following line to the command as its text,
+     *          until `.exit`. The prompt is read again after each line, so it may follow the command's own state.
+     */
+    FString ( *GetPrompt )( void *InContext ) noexcept = nullptr;
+
+    /** @brief Appends the completions of the text of a RawLine command (the text only, not its name); may be null. */
+    void ( *Complete )( void *InContext, FStringView InText, TVector<FString> &OutCompletions ) noexcept = nullptr;
 };
 
 /**
@@ -120,6 +136,15 @@ struct FConsoleToggle final
 };
 
 /**
+ * @struct FConsolePrompt
+ * @brief What the input line shows before the text: `>` for the console, the prompt of the mode when in one.
+ */
+struct FConsolePrompt final
+{
+    FString Text = ">";
+};
+
+/**
  * @struct FConsoleVisibility
  * @brief Whether the console view is open.
  */
@@ -157,6 +182,17 @@ namespace Topics
         /** @brief Executes one console line and returns its printed answer. */
         inline constexpr Runtime::TBusRequestTopic<FString, Script::TScriptResult<FString>> Execute = {
             .Name = "Console.Execute",
+        };
+
+        /** @brief Completions of a line, as a view offers them on Tab: the whole line comes back for each candidate. */
+        inline constexpr Runtime::TBusRequestTopic<FString, TVector<FString>> Complete = {
+            .Name = "Console.Complete",
+        };
+
+        /** @brief Retained: the prompt of the input line, which follows the input mode. */
+        inline constexpr Runtime::TBusEventTopic<FConsolePrompt> PromptChanged = {
+            .Name      = "Console.PromptChanged",
+            .Retention = Runtime::EBusTopicRetention::Latest,
         };
 
         /** @brief Every line the console appends, in order. */

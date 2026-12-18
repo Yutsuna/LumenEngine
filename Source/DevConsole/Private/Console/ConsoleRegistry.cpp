@@ -87,11 +87,13 @@ Lumen::DevConsole::FConsoleRegistry::RegisterCommand ( const FStringView InOwner
     }
 
     FConsoleCommand Entry{
-        .Help    = FString( InRegistration.Help ),
-        .Usage   = InRegistration.Usage,
-        .Flags   = InRegistration.Flags,
-        .Context = InRegistration.Context,
-        .Execute = InRegistration.Execute,
+        .Help      = FString( InRegistration.Help ),
+        .Usage     = InRegistration.Usage,
+        .Flags     = InRegistration.Flags,
+        .Context   = InRegistration.Context,
+        .Execute   = InRegistration.Execute,
+        .GetPrompt = InRegistration.GetPrompt,
+        .Complete  = InRegistration.Complete,
     };
     const auto Registered = Commands.Register( InRegistration.Name, InOwner, std::move( Entry ), NeverShared );
     if ( not Registered )

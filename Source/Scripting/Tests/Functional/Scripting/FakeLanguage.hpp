@@ -103,6 +103,13 @@ namespace Tests
             return Results;
         }
 
+        /** @brief The fake language has no expressions: a chunk is a chunk. */
+        [[nodiscard]] Script::TScriptResult<TVector<Script::FValue>> Evaluate ( const FStringView InSource,
+                                                                                const FStringView InChunkName ) noexcept override
+        {
+            return Execute( InSource, InChunkName );
+        }
+
         [[nodiscard]] Bool HasHook ( const FStringView InName ) const noexcept override
         {
             if ( Log == nullptr )

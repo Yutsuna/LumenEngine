@@ -52,6 +52,9 @@ namespace Lua
         [[nodiscard]] Script::TScriptResult<TVector<Script::FValue>> Execute ( FStringView InSource,
                                                                                FStringView InChunkName ) noexcept override;
 
+        [[nodiscard]] Script::TScriptResult<TVector<Script::FValue>> Evaluate ( FStringView InSource,
+                                                                                FStringView InChunkName ) noexcept override;
+
         [[nodiscard]] Bool HasHook ( FStringView InName ) const noexcept override;
 
         [[nodiscard]] Script::TScriptResult<Script::FValue>
@@ -72,6 +75,10 @@ namespace Lua
         /** @} */
 
     private:
+
+        /** @brief Compiles InSource (as `return InSource` first when bAsExpression and that compiles) and runs it. */
+        [[nodiscard]] Script::TScriptResult<TVector<Script::FValue>>
+        Run ( FStringView InSource, FStringView InChunkName, Bool bInAsExpression ) noexcept;
 
         Scripting::FScriptContextDesc Desc;
         FLuaLanguage &Language;

@@ -29,6 +29,9 @@ namespace Scripting
 
         Bool bLoadMods = true; /**< Load the installed mods at the first frame (`mod.load` works either way). */
 
+        /** The language of the console's own context (`lua`, `run`), when no mod is attached: a registered language name. */
+        FString ConsoleLanguage = "Lua";
+
         /** Directories holding one sub-directory per mod; new mods go in the first. Empty: `<exe>/Mods`. */
         TVector<FString> ModRoots;
 

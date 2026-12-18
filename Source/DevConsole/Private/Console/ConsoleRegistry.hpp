@@ -53,6 +53,9 @@ namespace DevConsole
 
         Script::TScriptResult<Script::FValue> ( *Execute )( void *InContext,
                                                             TSpan<const FString> InArguments ) noexcept = nullptr;
+
+        FString ( *GetPrompt )( void *InContext ) noexcept                                                   = nullptr;
+        void ( *Complete )( void *InContext, FStringView InText, TVector<FString> &OutCompletions ) noexcept = nullptr;
     };
 
     /**

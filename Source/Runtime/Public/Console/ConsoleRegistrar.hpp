@@ -20,6 +20,8 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
+#include <Templates/Vector.hpp>
+
 namespace Lumen
 {
 
@@ -73,6 +75,22 @@ namespace Runtime
                   TSelf *InSelf,
                   Script::TScriptResult<FString> ( TSelf::*InHandler )( const TArguments &InArguments ) noexcept,
                   EConsoleFlags InFlags = EConsoleFlags::None ) noexcept;
+
+        /**
+         * @brief Exposes a command that takes the rest of the line as written (a script chunk), with an input mode.
+         * @details InHandler receives the text after the command name, trimmed on the left; it is empty when the
+         *          command is typed alone, which enters the mode: every following line is the text of this command,
+         *          shown with InPrompt, until `.exit`. InComplete adds the completions of the text (may be null).
+         */
+        template <typename TSelf>
+        [[nodiscard]] TRuntimeResult<void>
+        RawCommand ( FStringView InName,
+                     FStringView InHelp,
+                     TSelf *InSelf,
+                     Script::TScriptResult<Script::FValue> ( TSelf::*InHandler )( FStringView InText ) noexcept,
+                     FString ( TSelf::*InPrompt )() const noexcept,
+                     void ( TSelf::*InComplete )( FStringView InText, TVector<FString> &OutCompletions ) const noexcept,
+                     EConsoleFlags InFlags = EConsoleFlags::None ) noexcept;
 
     private:
 

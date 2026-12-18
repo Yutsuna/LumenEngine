@@ -244,4 +244,87 @@ LUMEN_TEST( FConsoleRegistrar_Registration, RefusalIsReturnedAndAbsentConsoleIsI
     LUMEN_CHECK_HAS_ERROR( Client.Registration );
 }
 
+namespace
+{
+
+    /** @brief A module with one raw-line command: the text arrives as written, and the command names its input mode. */
+    class FRawClient final : public Runtime::FEngineModule
+    {
+    public:
+
+        explicit FRawClient ( Runtime::FEngineBus &InBus ) noexcept : FEngineModule( InBus, "RawClient" )
+        {
+            /* */
+        }
+
+        FString Text;
+        Runtime::TRuntimeResult<void> Registration{};
+
+    protected:
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
+        {
+            Runtime::FConsoleRegistrar Console{ GetProviderScope() };
+            Registration = Console.RawCommand( "script", "Runs text.", this, &FRawClient::OnText, &FRawClient::GetPrompt,
+                                               &FRawClient::Complete, EConsoleFlags::Cheat );
+            return {};
+        }
+
+    private:
+
+        [[nodiscard]] Script::TScriptResult<Script::FValue> OnText ( const FStringView InText ) noexcept
+        {
+            Text = FString( InText );
+            return Script::FValue::MakeString( FString( "ran " ) + Text );
+        }
+
+        [[nodiscard]] FString GetPrompt () const noexcept
+        {
+            return "script>";
+        }
+
+        void Complete ( const FStringView InText, TVector<FString> &OutCompletions ) const noexcept
+        {
+            OutCompletions.emplace_back( FString( InText ) + "!" );
+        }
+    };
+
+} // namespace
+
+LUMEN_TEST( FConsoleRegistrar_RawCommand, TakesTheTextAsWrittenAndNamesItsInputMode )
+{
+    Runtime::FEngineBus Bus;
+    Tests::FConsoleStub Console{ Bus };
+    FRawClient Client{ Bus };
+    LUMEN_CHECK_HAS_VALUE( Console.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Client.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Client.Registration );
+    LUMEN_CHECK_EQ( Console.Commands.size(), 1ULL );
+
+    const FConsoleCommandRegistration &Registration = Console.Commands.front().Registration;
+    LUMEN_CHECK_TRUE( ( Registration.Flags & EConsoleFlags::RawLine ) != EConsoleFlags::None );
+    LUMEN_CHECK_TRUE( ( Registration.Flags & EConsoleFlags::Cheat ) != EConsoleFlags::None );
+
+    /** NOTE: One token, whatever it holds: `x=1` is not a named argument here. */
+    const TVector<FString> Tokens = { "x = 1; y" };
+    const auto Answer             = Registration.Execute( Registration.Context, Tokens );
+    LUMEN_CHECK_HAS_VALUE( Answer );
+    LUMEN_CHECK_EQ( Answer->Text, FString( "ran x = 1; y" ) );
+
+    /** NOTE: No token at all is the command typed alone: its text is empty. */
+    LUMEN_CHECK_HAS_VALUE( Registration.Execute( Registration.Context, {} ) );
+    LUMEN_CHECK_TRUE( Client.Text.empty() );
+
+    LUMEN_CHECK_TRUE( Registration.GetPrompt != nullptr );
+    LUMEN_CHECK_EQ( Registration.GetPrompt( Registration.Context ), FString( "script>" ) );
+
+    TVector<FString> Completions;
+    Registration.Complete( Registration.Context, "ab", Completions );
+    LUMEN_CHECK_EQ( Completions.size(), 1ULL );
+    LUMEN_CHECK_EQ( Completions.front(), FString( "ab!" ) );
+
+    Client.OnStop();
+    Console.OnStop();
+}
+
 } // namespace Lumen

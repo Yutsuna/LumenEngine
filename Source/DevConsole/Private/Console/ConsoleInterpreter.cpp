@@ -13,6 +13,8 @@
 
 #include <Core/NonCopyable.hpp>
 
+#include <String/StringUtils.hpp>
+
 #include <format>
 
 /**
@@ -23,6 +25,12 @@ namespace
 {
 
 inline constexpr Lumen::USize MaxSuggestions = 5ULL;
+
+/** @brief Typed on its own, it leaves the input mode. */
+inline constexpr Lumen::FStringView ExitModeLine = ".exit";
+
+/** @brief The prompt outside any input mode. */
+inline constexpr Lumen::FStringView DefaultPrompt = ">";
 
 /* */
 
@@ -72,6 +80,32 @@ Lumen::DevConsole::FConsoleExecution Lumen::DevConsole::FConsoleInterpreter::Exe
     }
     const FDepthScope NestingScope( Depth );
 
+    /**
+     * INFO: A statement may register or release entries, its own included: they are destroyed once the
+     *       scope closes.
+     */
+    const FConsoleRegistry::FDispatchScope DispatchScope = Registry.BeginDispatch();
+    if ( not ModeName.empty() )
+    {
+        return ExecuteInMode( InLine );
+    }
+
+    FStringView RawName;
+    FStringView RawText;
+    if ( const FConsoleCommand *const Raw = FindRawCommand( InLine, RawName, RawText ); Raw != nullptr )
+    {
+        Script::TScriptResult<FString> Answer = ExecuteRawCommand( RawName, *Raw, RawText );
+        if ( not Answer )
+        {
+            Execution.Error.Emplace( std::move( Answer ).Error() );
+        }
+        else if ( not Answer->empty() )
+        {
+            Execution.Answers.push_back( std::move( *Answer ) );
+        }
+        return Execution;
+    }
+
     Script::TScriptResult<TVector<FConsoleStatement>> Statements = TokenizeConsoleLine( InLine );
     if ( not Statements )
     {
@@ -79,11 +113,6 @@ Lumen::DevConsole::FConsoleExecution Lumen::DevConsole::FConsoleInterpreter::Exe
         return Execution;
     }
 
-    /**
-     * INFO: A statement may register or release entries, its own included: they are destroyed once the
-     *       scope closes.
-     */
-    const FConsoleRegistry::FDispatchScope DispatchScope = Registry.BeginDispatch();
     for ( const FConsoleStatement &Statement : *Statements )
     {
         Script::TScriptResult<FString> Answer = ExecuteStatement( Statement );
@@ -98,6 +127,100 @@ Lumen::DevConsole::FConsoleExecution Lumen::DevConsole::FConsoleInterpreter::Exe
         }
     }
     return Execution;
+}
+
+/* */
+
+Lumen::FString Lumen::DevConsole::FConsoleInterpreter::GetPrompt () noexcept
+{
+    if ( not ModeName.empty() )
+    {
+        const FConsoleCommand *const Command = Registry.FindCommand( ModeName );
+        if ( Command != nullptr and Command->GetPrompt != nullptr )
+        {
+            return Command->GetPrompt( Command->Context );
+        }
+
+        /** NOTE: The command left (its module stopped): so does the mode. */
+        ModeName.clear();
+    }
+    return FString( DefaultPrompt );
+}
+
+/* */
+
+Lumen::TVector<Lumen::FString> Lumen::DevConsole::FConsoleInterpreter::Complete ( const FStringView InLine ) noexcept
+{
+    TVector<FString> Completions;
+    const FConsoleRegistry::FDispatchScope DispatchScope = Registry.BeginDispatch();
+
+    /** NOTE: Each command answers with candidates for its text; the caller gets whole lines, prefix included. */
+    const auto Extend = [&Completions] ( const FStringView InPrefix, const TVector<FString> &InCandidates ) noexcept
+    {
+        for ( const FString &Candidate : InCandidates )
+        {
+            Completions.push_back( FString( InPrefix ) + Candidate );
+        }
+    };
+
+    if ( not ModeName.empty() )
+    {
+        const FConsoleCommand *const Command = Registry.FindCommand( ModeName );
+        if ( Command != nullptr and Command->Complete != nullptr )
+        {
+            TVector<FString> Candidates;
+            Command->Complete( Command->Context, InLine, Candidates );
+            Extend( {}, Candidates );
+        }
+        return Completions;
+    }
+
+    const FStringView Line = InLine.substr( SkipWhitespace( InLine ) );
+    const USize NameEnd    = Line.find_first_of( " \t" );
+
+    FStringView RawName;
+    FStringView RawText;
+    const FConsoleCommand *const Raw = FindRawCommand( InLine, RawName, RawText );
+    if ( Raw != nullptr and NameEnd != FStringView::npos )
+    {
+        if ( Raw->Complete != nullptr )
+        {
+            const FStringView Typed = Line.substr( NameEnd + SkipWhitespace( Line.substr( NameEnd ) ) );
+            TVector<FString> Candidates;
+            Raw->Complete( Raw->Context, Typed, Candidates );
+            Extend( InLine.substr( 0ULL, InLine.size() - Typed.size() ), Candidates );
+        }
+        return Completions;
+    }
+
+    if ( NameEnd == FStringView::npos )
+    {
+        TVector<FString> Names;
+        Registry.ForEachAllowed(
+            [this] ( const EConsoleFlags InFlags ) noexcept
+        {
+            return IsAllowed( InFlags );
+        }, [&Names] ( const FStringView InEntryName, const auto & ) noexcept
+        {
+            Names.emplace_back( InEntryName );
+        } );
+        Extend( InLine.substr( 0ULL, InLine.size() - Line.size() ), CompleteConsolePrefix( Names, Line ) );
+        return Completions;
+    }
+
+    /** NOTE: A variable that lists its values completes the value being typed. */
+    const FConsoleVariable *const Variable = Registry.FindVariable( Line.substr( 0ULL, NameEnd ) );
+    if ( Variable != nullptr and IsAllowed( Variable->Flags ) and Variable->ListValues != nullptr )
+    {
+        const FStringView Typed = Line.substr( NameEnd + 1ULL );
+        if ( Typed.find_first_of( " \t" ) == FStringView::npos )
+        {
+            TVector<FString> Values;
+            Variable->ListValues( Variable->Context, Values );
+            Extend( InLine.substr( 0ULL, InLine.size() - Typed.size() ), CompleteConsolePrefix( Values, Typed ) );
+        }
+    }
+    return Completions;
 }
 
 /* */
@@ -165,6 +288,85 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::DevConsole::FConsoleInterpre
  * Private
  */
 
+const Lumen::DevConsole::FConsoleCommand *Lumen::DevConsole::FConsoleInterpreter::FindRawCommand ( const FStringView InLine,
+                                                                                                   FStringView &OutName,
+                                                                                                   FStringView &OutText ) noexcept
+{
+    const FStringView Line = InLine.substr( SkipWhitespace( InLine ) );
+    const USize NameEnd    = Line.find_first_of( " \t" );
+    OutName                = Line.substr( 0ULL, NameEnd );
+    OutText                = NameEnd == FStringView::npos ? FStringView{} : TrimBlanks( Line.substr( NameEnd ) );
+
+    const FConsoleCommand *const Command = Registry.FindCommand( OutName );
+    const Bool bRaw = Command != nullptr and ( Command->Flags & EConsoleFlags::RawLine ) != EConsoleFlags::None;
+    return bRaw ? Command : nullptr;
+}
+
+/* */
+
+Lumen::DevConsole::FConsoleExecution Lumen::DevConsole::FConsoleInterpreter::ExecuteInMode ( const FStringView InLine ) noexcept
+{
+    FConsoleExecution Execution;
+    const FString Mode = ModeName;
+    if ( TrimBlanks( InLine ) == ExitModeLine )
+    {
+        ModeName.clear();
+        Execution.Answers.push_back( std::format( "left the {} mode", Mode ) );
+        return Execution;
+    }
+
+    const FConsoleCommand *const Command = Registry.FindCommand( Mode );
+    if ( Command == nullptr )
+    {
+        ModeName.clear();
+        Execution.Error.Emplace( Script::FScriptError{ .Code    = Script::EScriptErrorCode::Unavailable,
+                                                       .Message = std::format( "'{}' is gone: back to the console", Mode ) } );
+        return Execution;
+    }
+
+    Script::TScriptResult<FString> Answer = ExecuteRawCommand( Mode, *Command, InLine );
+    if ( not Answer )
+    {
+        Execution.Error.Emplace( std::move( Answer ).Error() );
+    }
+    else if ( not Answer->empty() )
+    {
+        Execution.Answers.push_back( std::move( *Answer ) );
+    }
+    return Execution;
+}
+
+/* */
+
+Lumen::Script::TScriptResult<Lumen::FString> Lumen::DevConsole::FConsoleInterpreter::ExecuteRawCommand (
+    const FStringView InName, const FConsoleCommand &InCommand, const FStringView InText ) noexcept
+{
+    if ( not IsAllowed( InCommand.Flags ) )
+    {
+        return MakeConsoleRefusal( Script::EScriptErrorCode::PermissionDenied,
+                                   std::format( "'{}' is a cheat command: enable DevConsole.bShowCheats to use it", InName ) );
+    }
+
+    /** NOTE: Typed alone, a command with a prompt takes over the lines that follow. */
+    if ( TrimBlanks( InText ).empty() and ModeName.empty() and InCommand.GetPrompt != nullptr )
+    {
+        ModeName = FString( InName );
+        return FString( std::format( "{} mode: {} leaves it", InName, ExitModeLine ) );
+    }
+
+    /**
+     * INFO: Copied before the call: the command may stop the module that registered it.
+     */
+    void *const Context = InCommand.Context;
+    const auto Execute  = InCommand.Execute;
+    const FString Text( InText );
+
+    LUMEN_EXPECT( Result, Execute( Context, TSpan<const FString>( &Text, 1ULL ) ) );
+    return FormatConsoleValue( Result );
+}
+
+/* */
+
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::DevConsole::FConsoleInterpreter::ExecuteStatement ( const FConsoleStatement &InStatement ) noexcept
 {
@@ -172,6 +374,12 @@ Lumen::DevConsole::FConsoleInterpreter::ExecuteStatement ( const FConsoleStateme
 
     if ( const FConsoleCommand *const Command = Registry.FindCommand( Name ); Command != nullptr )
     {
+        if ( ( Command->Flags & EConsoleFlags::RawLine ) != EConsoleFlags::None )
+        {
+            return MakeConsoleRefusal(
+                Script::EScriptErrorCode::InvalidArguments,
+                std::format( "'{}' takes the rest of the line as written: it must start the line", Name ) );
+        }
         if ( not IsAllowed( Command->Flags ) )
         {
             return MakeConsoleRefusal( Script::EScriptErrorCode::PermissionDenied,

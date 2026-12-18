@@ -48,12 +48,18 @@
   `ReadPluginConfig( Config, Name, Section )`: unknown keys inside a section are errors, a section
   naming no linked plugin is only warned about.
 - `Services/ConsoleService.hpp`: the developer console contract only (`Console.RegisterVariable`,
-  `RegisterCommand`, `UnregisterOwner`, `Execute`, `Output`, `Clear`, `Toggle`, `VisibilityChanged`);
-  the provider is the `DevConsole` plugin (`modules/DevConsole.md`). `Clear` (`FConsoleClear`) is
-  sent by the `clear` command so a view drops what it shows.
+  `RegisterCommand`, `UnregisterOwner`, `Execute`, `Complete`, `Output`, `Clear`, `Toggle`, `VisibilityChanged`,
+  `PromptChanged`); the provider is the `DevConsole` plugin (`modules/DevConsole.md`). `Clear` (`FConsoleClear`) is
+  sent by the `clear` command so a view drops what it shows. `Complete` answers what Tab offers for a line (whole
+  replacement lines); `PromptChanged` (`Latest`, `FConsolePrompt`, `>` by default) carries what the input line shows
+  before the text, which follows the input mode below. `EConsoleFlags::RawLine` marks a command that takes the rest
+  of the line as written (a script chunk: no tokens, quotes or `;`), so it must start the line; typed alone, with a
+  `GetPrompt` in its registration, it puts the console in an **input mode** where every line is that command's text
+  until `.exit`. `Complete` of a registration completes the text of such a command.
 - `Console/ConsoleRegistrar.hpp`: how a module exposes state, included only by modules that do:
   `FConsoleRegistrar Console{ GetProviderScope() };` then `Console.Variable( Name, Help, Self,
-  Getter[, Setter] )` and `Console.Command( Name, Help, Self, Handler )`. Without effect when no
+  Getter[, Setter] )`, `Console.Command( Name, Help, Self, Handler )` and, for a script-like command,
+  `Console.RawCommand( Name, Help, Self, Handler( FStringView Text ), Prompt, Complete )`. Without effect when no
   console responds, released on stop. `Console/ConsoleArguments.hpp` is its untyped half, compiled
   once. `FConsoleNoArguments` is the argument type of a command that takes none.
   Values cross through `Script`; command arguments are the fields of a reflected struct, bound by
@@ -405,7 +411,8 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Console/ConsoleStub.hpp`: `Tests::FConsoleStub`, the console provider played by tests of modules
   that register console state.
 - `Tests/Functional/Console/ConsoleRegistrarTests.cpp`: variables and commands through a stub
-  provider: marshaling, refusals, argument binding, release on stop, absent console.
+  provider: marshaling, refusals, argument binding, release on stop, absent console; a raw-line command
+  (one token as written, `RawLine` flag, prompt, completion).
 - `Tests/Functional/Console/ConsoleArgumentsTests.cpp`: tokens to the argument document.
 - `Tests/Functional/Engine/ScriptBridgeTests.cpp`: the headless providers driven by name only:
   topic listing and schemas, request/send/subscribe, lease release, spawn and post by name.

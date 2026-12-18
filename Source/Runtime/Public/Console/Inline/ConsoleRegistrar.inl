@@ -232,6 +232,60 @@ namespace Runtime
             }
         };
 
+        /* */
+
+        /**
+         * @struct TConsoleRawCommandBinding
+         * @brief Owned {self, handler, prompt, completion} of one raw-line command, erased to a raw context.
+         */
+        template <typename TSelf> struct TConsoleRawCommandBinding final : FModuleBinding
+        {
+            using FHandler  = Script::TScriptResult<Script::FValue> ( TSelf::* )( FStringView ) noexcept;
+            using FPrompt   = FString ( TSelf::* )() const noexcept;
+            using FComplete = void ( TSelf::* )( FStringView, TVector<FString> & ) const noexcept;
+
+            TSelf *Self         = nullptr;
+            FHandler Handler    = nullptr;
+            FPrompt Prompt      = nullptr;
+            FComplete Completer = nullptr;
+
+            TConsoleRawCommandBinding ( TSelf *const InSelf,
+                                        const FHandler InHandler,
+                                        const FPrompt InPrompt,
+                                        const FComplete InComplete ) noexcept
+                : Self( InSelf ), Handler( InHandler ), Prompt( InPrompt ), Completer( InComplete )
+            {
+                /* */
+            }
+
+            /* */
+
+            static Script::TScriptResult<Script::FValue> Execute ( void *const InContext,
+                                                                   const TSpan<const FString> InTokens ) noexcept
+            {
+                const auto *Binding = static_cast<const TConsoleRawCommandBinding *>( InContext );
+
+                /**
+                 * INFO: Copied before the call: the command may stop its module, destroying this binding.
+                 */
+                TSelf *const Self      = Binding->Self;
+                const FHandler Handler = Binding->Handler;
+                return ::Lumen::Invoke( Handler, Self, InTokens.empty() ? FStringView{} : FStringView( InTokens.front() ) );
+            }
+
+            static FString GetPrompt ( void *const InContext ) noexcept
+            {
+                const auto *Binding = static_cast<const TConsoleRawCommandBinding *>( InContext );
+                return ::Lumen::Invoke( Binding->Prompt, std::as_const( *Binding->Self ) );
+            }
+
+            static void Complete ( void *const InContext, const FStringView InText, TVector<FString> &OutCompletions ) noexcept
+            {
+                const auto *Binding = static_cast<const TConsoleRawCommandBinding *>( InContext );
+                ::Lumen::Invoke( Binding->Completer, std::as_const( *Binding->Self ), InText, OutCompletions );
+            }
+        };
+
     } // namespace Internal
 
 } // namespace Runtime
@@ -325,6 +379,43 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FConsoleRegistrar::Command 
         .Flags   = InFlags,
         .Context = Binding.Get(),
         .Execute = &FBinding::Execute,
+    };
+    LUMEN_TRY( Scope.Register( ::Lumen::Topics::Console::RegisterCommand, Registration, ::Lumen::Topics::Console::UnregisterOwner,
+                               EBusTopicNeed::Optional, std::move( Binding ) ) );
+    return {};
+}
+
+/* */
+
+template <typename TSelf>
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FConsoleRegistrar::RawCommand (
+    const FStringView InName,
+    const FStringView InHelp,
+    TSelf *const InSelf,
+    Script::TScriptResult<Script::FValue> ( TSelf::*const InHandler )( FStringView ) noexcept,
+    FString ( TSelf::*const InPrompt )() const noexcept,
+    void ( TSelf::*const InComplete )( FStringView, TVector<FString> & ) const noexcept,
+    const EConsoleFlags InFlags ) noexcept
+{
+    using FBinding = Internal::TConsoleRawCommandBinding<TSelf>;
+
+    LUMEN_ASSERT( InSelf != nullptr and InHandler != nullptr );
+    if ( InSelf == nullptr or InHandler == nullptr ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc,
+                               "A console command requires an owner and a handler." );
+    }
+
+    TUniquePtr<FBinding> Binding = MakeUnique<FBinding>( InSelf, InHandler, InPrompt, InComplete );
+    const FConsoleCommandRegistration Registration{
+        .Name      = InName,
+        .Help      = InHelp,
+        .Usage     = "<text>: the rest of the line, as written",
+        .Flags     = InFlags | EConsoleFlags::RawLine,
+        .Context   = Binding.Get(),
+        .Execute   = &FBinding::Execute,
+        .GetPrompt = InPrompt != nullptr ? &FBinding::GetPrompt : nullptr,
+        .Complete  = InComplete != nullptr ? &FBinding::Complete : nullptr,
     };
     LUMEN_TRY( Scope.Register( ::Lumen::Topics::Console::RegisterCommand, Registration, ::Lumen::Topics::Console::UnregisterOwner,
                                EBusTopicNeed::Optional, std::move( Binding ) ) );

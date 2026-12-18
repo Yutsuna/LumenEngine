@@ -31,6 +31,10 @@
 
 #include <Services/ConsoleService.hpp>
 
+#include <String/String.hpp>
+
+#include <Templates/Vector.hpp>
+
 namespace Lumen
 {
 
@@ -43,7 +47,8 @@ namespace DevConsole
      * @details Starts after the engine providers and before the game's modules, so those can register
      *          what they expose. It draws nothing and reads no key: a view subscribes to Console.Output
      *          and calls Console.Execute. Executing a line publishes its echo, then its answers or its
-     *          error, as Console.Output lines.
+     *          error, as Console.Output lines. Console.Complete answers what Tab offers, and
+     *          Console.PromptChanged follows the input mode of a raw-line command (`lua`).
      */
     class FDevConsoleModule final : public Runtime::FEngineModule
     {
@@ -74,12 +79,17 @@ namespace DevConsole
                                                                         const FConsoleCommandRegistration &InRequest ) noexcept;
         [[nodiscard]] Script::TScriptResult<FString> OnExecute ( const Runtime::FBusRequestContext &InContext,
                                                                  const FString &InLine ) noexcept;
+        [[nodiscard]] TVector<FString> OnComplete ( const Runtime::FBusRequestContext &InContext,
+                                                    const FString &InLine ) noexcept;
         void OnUnregisterOwner ( const FServiceOwnerRelease &InOwner ) noexcept;
         void OnFrameInput ( const Runtime::FBusFrameTick &InTick ) noexcept;
 
         /** @brief Publishes InText as Console.Output lines, one per line of text. */
         void PublishLines ( EConsoleLineKind InKind, FStringView InText ) noexcept;
         void ClearOutput () noexcept;
+
+        /** @brief Publishes the prompt when the input mode changed it. */
+        void PublishPrompt () noexcept;
 
         Filesystem::IFileSystem &FileSystem;
         Runtime::TRuntimeResult<void> ConfigStatus; /**< Declared before Settings, which reports into it. */
@@ -91,6 +101,7 @@ namespace DevConsole
         FConsoleLogSink LogSink;
         FLogSinkRegistration LogRegistration; /**< Declared after the sink it points to, so it is released first. */
         Bool bHistoryLoaded = false;
+        FString Prompt; /**< What Console.PromptChanged last carried. */
 
         FConsoleIntrospectionCommands IntrospectionCommands;
         FConsoleConfigCommands ConfigCommands;
