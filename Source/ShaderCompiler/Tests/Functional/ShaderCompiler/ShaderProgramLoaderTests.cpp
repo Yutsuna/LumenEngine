@@ -605,4 +605,235 @@ LUMEN_TEST( ShaderProgramLoader, ForwardRejectsMissingColorAttribute )
     LUMEN_CHECK_FALSE( Loader.FindShaderSet( "NoColor" ).HasValue() );
 }
 
+namespace
+{
+
+    /**
+     * INFO: One stage whose InBlockName block holds InMatrices mat4 members instanced as InInstance; an
+     *       empty block name omits the block. The vertex stage declares one attribute, the pixel stage one output.
+     */
+
+    [[nodiscard]] FString MakeBlockStageSource ( const Bool bInVertex,
+                                                 const FStringView InBlockName,
+                                                 const FStringView InInstance,
+                                                 const UInt32 InMatrices,
+                                                 const FStringView InEntry = "main" ) noexcept
+    {
+        FString Source = "#version 460 core\n";
+        if ( not InBlockName.empty() )
+        {
+            Source += "layout( std140, binding = 0 ) uniform ";
+            Source += InBlockName;
+            Source += "\n{\n";
+            for ( UInt32 Index = 0U; Index < InMatrices; ++Index )
+            {
+                Source += "    mat4 Mat";
+                Source += ToString( static_cast<UInt64>( Index ) );
+                Source += ";\n";
+            }
+            Source += "} ";
+            Source += InInstance;
+            Source += ";\n";
+        }
+        Source += bInVertex ? "layout( location = 0 ) in vec3 InPosition;\n" : "layout( location = 0 ) out vec4 OutColor;\n";
+        Source += "void ";
+        Source += InEntry;
+        Source += bInVertex ? " () { gl_Position = vec4( InPosition, 1.0 ); }\n" : " () { OutColor = vec4( 1.0 ); }\n";
+        return Source;
+    }
+
+    /* */
+
+    /** @brief Adds the two stages of a directory program under names the loader must never depend on. */
+    void AddDirectoryProgram ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem,
+                               const FStringView InDirectory,
+                               const FStringView InBlockName,
+                               const FStringView InInstance,
+                               const UInt32 InMatrices ) noexcept
+    {
+        FString Directory( InDirectory );
+        InFileSystem->AddFile( Directory + "zeta.frag", MakeBlockStageSource( false, InBlockName, InInstance, InMatrices ) );
+        InFileSystem->AddFile( Directory + "alpha.vert", MakeBlockStageSource( true, InBlockName, InInstance, InMatrices ) );
+        InFileSystem->AddFile( Directory + "notes.txt", "not a shader stage" );
+    }
+
+    /* */
+
+    [[nodiscard]] FDirectoryProgramDesc MakeDirectoryDesc ( const FStringView InDirectory ) noexcept
+    {
+        FDirectoryProgramDesc Desc;
+        Desc.Name                = "Surface";
+        Desc.ProgramsDirectory   = FString( InDirectory );
+        Desc.InlineBlockName     = "LumenTestFrame";
+        Desc.InlineBlockInstance = "Frame";
+        Desc.InlineBlockSize     = 128ULL;
+        return Desc;
+    }
+
+    /* */
+
+    /** @brief Loads InDesc and returns its error; fails the calling test when the load unexpectedly succeeds. */
+    [[nodiscard]] FShaderCompileError LoadDirectoryExpectingError ( FShaderProgramLoader &InOutLoader,
+                                                                    const FDirectoryProgramDesc &InDesc )
+    {
+        FShaderSetResult Loaded = InOutLoader.LoadDirectoryProgram( InDesc );
+        LUMEN_CHECK_FALSE( Loaded.HasValue() );
+        if ( Loaded ) [[unlikely]]
+        {
+            return {};
+        }
+        LUMEN_CHECK_FALSE( InOutLoader.FindShaderSet( InDesc.Name ).HasValue() );
+        return std::move( Loaded ).Error();
+    }
+
+} // namespace
+
+LUMEN_TEST( ShaderProgramLoader, DirectoryProgramClassifiesStagesByCompiledStage )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    AddDirectoryProgram( FileSystem, "Programs/", "LumenTestFrame", "Frame", 2U );
+
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+    const FShaderSetResult Loaded = Loader.LoadDirectoryProgram( MakeDirectoryDesc( "Programs" ) );
+    LUMEN_CHECK( Loaded );
+    if ( not Loaded ) [[unlikely]]
+    {
+        return;
+    }
+    LUMEN_CHECK_EQ( ( *Loaded )->Format, ERenderShaderFormat::Source );
+    LUMEN_CHECK_EQ( ( *Loaded )->VertexEntryPoint, FString( "main" ) );
+    LUMEN_CHECK_EQ( ( *Loaded )->PixelEntryPoint, FString( "main" ) );
+    LUMEN_CHECK_EQ( ( *Loaded )->InlineConstantBytes, 128U );
+    LUMEN_CHECK( VertexText( **Loaded ).find( "InPosition" ) != FString::npos );
+    LUMEN_CHECK( not( *Loaded )->PixelBytecode.empty() );
+
+    const TOptional<TSharedPtr<const FRenderShaderSet>> Found = Loader.FindShaderSet( "Surface" );
+    LUMEN_CHECK( Found.HasValue() );
+    if ( Found )
+    {
+        LUMEN_CHECK( *Found == *Loaded );
+    }
+    const TOptional<TVector<FString>> Dependencies = Loader.FindDependencies( "Surface" );
+    LUMEN_CHECK( Dependencies.HasValue() );
+    if ( Dependencies )
+    {
+        LUMEN_CHECK_EQ( Dependencies->size(), 2ULL );
+    }
+}
+
+LUMEN_TEST( ShaderProgramLoader, DirectoryProgramResolvesThroughSearchRoots )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    AddDirectoryProgram( FileSystem, "Shaders/Programs/", "LumenTestFrame", "Frame", 2U );
+
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, { "Missing", "Shaders" } ) );
+    LUMEN_CHECK( Loader.LoadDirectoryProgram( MakeDirectoryDesc( "Programs" ) ).HasValue() );
+}
+
+LUMEN_TEST( ShaderProgramLoader, DirectoryProgramWithoutBlockContractAcceptsAnyBlock )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    AddDirectoryProgram( FileSystem, "Programs/", "", "", 0U );
+
+    FDirectoryProgramDesc Desc = MakeDirectoryDesc( "Programs" );
+    Desc.InlineBlockName.clear();
+    Desc.InlineBlockInstance.clear();
+    Desc.InlineBlockSize = 0ULL;
+
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+    const FShaderSetResult Loaded = Loader.LoadDirectoryProgram( Desc );
+    LUMEN_CHECK( Loaded );
+    if ( Loaded )
+    {
+        LUMEN_CHECK_EQ( ( *Loaded )->InlineConstantBytes, 0U );
+    }
+}
+
+LUMEN_TEST( ShaderProgramLoader, DirectoryProgramRejectsInvalidDescriptions )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    AddDirectoryProgram( FileSystem, "Programs/", "LumenTestFrame", "Frame", 2U );
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+
+    FDirectoryProgramDesc Unnamed = MakeDirectoryDesc( "Programs" );
+    Unnamed.Name.clear();
+    LUMEN_CHECK_EQ( LoadDirectoryExpectingError( Loader, Unnamed ).Code, EShaderIssueCode::InvalidInput );
+
+    FDirectoryProgramDesc NoEntry = MakeDirectoryDesc( "Programs" );
+    NoEntry.EntryPoint.clear();
+    LUMEN_CHECK_EQ( LoadDirectoryExpectingError( Loader, NoEntry ).Code, EShaderIssueCode::InvalidInput );
+
+    const FShaderCompileError Missing = LoadDirectoryExpectingError( Loader, MakeDirectoryDesc( "Absent" ) );
+    LUMEN_CHECK_EQ( Missing.Code, EShaderIssueCode::SourceNotFound );
+    LUMEN_CHECK( Missing.Message.find( "Absent" ) != FString::npos );
+
+    FDirectoryProgramDesc NoDirectory = MakeDirectoryDesc( "" );
+    LUMEN_CHECK_EQ( LoadDirectoryExpectingError( Loader, NoDirectory ).Code, EShaderIssueCode::SourceNotFound );
+}
+
+LUMEN_TEST( ShaderProgramLoader, DirectoryProgramRejectsDuplicateName )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    AddDirectoryProgram( FileSystem, "Programs/", "LumenTestFrame", "Frame", 2U );
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+
+    LUMEN_CHECK( Loader.LoadDirectoryProgram( MakeDirectoryDesc( "Programs" ) ).HasValue() );
+    const FShaderSetResult Second = Loader.LoadDirectoryProgram( MakeDirectoryDesc( "Programs" ) );
+    LUMEN_CHECK_FALSE( Second.HasValue() );
+    LUMEN_CHECK( Loader.FindShaderSet( "Surface" ).HasValue() );
+}
+
+LUMEN_TEST( ShaderProgramLoader, DirectoryProgramRequiresExactlyOneVertexAndOnePixelStage )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    FileSystem->AddFile( "OnlyVertex/a.vert", MakeBlockStageSource( true, "LumenTestFrame", "Frame", 2U ) );
+    FileSystem->AddFile( "TwoPixels/a.vert", MakeBlockStageSource( true, "LumenTestFrame", "Frame", 2U ) );
+    FileSystem->AddFile( "TwoPixels/b.frag", MakeBlockStageSource( false, "LumenTestFrame", "Frame", 2U ) );
+    FileSystem->AddFile( "TwoPixels/c.frag", MakeBlockStageSource( false, "LumenTestFrame", "Frame", 2U ) );
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+
+    const FShaderCompileError NoPixel = LoadDirectoryExpectingError( Loader, MakeDirectoryDesc( "OnlyVertex" ) );
+    LUMEN_CHECK_EQ( NoPixel.Code, EShaderIssueCode::InvalidInput );
+    LUMEN_CHECK( NoPixel.Message.find( "exactly one vertex and one pixel" ) != FString::npos );
+    LUMEN_CHECK( NoPixel.Message.find( "found 1 vertex and 0 pixel" ) != FString::npos );
+
+    const FShaderCompileError TwoPixels = LoadDirectoryExpectingError( Loader, MakeDirectoryDesc( "TwoPixels" ) );
+    LUMEN_CHECK( TwoPixels.Message.find( "found 1 vertex and 2 pixel" ) != FString::npos );
+}
+
+LUMEN_TEST( ShaderProgramLoader, DirectoryProgramEnforcesTheInlineBlockContract )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    AddDirectoryProgram( FileSystem, "WrongName/", "OtherBlock", "Frame", 2U );
+    AddDirectoryProgram( FileSystem, "WrongInstance/", "LumenTestFrame", "Constants", 2U );
+    AddDirectoryProgram( FileSystem, "TooSmall/", "LumenTestFrame", "Frame", 1U );
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+
+    const FShaderCompileError WrongName = LoadDirectoryExpectingError( Loader, MakeDirectoryDesc( "WrongName" ) );
+    LUMEN_CHECK( WrongName.Message.find( "`LumenTestFrame` uniform block" ) != FString::npos );
+    LUMEN_CHECK( WrongName.Message.find( "Surface" ) != FString::npos );
+
+    const FShaderCompileError WrongInstance = LoadDirectoryExpectingError( Loader, MakeDirectoryDesc( "WrongInstance" ) );
+    LUMEN_CHECK( WrongInstance.Message.find( "instanced as `Frame`" ) != FString::npos );
+
+    const FShaderCompileError TooSmall = LoadDirectoryExpectingError( Loader, MakeDirectoryDesc( "TooSmall" ) );
+    LUMEN_CHECK( TooSmall.Message.find( "smaller than the expected 128 bytes" ) != FString::npos );
+}
+
+LUMEN_TEST( ShaderProgramLoader, DirectoryProgramRejectsMissingEntryPointAndBlockSizeMismatch )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    FileSystem->AddFile( "NoEntry/a.vert", MakeBlockStageSource( true, "LumenTestFrame", "Frame", 2U ) );
+    FileSystem->AddFile( "NoEntry/b.frag", MakeBlockStageSource( false, "LumenTestFrame", "Frame", 2U, "other" ) );
+    FileSystem->AddFile( "Mismatch/a.vert", MakeBlockStageSource( true, "LumenTestFrame", "Frame", 2U ) );
+    FileSystem->AddFile( "Mismatch/b.frag", MakeBlockStageSource( false, "LumenTestFrame", "Frame", 3U ) );
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+
+    const FShaderCompileError NoEntry = LoadDirectoryExpectingError( Loader, MakeDirectoryDesc( "NoEntry" ) );
+    LUMEN_CHECK( NoEntry.Message.find( "pixel stage must declare the configured entry point" ) != FString::npos );
+
+    const FShaderCompileError Mismatch = LoadDirectoryExpectingError( Loader, MakeDirectoryDesc( "Mismatch" ) );
+    LUMEN_CHECK( Mismatch.Message.find( "differ" ) != FString::npos );
+}
+
 } // namespace Lumen

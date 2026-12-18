@@ -3,6 +3,7 @@
  * @brief Implements path tracing shader interface validation against reflected resources.
  */
 
+#include <ShaderCompiler/ShaderInlineBlockContract.hpp>
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
 
 #include <String/StringUtils.hpp>
@@ -31,44 +32,14 @@ namespace
                                                                     const Lumen::FPathTracingProgramDesc &InDesc,
                                                                     const Lumen::FShaderCompileOutput &InOutput ) noexcept
 {
-    const Lumen::FShaderResourceTable &Table = InOutput.ResourceTable;
-    if ( Table.InlineBlockName != InDesc.InlineBlockName ) [[unlikely]]
+    const Lumen::FInlineBlockContract Contract{ .Name     = InDesc.InlineBlockName,
+                                                .Instance = InDesc.InlineBlockInstance,
+                                                .Binding  = InDesc.InlineBlockBinding,
+                                                .MinBytes = InDesc.MinInlineConstantBytes };
+    const Lumen::TOptional<Lumen::FString> Violation = Lumen::DescribeInlineBlockViolation( InStageLabel, InOutput, Contract );
+    if ( Violation ) [[unlikely]]
     {
-        Lumen::FString Message( InStageLabel );
-        Message += " must declare the `";
-        Message += InDesc.InlineBlockName;
-        Message += "` uniform block.";
-        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
-    }
-    if ( Table.InlineBlockInstance != InDesc.InlineBlockInstance ) [[unlikely]]
-    {
-        Lumen::FString Message( InStageLabel );
-        Message += " uniform block `";
-        Message += InDesc.InlineBlockName;
-        Message += "` must be instanced as `";
-        Message += InDesc.InlineBlockInstance;
-        Message += "`.";
-        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
-    }
-    if ( not Table.InlineBlockBinding or *Table.InlineBlockBinding != InDesc.InlineBlockBinding ) [[unlikely]]
-    {
-        Lumen::FString Message( InStageLabel );
-        Message += " uniform block `";
-        Message += InDesc.InlineBlockName;
-        Message += "` must declare layout(binding = ";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InDesc.InlineBlockBinding ) );
-        Message += ").";
-        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
-    }
-    if ( Table.InlineConstantBytes < InDesc.MinInlineConstantBytes ) [[unlikely]]
-    {
-        Lumen::FString Message( InStageLabel );
-        Message += " uniform block size (";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( Table.InlineConstantBytes ) );
-        Message += " bytes) is smaller than the expected ";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InDesc.MinInlineConstantBytes ) );
-        Message += " bytes.";
-        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
+        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, *Violation ) );
     }
     return {};
 }
