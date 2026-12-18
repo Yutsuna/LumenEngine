@@ -391,8 +391,8 @@ backend objects remain behind Renderer.
   pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted
   reset, release drain) and owner-closure forwarding gates.
 - `Tests/Functional/Engine/EnginePluginTests.cpp`: start order and its refusals, composition
-  between providers and client modules, declined factory, taken name and config sections. `DevConsole` is the in-tree
-  user of the Meson `Plugin` type.
+  between providers and client modules, declined factory, taken name and config sections. `DevConsole`, `UI` and `Scripting` are the in-tree
+  users of the Meson `Plugin` type.
 - `Tests/Functional/Engine/EngineFrameLimiterTests.cpp`: live cap change (budget, unchanged rate keeps the
   deadline, fresh deadline after an uncapped period, lower-bound timing of a 30 Hz cap).
 - `Tests/Functional/Engine/EngineModuleAttachTests.cpp`: next-frame start, full removal and

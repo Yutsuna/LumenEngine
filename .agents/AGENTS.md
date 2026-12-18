@@ -62,6 +62,7 @@ not a rule file; `agents/README.md` is an internal index.
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |
 | `UI` | built (`Plugin`; FreeType font atlas, 2D overlay geometry builder, the post feature that draws it and the layer provider `Overlay.SubmitLayer` / `RemoveLayer` / `AcquireFont`; lazy: nothing is built until the first layer) | `modules/UI.md` |
 | `DevConsole` | built (`Plugin`, option `enable_console`; headless developer console provider: variables, commands, `Console.Execute`/`Output`; no view yet) | `modules/DevConsole.md` |
+| `Scripting` | built (`Plugin`, option `enable_script_bridge`; language-agnostic scripting layer: `IScriptLanguage`/`IScriptContext`, `FScriptApi` built from the bus with permissions, language registry, `script.api`/`script.languages`; no language backend yet) | `modules/Scripting.md` |
 | `RHIVulkan` | source present but not compiled: commented out in `ModuleNames` (`Source/meson.build:26`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
@@ -75,8 +76,8 @@ backend.
 
 **Plugins:** a module of `Type` `'Plugin'` is an opt-in engine module, linked whole
 into the games that list it in `Plugins` (`modules/Runtime.md`); only another plugin
-may put it in `Depends`. `UI` and `DevConsole` are the in-tree plugins: `LumenGameDefinition` lists `UI`
-always and `DevConsole` unless `enable_console` is false.
+may put it in `Depends`. `UI`, `DevConsole` and `Scripting` are the in-tree plugins: `LumenGameDefinition` lists `UI`
+always, `DevConsole` unless `enable_console` is false and `Scripting` unless `enable_script_bridge` is false.
 
 **Games:** `Scripts/Meson/meson.build` supplies `LumenGameDefinition`. A game
 combines it with `Name`, `SourceDir` and optional `ShaderFiles`/`Plugins`; central key
