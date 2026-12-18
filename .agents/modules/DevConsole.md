@@ -34,7 +34,8 @@
   history (tests inject `FMemoryFileSystem`). `Execute` records the line in the history, publishes it as
   an `Input` line, then each answer as a `Result` line (split on `\n`) or the failure as an `Error` line,
   and returns the joined answers or the `FScriptError`. A `Frame.Input` subscription drains the log queue
-  into `Log` lines. The log sink is attached last at start and detached first at stop.
+  into `Log` lines. `Console.Complete` answers `FConsoleInterpreter::Complete`, and `Console.PromptChanged` is
+  published (only when it changes) after each line and when the owner of the input mode's command is released. The log sink is attached last at start and detached first at stop.
 - `Console/ConsoleTokenizer`: `TokenizeConsoleLine`, built on `FTextScanner`: whitespace-separated
   tokens, `"..."` with `\" \\ \n \t`, `;` between statements, a token starting with `{` or `[` captured
   verbatim up to its balanced close (JSON strings respected). Unterminated quotes or literals are
@@ -54,7 +55,13 @@
   A name is a command, else a variable (`Name` reads; `Name value` binds like a command argument: text
   first, so string variables keep `"123"` or `true` as text and scalars coerce, with `{...}`/`[...]`
   retried as literals for structured variables), else `UnknownName` with prefix suggestions. Nesting
-  (`exec` inside `exec`) is bounded (`Rejected`).
+  (`exec` inside `exec`) is bounded (`Rejected`). A **RawLine command** (`EConsoleFlags::RawLine`, a script
+  chunk) is recognised before tokenizing, when it starts the line: it gets the rest of the line as written, one
+  argument, so `;`, quotes and `x=1` are script, not console syntax (after a `;` it is refused: it must start the
+  line). Typed alone, if it has a `GetPrompt`, it enters the **input mode**: each following line is that command's
+  text, the prompt is `GetPrompt` (read after each line), `.exit` leaves, and the mode ends by itself when its
+  command is released (the owner stopped). `Complete( Line )` gives whole replacement lines: command and variable
+  names, the enumerators of a variable that lists them, or what the raw command (or the mode's command) completes.
 - `Console/ConsoleFormat`: `FormatConsoleValue` (strings raw, containers as indented JSON).
 - `Console/ConsoleTopics`: `FindConsoleTopic` over `FEngineBus::ListScriptTopics` (exact, then any case).
 - `Console/Commands/`: the builtins, each group registered through the ordinary `FConsoleRegistrar`
@@ -66,7 +73,9 @@
 
 ## Tests (`Source/DevConsole/Tests/Functional/Console/`)
 
-Tokenizer, completion, history (memory filesystem for loading, a temporary real file for the write),
+`ConsoleInputModeTests.cpp` (a raw command takes the line as written and must start it, the mode routes lines until
+`.exit`, the prompt follows, the mode ends with the owner, Tab on names and on the command's text), tokenizer,
+completion, history (memory filesystem for loading, a temporary real file for the write),
 log sink (order, overflow count, UTF-8 truncation), handle table (stash, nested, resolve, stale names),
 `RuntimeSettingsTests.cpp` (a real headless `FEngineRuntime` with this plugin composed: the loop variables
 read and set through `Console.Execute`, refusals, `stat`, `quit` ending the run, the live frame-rate cap
@@ -80,4 +89,6 @@ config, builtins, `exec`, `call` on a test topic.
 - The plugin starts after the engine providers: a provider registering variables during its own start
   finds no console yet and registers nothing. The Runtime's own settings avoid it by living in a module
   composed after the plugins (`modules/Runtime.md`, `FEngineRuntimeSettingsModule`); do the same.
-- No view yet: the drop-down overlay, key toggle and input capture are later stories.
+- No view yet: the drop-down overlay, key toggle and input capture are later stories. The prompt and the Tab
+  completions are on the bus (`Console.PromptChanged`, `Console.Complete`) for that view to use; Shift+Enter
+  accumulating a multi-line chunk is the view's job (it sends the joined text as one line).

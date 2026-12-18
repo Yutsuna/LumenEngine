@@ -41,6 +41,10 @@ namespace DevConsole
      *          variable (bound as command arguments are: 30, true, text, or a {...}/[...] literal). A
      *          cheat is refused unless the console allows cheats. Commands may execute lines themselves,
      *          up to a fixed nesting depth.
+     *
+     *          A RawLine command (a script chunk) takes the rest of the line as written, ';' and quotes included,
+     *          so it must start the line. Typed alone it puts the interpreter in its **input mode**: every line is
+     *          then the text of that command, until `.exit`, and the prompt is the one the command gives.
      */
     class FConsoleInterpreter final
     {
@@ -49,6 +53,15 @@ namespace DevConsole
         FConsoleInterpreter ( FConsoleRegistry &InRegistry, Bool bInAllowCheats ) noexcept;
 
         [[nodiscard]] FConsoleExecution Execute ( FStringView InLine ) noexcept;
+
+        /** @brief What the input line shows before the text: `>`, or the prompt of the command of the input mode. */
+        [[nodiscard]] FString GetPrompt () noexcept;
+
+        /**
+         * @brief The lines InLine can become on Tab: command and variable names, the values of an enumerable variable, or what
+         *        the command of the input mode (or a RawLine command starting the line) completes.
+         */
+        [[nodiscard]] TVector<FString> Complete ( FStringView InLine ) noexcept;
 
         /** @brief Whether a variable or command flagged InFlags can be used. */
         [[nodiscard]] Bool IsAllowed ( EConsoleFlags InFlags ) const noexcept;
@@ -70,12 +83,22 @@ namespace DevConsole
 
         static constexpr UInt32 MaxDepth = 8U;
 
+        /** @brief The RawLine command InLine starts with, and the text after its name; null when it starts with another. */
+        [[nodiscard]] const FConsoleCommand *
+        FindRawCommand ( FStringView InLine, FStringView &OutName, FStringView &OutText ) noexcept;
+
+        /** @brief One line of the input mode: `.exit`, or the text of the mode's command. */
+        [[nodiscard]] FConsoleExecution ExecuteInMode ( FStringView InLine ) noexcept;
+
+        [[nodiscard]] Script::TScriptResult<FString>
+        ExecuteRawCommand ( FStringView InName, const FConsoleCommand &InCommand, FStringView InText ) noexcept;
         [[nodiscard]] Script::TScriptResult<FString> ExecuteStatement ( const FConsoleStatement &InStatement ) noexcept;
         [[nodiscard]] Script::FScriptError MakeUnknownName ( FStringView InName ) noexcept;
 
         FConsoleRegistry &Registry;
         Bool bAllowCheats = false;
         UInt32 Depth      = 0U;
+        FString ModeName; /**< The command the input mode sends its lines to; empty outside the mode. */
     };
 
 } // namespace DevConsole

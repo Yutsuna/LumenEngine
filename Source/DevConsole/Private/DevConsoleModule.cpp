@@ -79,9 +79,12 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
     Advertise( Topics::Console::Output );
     Advertise( Topics::Console::Clear );
     Advertise( Topics::Console::UnregisterOwner );
+    Advertise( Topics::Console::PromptChanged, FConsolePrompt{} );
+    Prompt = FConsolePrompt{}.Text;
     Respond( Topics::Console::RegisterVariable, this, &FDevConsoleModule::OnRegisterVariable );
     Respond( Topics::Console::RegisterCommand, this, &FDevConsoleModule::OnRegisterCommand );
     Respond( Topics::Console::Execute, this, &FDevConsoleModule::OnExecute );
+    Respond( Topics::Console::Complete, this, &FDevConsoleModule::OnComplete );
     Subscribe( Topics::Console::UnregisterOwner, this, &FDevConsoleModule::OnUnregisterOwner );
     Subscribe( Topics::Frame::Input, this, &FDevConsoleModule::OnFrameInput, Runtime::EBusTopicNeed::Optional );
 
@@ -189,6 +192,7 @@ Lumen::DevConsole::FDevConsoleModule::OnExecute ( const Runtime::FBusRequestCont
     PublishLines( EConsoleLineKind::Input, InLine );
 
     FConsoleExecution Execution = Interpreter.Execute( InLine );
+    PublishPrompt();
     for ( const FString &Answer : Execution.Answers )
     {
         PublishLines( EConsoleLineKind::Result, Answer );
@@ -203,9 +207,21 @@ Lumen::DevConsole::FDevConsoleModule::OnExecute ( const Runtime::FBusRequestCont
 
 /* */
 
+Lumen::TVector<Lumen::FString>
+Lumen::DevConsole::FDevConsoleModule::OnComplete ( const Runtime::FBusRequestContext & /** InContext */,
+                                                   const FString &InLine ) noexcept
+{
+    return Interpreter.Complete( InLine );
+}
+
+/* */
+
 void Lumen::DevConsole::FDevConsoleModule::OnUnregisterOwner ( const FServiceOwnerRelease &InOwner ) noexcept
 {
     Registry.ReleaseOwner( InOwner.Owner );
+
+    /** NOTE: The released commands may include the one of the input mode: its prompt falls back on the next line. */
+    PublishPrompt();
 }
 
 /* */
@@ -250,6 +266,18 @@ void Lumen::DevConsole::FDevConsoleModule::PublishLines ( const EConsoleLineKind
 void Lumen::DevConsole::FDevConsoleModule::ClearOutput () noexcept
 {
     Send( Topics::Console::Clear, FConsoleClear{} );
+}
+
+/* */
+
+void Lumen::DevConsole::FDevConsoleModule::PublishPrompt () noexcept
+{
+    FString Current = Interpreter.GetPrompt();
+    if ( Current != Prompt )
+    {
+        Prompt = std::move( Current );
+        Publish( Topics::Console::PromptChanged, FConsolePrompt{ .Text = Prompt } );
+    }
 }
 
 /**
