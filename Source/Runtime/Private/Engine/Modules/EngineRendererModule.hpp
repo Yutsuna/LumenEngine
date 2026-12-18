@@ -70,6 +70,7 @@ namespace Runtime
 
         void OnTickPreRender ( const FBusFrameTick &InTick ) noexcept;
         void OnWindowState ( const FNativeWindowHandles &InHandles ) noexcept;
+        void OnSetTechnique ( const FRenderTechniqueRequest &InRequest ) noexcept;
         void OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept;
         [[nodiscard]] FOpenSessionResult OnOpenSession ( const FBusRequestContext &, const FRenderSessionDesc &InDesc ) noexcept;
         [[nodiscard]] FCreateGeometryResult OnCreateGeometry ( const FBusRequestContext &, const FGeometryDesc &InDesc ) noexcept;
@@ -84,6 +85,8 @@ namespace Runtime
         void PublishStatusIfChanged ( Internal::FRenderSessionState &InState ) noexcept;
         void DrainRetiredAssets () noexcept;
         void PublishAssetFailures ( Internal::FRenderSessionState &InState ) noexcept;
+        /** @brief Publishes the session's technique state when it differs from the last one published. */
+        void PublishTechniqueIfChanged ( Internal::FRenderSessionState &InState, ERenderTechnique InEffective ) noexcept;
         void CloseSession ( Internal::FRenderSessionState &InState ) noexcept;
 
     private:

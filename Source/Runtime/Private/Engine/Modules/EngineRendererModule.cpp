@@ -109,6 +109,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
 
     Advertise( Topics::Renderer::FrameCompleted );
     Advertise( Topics::Renderer::AssetFailed );
+    Advertise( Topics::Renderer::SetTechnique );
+    Advertise( Topics::Renderer::TechniqueChanged );
 
     /**
      * INFO: Respond to session open, geometry registration and resize requests.
@@ -119,6 +121,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
     Respond( Topics::Renderer::CreatePrimitive, this, &FEngineRendererModule::OnCreatePrimitive );
     Respond( Topics::Renderer::CreateMaterial, this, &FEngineRendererModule::OnCreateMaterial );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
+    Subscribe( Topics::Renderer::SetTechnique, this, &FEngineRendererModule::OnSetTechnique );
 
     /**
      * INFO: Track window state (optional: absent in headless runs) and dispatch per-frame work.
@@ -262,6 +265,42 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 /* */
 
+void Lumen::Runtime::FEngineRendererModule::OnSetTechnique ( const FRenderTechniqueRequest &InRequest ) noexcept
+{
+    /**
+     * INFO: A command has no reply, so a refusal is terminal here: the renderer validates the request
+     *       synchronously against the session's allowed set and names the cause.
+     */
+    if ( not ActiveSession.IsValid() )
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Technique request ignored: no render session is open." );
+        return;
+    }
+
+    Internal::FRenderSessionState &Session = *ActiveSession;
+    const TExpected<void, FRendererError> Requested =
+        Session.Renderer.RequestTechnique( InRequest.Technique, InRequest.PathTracing );
+    if ( not Requested ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Technique request rejected ({}): {}",
+                           Lumen::Meta::EnumName( Requested.Error().Code ), Requested.Error().Message );
+        return;
+    }
+
+    /**
+     * INFO: The budget only belongs to path tracing; a raster request leaves the last one in place for
+     *       the next switch. The effective technique is published once the render thread reports it.
+     */
+    if ( InRequest.Technique == ERenderTechnique::PathTracing )
+    {
+        Session.PathTracing = InRequest.PathTracing;
+        PublishTechniqueIfChanged( Session,
+                                   Session.PublishedTechnique ? Session.PublishedTechnique->Technique : InRequest.Technique );
+    }
+}
+
+/* */
+
 void Lumen::Runtime::FEngineRendererModule::OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept
 {
     /**
@@ -318,14 +357,17 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
      *       session state exists so a failure leaves nothing to roll back; there is no silent
      *       raster fallback — the open fails by name.
      */
+    const ERenderTechniqueMask Allowed = ResolveAllowedTechniques(
+        Config.RenderingConfig.bAllowLiveTechniqueSwitch ? InDesc.AllowedTechniques : ERenderTechniqueMask::None,
+        InDesc.Technique );
     FRenderPathTracingShaderSet PathTracingShaders;
-    if ( InDesc.Technique == ERenderTechnique::PathTracing )
+    if ( Contains( Allowed, ERenderTechnique::PathTracing ) )
     {
         if ( ShaderProvider == nullptr ) [[unlikely]]
         {
             return RendererFailure( ERendererError::ShaderFailed,
-                                    "Path tracing session requires the shader provider to compile the path tracing "
-                                    "shader set; none is composed." );
+                                    "A session that may run path tracing requires the shader provider to compile the path "
+                                    "tracing shader set; none is composed." );
         }
         const FPathTracingShaderSetResult Loaded = ShaderProvider->GetPathTracingShaderSet();
         if ( not Loaded ) [[unlikely]]
@@ -342,7 +384,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     TSharedRef<Internal::FRenderSessionState> State = MakeShared<Internal::FRenderSessionState>();
     State->Owner                                    = this;
     State->World                                    = InDesc.World.GetLease();
-    State->Technique                                = InDesc.Technique;
+    State->AllowedTechniques                        = Allowed;
+    State->PathTracing                              = InDesc.PathTracing;
 
     /**
      * INFO: Capacities are no longer descriptor fields: proxy capacity derives from the world's
@@ -395,6 +438,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             },
         .Feature            = InDesc.Feature,
         .PathTracingShaders = std::move( PathTracingShaders ),
+        .AllowedTechniques  = Allowed,
     };
 
     /**
@@ -489,6 +533,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
      */
 
     ActiveSession = State;
+    PublishTechniqueIfChanged( *State, InDesc.Technique );
     return FRenderSession( State );
 }
 
@@ -757,6 +802,7 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     {
         Publish( Topics::Renderer::FrameCompleted, Current );
     }
+    PublishTechniqueIfChanged( InState, Current.Technique );
 
     /**
      * INFO: The provider owns the first-frame log (once per session, on the first promoted
@@ -772,7 +818,7 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
                            Current.SnapshotMeshCount, Current.bHasActiveCamera, Current.bHasForwardPass );
         /* Raster-only diagnostic: a path tracing session draws through its private pass, so a
            zero forward draw count is its normal state, never a blank scene. */
-        if ( InState.Technique == ERenderTechnique::Raster and Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL )
+        if ( Current.Technique == ERenderTechnique::Raster and Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL )
             [[unlikely]]
         {
             LUMEN_LOG_WARNING( LogRuntimeRenderer,
@@ -807,7 +853,7 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     }
 
     /* Raster-only diagnostic, same reason as the first-frame guard above. */
-    if ( InState.Technique == ERenderTechnique::Raster and not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and
+    if ( Current.Technique == ERenderTechnique::Raster and not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and
          not Current.bHasForwardPass and not InState.bMissingForwardPassLogged ) [[unlikely]]
     {
         InState.bMissingForwardPassLogged = true;
@@ -916,6 +962,26 @@ void Lumen::Runtime::FEngineRendererModule::PublishAssetFailures ( Internal::FRe
 
 /* */
 
+void Lumen::Runtime::FEngineRendererModule::PublishTechniqueIfChanged ( Internal::FRenderSessionState &InState,
+                                                                        const ERenderTechnique InEffective ) noexcept
+{
+    const FRenderTechniqueState State{
+        .bSessionOpen       = true,
+        .Technique          = InEffective,
+        .bAllowsRaster      = Contains( InState.AllowedTechniques, ERenderTechnique::Raster ),
+        .bAllowsPathTracing = Contains( InState.AllowedTechniques, ERenderTechnique::PathTracing ),
+        .PathTracing        = InState.PathTracing,
+    };
+    if ( InState.PublishedTechnique and *InState.PublishedTechnique == State )
+    {
+        return;
+    }
+    InState.PublishedTechnique.Emplace( State );
+    Publish( Topics::Renderer::TechniqueChanged, State );
+}
+
+/* */
+
 void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSessionState &InState ) noexcept
 {
     /**
@@ -928,6 +994,15 @@ void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSess
     }
     InState.RequestClose();
     PublishAssetFailures( InState );
+
+    /**
+     * INFO: Late subscribers replay the last retained state, so a closed session must say so.
+     */
+    if ( InState.PublishedTechnique.HasValue() )
+    {
+        InState.PublishedTechnique.Reset();
+        Publish( Topics::Renderer::TechniqueChanged, FRenderTechniqueState{} );
+    }
 
     /**
      * INFO: Shut the renderer down fully, resources included, before releasing the world

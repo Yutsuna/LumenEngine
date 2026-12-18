@@ -47,8 +47,52 @@ struct RUNTIME_EXPORT FRenderSessionDesc
     ERenderTechnique Technique = ERenderTechnique::Raster;
     FPathTracingDesc PathTracing{};
 
-    /** @return InvalidDesc when the technique is undefined or the integrator budget leaves its range. */
+    /**
+     * Techniques the session may switch to while it runs (`Renderer.SetTechnique`); `Technique` is always
+     * allowed, so the default keeps the session on it. Honored only while
+     * `FRenderingConfig::bAllowLiveTechniqueSwitch` is set. Allowing path tracing makes the open resolve
+     * the path tracing shader set (failing by name without it) and keeps CPU copies of the geometry.
+     */
+    ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
+
+    /** @return InvalidDesc when the technique or the allowed mask is undefined or the integrator budget leaves its range. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
+
+/**
+ * @struct FRenderTechniqueRequest
+ * @brief Payload of Renderer.SetTechnique: the technique to run and the integrator budget it uses.
+ * @details The budget only matters to path tracing. Requesting the technique already running is not a
+ *          no-op for path tracing: a changed budget restarts the accumulation.
+ */
+struct RUNTIME_EXPORT FRenderTechniqueRequest final
+{
+    ERenderTechnique Technique = ERenderTechnique::Raster;
+    FPathTracingDesc PathTracing{};
+};
+
+/**
+ * @struct FRenderTechniqueState
+ * @brief Payload of Renderer.TechniqueChanged: the technique in effect and what the session allows.
+ * @details The technique is the render thread's (`FRenderFrameStatus::Technique`), so it lags a request by
+ *          a frame; `PathTracing` is the budget last accepted, kept while raster runs so a later switch
+ *          reuses it. With no session open only `bSessionOpen` (false) is meaningful.
+ */
+struct RUNTIME_EXPORT FRenderTechniqueState final
+{
+    Bool bSessionOpen          = false;
+    ERenderTechnique Technique = ERenderTechnique::Raster;
+    Bool bAllowsRaster         = false;
+    Bool bAllowsPathTracing    = false;
+    FPathTracingDesc PathTracing{};
+
+    /** @return Whether the open session may run InTechnique. */
+    [[nodiscard]] constexpr Bool Allows ( const ERenderTechnique InTechnique ) const noexcept
+    {
+        return bSessionOpen and ( InTechnique == ERenderTechnique::Raster ? bAllowsRaster : bAllowsPathTracing );
+    }
+
+    friend constexpr Bool operator==( const FRenderTechniqueState &, const FRenderTechniqueState & ) noexcept = default;
 };
 
 /**
@@ -203,6 +247,24 @@ namespace Topics
         /** @brief Published when a dynamic (post-open) asset creation fails on the render thread. */
         inline constexpr Runtime::TBusEventTopic<FRenderAssetFailure> AssetFailed{
             .Name = "Renderer.AssetFailed",
+        };
+
+        /**
+         * @brief Command asking the open session to run another technique without recreating the device.
+         * @details Fire-and-forget: the provider validates it against the session's allowed set and logs a
+         *          refusal; the switch lands on the render thread and is observed through TechniqueChanged.
+         */
+        inline constexpr Runtime::TBusCommandTopic<FRenderTechniqueRequest> SetTechnique{
+            .Name = "Renderer.SetTechnique",
+        };
+
+        /**
+         * @brief Technique in effect, published when it or the accepted budget changes, and with
+         *        `bSessionOpen` false when the session closes.
+         */
+        inline constexpr Runtime::TBusEventTopic<FRenderTechniqueState> TechniqueChanged{
+            .Name      = "Renderer.TechniqueChanged",
+            .Retention = Runtime::EBusTopicRetention::Latest,
         };
 
         /** @brief Request topic for resizing the render session. */
