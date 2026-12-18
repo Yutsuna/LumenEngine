@@ -54,7 +54,7 @@ Lumen::Scripting::FScriptConsoleCommands::Register ( Runtime::FConsoleRegistrar 
     LUMEN_TRY( InConsole.Command( "script.languages", "Lists the registered script languages and their file extensions.", this,
                                   &FScriptConsoleCommands::OnLanguages ) );
     LUMEN_TRY( InConsole.Command( "script.api",
-                                  "Lists what scripts can use as lumen.<Namespace>.<Function>: the namespaces, one namespace's "
+                                  "Lists what scripts can use as Lumen.<Namespace>.<Function>: the namespaces, one namespace's "
                                   "functions, or the schema of one function.",
                                   this, &FScriptConsoleCommands::OnApi ) );
     return {};

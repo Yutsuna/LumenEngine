@@ -185,9 +185,11 @@ LUMEN_TEST( ScriptingModule, TheConsoleListsTheRegisteredLanguages )
     FScriptingFixture Fixture;
     LUMEN_CHECK_TRUE( Fixture.Console.Has( "script.languages" ) );
 
-    const auto None = Fixture.Console.Run( "script.languages" );
-    LUMEN_CHECK_HAS_VALUE( None );
-    LUMEN_CHECK_TRUE( Contains( *None, "no script language" ) );
+    const auto Builtin = Fixture.Console.Run( "script.languages" );
+    LUMEN_CHECK_HAS_VALUE( Builtin );
+    LUMEN_CHECK_TRUE( Contains( *Builtin, "Lua" ) );
+    LUMEN_CHECK_TRUE( Contains( *Builtin, ".lua" ) );
+    LUMEN_CHECK_FALSE( Contains( *Builtin, "Fake" ) );
 
     Tests::FFakeLanguage Language( "Fake", ".fake" );
     FLanguageHost Host( Fixture.Bus, "ScriptingFake", Language );
@@ -239,6 +241,23 @@ LUMEN_TEST( ScriptingModule, StoppingTheProviderReleasesItsConsoleCommands )
     Fixture.Scripting->OnStop();
     LUMEN_CHECK_EQ( Fixture.Console.Releases, 1U );
     LUMEN_CHECK_FALSE( Fixture.Console.Has( "script.api" ) );
+}
+
+LUMEN_TEST( ScriptingModule, ProvidesTheLuaLanguageWhichCreatesWorkingContexts )
+{
+    FScriptingFixture Fixture;
+
+    Scripting::IScriptLanguage *const Lua = Fixture.Client.Find( "Lua" );
+    LUMEN_CHECK_TRUE( Lua != nullptr );
+    LUMEN_CHECK_TRUE( Fixture.Client.Find( "", ".lua" ) == Lua );
+
+    Scripting::FScriptContextDesc Desc;
+    Desc.Name    = "FromTheProvider";
+    auto Created = Lua->CreateContext( Desc );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    auto Results = ( *Created )->Execute( "return 6 * 7", "provider.lua" );
+    LUMEN_CHECK_HAS_VALUE( Results );
+    LUMEN_CHECK_EQ( Results->size(), USize( 1U ) );
 }
 
 } // namespace Lumen

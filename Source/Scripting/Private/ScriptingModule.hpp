@@ -14,6 +14,8 @@
 
 #include <Filesystem/IFileSystem.hpp>
 
+#include <Lua/LuaLanguage.hpp>
+
 #include <Mods/ModConsoleCommands.hpp>
 #include <Mods/ModManager.hpp>
 
@@ -35,9 +37,10 @@ namespace Scripting
 
     /**
      * @class FScriptingModule
-     * @brief Keeps the languages plugins registered and answers `Scripting.FindLanguage`.
-     * @details It knows no language and no script: the mods, the console REPL and any other client build their
-     *          contexts from the languages found here and an FScriptApi of their own. It also runs the mod system:
+     * @brief Keeps the registered languages and answers `Scripting.FindLanguage`.
+     * @details It provides Lua, the language of the engine, and registers it like any other language: the mods, the
+     *          console REPL and any other client build their contexts from the languages found here and an FScriptApi
+     *          of their own, and never name Lua. It also runs the mod system:
      *          the mods installed on disk are loaded, reloaded when their files change, and driven from the console.
      */
     class FScriptingModule final : public Runtime::FEngineModule
@@ -80,6 +83,7 @@ namespace Scripting
         Runtime::TRuntimeResult<void> ConfigStatus; /**< Declared before Settings, which reports into it. */
         FScriptingConfig Settings;
         FScriptLanguageCatalog Languages;
+        Lua::FLuaLanguage LuaLanguage; /**< Registered under this module's name; the catalog only borrows it. */
         FModManager Mods;
         FScriptConsoleCommands ConsoleCommands;
         FModConsoleCommands ModCommands;

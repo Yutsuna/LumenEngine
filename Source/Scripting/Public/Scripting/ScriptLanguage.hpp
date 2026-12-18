@@ -72,7 +72,7 @@ namespace Scripting
         CallHook ( FStringView InName, TSpan<const Script::FValue> InArguments ) noexcept = 0;
 
         /**
-         * @brief Exposes the API as the environment's `lumen` root.
+         * @brief Exposes the API as the environment's `Lumen` root.
          * @details The context shares the API: its callbacks and subscriptions may outlive the caller's reference.
          */
         [[nodiscard]] virtual Script::TScriptResult<void> InstallApi ( TSharedRef<const FScriptApi> InApi ) noexcept = 0;
