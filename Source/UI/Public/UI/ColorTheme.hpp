@@ -40,7 +40,24 @@ namespace UI
     {
 
         /** @brief Maps a Catppuccin palette onto the semantic roles. */
-        constexpr FColorTheme MakeCatppuccinTheme ( const FCatppuccinPalette &InPalette ) noexcept;
+        constexpr FColorTheme MakeCatppuccinTheme ( const FCatppuccinPalette &InPalette ) noexcept
+        {
+            return {
+                .Background      = InPalette.Base,
+                .BackgroundAlt   = InPalette.Mantle,
+                .BackgroundDeep  = InPalette.Crust,
+                .Surface         = InPalette.Surface0,
+                .Border          = InPalette.Surface1,
+                .Control         = InPalette.Surface2,
+                .Accent          = InPalette.Mauve,
+                .AccentSecondary = InPalette.Blue,
+                .Text            = InPalette.Text,
+                .TextMuted       = InPalette.Overlay1,
+                .Error           = InPalette.Red,
+                .Warning         = InPalette.Yellow,
+                .Success         = InPalette.Green,
+            };
+        }
 
         /** @brief Catppuccin Latte: light backdrop, dark text. */
         inline constexpr FColorTheme CatppuccinLatte = MakeCatppuccinTheme( Catppuccin::Latte );
@@ -59,5 +76,3 @@ namespace UI
 } // namespace UI
 
 } // namespace Lumen
-
-#include "Inline/ColorTheme.inl"
