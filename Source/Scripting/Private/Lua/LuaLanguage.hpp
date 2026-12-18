@@ -31,6 +31,8 @@ namespace Lua
 
         FLuaLanguage () noexcept;
 
+    public:
+
         [[nodiscard]] FStringView GetName () const noexcept override;
         [[nodiscard]] TSpan<const FStringView> GetExtensions () const noexcept override;
 

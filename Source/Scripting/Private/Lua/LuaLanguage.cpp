@@ -7,7 +7,7 @@
 
 #include <Logging/Logger.hpp>
 
-#include <Lua/LuaContext.hpp>
+#include <Lua/Context/LuaContext.hpp>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogLua, "Lua" );
 

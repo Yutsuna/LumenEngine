@@ -83,7 +83,7 @@ namespace
     {
         Tests::FLuaFixture Fixture;
         Fixture.Make();
-        Fixture.Run( "Calls = 0\nlumen.Tests.Ping:Subscribe( function () Calls = Calls + 1 error( 'callback failed' ) end )" );
+        Fixture.Run( "Calls = 0\nLumen.Tests.Ping:Subscribe( function () Calls = Calls + 1 error( 'callback failed' ) end )" );
 
         Fixture.Provider.Ping( 1 );
         Fixture.Provider.Ping( 2 );

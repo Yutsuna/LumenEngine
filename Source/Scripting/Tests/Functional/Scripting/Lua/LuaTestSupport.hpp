@@ -13,7 +13,6 @@
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineModule.hpp>
 
-#include <Lua/LuaContext.hpp>
 #include <Lua/LuaLanguage.hpp>
 
 #include <Memory/SharedPtr.hpp>

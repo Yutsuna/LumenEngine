@@ -208,6 +208,14 @@ namespace
         LUMEN_CHECK_FALSE( FindCallable( ParseLiteral( "1" ) ).IsValid() );
     }
 
+    LUMEN_TEST( ScriptError_Failure, CarriesTheCodeAndTheMessage )
+    {
+        const TScriptResult<Int32> Failed = MakeScriptFailure( EScriptErrorCode::Collision, "already taken" );
+        LUMEN_CHECK_FALSE( Failed.HasValue() );
+        LUMEN_CHECK_TRUE( Failed.Error().Code == EScriptErrorCode::Collision );
+        LUMEN_CHECK_EQ( Failed.Error().Message, "already taken" );
+    }
+
 } // namespace
 
 } // namespace Lumen

@@ -148,12 +148,12 @@ still the seam its tests drive with a fake language, but nothing else is promise
   each search root of the context (the mod directory, then the standard library), loaded once per state.
   Nothing outside the roots is reachable.
 - **`Lumen`:** generated from `FScriptApi`, no function list in the backend, so a new engine service is there with no
-  scripting code (`Source/Scripting/Private/Lua/LuaApiBinding.cpp`).
+  scripting code (`Source/Scripting/Private/Lua/Api/`).
   - `Lumen.<Namespace>.<Function>( payload )` calls a request (returns its reply) or a command (returns nothing);
     the payload is a table, its fields are checked and converted by the same reflection the console uses, an error
     names the field.
   - `Lumen.<Namespace>.<Event>:Subscribe( function )` observes an event and returns a subscription with
-    `Unsubscribe()` and `IsActive()`; it ends with the context.
+    `Unsubscribe()` and `IsActive()` (a script object like any other: `FLuaSubscription`); it ends with the context.
   - `Lumen.List( [Namespace] )` and `Lumen.Describe( "Namespace.Function" )` explore what the script may use.
   - Any other `Lumen.<Name>` is loaded as a script of the search roots: the standard library
     (`Content/Lumen/Scripts/Std`, for example `Lumen.Maths`).
@@ -181,36 +181,50 @@ Per mod, from `FScriptContextDesc` (the Scripting config `ModInstructionBudget`,
 
 ## The `longjmp` rule (read before touching the backend)
 
-Lua raises with `longjmp`, which must never cross a C++ frame that holds an object with a destructor. The backend
-keeps that true by construction (`LuaCommon.hpp` explains it, `LuaThunk.hpp` implements it):
+Lua raises with `longjmp`, which must never cross a C++ frame that holds an object with a destructor. The rule is
+written once, in `Boundary/LuaFailure.hpp`, and each discipline has one owner:
 
-1. **A function Lua calls is a thunk**: `ValueThunk<Body>` runs the C++ body in an inner scope that returns a
-   value, closes (everything is destroyed), and only then pushes the reply or raises. The error to raise is a
-   trivially destructible `FRaise`.
+1. **A function Lua calls does its C++ work in an inner scope that returns a value, closes (everything is
+   destroyed), and only then raises or pushes.** `RunOrRaise<T>( State, Work )` is the form for a trivially
+   destructible answer (a member kind, a boolean, a status); `ValueFunction<Body>` (`Marshal/`) is the form for a
+   script value, which is pushed under pcall. The error to raise is a trivially destructible `FLuaFailure`.
 2. **Whatever can raise from C++ runs as a C function under `lua_pcall`**: pushing a value or a userdata
-   (`PushProtected`), taking a registry reference (`ReferenceFunction`), every call from C++ into the state
-   (`FLuaContext::RunProtected`: hooks, callbacks, the install of the API). A failure comes back as a status.
+   (`PushProtected`), taking a registry reference (`FLuaFunction::Capture`), every call from C++ into the state
+   (`FLuaState::RunProtected`: hooks, callbacks, the install of the API). A failure comes back as a status.
 3. **Reading the stack never raises** (`ReadValue`, `ReadArguments` use raw accessors only), so it can run under
    live C++ objects.
 
-The userdata of the backend (`FObjectBox`, `FCallableBox`, `FSubscriptionBox`) carry a tag in their first member;
-scripts cannot forge a userdata, and the backend opens no library that makes one.
+The userdata of the backend is one type, `FOpaqueBox` (a shared engine object or callable), with a tag in its first
+member; scripts cannot forge a userdata, and the backend opens no library that makes one.
 
 ## Source layout (`Source/Scripting/Private/Lua/`)
 
 The Lua language is private to the plugin: `FScriptingModule` owns an `FLuaLanguage` and registers it in the
 catalog at `OnStartImpl` under its own name, like any other language; nothing outside `Lua/` includes these headers.
 
-- `LuaLanguage`: `FLuaLanguage` (`Lua`, `.lua`, output handler).
-- `LuaContext`: `FLuaContext`, one `lua_State` per context, its allocator and budgets, `RunProtected`.
-- `LuaCommon`: the error object, the context lookup (the main state's extra space, inherited by coroutines),
-  the message handler that adds the traceback.
-- `LuaValue`, `LuaThunk`: the one conversion `FValue` <-> Lua and the thunk shape.
-- `LuaCallable`: `FLuaCallable`, a Lua function as an `ICallable`. It reaches its context through a link the
-  context clears before closing, so a callable that outlives it (an engine subscription) answers `Unavailable`.
-  A callable that fails is disabled until its mod is reloaded: a broken per-frame callback does not fail and
-  log every frame.
-- `LuaSandbox`, `LuaApiBinding`: the environment and the `Lumen` table.
+The code is **layered**, one folder per layer, and a layer includes only the layers above it in this list (a lower
+folder never includes a higher one). One file holds one responsibility; none exceeds what fits on a screen or two.
+
+| Layer | Holds | Knows |
+| --- | --- | --- |
+| `Boundary/` | `FLuaFailure` + `Raise` + `RunOrRaise` (the longjmp rule); the error object scripts catch (`LuaErrorObject`: push, read, traceback handler) | the C API only |
+| `State/` | `FLuaState` (owns the `lua_State`, enters it with `RunProtected`, `FCallScope`), `FLuaMemoryBudget` (the allocator), `FLuaInstructionBudget` (the count hook), `ILuaHost` (the narrow seam to whoever owns the state) | Boundary |
+| `Marshal/` | the conversion `FValue` <-> stack (`LuaValueReader`, `LuaValueWriter`, `ValueFunction`), `FOpaqueBox` + the metatables of engine objects and callables (`LuaBox`, `LuaOpaqueBinding`), `FLuaFunction` (a Lua function as an `ICallable`), `Invoke` (calling a Lua function from C++) | Boundary, State |
+| `Sandbox/` | `OpenSandbox` (the library whitelist), `LuaBaseOverrides` (`print`, `load`, budget-aware `pcall`/`xpcall`), `LuaModules` (`require`) | Boundary, State, Marshal |
+| `Api/` | the global `Lumen`: `LuaApi` (root), `LuaApiNamespace`, `LuaApiFunction`, `LuaApiEvent`, `FLuaSubscription`, `LuaApiAccess` | Boundary, State, Marshal, Sandbox (`require`) |
+| `Context/` | `FLuaContext`: `IScriptContext` + `ILuaHost`, nothing else | everything below |
+| (root) | `FLuaLanguage` | Context |
+
+- **The host seam.** The libraries and the `Lumen` binding never include the context: they ask `ILuaHost` (the
+  descriptor, the file system `require` reads from, the installed API, the output of `print`). A state is found from
+  a `lua_State` (a coroutine too) through `FLuaState::Of`, which reads the main state's extra space.
+- **A function the engine holds** (`FLuaFunction`) reaches its state through an `FLuaStateLink` that the state clears
+  before closing, so a callback that outlives its mod (an engine subscription) answers `Unavailable`. A function
+  that fails is disabled until its mod is reloaded: a broken per-frame callback does not fail and log every frame.
+- **Each unit owns the registry state it needs** (the error metatable, the callable metatable and the object type
+  cache, the loaded modules): `OpenSandbox` calls their `Create...`/`Install...` once per state.
+- **Adding something to a script** is adding one file in the layer it belongs to: a new library goes in `Sandbox/`, a
+  new kind of member of the `Lumen` table in `Api/`; neither touches the context.
 
 ## Lua tests (`Source/Scripting/Tests/Functional/Scripting/Lua/`)
 
