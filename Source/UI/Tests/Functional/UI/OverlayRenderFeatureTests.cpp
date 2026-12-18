@@ -138,7 +138,9 @@ LUMEN_INTEGRATION_TEST( OverlayRenderFeature, RectanglesAreDrawnAtTheirPixelsWit
         return;
     }
 
-    /** INFO: Top-left is pure red; bottom-right is half green over black; the rest keeps the clear color. */
+    /**
+     * INFO: Top-left is pure red; bottom-right is half green over black; the rest keeps the clear color.
+     */
     LUMEN_CHECK_TRUE( Run.Channel( 8U, 8U, 0U ) >= 250U );
     LUMEN_CHECK_EQ( Run.Channel( 8U, 8U, 1U ), 0U );
     LUMEN_CHECK_TRUE( Run.Channel( 56U, 56U, 1U ) >= 120U and Run.Channel( 56U, 56U, 1U ) <= 135U );

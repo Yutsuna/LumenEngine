@@ -55,12 +55,12 @@ LUMEN_TEST( FontAtlas, BakesTheLatinRangesOfThePackagedFont )
     LUMEN_CHECK_TRUE( Atlas.GetLineHeight() >= 12.0F );
 
     LUMEN_CHECK_TRUE( Atlas.HasGlyph( 'A' ) );
-    LUMEN_CHECK_TRUE( Atlas.HasGlyph( 0xE9U ) );  /* é, Latin-1 Supplement */
-    LUMEN_CHECK_TRUE( Atlas.HasGlyph( 0x100U ) ); /* Ā, Latin Extended-A */
+    LUMEN_CHECK_TRUE( Atlas.HasGlyph( 0xE9U ) );  /** NOTE: é, Latin-1 Supplement. */
+    LUMEN_CHECK_TRUE( Atlas.HasGlyph( 0x100U ) ); /** NOTE: Ā, Latin Extended-A. */
     LUMEN_CHECK_TRUE( Atlas.HasGlyph( ' ' ) );
-    LUMEN_CHECK_FALSE( Atlas.HasGlyph( 0x08U ) );   /* control */
-    LUMEN_CHECK_FALSE( Atlas.HasGlyph( 0x85U ) );   /* C1 control */
-    LUMEN_CHECK_FALSE( Atlas.HasGlyph( 0x4E2DU ) ); /* outside the baked ranges */
+    LUMEN_CHECK_FALSE( Atlas.HasGlyph( 0x08U ) );   /** NOTE: control. */
+    LUMEN_CHECK_FALSE( Atlas.HasGlyph( 0x85U ) );   /** NOTE: C1 control. */
+    LUMEN_CHECK_FALSE( Atlas.HasGlyph( 0x4E2DU ) ); /** NOTE: outside the baked ranges. */
     LUMEN_CHECK_TRUE( Atlas.GetGlyphCount() > 300ULL );
 }
 

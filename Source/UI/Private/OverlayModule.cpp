@@ -139,7 +139,9 @@ Lumen::UI::FOverlayFontResult Lumen::UI::FOverlayModule::OnAcquireFont ( const R
         return EnsureAtlas();
     }
 
-    /** INFO: A font of the caller's own is baked for it and not retained: the shared atlas stays the configured one. */
+    /**
+     * INFO: A font of the caller's own is baked for it and not retained: the shared atlas stays the configured one.
+     */
     LUMEN_EXPECT( Custom, FFontAtlas::Bake( { .FontPath = InRequest.FontPath, .PixelHeight = Settings.FontPixelHeight } ) );
     return MakeShared<const FFontAtlas>( std::move( Custom ) );
 }

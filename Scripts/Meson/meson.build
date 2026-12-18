@@ -3,11 +3,18 @@
 # Shared game declaration defaults, loaded before any game module.
 #}
 
+GamePlugins = ['UI']
+if get_option('enable_console')
+    GamePlugins += ['DevConsole']
+endif
+if get_option('enable_script_bridge')
+    GamePlugins += ['Scripting']
+endif
+
 LumenGameDefinition = {
     'Type' : 'Game',
     'Private' : 'Private',
     'Public' : 'Public',
     'Depends' : ['Core', 'Scene', 'Renderer', 'Runtime', 'Launch', 'Shaders', 'Content'],
-    # Modules of Type 'Plugin' linked whole into the game executable and its tests.
-    'Plugins' : get_option('enable_console') ? ['UI', 'DevConsole'] : ['UI'],
+    'Plugins' : GamePlugins,
 }

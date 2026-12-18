@@ -98,7 +98,7 @@ LUMEN_TEST( OverlayBuilder, ScissorChangesSplitTheDrawsAndNestedOnesIntersect )
     Builder.AddRect( { 20.0F, 20.0F }, { 4.0F, 4.0F }, Red );
     Builder.PopScissor();
     Builder.AddRect( { 30.0F, 30.0F }, { 4.0F, 4.0F }, Red );
-    Builder.PopScissor(); /* extra pop is harmless */
+    Builder.PopScissor(); /** NOTE: Extra pop is harmless. */
 
     const UI::FRenderOverlayFrame &Frame = Builder.GetFrame();
     LUMEN_CHECK_EQ( Frame.Draws.size(), 5ULL );
@@ -108,7 +108,9 @@ LUMEN_TEST( OverlayBuilder, ScissorChangesSplitTheDrawsAndNestedOnesIntersect )
     LUMEN_CHECK_EQ( Frame.Draws[1].Scissor.X, 10 );
     LUMEN_CHECK_EQ( Frame.Draws[1].Scissor.Width, 100U );
 
-    /** INFO: x 10..110 intersected with 50..150 is 50..110; y 10..110 with 0..60 is 10..60. */
+    /**
+     * INFO: x 10..110 intersected with 50..150 is 50..110; y 10..110 with 0..60 is 10..60.
+     */
     LUMEN_CHECK_EQ( Frame.Draws[2].Scissor.X, 50 );
     LUMEN_CHECK_EQ( Frame.Draws[2].Scissor.Width, 60U );
     LUMEN_CHECK_EQ( Frame.Draws[2].Scissor.Y, 10 );
@@ -138,13 +140,17 @@ LUMEN_TEST( OverlayBuilder, TextAdvancesOneCellPerCharacterAndSkipsBlanks )
 
     const Float32 End = Builder.AddText( { 5.0F, 7.0F }, "Ab c", Red );
 
-    /** INFO: Three visible glyphs, one blank; the pen moved four cells. */
+    /**
+     * INFO: Three visible glyphs, one blank; the pen moved four cells.
+     */
     LUMEN_CHECK_EQ( Builder.GetFrame().Vertices.size(), 12ULL );
     LUMEN_CHECK_EQ( Builder.GetFrame().Draws.size(), 1ULL );
     LUMEN_CHECK_TRUE( End == 5.0F + 4.0F * Advance );
     CheckIndicesAreValid( Builder.GetFrame() );
 
-    /** INFO: Glyph quads sit on whole pixels so the coverage is not resampled. */
+    /**
+     * INFO: Glyph quads sit on whole pixels so the coverage is not resampled.
+     */
     for ( const UI::FOverlayVertex &Vertex : Builder.GetFrame().Vertices )
     {
         LUMEN_CHECK_TRUE( Vertex.Position.X == static_cast<Float32>( static_cast<Int32>( Vertex.Position.X ) ) );
@@ -161,7 +167,9 @@ LUMEN_TEST( OverlayBuilder, NewlinesAndTabsMoveThePen )
     const Float32 End = Builder.AddText( { 0.0F, 0.0F }, "ab\nc\td", Red );
     LUMEN_CHECK_EQ( Builder.GetFrame().Vertices.size(), 16ULL );
 
-    /** INFO: 'c' at column 0, the tab jumps to column 4, 'd' occupies column 4, the pen ends at column 5. */
+    /**
+     * INFO: 'c' at column 0, the tab jumps to column 4, 'd' occupies column 4, the pen ends at column 5.
+     */
     LUMEN_CHECK_TRUE( End == 5.0F * Advance );
 
     const Float32 FirstLineTop  = Builder.GetFrame().Vertices[0].Position.Y;
@@ -175,7 +183,9 @@ LUMEN_TEST( OverlayBuilder, Utf8TextAndMalformedBytesBothDrawGlyphs )
     UI::FOverlayBuilder Builder( GetAtlas() );
     const Float32 Advance = GetAtlas().GetAdvance();
 
-    /** INFO: "é" is the two bytes C3 A9 and one cell; the stray 0xFF byte is one fallback cell. */
+    /**
+     * INFO: "é" is the two bytes C3 A9 and one cell; the stray 0xFF byte is one fallback cell.
+     */
     const Float32 End = Builder.AddText( { 0.0F, 0.0F }, "\xC3\xA9\xFF", Red );
     LUMEN_CHECK_EQ( Builder.GetFrame().Vertices.size(), 8ULL );
     LUMEN_CHECK_TRUE( End == 2.0F * Advance );

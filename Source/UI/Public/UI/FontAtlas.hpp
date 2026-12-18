@@ -50,11 +50,15 @@ namespace UI
      */
     struct FFontAtlasDesc final
     {
-        /** INFO: Absolute path, or relative to the executable directory (where the packaged content lives). */
+        /**
+         * INFO: Absolute path, or relative to the executable directory (where the packaged content lives).
+         */
         FString FontPath;
         UInt32 PixelHeight = 16U;
 
-        /** INFO: Largest side of the atlas texture; the bake fails rather than exceed it. */
+        /**
+         * INFO: Largest side of the atlas texture; the bake fails rather than exceed it.
+         */
         UInt32 MaxTextureSize = 2048U;
     };
 
@@ -67,10 +71,14 @@ namespace UI
         Maths::FVec2f UVMin;
         Maths::FVec2f UVMax;
 
-        /** INFO: Pixels from the pen (left of the cell, top of the line) to the top-left of the bitmap. */
+        /**
+         * INFO: Pixels from the pen (left of the cell, top of the line) to the top-left of the bitmap.
+         */
         Maths::FVec2f Offset;
 
-        /** INFO: Bitmap size in pixels; zero for blanks such as the space. */
+        /**
+         * INFO: Bitmap size in pixels; zero for blanks such as the space.
+         */
         Maths::FVec2f Size;
         Bool bBaked = false;
     };

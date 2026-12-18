@@ -5,9 +5,14 @@
 
 #include <UI/OverlayBuilder.hpp>
 
+#include <OverlayRect.hpp>
+
+#include <Maths/Scalar.hpp>
+
 #include <String/StringUtils.hpp>
 
-#include <algorithm>
+#include <cmath>
+#include <limits>
 
 /**
  * Private
@@ -19,12 +24,26 @@ namespace
 constexpr Lumen::UInt32 TabCells         = 4U;
 constexpr Lumen::UInt32 ReplacementPoint = 0xFFFDU;
 
+/* */
+
 /** @return The largest whole pixel not above InValue. */
 [[nodiscard]] Lumen::Float32 FloorToPixel ( const Lumen::Float32 InValue ) noexcept
 {
-    const Lumen::Float32 Truncated = static_cast<Lumen::Float32>( static_cast<Lumen::Int32>( InValue ) );
-    return InValue < Truncated ? Truncated - 1.0F : Truncated;
+    /**
+     * INFO: NaN collapses to zero and out-of-range coordinates clamp to the nearest pixel, so caller-supplied
+     *       pen positions outside Int32 range degrade instead of hitting UB.
+     */
+    const Lumen::Float32 Floored = std::floor( InValue );
+    if ( std::isnan( Floored ) )
+    {
+        return 0.0F;
+    }
+    constexpr Lumen::Float32 MinPixel = static_cast<Lumen::Float32>( std::numeric_limits<Lumen::Int32>::min() );
+    constexpr Lumen::Float32 MaxPixel = static_cast<Lumen::Float32>( std::numeric_limits<Lumen::Int32>::max() );
+    return Lumen::Maths::Clamp( Floored, MinPixel, MaxPixel );
 }
+
+/* */
 
 /** @return The whole pixel nearest to InValue: glyph quads on pixel centers stay crisp. */
 [[nodiscard]] Lumen::Float32 SnapToPixel ( const Lumen::Float32 InValue ) noexcept
@@ -32,19 +51,7 @@ constexpr Lumen::UInt32 ReplacementPoint = 0xFFFDU;
     return FloorToPixel( InValue + 0.5F );
 }
 
-[[nodiscard]] Lumen::FRenderRect2D Intersect ( const Lumen::FRenderRect2D &InLeft, const Lumen::FRenderRect2D &InRight ) noexcept
-{
-    const Lumen::Int32 Left = std::max( InLeft.X, InRight.X );
-    const Lumen::Int32 Top  = std::max( InLeft.Y, InRight.Y );
-    const Lumen::Int32 Right =
-        std::min( InLeft.X + static_cast<Lumen::Int32>( InLeft.Width ), InRight.X + static_cast<Lumen::Int32>( InRight.Width ) );
-    const Lumen::Int32 Bottom = std::min( InLeft.Y + static_cast<Lumen::Int32>( InLeft.Height ),
-                                          InRight.Y + static_cast<Lumen::Int32>( InRight.Height ) );
-    return { .X      = Left,
-             .Y      = Top,
-             .Width  = Right > Left ? static_cast<Lumen::UInt32>( Right - Left ) : 0U,
-             .Height = Bottom > Top ? static_cast<Lumen::UInt32>( Bottom - Top ) : 0U };
-}
+/* */
 
 [[nodiscard]] Lumen::Bool SameRect ( const Lumen::FRenderRect2D &InLeft, const Lumen::FRenderRect2D &InRight ) noexcept
 {
@@ -151,7 +158,7 @@ Lumen::Float32 Lumen::UI::FOverlayBuilder::MeasureText ( const FStringView InTex
         {
             Current += Advance;
         }
-        Longest = std::max( Longest, Current );
+        Longest = Maths::Max( Longest, Current );
     }
     return Longest;
 }
@@ -160,7 +167,7 @@ Lumen::Float32 Lumen::UI::FOverlayBuilder::MeasureText ( const FStringView InTex
 
 void Lumen::UI::FOverlayBuilder::PushScissor ( const FRenderRect2D &InRect ) noexcept
 {
-    ScissorStack.push_back( ScissorStack.empty() ? InRect : Intersect( ScissorStack.back(), InRect ) );
+    ScissorStack.push_back( ScissorStack.empty() ? InRect : IntersectRects( ScissorStack.back(), InRect ) );
 }
 
 /* */
