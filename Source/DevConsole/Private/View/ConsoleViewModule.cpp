@@ -16,7 +16,7 @@
 #include <String/StringUtils.hpp>
 
 #include <UI/OverlayService.hpp>
-#include <UI/Theme.hpp>
+#include <UI/ColorTheme.hpp>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogConsoleView, "ConsoleView" );
 
@@ -44,7 +44,7 @@ inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
 /* */
 
 /** @brief The UI theme the configured flavor names; an out-of-range value keeps the default. */
-[[nodiscard]] const Lumen::UI::FTheme &ResolveConsoleTheme ( const Lumen::DevConsole::EConsoleTheme InTheme ) noexcept
+[[nodiscard]] const Lumen::UI::FColorTheme &ResolveConsoleTheme ( const Lumen::DevConsole::EConsoleTheme InTheme ) noexcept
 {
     switch ( InTheme )
     {

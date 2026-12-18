@@ -34,7 +34,7 @@ constexpr Lumen::FStringView OverlayBlockInstance     = "Frame";
 
 /** @return The bytes of InCount contiguous objects starting at InData. */
 template <typename TObject>
-[[nodiscard]] Lumen::TSpan<const Lumen::Byte> BytesOf ( const TObject *const InData, const Lumen::USize InCount ) noexcept
+Lumen::TSpan<const Lumen::Byte> BytesOf ( const TObject *const InData, const Lumen::USize InCount ) noexcept
 {
     return Lumen::AsBytes( Lumen::TSpan<const TObject>( InData, InCount ) );
 }

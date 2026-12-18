@@ -9,6 +9,7 @@
 
 #include <cstddef>
 
+#include <Maths/Color.hpp>
 #include <Maths/Vec.hpp>
 
 #include <Renderer/Execution/RenderFeature.hpp>
@@ -30,7 +31,7 @@ namespace UI
     {
         Maths::FVec2f Position;
         Maths::FVec2f UV;
-        Maths::FVec4f Color;
+        Maths::FColor Color;
     };
 
     static_assert( sizeof( FOverlayVertex ) == 32U, "The overlay pipeline reads a 32 byte vertex" );

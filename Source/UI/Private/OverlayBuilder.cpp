@@ -27,7 +27,7 @@ constexpr Lumen::UInt32 ReplacementPoint = 0xFFFDU;
 /* */
 
 /** @return The largest whole pixel not above InValue. */
-[[nodiscard]] Lumen::Float32 FloorToPixel ( const Lumen::Float32 InValue ) noexcept
+Lumen::Float32 FloorToPixel ( const Lumen::Float32 InValue ) noexcept
 {
     /**
      * INFO: NaN collapses to zero and out-of-range coordinates clamp to the nearest pixel, so caller-supplied
@@ -46,14 +46,14 @@ constexpr Lumen::UInt32 ReplacementPoint = 0xFFFDU;
 /* */
 
 /** @return The whole pixel nearest to InValue: glyph quads on pixel centers stay crisp. */
-[[nodiscard]] Lumen::Float32 SnapToPixel ( const Lumen::Float32 InValue ) noexcept
+Lumen::Float32 SnapToPixel ( const Lumen::Float32 InValue ) noexcept
 {
     return FloorToPixel( InValue + 0.5F );
 }
 
 /* */
 
-[[nodiscard]] Lumen::Bool SameRect ( const Lumen::FRenderRect2D &InLeft, const Lumen::FRenderRect2D &InRight ) noexcept
+Lumen::Bool SameRect ( const Lumen::FRenderRect2D &InLeft, const Lumen::FRenderRect2D &InRight ) noexcept
 {
     return InLeft.X == InRight.X and InLeft.Y == InRight.Y and InLeft.Width == InRight.Width and InLeft.Height == InRight.Height;
 }
@@ -81,30 +81,67 @@ void Lumen::UI::FOverlayBuilder::Reset () noexcept
 
 void Lumen::UI::FOverlayBuilder::AddRect ( const Maths::FVec2f &InPosition,
                                            const Maths::FVec2f &InSize,
-                                           const Maths::FVec4f &InColor ) noexcept
+                                           const Maths::FColor &InColor ) noexcept
 {
     if ( InSize.X <= 0.0F or InSize.Y <= 0.0F or InColor.W <= 0.0F )
     {
         return;
     }
 
-    const Maths::FVec2f Solid = Atlas->GetSolidUV();
-    const Maths::FVec4f Premultiplied{ InColor.X * InColor.W, InColor.Y * InColor.W, InColor.Z * InColor.W, InColor.W };
-    AppendQuad( InPosition, InPosition + InSize, Solid, Solid, Premultiplied );
+    const Maths::FVec2f Solid      = Atlas->GetSolidUV();
+    const Maths::FColor SolidColor = InColor.Premultiplied();
+    AppendQuad( InPosition, InPosition + InSize, Solid, Solid, SolidColor, SolidColor, SolidColor, SolidColor );
+}
+
+/* */
+
+void Lumen::UI::FOverlayBuilder::AddVerticalGradient ( const Maths::FVec2f &InPosition,
+                                                       const Maths::FVec2f &InSize,
+                                                       const Maths::FColor &InTop,
+                                                       const Maths::FColor &InBottom ) noexcept
+{
+    if ( InSize.X <= 0.0F or InSize.Y <= 0.0F or ( InTop.W <= 0.0F and InBottom.W <= 0.0F ) )
+    {
+        return;
+    }
+
+    const Maths::FVec2f Solid       = Atlas->GetSolidUV();
+    const Maths::FColor TopColor    = InTop.Premultiplied();
+    const Maths::FColor BottomColor = InBottom.Premultiplied();
+    AppendQuad( InPosition, InPosition + InSize, Solid, Solid, TopColor, TopColor, BottomColor, BottomColor );
+}
+
+/* */
+
+void Lumen::UI::FOverlayBuilder::AddHorizontalGradient ( const Maths::FVec2f &InPosition,
+                                                         const Maths::FVec2f &InSize,
+                                                         const Maths::FColor &InLeft,
+                                                         const Maths::FColor &InRight ) noexcept
+{
+    if ( InSize.X <= 0.0F or InSize.Y <= 0.0F or ( InLeft.W <= 0.0F and InRight.W <= 0.0F ) )
+    {
+        return;
+    }
+
+    const Maths::FVec2f Solid      = Atlas->GetSolidUV();
+    const Maths::FColor LeftColor  = InLeft.Premultiplied();
+    const Maths::FColor RightColor = InRight.Premultiplied();
+    AppendQuad( InPosition, InPosition + InSize, Solid, Solid, LeftColor, RightColor, LeftColor, RightColor );
 }
 
 /* */
 
 Lumen::Float32 Lumen::UI::FOverlayBuilder::AddText ( const Maths::FVec2f &InPosition,
                                                      const FStringView InText,
-                                                     const Maths::FVec4f &InColor ) noexcept
+                                                     const Maths::FColor &InColor ) noexcept
 {
-    const Float32 Advance    = Atlas->GetAdvance();
-    const Float32 LineHeight = Atlas->GetLineHeight();
-    const Maths::FVec4f Premultiplied{ InColor.X * InColor.W, InColor.Y * InColor.W, InColor.Z * InColor.W, InColor.W };
+    const Float32 Advance             = Atlas->GetAdvance();
+    const Float32 LineHeight          = Atlas->GetLineHeight();
+    const Maths::FColor Premultiplied = InColor.Premultiplied();
 
     Float32 PenX = InPosition.X;
     Float32 PenY = InPosition.Y;
+
     for ( USize Offset = 0ULL; Offset < InText.size(); )
     {
         const TOptional<UInt32> Decoded = DecodeUTF8( InText, Offset );
@@ -119,7 +156,7 @@ Lumen::Float32 Lumen::UI::FOverlayBuilder::AddText ( const Maths::FVec2f &InPosi
         if ( CodePoint == static_cast<UInt32>( '\t' ) )
         {
             const Float32 TabWidth = Advance * static_cast<Float32>( TabCells );
-            PenX                   = InPosition.X + TabWidth * ( FloorToPixel( ( PenX - InPosition.X ) / TabWidth ) + 1.0F );
+            PenX                   = InPosition.X + ( TabWidth * ( FloorToPixel( ( PenX - InPosition.X ) / TabWidth ) + 1.0F ) );
             continue;
         }
 
@@ -127,7 +164,8 @@ Lumen::Float32 Lumen::UI::FOverlayBuilder::AddText ( const Maths::FVec2f &InPosi
         if ( Glyph.Size.X > 0.0F and Glyph.Size.Y > 0.0F and InColor.W > 0.0F )
         {
             const Maths::FVec2f Min{ SnapToPixel( PenX + Glyph.Offset.X ), SnapToPixel( PenY + Glyph.Offset.Y ) };
-            AppendQuad( Min, Min + Glyph.Size, Glyph.UVMin, Glyph.UVMax, Premultiplied );
+            AppendQuad( Min, Min + Glyph.Size, Glyph.UVMin, Glyph.UVMax, Premultiplied, Premultiplied, Premultiplied,
+                        Premultiplied );
         }
         PenX += Advance;
     }
@@ -141,6 +179,7 @@ Lumen::Float32 Lumen::UI::FOverlayBuilder::MeasureText ( const FStringView InTex
     const Float32 Advance = Atlas->GetAdvance();
     Float32 Longest       = 0.0F;
     Float32 Current       = 0.0F;
+
     for ( USize Offset = 0ULL; Offset < InText.size(); )
     {
         const TOptional<UInt32> Decoded = DecodeUTF8( InText, Offset );
@@ -202,7 +241,10 @@ void Lumen::UI::FOverlayBuilder::AppendQuad ( const Maths::FVec2f &InMin,
                                               const Maths::FVec2f &InMax,
                                               const Maths::FVec2f &InUVMin,
                                               const Maths::FVec2f &InUVMax,
-                                              const Maths::FVec4f &InPremultipliedColor ) noexcept
+                                              const Maths::FColor &InTopLeftColor,
+                                              const Maths::FColor &InTopRightColor,
+                                              const Maths::FColor &InBottomLeftColor,
+                                              const Maths::FColor &InBottomRightColor ) noexcept
 {
     const Bool bScissored       = not ScissorStack.empty();
     const FRenderRect2D Scissor = bScissored ? ScissorStack.back() : FRenderRect2D{};
@@ -214,22 +256,24 @@ void Lumen::UI::FOverlayBuilder::AppendQuad ( const Maths::FVec2f &InMin,
                               ( not bScissored or SameRect( Frame.Draws.back().Scissor, Scissor ) );
     if ( not bExtendsLast )
     {
-        Frame.Draws.push_back( { .FirstIndex = static_cast<UInt32>( Frame.Indices.size() ),
-                                 .IndexCount = 0U,
-                                 .Scissor    = Scissor,
-                                 .bScissored = bScissored } );
+        Frame.Draws.push_back( {
+            .FirstIndex = static_cast<UInt32>( Frame.Indices.size() ),
+            .IndexCount = 0U,
+            .Scissor    = Scissor,
+            .bScissored = bScissored,
+        } );
     }
 
     const UInt32 FirstVertex = static_cast<UInt32>( Frame.Vertices.size() );
-    Frame.Vertices.push_back( { { InMin.X, InMin.Y }, { InUVMin.X, InUVMin.Y }, InPremultipliedColor } );
-    Frame.Vertices.push_back( { { InMax.X, InMin.Y }, { InUVMax.X, InUVMin.Y }, InPremultipliedColor } );
-    Frame.Vertices.push_back( { { InMin.X, InMax.Y }, { InUVMin.X, InUVMax.Y }, InPremultipliedColor } );
-    Frame.Vertices.push_back( { { InMax.X, InMax.Y }, { InUVMax.X, InUVMax.Y }, InPremultipliedColor } );
+    Frame.Vertices.push_back( { .Position = { InMin.X, InMin.Y }, .UV = { InUVMin.X, InUVMin.Y }, .Color = InTopLeftColor } );
+    Frame.Vertices.push_back( { .Position = { InMax.X, InMin.Y }, .UV = { InUVMax.X, InUVMin.Y }, .Color = InTopRightColor } );
+    Frame.Vertices.push_back( { .Position = { InMin.X, InMax.Y }, .UV = { InUVMin.X, InUVMax.Y }, .Color = InBottomLeftColor } );
+    Frame.Vertices.push_back( { .Position = { InMax.X, InMax.Y }, .UV = { InUVMax.X, InUVMax.Y }, .Color = InBottomRightColor } );
 
     constexpr UInt32 QuadIndices[6] = { 0U, 1U, 2U, 2U, 1U, 3U };
-    for ( const UInt32 QuadIndex : QuadIndices )
+    Algo::ForEach( QuadIndices, [&] ( const UInt32 QuadIndex )
     {
         Frame.Indices.push_back( FirstVertex + QuadIndex );
-    }
+    } );
     Frame.Draws.back().IndexCount += 6U;
 }

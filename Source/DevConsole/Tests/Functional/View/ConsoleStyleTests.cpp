@@ -5,7 +5,7 @@
 
 #include <Tests/UnitTest.hpp>
 #include <UI/ColorPalette.hpp>
-#include <UI/Theme.hpp>
+#include <UI/ColorTheme.hpp>
 #include <View/ConsoleStyle.hpp>
 
 namespace Lumen
@@ -13,7 +13,7 @@ namespace Lumen
 
 LUMEN_TEST( ConsoleStyle, DerivesEveryRoleFromTheUiTheme )
 {
-    const UI::FTheme &Theme               = UI::Themes::CatppuccinMocha;
+    const UI::FColorTheme &Theme               = UI::Themes::CatppuccinMocha;
     const DevConsole::FConsoleStyle Style = DevConsole::MakeConsoleStyle( Theme );
 
     LUMEN_CHECK_TRUE( Style.Theme.CurtainTop == Theme.Background.WithAlpha( 0.94F ) );

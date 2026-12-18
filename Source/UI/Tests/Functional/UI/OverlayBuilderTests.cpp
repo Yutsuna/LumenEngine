@@ -8,11 +8,15 @@
 #include <UI/FontAtlas.hpp>
 #include <UI/OverlayBuilder.hpp>
 
+#include <type_traits>
+
 namespace Lumen
 {
 
 namespace
 {
+
+    static_assert( std::is_same_v<decltype( UI::FOverlayVertex::Color ), Maths::FColor> );
 
     const UI::FFontAtlas &GetAtlas ()
     {
@@ -25,7 +29,7 @@ namespace
         return Atlas;
     }
 
-    constexpr Maths::FVec4f Red{ 1.0F, 0.0F, 0.0F, 1.0F };
+    constexpr Maths::FColor Red{ 1.0F, 0.0F, 0.0F, 1.0F };
 
     void CheckIndicesAreValid ( const UI::FRenderOverlayFrame &InFrame )
     {
@@ -60,7 +64,7 @@ LUMEN_TEST( OverlayBuilder, ARectangleIsOneSolidQuadWithPremultipliedColor )
     for ( const UI::FOverlayVertex &Vertex : Frame.Vertices )
     {
         LUMEN_CHECK_TRUE( Vertex.UV == GetAtlas().GetSolidUV() );
-        LUMEN_CHECK_TRUE( Vertex.Color == Maths::FVec4f( 0.5F, 0.25F, 0.0F, 0.5F ) );
+        LUMEN_CHECK_TRUE( Vertex.Color == Maths::FColor( 0.5F, 0.25F, 0.0F, 0.5F ) );
     }
     CheckIndicesAreValid( Frame );
 }
@@ -203,6 +207,69 @@ LUMEN_TEST( OverlayBuilder, TransparentTextDrawsNothingButStillAdvances )
 
     LUMEN_CHECK_TRUE( Builder.GetFrame().IsEmpty() );
     LUMEN_CHECK_TRUE( End == 3.0F * GetAtlas().GetAdvance() );
+}
+
+LUMEN_TEST( OverlayBuilder, AVerticalGradientIsOneQuadWithPremultipliedEndpoints )
+{
+    UI::FOverlayBuilder Builder( GetAtlas() );
+    Builder.AddVerticalGradient( { 10.0F, 20.0F }, { 30.0F, 40.0F }, { 1.0F, 0.5F, 0.0F, 0.5F }, { 0.0F, 0.25F, 1.0F, 1.0F } );
+
+    const UI::FRenderOverlayFrame &Frame = Builder.GetFrame();
+    LUMEN_CHECK_EQ( Frame.Vertices.size(), 4ULL );
+    LUMEN_CHECK_EQ( Frame.Indices.size(), 6ULL );
+    LUMEN_CHECK_EQ( Frame.Draws.size(), 1ULL );
+
+    LUMEN_CHECK_TRUE( Frame.Vertices[0].Position == Maths::FVec2f( 10.0F, 20.0F ) );
+    LUMEN_CHECK_TRUE( Frame.Vertices[1].Position == Maths::FVec2f( 40.0F, 20.0F ) );
+    LUMEN_CHECK_TRUE( Frame.Vertices[2].Position == Maths::FVec2f( 10.0F, 60.0F ) );
+    LUMEN_CHECK_TRUE( Frame.Vertices[3].Position == Maths::FVec2f( 40.0F, 60.0F ) );
+    for ( const UI::FOverlayVertex &Vertex : Frame.Vertices )
+    {
+        LUMEN_CHECK_TRUE( Vertex.UV == GetAtlas().GetSolidUV() );
+    }
+
+    const Maths::FColor Top{ 0.5F, 0.25F, 0.0F, 0.5F };
+    const Maths::FColor Bottom{ 0.0F, 0.25F, 1.0F, 1.0F };
+    LUMEN_CHECK_TRUE( Frame.Vertices[0].Color == Top );
+    LUMEN_CHECK_TRUE( Frame.Vertices[1].Color == Top );
+    LUMEN_CHECK_TRUE( Frame.Vertices[2].Color == Bottom );
+    LUMEN_CHECK_TRUE( Frame.Vertices[3].Color == Bottom );
+    CheckIndicesAreValid( Frame );
+}
+
+LUMEN_TEST( OverlayBuilder, AHorizontalGradientVariesLeftToRight )
+{
+    UI::FOverlayBuilder Builder( GetAtlas() );
+    Builder.AddHorizontalGradient( { 2.0F, 4.0F }, { 20.0F, 8.0F }, { 0.0F, 0.0F, 1.0F, 0.5F }, { 1.0F, 0.5F, 0.0F, 1.0F } );
+
+    const UI::FRenderOverlayFrame &Frame = Builder.GetFrame();
+    LUMEN_CHECK_EQ( Frame.Vertices.size(), 4ULL );
+    LUMEN_CHECK_EQ( Frame.Draws.size(), 1ULL );
+
+    const Maths::FColor Left{ 0.0F, 0.0F, 0.5F, 0.5F };
+    const Maths::FColor Right{ 1.0F, 0.5F, 0.0F, 1.0F };
+    LUMEN_CHECK_TRUE( Frame.Vertices[0].Color == Left );
+    LUMEN_CHECK_TRUE( Frame.Vertices[1].Color == Right );
+    LUMEN_CHECK_TRUE( Frame.Vertices[2].Color == Left );
+    LUMEN_CHECK_TRUE( Frame.Vertices[3].Color == Right );
+    CheckIndicesAreValid( Frame );
+}
+
+LUMEN_TEST( OverlayBuilder, EmptyOrFullyTransparentGradientsAddNothing )
+{
+    UI::FOverlayBuilder Builder( GetAtlas() );
+    Builder.AddVerticalGradient( { 0.0F, 0.0F }, { 0.0F, 10.0F }, Red, Red );
+    Builder.AddVerticalGradient( { 0.0F, 0.0F }, { 10.0F, -1.0F }, Red, Red );
+    Builder.AddVerticalGradient( { 0.0F, 0.0F }, { 10.0F, 10.0F }, { 1.0F, 1.0F, 1.0F, 0.0F }, { 1.0F, 1.0F, 1.0F, 0.0F } );
+    Builder.AddHorizontalGradient( { 0.0F, 0.0F }, { 10.0F, 10.0F }, { 1.0F, 1.0F, 1.0F, 0.0F }, { 1.0F, 1.0F, 1.0F, 0.0F } );
+
+    LUMEN_CHECK_TRUE( Builder.GetFrame().IsEmpty() );
+
+    /** NOTE: One transparent endpoint still draws the quad: the other side fades in. */
+    Builder.AddVerticalGradient( { 0.0F, 0.0F }, { 10.0F, 10.0F }, { 1.0F, 1.0F, 1.0F, 0.0F }, { 1.0F, 1.0F, 1.0F, 1.0F } );
+    LUMEN_CHECK_EQ( Builder.GetFrame().Vertices.size(), 4ULL );
+    LUMEN_CHECK_TRUE( Builder.GetFrame().Vertices[0].Color == Maths::FColor( 0.0F, 0.0F, 0.0F, 0.0F ) );
+    LUMEN_CHECK_TRUE( Builder.GetFrame().Vertices[2].Color == Maths::FColor( 1.0F, 1.0F, 1.0F, 1.0F ) );
 }
 
 LUMEN_TEST( OverlayBuilder, MeasuresTheLongestLine )

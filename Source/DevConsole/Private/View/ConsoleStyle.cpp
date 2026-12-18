@@ -27,7 +27,7 @@ inline constexpr Lumen::Float32 ScrollBarAlpha     = 0.90F;
  * Public
  */
 
-Lumen::DevConsole::FConsoleStyle Lumen::DevConsole::MakeConsoleStyle ( const UI::FTheme &InTheme ) noexcept
+Lumen::DevConsole::FConsoleStyle Lumen::DevConsole::MakeConsoleStyle ( const UI::FColorTheme &InTheme ) noexcept
 {
     FConsoleStyle Style;
     Style.Theme.CurtainTop    = InTheme.Background.WithAlpha( CurtainTopAlpha );

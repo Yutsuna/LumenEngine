@@ -13,7 +13,7 @@
 
 #include <UI/FontAtlas.hpp>
 #include <UI/OverlayService.hpp>
-#include <UI/Theme.hpp>
+#include <UI/ColorTheme.hpp>
 
 namespace Lumen
 {
@@ -217,12 +217,6 @@ namespace
         }
     };
 
-    /** @return InColor premultiplied, the format the overlay vertices store. */
-    Maths::FVec4f Premultiply ( const Maths::FColor &InColor ) noexcept
-    {
-        return { InColor.X * InColor.W, InColor.Y * InColor.W, InColor.Z * InColor.W, InColor.W };
-    }
-
     /** @brief The probe and the view, started in the order the engine starts them. */
     struct FViewFixture
     {
@@ -420,13 +414,13 @@ LUMEN_TEST( FConsoleViewModule_Theme, DrawsWithTheConfiguredFlavorAndDefaultsToM
 {
     FViewFixture Latte( true, "Latte" );
     Latte.Open();
-    const Maths::FVec4f LatteCurtain = Latte.Engine.Layer->Frame.Vertices[0].Color;
-    LUMEN_CHECK_TRUE( LatteCurtain == Premultiply( UI::Themes::CatppuccinLatte.Background.WithAlpha( 0.94F ) ) );
+    const Maths::FColor LatteCurtain = Latte.Engine.Layer->Frame.Vertices[0].Color;
+    LUMEN_CHECK_TRUE( LatteCurtain == UI::Themes::CatppuccinLatte.Background.WithAlpha( 0.94F ).Premultiplied() );
 
     FViewFixture Mocha;
     Mocha.Open();
-    const Maths::FVec4f MochaCurtain = Mocha.Engine.Layer->Frame.Vertices[0].Color;
-    LUMEN_CHECK_TRUE( MochaCurtain == Premultiply( UI::Themes::CatppuccinMocha.Background.WithAlpha( 0.94F ) ) );
+    const Maths::FColor MochaCurtain = Mocha.Engine.Layer->Frame.Vertices[0].Color;
+    LUMEN_CHECK_TRUE( MochaCurtain == UI::Themes::CatppuccinMocha.Background.WithAlpha( 0.94F ).Premultiplied() );
     LUMEN_CHECK_TRUE( LatteCurtain != MochaCurtain );
 }
 

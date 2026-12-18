@@ -204,6 +204,40 @@ LUMEN_INTEGRATION_TEST( OverlayRenderFeature, TextCoversPixelsInsideItsCellsOnly
     LUMEN_CHECK_TRUE( Lit > 20U );
 }
 
+LUMEN_INTEGRATION_TEST( OverlayRenderFeature, GradientsInterpolateBetweenTheirEndpointColors )
+{
+    const UI::FFontAtlas Atlas = BakeFont();
+    UI::FOverlayBuilder Builder( Atlas );
+    Builder.AddHorizontalGradient( { 0.0F, 0.0F }, { 64.0F, 32.0F }, { 0.0F, 0.0F, 1.0F, 1.0F }, { 1.0F, 0.0F, 0.0F, 1.0F } );
+    Builder.AddVerticalGradient( { 0.0F, 32.0F }, { 64.0F, 32.0F }, { 0.0F, 0.0F, 0.0F, 1.0F }, { 0.0F, 1.0F, 0.0F, 1.0F } );
+
+    const FOverlayRun Run = RenderOverlay( Atlas, Builder.GetFrame() );
+    LUMEN_CHECK_TRUE( Run.bRendered );
+    if ( not Run.bRendered )
+    {
+        return;
+    }
+
+    /** NOTE: The top half runs from blue on the left to red on the right. */
+    LUMEN_CHECK_TRUE( Run.Channel( 4U, 8U, 2U ) >= 220U );
+    LUMEN_CHECK_TRUE( Run.Channel( 4U, 8U, 0U ) <= 30U );
+    const UInt32 MiddleRed  = Run.Channel( 32U, 8U, 0U );
+    const UInt32 MiddleBlue = Run.Channel( 32U, 8U, 2U );
+    LUMEN_CHECK_TRUE( MiddleRed >= 118U and MiddleRed <= 138U );
+    LUMEN_CHECK_TRUE( MiddleBlue >= 118U and MiddleBlue <= 138U );
+    LUMEN_CHECK_EQ( Run.Channel( 32U, 8U, 1U ), 0U );
+    LUMEN_CHECK_TRUE( Run.Channel( 60U, 8U, 0U ) >= 220U );
+    LUMEN_CHECK_TRUE( Run.Channel( 60U, 8U, 2U ) <= 30U );
+
+    /** NOTE: The bottom half runs from black at the top to green at the bottom. */
+    LUMEN_CHECK_TRUE( Run.Channel( 32U, 33U, 1U ) <= 25U );
+    const UInt32 MiddleGreen = Run.Channel( 32U, 48U, 1U );
+    LUMEN_CHECK_TRUE( MiddleGreen >= 115U and MiddleGreen <= 145U );
+    LUMEN_CHECK_EQ( Run.Channel( 32U, 48U, 0U ), 0U );
+    LUMEN_CHECK_EQ( Run.Channel( 32U, 48U, 2U ), 0U );
+    LUMEN_CHECK_TRUE( Run.Channel( 32U, 62U, 1U ) >= 225U );
+}
+
 LUMEN_INTEGRATION_TEST( OverlayRenderFeature, AnEmptyFrameLeavesTheImageUntouched )
 {
     const UI::FFontAtlas Atlas = BakeFont();

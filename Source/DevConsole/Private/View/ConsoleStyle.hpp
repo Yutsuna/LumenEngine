@@ -9,7 +9,7 @@
 
 #include <Maths/Color.hpp>
 
-#include <UI/Theme.hpp>
+#include <UI/ColorTheme.hpp>
 
 namespace Lumen
 {
@@ -67,7 +67,7 @@ namespace DevConsole
      * @brief Builds the console style for InTheme.
      * @param InTheme The UI theme whose semantic roles become the console colors; Catppuccin Mocha by default.
      */
-    [[nodiscard]] FConsoleStyle MakeConsoleStyle ( const UI::FTheme &InTheme = UI::Themes::CatppuccinMocha ) noexcept;
+    [[nodiscard]] FConsoleStyle MakeConsoleStyle ( const UI::FColorTheme &InTheme = UI::Themes::CatppuccinMocha ) noexcept;
 
 } // namespace DevConsole
 
