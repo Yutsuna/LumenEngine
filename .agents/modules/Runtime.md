@@ -199,7 +199,17 @@
   ShaderFailed` on failure, no identifier consumed). Live assets replay at `OpenSession` (capacity
   overflow fails naming the asset identifier, registry retained for retry); after open, creation/release
   queue as ordered renderer commands and dynamic failures publish on `Renderer.AssetFailed` (the log names the
-  `ERenderAssetKind`; `Technique` failures of the renderer's live switch travel the same channel, no Runtime topic requests a switch yet).
+  `ERenderAssetKind`; `Technique` failures of the renderer's live switch travel the same channel).
+  Live technique: `FRenderSessionDesc::AllowedTechniques` (`ERenderTechniqueMask`, default `None` = the starting
+  technique only) is honored while `RenderingConfig.bAllowLiveTechniqueSwitch` is set (default true; off spares the
+  CPU geometry copies path tracing needs). A mask containing path tracing makes `OpenSession` resolve the shader set
+  (`ShaderFailed` by name without a provider), whatever the starting technique. `Renderer.SetTechnique`
+  (command, `FRenderTechniqueRequest`: technique + `FPathTracingDesc`) is validated by the provider against the
+  session's allowed set and a refusal is logged; `Renderer.TechniqueChanged` (`Latest`, `FRenderTechniqueState`)
+  carries the render thread's technique (a frame behind a request), what the session allows and the last accepted
+  budget (kept while raster runs), is published on open, on change and with `bSessionOpen` false on close, and is
+  what every client reads instead of polling the status. Requesting path tracing again with another budget restarts
+  the accumulation.
   `Renderer.CreatePrimitive` (`FPrimitiveDesc::Validate`, sizes finite and <= 1e6) generates
   centred plane/box/sphere/cylinder meshes with smoothed normals (private
   `EnginePrimitiveFactory`, CCW-outside winding) through the same lease path, memoized exactly
@@ -312,6 +322,13 @@
   resolves the path tracing shader set from the shader provider for PT sessions, and forwards
   live `RenderStateChanged` publications for the session's world to `RequestEnvironmentUpdate`.
 
+- `FEngineRendererSettingsModule` is the renderer's console surface, a client of the provider like any module: it
+  follows `Renderer.TechniqueChanged` and acts through `Renderer.SetTechnique`, owning no renderer state. It
+  registers `Renderer.Technique` and `Renderer.PathTracing.{MaxBounces, TargetSamples, bDenoise, bAutoExposure,
+  Exposure}`. A write with no session fails `Unavailable` (reads return the defaults: a getter has no error channel);
+  a technique outside the session's allowed set fails `Rejected` naming it; an out-of-range budget fails
+  `InvalidArguments`. Editing the budget while raster runs only keeps it for the next switch. Composed right after
+  the Runtime settings, for the same reason.
 - `FEngineRuntimeSettingsModule` is the Runtime's own console surface. It registers
   `RenderingConfig.MaxFrameRate` and `RuntimeConfig.MaxFrameTime` as variables **on the configuration
   fields themselves** (one name for the command line and the console; the configuration stays what is
@@ -374,6 +391,12 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Engine/EngineModuleAttachTests.cpp`: next-frame start, full removal and
   name reuse, taken names, provider detach refusal, isolated wiring failure, factory request,
   self-detach and scoped bus validation.
+- `Tests/Functional/Renderer/RendererTechniqueTests.cpp`: the console surface against a played provider
+  (unavailable, rejected, kept budget, resend while path tracing, range) and the real provider on the headless
+  device: announce on open, default allowed set, config switch off, `ShaderFailed` without provider, Raster to
+  path tracing and back, immediate budget announcement, close announcement.
+- `Tests/Functional/Console/ConsoleStub.hpp`: `Tests::FConsoleStub`, the console provider played by tests of modules
+  that register console state.
 - `Tests/Functional/Console/ConsoleRegistrarTests.cpp`: variables and commands through a stub
   provider: marshaling, refusals, argument binding, release on stop, absent console.
 - `Tests/Functional/Console/ConsoleArgumentsTests.cpp`: tokens to the argument document.

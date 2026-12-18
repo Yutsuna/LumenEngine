@@ -176,6 +176,8 @@ struct FPathTracingDesc final
 
     /** @return InvalidDesc naming the offending field when a budget leaves its validated range. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+
+    friend constexpr Bool operator==( const FPathTracingDesc &, const FPathTracingDesc & ) noexcept = default;
 };
 
 /**

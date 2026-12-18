@@ -174,7 +174,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTec
     {
         return {};
     }
-    if ( not CompleteInFlightFrame( InOutStatus ) ) [[unlikely]]
+    if ( not CompleteInFlightFrame( InOutStatus, TechniqueSwitchWaitSeconds ) ) [[unlikely]]
     {
         return RendererFailure( ERendererError::RHIError,
                                 "Technique switch aborted: the in-flight frame did not complete before its resources changed." );
@@ -471,14 +471,15 @@ Lumen::Bool Lumen::FRenderFrameLoop::CompletePrevious ( FRenderFrameStatus &InOu
 
 /* */
 
-Lumen::Bool Lumen::FRenderFrameLoop::CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::Bool Lumen::FRenderFrameLoop::CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus,
+                                                             const Float32 InTimeoutSeconds ) noexcept
 {
     FRenderFrameChannel &Channel = Resources.Channel;
     if ( not Channel.HasSubmitted() )
     {
         return true;
     }
-    const RHI::FRHIExpected Waited = Channel.WaitPrevious( 1.0F );
+    const RHI::FRHIExpected Waited = Channel.WaitPrevious( InTimeoutSeconds );
     if ( not Waited ) [[unlikely]]
     {
         LUMEN_LOG_WARNING( LogRenderFrameLoop, "Waiting for the in-flight frame failed ({}): {}",

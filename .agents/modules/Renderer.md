@@ -105,7 +105,8 @@
   (`NotRunning`, `InvalidDesc` for an undefined technique or budget, `CapabilityUnsupported` outside
   the allowed set, `InvalidState` with a custom `IRenderFeature`) and crosses the ordered asset inbox
   (`EAssetInboxKind::TechniqueChange`). On the render thread `FRenderFrameLoop::SwitchTechnique`
-  completes the in-flight frame (`CompleteInFlightFrame`, shared with `Resize`), builds the new
+  completes the in-flight frame (`CompleteInFlightFrame`, shared with `Resize`; a switch waits up to 15 s
+  where a resize waits 1 s, since the first path tracing frame may sit in the driver compiling its programs), builds the new
   `FRenderPathTracingPass` through `FRenderFrameResources::CreatePathTracingPassIfNeeded` *before*
   releasing the old pass (a failure keeps the previous technique and is drained as an
   `ERenderAssetKind::Technique` failure whose id is the requested technique) or resets the pass to

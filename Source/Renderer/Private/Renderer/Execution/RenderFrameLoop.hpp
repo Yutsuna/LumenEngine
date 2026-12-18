@@ -109,12 +109,22 @@ private:
 
     [[nodiscard]] Bool CompletePrevious ( FRenderFrameStatus &InOutStatus ) noexcept;
 
+    /** @brief Wait budget of a resize for the in-flight frame. */
+    static constexpr Float32 InFlightWaitSeconds = 1.0F;
+
+    /**
+     * @brief Wait budget of a technique switch: the first path tracing frame can spend seconds in the driver
+     *        compiling its programs, and aborting the switch for that would fail a perfectly good request.
+     */
+    static constexpr Float32 TechniqueSwitchWaitSeconds = 15.0F;
+
     /**
      * @brief Blocks (bounded) until the last submission finished, then presents/maps it like the next frame would.
      * @details Required before any change that releases or resizes GPU objects the in-flight frame may use.
      *          A no-op when nothing was submitted; on failure the diagnostic is captured and false returned.
      */
-    [[nodiscard]] Bool CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
+    [[nodiscard]] Bool CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus,
+                                               Float32 InTimeoutSeconds = InFlightWaitSeconds ) noexcept;
     [[nodiscard]] Bool RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordFeature ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
