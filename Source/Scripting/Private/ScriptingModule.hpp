@@ -12,12 +12,19 @@
 
 #include <Errors/RuntimeError.hpp>
 
+#include <Filesystem/IFileSystem.hpp>
+
+#include <Mods/ModConsoleCommands.hpp>
+#include <Mods/ModManager.hpp>
+
 #include <ScriptConsoleCommands.hpp>
 #include <ScriptLanguageCatalog.hpp>
 #include <ScriptingConfig.hpp>
 
+#include <Scripting/ModService.hpp>
 #include <Scripting/ScriptingService.hpp>
 
+#include <Services/EngineModuleService.hpp>
 #include <Services/ServiceOwner.hpp>
 
 namespace Lumen
@@ -30,13 +37,19 @@ namespace Scripting
      * @class FScriptingModule
      * @brief Keeps the languages plugins registered and answers `Scripting.FindLanguage`.
      * @details It knows no language and no script: the mods, the console REPL and any other client build their
-     *          contexts from the languages found here and an FScriptApi of their own.
+     *          contexts from the languages found here and an FScriptApi of their own. It also runs the mod system:
+     *          the mods installed on disk are loaded, reloaded when their files change, and driven from the console.
      */
     class FScriptingModule final : public Runtime::FEngineModule
     {
     public:
 
         FScriptingModule ( Runtime::FEngineBus &InBus, const Runtime::FEngineConfig &InConfig ) noexcept;
+
+        /** @brief Reads and writes the mods through InFileSystem, which must outlive the module. */
+        FScriptingModule ( Runtime::FEngineBus &InBus,
+                           const Runtime::FEngineConfig &InConfig,
+                           Filesystem::IFileSystem &InFileSystem ) noexcept;
 
     protected:
 
@@ -56,10 +69,20 @@ namespace Scripting
                                                              const FScriptLanguageQuery &InQuery ) noexcept;
         void OnUnregisterOwner ( const FServiceOwnerRelease &InRelease ) noexcept;
 
+        [[nodiscard]] FModExecuteResult OnExecuteInMod ( const Runtime::FBusRequestContext &InContext,
+                                                         const FModExecuteRequest &InRequest ) noexcept;
+        void OnFrameUpdate ( const Runtime::FBusFrameTick &InTick ) noexcept;
+        void OnModuleAttached ( const FEngineModuleRef &InModule ) noexcept;
+        void OnModuleDetached ( const FEngineModuleRef &InModule ) noexcept;
+        void OnModuleAttachFailed ( const FEngineModuleFailure &InFailure ) noexcept;
+        void OnModFailed ( const FModFailure &InFailure ) noexcept;
+
         Runtime::TRuntimeResult<void> ConfigStatus; /**< Declared before Settings, which reports into it. */
         FScriptingConfig Settings;
         FScriptLanguageCatalog Languages;
+        FModManager Mods;
         FScriptConsoleCommands ConsoleCommands;
+        FModConsoleCommands ModCommands;
     };
 
 } // namespace Scripting

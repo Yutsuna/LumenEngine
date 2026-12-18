@@ -131,6 +131,12 @@ void AppendUTF8 ( FString &InOut, UInt32 InCodePoint );
  */
 [[nodiscard]] CORE_EXPORT Bool MatchesWildcard ( FStringView InPattern, FStringView InText ) noexcept;
 
+/**
+ * @brief Copies InText with every non-overlapping occurrence of InPattern replaced by InReplacement.
+ * @details Scans left to right and never rescans the replacement. An empty pattern replaces nothing.
+ */
+[[nodiscard]] CORE_EXPORT FString ReplaceAll ( FStringView InText, FStringView InPattern, FStringView InReplacement );
+
 /** @brief Checks if the value is a UTF-16 high (leading) surrogate. */
 [[nodiscard]] constexpr Bool IsHighSurrogate ( UInt32 InCodeUnit ) noexcept;
 

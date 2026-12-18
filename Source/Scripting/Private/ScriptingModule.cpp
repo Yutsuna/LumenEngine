@@ -9,6 +9,9 @@
 
 #include <Engine/EnginePlugin.hpp>
 
+#include <Filesystem/IFileSystem.hpp>
+#include <Filesystem/Path.hpp>
+
 #include <Logging/Logger.hpp>
 
 #include <String/StringUtils.hpp>
@@ -18,12 +21,64 @@
 LUMEN_LOG_DEFINE_CATEGORY( LogScripting, "Scripting" );
 
 /**
+ * Private
+ */
+
+namespace
+{
+
+/** @brief The configured paths, with the ones left empty resolved beside the executable. */
+Lumen::Scripting::FModManagerSettings MakeModSettings ( const Lumen::Scripting::FScriptingConfig &InConfig,
+                                                        const Lumen::Bool bInHotReload )
+{
+    const Lumen::TOptional<Lumen::Filesystem::FPath> Executable = Lumen::Filesystem::GetExecutableDirectory();
+    const Lumen::Filesystem::FPath Base                         = Executable ? *Executable : Lumen::Filesystem::FPath();
+
+    Lumen::Scripting::FModManagerSettings Settings;
+    Settings.ModRoots            = InConfig.ModRoots;
+    Settings.TemplateDirectory   = InConfig.ModTemplateDirectory;
+    Settings.StdLibraryDirectory = InConfig.StdLibraryDirectory;
+    if ( Settings.ModRoots.empty() )
+    {
+        Settings.ModRoots.push_back( ( Base / "Mods" ).ToString() );
+    }
+    if ( Settings.TemplateDirectory.empty() )
+    {
+        Settings.TemplateDirectory = ( Base / "Lumen/ModTemplate" ).ToString();
+    }
+    if ( Settings.StdLibraryDirectory.empty() )
+    {
+        Settings.StdLibraryDirectory = ( Base / "Lumen/Scripts/Std" ).ToString();
+    }
+    Settings.InstructionBudget = InConfig.ModInstructionBudget;
+    Settings.MemoryBudgetBytes = InConfig.ModMemoryBudgetBytes;
+    Settings.PollSeconds       = InConfig.ModPollSeconds;
+    Settings.bHotReload        = bInHotReload;
+    Settings.bLoadOnStart      = InConfig.bLoadMods;
+    return Settings;
+}
+
+} // namespace
+
+/**
  * Public
  */
 
 Lumen::Scripting::FScriptingModule::FScriptingModule ( Runtime::FEngineBus &InBus,
                                                        const Runtime::FEngineConfig &InConfig ) noexcept
-    : FEngineModule( InBus ), Settings( ReadSettings( InConfig, GetName(), ConfigStatus ) ), ConsoleCommands( InBus, Languages )
+    : FScriptingModule( InBus, InConfig, Filesystem::GetDefaultFileSystem() )
+{
+    /* */
+}
+
+/* */
+
+Lumen::Scripting::FScriptingModule::FScriptingModule ( Runtime::FEngineBus &InBus,
+                                                       const Runtime::FEngineConfig &InConfig,
+                                                       Filesystem::IFileSystem &InFileSystem ) noexcept
+    : FEngineModule( InBus ), Settings( ReadSettings( InConfig, GetName(), ConfigStatus ) ),
+      Mods( InBus, InFileSystem, Languages, MakeModSettings( Settings, InConfig.RuntimeConfig.bEnableHotReload ) ),
+      ConsoleCommands( InBus, Languages ), ModCommands( Mods )
 {
     /* */
 }
@@ -56,8 +111,25 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FScriptingModule::OnStart
     Respond( Topics::Scripting::RegisterLanguage, this, &FScriptingModule::OnRegisterLanguage );
     Respond( Topics::Scripting::FindLanguage, this, &FScriptingModule::OnFindLanguage );
 
+    /**
+     * INFO: The mod events are all Optional but ModFailed, which this module publishes through its manager: a bare bus
+     *       without the Runtime (no frame loop, no live attach) still starts, with mods that never load.
+     */
+    Advertise( Topics::Scripting::ModFailed );
+    Advertise( Topics::Scripting::AttachedModChanged, FAttachedMod{} );
+    Subscribe( Topics::Scripting::ModFailed, this, &FScriptingModule::OnModFailed );
+    Subscribe( Topics::Engine::ModuleAttached, this, &FScriptingModule::OnModuleAttached, Runtime::EBusTopicNeed::Optional );
+    Subscribe( Topics::Engine::ModuleDetached, this, &FScriptingModule::OnModuleDetached, Runtime::EBusTopicNeed::Optional );
+    Subscribe( Topics::Engine::ModuleAttachFailed, this, &FScriptingModule::OnModuleAttachFailed,
+               Runtime::EBusTopicNeed::Optional );
+    Subscribe( Topics::Frame::Update, this, &FScriptingModule::OnFrameUpdate, Runtime::EBusTopicNeed::Optional );
+    Respond( Topics::Scripting::ExecuteInMod, this, &FScriptingModule::OnExecuteInMod );
+
+    Mods.Discover();
+
     Runtime::FConsoleRegistrar Console{ GetProviderScope() };
     LUMEN_TRY( ConsoleCommands.Register( Console ) );
+    LUMEN_TRY( ModCommands.Register( Console ) );
 
     LUMEN_LOG_DISPLAY( LogScripting, "Scripting ready." );
     return {};
@@ -67,6 +139,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FScriptingModule::OnStart
 
 void Lumen::Scripting::FScriptingModule::OnStopImpl () noexcept
 {
+    /** NOTE: The engine has stopped the mods already: they are attached modules, which stop before the providers. */
+    Mods.Shutdown();
     Languages.Clear();
 }
 
@@ -124,6 +198,48 @@ Lumen::Scripting::FScriptingModule::OnFindLanguage ( const Runtime::FBusRequestC
 void Lumen::Scripting::FScriptingModule::OnUnregisterOwner ( const FServiceOwnerRelease &InRelease ) noexcept
 {
     Languages.ReleaseOwner( InRelease.Owner );
+}
+
+Lumen::Scripting::FModExecuteResult
+Lumen::Scripting::FScriptingModule::OnExecuteInMod ( const Runtime::FBusRequestContext & /** InContext */,
+                                                     const FModExecuteRequest &InRequest ) noexcept
+{
+    return Mods.Execute( InRequest );
+}
+
+/* */
+
+void Lumen::Scripting::FScriptingModule::OnFrameUpdate ( const Runtime::FBusFrameTick &InTick ) noexcept
+{
+    Mods.Tick( InTick.DeltaSeconds );
+}
+
+/* */
+
+void Lumen::Scripting::FScriptingModule::OnModuleAttached ( const FEngineModuleRef &InModule ) noexcept
+{
+    Mods.OnModuleAttached( InModule );
+}
+
+/* */
+
+void Lumen::Scripting::FScriptingModule::OnModuleDetached ( const FEngineModuleRef &InModule ) noexcept
+{
+    Mods.OnModuleDetached( InModule );
+}
+
+/* */
+
+void Lumen::Scripting::FScriptingModule::OnModuleAttachFailed ( const FEngineModuleFailure &InFailure ) noexcept
+{
+    Mods.OnModuleAttachFailed( InFailure );
+}
+
+/* */
+
+void Lumen::Scripting::FScriptingModule::OnModFailed ( const FModFailure &InFailure ) noexcept
+{
+    Mods.OnModFailed( InFailure );
 }
 
 /**

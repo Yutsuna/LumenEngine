@@ -19,12 +19,36 @@
 #include <String/String.hpp>
 
 #include <Templates/Array.hpp>
+#include <Templates/Function.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
 
 namespace Tests
 {
+
+    /**
+     * @struct FFakeLog
+     * @brief What the contexts of one fake language did, and which hooks they define.
+     */
+    struct FFakeLog final
+    {
+        TVector<FString> Calls;                /**< `exec <source>`, `hook <name>`, `destroyed <context>`, in order. */
+        TVector<FString> Hooks{ "OnLoad" };    /**< The hooks every context defines. */
+        FString FailingHook;                   /**< Calling this hook fails. */
+        TFunction<void( FStringView )> OnHook; /**< Side effect run inside CallHook, after logging the call. */
+
+        [[nodiscard]] UInt32 Count ( const FStringView InCall ) const noexcept
+        {
+            UInt32 Total = 0U;
+            for ( const FString &Call : Calls )
+            {
+                Total += Call == InCall ? 1U : 0U;
+            }
+            return Total;
+        }
+    };
 
     /**
      * @class FFakeContext
@@ -34,15 +58,33 @@ namespace Tests
     {
     public:
 
-        explicit FFakeContext ( Scripting::FScriptContextDesc InDesc ) : Desc( std::move( InDesc ) )
+        explicit FFakeContext ( Scripting::FScriptContextDesc InDesc, FFakeLog *const InLog = nullptr )
+            : Desc( std::move( InDesc ) ), Log( InLog )
         {
             /* */
+        }
+
+        ~FFakeContext () noexcept override
+        {
+            if ( Log != nullptr )
+            {
+                Log->Calls.push_back( FString( "destroyed " ) + Desc.Name );
+            }
         }
 
         [[nodiscard]] Script::TScriptResult<TVector<Script::FValue>> Execute ( const FStringView InSource,
                                                                                const FStringView InChunkName ) noexcept override
         {
             LastChunkName = FString( InChunkName );
+            if ( Log != nullptr )
+            {
+                Log->Calls.push_back( FString( "exec " ) + FString( InSource ) );
+            }
+            if ( InSource.starts_with( "fail" ) )
+            {
+                return MakeUnexpected(
+                    Script::FScriptError{ .Code = Script::EScriptErrorCode::RuntimeError, .Message = "script failed" } );
+            }
             if ( not Api )
             {
                 return MakeUnexpected(
@@ -63,7 +105,18 @@ namespace Tests
 
         [[nodiscard]] Bool HasHook ( const FStringView InName ) const noexcept override
         {
-            return InName == "OnLoad";
+            if ( Log == nullptr )
+            {
+                return InName == "OnLoad";
+            }
+            for ( const FString &Hook : Log->Hooks )
+            {
+                if ( Hook == InName )
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         [[nodiscard]] Script::TScriptResult<Script::FValue>
@@ -73,6 +126,19 @@ namespace Tests
             {
                 return MakeUnexpected(
                     Script::FScriptError{ .Code = Script::EScriptErrorCode::UnknownName, .Message = "no such hook" } );
+            }
+            if ( Log != nullptr )
+            {
+                Log->Calls.push_back( FString( "hook " ) + FString( InName ) );
+                if ( Log->OnHook )
+                {
+                    Log->OnHook( InName );
+                }
+                if ( Log->FailingHook == InName )
+                {
+                    return MakeUnexpected(
+                        Script::FScriptError{ .Code = Script::EScriptErrorCode::RuntimeError, .Message = "hook failed" } );
+                }
             }
             return Script::FValue::MakeInteger( static_cast<UInt64>( InArguments.size() ), false );
         }
@@ -86,6 +152,7 @@ namespace Tests
         Scripting::FScriptContextDesc Desc;
         FString LastChunkName;
         TSharedPtr<const Scripting::FScriptApi> Api;
+        FFakeLog *Log = nullptr;
     };
 
     /**
@@ -115,10 +182,11 @@ namespace Tests
         CreateContext ( const Scripting::FScriptContextDesc &InDesc ) noexcept override
         {
             ++CreatedContexts;
-            return TUniquePtr<Scripting::IScriptContext>( MakeUnique<FFakeContext>( InDesc ) );
+            return TUniquePtr<Scripting::IScriptContext>( MakeUnique<FFakeContext>( InDesc, &Log ) );
         }
 
         UInt32 CreatedContexts = 0U;
+        FFakeLog Log;
 
     private:
 

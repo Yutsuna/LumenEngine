@@ -95,6 +95,7 @@ condition variables, locks, the HAL and the algorithms).
 | Range access / traits | `std::ranges` | `Algo::Begin` / `End` / `IterMove`, `Concepts::CRange` / `CInputRange` / `CBorrowedRange` (`Algo/Range.hpp`) |
 | Find | `std::find*` | `Algo::Find*` + `…OrNone` (`Algo/Find.hpp`) |
 | Glob match (`*`, `?`) | hand-rolled matcher | `MatchesWildcard( Pattern, Text )` (`String/StringUtils.hpp`) |
+| Replace every occurrence in a text | hand-rolled `find`/`replace` loop | `ReplaceAll( Text, Pattern, Replacement )` (`String/StringUtils.hpp`) |
 | For-each | `std::for_each` | `Algo::ForEach` / `Algo::ForEachUntil` (`Algo/ForEach.hpp`) |
 | Any match | `std::any_of` | `Algo::AnyOf` (`Algo/Any.hpp`) |
 | Range equality | `std::equal` | `Algo::Equal` (`Algo/Equal.hpp`) |

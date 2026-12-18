@@ -102,6 +102,27 @@ Lumen::FString Lumen::ToString ( const Int64 InValue ) noexcept
 
 /* */
 
+Lumen::FString Lumen::ReplaceAll ( const FStringView InText, const FStringView InPattern, const FStringView InReplacement )
+{
+    if ( InPattern.empty() )
+    {
+        return FString( InText );
+    }
+
+    FString Result;
+    USize Offset = 0U;
+    for ( USize Found = InText.find( InPattern ); Found != FStringView::npos; Found = InText.find( InPattern, Offset ) )
+    {
+        Result.append( InText.substr( Offset, Found - Offset ) );
+        Result.append( InReplacement );
+        Offset = Found + InPattern.size();
+    }
+    Result.append( InText.substr( Offset ) );
+    return Result;
+}
+
+/* */
+
 Lumen::Bool Lumen::MatchesWildcard ( const FStringView InPattern, const FStringView InText ) noexcept
 {
     constexpr USize NoStar = static_cast<USize>( -1 );
