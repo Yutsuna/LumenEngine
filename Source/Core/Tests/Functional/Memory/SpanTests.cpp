@@ -156,6 +156,33 @@ namespace
         LUMEN_CHECK_EQ( Values[2], 8 );
     }
 
+    /**
+     * Span: Bytes
+     */
+
+    LUMEN_TEST( Span_AsBytes, PointerAndCountViewsTheObjectRepresentation )
+    {
+        Int32 Values[4] = { 1, 2, 3, 4 };
+
+        const TSpan<const Byte> Bytes = AsBytes( Values, 4ULL );
+
+        LUMEN_CHECK_EQ( Bytes.size(), sizeof( Values ) );
+        LUMEN_CHECK_TRUE( Bytes.data() == reinterpret_cast<const Byte *>( Values ) );
+        LUMEN_CHECK_TRUE( AsBytes( static_cast<const Int32 *>( nullptr ), 0ULL ).empty() );
+    }
+
+    LUMEN_TEST( Span_AsBytes, SpanOverloadMatchesPointerOverload )
+    {
+        const Int32 Values[3] = { 7, 8, 9 };
+        const TSpan<const Int32> View{ Values };
+
+        const TSpan<const Byte> FromSpan  = AsBytes( View );
+        const TSpan<const Byte> FromArray = AsBytes( Values, 3ULL );
+
+        LUMEN_CHECK_EQ( FromSpan.size(), FromArray.size() );
+        LUMEN_CHECK_TRUE( FromSpan.data() == FromArray.data() );
+    }
+
 } // namespace
 
 } // namespace Lumen

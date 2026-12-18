@@ -5,9 +5,12 @@
 
 #include <Scripting/ScriptApi.hpp>
 
+#include <Algo/ForEach.hpp>
 #include <Algo/Sort.hpp>
 
 #include <Meta/Reflection.hpp>
+
+#include <Services/ServiceOwner.hpp>
 
 #include <format>
 
@@ -29,14 +32,6 @@ Lumen::Scripting::FScriptApiEntry MakeEntry ( const Lumen::FStringView InName,
     Entry.Member = Dot == Lumen::FStringView::npos ? Lumen::FString( InName ) : Lumen::FString( InName.substr( Dot + 1U ) );
     Entry.Codec  = InCodec;
     return Entry;
-}
-
-/* */
-
-inline Lumen::Script::FScriptError MakeApiError ( const Lumen::Script::EScriptErrorCode InCode,
-                                                  Lumen::FString InMessage ) noexcept
-{
-    return Lumen::Script::FScriptError{ .Code = InCode, .Message = std::move( InMessage ) };
 }
 
 } // namespace
@@ -128,8 +123,8 @@ Lumen::Scripting::FScriptApi::Find ( const FStringView InQualifiedName ) const n
     const Runtime::FBusScriptCodec *const Codec = Bus->FindScriptTopic( InQualifiedName );
     if ( Codec == nullptr )
     {
-        return MakeUnexpected( MakeApiError( Script::EScriptErrorCode::UnknownName,
-                                             std::format( "no scriptable topic is called '{}'", InQualifiedName ) ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::UnknownName,
+                                          std::format( "no scriptable topic is called '{}'", InQualifiedName ) );
     }
     return MakeEntry( InQualifiedName, Codec );
 }
@@ -152,9 +147,8 @@ Lumen::Script::TScriptResult<Lumen::Script::FValue> Lumen::Scripting::FScriptApi
     case Runtime::EBusContract::Event:
         break;
     }
-    return MakeUnexpected(
-        MakeApiError( Script::EScriptErrorCode::InvalidArguments,
-                      std::format( "'{}' is an event: subscribe to it instead of calling it", InQualifiedName ) ) );
+    return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments,
+                                      std::format( "'{}' is an event: subscribe to it instead of calling it", InQualifiedName ) );
 }
 
 /* */
@@ -167,9 +161,9 @@ Lumen::Scripting::FScriptApi::Subscribe ( const FStringView InQualifiedName,
 
     if ( Entry.Codec->Contract != Runtime::EBusContract::Event or Entry.Codec->Subscribe == nullptr )
     {
-        return MakeUnexpected( MakeApiError( Script::EScriptErrorCode::InvalidArguments,
-                                             std::format( "'{}' is a {}: it is called, not observed", InQualifiedName,
-                                                          Meta::EnumName( Entry.Codec->Contract ) ) ) );
+        return Script::MakeScriptFailure(
+            Script::EScriptErrorCode::InvalidArguments,
+            std::format( "'{}' is a {}: it is called, not observed", InQualifiedName, Meta::EnumName( Entry.Codec->Contract ) ) );
     }
     return Entry.Codec->Subscribe( *Bus, Entry.QualifiedName, Caller, std::move( InCallback ) );
 }
@@ -183,8 +177,24 @@ Lumen::Scripting::FScriptApi::Describe ( const FStringView InQualifiedName ) con
 
     if ( Entry.Codec->Schema == nullptr )
     {
-        return MakeUnexpected(
-            MakeApiError( Script::EScriptErrorCode::Unavailable, std::format( "'{}' has no schema", InQualifiedName ) ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::Unavailable,
+                                          std::format( "'{}' has no schema", InQualifiedName ) );
     }
     return Entry.Codec->Schema();
+}
+
+/* */
+
+void Lumen::Scripting::FScriptApi::ReleaseRegistrations () const noexcept
+{
+    const FServiceOwnerRelease Release{ .Owner = Caller };
+    Algo::ForEach( Bus->ListScriptTopics(),
+                   [] ( const Runtime::FBusScriptTopic &InTopic ) noexcept -> Bool
+    {
+        return InTopic.Codec->Contract == Runtime::EBusContract::Command and
+               InTopic.Codec->PayloadType == Meta::TypeName<FServiceOwnerRelease>();
+    }, [this, &Release] ( const Runtime::FBusScriptTopic &InTopic ) noexcept
+    {
+        Bus->Send( Runtime::TBusCommandTopic<FServiceOwnerRelease>{ .Name = InTopic.Name }, Release );
+    } );
 }

@@ -75,6 +75,36 @@ namespace Maths
                                                               const Float64 Tolerance = Epsilon<Float64> ) noexcept;
 
     /**
+     * @brief Floor of the given value.
+     */
+    template <Lumen::Concepts::CIsFloatingPoint Type> [[nodiscard]] constexpr Type Floor ( Type V ) noexcept;
+
+    /**
+     * @brief Ceiling of the given value.
+     */
+    template <Lumen::Concepts::CIsFloatingPoint Type> [[nodiscard]] constexpr Type Ceil ( Type V ) noexcept;
+
+    /**
+     * @brief Square root of the given value.
+     */
+    template <Lumen::Concepts::CIsFloatingPoint Type> [[nodiscard]] constexpr Type Sqrt ( Type V ) noexcept;
+
+    /**
+     * @brief Whether Value is NaN.
+     */
+    template <Lumen::Concepts::CIsFloatingPoint Type> [[nodiscard]] constexpr Bool IsNaN ( Type V ) noexcept;
+
+    /**
+     * @brief Positive infinity of the given floating-point type.
+     */
+    template <Lumen::Concepts::CIsFloatingPoint Type> [[nodiscard]] constexpr Type Infinity () noexcept;
+
+    /**
+     * @brief Quiet NaN of the given floating-point type.
+     */
+    template <Lumen::Concepts::CIsFloatingPoint Type> [[nodiscard]] constexpr Type QuietNaN () noexcept;
+
+    /**
      * @brief Whether Value is neither NaN nor infinite.
      */
     template <Lumen::Concepts::CIsFloatingPoint Type> [[nodiscard]] constexpr Bool IsFinite ( Type Value ) noexcept;

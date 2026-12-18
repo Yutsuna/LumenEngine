@@ -34,10 +34,7 @@ namespace
     }
     return not Lumen::Algo::AnyOf( InText.substr( 0ULL, Equals ), [] ( const Lumen::AnsiChar InCharacter ) noexcept -> Lumen::Bool
     {
-        const Lumen::Bool bIdentifier = ( InCharacter >= 'a' and InCharacter <= 'z' ) or
-                                        ( InCharacter >= 'A' and InCharacter <= 'Z' ) or
-                                        ( InCharacter >= '0' and InCharacter <= '9' ) or InCharacter == '_' or InCharacter == '.';
-        return not bIdentifier;
+        return not Lumen::IsAlphaNumeric( InCharacter ) and InCharacter != '_' and InCharacter != '.';
     } );
 }
 
@@ -45,8 +42,7 @@ namespace
 
 [[nodiscard]] Lumen::TUnexpected<Lumen::Script::FScriptError> RefuseArguments ( Lumen::FString InMessage ) noexcept
 {
-    return Lumen::MakeUnexpected( Lumen::Script::FScriptError{ .Code    = Lumen::Script::EScriptErrorCode::InvalidArguments,
-                                                               .Message = std::move( InMessage ) } );
+    return Lumen::Script::MakeScriptFailure( Lumen::Script::EScriptErrorCode::InvalidArguments, std::move( InMessage ) );
 }
 
 } // namespace
@@ -123,13 +119,6 @@ Lumen::Runtime::MakeConsoleArgumentDocument ( const TSpan<const FString> InToken
 Lumen::Script::FScriptError Lumen::Runtime::MakeConsoleValueRefusal ( FString InMessage,
                                                                       const TSpan<const FString> InAccepted ) noexcept
 {
-    InMessage += " (expected one of: ";
-    Algo::ForEach( InAccepted, [&InMessage, bFirst = true] ( const FString &InValue ) mutable
-    {
-        InMessage += bFirst ? "" : ", ";
-        InMessage += InValue;
-        bFirst = false;
-    } );
-    InMessage += ')';
+    InMessage += std::format( " (expected one of: {})", JoinStrings( InAccepted, ", " ) );
     return Script::FScriptError{ .Code = Script::EScriptErrorCode::TypeMismatch, .Message = std::move( InMessage ) };
 }

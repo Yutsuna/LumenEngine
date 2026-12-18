@@ -170,6 +170,15 @@ constexpr Lumen::Bool Lumen::EqualsIgnoreCase ( FStringView InStringA, FStringVi
     } );
 }
 
+/* */
+
+constexpr Lumen::Bool Lumen::StartsWithIgnoreCase ( const FStringView InText, const FStringView InPrefix ) noexcept
+{
+    return EqualsIgnoreCase( InText.substr( 0ULL, InPrefix.size() ), InPrefix );
+}
+
+/* */
+
 template <typename TValue> Lumen::Bool Lumen::TryParseNumber ( const FStringView InToken, TValue &OutValue ) noexcept
 {
     const auto Result = std::from_chars( InToken.data(), InToken.data() + InToken.size(), OutValue );
@@ -303,13 +312,46 @@ inline void Lumen::AppendSignedInteger ( FString &InOut, const UInt64 InMagnitud
 
 /* */
 
+inline void Lumen::AppendSeparated ( FString &InOutList, const FStringView InItem, const FStringView InSeparator )
+{
+    if ( not InOutList.empty() )
+    {
+        InOutList += InSeparator;
+    }
+    InOutList += InItem;
+}
+
+/* */
+
+template <typename TRange, typename TProjection>
+Lumen::FString Lumen::JoinStrings ( const TRange &InItems, const FStringView InSeparator, TProjection &&InProjection )
+{
+    FString Joined;
+    Bool bFirst = true;
+    Algo::ForEach( InItems, [&] ( const auto &InItem )
+    {
+        Joined += bFirst ? FStringView{} : InSeparator;
+        Joined += Invoke( InProjection, InItem );
+        bFirst = false;
+    } );
+    return Joined;
+}
+
+/* */
+
+template <typename TRange> Lumen::FString Lumen::JoinStrings ( const TRange &InItems, const FStringView InSeparator )
+{
+    return JoinStrings( InItems, InSeparator, [] ( const auto &InItem ) noexcept -> FStringView
+    {
+        return FStringView( InItem );
+    } );
+}
+
+/* */
+
 inline void Lumen::AppendLine ( FString &InOut, const FStringView InLine )
 {
-    if ( not InOut.empty() )
-    {
-        InOut += '\n';
-    }
-    InOut += InLine;
+    AppendSeparated( InOut, InLine, "\n" );
 }
 
 /* */

@@ -5,6 +5,8 @@
 
 #include <Mods/ModLoadOrder.hpp>
 
+#include <Algo/Find.hpp>
+#include <Algo/ForEach.hpp>
 #include <Algo/TopologicalSort.hpp>
 
 #include <String/StringUtils.hpp>
@@ -18,17 +20,42 @@
 namespace
 {
 
-/** @brief The names of the mods at InIndices, `A, B, C`. */
-Lumen::FString JoinNames ( const Lumen::TSpan<const Lumen::Scripting::FModDescriptor> InMods,
-                           const Lumen::TVector<Lumen::UInt32> &InIndices )
+/** @brief For every mod, the indices of the mods it depends on; one naming a mod that is not there is refused. */
+inline Lumen::TVector<Lumen::TVector<Lumen::UInt32>>
+ResolveDependencies ( const Lumen::TSpan<const Lumen::Scripting::FModDescriptor> InMods,
+                      Lumen::TVector<Lumen::FString> &OutRefusal ) noexcept
 {
-    Lumen::FString Joined;
-    for ( const Lumen::UInt32 Index : InIndices )
+    Lumen::TVector<Lumen::TVector<Lumen::UInt32>> Dependencies( InMods.size() );
+    for ( Lumen::USize Mod = 0ULL; Mod < InMods.size(); ++Mod )
     {
-        Joined += Joined.empty() ? "" : ", ";
-        Joined += InMods[Index].Name;
+        for ( const Lumen::FString &Name : InMods[Mod].Dependencies )
+        {
+            const auto Found = Lumen::Algo::FindIf( InMods.begin(), InMods.end(),
+                                                    [&Name] ( const Lumen::Scripting::FModDescriptor &InMod ) noexcept
+            {
+                return Lumen::EqualsIgnoreCase( InMod.Name, Name );
+            } );
+            if ( Found == InMods.end() )
+            {
+                OutRefusal[Mod] = std::format( "depends on '{}', which is not installed.", Name );
+                continue;
+            }
+            Dependencies[Mod].push_back( static_cast<Lumen::UInt32>( Found - InMods.begin() ) );
+        }
     }
-    return Joined;
+    return Dependencies;
+}
+
+/* */
+
+inline Lumen::TExpected<Lumen::TVector<Lumen::UInt32>, Lumen::Algo::FTopologicalCycle>
+SortByDependency ( const Lumen::TVector<Lumen::TVector<Lumen::UInt32>> &InDependencies ) noexcept
+{
+    return Lumen::Algo::TopologicalSort( static_cast<Lumen::UInt32>( InDependencies.size() ),
+                                         [&InDependencies] ( const Lumen::UInt32 InMod, auto &&InEmit ) noexcept
+    {
+        Lumen::Algo::ForEach( InDependencies[InMod], InEmit );
+    } );
 }
 
 } // namespace
@@ -39,102 +66,51 @@ Lumen::FString JoinNames ( const Lumen::TSpan<const Lumen::Scripting::FModDescri
 
 Lumen::Scripting::FModOrder Lumen::Scripting::OrderMods ( const TSpan<const FModDescriptor> InMods ) noexcept
 {
-    const USize Count = InMods.size();
     FModOrder Result;
-    Result.Refusal.resize( Count );
+    Result.Refusal.resize( InMods.size() );
 
-    /**
-     * INFO: Dependencies[I] holds the indices of the mods InMods[I] needs; a name nobody has refuses the mod.
-     */
-    TVector<TVector<UInt32>> Dependencies( Count );
-    for ( USize Mod = 0ULL; Mod < Count; ++Mod )
+    TVector<TVector<UInt32>> Dependencies = ResolveDependencies( InMods, Result.Refusal );
+    auto Sorted                           = SortByDependency( Dependencies );
+    if ( not Sorted )
     {
-        for ( const FString &Name : InMods[Mod].Dependencies )
+        /**
+         * INFO: The members of a cycle and whatever depends on them are refused. No other mod depends on one of these, so
+         *       that without their dependencies the second sort cannot fail.
+         */
+        const FString Names =
+            JoinStrings( Sorted.Error().BlockedNodes, ", ", [InMods] ( const UInt32 InMod ) noexcept -> FStringView
         {
-            Bool bFound = false;
-            for ( USize Other = 0ULL; Other < Count and not bFound; ++Other )
-            {
-                if ( EqualsIgnoreCase( InMods[Other].Name, Name ) )
-                {
-                    Dependencies[Mod].push_back( static_cast<UInt32>( Other ) );
-                    bFound = true;
-                }
-            }
-            if ( not bFound and Result.Refusal[Mod].empty() )
-            {
-                Result.Refusal[Mod] = std::format( "depends on '{}', which is not installed.", Name );
-            }
-        }
-    }
-
-    /**
-     * INFO: A refusal spreads to the dependents, until nothing changes.
-     */
-    for ( Bool bChanged = true; bChanged; )
-    {
-        bChanged = false;
-        for ( USize Mod = 0ULL; Mod < Count; ++Mod )
-        {
-            if ( not Result.Refusal[Mod].empty() )
-            {
-                continue;
-            }
-            for ( const UInt32 Dependency : Dependencies[Mod] )
-            {
-                if ( not Result.Refusal[Dependency].empty() )
-                {
-                    Result.Refusal[Mod] = std::format( "depends on '{}', which cannot be loaded.", InMods[Dependency].Name );
-                    bChanged            = true;
-                    break;
-                }
-            }
-        }
-    }
-
-    /**
-     * INFO: A cycle blocks its members and whatever depends on them; those are refused, and the rest is sorted
-     *       again, so the unrelated mods still load.
-     */
-    for ( ;; )
-    {
-        TVector<UInt32> Kept;
-        TVector<UInt32> Local( Count, 0U );
-        for ( USize Mod = 0ULL; Mod < Count; ++Mod )
-        {
-            if ( Result.Refusal[Mod].empty() )
-            {
-                Local[Mod] = static_cast<UInt32>( Kept.size() );
-                Kept.push_back( static_cast<UInt32>( Mod ) );
-            }
-        }
-
-        auto Sorted = Algo::TopologicalSort( static_cast<UInt32>( Kept.size() ),
-                                             [&Kept, &Dependencies, &Local] ( const UInt32 InNode, auto &&InEmit ) noexcept
-        {
-            for ( const UInt32 Dependency : Dependencies[Kept[InNode]] )
-            {
-                InEmit( Local[Dependency] );
-            }
+            return InMods[InMod].Name;
         } );
-
-        if ( Sorted )
-        {
-            for ( const UInt32 Node : *Sorted )
-            {
-                Result.Order.push_back( Kept[Node] );
-            }
-            return Result;
-        }
-
-        TVector<UInt32> Blocked;
-        for ( const UInt32 Node : Sorted.Error().BlockedNodes )
-        {
-            Blocked.push_back( Kept[Node] );
-        }
-        const FString Names = JoinNames( InMods, Blocked );
-        for ( const UInt32 Mod : Blocked )
+        for ( const UInt32 Mod : Sorted.Error().BlockedNodes )
         {
             Result.Refusal[Mod] = std::format( "is blocked by a dependency cycle among: {}.", Names );
+            Dependencies[Mod].clear();
         }
+        Sorted = SortByDependency( Dependencies );
     }
+
+    /**
+     * INFO: Dependencies come first, so one pass carries a refusal to every dependent.
+     */
+    for ( const UInt32 Mod : *Sorted )
+    {
+        if ( not Result.Refusal[Mod].empty() )
+        {
+            continue;
+        }
+
+        const TVector<UInt32> &Needed = Dependencies[Mod];
+        const auto Refused = Algo::FindIf( Needed.begin(), Needed.end(), [&Result] ( const UInt32 InDependency ) noexcept
+        {
+            return not Result.Refusal[InDependency].empty();
+        } );
+        if ( Refused == Needed.end() )
+        {
+            Result.Order.push_back( Mod );
+            continue;
+        }
+        Result.Refusal[Mod] = std::format( "depends on '{}', which cannot be loaded.", InMods[*Refused].Name );
+    }
+    return Result;
 }

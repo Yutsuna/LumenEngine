@@ -131,6 +131,8 @@ namespace UI
 
         FFontAtlas () noexcept = default;
 
+    private:
+
         UInt32 Width       = 0U;
         UInt32 Height      = 0U;
         Float32 Advance    = 0.0F;

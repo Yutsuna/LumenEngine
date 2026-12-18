@@ -5,6 +5,10 @@
 
 #include <Console/ConsoleRegistry.hpp>
 
+#include <Algo/ForEach.hpp>
+
+#include <Script/ScriptValue.hpp>
+
 #include <format>
 
 /**
@@ -33,6 +37,23 @@ inline Lumen::TUnexpected<Lumen::Runtime::FRuntimeError> Refuse ( Lumen::FString
 inline Lumen::FString Describe ( const Lumen::FStringView InKind, const Lumen::Runtime::FOwnedCollision &InCollision ) noexcept
 {
     return std::format( "console {} '{}' is already registered by '{}'", InKind, InCollision.Name, InCollision.Owner );
+}
+
+/* */
+
+/** @brief FConsoleCommand::Execute of a script command: its context is the function itself. */
+Lumen::Script::TScriptResult<Lumen::Script::FValue> CallScript ( void *const InContext,
+                                                                 const Lumen::TSpan<const Lumen::FString> InArguments ) noexcept
+{
+    Lumen::TVector<Lumen::Script::FValue> Arguments;
+    Lumen::Algo::ForEach( InArguments, [&Arguments] ( const Lumen::FString &InArgument ) noexcept
+    {
+        Arguments.push_back( Lumen::Script::ParseLiteral( InArgument ) );
+    } );
+    LUMEN_EXPECT( Answer, static_cast<Lumen::Script::ICallable *>( InContext )->Call( Arguments ) );
+
+    /** NOTE: A function that returns nothing prints nothing, not `null`. */
+    return Answer.Kind == Lumen::Parser::EValueKind::Null ? Lumen::Script::FValue::MakeString( {} ) : std::move( Answer );
 }
 
 } // namespace
@@ -77,30 +98,29 @@ Lumen::Runtime::TRuntimeResult<void>
 Lumen::DevConsole::FConsoleRegistry::RegisterCommand ( const FStringView InOwner,
                                                        const FConsoleCommandRegistration &InRegistration ) noexcept
 {
-    if ( InRegistration.Name.empty() or InRegistration.Execute == nullptr )
-    {
-        return Refuse( "A console command requires a name and a handler." );
-    }
-    if ( Variables.Find( InRegistration.Name ) != nullptr )
-    {
-        return Refuse( std::format( "console command '{}' has the name of a variable", InRegistration.Name ) );
-    }
+    return AddCommand( InOwner, InRegistration.Name,
+                       FConsoleCommand{ .Help      = FString( InRegistration.Help ),
+                                        .Usage     = InRegistration.Usage,
+                                        .Flags     = InRegistration.Flags,
+                                        .Context   = InRegistration.Context,
+                                        .Execute   = InRegistration.Execute,
+                                        .GetPrompt = InRegistration.GetPrompt,
+                                        .Complete  = InRegistration.Complete,
+                                        .Script    = {} } );
+}
 
-    FConsoleCommand Entry{
-        .Help      = FString( InRegistration.Help ),
-        .Usage     = InRegistration.Usage,
-        .Flags     = InRegistration.Flags,
-        .Context   = InRegistration.Context,
-        .Execute   = InRegistration.Execute,
-        .GetPrompt = InRegistration.GetPrompt,
-        .Complete  = InRegistration.Complete,
-    };
-    const auto Registered = Commands.Register( InRegistration.Name, InOwner, std::move( Entry ), NeverShared );
-    if ( not Registered )
-    {
-        return Refuse( Describe( "command", Registered.Error() ) );
-    }
-    return {};
+/* */
+
+Lumen::Runtime::TRuntimeResult<void>
+Lumen::DevConsole::FConsoleRegistry::RegisterScriptCommand ( const FStringView InOwner,
+                                                             const FConsoleScriptCommand &InCommand ) noexcept
+{
+    return AddCommand( InOwner, InCommand.Name,
+                       FConsoleCommand{ .Help    = InCommand.Help,
+                                        .Usage   = {},
+                                        .Context = InCommand.Run.Get(),
+                                        .Execute = InCommand.Run ? &CallScript : nullptr,
+                                        .Script  = InCommand.Run } );
 }
 
 /* */
@@ -138,4 +158,28 @@ void Lumen::DevConsole::FConsoleRegistry::Clear () noexcept
 {
     Variables.Clear();
     Commands.Clear();
+}
+
+/**
+ * Private
+ */
+
+Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FConsoleRegistry::AddCommand ( const FStringView InOwner,
+                                                                                       const FStringView InName,
+                                                                                       FConsoleCommand InCommand ) noexcept
+{
+    if ( InName.empty() or InCommand.Execute == nullptr )
+    {
+        return Refuse( "A console command requires a name and a handler." );
+    }
+    if ( Variables.Find( InName ) != nullptr )
+    {
+        return Refuse( std::format( "console command '{}' has the name of a variable", InName ) );
+    }
+    const auto Registered = Commands.Register( InName, InOwner, std::move( InCommand ), NeverShared );
+    if ( not Registered )
+    {
+        return Refuse( Describe( "command", Registered.Error() ) );
+    }
+    return {};
 }

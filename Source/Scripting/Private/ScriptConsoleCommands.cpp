@@ -76,13 +76,7 @@ Lumen::Scripting::FScriptConsoleCommands::OnLanguages ( const Runtime::FConsoleN
     FString Text;
     for ( const IScriptLanguage *const Language : Languages )
     {
-        FString Extensions;
-        Algo::ForEach( Language->GetExtensions(), [&Extensions] ( const FStringView Extension )
-        {
-            Extensions += Extensions.empty() ? "" : " ";
-            Extensions += Extension;
-        } );
-        AppendLine( Text, std::format( "{}  {}", Language->GetName(), Extensions ) );
+        AppendLine( Text, std::format( "{}  {}", Language->GetName(), JoinStrings( Language->GetExtensions(), " " ) ) );
     }
     return Text;
 }

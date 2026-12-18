@@ -11,6 +11,9 @@
 #include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
 
+#include <RHI/Pipelines/RHIBlendState.hpp>
+
+#include <RHIOpenGL/Commands/OpenGLCommandStreamOpcodes.hpp>
 #include <RHIOpenGL/Loader/GLDispatchTable.hpp>
 #include <RHIOpenGL/Loader/GLSpec.hpp>
 
@@ -52,6 +55,12 @@ namespace RHIOpenGL
         void SetCullFace ( GLenum InMode ) noexcept;
         void SetFrontFace ( GLenum InMode ) noexcept;
 
+        /** @brief Applies the blending and the write mask of color attachment InIndex. */
+        void SetBlend ( UInt32 InIndex, const RHI::FRHIBlendAttachmentState &InBlend ) noexcept;
+
+        /** @return The blending and the write mask last applied to color attachment InIndex. */
+        [[nodiscard]] const RHI::FRHIBlendAttachmentState &GetBlend ( UInt32 InIndex ) const noexcept;
+
         void MemoryBarrier ( GLbitfield InBarrierBits ) noexcept;
 
     private:
@@ -79,6 +88,9 @@ namespace RHIOpenGL
         Int32 CurrentViewport[4]   = { 0, 0, 0, 0 };
         Int32 CurrentScissor[4]    = { 0, 0, 0, 0 };
         TVector<FCapabilityState> Capabilities;
+
+        /** NOTE: The defaults are GL's initial state: blending off, every channel written. */
+        RHI::FRHIBlendAttachmentState CurrentBlends[MaxOpenGLCommandColorAttachments] = {};
     };
 
 } // namespace RHIOpenGL

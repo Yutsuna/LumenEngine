@@ -27,7 +27,7 @@ LUMEN_TEST( ScriptLanguageCatalog, LanguagesAreFoundByNameAndByExtensionInAnyCas
     Scripting::FScriptLanguageCatalog Catalog;
     Tests::FFakeLanguage Lua( "Lua", ".lua" );
     Tests::FFakeLanguage Wren( "Wren", ".wren" );
-    LUMEN_CHECK_HAS_VALUE( Catalog.Register( Lua, "ScriptingLua" ) );
+    LUMEN_CHECK_HAS_VALUE( Catalog.Register( Lua, "LuaPlugin" ) );
     LUMEN_CHECK_HAS_VALUE( Catalog.Register( Wren, "ScriptingWren" ) );
 
     LUMEN_CHECK_TRUE( Catalog.FindByName( "lua" ) == &Lua );
@@ -48,11 +48,11 @@ LUMEN_TEST( ScriptLanguageCatalog, AnotherImplementationUnderATakenNameIsRefused
     Scripting::FScriptLanguageCatalog Catalog;
     Tests::FFakeLanguage First( "Lua", ".lua" );
     Tests::FFakeLanguage Rival( "lua", ".luau" );
-    LUMEN_CHECK_HAS_VALUE( Catalog.Register( First, "ScriptingLua" ) );
+    LUMEN_CHECK_HAS_VALUE( Catalog.Register( First, "LuaPlugin" ) );
 
     const auto Refused = Catalog.Register( Rival, "Other" );
     LUMEN_CHECK_HAS_ERROR( Refused );
-    LUMEN_CHECK_TRUE( Mentions( Refused.Error(), "ScriptingLua" ) );
+    LUMEN_CHECK_TRUE( Mentions( Refused.Error(), "LuaPlugin" ) );
     LUMEN_CHECK_TRUE( Catalog.FindByName( "Lua" ) == &First );
     LUMEN_CHECK_TRUE( Catalog.FindByExtension( ".luau" ) == nullptr );
 }
@@ -62,9 +62,9 @@ LUMEN_TEST( ScriptLanguageCatalog, AnExtensionAnotherLanguageHoldsIsRefusedNamin
     Scripting::FScriptLanguageCatalog Catalog;
     Tests::FFakeLanguage First( "Lua", ".lua" );
     Tests::FFakeLanguage Clash( "Luau", ".LUA" );
-    LUMEN_CHECK_HAS_VALUE( Catalog.Register( First, "ScriptingLua" ) );
+    LUMEN_CHECK_HAS_VALUE( Catalog.Register( First, "LuaPlugin" ) );
 
-    const auto Refused = Catalog.Register( Clash, "ScriptingLuau" );
+    const auto Refused = Catalog.Register( Clash, "OtherPlugin" );
     LUMEN_CHECK_HAS_ERROR( Refused );
     LUMEN_CHECK_TRUE( Mentions( Refused.Error(), ".LUA" ) );
     LUMEN_CHECK_TRUE( Mentions( Refused.Error(), "'Lua'" ) );

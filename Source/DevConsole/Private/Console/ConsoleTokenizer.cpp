@@ -20,10 +20,8 @@ namespace
 inline Lumen::TUnexpected<Lumen::Script::FScriptError> Unterminated ( const Lumen::FStringView InWhat,
                                                                       const Lumen::USize InColumn ) noexcept
 {
-    return Lumen::MakeUnexpected( Lumen::Script::FScriptError{
-        .Code    = Lumen::Script::EScriptErrorCode::InvalidArguments,
-        .Message = std::format( "unterminated {} from column {}", InWhat, InColumn ),
-    } );
+    return Lumen::Script::MakeScriptFailure( Lumen::Script::EScriptErrorCode::InvalidArguments,
+                                             std::format( "unterminated {} from column {}", InWhat, InColumn ) );
 }
 
 /* */
@@ -110,10 +108,9 @@ inline Lumen::Script::TScriptResult<void> ReadLiteral ( Lumen::FTextScanner &InO
         {
             if ( Closers.empty() or Closers.back() != Character )
             {
-                return Lumen::MakeUnexpected( Lumen::Script::FScriptError{
-                    .Code    = Lumen::Script::EScriptErrorCode::InvalidArguments,
-                    .Message = std::format( "mismatched '{}' in literal from column {}", Character, Column ),
-                } );
+                return Lumen::Script::MakeScriptFailure(
+                    Lumen::Script::EScriptErrorCode::InvalidArguments,
+                    std::format( "mismatched '{}' in literal from column {}", Character, Column ) );
             }
             Closers.pop_back();
             if ( Closers.empty() )
@@ -127,9 +124,17 @@ inline Lumen::Script::TScriptResult<void> ReadLiteral ( Lumen::FTextScanner &InO
 
 /* */
 
+/** @brief Whether InCharacter closes the statement it follows. */
+inline Lumen::Bool EndsStatement ( const Lumen::AnsiChar InCharacter ) noexcept
+{
+    return InCharacter == ';' or InCharacter == '\n' or InCharacter == '\r';
+}
+
+/* */
+
 inline Lumen::Bool EndsToken ( const Lumen::AnsiChar InCharacter ) noexcept
 {
-    return Lumen::IsSpace( InCharacter ) or InCharacter == ';';
+    return Lumen::IsBlank( InCharacter ) or EndsStatement( InCharacter );
 }
 
 } // namespace
@@ -156,13 +161,14 @@ Lumen::DevConsole::TokenizeConsoleLine ( const FStringView InLine ) noexcept
 
     while ( true )
     {
-        Scanner.SkipSpaces();
+        Scanner.SkipInlineSpaces();
         if ( Scanner.AtEnd() )
         {
             break;
         }
-        if ( Scanner.Eat( ';' ) )
+        if ( EndsStatement( Scanner.Peek() ) )
         {
+            Scanner.Take();
             CloseStatement();
             continue;
         }

@@ -7,13 +7,10 @@
 
 #include <OverlayErrorConversion.hpp>
 
-#include <Engine/EnginePlugin.hpp>
-
 #include <Errors/RuntimeErrorConversion.hpp>
+#include <UI/OverlayFont.hpp>
 
 #include <Logging/Logger.hpp>
-
-#include <format>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogOverlay, "Overlay" );
 
@@ -33,7 +30,7 @@ constexpr Lumen::FStringView OverlayFeatureName = "Overlay";
  */
 
 Lumen::UI::FOverlayModule::FOverlayModule ( Runtime::FEngineBus &InBus, const Runtime::FEngineConfig &InConfig ) noexcept
-    : FEngineModule( InBus ), Settings( ReadSettings( InConfig, GetName(), ConfigStatus ) )
+    : FEngineModule( InBus ), Settings( InConfig, GetName() )
 {
     /* */
 }
@@ -42,21 +39,10 @@ Lumen::UI::FOverlayModule::FOverlayModule ( Runtime::FEngineBus &InBus, const Ru
  * Private
  */
 
-Lumen::UI::FOverlayConfig Lumen::UI::FOverlayModule::ReadSettings ( const Runtime::FEngineConfig &InConfig,
-                                                                    const FStringView InPlugin,
-                                                                    Runtime::TRuntimeResult<void> &OutStatus ) noexcept
-{
-    FOverlayConfig Settings;
-    OutStatus = Runtime::ReadPluginConfig( InConfig, InPlugin, Settings );
-    return Settings;
-}
-
-/* */
-
 Lumen::Runtime::TRuntimeResult<void> Lumen::UI::FOverlayModule::OnStartImpl () noexcept
 {
-    LUMEN_TRY( ConfigStatus );
-    if ( not Settings.bEnabled )
+    LUMEN_TRY( Settings.GetStatus() );
+    if ( not Settings->bEnabled )
     {
         LUMEN_LOG_DISPLAY( LogOverlay, "The overlay is disabled (UI.bEnabled)." );
         return {};
@@ -68,6 +54,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::UI::FOverlayModule::OnStartImpl () n
     Subscribe( Topics::Overlay::RemoveLayer, this, &FOverlayModule::OnRemoveLayer );
     Respond( Topics::Overlay::AcquireFont, this, &FOverlayModule::OnAcquireFont );
     Subscribe( Topics::Frame::PreRender, this, &FOverlayModule::OnPreRender, Runtime::EBusTopicNeed::Optional );
+    Subscribe( Topics::Window::Metrics, this, &FOverlayModule::OnWindowMetrics, Runtime::EBusTopicNeed::Optional );
 
     LUMEN_LOG_DISPLAY( LogOverlay, "Overlay ready." );
     return {};
@@ -81,6 +68,8 @@ void Lumen::UI::FOverlayModule::OnStopImpl () noexcept
     Layers = {};
     Frames.Reset();
     Atlas.Reset();
+    AtlasPixelHeight = 0U;
+    FontGeneration   = 0ULL;
 }
 
 /* */
@@ -128,11 +117,10 @@ void Lumen::UI::FOverlayModule::OnRemoveLayer ( const FOverlayLayerRemoval &InRe
 Lumen::UI::FOverlayFontResult Lumen::UI::FOverlayModule::OnAcquireFont ( const Runtime::FBusRequestContext & /** InContext */,
                                                                          const FOverlayFontRequest &InRequest ) noexcept
 {
-    if ( not Settings.bEnabled ) [[unlikely]]
+    if ( not Settings->bEnabled ) [[unlikely]]
     {
-        return MakeUnexpected( Runtime::FRuntimeError{ .Stage   = Runtime::ERuntimeStage::Init,
-                                                       .Code    = Runtime::ERuntimeErrorCode::ServiceUnavailable,
-                                                       .Message = "The overlay is disabled (UI.bEnabled)." } );
+        return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Init, Runtime::ERuntimeErrorCode::ServiceUnavailable,
+                                        "The overlay is disabled (UI.bEnabled)." );
     }
     if ( InRequest.FontPath.empty() )
     {
@@ -142,8 +130,9 @@ Lumen::UI::FOverlayFontResult Lumen::UI::FOverlayModule::OnAcquireFont ( const R
     /**
      * INFO: A font of the caller's own is baked for it and not retained: the shared atlas stays the configured one.
      */
-    LUMEN_EXPECT( Custom, FFontAtlas::Bake( { .FontPath = InRequest.FontPath, .PixelHeight = Settings.FontPixelHeight } ) );
-    return MakeShared<const FFontAtlas>( std::move( Custom ) );
+    LUMEN_EXPECT( PixelHeight, ResolveOverlayFontPixelHeight( Settings->FontPixelHeight, WindowMetrics.ContentScale ) );
+    LUMEN_EXPECT( Custom, FFontAtlas::Bake( { .FontPath = InRequest.FontPath, .PixelHeight = PixelHeight } ) );
+    return MakeOverlayFont( MakeShared<const FFontAtlas>( std::move( Custom ) ), WindowMetrics.ContentScale, FontGeneration );
 }
 
 /* */
@@ -159,18 +148,30 @@ void Lumen::UI::FOverlayModule::OnPreRender ( const Runtime::FBusFrameTick & /**
 
 /* */
 
-Lumen::Runtime::TRuntimeResult<Lumen::TSharedPtr<const Lumen::UI::FFontAtlas>> Lumen::UI::FOverlayModule::EnsureAtlas () noexcept
+void Lumen::UI::FOverlayModule::OnWindowMetrics ( const FGenericWindowMetrics &InMetrics ) noexcept
 {
-    if ( Atlas )
-    {
-        return Atlas;
-    }
+    WindowMetrics = InMetrics;
+}
 
-    LUMEN_EXPECT( Baked, FFontAtlas::Bake( { .FontPath = Settings.FontFile, .PixelHeight = Settings.FontPixelHeight } ) );
-    LUMEN_LOG_DISPLAY( LogOverlay, "Font baked: {} glyphs in a {}x{} atlas.", Baked.GetGlyphCount(), Baked.GetWidth(),
-                       Baked.GetHeight() );
-    Atlas = MakeShared<const FFontAtlas>( std::move( Baked ) );
-    return Atlas;
+/* */
+
+Lumen::Runtime::TRuntimeResult<Lumen::UI::FOverlayFont> Lumen::UI::FOverlayModule::EnsureAtlas () noexcept
+{
+    LUMEN_EXPECT( PixelHeight, ResolveOverlayFontPixelHeight( Settings->FontPixelHeight, WindowMetrics.ContentScale ) );
+    if ( not Atlas or AtlasPixelHeight != PixelHeight )
+    {
+        LUMEN_EXPECT( Baked, FFontAtlas::Bake( { .FontPath = Settings->FontFile, .PixelHeight = PixelHeight } ) );
+        if ( Atlas )
+        {
+            ++FontGeneration;
+        }
+        Atlas            = MakeShared<const FFontAtlas>( std::move( Baked ) );
+        AtlasPixelHeight = PixelHeight;
+        LUMEN_LOG_DISPLAY( LogOverlay, "Font baked: {} glyphs in a {}x{} atlas at {} physical pixels (content scale {}).",
+                           Atlas->GetGlyphCount(), Atlas->GetWidth(), Atlas->GetHeight(), PixelHeight,
+                           WindowMetrics.ContentScale );
+    }
+    return MakeOverlayFont( Atlas, WindowMetrics.ContentScale, FontGeneration );
 }
 
 /* */
@@ -182,7 +183,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::UI::FOverlayModule::EnsureFeature ()
         return {};
     }
 
-    LUMEN_EXPECT( BakedAtlas, EnsureAtlas() );
+    LUMEN_EXPECT( Font, EnsureAtlas() );
 
     LUMEN_EXPECT( Shaders, FOverlayRenderFeature::LoadShaders() );
 
@@ -190,10 +191,11 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::UI::FOverlayModule::EnsureFeature ()
     {
         Frames = MakeShared<FOverlayRenderFeature::FFrameBuffer>();
     }
-    const TSharedPtr<FOverlayRenderFeature> Feature = MakeShared<FOverlayRenderFeature>( Shaders, BakedAtlas, Frames );
+    const TSharedPtr<FOverlayRenderFeature> Feature =
+        MakeShared<FOverlayRenderFeature>( Shaders, Font.Atlas, Frames, Font.Generation );
     LUMEN_EXPECT( Handle, CallService( Topics::Renderer::AddPostFeature,
                                        FRenderPostFeatureDesc{ .Name    = FString( OverlayFeatureName ),
-                                                               .Order   = Settings.PostFeatureOrder,
+                                                               .Order   = Settings->PostFeatureOrder,
                                                                .Feature = StaticCastSharedPtr<IRenderFeature>( Feature ) } ) );
     FeatureHandle = std::move( Handle );
     return {};
@@ -203,9 +205,11 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::UI::FOverlayModule::EnsureFeature ()
 
 void Lumen::UI::FOverlayModule::PublishLayers () noexcept
 {
-    Frames->WriteBuffer( [this] ( FRenderOverlayFrame &OutSlot ) noexcept
+    Frames->WriteBuffer( [this] ( FOverlayRenderPacket &OutSlot ) noexcept
     {
-        Layers.Merge( OutSlot );
+        OutSlot.Atlas          = Atlas;
+        OutSlot.FontGeneration = FontGeneration;
+        Layers.Merge( OutSlot.Frame, FontGeneration );
     } );
 }
 

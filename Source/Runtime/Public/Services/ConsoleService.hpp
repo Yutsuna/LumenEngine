@@ -11,6 +11,7 @@
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
 
+#include <Memory/SharedPtr.hpp>
 #include <Memory/Span.hpp>
 
 #include <Script/ScriptError.hpp>
@@ -96,6 +97,22 @@ struct FConsoleCommandRegistration final
 };
 
 /**
+ * @struct FConsoleScriptCommand
+ * @brief Console.RegisterScriptCommand payload: a command whose handler is a script function.
+ */
+struct FConsoleScriptCommand final
+{
+    FString Name;
+    FString Help;
+
+    /**
+     * Called with one value per argument typed (`3` is a number, `{"X":1}` a table, anything else a text); what it returns
+     * is printed, and what it raises is the error of the command.
+     */
+    TSharedPtr<Script::ICallable> Run;
+};
+
+/**
  * @enum EConsoleLineKind
  * @brief What one line of console output is.
  */
@@ -115,6 +132,15 @@ struct FConsoleOutputLine final
 {
     EConsoleLineKind Kind = EConsoleLineKind::Log;
     FString Text;
+};
+
+/**
+ * @struct FConsoleHistoryQuery
+ * @brief Payload of Console.History.
+ */
+struct FConsoleHistoryQuery final
+{
+    /* */
 };
 
 /**
@@ -174,6 +200,11 @@ namespace Topics
             .Name = "Console.RegisterCommand",
         };
 
+        /** @brief RegisterCommand for a script: the command lasts until its mod stops. */
+        inline constexpr Runtime::TBusRequestTopic<FConsoleScriptCommand, Runtime::TRuntimeResult<void>> RegisterScriptCommand = {
+            .Name = "Console.RegisterScriptCommand",
+        };
+
         /** @brief Releases every variable and command of the named module (sent on module stop). */
         inline constexpr Runtime::TBusCommandTopic<FServiceOwnerRelease> UnregisterOwner = {
             .Name = "Console.UnregisterOwner",
@@ -187,6 +218,11 @@ namespace Topics
         /** @brief Completions of a line, as a view offers them on Tab: the whole line comes back for each candidate. */
         inline constexpr Runtime::TBusRequestTopic<FString, TVector<FString>> Complete = {
             .Name = "Console.Complete",
+        };
+
+        /** @brief The lines executed so far, oldest first, as a view walks them with the arrows. */
+        inline constexpr Runtime::TBusRequestTopic<FConsoleHistoryQuery, TVector<FString>> History = {
+            .Name = "Console.History",
         };
 
         /** @brief Retained: the prompt of the input line, which follows the input mode. */

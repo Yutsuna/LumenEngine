@@ -7,5 +7,6 @@
 *.{ps1,psm1,psd1} text diff=ps1
 *.{frag,vert,glsl,comp} text diff=glsl
 *.nix text diff=nix
+*.lua text diff=lua
 
 .gitattributes binary

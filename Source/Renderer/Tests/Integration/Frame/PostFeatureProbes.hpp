@@ -79,7 +79,7 @@ private:
 
 /**
  * @class FQuadPostFeature
- * @brief Draws one indexed quad with premultiplied alpha through every extended extension entry point.
+ * @brief Draws one indexed quad twice with premultiplied alpha through every extended extension entry point.
  * @details The quad covers the whole target; the scissor keeps only the left half, so the result proves the
  *          vertex buffer, index buffer, blend preset, scissor and indexed draw end to end.
  */
@@ -190,6 +190,9 @@ void main ()
             LUMEN_TRY( InEncoder.SetScissor( { .X = 0, .Y = 0, .Width = Extent.Width / 2U, .Height = Extent.Height } ) );
             LUMEN_TRY( InEncoder.SetVertexBuffer( VertexBuffer, 0ULL ) );
             LUMEN_TRY( InEncoder.SetIndexBuffer( IndexBuffer, 0ULL ) );
+
+            /** NOTE: Drawn twice: over a black target, a single quad looks the same with and without blending. */
+            LUMEN_TRY( InEncoder.DrawIndexed( 6U, 0U, 0 ) );
             LUMEN_TRY( InEncoder.DrawIndexed( 6U, 0U, 0 ) );
             return {};
         };

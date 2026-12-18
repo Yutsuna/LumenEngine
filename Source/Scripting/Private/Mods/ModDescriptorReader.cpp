@@ -27,12 +27,6 @@ Lumen::Bool IsPlainFileName ( const Lumen::FStringView InName ) noexcept
            InName.find( ".." ) == Lumen::FStringView::npos;
 }
 
-Lumen::TUnexpected<Lumen::Script::FScriptError> Invalid ( const Lumen::Script::EScriptErrorCode InCode,
-                                                          Lumen::FString InMessage ) noexcept
-{
-    return Lumen::MakeUnexpected( Lumen::Script::FScriptError{ .Code = InCode, .Message = std::move( InMessage ) } );
-}
-
 } // namespace
 
 /**
@@ -68,19 +62,21 @@ Lumen::Scripting::ReadModDescriptor ( Filesystem::IFileSystem &InFileSystem, con
     const Filesystem::FPath File = InDirectory / ModDescriptorFile;
     if ( not InFileSystem.FileExists( File ) )
     {
-        return Invalid( Script::EScriptErrorCode::UnknownName, std::format( "'{}' has no {}.", InDirectory, ModDescriptorFile ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::UnknownName,
+                                          std::format( "'{}' has no {}.", InDirectory, ModDescriptorFile ) );
     }
 
     FModDescriptor Descriptor;
     const Parser::TParseResult<void> Parsed = Parser::FromFile( InFileSystem, File, Descriptor );
     if ( not Parsed )
     {
-        return Invalid( Script::EScriptErrorCode::InvalidArguments, std::format( "{}: {}", File, Parsed.Error().ToString() ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments,
+                                          std::format( "{}: {}", File, Parsed.Error().ToString() ) );
     }
 
     const auto Reject = [&File] ( const FStringView InProblem ) noexcept
     {
-        return Invalid( Script::EScriptErrorCode::InvalidArguments, std::format( "{}: {}", File, InProblem ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments, std::format( "{}: {}", File, InProblem ) );
     };
 
     if ( not IsValidModName( Descriptor.Name ) )

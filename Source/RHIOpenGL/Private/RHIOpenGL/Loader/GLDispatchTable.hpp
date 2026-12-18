@@ -133,18 +133,21 @@ namespace RHIOpenGL
         TGLGetQueryiv GetQueryiv                   = nullptr;
 
         /* Dynamic state, readback and presentation. */
-        TGLNamedBufferSubData NamedBufferSubData       = nullptr;
-        TGLBlendColor BlendColor                       = nullptr;
-        TGLBlendEquationSeparate BlendEquationSeparate = nullptr;
-        TGLBlendFuncSeparate BlendFuncSeparate         = nullptr;
-        TGLPolygonOffset PolygonOffset                 = nullptr;
-        TGLCullFace CullFace                           = nullptr;
-        TGLFrontFace FrontFace                         = nullptr;
-        TGLStencilFunc StencilFunc                     = nullptr;
-        TGLBindBuffer BindBuffer                       = nullptr;
-        TGLGetBufferSubData GetBufferSubData           = nullptr;
-        TGLGetTextureImage GetTextureImage             = nullptr;
-        TGLBlitFramebuffer BlitFramebuffer             = nullptr;
+        TGLNamedBufferSubData NamedBufferSubData         = nullptr;
+        TGLBlendColor BlendColor                         = nullptr;
+        TGLBlendEquationSeparatei BlendEquationSeparatei = nullptr;
+        TGLBlendFuncSeparatei BlendFuncSeparatei         = nullptr;
+        TGLColorMaski ColorMaski                         = nullptr;
+        TGLEnablei Enablei                               = nullptr;
+        TGLDisablei Disablei                             = nullptr;
+        TGLPolygonOffset PolygonOffset                   = nullptr;
+        TGLCullFace CullFace                             = nullptr;
+        TGLFrontFace FrontFace                           = nullptr;
+        TGLStencilFunc StencilFunc                       = nullptr;
+        TGLBindBuffer BindBuffer                         = nullptr;
+        TGLGetBufferSubData GetBufferSubData             = nullptr;
+        TGLGetTextureImage GetTextureImage               = nullptr;
+        TGLBlitFramebuffer BlitFramebuffer               = nullptr;
 
         /** @return True when every required core entry point was resolved. */
         [[nodiscard]] Bool IsComplete () const noexcept;

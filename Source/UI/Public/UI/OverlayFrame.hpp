@@ -9,6 +9,7 @@
 
 #include <cstddef>
 
+#include <Maths/Color.hpp>
 #include <Maths/Vec.hpp>
 
 #include <Renderer/Execution/RenderFeature.hpp>
@@ -30,7 +31,7 @@ namespace UI
     {
         Maths::FVec2f Position;
         Maths::FVec2f UV;
-        Maths::FVec4f Color;
+        Maths::FColor Color;
     };
 
     static_assert( sizeof( FOverlayVertex ) == 32U, "The overlay pipeline reads a 32 byte vertex" );
@@ -56,8 +57,6 @@ namespace UI
     /**
      * @struct FRenderOverlayFrame
      * @brief Everything the overlay feature draws for one frame, in submission order.
-     * @details Defined here, not in Renderer: the renderer knows nothing about the overlay. Indices address Vertices
-     *          (UInt32); draws partition Indices in order.
      */
     struct FRenderOverlayFrame final
     {

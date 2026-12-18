@@ -219,4 +219,25 @@ LUMEN_TEST( FEngineRuntime_Plugins, AnUnknownKeyInASectionFailsStartNamingIt )
     LUMEN_CHECK_TRUE( Started.Error().Message.find( "Factr" ) != FString::npos );
 }
 
+LUMEN_TEST( FEnginePlugin_Settings, ReadTheSectionOverItsDefaults )
+{
+    Runtime::FEngineConfig Config = HeadlessConfig();
+    LUMEN_CHECK_HAS_VALUE( Parser::FromTOML( "[PluginConfigs.alpha]\nFactor = 7\n", Config ) );
+
+    const Runtime::TPluginSettings<FPluginSection> Settings( Config, "Alpha" );
+    LUMEN_CHECK_HAS_VALUE( Settings.GetStatus() );
+    LUMEN_CHECK_EQ( Settings->Factor, 7 );
+    LUMEN_CHECK_TRUE( ( *Settings ).bEnabled );
+}
+
+LUMEN_TEST( FEnginePlugin_Settings, KeepTheirErrorUntilTheModuleStarts )
+{
+    Runtime::FEngineConfig Config = HeadlessConfig();
+    LUMEN_CHECK_HAS_VALUE( Parser::FromTOML( "[PluginConfigs.Alpha]\nFactr = 7\n", Config ) );
+
+    const Runtime::TPluginSettings<FPluginSection> Settings( Config, "Alpha" );
+    LUMEN_CHECK_HAS_ERROR( Settings.GetStatus() );
+    LUMEN_CHECK_TRUE( Settings.GetStatus().Error().Message.find( "Factr" ) != FString::npos );
+}
+
 } // namespace Lumen

@@ -12,8 +12,6 @@
 #include <Concepts/SameAs.hpp>
 #include <Templates/Bit.hpp>
 
-#include <cmath>
-
 /**
  * @brief Loads the four lanes of a 4-vector from its register-backed storage.
  * @param InVec The vector whose lanes are loaded.
@@ -654,7 +652,7 @@ constexpr Type Lumen::Maths::TVec<Type, Dimension>::Length () const noexcept
          */
         if ( not this->IsFinite() )
         {
-            return std::numeric_limits<Type>::quiet_NaN();
+            return QuietNaN<Type>();
         }
         const Type Scale = Internal::MaxAbsComponent( *this );
         if ( Scale == static_cast<Type>( 0 ) )
@@ -667,7 +665,7 @@ constexpr Type Lumen::Maths::TVec<Type, Dimension>::Length () const noexcept
             const Type Scaled = this->Data[Index] / Scale;
             ScaledSumSq += Scaled * Scaled;
         }
-        return Scale * static_cast<Type>( std::sqrt( static_cast<Float64>( ScaledSumSq ) ) );
+        return Scale * static_cast<Type>( Sqrt( static_cast<Float64>( ScaledSumSq ) ) );
     }
     else
     {
@@ -678,11 +676,11 @@ constexpr Type Lumen::Maths::TVec<Type, Dimension>::Length () const noexcept
             const Float64 Component = static_cast<Float64>( this->Data[Index] );
             SumSq += Component * Component;
         }
-        const Float64 Len     = std::sqrt( SumSq );
-        const Float64 MaxType = static_cast<Float64>( std::numeric_limits<Type>::max() );
+        const Float64 Len     = Sqrt( SumSq );
+        const Float64 MaxType = static_cast<Float64>( MaxValue<Type> );
         /** >=, not >: for Int64/UInt64-max components Len and MaxType-as-Float64 are both exactly 2^63,
             and converting 2^63 back to a signed Type would be undefined. */
-        return Len >= MaxType ? std::numeric_limits<Type>::max() : static_cast<Type>( Len );
+        return Len >= MaxType ? MaxValue<Type> : static_cast<Type>( Len );
     }
 }
 
@@ -707,7 +705,7 @@ constexpr Lumen::Maths::TVec<Type, Dimension> Lumen::Maths::TVec<Type, Dimension
             ScaledResult.Data[Index] = this->Data[Index] / Scale;
             ScaledSumSq += ScaledResult.Data[Index] * ScaledResult.Data[Index];
         }
-        const Type InvScaledLen = static_cast<Type>( 1 ) / static_cast<Type>( std::sqrt( static_cast<Float64>( ScaledSumSq ) ) );
+        const Type InvScaledLen = static_cast<Type>( 1 ) / static_cast<Type>( Sqrt( static_cast<Float64>( ScaledSumSq ) ) );
         return ScaledResult * InvScaledLen;
     }
     else

@@ -16,6 +16,7 @@
 #include <String/StringView.hpp>
 
 #include <Templates/Optional.hpp>
+#include <Templates/Unexpected.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -32,6 +33,12 @@ namespace DevConsole
     {
         TVector<FString> Answers;
         TOptional<Script::FScriptError> Error; /**< The statements after the failing one did not run. */
+
+        /**
+         * @brief Records what one statement gave; an empty answer is not one.
+         * @return Whether the next statement may run.
+         */
+        Bool Record ( Script::TScriptResult<FString> InAnswer ) noexcept;
     };
 
     /**
@@ -83,17 +90,27 @@ namespace DevConsole
 
         static constexpr UInt32 MaxDepth = 8U;
 
-        /** @brief The RawLine command InLine starts with, and the text after its name; null when it starts with another. */
-        [[nodiscard]] const FConsoleCommand *
-        FindRawCommand ( FStringView InLine, FStringView &OutName, FStringView &OutText ) noexcept;
+        /** @brief The command called InName when it takes its line as written; null when there is none. */
+        [[nodiscard]] const FConsoleCommand *FindRawCommand ( FStringView InName ) noexcept;
 
         /** @brief One line of the input mode: `.exit`, or the text of the mode's command. */
-        [[nodiscard]] FConsoleExecution ExecuteInMode ( FStringView InLine ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FString> ExecuteInMode ( FStringView InLine ) noexcept;
 
         [[nodiscard]] Script::TScriptResult<FString>
         ExecuteRawCommand ( FStringView InName, const FConsoleCommand &InCommand, FStringView InText ) noexcept;
         [[nodiscard]] Script::TScriptResult<FString> ExecuteStatement ( const FConsoleStatement &InStatement ) noexcept;
-        [[nodiscard]] Script::FScriptError MakeUnknownName ( FStringView InName ) noexcept;
+
+        /** @brief The candidates for the value of the variable called InName; none when it does not list its values. */
+        [[nodiscard]] TVector<FString> CompleteValue ( FStringView InName, FStringView InTyped ) noexcept;
+
+        /** @brief The variables and commands that can be used, in registration order. */
+        [[nodiscard]] TVector<FString> ListAllowedNames () noexcept;
+
+        /** @brief Refuses a cheat while cheats are off; InKind says what InName is. */
+        [[nodiscard]] Script::TScriptResult<void>
+        RequireAllowed ( FStringView InKind, FStringView InName, EConsoleFlags InFlags ) const noexcept;
+
+        [[nodiscard]] TUnexpected<Script::FScriptError> MakeUnknownName ( FStringView InName ) noexcept;
 
         FConsoleRegistry &Registry;
         Bool bAllowCheats = false;

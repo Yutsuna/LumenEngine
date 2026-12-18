@@ -16,20 +16,15 @@
  */
 
 template <typename TActorType, typename... Args>
-Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::FWorldOwner::Spawn ( const FSpawnDesc &InDesc,
-                                                                                                    Args &&...InArgs ) noexcept
+Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError>
+Lumen::FWorldControl::Spawn ( const FSpawnDesc &InDesc, Args &&...InArgs ) const noexcept
 {
-    if ( not IsValid() ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( EActorSpawnError::WorldClosed );
-    }
-
     /**
-     * INFO: Retain the lease for the call duration: the spawn runs the actor's OnSpawn, and a reentrant
-     *       owner reset must not destroy the world mid-forward.
+     * INFO: Retain the lease for the call duration: the spawn runs the actor's OnSpawn, which may
+     *       reset the world's owner and whoever holds this control.
      */
-    const TSharedPtr<Runtime::Internal::FWorldLease> RetainedLease = Lease;
-    FWorld *const World                                            = GetWorldForSpawn();
+    const FWorldControl Retained = *this;
+    FWorld *const World          = Retained.GetOpenWorld();
     if ( World == nullptr ) [[unlikely]]
     {
         return Lumen::MakeUnexpected( EActorSpawnError::WorldClosed );
@@ -83,17 +78,17 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
     if constexpr ( bSpatial )
     {
         LUMEN_EXPECT( Spawned, World->SpawnSpatialActor<TActorType>( InDesc.Transform, std::forward<Args>( InArgs )... ) );
-        Ref = TActorRef<TActorType>{ FWorldHandle{ RetainedLease }, Spawned->GetId() };
+        Ref = TActorRef<TActorType>{ FWorldHandle{ Retained }, Spawned->GetId() };
     }
     else
     {
         LUMEN_EXPECT( Spawned, World->SpawnActor<TActorType>( std::forward<Args>( InArgs )... ) );
-        Ref = TActorRef<TActorType>{ FWorldHandle{ RetainedLease }, Spawned->GetId() };
+        Ref = TActorRef<TActorType>{ FWorldHandle{ Retained }, Spawned->GetId() };
     }
 
     if ( InDesc.Mesh )
     {
-        const TExpected<void, EWorldRenderContentError> Attached = AttachMeshInternal( RetainedLease, Ref.GetId(), *InDesc.Mesh );
+        const TExpected<void, EWorldRenderContentError> Attached = Retained.AttachMesh( Ref.GetId(), *InDesc.Mesh );
         if ( not Attached ) [[unlikely]]
         {
             /**
@@ -108,12 +103,22 @@ Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::F
                                  "attach error was {}.",
                                  Ref.GetId(), Lumen::Meta::EnumName( Destroyed.Error() ),
                                  Lumen::Meta::EnumName( Attached.Error() ) );
-                RecordPendingDestroyInternal( RetainedLease, Ref.GetId() );
+                Retained.RecordPendingDestroy( Ref.GetId() );
             }
             return Lumen::MakeUnexpected( ConvertError( Internal::TErrorTag<EActorSpawnError>{}, Attached.Error() ) );
         }
     }
+    Retained.RecordSpawn( Ref.GetId() );
     return Ref;
+}
+
+/* */
+
+template <typename TActorType, typename... Args>
+Lumen::TExpected<Lumen::TActorRef<TActorType>, Lumen::EActorSpawnError> Lumen::FWorldOwner::Spawn ( const FSpawnDesc &InDesc,
+                                                                                                    Args &&...InArgs ) noexcept
+{
+    return static_cast<FWorldControl>( *this ).Spawn<TActorType>( InDesc, std::forward<Args>( InArgs )... );
 }
 
 /**
@@ -282,6 +287,33 @@ inline Lumen::Parser::TParseResult<void> Lumen::Parser::TParserBinding<Lumen::FW
 /* */
 
 inline Lumen::Parser::FParserValue
+Lumen::Parser::TParserBinding<Lumen::FWorldControl>::Serialize ( const Lumen::FWorldControl &InValue )
+{
+    if ( not InValue.IsValid() )
+    {
+        return FParserValue::MakeNull();
+    }
+    return Script::MakeObjectValue( Lumen::FScriptWorld{ .Control = InValue, .Handle = InValue } );
+}
+
+/* */
+
+inline Lumen::Parser::TParseResult<void> Lumen::Parser::TParserBinding<Lumen::FWorldControl>::Deserialize (
+    const FParserValue &InNode, Lumen::FWorldControl &OutValue, const FStringView InPath, const FDeserializeOptions &InOptions )
+{
+    Lumen::FScriptWorld World;
+    LUMEN_TRY( Internal::DeserializeValue( InNode, World, InPath, InOptions ) );
+    if ( not World.Control.IsValid() )
+    {
+        return MakeTypeMismatchFailure( "this world cannot be controlled from here", InNode.Location, FString( InPath ) );
+    }
+    OutValue = std::move( World.Control );
+    return {};
+}
+
+/* */
+
+inline Lumen::Parser::FParserValue
 Lumen::Parser::TParserBinding<Lumen::FWorldOwner>::Serialize ( const Lumen::FWorldOwner &InValue )
 {
     return Lumen::Parser::Serialize( static_cast<Lumen::FWorldHandle>( InValue ) );
@@ -291,9 +323,12 @@ Lumen::Parser::TParserBinding<Lumen::FWorldOwner>::Serialize ( const Lumen::FWor
 
 inline Lumen::Parser::FParserValue Lumen::Parser::TParserBinding<Lumen::FWorldOwner>::Take ( Lumen::FWorldOwner &&InValue )
 {
-    const Lumen::FWorldHandle Handle = InValue;
-    return Script::MakeObjectValue(
-        Lumen::FScriptWorld{ .Owner = MakeShared<Lumen::FWorldOwner>( std::move( InValue ) ), .Handle = Handle } );
+    const Lumen::FWorldControl Control = InValue;
+    return Script::MakeObjectValue( Lumen::FScriptWorld{
+        .Owner   = MakeShared<Lumen::FWorldOwner>( std::move( InValue ) ),
+        .Control = Control,
+        .Handle  = Control,
+    } );
 }
 
 /* */

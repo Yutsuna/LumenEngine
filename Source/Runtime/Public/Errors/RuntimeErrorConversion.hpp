@@ -115,6 +115,10 @@ namespace Runtime
 [[nodiscard]] Script::FScriptError ConvertError ( Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
                                                   EWorldRenderContentError InError ) noexcept;
 
+/** @brief Converts a refused actor destruction into an interactive script error (ADL hook for LUMEN_TRY). */
+[[nodiscard]] Script::FScriptError ConvertError ( Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                  EActorDestroyError InError ) noexcept;
+
 } // namespace Lumen
 
 /**

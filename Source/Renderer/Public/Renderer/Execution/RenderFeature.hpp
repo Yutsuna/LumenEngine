@@ -177,6 +177,22 @@ struct FRenderRect2D final
     Int32 Y       = 0;
     UInt32 Width  = 0U;
     UInt32 Height = 0U;
+
+    /** @brief Whether the rectangle encloses at least one pixel. */
+    [[nodiscard]] constexpr Bool IsValid () const noexcept;
+
+    /** @brief Whether both rectangles cover the exact same bounds. */
+    [[nodiscard]] constexpr Bool operator==( const FRenderRect2D &InOther ) const noexcept = default;
+
+    /** @brief Whether the rectangles cover different bounds. */
+    [[nodiscard]] constexpr Bool operator!=( const FRenderRect2D &InOther ) const noexcept = default;
+
+    /**
+     * @brief The intersection of this rectangle and InOther, or a zero-sized rectangle at the intersection origin
+     *        when disjoint.
+     * @details Edges are computed in 64-bit, so extreme-but-typable rectangles cannot overflow.
+     */
+    [[nodiscard]] constexpr FRenderRect2D Intersect ( const FRenderRect2D &InOther ) const noexcept;
 };
 
 /**

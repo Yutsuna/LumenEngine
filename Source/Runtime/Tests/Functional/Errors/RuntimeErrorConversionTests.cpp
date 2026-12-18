@@ -286,6 +286,13 @@ LUMEN_TEST( ConvertError_WorldErrors, MapsEveryCategoryWithoutCollapsingToReject
     LUMEN_CHECK_TRUE( ToScript( EWorldRenderContentError::InvalidGeometry ).Code == Script::EScriptErrorCode::InvalidArguments );
     LUMEN_CHECK_TRUE( ToScript( EWorldRenderContentError::CapacityExceeded ).Code == Script::EScriptErrorCode::BudgetExceeded );
 
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::InvalidActor ).Code == Script::EScriptErrorCode::InvalidArguments );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::UnknownActor ).Code == Script::EScriptErrorCode::UnknownName );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::ActorRetiring ).Code == Script::EScriptErrorCode::Rejected );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::DeferredQueueFull ).Code == Script::EScriptErrorCode::BudgetExceeded );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::PartitionJournalFull ).Code == Script::EScriptErrorCode::BudgetExceeded );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::WorldClosed ).Code == Script::EScriptErrorCode::Unavailable );
+
     LUMEN_CHECK_TRUE( ToScript( EWorldPostError::InvalidHandle ).Code == Script::EScriptErrorCode::Unavailable );
     LUMEN_CHECK_TRUE( ToScript( EWorldPostError::WorldClosed ).Code == Script::EScriptErrorCode::Unavailable );
     LUMEN_CHECK_TRUE( ToScript( EWorldPostError::CapacityExceeded ).Code == Script::EScriptErrorCode::BudgetExceeded );

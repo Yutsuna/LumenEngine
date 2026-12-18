@@ -1,6 +1,6 @@
 #{
 # Source/DevConsole/meson.build
-# Developer console provider: a plugin a game opts into through its Meson 'Plugins' list.
+# Developer console, provider and view: a plugin a game opts into through its Meson 'Plugins' list.
 #}
 
 ModuleDefinition = {
@@ -9,5 +9,5 @@ ModuleDefinition = {
     'SourceDir' : meson.current_source_dir(),
     'Private' : 'Private',
     'Tests' : 'Tests',
-    'Depends' : ['Core', 'Runtime'],
+    'Depends' : ['Core', 'Runtime', 'UI'],
 }

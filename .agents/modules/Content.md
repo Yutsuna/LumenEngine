@@ -16,8 +16,10 @@ Content under `Public/Lumen/`:
 - `Fonts/`: `JetBrainsMono-Regular.ttf` (monospace, SIL OFL 1.1) and its licence
   `OFL.txt`; the licence must always ship beside the font.
 - `Scripts/Std/`: language-agnostic standard script library (files for the Lua
-  backend). `Maths.lua`: vector and column-major 4x4 matrix helpers, no engine call.
-- `ModTemplate/`: the skeleton copied by `mod new`: `mod.toml` (reflected
+  backend). `Maths.lua`: vector and 4x4 matrix helpers, no engine call. A matrix
+  is an array of 4 columns of 4 numbers, the form the engine reads and writes (checked by the `LuaStdTests` of
+  `Scripting`).
+- `ModTemplate/`: the skeleton copied by `mod.new`: `mod.toml` (reflected
   `FModDescriptor` schema; `@ModName@` is the placeholder to substitute) and the
   entry script `Main.lua` (`OnLoad` / `OnUpdate` / `OnUnload`).
 

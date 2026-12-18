@@ -632,7 +632,7 @@ constexpr Lumen::TSpan<const Lumen::Byte> Lumen::Maths::AsBytes ( const TMatrix<
     static_assert( sizeof( TMatrix<Type, Rows, Columns> ) == Rows * Columns * sizeof( Type ),
                    "AsBytes requires padding-free contiguous column storage." );
 
-    return { reinterpret_cast<const Byte *>( &InMatrix ), sizeof( InMatrix ) };
+    return Lumen::AsBytes( &InMatrix, 1ULL );
 }
 
 /* */

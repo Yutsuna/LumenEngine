@@ -17,7 +17,7 @@
 
 #include <Templates/Expected.hpp>
 
-#include <UI/FontAtlas.hpp>
+#include <UI/OverlayFont.hpp>
 #include <UI/OverlayFrame.hpp>
 
 namespace Lumen
@@ -29,13 +29,12 @@ namespace UI
     /**
      * @struct FOverlayLayer
      * @brief Payload of Overlay.SubmitLayer: a named frame that replaces the layer of the same name.
-     * @details Layers keep showing the last frame submitted under their name until it is replaced or removed. They
-     *          composite by ascending Order (ties keep the order of the first submission): the highest draws on top.
      */
     struct FOverlayLayer final
     {
         FString Name;
-        Int32 Order = 0;
+        Int32 Order           = 0;
+        UInt64 FontGeneration = 0ULL;
         FRenderOverlayFrame Frame;
     };
 
@@ -60,7 +59,7 @@ namespace UI
         FString FontPath;
     };
 
-    using FOverlayFontResult = TExpected<TSharedPtr<const FFontAtlas>, Runtime::FRuntimeError>;
+    using FOverlayFontResult = TExpected<FOverlayFont, Runtime::FRuntimeError>;
 
 } // namespace UI
 
@@ -85,9 +84,9 @@ namespace Topics
         };
 
         /**
-         * @brief The baked font layers lay their text out with.
-         * @details The atlas is immutable and shared: the producer needs its metrics to build a frame the
-         *          overlay will draw with that very atlas.
+         * @brief The DPI-aware font context layers lay their text out with.
+         * @details The atlas is immutable and shared: the producer needs its logical metrics and generation to build a
+         *          frame the overlay will draw with that very physical atlas.
          */
         inline constexpr Runtime::TBusRequestTopic<UI::FOverlayFontRequest, UI::FOverlayFontResult> AcquireFont = {
             .Name = "Overlay.AcquireFont",

@@ -46,11 +46,13 @@
   null leaves its plugin out. Configuration lives in `FEngineConfig::PluginConfigs`, kept as parsed
   (`[PluginConfigs.<Plugin>]` or `--PluginConfigs.<Plugin>.<Field>=`) and read by the plugin with
   `ReadPluginConfig( Config, Name, Section )`: unknown keys inside a section are errors, a section
-  naming no linked plugin is only warned about.
+  naming no linked plugin is only warned about. A module holds its settings in a `TPluginSettings<TSection>`,
+  which reads them at construction; `OnStartImpl` begins with `LUMEN_TRY( Settings.GetStatus() )`.
 - `Services/ConsoleService.hpp`: the developer console contract only (`Console.RegisterVariable`,
-  `RegisterCommand`, `UnregisterOwner`, `Execute`, `Complete`, `Output`, `Clear`, `Toggle`, `VisibilityChanged`,
-  `PromptChanged`); the provider is the `DevConsole` plugin (`modules/DevConsole.md`). `Clear` (`FConsoleClear`) is
-  sent by the `clear` command so a view drops what it shows. `Complete` answers what Tab offers for a line (whole
+  `RegisterCommand`, `RegisterScriptCommand`, `UnregisterOwner`, `Execute`, `Complete`, `History`, `Output`, `Clear`,
+  `Toggle`, `VisibilityChanged`, `PromptChanged`); the provider is the `DevConsole` plugin (`modules/DevConsole.md`). `Clear` (`FConsoleClear`) is
+  sent by the `clear` command so a view drops what it shows. `RegisterScriptCommand` (`FConsoleScriptCommand`) is
+  `RegisterCommand` for a handler that is a script function. `History` answers the executed lines, oldest first. `Complete` answers what Tab offers for a line (whole
   replacement lines); `PromptChanged` (`Latest`, `FConsolePrompt`, `>` by default) carries what the input line shows
   before the text, which follows the input mode below. `EConsoleFlags::RawLine` marks a command that takes the rest
   of the line as written (a script chunk: no tokens, quotes or `;`), so it must start the line; typed alone, with a
@@ -81,7 +83,8 @@
   validation also rejects payload mismatches and cross-contract name collisions
   (`Validate( Owner )` restricts it to one owner's declarations; detaching the owner that
   raised a mismatch lifts it, and a detached responder's topic is free for any owner);
-  `Publish`/`Send` imply idempotent advertising at module level. Actor-event relays
+  `Publish`/`Send` imply idempotent advertising at module level; `Withdraw` undoes it for its owner and forgets
+  the retained value. Actor-event relays
   (`Relay`): a per-world bounded Core `TCache` of latest events keyed by
   `(slot, event)` with sticky activation at the world's first relay, coalescing of
   `Latest` topics per dispatch tick, full in-order publication for `None` topics,
@@ -106,8 +109,9 @@
   `enable_script_bridge=false` installs none.
 - Script objects, declared next to their types: every lease is one (`Geometry`, `Material`,
   `RenderSession`, `Orbit`, `Environment`; dropping the last value releases it). `World.Create`
-  replies with a `World` that owns the world (`Spawn( Type, Options )`, `AttachMesh`, `DetachMesh`,
-  `Close`); a `FWorldHandle` field reads back from any `World`. `Actor.Post( Message, Payload )`
+  replies with a `World` that owns the world (`Spawn( Type[, Options] )`, `DestroyActor`, `AttachMesh`, `DetachMesh`,
+  `Close`), `World.Find` with one that controls it as a guest (`Close` is `PermissionDenied`); a `FWorldHandle` field
+  reads back from any `World`, a `FWorldControl` only from one that was created or found. `Actor.Post( Message, Payload )`
   takes the schema name of any listed message. A weak reference (`FOrbitRef`, `FEnvironmentRef`)
   reads from its lease object or its id: declare `TScriptRefTraits<TRef>` (`Services/ScriptRef.hpp`).
 - `Actors/ActorTypeRegistrar.hpp`: `FActorTypeRegistrar{ GetProviderScope() }.Register<TActor[,
@@ -124,7 +128,9 @@
   provider points to. A new service adds its own registrar class; it adds nothing to `FEngineModule`.
   `FProviderScope::Release( ReleaseTopic )` sends that release early: a provider registering with
   itself (the console and its builtins) calls it from `OnStopImpl`, while it still listens, because the
-  automatic release goes out after its subscriptions are gone and would be dropped.
+  automatic release goes out after its subscriptions are gone and would be dropped. On the provider's side,
+  `RequireServiceOwner( Context, Topic )` (`Services/ServiceOwner.hpp`) gives the owner to record, and refuses a
+  request without a caller, which nobody could release.
 - `FEngineModule::RegisterWithProvider( RequestTopic, Request, ReleaseTopic, Need )`: the one way
   to register state with a provider. The `FServiceOwnerRelease` topic is sent once per provider at
   stop or failed-start rollback, after the module's subscriptions are disconnected. Input actions
@@ -136,7 +142,8 @@
   the position history. `FInputAxis2DAction`/`FInputButtonAction` are data bindings: subscribing
   through `FEngineModule` registers owned, override-resolved copies with the Input provider
   (same name + different bindings = wiring error naming both modules) and materializes a
-  `Latest` axis topic / press-only button topic. `Input.FocusChanged` follows the synthetic
+  `Latest` axis topic / press-only button topic, advertised while the action is registered (so scripts find it by
+  name) and withdrawn with its last owner. `Input.FocusChanged` follows the synthetic
   releases the application provider publishes on focus loss. Key events carry `PhysicalKey`
   and `Modifiers` beside `Key`; `Input.Text` carries one typed code point.
   Capture: `Input.Capture` (holder = calling module, exclusive, errors name it),
@@ -159,11 +166,13 @@
   MVP (the owned `FString` field is API-final for asset-root skies). On last lease release the
   provider publishes the renderer default daylight state for that world.
 - `Services/WindowService.hpp`: retained `FNativeWindowHandles` and title
-  command. The topic is optional for headless subscribers. `Topics::Window::Extent`
-  (`FRenderExtent3D`, `Latest`) carries the drawable size by value for clients; both window
-  providers build it through the shared `MakeWindowExtent` helper (2D, depth 1).
-- `Services/WorldService.hpp`: move-only `FWorldOwner` controlling logical closure and copyable
-  `FWorldHandle` leases retaining storage. `World.Create` returns the owner; the owner converts implicitly
+  command. The topic is optional for headless subscribers. `Topics::Window::Metrics`
+  (`FGenericWindowMetrics`, `Latest`) carries logical size, physical drawable size and dynamic content scale.
+  `Topics::Window::Extent` (`FRenderExtent3D`, `Latest`) remains the physical projection used by cameras and rendering;
+  both providers build it through the shared `MakeWindowExtent` helper (2D, depth 1). Native metric changes arrive
+  through `NativeWindow.MetricsChanged`; the legacy `Resized` notification remains available.
+- `Services/WorldService.hpp`: three rights over a world. The move-only `FWorldOwner` closes it, the copyable
+  `FWorldControl` changes it, the copyable `FWorldHandle` leases retain its storage, read it and post to it. `World.Create` returns the owner; the owner converts implicitly
   to a handle for descriptors. Owner reset/provider stop immediately gates control operations (`WorldClosed`)
   without destroying retained storage or joining world workers in a public handle. Empty handles report
   `InvalidHandle`; the last completed frame remains readable after closure. Both expose bounded `Post` and `GetWorldId`.
@@ -174,11 +183,16 @@
   `GetWorldId()` returns the stable world identity (0 when invalid). `FEngineModule::Route` journals a
   command topic straight into a typed mailbox without pre-validation; `FEngineModule::Relay` bridges
   actor events to an event topic after the tick.
-  `FWorldOwner::Spawn<T>(const FSpawnDesc & = {}, Args...)` is the descriptive typed spawn: descriptor
+  **Sharing:** `World.Share` (`FWorldShare{ Name, World }`, through `RegisterWithProvider` with
+  `World.UnregisterOwner`) lets other modules and mods find a world by name; `World.Find` (`FWorldQuery`) answers an
+  `FWorldControl` whose spawned actors belong to the calling module, its **guest**. `World.UnregisterOwner` takes back
+  the shared names, the actor types and the guest actors of a module; a guest never closes the world.
+  `FWorldControl::Spawn<T>(const FSpawnDesc & = {}, Args...)`, which `FWorldOwner` forwards to like the other
+  operations below, is the descriptive typed spawn: descriptor
   validation, handle liveness and mesh capacity run before any mutation, the initial transform applies
   to spatial types, and a mesh attachment failure after the recipe rolls the spawn back through destroy
-  (a refused rollback destroy is logged terminally). `FWorldOwner::AttachMesh`/`DetachMesh` bind authored
-  mesh content on existing actors (replace-in-place; detach idempotent for a live actor). The world lease
+  (a refused rollback destroy is logged terminally). `DestroyActor` removes an actor. `AttachMesh`/`DetachMesh` bind
+  authored mesh content on existing actors (replace-in-place; detach idempotent for a live actor). The world lease
   retains the attachment handles (`FMeshAttachment` and `FSpawnDesc`, defined in `RendererAssetHandles.hpp`);
   the Scene world stores only POD ids. Handles are released on detach, on
   logical close, and by the provider tick-end purge once the actor no longer exists.
@@ -209,7 +223,9 @@
   Live technique: `FRenderSessionDesc::AllowedTechniques` (`ERenderTechniqueMask`, default `None` = the starting
   technique only) is honored while `RenderingConfig.bAllowLiveTechniqueSwitch` is set (default true; off spares the
   CPU geometry copies path tracing needs). A mask containing path tracing makes `OpenSession` resolve the shader set
-  (`ShaderFailed` by name without a provider), whatever the starting technique. `Renderer.SetTechnique`
+  (`ShaderFailed` by name without a provider), whatever the starting technique. Raster draws with the shader set of a
+  `Shader` material: a session whose materials are all `Surface` has none and shows nothing in raster, which is why
+  `PathTracingGame` leaves the mask at its default. `Renderer.SetTechnique`
   (command, `FRenderTechniqueRequest`: technique + `FPathTracingDesc`) is validated by the provider against the
   session's allowed set and a refusal is logged; `Renderer.TechniqueChanged` (`Latest`, `FRenderTechniqueState`)
   carries the render thread's technique (a frame behind a request), what the session allows and the last accepted
@@ -291,8 +307,7 @@
   are skipped and retired; a failed tick publishes `World.TickFailed`, logs once per distinct
   error, then applies the world's `ETickFailurePolicy` (default `RequestExit` sends
   `Engine.ExitRequested`; `Continue` keeps ticking). `World.Create` validates the descriptor
-  (`FWorldDesc::Validate`) before any storage exists.
-  storage with external leases drains on a later update once the provider holds the last reference, so worker
+  (`FWorldDesc::Validate`) before any storage exists. Storage with external leases drains on a later update once the provider holds the last reference, so worker
   shutdown normally stays on the game thread. Provider stop closes every lease and clears both lists. If an
   external lease outlives the provider itself, its final release necessarily destroys storage on the releasing
   thread because no provider drain remains. `FWorld` lives directly in its shared lease.
@@ -340,7 +355,8 @@
   registers `Renderer.Technique` and `Renderer.PathTracing.{MaxBounces, TargetSamples, bDenoise, bAutoExposure,
   Exposure}`. A write with no session fails `Unavailable` (reads return the defaults: a getter has no error channel);
   a technique outside the session's allowed set fails `Rejected` naming it; an out-of-range budget fails
-  `InvalidArguments`. Editing the budget while raster runs only keeps it for the next switch. Composed right after
+  `InvalidArguments`. A write is read back at once, before the render thread reports the switch. Editing the budget
+  while raster runs only keeps it for the next switch. Composed right after
   the Runtime settings, for the same reason.
 - `FEngineRuntimeSettingsModule` is the Runtime's own console surface. It registers
   `RenderingConfig.MaxFrameRate` and `RuntimeConfig.MaxFrameTime` as variables **on the configuration
@@ -372,7 +388,8 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Engine/EngineRuntimeTests.cpp`: headless phase order,
   `MaxFrames`, exit-topic termination and clean shutdown with external world/session leases.
 - `Tests/Functional/World/WorldServiceTests.cpp`: stable world scheduling, journal clearing,
-  owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain.
+  owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain; sharing
+  by name, guests and the release of their actors.
 - `Tests/Functional/World/StaticSpawnSnapshotTests.cpp`: descriptive spawn of `AStaticActor`
   with real geometry/material leases reaching the published snapshot (mesh record bound to the
   actor proxy, exact spawn transform) through the world/renderer/shader provider composition.
@@ -397,7 +414,7 @@ backend objects remain behind Renderer.
   pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted
   reset, release drain) and owner-closure forwarding gates.
 - `Tests/Functional/Engine/EnginePluginTests.cpp`: start order and its refusals, composition
-  between providers and client modules, declined factory, taken name and config sections. `DevConsole`, `UI` and `Scripting` are the in-tree
+  between providers and client modules, declined factory, taken name, config sections and `TPluginSettings`. `DevConsole`, `UI` and `Scripting` are the in-tree
   users of the Meson `Plugin` type.
 - `Tests/Functional/Engine/EngineFrameLimiterTests.cpp`: live cap change (budget, unchanged rate keeps the
   deadline, fresh deadline after an uncapped period, lower-bound timing of a 30 Hz cap).

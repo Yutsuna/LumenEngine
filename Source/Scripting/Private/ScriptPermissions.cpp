@@ -42,20 +42,12 @@ Lumen::Scripting::FScriptPermissions::Require ( const FStringView InQualifiedNam
         return {};
     }
 
-    FString Granted;
-    Algo::ForEach( Allow, [&Granted] ( const FString &InPattern )
-    {
-        Granted += Granted.empty() ? "" : ", ";
-        Granted += InPattern;
-    } );
-
     const USize Dot             = InQualifiedName.find( '.' );
     const FStringView Namespace = Dot == FStringView::npos ? InQualifiedName : InQualifiedName.substr( 0U, Dot );
     const FString Suggestion    = Dot == FStringView::npos ? FString( InQualifiedName ) : std::format( "{}.*", Namespace );
 
-    return MakeUnexpected( Script::FScriptError{
-        .Code    = Script::EScriptErrorCode::PermissionDenied,
-        .Message = std::format( "'{}' is not permitted: no granted pattern matches it (granted: {}); grant one such as '{}'",
-                                InQualifiedName, Granted.empty() ? FString( "none" ) : Granted, Suggestion ),
-    } );
+    return Script::MakeScriptFailure(
+        Script::EScriptErrorCode::PermissionDenied,
+        std::format( "'{}' is not permitted: no granted pattern matches it (granted: {}); grant one such as '{}'",
+                     InQualifiedName, Allow.empty() ? FString( "none" ) : JoinStrings( Allow, ", " ), Suggestion ) );
 }

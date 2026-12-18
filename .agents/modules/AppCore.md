@@ -16,18 +16,22 @@
   `GenericApplicationInput`, `GenericApplicationMessageHandler` (including
   `OnWindowFocusChanged(Window, bFocused)`; Windows maps `WA_INACTIVE`, Linux maps
   SDL focus gained/lost),
-  `GenericWindow`, `GenericWindowDescription`. `GenericNativeWindowHandles.hpp`
-  includes the shared Core contract in `HAL/NativeWindowHandles.hpp`, also used
-  directly by Renderer. Generic `_DESCRIPTION`-style
+  `GenericWindow`, `GenericWindowDescription`. `FGenericWindowMetrics` separates the logical window size, the physical
+  drawable size and the OS-provided `ContentScale`; `OnWindowMetricsChanged` reports changes of any of them.
+  `GenericNativeWindowHandles.hpp` includes the shared Core contract in `HAL/NativeWindowHandles.hpp`, also used
+  directly by Renderer; its width/height remain physical pixels. Generic `_DESCRIPTION`-style
   virtuals are placeholders to be implemented per-platform: marked with
   `/** NOTE: To be implemented by children */` (do not "fix" those as errors).
 - `Linux/`: Linux SDL3 implementation of the generic API
   (`FLinuxApplication`, `FLinuxWindow`) plus `LinuxBackend.hpp`
   (`FLinuxBackend`: SDL subsystem lifetime and event pump).
 - `Windows/`: Win32 implementation of the generic API
-  (`FWindowsApplication`, `FWindowsWindow`). No SDL3 dependency on Windows;
-  native handles are exposed as `ENativeWindowSystem::Win32` (HWND in
+  (`FWindowsApplication`, `FWindowsWindow`). The factory enables Per-Monitor V2 before the first window;
+  `WM_DPICHANGED` applies the suggested rectangle and `AdjustWindowRectExForDpi` keeps non-client metrics physical.
+  No SDL3 dependency on Windows; native handles are exposed as `ENativeWindowSystem::Win32` (HWND in
   `NativeWindow`, HINSTANCE in `NativeDisplay`).
+- Linux requests `SDL_WINDOW_HIGH_PIXEL_DENSITY`, reads logical size, physical size and content scale through SDL,
+  and forwards resize, pixel-size and display-scale events.
 
 ## Keyboard events
 

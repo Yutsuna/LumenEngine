@@ -60,14 +60,7 @@ Lumen::Script::TScriptResult<Lumen::Script::FValue> DescribeFunction ( lua_State
 Lumen::FString DescribeNamespaces ( const Lumen::Scripting::FScriptApi &InApi ) noexcept
 {
     const Lumen::TVector<Lumen::FString> Namespaces = InApi.ListNamespaces();
-
-    Lumen::FString Names;
-    Lumen::Algo::ForEach( Namespaces, [&Names] ( const Lumen::FString &InNamespace ) noexcept
-    {
-        Names += Names.empty() ? "" : ", ";
-        Names += InNamespace;
-    } );
-    return Names.empty() ? Lumen::FString( "none" ) : Names;
+    return Namespaces.empty() ? Lumen::FString( "none" ) : Lumen::JoinStrings( Namespaces, ", " );
 }
 
 /* */

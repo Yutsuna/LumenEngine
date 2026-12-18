@@ -20,6 +20,7 @@
 
 #include <Engine/EngineConfig.hpp>
 #include <Engine/EngineModule.hpp>
+#include <Engine/EnginePlugin.hpp>
 
 #include <Errors/RuntimeError.hpp>
 
@@ -44,10 +45,10 @@ namespace DevConsole
     /**
      * @class FDevConsoleModule
      * @brief Answers Console.RegisterVariable, RegisterCommand and Execute, and relays the log as Console.Output.
-     * @details Starts after the engine providers and before the game's modules, so those can register
-     *          what they expose. It draws nothing and reads no key: a view subscribes to Console.Output
-     *          and calls Console.Execute. Executing a line publishes its echo, then its answers or its
-     *          error, as Console.Output lines. Console.Complete answers what Tab offers, and
+     * @details Starts after the engine providers and before the game's modules, so those can register what they expose. It
+     *          draws nothing and reads no key: the view (FConsoleViewModule) is another module, which subscribes to
+     *          Console.Output and calls Console.Execute. Executing a line publishes its echo, then its answers or its error,
+     *          as Console.Output lines. Console.Complete answers what Tab offers, Console.History what the arrows walk, and
      *          Console.PromptChanged follows the input mode of a raw-line command (`lua`).
      */
     class FDevConsoleModule final : public Runtime::FEngineModule
@@ -69,18 +70,18 @@ namespace DevConsole
 
     private:
 
-        [[nodiscard]] static FDevConsoleConfig ReadSettings ( const Runtime::FEngineConfig &InConfig,
-                                                              FStringView InPlugin,
-                                                              Runtime::TRuntimeResult<void> &OutStatus ) noexcept;
-
         [[nodiscard]] Runtime::TRuntimeResult<void> OnRegisterVariable ( const Runtime::FBusRequestContext &InContext,
                                                                          const FConsoleVariableRegistration &InRequest ) noexcept;
         [[nodiscard]] Runtime::TRuntimeResult<void> OnRegisterCommand ( const Runtime::FBusRequestContext &InContext,
                                                                         const FConsoleCommandRegistration &InRequest ) noexcept;
+        [[nodiscard]] Runtime::TRuntimeResult<void> OnRegisterScriptCommand ( const Runtime::FBusRequestContext &InContext,
+                                                                              const FConsoleScriptCommand &InRequest ) noexcept;
         [[nodiscard]] Script::TScriptResult<FString> OnExecute ( const Runtime::FBusRequestContext &InContext,
                                                                  const FString &InLine ) noexcept;
         [[nodiscard]] TVector<FString> OnComplete ( const Runtime::FBusRequestContext &InContext,
                                                     const FString &InLine ) noexcept;
+        [[nodiscard]] TVector<FString> OnHistory ( const Runtime::FBusRequestContext &InContext,
+                                                   const FConsoleHistoryQuery &InQuery ) noexcept;
         void OnUnregisterOwner ( const FServiceOwnerRelease &InOwner ) noexcept;
         void OnFrameInput ( const Runtime::FBusFrameTick &InTick ) noexcept;
 
@@ -92,8 +93,7 @@ namespace DevConsole
         void PublishPrompt () noexcept;
 
         Filesystem::IFileSystem &FileSystem;
-        Runtime::TRuntimeResult<void> ConfigStatus; /**< Declared before Settings, which reports into it. */
-        FDevConsoleConfig Settings;
+        Runtime::TPluginSettings<FDevConsoleConfig> Settings;
         Parser::FParserValue ConfigDocument;
         FConsoleRegistry Registry;
         FConsoleInterpreter Interpreter;

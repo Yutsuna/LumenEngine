@@ -48,6 +48,9 @@ namespace Runtime
         /** @brief Called when the window is resized.*/
         void OnWindowResized ( const TSharedRef<FGenericWindow> &InWindow ) noexcept override;
 
+        /** @brief Called when the window size or content scale changes.*/
+        void OnWindowMetricsChanged ( const TSharedRef<FGenericWindow> &InWindow ) noexcept override;
+
         /** @brief Called when the window gains or loses keyboard focus; loss releases every held input synthetically.*/
         void OnWindowFocusChanged ( const TSharedRef<FGenericWindow> &InWindow, Bool bFocused ) noexcept override;
 

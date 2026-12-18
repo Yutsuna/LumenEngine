@@ -480,4 +480,25 @@ LUMEN_TEST( FInputCapture_Lifetime, HolderStopReleasesCapture )
     LUMEN_CHECK_HAS_ERROR( Console.CaptureInput() );
 }
 
+LUMEN_TEST( FInputActions_Script, AButtonTopicIsListedAsLongAsSomeoneOwnsIt )
+{
+    if constexpr ( not Runtime::bWithScriptBridge )
+    {
+        return;
+    }
+    FInputFixture Fixture;
+    LUMEN_CHECK_TRUE( Fixture.Bus.FindScriptTopic( ResetAction.Name ) == nullptr );
+
+    FButtonClientModule First{ Fixture.Bus, "First", ResetAction };
+    FButtonClientModule Second{ Fixture.Bus, "Second", ResetAction };
+    LUMEN_CHECK_HAS_VALUE( First.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( Second.OnStart() );
+    LUMEN_CHECK_TRUE( Fixture.Bus.FindScriptTopic( ResetAction.Name ) != nullptr );
+
+    First.OnStop();
+    LUMEN_CHECK_TRUE( Fixture.Bus.FindScriptTopic( ResetAction.Name ) != nullptr );
+    Second.OnStop();
+    LUMEN_CHECK_TRUE( Fixture.Bus.FindScriptTopic( ResetAction.Name ) == nullptr );
+}
+
 } // namespace Lumen

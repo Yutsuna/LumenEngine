@@ -5,7 +5,6 @@
 
 #include <Console/Commands/ConsoleBusCommands.hpp>
 
-#include <Console/ConsoleError.hpp>
 #include <Console/ConsoleFormat.hpp>
 #include <Console/ConsoleTopics.hpp>
 
@@ -56,8 +55,9 @@ Lumen::DevConsole::FConsoleBusCommands::OnCall ( const FCallArguments &InArgumen
     const TOptional<Runtime::FBusScriptTopic> Topic = FindConsoleTopic( Bus, InArguments.Topic );
     if ( not Topic )
     {
-        return MakeConsoleRefusal( Script::EScriptErrorCode::UnknownName,
-                                   std::format( "no scriptable topic is called '{}'; 'list' shows them", InArguments.Topic ) );
+        return Script::MakeScriptFailure(
+            Script::EScriptErrorCode::UnknownName,
+            std::format( "no scriptable topic is called '{}'; 'list' shows them", InArguments.Topic ) );
     }
 
     Script::FValue Payload = Script::FValue::MakeNull();
@@ -88,11 +88,12 @@ Lumen::DevConsole::FConsoleBusCommands::OnCall ( const FCallArguments &InArgumen
         const Runtime::FBusRequestContext Context{ .Caller = Owner };
         LUMEN_EXPECT( Reply, Codec.Request( Bus, Topic->Name, Context, Payload, Arena ) );
 
-        const FString Name = Handles.Stash( Reply );
-        if ( not Name.empty() )
+        if ( Reply.Kind == Parser::EValueKind::Opaque )
         {
-            return std::format( "{} ({})", Name, Codec.ReplyType );
+            const FStringView TypeName = Reply.Opaque->GetTypeName();
+            return std::format( "{} ({})", Handles.Stash( Reply ), TypeName );
         }
+        static_cast<void>( Handles.Stash( Reply ) );
         return Reply.Kind == Parser::EValueKind::Null ? FString( "ok" ) : FormatConsoleValue( Reply );
     }
     case Runtime::EBusContract::Command:
@@ -101,8 +102,8 @@ Lumen::DevConsole::FConsoleBusCommands::OnCall ( const FCallArguments &InArgumen
     case Runtime::EBusContract::Event:
         break;
     }
-    return MakeConsoleRefusal( Script::EScriptErrorCode::InvalidArguments,
-                               std::format( "'{}' is an event: it is observed, not called", Topic->Name ) );
+    return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments,
+                                      std::format( "'{}' is an event: it is observed, not called", Topic->Name ) );
 }
 
 /* */
@@ -130,8 +131,8 @@ Lumen::DevConsole::FConsoleBusCommands::OnRelease ( const FReleaseArguments &InA
 {
     if ( not Handles.Release( InArguments.Handle ) )
     {
-        return MakeConsoleRefusal( Script::EScriptErrorCode::UnknownName,
-                                   std::format( "'{}' names no kept object; 'handles' lists them", InArguments.Handle ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::UnknownName,
+                                          std::format( "'{}' names no kept object; 'handles' lists them", InArguments.Handle ) );
     }
     return std::format( "released {}", InArguments.Handle );
 }

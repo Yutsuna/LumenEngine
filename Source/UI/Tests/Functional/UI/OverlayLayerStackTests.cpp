@@ -164,4 +164,18 @@ LUMEN_TEST( OverlayLayerStack, MergingKeepsTheCapacityOfTheDestination )
     LUMEN_CHECK_EQ( Merged.Vertices.capacity(), Capacity );
 }
 
+LUMEN_TEST( OverlayLayerStack, LayersFromAnotherFontGenerationAreNotMerged )
+{
+    UI::FOverlayLayer Current = MakeLayer( "Current", 0, 10.0F, 1U );
+    Current.FontGeneration    = 1ULL;
+    UI::FOverlayLayerStack Stack;
+    Stack.Submit( MakeLayer( "Outdated", -1, 20.0F, 1U ) );
+    Stack.Submit( Current );
+
+    UI::FRenderOverlayFrame Merged;
+    Stack.Merge( Merged, 1ULL );
+    LUMEN_CHECK_EQ( Merged.Draws.size(), 1ULL );
+    LUMEN_CHECK_TRUE( MarkerOfDraw( Merged, 0ULL ) == 10.0F );
+}
+
 } // namespace Lumen

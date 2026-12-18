@@ -9,31 +9,13 @@
 
 #include <Logging/Logger.hpp>
 
-#include <Memory/Span.hpp>
-
 #include <Scripting/ModService.hpp>
 
 #include <String/StringUtils.hpp>
 
 #include <format>
 
-LUMEN_LOG_DEFINE_CATEGORY( LogScripting, "Scripting" );
-
-/**
- * Private
- */
-
-namespace
-{
-
-/** NOTE: The message does not repeat the mod name: the engine and the manager already say which module failed. */
-Lumen::Runtime::TRuntimeResult<void> StartFailure ( const Lumen::Script::FScriptError &InError ) noexcept
-{
-    return Lumen::Runtime::RuntimeFailure( Lumen::Runtime::ERuntimeStage::Init, Lumen::Runtime::ERuntimeErrorCode::InvalidState,
-                                           InError.Message );
-}
-
-} // namespace
+LUMEN_LOG_DEFINE_CATEGORY( LogModScript, "Mods" );
 
 /**
  * Public
@@ -53,37 +35,16 @@ Lumen::Scripting::FModScriptModule::FModScriptModule ( Runtime::FEngineBus &InBu
 
 Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FModScriptModule::OnStartImpl () noexcept
 {
-    if ( Instance->bCancelled )
-    {
-        return StartFailure( Script::FScriptError{ .Code    = Script::EScriptErrorCode::Rejected,
-                                                   .Message = "load was cancelled before the mod started." } );
-    }
-
-    const auto Started = Instance->Language.CreateContext( Instance->ContextDesc )
-                             .AndThen(
-                                 [this] ( TUniquePtr<IScriptContext> Context ) noexcept -> Script::TScriptResult<void>
-    {
-        Instance->Context = std::move( Context );
-        LUMEN_TRY( Instance->Context->InstallApi( Instance->Api ) );
-        LUMEN_TRY( RunEntry() );
-        if ( Instance->Context->HasHook( "OnLoad" ) )
-        {
-            LUMEN_TRY( Instance->Context->CallHook( "OnLoad", {} ) );
-        }
-        return {};
-    } )
-                             .OrElse( [this] ( const Script::FScriptError &InError ) noexcept -> Script::TScriptResult<void>
-    {
-        /**
-         * INFO: Any failure drops the context at once: a module that did not start is destroyed with nothing
-         *       to stop, and its script must not keep running through whatever it already subscribed to.
-         */
-        Instance->Context.Reset();
-        return MakeUnexpected( InError );
-    } );
+    Script::TScriptResult<void> Started = Start();
     if ( not Started )
     {
-        return StartFailure( Started.Error() );
+        /**
+         * INFO: A module that did not start is destroyed with nothing to stop: its script must not keep running through
+         *       whatever it already subscribed to or registered. The engine and the loader name the mod, not the message.
+         */
+        DropContext();
+        return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Init, Runtime::ERuntimeErrorCode::InvalidState,
+                                        std::move( Started ).Error().Message );
     }
     return {};
 }
@@ -92,52 +53,68 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FModScriptModule::OnStart
 
 void Lumen::Scripting::FModScriptModule::OnStopImpl () noexcept
 {
-    if ( not Instance->Context )
+    if ( Instance->Context and Instance->Context->HasHook( "OnUnload" ) )
     {
-        return;
-    }
-
-    if ( Instance->Context->HasHook( "OnUnload" ) )
-    {
-        auto Unloaded = Instance->Context->CallHook( "OnUnload", {} );
-        if ( not Unloaded )
+        if ( const auto Unloaded = Instance->Context->CallHook( "OnUnload", {} ); not Unloaded )
         {
-            LUMEN_LOG_WARNING( LogScripting, "Mod '{}': OnUnload failed: {}", Instance->Descriptor.Name,
+            LUMEN_LOG_WARNING( LogModScript, "Mod '{}': OnUnload failed: {}", Instance->Descriptor.Name,
                                Unloaded.Error().Message );
         }
     }
+    DropContext();
+}
 
-    /**
-     * INFO: Destroying the context frees what the script holds: objects, closures and its subscriptions.
-     */
-    Instance->Context.Reset();
+/* */
+
+Lumen::Script::TScriptResult<void> Lumen::Scripting::FModScriptModule::Start () noexcept
+{
+    if ( Instance->bCancelled )
+    {
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::Rejected, "load was cancelled before the mod started." );
+    }
+
+    LUMEN_EXPECT_INTO( Instance->Context, Instance->Plan.Create() );
+    LUMEN_TRY( RunEntry() );
+    if ( Instance->Context->HasHook( "OnLoad" ) )
+    {
+        LUMEN_TRY( Instance->Context->CallHook( "OnLoad", {} ) );
+    }
+    return {};
 }
 
 /* */
 
 Lumen::Script::TScriptResult<void> Lumen::Scripting::FModScriptModule::RunEntry () noexcept
 {
-    const FModDescriptor &Descriptor = Instance->Descriptor;
-    for ( const FStringView Extension : Instance->Language.GetExtensions() )
+    const FModDescriptor &Descriptor    = Instance->Descriptor;
+    Filesystem::IFileSystem &FileSystem = *Instance->Plan.Desc.FileSystem;
+    for ( const FStringView Extension : Instance->Plan.Language.GetExtensions() )
     {
         const Filesystem::FPath Entry = Instance->Directory / ( Descriptor.Entry + FString( Extension ) );
-        if ( not Instance->FileSystem.FileExists( Entry ) )
+        if ( not FileSystem.FileExists( Entry ) )
         {
             continue;
         }
 
-        auto Source = Filesystem::FFile::ReadAllText( Instance->FileSystem, Entry );
+        auto Source = Filesystem::FFile::ReadAllText( FileSystem, Entry );
         if ( not Source )
         {
-            return MakeUnexpected( Script::FScriptError{ .Code    = Script::EScriptErrorCode::Unavailable,
-                                                         .Message = std::format( "'{}' cannot be read.", Entry ) } );
+            return Script::MakeScriptFailure( Script::EScriptErrorCode::Unavailable,
+                                              std::format( "'{}' cannot be read.", Entry ) );
         }
         LUMEN_TRY( Instance->Context->Execute( *Source, Entry.ToString() ) );
         return {};
     }
 
-    return MakeUnexpected(
-        Script::FScriptError{ .Code    = Script::EScriptErrorCode::UnknownName,
-                              .Message = std::format( "no entry script '{}' for the language {} in '{}'.", Descriptor.Entry,
-                                                      Instance->Language.GetName(), Instance->Directory ) } );
+    return Script::MakeScriptFailure( Script::EScriptErrorCode::UnknownName,
+                                      std::format( "no entry script '{}' for the language {} in '{}'.", Descriptor.Entry,
+                                                   Instance->Plan.Language.GetName(), Instance->Directory ) );
+}
+
+/* */
+
+void Lumen::Scripting::FModScriptModule::DropContext () noexcept
+{
+    Instance->Plan.Api->ReleaseRegistrations();
+    Instance->Context.Reset();
 }

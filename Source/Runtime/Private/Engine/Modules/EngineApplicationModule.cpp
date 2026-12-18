@@ -56,6 +56,14 @@ void Lumen::Runtime::FEngineMessageHandler::OnWindowResized ( const TSharedRef<F
 
 /* */
 
+void Lumen::Runtime::FEngineMessageHandler::OnWindowMetricsChanged ( const TSharedRef<FGenericWindow> &InWindow ) noexcept
+{
+    const FGenericWindow *Window = InWindow.Get();
+    Owner->Publish( Topics::NativeWindow::MetricsChanged, Window );
+}
+
+/* */
+
 void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept
 {
     const EKeys::Type Key = InEvent.Key;
@@ -270,6 +278,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::O
 
     Advertise( Topics::Engine::ExitRequested );
     Advertise( Topics::NativeWindow::Resized );
+    Advertise( Topics::NativeWindow::MetricsChanged );
     Advertise( Topics::Input::KeyDown );
     Advertise( Topics::Input::KeyUp );
     Advertise( Topics::Input::Text );

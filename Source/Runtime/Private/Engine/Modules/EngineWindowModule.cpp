@@ -6,6 +6,8 @@
 #include <Engine/Modules/EngineWindowModule.hpp>
 
 #include <Generic/GenericWindow.hpp>
+#include <Logging/Logger.hpp>
+#include <Logging/LoggingCategory.hpp>
 #include <String/String.hpp>
 
 /**
@@ -14,6 +16,8 @@
 
 namespace
 {
+
+const Lumen::FLogCategory LogRuntimeWindow( "RuntimeWindow" );
 
 Lumen::EWindowGraphicsApi ToWindowGraphicsApi ( const Lumen::ERendererBackend InBackend ) noexcept
 {
@@ -55,8 +59,9 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWindowModule::OnStar
 {
     Advertise( Topics::Window::State );
     Advertise( Topics::Window::Extent );
+    Advertise( Topics::Window::Metrics );
     Respond( Topics::Window::SetTitle, this, &FEngineWindowModule::OnSetTitle );
-    Subscribe( Topics::NativeWindow::Resized, this, &FEngineWindowModule::OnNativeWindowResized );
+    Subscribe( Topics::NativeWindow::MetricsChanged, this, &FEngineWindowModule::OnNativeWindowMetricsChanged );
 
     /**
      * INFO: Creates a shared reference to the window description and sets its properties from the engine config.
@@ -103,6 +108,7 @@ void Lumen::Runtime::FEngineWindowModule::OnStopImpl () noexcept
 {
     Withdraw( Topics::Window::State );
     Withdraw( Topics::Window::Extent );
+    Withdraw( Topics::Window::Metrics );
 
     if ( Window.IsValid() )
     {
@@ -113,7 +119,7 @@ void Lumen::Runtime::FEngineWindowModule::OnStopImpl () noexcept
 
 /* */
 
-void Lumen::Runtime::FEngineWindowModule::OnNativeWindowResized ( const FGenericWindow *const &InWindow ) noexcept
+void Lumen::Runtime::FEngineWindowModule::OnNativeWindowMetricsChanged ( const FGenericWindow *const &InWindow ) noexcept
 {
     if ( InWindow == Window.Get() )
     {
@@ -141,8 +147,13 @@ void Lumen::Runtime::FEngineWindowModule::PublishState () noexcept
         const TOptional<FNativeWindowHandles> Handles = Window->GetNativeHandles();
         if ( Handles.HasValue() )
         {
+            const FGenericWindowMetrics Metrics = Window->GetMetrics();
             Publish( Topics::Window::State, *Handles );
             Publish( Topics::Window::Extent, MakeWindowExtent( Handles->Width, Handles->Height ) );
+            Publish( Topics::Window::Metrics, Metrics );
+            LUMEN_LOG_VERBOSE( LogRuntimeWindow, "Window metrics: logical={}x{}, drawable={}x{}, content scale={}.",
+                               Metrics.LogicalSize.X, Metrics.LogicalSize.Y, Metrics.DrawableSize.X, Metrics.DrawableSize.Y,
+                               Metrics.ContentScale );
         }
     }
 }

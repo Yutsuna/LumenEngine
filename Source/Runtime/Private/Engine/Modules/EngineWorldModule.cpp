@@ -8,6 +8,7 @@
 
 #include <Actor/StaticActor.hpp>
 
+#include <Algo/Find.hpp>
 #include <Algo/ForEach.hpp>
 
 #include <Logging/Logger.hpp>
@@ -83,7 +84,7 @@ Lumen::Bool Lumen::Runtime::Internal::FWorldLease::IsCloseRequested () const noe
 
 /* */
 
-void Lumen::Runtime::Internal::FWorldLease::RetireDeadMeshAttachments () noexcept
+void Lumen::Runtime::Internal::FWorldLease::RetireDeadActors () noexcept
 {
     /**
      * INFO: Refused rollback destroys are replayed first so their actors (and handles) retire in this
@@ -112,6 +113,14 @@ void Lumen::Runtime::Internal::FWorldLease::RetireDeadMeshAttachments () noexcep
         const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
         PendingDestroys.insert( PendingDestroys.end(), StillPending.begin(), StillPending.end() );
     }
+
+    Algo::ForEach( GuestActors, [this] ( TMap<FString, TVector<FActorId>>::value_type &InOutGuest ) noexcept
+    {
+        std::erase_if( InOutGuest.second, [this] ( const FActorId InActorId ) noexcept -> Bool
+        {
+            return not World.HasActor( InActorId );
+        } );
+    } );
 
     const HAL::TUniqueLock<HAL::FPlatformMutex> Lock( Mutex );
     if ( MeshAttachments.empty() ) [[likely]]
@@ -144,6 +153,30 @@ void Lumen::Runtime::Internal::FWorldLease::RecordPendingDestroy ( const FActorI
 
 /* */
 
+void Lumen::Runtime::Internal::FWorldLease::ReleaseGuest ( const FStringView InGuest ) noexcept
+{
+    const auto Found = GuestActors.find( FString( InGuest ) );
+    if ( Found == GuestActors.end() )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Taken out first: destroying runs actor teardown hooks, which may spawn as the same guest.
+     */
+    const TVector<FActorId> Actors = std::move( Found->second );
+    GuestActors.erase( Found );
+    Algo::ForEach( Actors, [this] ( const FActorId InActorId ) noexcept
+    {
+        if ( World.HasActor( InActorId ) and not World.DestroyActor( InActorId ) )
+        {
+            RecordPendingDestroy( InActorId );
+        }
+    } );
+}
+
+/* */
+
 Lumen::Runtime::FEngineWorldModule::FEngineWorldModule ( FEngineBus &InBus ) noexcept
     : FEngineModule( InBus, "World" ), ActorTypes( MakeShared<Internal::FActorTypeCatalog>() )
 {
@@ -163,6 +196,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnStart
 {
     Advertise( Topics::World::TickFailed );
     Respond( Topics::World::Create, this, &FEngineWorldModule::OnCreateWorld );
+    Respond( Topics::World::Share, this, &FEngineWorldModule::OnShareWorld );
+    Respond( Topics::World::Find, this, &FEngineWorldModule::OnFindWorld );
     Respond( Topics::World::RegisterActorType, this, &FEngineWorldModule::OnRegisterActorType );
     Advertise( Topics::World::UnregisterOwner );
     Subscribe( Topics::World::UnregisterOwner, this, &FEngineWorldModule::OnUnregisterOwner );
@@ -236,6 +271,58 @@ Lumen::Runtime::FEngineWorldModule::OnCreateWorld ( const FBusRequestContext &, 
 
 /* */
 
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnShareWorld ( const FBusRequestContext &InContext,
+                                                                                        const FWorldShare &InShare ) noexcept
+{
+    LUMEN_EXPECT( Owner, RequireServiceOwner( InContext, Topics::World::Share.Name ) );
+    if ( InShare.Name.empty() or not InShare.World.IsValid() ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc, "Sharing needs a name and an open world." );
+    }
+
+    Internal::FWorldLease &Lease             = *InShare.World.Lease;
+    const Internal::FWorldLease *const Named = FindSharedWorld( InShare.Name ).Get();
+    if ( Named != nullptr and Named != &Lease ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc,
+                               std::format( "World '{}' is already shared by '{}'.", Named->SharedName, Named->SharedBy ) );
+    }
+    if ( not Lease.SharedBy.empty() and Lease.SharedBy != Owner ) [[unlikely]]
+    {
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc,
+                               std::format( "This world is already shared as '{}' by '{}'.", Lease.SharedName, Lease.SharedBy ) );
+    }
+    Lease.SharedName = InShare.Name;
+    Lease.SharedBy   = Owner;
+    return {};
+}
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<Lumen::FWorldControl>
+Lumen::Runtime::FEngineWorldModule::OnFindWorld ( const FBusRequestContext &InContext, const FWorldQuery &InQuery ) noexcept
+{
+    LUMEN_EXPECT( Owner, RequireServiceOwner( InContext, Topics::World::Find.Name ) );
+    if ( TSharedPtr<Internal::FWorldLease> Lease = FindSharedWorld( InQuery.Name ); Lease.IsValid() )
+    {
+        return FWorldControl( std::move( Lease ), FString( Owner ) );
+    }
+
+    FString Listed;
+    Algo::ForEach( Worlds, [&Listed] ( const TSharedPtr<Internal::FWorldLease> &InLease ) noexcept
+    {
+        if ( not InLease->IsCloseRequested() and not InLease->SharedName.empty() )
+        {
+            AppendSeparated( Listed, InLease->SharedName, ", " );
+        }
+    } );
+    return RuntimeFailure(
+        ERuntimeStage::Update, ERuntimeErrorCode::InvalidDesc,
+        std::format( "No world is shared as '{}' (shared: {}).", InQuery.Name, Listed.empty() ? FString( "none" ) : Listed ) );
+}
+
+/* */
+
 Lumen::Runtime::TRuntimeResult<void>
 Lumen::Runtime::FEngineWorldModule::OnRegisterActorType ( const FBusRequestContext &InContext,
                                                           const FActorTypeRegistration &InRegistration ) noexcept
@@ -270,6 +357,20 @@ Lumen::Runtime::FEngineWorldModule::OnRegisterActorType ( const FBusRequestConte
 void Lumen::Runtime::FEngineWorldModule::OnUnregisterOwner ( const FServiceOwnerRelease &InRelease ) noexcept
 {
     ActorTypes->Types.ReleaseOwner( InRelease.Owner );
+
+    /**
+     * INFO: Copied: the teardown hooks of a destroyed actor may create worlds or stop this module.
+     */
+    const TVector<TSharedPtr<Internal::FWorldLease>> Leases = Worlds;
+    Algo::ForEach( Leases, [&InRelease] ( const TSharedPtr<Internal::FWorldLease> &InLease ) noexcept
+    {
+        if ( InLease->SharedBy == InRelease.Owner )
+        {
+            InLease->SharedName.clear();
+            InLease->SharedBy.clear();
+        }
+        InLease->ReleaseGuest( InRelease.Owner );
+    } );
 }
 
 /* */
@@ -333,11 +434,11 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
         }
 
         /**
-         * INFO: Attachment handles of destroyed actors are released here, for every live lease and
+         * INFO: What is kept for destroyed actors (mesh handles, guest records) is released here, for every live lease and
          *       whether the tick succeeded or not. Close-requested leases never reach this point:
          *       they are retired above and RequestClose already released their handles.
          */
-        Lease->RetireDeadMeshAttachments();
+        Lease->RetireDeadActors();
 
         /**
          * INFO: Snapshot publication failures never mask the tick result, so
@@ -373,6 +474,19 @@ void Lumen::Runtime::FEngineWorldModule::OnTickUpdate ( const FBusFrameTick &InT
     }
 
     DrainRetiredWorlds();
+}
+
+/* */
+
+Lumen::TSharedPtr<Lumen::Runtime::Internal::FWorldLease>
+Lumen::Runtime::FEngineWorldModule::FindSharedWorld ( const FStringView InName ) const noexcept
+{
+    const auto *const Found = Algo::FindIf( Worlds, [InName] ( const TSharedPtr<Internal::FWorldLease> &InLease ) noexcept -> Bool
+    {
+        return not InLease->IsCloseRequested() and not InLease->SharedName.empty() and
+               EqualsIgnoreCase( InLease->SharedName, InName );
+    } );
+    return Found != nullptr ? *Found : TSharedPtr<Internal::FWorldLease>{};
 }
 
 /* */

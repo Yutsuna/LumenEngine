@@ -262,7 +262,7 @@ namespace Runtime
         /** @brief Sends a command on the bus. Sending implicitly advertises the topic; no result is returned. */
         template <typename TPayload> void Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
 
-        /** @brief Withdraws a topic from the bus. */
+        /** @brief Takes back a topic this module advertised or published, with its retained value. */
         template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
         /** @brief Requests a reply from a topic on the bus. */

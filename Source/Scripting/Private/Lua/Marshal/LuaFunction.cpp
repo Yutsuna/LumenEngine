@@ -75,15 +75,7 @@ Lumen::Lua::FLuaFunction::Call ( const TSpan<const Script::FValue> InArguments )
     {
         return Script::MakeScriptFailure( Script::EScriptErrorCode::Unavailable, "the script that owns this function is gone." );
     }
-    if ( bDisabled )
-    {
-        return Script::MakeScriptFailure( Script::EScriptErrorCode::Unavailable,
-                                          "this script function failed before and is disabled until its mod is reloaded." );
-    }
-
-    Script::TScriptResult<Script::FValue> Result = Invoke( *Link->State, FLuaTarget::Referenced( Reference ), InArguments );
-    bDisabled                                    = not Result.HasValue();
-    return Result;
+    return Invoke( *Link->State, FLuaTarget::Referenced( Reference ), InArguments );
 }
 
 /* */

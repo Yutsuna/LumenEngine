@@ -9,7 +9,6 @@
 #include <Maths/Ray.hpp>
 #include <Maths/Scalar.hpp>
 
-#include <limits>
 #include <utility>
 
 /**
@@ -18,7 +17,7 @@
 
 constexpr Lumen::Maths::FAabb3f Lumen::Maths::FAabb3f::Empty () noexcept
 {
-    const Float32 Inf = std::numeric_limits<Float32>::infinity();
+    const Float32 Inf = Infinity<Float32>();
     return FAabb3f{ .Min = FVec3f{ Inf, Inf, Inf }, .Max = FVec3f{ -Inf, -Inf, -Inf } };
 }
 

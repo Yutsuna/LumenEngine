@@ -54,7 +54,8 @@ namespace Script
 
     /**
      * @brief Declares the method InMethod of TObject (noexcept member function, const or not).
-     * @details Arguments and result are marshaled; a TExpected result maps its error through ConvertError.
+     * @details Arguments and result are marshaled; a TExpected result maps its error through ConvertError. The
+     *          trailing FValue parameters may be left out by the caller: they are null then.
      */
     template <typename TObject, auto InMethod> [[nodiscard]] consteval FMethod MakeMethod ( FStringView InName ) noexcept;
 

@@ -92,10 +92,9 @@ Lumen::Runtime::FEngineRuntimeSettingsModule::SetMaxFrameTime ( const Float64 &I
      */
     if ( not std::isfinite( InValue ) or InValue <= 0.0 ) [[unlikely]]
     {
-        return MakeUnexpected( Script::FScriptError{ .Code    = Script::EScriptErrorCode::InvalidArguments,
-                                                     .Message = std::format( "RuntimeConfig.MaxFrameTime must be a positive, "
-                                                                             "finite number of seconds (got {}).",
-                                                                             InValue ) } );
+        return Script::MakeScriptFailure(
+            Script::EScriptErrorCode::InvalidArguments,
+            std::format( "RuntimeConfig.MaxFrameTime must be a positive, finite number of seconds (got {}).", InValue ) );
     }
     MaxFrameTime = InValue;
     return {};

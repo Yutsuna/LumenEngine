@@ -235,6 +235,30 @@ Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::Script::FScriptError> LU
 
 /* */
 
+inline Lumen::Script::FScriptError Lumen::ConvertError ( Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                         const EActorDestroyError InError ) noexcept
+{
+    switch ( InError )
+    {
+    case EActorDestroyError::InvalidActor:
+        return { .Code = Script::EScriptErrorCode::InvalidArguments, .Message = "Actor destruction failed: invalid actor." };
+    case EActorDestroyError::UnknownActor:
+        return { .Code = Script::EScriptErrorCode::UnknownName, .Message = "Actor destruction failed: unknown actor." };
+    case EActorDestroyError::ActorRetiring:
+        return { .Code = Script::EScriptErrorCode::Rejected, .Message = "Actor destruction failed: already being destroyed." };
+    case EActorDestroyError::DeferredQueueFull:
+        return { .Code = Script::EScriptErrorCode::BudgetExceeded, .Message = "Actor destruction failed: deferred queue full." };
+    case EActorDestroyError::PartitionJournalFull:
+        return { .Code    = Script::EScriptErrorCode::BudgetExceeded,
+                 .Message = "Actor destruction failed: partition journal full." };
+    case EActorDestroyError::WorldClosed:
+        return { .Code = Script::EScriptErrorCode::Unavailable, .Message = "Actor destruction failed: world is closed." };
+    }
+    return { .Code = Script::EScriptErrorCode::Rejected, .Message = "Actor destruction failed: unknown error." };
+}
+
+/* */
+
 inline Lumen::Runtime::FRuntimeError Lumen::Runtime::ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                                     Lumen::Runtime::FRuntimeError &&InError ) noexcept
 {

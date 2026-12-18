@@ -9,6 +9,7 @@
 
 #include <Engine/EngineConfig.hpp>
 #include <Engine/EngineModule.hpp>
+#include <Engine/EnginePlugin.hpp>
 
 #include <Errors/RuntimeError.hpp>
 
@@ -17,6 +18,7 @@
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 
 #include <Services/RendererService.hpp>
+#include <Services/WindowService.hpp>
 
 #include <Templates/Vector.hpp>
 
@@ -52,18 +54,15 @@ namespace UI
 
     private:
 
-        [[nodiscard]] static FOverlayConfig ReadSettings ( const Runtime::FEngineConfig &InConfig,
-                                                           FStringView InPlugin,
-                                                           Runtime::TRuntimeResult<void> &OutStatus ) noexcept;
-
         void OnSubmitLayer ( const FOverlayLayer &InLayer ) noexcept;
         void OnRemoveLayer ( const FOverlayLayerRemoval &InRemoval ) noexcept;
         [[nodiscard]] FOverlayFontResult OnAcquireFont ( const Runtime::FBusRequestContext &InContext,
                                                          const FOverlayFontRequest &InRequest ) noexcept;
         void OnPreRender ( const Runtime::FBusFrameTick &InTick ) noexcept;
+        void OnWindowMetrics ( const FGenericWindowMetrics &InMetrics ) noexcept;
 
-        /** @brief Bakes the font when no layer or caller did yet. */
-        [[nodiscard]] Runtime::TRuntimeResult<TSharedPtr<const FFontAtlas>> EnsureAtlas () noexcept;
+        /** @brief Bakes or reuses the physical atlas required by the current window content scale. */
+        [[nodiscard]] Runtime::TRuntimeResult<FOverlayFont> EnsureAtlas () noexcept;
 
         /** @brief Builds the feature and registers it with the renderer; a no-op while it is registered. */
         [[nodiscard]] Runtime::TRuntimeResult<void> EnsureFeature () noexcept;
@@ -71,11 +70,13 @@ namespace UI
         /** @brief Rewrites the writer slot of the mailbox from the layers, in composite order. */
         void PublishLayers () noexcept;
 
-        Runtime::TRuntimeResult<void> ConfigStatus; /**< Declared before Settings, which reports into it. */
-        FOverlayConfig Settings;
+        Runtime::TPluginSettings<FOverlayConfig> Settings;
         FOverlayLayerStack Layers;
         TSharedPtr<const FFontAtlas> Atlas;
         TSharedPtr<FOverlayRenderFeature::FFrameBuffer> Frames;
+        FGenericWindowMetrics WindowMetrics;
+        UInt32 AtlasPixelHeight = 0U;
+        UInt64 FontGeneration   = 0ULL;
         FRenderPostFeatureHandle FeatureHandle;
         Bool bDirty       = false;
         Bool bUnavailable = false; /**< The font or the feature failed once: later layers are ignored, silently. */

@@ -8,14 +8,13 @@
 #include <Core/CoreTypes.hpp>
 #include <Core/NonCopyable.hpp>
 
-#include <Filesystem/IFileSystem.hpp>
 #include <Filesystem/Path.hpp>
 
-#include <Memory/SharedPtr.hpp>
 #include <Memory/UniquePtr.hpp>
 
+#include <ScriptContextFactory.hpp>
+
 #include <Scripting/ModDescriptor.hpp>
-#include <Scripting/ScriptApi.hpp>
 #include <Scripting/ScriptLanguage.hpp>
 
 namespace Lumen
@@ -34,21 +33,13 @@ namespace Scripting
     {
     public:
 
-        FModInstance ( FModDescriptor InDescriptor,
-                       Filesystem::FPath InDirectory,
-                       Filesystem::IFileSystem &InFileSystem,
-                       IScriptLanguage &InLanguage,
-                       TSharedRef<FScriptApi> InApi,
-                       FScriptContextDesc InContextDesc ) noexcept;
+        FModInstance ( FModDescriptor InDescriptor, Filesystem::FPath InDirectory, FScriptContextPlan InPlan ) noexcept;
 
     public:
 
         const FModDescriptor Descriptor;
         const Filesystem::FPath Directory;
-        Filesystem::IFileSystem &FileSystem;
-        IScriptLanguage &Language; /**< Borrowed: its plugin outlives every attached module. */
-        const TSharedRef<FScriptApi> Api;
-        const FScriptContextDesc ContextDesc;
+        const FScriptContextPlan Plan;
 
         TUniquePtr<IScriptContext> Context; /**< Null until the module has started and after it has stopped. */
         Bool bCancelled      = false;       /**< Unloaded or superseded before its queued attach started. */

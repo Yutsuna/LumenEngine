@@ -9,6 +9,7 @@
 
 #include <Engine/EngineConfig.hpp>
 #include <Engine/EngineModule.hpp>
+#include <Engine/EnginePlugin.hpp>
 
 #include <Errors/RuntimeError.hpp>
 
@@ -23,13 +24,13 @@
 #include <Repl/ScriptRepl.hpp>
 
 #include <ScriptConsoleCommands.hpp>
+#include <ScriptContextFactory.hpp>
 #include <ScriptLanguageCatalog.hpp>
 #include <ScriptingConfig.hpp>
 
 #include <Scripting/ModService.hpp>
 #include <Scripting/ScriptingService.hpp>
 
-#include <Services/EngineModuleService.hpp>
 #include <Services/ServiceOwner.hpp>
 
 namespace Lumen
@@ -65,10 +66,6 @@ namespace Scripting
 
     private:
 
-        [[nodiscard]] static FScriptingConfig ReadSettings ( const Runtime::FEngineConfig &InConfig,
-                                                             FStringView InPlugin,
-                                                             Runtime::TRuntimeResult<void> &OutStatus ) noexcept;
-
         [[nodiscard]] Runtime::TRuntimeResult<void>
         OnRegisterLanguage ( const Runtime::FBusRequestContext &InContext,
                              const FScriptLanguageRegistration &InRegistration ) noexcept;
@@ -78,16 +75,11 @@ namespace Scripting
 
         [[nodiscard]] FModExecuteResult OnExecuteInMod ( const Runtime::FBusRequestContext &InContext,
                                                          const FModExecuteRequest &InRequest ) noexcept;
-        void OnFrameUpdate ( const Runtime::FBusFrameTick &InTick ) noexcept;
-        void OnModuleAttached ( const FEngineModuleRef &InModule ) noexcept;
-        void OnModuleDetached ( const FEngineModuleRef &InModule ) noexcept;
-        void OnModuleAttachFailed ( const FEngineModuleFailure &InFailure ) noexcept;
-        void OnModFailed ( const FModFailure &InFailure ) noexcept;
 
-        Runtime::TRuntimeResult<void> ConfigStatus; /**< Declared before Settings, which reports into it. */
-        FScriptingConfig Settings;
+        Runtime::TPluginSettings<FScriptingConfig> Settings;
         FScriptLanguageCatalog Languages;
         Lua::FLuaLanguage LuaLanguage; /**< Registered under this module's name; the catalog only borrows it. */
+        FScriptContextFactory Contexts;
         FModManager Mods;
         FScriptRepl Repl;
         FScriptConsoleCommands ConsoleCommands;

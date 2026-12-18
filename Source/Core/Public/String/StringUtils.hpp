@@ -15,10 +15,14 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
+#include <Templates/Invoke.hpp>
 #include <Templates/Optional.hpp>
 
 namespace Lumen
 {
+
+/** @brief Unicode replacement character U+FFFD substituted for undecodable input. */
+inline constexpr UInt32 ReplacementPoint = 0xFFFDU;
 
 /** @brief Checks if the given character is a space character. */
 [[nodiscard]] constexpr Bool IsSpace ( const AnsiChar InChar ) noexcept;
@@ -70,6 +74,9 @@ constexpr void ToLowerInline ( FString &InOutString ) noexcept;
 
 /** @brief Case-insensitive comparison. */
 [[nodiscard]] constexpr Bool EqualsIgnoreCase ( FStringView InStringA, FStringView InStringB ) noexcept;
+
+/** @brief Whether InText begins with InPrefix, ignoring case; an empty prefix begins every text. */
+[[nodiscard]] constexpr Bool StartsWithIgnoreCase ( FStringView InText, FStringView InPrefix ) noexcept;
 
 /** @brief Converts an unsigned integer to its decimal FString, reusing AppendUInt64. */
 [[nodiscard]] CORE_EXPORT FString ToString ( UInt64 InValue ) noexcept;
@@ -169,6 +176,20 @@ void AppendJsonQuotedString ( FString &InOut, FStringView InText );
 
 /** @brief Appends a floating-point value, writing NaN/Inf as the requested text tokens. */
 void AppendFloatKindPreserving ( FString &InOut, Float64 InValue, FStringView InNanText, FStringView InInfText );
+
+/** @brief Appends InItem to a list, preceded by InSeparator unless the list is still empty. */
+void AppendSeparated ( FString &InOutList, FStringView InItem, FStringView InSeparator );
+
+/**
+ * @brief Joins the items of a range: `A, B, C`.
+ * @param InItems The range; empty gives an empty text.
+ * @param InSeparator What stands between two items.
+ * @param InProjection Gives the text of one item, when the items are not texts themselves.
+ */
+template <typename TRange, typename TProjection>
+[[nodiscard]] FString JoinStrings ( const TRange &InItems, FStringView InSeparator, TProjection &&InProjection );
+
+template <typename TRange> [[nodiscard]] FString JoinStrings ( const TRange &InItems, FStringView InSeparator );
 
 /**
  * @brief Appends one line to InOut, preceded by a single '\n' separator when InOut is not empty.

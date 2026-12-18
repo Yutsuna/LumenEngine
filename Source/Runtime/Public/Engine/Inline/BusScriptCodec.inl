@@ -51,6 +51,21 @@ template <typename TReply> consteval Lumen::Bool IsScriptReply () noexcept
 
 /* */
 
+/** @brief The type a script receives: the payload of a TExpected, whose error reaches it as a script error. */
+template <typename TReply> [[nodiscard]] consteval Lumen::FStringView ReplyTypeName () noexcept
+{
+    if constexpr ( CExpectedReply<TReply> )
+    {
+        return Lumen::Meta::TypeName<std::remove_cvref_t<decltype( *std::declval<TReply &>() )>>();
+    }
+    else
+    {
+        return Lumen::Meta::TypeName<TReply>();
+    }
+}
+
+/* */
+
 /** @brief Engine errors reach scripts directly or through FRuntimeError. */
 template <typename TError> Lumen::Script::FScriptError ToScriptError ( TError &&InError ) noexcept
 {
@@ -161,7 +176,7 @@ template <typename TRequest, typename TReply, typename TBus> struct TRequestScri
     static constexpr Lumen::Runtime::FBusScriptCodec Value{
         .Contract    = Lumen::Runtime::EBusContract::Request,
         .PayloadType = Lumen::Meta::TypeName<TRequest>(),
-        .ReplyType   = Lumen::Meta::TypeName<TReply>(),
+        .ReplyType   = ReplyTypeName<TReply>(),
         .Request     = &TRequestScriptCodec::Request,
         .Schema      = &TRequestScriptCodec::Schema,
     };
@@ -210,12 +225,17 @@ template <typename TPayload, typename TBus> struct TEventScriptCodec
          */
         const Lumen::TSharedPtr<Lumen::Runtime::Internal::FScriptCallbackContext> Context =
             *static_cast<const Lumen::TSharedPtr<Lumen::Runtime::Internal::FScriptCallbackContext> *>( InErasedContext );
+        if ( Context->bDisabled ) [[unlikely]]
+        {
+            return;
+        }
+
         const Lumen::Script::FValue Arguments[] = { Lumen::Script::ToValue( InPayload ) };
 
         const Lumen::Script::TScriptResult<Lumen::Script::FValue> Result = Context->Callback->Call( Arguments );
-        if ( not Result and not Context->bFailureLogged ) [[unlikely]]
+        if ( not Result ) [[unlikely]]
         {
-            Context->bFailureLogged = true;
+            Context->bDisabled = true;
             Lumen::Runtime::Internal::LogScriptCallbackFailure( Context->Topic, Result.Error().Message );
         }
     }
@@ -230,9 +250,8 @@ template <typename TPayload, typename TBus> struct TEventScriptCodec
     {
         if ( not InCallback )
         {
-            return Lumen::MakeUnexpected(
-                Lumen::Script::FScriptError{ .Code    = Lumen::Script::EScriptErrorCode::InvalidArguments,
-                                             .Message = std::format( "{}: expected a function", InTopic ) } );
+            return Lumen::Script::MakeScriptFailure( Lumen::Script::EScriptErrorCode::InvalidArguments,
+                                                     std::format( "{}: expected a function", InTopic ) );
         }
         Lumen::TSharedPtr<Lumen::Runtime::Internal::FScriptCallbackContext> Context =
             Lumen::MakeShared<Lumen::Runtime::Internal::FScriptCallbackContext>();

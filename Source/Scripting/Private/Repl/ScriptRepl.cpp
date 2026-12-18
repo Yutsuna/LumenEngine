@@ -5,8 +5,6 @@
 
 #include <Repl/ScriptRepl.hpp>
 
-#include <Filesystem/Path.hpp>
-
 #include <Scripting/ScriptPermissions.hpp>
 
 #include <String/StringUtils.hpp>
@@ -30,11 +28,10 @@ inline constexpr Lumen::FStringView ConsoleContextName = "Console";
  */
 
 Lumen::Scripting::FScriptRepl::FScriptRepl ( Runtime::FEngineBus &InBus,
-                                             Filesystem::IFileSystem &InFileSystem,
-                                             FScriptLanguageCatalog &InLanguages,
+                                             const FScriptContextFactory &InContexts,
                                              FModManager &InMods,
-                                             FScriptReplSettings InSettings ) noexcept
-    : Bus( InBus ), FileSystem( InFileSystem ), Languages( InLanguages ), Mods( InMods ), Settings( std::move( InSettings ) ),
+                                             FString InLanguage ) noexcept
+    : Contexts( InContexts ), Mods( InMods ), Language( std::move( InLanguage ) ),
       ConsoleApi( MakeShared<FScriptApi>( InBus, ConsoleContextName, FScriptPermissions::AllowEverything() ) )
 {
     /* */
@@ -44,86 +41,79 @@ Lumen::Scripting::FScriptRepl::FScriptRepl ( Runtime::FEngineBus &InBus,
 
 Lumen::Scripting::FModExecuteResult Lumen::Scripting::FScriptRepl::Run ( const FModExecuteRequest &InRequest ) noexcept
 {
-    if ( not InRequest.Mod.empty() or not Mods.GetAttached().Name.empty() )
-    {
-        return Mods.Execute( InRequest );
-    }
-
-    LUMEN_EXPECT( Context, GetConsoleContext() );
-    Script::TScriptResult<TVector<Script::FValue>> Values = InRequest.bAsExpression
-                                                                ? Context->Evaluate( InRequest.Source, InRequest.ChunkName )
-                                                                : Context->Execute( InRequest.Source, InRequest.ChunkName );
-    LUMEN_EXPECT( Results, std::move( Values ) );
-    return FModExecuteReply{ .Values = std::move( Results ) };
+    LUMEN_EXPECT( Target, FindTarget( InRequest.Mod ) );
+    LUMEN_EXPECT( Values, InRequest.bAsExpression ? Target->Evaluate( InRequest.Source, InRequest.ChunkName )
+                                                  : Target->Execute( InRequest.Source, InRequest.ChunkName ) );
+    return FModExecuteReply{ .Values = std::move( Values ) };
 }
 
 /* */
 
 Lumen::FString Lumen::Scripting::FScriptRepl::GetTargetLanguage () const noexcept
 {
-    const FAttachedMod Attached = Mods.GetAttached();
-    return Attached.Name.empty() ? Settings.Language : Attached.Language;
+    const FModEntry *const Attached = Mods.GetAttachment().Get();
+    return Attached != nullptr ? Attached->Descriptor.Language : Language;
 }
 
 /* */
 
 Lumen::FString Lumen::Scripting::FScriptRepl::GetPrompt () const noexcept
 {
-    const FAttachedMod Attached = Mods.GetAttached();
-    const FString Language =
-        ToLower( Attached.Name.empty() ? FStringView( Settings.Language ) : FStringView( Attached.Language ) );
-    return Attached.Name.empty() ? std::format( "{}>", Language ) : std::format( "{}:{}>", Attached.Name, Language );
+    const FModEntry *const Attached = Mods.GetAttachment().Get();
+    const FString Prompt            = ToLower( GetTargetLanguage() ) + ">";
+    return Attached != nullptr ? std::format( "{}:{}", Attached->Descriptor.Name, Prompt ) : Prompt;
 }
 
 /* */
 
 Lumen::TSharedPtr<const Lumen::Scripting::FScriptApi> Lumen::Scripting::FScriptRepl::GetTargetApi () const noexcept
 {
-    if ( not Mods.GetAttached().Name.empty() )
+    const FModEntry *const Attached = Mods.GetAttachment().Get();
+    if ( Attached == nullptr )
     {
-        return Mods.GetAttachedApi();
+        return TSharedPtr<const FScriptApi>( ConsoleApi );
     }
-    return TSharedPtr<const FScriptApi>( ConsoleApi );
+    return Attached->Instance ? TSharedPtr<const FScriptApi>( Attached->Instance->Plan.Api ) : TSharedPtr<const FScriptApi>();
 }
 
 /* */
 
 void Lumen::Scripting::FScriptRepl::Shutdown () noexcept
 {
-    ConsoleContext.Reset();
+    if ( ConsoleContext )
+    {
+        ConsoleApi->ReleaseRegistrations();
+        ConsoleContext.Reset();
+    }
 }
 
 /**
  * Private
  */
 
+Lumen::Script::TScriptResult<Lumen::Scripting::IScriptContext *>
+Lumen::Scripting::FScriptRepl::FindTarget ( const FStringView InMod ) noexcept
+{
+    if ( not InMod.empty() )
+    {
+        LUMEN_EXPECT( Mod, Mods.GetCatalog().Require( InMod ) );
+        return Mod->RequireContext();
+    }
+    if ( const FModEntry *const Attached = Mods.GetAttachment().Get() )
+    {
+        return Attached->RequireContext();
+    }
+    return GetConsoleContext();
+}
+
+/* */
+
 Lumen::Script::TScriptResult<Lumen::Scripting::IScriptContext *> Lumen::Scripting::FScriptRepl::GetConsoleContext () noexcept
 {
-    if ( ConsoleContext )
+    if ( not ConsoleContext )
     {
-        return ConsoleContext.Get();
+        LUMEN_EXPECT( Plan, Contexts.Plan( Language, ConsoleContextName, {}, ConsoleApi ) );
+        LUMEN_EXPECT_INTO( ConsoleContext, Plan.Create() );
     }
-
-    IScriptLanguage *const Language = Languages.FindByName( Settings.Language );
-    if ( Language == nullptr )
-    {
-        return Script::MakeScriptFailure( Script::EScriptErrorCode::Unavailable,
-                                          std::format( "no script language named '{}' is registered.", Settings.Language ) );
-    }
-
-    FScriptContextDesc Desc;
-    Desc.Name       = FString( ConsoleContextName );
-    Desc.FileSystem = &FileSystem;
-    if ( not Settings.StdLibraryDirectory.empty() and
-         FileSystem.DirectoryExists( Filesystem::FPath( Settings.StdLibraryDirectory ) ) )
-    {
-        Desc.SearchRoots.push_back( Settings.StdLibraryDirectory );
-    }
-    Desc.InstructionBudget = Settings.InstructionBudget;
-    Desc.MemoryBudgetBytes = static_cast<USize>( Settings.MemoryBudgetBytes );
-
-    LUMEN_EXPECT( Context, Language->CreateContext( Desc ) );
-    LUMEN_TRY( Context->InstallApi( ConsoleApi ) );
-    ConsoleContext = std::move( Context );
     return ConsoleContext.Get();
 }

@@ -56,6 +56,8 @@ namespace DevConsole
 
         FString ( *GetPrompt )( void *InContext ) noexcept                                                   = nullptr;
         void ( *Complete )( void *InContext, FStringView InText, TVector<FString> &OutCompletions ) noexcept = nullptr;
+
+        TSharedPtr<Script::ICallable> Script; /**< What Context points to, for a command registered by a script. */
     };
 
     /**
@@ -85,6 +87,9 @@ namespace DevConsole
         [[nodiscard]] Runtime::TRuntimeResult<void>
         RegisterCommand ( FStringView InOwner, const FConsoleCommandRegistration &InRegistration ) noexcept;
 
+        [[nodiscard]] Runtime::TRuntimeResult<void> RegisterScriptCommand ( FStringView InOwner,
+                                                                            const FConsoleScriptCommand &InCommand ) noexcept;
+
         void ReleaseOwner ( FStringView InOwner ) noexcept;
 
         [[nodiscard]] FConsoleVariable *FindVariable ( FStringView InName ) noexcept;
@@ -105,6 +110,9 @@ namespace DevConsole
         void Clear () noexcept;
 
     private:
+
+        [[nodiscard]] Runtime::TRuntimeResult<void>
+        AddCommand ( FStringView InOwner, FStringView InName, FConsoleCommand InCommand ) noexcept;
 
         Runtime::TOwnedRegistry<FConsoleVariable> Variables;
         Runtime::TOwnedRegistry<FConsoleCommand> Commands;

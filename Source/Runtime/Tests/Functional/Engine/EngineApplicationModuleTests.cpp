@@ -53,6 +53,32 @@ namespace
     };
 } // namespace
 
+LUMEN_TEST( FEngineMessageHandler_WindowMetrics, PublishesMetricsChanged )
+{
+    struct FMetricsChangeRecorder final
+    {
+        void OnChanged ( const FGenericWindow *const & ) noexcept
+        {
+            ++Count;
+        }
+
+        UInt32 Count = 0U;
+    };
+
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineApplicationModule Module{ Bus };
+    Bus.Advertise( Topics::NativeWindow::MetricsChanged, "Test" );
+    FMetricsChangeRecorder Recorder;
+    FSubscription Subscription =
+        Bus.Subscribe<&FMetricsChangeRecorder::OnChanged>( Topics::NativeWindow::MetricsChanged, &Recorder, "Test" );
+    static_cast<void>( Subscription );
+
+    Runtime::FEngineMessageHandler Handler{ Module };
+    const TSharedRef<FGenericWindow> Window = MakeShared<FGenericWindow>();
+    Handler.OnWindowMetricsChanged( Window );
+    LUMEN_CHECK_EQ( Recorder.Count, 1U );
+}
+
 LUMEN_TEST( FEngineMessageHandler_MouseMove, PublishesRawDeltasFromProviderHistory )
 {
     Runtime::FEngineBus Bus;

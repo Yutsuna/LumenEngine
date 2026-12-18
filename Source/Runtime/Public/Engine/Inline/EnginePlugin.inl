@@ -55,3 +55,34 @@ Lumen::Runtime::ReadPluginConfig ( const FEngineConfig &InConfig, const FStringV
     }
     return {};
 }
+
+/* */
+
+template <typename TSection>
+Lumen::Runtime::TPluginSettings<TSection>::TPluginSettings ( const FEngineConfig &InConfig, const FStringView InPlugin ) noexcept
+    : Status( ReadPluginConfig( InConfig, InPlugin, Section ) )
+{
+    /* */
+}
+
+/* */
+
+template <typename TSection>
+const Lumen::Runtime::TRuntimeResult<void> &Lumen::Runtime::TPluginSettings<TSection>::GetStatus () const noexcept
+{
+    return Status;
+}
+
+/* */
+
+template <typename TSection> const TSection &Lumen::Runtime::TPluginSettings<TSection>::operator*() const noexcept
+{
+    return Section;
+}
+
+/* */
+
+template <typename TSection> const TSection *Lumen::Runtime::TPluginSettings<TSection>::operator->() const noexcept
+{
+    return &Section;
+}

@@ -125,6 +125,11 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetIndexBuffer
 
 Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetScissor ( const FRenderRect2D &InRect ) noexcept
 {
+    if ( not InRect.IsValid() ) [[unlikely]]
+    {
+        return MakeUnexpected( RecordError( "Invalid scissor in pass encoder." ) );
+    }
+
     const RHI::FRHIExpected Result = CommandList.SetScissor( RHI::FRHIRect2D{ InRect.X, InRect.Y, InRect.Width, InRect.Height } );
     return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }

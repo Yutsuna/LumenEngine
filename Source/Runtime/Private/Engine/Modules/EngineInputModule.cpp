@@ -43,19 +43,10 @@ void CopyBinding ( const Lumen::TSpan<const Lumen::EKeys::Type> InSpan, Lumen::T
 
 Lumen::FString FormatKeys ( const Lumen::TVector<Lumen::EKeys::Type> &InKeys ) noexcept
 {
-    Lumen::FString Formatted;
-    Lumen::Bool bFirst = true;
-    Lumen::Algo::ForEach( InKeys, [&Formatted, &bFirst] ( const Lumen::EKeys::Type InKey ) noexcept
+    return Lumen::JoinStrings( InKeys, ", ", [] ( const Lumen::EKeys::Type InKey ) noexcept -> Lumen::FStringView
     {
-        if ( not bFirst )
-        {
-            Formatted += ", ";
-        }
-        bFirst                        = false;
-        const Lumen::FStringView Name = Lumen::Meta::EnumName( InKey );
-        Formatted.append( Name.data(), Name.size() );
+        return Lumen::Meta::EnumName( InKey );
     } );
-    return Formatted;
 }
 
 /* */
@@ -299,6 +290,9 @@ Lumen::Runtime::FEngineInputModule::OnRegisterButton ( const FBusRequestContext 
     if ( Registered->bCreated )
     {
         LogResolvedButton( InAction.Name, *Registered->Entry );
+
+        /** NOTE: Known from now on, not from the first press: a script finds the topic by name to subscribe to it. */
+        Advertise( MakeButtonTopic( InAction.Name ) );
     }
     return {};
 }
@@ -308,23 +302,18 @@ Lumen::Runtime::FEngineInputModule::OnRegisterButton ( const FBusRequestContext 
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineInputModule::OnCapture ( const FBusRequestContext &InContext,
                                                                                      const FInputCaptureRequest & ) noexcept
 {
-    if ( InContext.Caller.empty() ) [[unlikely]]
-    {
-        return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidDesc,
-                               "Input.Capture requires a named calling module." );
-    }
-    if ( CaptureOwner == InContext.Caller )
+    LUMEN_EXPECT( Caller, RequireServiceOwner( InContext, Topics::Input::Capture.Name ) );
+    if ( CaptureOwner == Caller )
     {
         return {};
     }
     if ( IsCaptured() ) [[unlikely]]
     {
-        FString Message =
-            std::format( "Input is already captured by '{}'; '{}' cannot capture it.", CaptureOwner, InContext.Caller );
+        FString Message = std::format( "Input is already captured by '{}'; '{}' cannot capture it.", CaptureOwner, Caller );
         return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidState, std::move( Message ) );
     }
 
-    CaptureOwner = FString( InContext.Caller );
+    CaptureOwner = FString( Caller );
     Algo::ForEach( HeldKeys, [] ( FHeldKey &InHeld ) noexcept
     {
         InHeld.bLatched = true;
@@ -355,14 +344,17 @@ void Lumen::Runtime::FEngineInputModule::OnReleaseCapture ( const FServiceOwnerR
 void Lumen::Runtime::FEngineInputModule::OnUnregisterOwner ( const FServiceOwnerRelease &InOwner ) noexcept
 {
     /**
-     * INFO: Entry destruction withdraws the retained axis value with it; a retained entry (other
-     *       owners remain) keeps publishing untouched.
+     * INFO: The destruction of an entry withdraws its topic, with the retained value of an axis; an entry other
+     *       owners still hold keeps publishing untouched.
      */
     Axes.ReleaseOwner( InOwner.Owner, [this] ( const FStringView InName, const FAxisEntry & ) noexcept
     {
         Withdraw( MakeAxisTopic( InName ) );
     } );
-    Buttons.ReleaseOwner( InOwner.Owner );
+    Buttons.ReleaseOwner( InOwner.Owner, [this] ( const FStringView InName, const FButtonEntry & ) noexcept
+    {
+        Withdraw( MakeButtonTopic( InName ) );
+    } );
 }
 
 /* */

@@ -12,8 +12,11 @@
  */
 
 template <typename TActorType, Lumen::Meta::CReflected TArguments>
-Lumen::Script::TScriptResult<Lumen::FActorId> Lumen::Runtime::Internal::TActorTypeOf<TActorType, TArguments>::Spawn (
-    FWorldOwner &InOwner, const FSpawnDesc &InDesc, const Script::FValue &InArguments, Script::FCallArena &InArena ) noexcept
+Lumen::Script::TScriptResult<Lumen::FActorId>
+Lumen::Runtime::Internal::TActorTypeOf<TActorType, TArguments>::Spawn ( const FWorldControl &InWorld,
+                                                                        const FSpawnDesc &InDesc,
+                                                                        const Script::FValue &InArguments,
+                                                                        Script::FCallArena &InArena ) noexcept
 {
     LUMEN_EXPECT( Arguments, ReadPayload<TArguments>( InArguments, InArena ) );
 
@@ -21,11 +24,11 @@ Lumen::Script::TScriptResult<Lumen::FActorId> Lumen::Runtime::Internal::TActorTy
     {
         if constexpr ( Concepts::CSameAs<TArguments, FNoActorArguments> )
         {
-            return InOwner.Spawn<TActorType>( InDesc );
+            return InWorld.Spawn<TActorType>( InDesc );
         }
         else
         {
-            return InOwner.Spawn<TActorType>( InDesc, Arguments );
+            return InWorld.Spawn<TActorType>( InDesc, Arguments );
         }
     }();
     if ( not Spawned )

@@ -59,10 +59,10 @@ namespace Runtime
         {
             TSharedPtr<Script::ICallable> Callback;
             FString Topic;
-            Bool bFailureLogged = false;
+            Bool bDisabled = false; /**< Raised once: never called again, so a broken per-frame callback costs nothing. */
         };
 
-        /** @brief Logged once per subscription, so a broken per-frame callback cannot flood the log. */
+        /** @brief Says which subscription ended: a callback that fails is not called again. */
         RUNTIME_EXPORT void LogScriptCallbackFailure ( FStringView InTopic, FStringView InMessage ) noexcept;
 
     } // namespace Internal
@@ -89,7 +89,7 @@ namespace Runtime
     {
         EBusContract Contract = EBusContract::Event;
         FStringView PayloadType{};
-        FStringView ReplyType{}; /**< Requests only. */
+        FStringView ReplyType{}; /**< Requests only: what a successful request returns. */
 
         Script::TScriptResult<Script::FValue> ( *Request )( FEngineBus &InBus,
                                                             FStringView InTopic,

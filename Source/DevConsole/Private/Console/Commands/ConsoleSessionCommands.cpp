@@ -5,9 +5,6 @@
 
 #include <Console/Commands/ConsoleSessionCommands.hpp>
 
-#include <Console/ConsoleError.hpp>
-#include <Console/ConsoleFormat.hpp>
-
 #include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
 
@@ -110,8 +107,9 @@ Lumen::DevConsole::FConsoleSessionCommands::OnExec ( const FExecArguments &InArg
         Filesystem::FFile::ReadAllText( FileSystem, Filesystem::FPath( InArguments.File ) );
     if ( not Content )
     {
-        return MakeConsoleRefusal( Script::EScriptErrorCode::Unavailable,
-                                   std::format( "cannot read '{}': {}", InArguments.File, Meta::EnumName( Content.Error() ) ) );
+        return Script::MakeScriptFailure(
+            Script::EScriptErrorCode::Unavailable,
+            std::format( "cannot read '{}': {}", InArguments.File, Meta::EnumName( Content.Error() ) ) );
     }
 
     FString Output;
@@ -131,8 +129,8 @@ Lumen::DevConsole::FConsoleSessionCommands::OnExec ( const FExecArguments &InArg
         }
         if ( Execution.Error )
         {
-            return MakeConsoleRefusal( Execution.Error->Code,
-                                       std::format( "{}:{}: {}", InArguments.File, Line.Line, Execution.Error->Message ) );
+            return Script::MakeScriptFailure( Execution.Error->Code,
+                                              std::format( "{}:{}: {}", InArguments.File, Line.Line, Execution.Error->Message ) );
         }
     }
     return Output;

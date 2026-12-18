@@ -11,12 +11,8 @@
 
 Lumen::Scripting::FModInstance::FModInstance ( FModDescriptor InDescriptor,
                                                Filesystem::FPath InDirectory,
-                                               Filesystem::IFileSystem &InFileSystem,
-                                               IScriptLanguage &InLanguage,
-                                               TSharedRef<FScriptApi> InApi,
-                                               FScriptContextDesc InContextDesc ) noexcept
-    : Descriptor( std::move( InDescriptor ) ), Directory( std::move( InDirectory ) ), FileSystem( InFileSystem ),
-      Language( InLanguage ), Api( std::move( InApi ) ), ContextDesc( std::move( InContextDesc ) )
+                                               FScriptContextPlan InPlan ) noexcept
+    : Descriptor( std::move( InDescriptor ) ), Directory( std::move( InDirectory ) ), Plan( std::move( InPlan ) )
 {
     /* */
 }

@@ -35,10 +35,16 @@ namespace Runtime
     private:
 
         [[nodiscard]] TRuntimeResult<FWorldOwner> OnCreateWorld ( const FBusRequestContext &, const FWorldDesc &InDesc ) noexcept;
+        [[nodiscard]] TRuntimeResult<void> OnShareWorld ( const FBusRequestContext &InContext,
+                                                          const FWorldShare &InShare ) noexcept;
+        [[nodiscard]] TRuntimeResult<FWorldControl> OnFindWorld ( const FBusRequestContext &InContext,
+                                                                  const FWorldQuery &InQuery ) noexcept;
         [[nodiscard]] TRuntimeResult<void> OnRegisterActorType ( const FBusRequestContext &InContext,
                                                                  const FActorTypeRegistration &InRegistration ) noexcept;
         void OnUnregisterOwner ( const FServiceOwnerRelease &InRelease ) noexcept;
         void OnTickUpdate ( const FBusFrameTick &InTick ) noexcept;
+        /** @return The open world shared as InName, or null. */
+        [[nodiscard]] TSharedPtr<Internal::FWorldLease> FindSharedWorld ( FStringView InName ) const noexcept;
         void RetireWorld ( USize InIndex ) noexcept;
         void DrainRetiredWorlds () noexcept;
 

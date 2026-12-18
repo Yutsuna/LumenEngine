@@ -41,17 +41,18 @@ namespace UI
         /**
          * @brief Rewrites OutFrame with every layer in composite order.
          * @details Indices are rebased onto the merged vertex array and draws onto the merged index array, so the
-         *          merged frame is exactly what drawing the layers one after the other would produce. OutFrame keeps
-         *          its capacity.
+         *          merged frame is exactly what drawing the layers one after the other would produce. Layers of another
+         *          font generation are excluded. OutFrame keeps its capacity.
          */
-        void Merge ( FRenderOverlayFrame &OutFrame ) const noexcept;
+        void Merge ( FRenderOverlayFrame &OutFrame, UInt64 InFontGeneration = 0ULL ) const noexcept;
 
     private:
 
         struct FEntry final
         {
             FString Name;
-            Int32 Order = 0;
+            Int32 Order           = 0;
+            UInt64 FontGeneration = 0ULL;
             FRenderOverlayFrame Frame;
         };
 
