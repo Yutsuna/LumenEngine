@@ -13,6 +13,7 @@
 
 #include <UI/FontAtlas.hpp>
 #include <UI/OverlayService.hpp>
+#include <UI/Theme.hpp>
 
 namespace Lumen
 {
@@ -216,14 +217,25 @@ namespace
         }
     };
 
+    /** @return InColor premultiplied, the format the overlay vertices store. */
+    Maths::FVec4f Premultiply ( const Maths::FColor &InColor ) noexcept
+    {
+        return { InColor.X * InColor.W, InColor.Y * InColor.W, InColor.Z * InColor.W, InColor.W };
+    }
+
     /** @brief The probe and the view, started in the order the engine starts them. */
     struct FViewFixture
     {
-        explicit FViewFixture ( const Bool bInEnabled = true )
+        explicit FViewFixture ( const Bool bInEnabled = true, const FStringView InTheme = {} )
         {
             Config.PluginConfigs = Parser::FParserValue::MakeObject();
             LUMEN_CHECK_HAS_VALUE(
                 Parser::AssignPath( Config.PluginConfigs, "DevConsole.bEnabled", Parser::FParserValue::MakeBool( bInEnabled ) ) );
+            if ( not InTheme.empty() )
+            {
+                LUMEN_CHECK_HAS_VALUE( Parser::AssignPath( Config.PluginConfigs, "DevConsole.Theme",
+                                                           Parser::FParserValue::MakeString( FString( InTheme ) ) ) );
+            }
             View = MakeUnique<DevConsole::FConsoleViewModule>( Bus, Config );
             LUMEN_CHECK_HAS_VALUE( Engine.OnStart() );
             LUMEN_CHECK_HAS_VALUE( View->OnStart() );
@@ -402,6 +414,35 @@ LUMEN_TEST( FConsoleViewModule_Input, ArrowsWalkTheHistoryOnceOutOfLines )
     Fixture.Engine.Press( EKeys::Up );
     Fixture.Engine.Press( EKeys::Down );
     LUMEN_CHECK_EQ( Fixture.Engine.Submit(), "draft" );
+}
+
+LUMEN_TEST( FConsoleViewModule_Theme, DrawsWithTheConfiguredFlavorAndDefaultsToMocha )
+{
+    FViewFixture Latte( true, "Latte" );
+    Latte.Open();
+    const Maths::FVec4f LatteCurtain = Latte.Engine.Layer->Frame.Vertices[0].Color;
+    LUMEN_CHECK_TRUE( LatteCurtain == Premultiply( UI::Themes::CatppuccinLatte.Background.WithAlpha( 0.94F ) ) );
+
+    FViewFixture Mocha;
+    Mocha.Open();
+    const Maths::FVec4f MochaCurtain = Mocha.Engine.Layer->Frame.Vertices[0].Color;
+    LUMEN_CHECK_TRUE( MochaCurtain == Premultiply( UI::Themes::CatppuccinMocha.Background.WithAlpha( 0.94F ) ) );
+    LUMEN_CHECK_TRUE( LatteCurtain != MochaCurtain );
+}
+
+LUMEN_TEST( FConsoleViewModule_Theme, AnUnknownFlavorIsRejectedAtStart )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineConfig Config;
+    Config.PluginConfigs = Parser::FParserValue::MakeObject();
+    LUMEN_CHECK_HAS_VALUE(
+        Parser::AssignPath( Config.PluginConfigs, "DevConsole.Theme", Parser::FParserValue::MakeString( "Elephant" ) ) );
+
+    FEngineProbe Engine{ Bus };
+    LUMEN_CHECK_HAS_VALUE( Engine.OnStart() );
+    DevConsole::FConsoleViewModule View( Bus, Config );
+    LUMEN_CHECK_HAS_ERROR( View.OnStart() );
+    Engine.OnStop();
 }
 
 LUMEN_TEST( FConsoleViewModule_Layer, IsSubmittedOnlyWhenSomethingChanges )

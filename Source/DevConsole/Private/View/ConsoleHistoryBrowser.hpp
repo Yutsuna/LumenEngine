@@ -32,6 +32,8 @@ namespace DevConsole
         /** @brief Forgets the walk: the next one begins again. */
         void End () noexcept;
 
+    public:
+
         [[nodiscard]] Bool IsBrowsing () const noexcept;
 
         /** @return The line before the current one; empty at the oldest. */

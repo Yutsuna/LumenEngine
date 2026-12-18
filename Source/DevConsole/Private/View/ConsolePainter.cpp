@@ -6,7 +6,6 @@
 #include <View/ConsolePainter.hpp>
 
 #include <Maths/Scalar.hpp>
-#include <Maths/Vec.hpp>
 
 #include <String/StringUtils.hpp>
 
@@ -22,125 +21,23 @@
 namespace
 {
 
-using FColor = Lumen::Maths::FVec4f;
-using FPoint = Lumen::Maths::FVec2f;
-
-inline constexpr Lumen::Float32 CurtainShare    = 0.4F; /**< Of the height of the window. */
-inline constexpr Lumen::Float32 Margin          = 8.0F;
-inline constexpr Lumen::Float32 EdgeHeight      = 2.0F;
-inline constexpr Lumen::Float32 CaretWidth      = 2.0F;
-inline constexpr Lumen::Float32 BarWidth        = 4.0F;
-inline constexpr Lumen::Float32 SeparatorHeight = 1.0F;
-inline constexpr Lumen::Float32 SuggestionBar   = 2.0F;
-
-/** @brief The most candidates the box of suggestions names; it counts the others. */
-inline constexpr Lumen::USize MaxSuggestionRows = 12ULL;
-
-/** @brief Horizontal strips of the vertical curtain gradient, and vertical strips of the accent edge. */
-inline constexpr Lumen::USize CurtainBands = 64ULL;
-inline constexpr Lumen::USize InputBands   = 32ULL;
-inline constexpr Lumen::USize EdgeBands    = 64ULL;
-
-/**
- * INFO: Catppuccin Mocha (https://catppuccin.com/palette/), straight RGBA in [0, 1].
- */
-inline constexpr FColor MochaCrust    = { 0.0667F, 0.0667F, 0.1059F, 1.0F }; /**< #11111b */
-inline constexpr FColor MochaMantle   = { 0.0941F, 0.0941F, 0.1451F, 1.0F }; /**< #181825 */
-inline constexpr FColor MochaBase     = { 0.1176F, 0.1176F, 0.1804F, 1.0F }; /**< #1e1e2e */
-inline constexpr FColor MochaSurface0 = { 0.1922F, 0.1961F, 0.2667F, 1.0F }; /**< #313244 */
-inline constexpr FColor MochaSurface1 = { 0.2706F, 0.2784F, 0.3529F, 1.0F }; /**< #45475a */
-inline constexpr FColor MochaSurface2 = { 0.3451F, 0.3569F, 0.4392F, 1.0F }; /**< #585b70 */
-inline constexpr FColor MochaOverlay1 = { 0.4980F, 0.5176F, 0.6118F, 1.0F }; /**< #7f849c */
-inline constexpr FColor MochaText     = { 0.8039F, 0.8392F, 0.9569F, 1.0F }; /**< #cdd6f4 */
-inline constexpr FColor MochaMauve    = { 0.7961F, 0.6510F, 0.9686F, 1.0F }; /**< #cba6f7 */
-inline constexpr FColor MochaBlue     = { 0.5373F, 0.7059F, 0.9804F, 1.0F }; /**< #89b4fa */
-inline constexpr FColor MochaRed      = { 0.9529F, 0.5451F, 0.6588F, 1.0F }; /**< #f38ba8 */
-
 /* */
 
-/** @brief InColor with its alpha replaced: the overlay reads straight RGBA. */
-constexpr FColor WithAlpha ( const FColor InColor, const Lumen::Float32 InAlpha ) noexcept
-{
-    return { InColor[0], InColor[1], InColor[2], InAlpha };
-}
-
-/* */
-
-inline constexpr FColor CurtainTopColor    = WithAlpha( MochaBase, 0.94F );
-inline constexpr FColor CurtainBottomColor = WithAlpha( MochaMantle, 0.96F );
-inline constexpr FColor InputTopColor      = WithAlpha( MochaMantle, 0.96F );
-inline constexpr FColor InputBottomColor   = WithAlpha( MochaCrust, 0.97F );
-inline constexpr FColor SeparatorColor     = WithAlpha( MochaSurface1, 0.70F );
-inline constexpr FColor SuggestionColor    = WithAlpha( MochaSurface0, 0.96F );
-inline constexpr FColor ScrollBarColor     = WithAlpha( MochaSurface2, 0.90F );
-inline constexpr FColor AccentColor        = MochaMauve;
-inline constexpr FColor AccentEndColor     = MochaBlue;
-inline constexpr FColor TextColor          = MochaText;
-inline constexpr FColor MutedColor         = MochaOverlay1;
-inline constexpr FColor ErrorColor         = MochaRed;
-
-/* */
-
-/** @brief The color at InT, from zero (InFrom) to one (InTo). */
-constexpr FColor MixColor ( const FColor &InFrom, const FColor &InTo, const Lumen::Float32 InT ) noexcept
-{
-    return InFrom + ( InTo - InFrom ) * InT;
-}
-
-/* */
-
-/** @brief A vertical gradient from InTop to InBottom, sliced into horizontal strips colored at their middle. */
-void PaintVerticalGradient ( Lumen::UI::FOverlayBuilder &InOutBuilder,
-                             const FPoint &InPosition,
-                             const FPoint &InSize,
-                             const FColor &InTop,
-                             const FColor &InBottom,
-                             const Lumen::USize InBands ) noexcept
-{
-    for ( Lumen::USize Band = 0ULL; Band < InBands; ++Band )
-    {
-        const Lumen::Float32 Start = static_cast<Lumen::Float32>( Band ) / static_cast<Lumen::Float32>( InBands );
-        const Lumen::Float32 End   = static_cast<Lumen::Float32>( Band + 1ULL ) / static_cast<Lumen::Float32>( InBands );
-        InOutBuilder.AddRect( { InPosition.X, InPosition.Y + InSize.Y * Start }, { InSize.X, InSize.Y * ( End - Start ) },
-                              MixColor( InTop, InBottom, ( Start + End ) * 0.5F ) );
-    }
-}
-
-/* */
-
-/** @brief A horizontal gradient from InLeft to InRight, sliced into vertical strips colored at their middle. */
-void PaintHorizontalGradient ( Lumen::UI::FOverlayBuilder &InOutBuilder,
-                               const FPoint &InPosition,
-                               const FPoint &InSize,
-                               const FColor &InLeft,
-                               const FColor &InRight,
-                               const Lumen::USize InBands ) noexcept
-{
-    for ( Lumen::USize Band = 0ULL; Band < InBands; ++Band )
-    {
-        const Lumen::Float32 Start = static_cast<Lumen::Float32>( Band ) / static_cast<Lumen::Float32>( InBands );
-        const Lumen::Float32 End   = static_cast<Lumen::Float32>( Band + 1ULL ) / static_cast<Lumen::Float32>( InBands );
-        InOutBuilder.AddRect( { InPosition.X + InSize.X * Start, InPosition.Y }, { InSize.X * ( End - Start ), InSize.Y },
-                              MixColor( InLeft, InRight, ( Start + End ) * 0.5F ) );
-    }
-}
-
-/* */
-
-FColor GetLineColor ( const Lumen::EConsoleLineKind InKind ) noexcept
+inline Lumen::Maths::FColor GetLineColor ( const Lumen::DevConsole::FConsoleTheme &InTheme,
+                                           const Lumen::EConsoleLineKind InKind ) noexcept
 {
     switch ( InKind )
     {
     case Lumen::EConsoleLineKind::Input:
-        return AccentColor;
+        return InTheme.Accent;
     case Lumen::EConsoleLineKind::Result:
-        return TextColor;
+        return InTheme.Text;
     case Lumen::EConsoleLineKind::Error:
-        return ErrorColor;
+        return InTheme.Error;
     case Lumen::EConsoleLineKind::Log:
         break;
     }
-    return MutedColor;
+    return InTheme.Muted;
 }
 
 /* */
@@ -158,8 +55,8 @@ Lumen::USize CountCells ( const Lumen::Float32 InSize, const Lumen::Float32 InCe
  * Public
  */
 
-Lumen::DevConsole::FConsolePainter::FConsolePainter ( TSharedPtr<const UI::FFontAtlas> InFont ) noexcept
-    : Font( std::move( InFont ) ), Builder( *Font )
+Lumen::DevConsole::FConsolePainter::FConsolePainter ( TSharedPtr<const UI::FFontAtlas> InFont, FConsoleStyle InStyle ) noexcept
+    : Font( std::move( InFont ) ), Style( InStyle ), Builder( *Font )
 {
     /* */
 }
@@ -171,34 +68,54 @@ const Lumen::UI::FRenderOverlayFrame &Lumen::DevConsole::FConsolePainter::Paint 
 {
     const Float32 LineHeight = Font->GetLineHeight();
     const Float32 Width      = static_cast<Float32>( InScene.Extent.Width );
+    const Float32 Margin     = Style.Metrics.Margin;
 
     /**
      * INFO: The curtain is a whole number of rows tall, so that the output neither clips its top row nor leaves a gap.
      */
-    const Float32 Room       = ( static_cast<Float32>( InScene.Extent.Height ) * CurtainShare ) - ( 2.0F * Margin );
+    const Float32 Room       = ( static_cast<Float32>( InScene.Extent.Height ) * Style.Metrics.CurtainShare ) - ( 2.0F * Margin );
     const USize TotalRows    = CountCells( Room, LineHeight, 2ULL );
-    const USize Columns      = CountCells( Width - ( 2.0F * Margin ) - BarWidth, Font->GetAdvance(), 1ULL );
+    const USize Columns      = CountCells( Width - ( 2.0F * Margin ) - Style.Metrics.BarWidth, Font->GetAdvance(), 1ULL );
     const FInputRows Input   = LayOutInput( InScene, Columns, TotalRows / 2ULL );
     const USize OutputRows   = TotalRows - Input.ShownRows;
     const Float32 InputRoom  = ( static_cast<Float32>( Input.ShownRows ) * LineHeight ) + Margin;
     const Float32 OutputRoom = ( static_cast<Float32>( OutputRows ) * LineHeight ) + Margin;
-    const Float32 Top        = ( InScene.Opening - 1.0F ) * ( OutputRoom + InputRoom + EdgeHeight );
+    const Float32 Top        = ( InScene.Opening - 1.0F ) * ( OutputRoom + InputRoom + Style.Metrics.EdgeHeight );
 
     InOutScrollback.Resize( Columns, OutputRows );
 
+    /**
+     * INFO: Reset the frame, then paint the output curtain, its contents, scrollbar, and separator.
+     */
+
     Builder.Reset();
-    PaintVerticalGradient( Builder, { 0.0F, Top }, { Width, OutputRoom }, CurtainTopColor, CurtainBottomColor, CurtainBands );
+    Builder.AddVerticalGradient( { 0.0F, Top }, { Width, OutputRoom }, Style.Theme.CurtainTop, Style.Theme.CurtainBottom );
     PaintOutput( InOutScrollback, InScene.Extent, Top + OutputRoom );
     PaintScrollBar( InOutScrollback, Width, Top, Top + OutputRoom );
-    Builder.AddRect( { 0.0F, Top + OutputRoom - SeparatorHeight }, { Width, SeparatorHeight }, SeparatorColor );
+    Builder.AddRect( { 0.0F, Top + OutputRoom - Style.Metrics.SeparatorHeight }, { Width, Style.Metrics.SeparatorHeight },
+                     Style.Theme.Separator );
 
-    PaintVerticalGradient( Builder, { 0.0F, Top + OutputRoom }, { Width, InputRoom }, InputTopColor, InputBottomColor,
-                           InputBands );
+    /**
+     * INFO: Paint the input curtain, its contents, and the edge gradient.
+     */
+
+    Builder.AddVerticalGradient( { 0.0F, Top + OutputRoom }, { Width, InputRoom }, Style.Theme.InputTop,
+                                 Style.Theme.InputBottom );
     PaintInput( InScene, Input, Top + OutputRoom + ( Margin * 0.5F ) );
 
+    /**
+     * INFO: Paint the edge gradient.
+     */
+
     const Float32 Edge = Top + OutputRoom + InputRoom;
-    PaintHorizontalGradient( Builder, { 0.0F, Edge }, { Width, EdgeHeight }, AccentColor, AccentEndColor, EdgeBands );
-    PaintSuggestions( InScene, Edge + EdgeHeight );
+    Builder.AddHorizontalGradient( { 0.0F, Edge }, { Width, Style.Metrics.EdgeHeight }, Style.Theme.Accent,
+                                   Style.Theme.AccentEnd );
+
+    /**
+     * INFO: Paint the suggestions.
+     */
+
+    PaintSuggestions( InScene, Edge + Style.Metrics.EdgeHeight );
     return Builder.GetFrame();
 }
 
@@ -241,15 +158,21 @@ void Lumen::DevConsole::FConsolePainter::PaintOutput ( const FConsoleScrollback 
                                                        const FRenderExtent3D &InExtent,
                                                        const Float32 InBottom ) noexcept
 {
-    /** NOTE: Cut at the bottom of the output: a glyph may hang below its cell. */
-    Builder.PushScissor(
-        FRenderRect2D{ .X = 0, .Y = 0, .Width = InExtent.Width, .Height = static_cast<UInt32>( Maths::Max( InBottom, 0.0F ) ) } );
+    /**
+     * NOTE: Cut at the bottom of the output: a glyph may hang below its cell.
+     */
+    FRenderRect2D Rec2d = {
+        .X = 0, .Y = 0, .Width = InExtent.Width, .Height = static_cast<UInt32>( Maths::Max( InBottom, 0.0F ) ) };
+    Builder.PushScissor( Rec2d );
+
     Float32 LineTop = InBottom;
-    for ( const FConsoleRow &Row : InScrollback.GetVisibleRows() )
+
+    Algo::ForEach( InScrollback.GetVisibleRows(), [&] ( const FConsoleRow &Row )
     {
         LineTop -= Font->GetLineHeight();
-        Builder.AddText( { Margin, LineTop }, Row.Text, GetLineColor( Row.Kind ) );
-    }
+        Builder.AddText( { Style.Metrics.Margin, LineTop }, Row.Text, GetLineColor( Style.Theme, Row.Kind ) );
+    } );
+
     Builder.PopScissor();
 }
 
@@ -262,14 +185,17 @@ void Lumen::DevConsole::FConsolePainter::PaintScrollBar ( const FConsoleScrollba
 {
     const Float32 AllRows   = static_cast<Float32>( InScrollback.GetRowCount() );
     const Float32 Track     = InBottom - InTop;
-    const Float32 ShownRows = ( Track - Margin ) / Font->GetLineHeight();
+    const Float32 ShownRows = ( Track - Style.Metrics.Margin ) / Font->GetLineHeight();
     if ( ShownRows >= AllRows )
     {
         return;
     }
     const Float32 Height = Track * ShownRows / AllRows;
     const Float32 Below  = Track * static_cast<Float32>( InScrollback.GetScroll() ) / AllRows;
-    Builder.AddRect( { InRight - BarWidth, InBottom - Below - Height }, { BarWidth, Height }, ScrollBarColor );
+
+    const Maths::FVec2f Position = { InRight - Style.Metrics.BarWidth, InBottom - Below - Height };
+    const Maths::FVec2f Size     = { Style.Metrics.BarWidth, Height };
+    Builder.AddRect( Position, Size, Style.Theme.ScrollBar );
 }
 
 /* */
@@ -279,19 +205,20 @@ void Lumen::DevConsole::FConsolePainter::PaintInput ( const FConsoleScene &InSce
                                                       const Float32 InTop ) noexcept
 {
     const Float32 LineHeight = Font->GetLineHeight();
-    const Float32 TextLeft   = Margin + Builder.MeasureText( InScene.Prompt ) + Font->GetAdvance();
+    const Float32 TextLeft   = Style.Metrics.Margin + Builder.MeasureText( InScene.Prompt ) + Font->GetAdvance();
 
-    Builder.AddText( { Margin, InTop }, InScene.Prompt, AccentColor );
+    Builder.AddText( { Style.Metrics.Margin, InTop }, InScene.Prompt, Style.Theme.Accent );
     for ( USize Shown = 0ULL; Shown < InRows.ShownRows; ++Shown )
     {
-        Builder.AddText( { TextLeft, InTop + ( static_cast<Float32>( Shown ) * LineHeight ) },
-                         InRows.Rows[InRows.FirstRow + Shown], TextColor );
+        const Maths::FVec2f Position = { TextLeft, InTop + ( static_cast<Float32>( Shown ) * LineHeight ) };
+        const FStringView Text       = InRows.Rows[InRows.FirstRow + Shown];
+        Builder.AddText( Position, Text, Style.Theme.Text );
     }
     if ( InScene.bCaretVisible )
     {
         Builder.AddRect( { TextLeft + ( static_cast<Float32>( InRows.CaretColumn ) * Font->GetAdvance() ),
                            InTop + ( static_cast<Float32>( InRows.CaretRow - InRows.FirstRow ) * LineHeight ) },
-                         { CaretWidth, LineHeight }, AccentColor );
+                         { Style.Metrics.CaretWidth, LineHeight }, Style.Theme.Accent );
     }
 }
 
@@ -304,17 +231,24 @@ void Lumen::DevConsole::FConsolePainter::PaintSuggestions ( const FConsoleScene 
         return;
     }
 
-    const TSpan<const FString> Named = InScene.Suggestions.first( Maths::Min( InScene.Suggestions.size(), MaxSuggestionRows ) );
-    FString Text                     = JoinStrings( Named, "\n" );
-    USize RowCount                   = Named.size();
+    const TSpan<const FString> Named =
+        InScene.Suggestions.first( Maths::Min( InScene.Suggestions.size(), Style.Metrics.MaxSuggestionRows ) );
+    FString Text   = JoinStrings( Named, "\n" );
+    USize RowCount = Named.size();
     if ( Named.size() < InScene.Suggestions.size() )
     {
         AppendLine( Text, std::format( "... and {} more", InScene.Suggestions.size() - Named.size() ) );
         ++RowCount;
     }
 
-    const Float32 BoxHeight = ( static_cast<Float32>( RowCount ) * Font->GetLineHeight() ) + Margin;
-    Builder.AddRect( { 0.0F, InTop }, { Builder.MeasureText( Text ) + ( 2.0F * Margin ), BoxHeight }, SuggestionColor );
-    Builder.AddRect( { 0.0F, InTop }, { SuggestionBar, BoxHeight }, AccentColor );
-    Builder.AddText( { Margin, InTop + ( Margin * 0.5F ) }, Text, TextColor );
+    const Float32 BoxHeight = ( static_cast<Float32>( RowCount ) * Font->GetLineHeight() ) + Style.Metrics.Margin;
+
+    const Maths::FVec2f Position     = { 0.0F, InTop };
+    const Maths::FVec2f Size         = { Builder.MeasureText( Text ) + ( 2.0F * Style.Metrics.Margin ), BoxHeight };
+    const Maths::FVec2f BarSize      = { Style.Metrics.SuggestionBar, BoxHeight };
+    const Maths::FVec2f TextPosition = { Style.Metrics.Margin, InTop + ( Style.Metrics.Margin * 0.5F ) };
+
+    Builder.AddRect( Position, Size, Style.Theme.Suggestion );
+    Builder.AddRect( Position, BarSize, Style.Theme.Accent );
+    Builder.AddText( TextPosition, Text, Style.Theme.Text );
 }

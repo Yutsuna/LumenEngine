@@ -56,6 +56,7 @@ Lumen::Bool Lumen::DevConsole::FConsoleCurtain::Advance ( const Float64 InDeltaS
     const Float32 Step     = static_cast<Float32>( InDeltaSeconds / TravelSeconds );
     const Float32 Previous = Progress;
     Progress               = Maths::Clamp( Progress + ( bOpen ? Step : -Step ), 0.0F, 1.0F );
+
     return Progress < Previous or Progress > Previous;
 }
 
@@ -63,5 +64,5 @@ Lumen::Bool Lumen::DevConsole::FConsoleCurtain::Advance ( const Float64 InDeltaS
 
 Lumen::Float32 Lumen::DevConsole::FConsoleCurtain::GetOpening () const noexcept
 {
-    return Progress * Progress * ( 3.0F - 2.0F * Progress );
+    return Progress * Progress * ( 3.0F - ( 2.0F * Progress ) );
 }

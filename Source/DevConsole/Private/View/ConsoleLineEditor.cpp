@@ -16,9 +16,7 @@
 namespace
 {
 
-inline constexpr Lumen::UInt32 LineBreak = static_cast<Lumen::UInt32>( '\n' );
-
-/** @brief What a malformed byte becomes. */
+inline constexpr Lumen::UInt32 LineBreak        = static_cast<Lumen::UInt32>( '\n' );
 inline constexpr Lumen::UInt32 ReplacementPoint = 0xFFFDU;
 
 /* */

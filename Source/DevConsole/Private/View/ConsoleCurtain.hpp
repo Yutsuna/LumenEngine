@@ -24,6 +24,8 @@ namespace DevConsole
         void Open () noexcept;
         void Close () noexcept;
 
+    public:
+
         /** @brief Whether it is open or opening: that is when it takes the keyboard. */
         [[nodiscard]] Bool IsOpen () const noexcept;
 

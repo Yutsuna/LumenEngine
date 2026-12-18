@@ -44,10 +44,6 @@ namespace DevConsole
     /**
      * @class FConsoleViewModule
      * @brief Opens with a key, edits a line, sends it to the console and draws what the console says.
-     * @details It only knows the provider through the topics of ConsoleService: the console works the same without it. It
-     *          holds the keyboard (Input.Capture) while open, and draws through one overlay layer, submitted when something
-     *          changed and removed once closed. Nothing is built before the first opening. Without a font the console stays
-     *          headless: the failure is logged once and the view never opens.
      */
     class FConsoleViewModule final : public Runtime::FEngineModule
     {

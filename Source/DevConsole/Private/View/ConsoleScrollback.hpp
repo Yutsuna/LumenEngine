@@ -57,6 +57,8 @@ namespace DevConsole
 
         void ScrollToLatest () noexcept;
 
+    public:
+
         /** @brief The rows on screen, the lowest first. */
         [[nodiscard]] TVector<FConsoleRow> GetVisibleRows () const noexcept;
 

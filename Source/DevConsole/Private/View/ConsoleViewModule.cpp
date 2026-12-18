@@ -16,6 +16,7 @@
 #include <String/StringUtils.hpp>
 
 #include <UI/OverlayService.hpp>
+#include <UI/Theme.hpp>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogConsoleView, "ConsoleView" );
 
@@ -39,6 +40,25 @@ inline constexpr Lumen::ISize WheelRows = 3;
 
 /** @brief The text of a key comes right after it: in the same frame, or in the next one. */
 inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
+
+/* */
+
+/** @brief The UI theme the configured flavor names; an out-of-range value keeps the default. */
+[[nodiscard]] const Lumen::UI::FTheme &ResolveConsoleTheme ( const Lumen::DevConsole::EConsoleTheme InTheme ) noexcept
+{
+    switch ( InTheme )
+    {
+    case Lumen::DevConsole::EConsoleTheme::Latte:
+        return Lumen::UI::Themes::CatppuccinLatte;
+    case Lumen::DevConsole::EConsoleTheme::Frappe:
+        return Lumen::UI::Themes::CatppuccinFrappe;
+    case Lumen::DevConsole::EConsoleTheme::Macchiato:
+        return Lumen::UI::Themes::CatppuccinMacchiato;
+    case Lumen::DevConsole::EConsoleTheme::Mocha:
+        break;
+    }
+    return Lumen::UI::Themes::CatppuccinMocha;
+}
 
 } // namespace
 
@@ -149,7 +169,10 @@ void Lumen::DevConsole::FConsoleViewModule::OnExtent ( const FRenderExtent3D &In
 
 void Lumen::DevConsole::FConsoleViewModule::OnKeyDown ( const FInputKeyDown &InKey ) noexcept
 {
-    /** NOTE: The physical key: the same one, above Tab, whatever the layout prints on it. */
+    /**
+     * NOTE: The physical key: the same one, above Tab, whatever the layout prints on it.
+     */
+
     const Bool bToggles = Algo::AnyOf( Settings->ToggleKeys, [&InKey] ( const EKeys::Type InToggleKey ) noexcept -> Bool
     {
         return InToggleKey == InKey.PhysicalKey;
@@ -161,7 +184,10 @@ void Lumen::DevConsole::FConsoleViewModule::OnKeyDown ( const FInputKeyDown &InK
             OnToggle( {} );
         }
 
-        /** NOTE: A key that types something (`²` on AZERTY) must not type it in the console it opens, nor while held. */
+        /**
+         * NOTE: A key that types something (`²` on AZERTY) must not type it in the console it opens, nor while held.
+         */
+
         SwallowTextFrames = TextDelayFrames;
         return;
     }
@@ -283,7 +309,7 @@ Lumen::Bool Lumen::DevConsole::FConsoleViewModule::EnsurePainter () noexcept
         bPainterFailed = true;
         return false;
     }
-    Painter.Emplace( std::move( *Font ) );
+    Painter.Emplace( std::move( *Font ), MakeConsoleStyle( ResolveConsoleTheme( Settings->Theme ) ) );
     return true;
 }
 
@@ -298,7 +324,9 @@ void Lumen::DevConsole::FConsoleViewModule::HandleKey ( const FInputKeyDown &InK
     }
     Suggestions.clear();
 
-    /** NOTE: Control with Alt is AltGr, which types characters: it makes no shortcut. */
+    /**
+     * NOTE: Control with Alt is AltGr, which types characters: it makes no shortcut.
+     */
     if ( ( InKey.Modifiers & ( EModifierKey::Control | EModifierKey::Alt ) ) == EModifierKey::Control )
     {
         HandleShortcut( InKey.Key );
@@ -399,7 +427,9 @@ void Lumen::DevConsole::FConsoleViewModule::Submit () noexcept
         return;
     }
 
-    /** NOTE: What the line answers, errors included, comes back through Console.Output. */
+    /**
+     * NOTE: What the line answers, errors included, comes back through Console.Output.
+     */
     if ( not Request( Topics::Console::Execute, Line ) ) [[unlikely]]
     {
         LUMEN_LOG_WARNING( LogConsoleView, "No console answers '{}'.", Line );

@@ -22,6 +22,7 @@
 #include <UI/OverlayFrame.hpp>
 
 #include <View/ConsoleScrollback.hpp>
+#include <View/ConsoleStyle.hpp>
 
 namespace Lumen
 {
@@ -52,7 +53,7 @@ namespace DevConsole
     {
     public:
 
-        explicit FConsolePainter ( TSharedPtr<const UI::FFontAtlas> InFont ) noexcept;
+        explicit FConsolePainter ( TSharedPtr<const UI::FFontAtlas> InFont, FConsoleStyle InStyle = MakeConsoleStyle() ) noexcept;
 
         /**
          * @brief Draws InScene over a fresh frame, kept until the next call.
@@ -87,6 +88,7 @@ namespace DevConsole
         void PaintSuggestions ( const FConsoleScene &InScene, Float32 InTop ) noexcept;
 
         TSharedPtr<const UI::FFontAtlas> Font;
+        FConsoleStyle Style;
         UI::FOverlayBuilder Builder; /**< Declared after the font it measures with. */
     };
 

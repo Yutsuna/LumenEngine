@@ -68,6 +68,8 @@ namespace DevConsole
          */
         Bool MoveDown () noexcept;
 
+    public:
+
         [[nodiscard]] FString GetText () const noexcept;
 
         /** @brief The text up to the caret; its size is the byte offset of the caret in GetText(). */

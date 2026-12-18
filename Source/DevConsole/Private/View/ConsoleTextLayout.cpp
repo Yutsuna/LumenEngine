@@ -41,25 +41,34 @@ Lumen::TVector<Lumen::FStringView> Lumen::DevConsole::WrapText ( const FStringVi
     USize RowBegin   = 0ULL;
     USize RowColumns = 0ULL;
 
-    const auto EndRow = [&] ( const USize InEnd, const USize InNextBegin ) noexcept
+    /**
+     * INFO: Ends the current row and moves to the next one.
+     */
+
+    const auto EndRow = [&] ( const USize InRowEnd, const USize InNextRowBegin ) noexcept
     {
-        Rows.push_back( InText.substr( RowBegin, InEnd - RowBegin ) );
-        RowBegin   = InNextBegin;
+        Rows.push_back( InText.substr( RowBegin, InRowEnd - RowBegin ) );
+        RowBegin   = InNextRowBegin;
         RowColumns = 0ULL;
     };
 
+    /**
+     * INFO: For each character in the text, count the number of columns it takes up and end the row if necessary.
+     */
+
     for ( USize Offset = 0ULL; Offset < InText.size(); )
     {
-        const USize Begin = Offset;
+        const USize RowEnd = Offset;
         static_cast<void>( DecodeUTF8( InText, Offset ) );
-        if ( InText[Begin] == '\n' )
+        if ( InText[RowEnd] == '\n' )
         {
-            EndRow( Begin, Offset );
+            EndRow( RowEnd, Offset );
             continue;
         }
         if ( RowColumns == Columns )
         {
-            EndRow( Begin, Begin );
+            const USize NextRowBegin = RowEnd;
+            EndRow( RowEnd, NextRowBegin );
         }
         ++RowColumns;
     }
