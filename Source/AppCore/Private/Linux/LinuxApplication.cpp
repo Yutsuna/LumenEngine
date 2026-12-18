@@ -776,6 +776,7 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
     case SDL_EVENT_WINDOW_MOVED:
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
     case SDL_EVENT_WINDOW_EXPOSED:
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -806,11 +807,13 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
         break;
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
         if ( Window->Description.IsValid() )
         {
-            Window->Description->Size = Window->GetWindowSize();
+            Window->Description->Size = Window->GetMetrics().LogicalSize;
         }
         MessageHandler->OnWindowResized( Window );
+        MessageHandler->OnWindowMetricsChanged( Window );
         break;
     case SDL_EVENT_WINDOW_EXPOSED:
         MessageHandler->OnOSPaint( Window );

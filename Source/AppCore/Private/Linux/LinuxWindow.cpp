@@ -8,6 +8,7 @@
 #if defined( LUMEN_PLATFORM_LINUX )
 
     #include <Logging/Logger.hpp>
+    #include <Maths/Scalar.hpp>
     #include <String/StringView.hpp>
 
     #include <Templates/Unexpected.hpp>
@@ -23,7 +24,7 @@ inline SDL_WindowFlags GetSDLWindowFlags ( const Lumen::TSharedRef<Lumen::FGener
                                            const Lumen::Bool bShowImmediately,
                                            const SDL_WindowFlags InGraphicsFlags = static_cast<SDL_WindowFlags>( 0 ) ) noexcept
 {
-    SDL_WindowFlags WindowFlags = InGraphicsFlags;
+    SDL_WindowFlags WindowFlags = static_cast<SDL_WindowFlags>( InGraphicsFlags | SDL_WINDOW_HIGH_PIXEL_DENSITY );
 
     if ( not( InDescription->bIsVisible and bShowImmediately ) )
     {
@@ -228,6 +229,35 @@ SDL_WindowID Lumen::FLinuxWindow::GetOSWindowID () const noexcept
 SDL_Window *Lumen::FLinuxWindow::GetOSWindowHandle () const noexcept
 {
     return WindowHandle;
+}
+
+Lumen::FGenericWindowMetrics Lumen::FLinuxWindow::GetMetrics () const noexcept
+{
+    FGenericWindowMetrics Metrics;
+    if ( WindowHandle == nullptr )
+    {
+        return Metrics;
+    }
+
+    if ( not SDL_GetWindowSize( WindowHandle, &Metrics.LogicalSize.X, &Metrics.LogicalSize.Y ) )
+    {
+        LUMEN_LOG_WARNING( LogLinuxWindow, "Failed to query the logical SDL window size: {}", SDL_GetError() );
+    }
+    if ( not SDL_GetWindowSizeInPixels( WindowHandle, &Metrics.DrawableSize.X, &Metrics.DrawableSize.Y ) )
+    {
+        LUMEN_LOG_WARNING( LogLinuxWindow, "Failed to query the physical SDL drawable size: {}", SDL_GetError() );
+    }
+
+    const Float32 ContentScale = SDL_GetWindowDisplayScale( WindowHandle );
+    if ( ContentScale > 0.0F and Maths::IsFinite( ContentScale ) ) [[likely]]
+    {
+        Metrics.ContentScale = ContentScale;
+    }
+    else
+    {
+        LUMEN_LOG_WARNING( LogLinuxWindow, "Failed to query the SDL content scale: {}", SDL_GetError() );
+    }
+    return Metrics;
 }
 
 Lumen::TOptional<Lumen::FNativeWindowHandles> Lumen::FLinuxWindow::GetNativeHandles () const noexcept
