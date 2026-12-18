@@ -40,6 +40,20 @@ namespace
         LUMEN_CHECK( not Filesystem::ResolveExistingPath( FileSystem, "Missing.glsl", Roots ).HasValue() );
     }
 
+    LUMEN_TEST( CoreFilesystem, MemoryDirectoriesExistWhileAFileLiesUnderThem )
+    {
+        Filesystem::FMemoryFileSystem FileSystem;
+        static_cast<void>( FileSystem.AddFile( "Programs/Nested/Stage.txt", "stage" ) );
+
+        LUMEN_CHECK_TRUE( FileSystem.DirectoryExists( Filesystem::FPath( "Programs" ) ) );
+        LUMEN_CHECK_TRUE( FileSystem.DirectoryExists( Filesystem::FPath( "Programs/" ) ) );
+        LUMEN_CHECK_TRUE( FileSystem.DirectoryExists( Filesystem::FPath( "Programs/Nested" ) ) );
+        LUMEN_CHECK_FALSE( FileSystem.DirectoryExists( Filesystem::FPath( "Program" ) ) );
+        LUMEN_CHECK_FALSE( FileSystem.DirectoryExists( Filesystem::FPath( "Programs/Nested/Stage.txt" ) ) );
+        LUMEN_CHECK_FALSE( FileSystem.DirectoryExists( Filesystem::FPath( "Absent" ) ) );
+        LUMEN_CHECK_FALSE( FileSystem.DirectoryExists( Filesystem::FPath( "" ) ) );
+    }
+
     LUMEN_TEST( CoreFilesystem, ReadAllTextUsesInjectedFilesystem )
     {
         Filesystem::FMemoryFileSystem FileSystem;
