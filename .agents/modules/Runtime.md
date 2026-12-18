@@ -166,9 +166,11 @@
   MVP (the owned `FString` field is API-final for asset-root skies). On last lease release the
   provider publishes the renderer default daylight state for that world.
 - `Services/WindowService.hpp`: retained `FNativeWindowHandles` and title
-  command. The topic is optional for headless subscribers. `Topics::Window::Extent`
-  (`FRenderExtent3D`, `Latest`) carries the drawable size by value for clients; both window
-  providers build it through the shared `MakeWindowExtent` helper (2D, depth 1).
+  command. The topic is optional for headless subscribers. `Topics::Window::Metrics`
+  (`FGenericWindowMetrics`, `Latest`) carries logical size, physical drawable size and dynamic content scale.
+  `Topics::Window::Extent` (`FRenderExtent3D`, `Latest`) remains the physical projection used by cameras and rendering;
+  both providers build it through the shared `MakeWindowExtent` helper (2D, depth 1). Native metric changes arrive
+  through `NativeWindow.MetricsChanged`; the legacy `Resized` notification remains available.
 - `Services/WorldService.hpp`: three rights over a world. The move-only `FWorldOwner` closes it, the copyable
   `FWorldControl` changes it, the copyable `FWorldHandle` leases retain its storage, read it and post to it. `World.Create` returns the owner; the owner converts implicitly
   to a handle for descriptors. Owner reset/provider stop immediately gates control operations (`WorldClosed`)

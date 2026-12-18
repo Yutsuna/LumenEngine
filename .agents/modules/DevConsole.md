@@ -100,8 +100,10 @@
   `MakeConsoleStyle` defaults to `UI::Themes::CatppuccinMocha`. `ConsoleViewModule` resolves the configured
   `Theme` flavor to a built-in theme.
 - `ConsolePainter`: lays the scene out with `UI::FOverlayBuilder` (output, scroll bar, input line, caret,
-  suggestions) over 40 % of the window, using the colors and metrics of its `FConsoleStyle` (vertical
-  curtain and input gradients as single quads, accent-to-secondary edge). It contains layout only.
+  suggestions) over 40 % of the logical window, using the logical metrics of its `FConsoleStyle` (vertical
+  curtain and input gradients as single quads, accent-to-secondary edge). It contains layout only. The view follows
+  `Window.Metrics`: an open console reacquires the font and rebuilds the painter when content scale changes, while a
+  closed console stays lazy and rebuilds on its next opening.
 
 | Key | Effect |
 | --- | --- |
@@ -118,7 +120,7 @@
 `View/`: one suite per piece of the view, `ConsoleStyleTests.cpp` (theme role mapping, default style, every
 flavor), and `ConsoleViewModuleTests.cpp`, the view on a headless bus against a played console, overlay and input
 (toggle and swallowed text, capture taken and given back, every key above, layer submitted and removed, no font,
-configured theme and rejected unknown flavor).
+configured theme and rejected unknown flavor, open/closed behavior across content-scale changes).
 
 `Console/`: `ConsoleInputModeTests.cpp` (a raw command takes the line as written and must start it, the mode routes lines until
 `.exit`, the prompt follows, the mode ends with the owner, Tab on names and on the command's text), tokenizer,
