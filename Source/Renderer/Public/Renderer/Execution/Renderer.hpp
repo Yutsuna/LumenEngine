@@ -20,6 +20,7 @@
 #include <Memory/Span.hpp>
 #include <Memory/UniquePtr.hpp>
 #include <String/String.hpp>
+#include <String/StringView.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
@@ -50,6 +51,9 @@ struct RENDERER_EXPORT FRendererDesc final
     FRenderFrameReadbackDesc Readback;
     TSharedPtr<IRenderFeature> Feature;
     FRenderPathTracingShaderSet PathTracingShaders{};
+
+    /** Features recorded after the main content, initialized at Start; names must be unique and non-empty. */
+    TVector<FRenderPostFeature> PostFeatures{};
 
     /**
      * Techniques RequestTechnique may switch to at runtime; Technique itself is always allowed, so the
@@ -104,6 +108,18 @@ public:
      */
     [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique,
                                                                      const FPathTracingDesc &InPathTracing ) noexcept;
+
+    /**
+     * @brief Adds a post feature to a running session; it is initialized on the render thread before the next frame.
+     * @details Validated synchronously (non-empty unique-by-render-thread name, valid feature). A name already
+     *          present, or an Initialize failure, is drained as an `ERenderAssetKind::PostFeature` failure and the
+     *          feature is not added. Works with any technique and with a custom main feature.
+     * @return NotRunning or InvalidDesc.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> RequestAddPostFeature ( FRenderPostFeature InFeature ) noexcept;
+
+    /** @brief Removes a post feature by name once the in-flight frame completed; an unknown name is a no-op. */
+    [[nodiscard]] TExpected<void, FRendererError> RequestRemovePostFeature ( FStringView InName ) noexcept;
 
     /** @brief Drains queued commands, then stops the render thread. Idempotent. */
     void RequestStop () noexcept;

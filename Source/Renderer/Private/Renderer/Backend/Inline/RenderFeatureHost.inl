@@ -32,6 +32,14 @@ inline Lumen::FRenderTextureViewObject::FRenderTextureViewObject ( TSharedRef<RH
 
 /* */
 
+inline Lumen::FRenderBufferObject::FRenderBufferObject ( TSharedRef<RHI::IRHIBuffer> InBuffer ) noexcept
+    : Buffer( std::move( InBuffer ) )
+{
+    /* */
+}
+
+/* */
+
 inline Lumen::FRenderShaderObject::FRenderShaderObject ( TSharedRef<RHI::IRHIShader> InShader ) noexcept
     : Shader( std::move( InShader ) )
 {

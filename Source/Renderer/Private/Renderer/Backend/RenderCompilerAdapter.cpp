@@ -38,6 +38,39 @@ Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
                                                  const FRenderExtent3D &InTargetExtent,
                                                  const TSpan<const Byte> InConstants ) noexcept
 {
+    /**
+     * INFO: Set pipeline, then the binding set only when the caller supplied one. An empty optional on a
+     *       pipeline whose layout declares binding sets fails instead of drawing with a stale or absent set.
+     */
+
+    const FRenderPassBody Body = [&] ( IRenderPassEncoder &InScopedEncoder ) noexcept -> FRenderExtensionExpected
+    {
+        const FRenderPipelineObject *const PipelineObject = AsOpaque<FRenderPipelineObject>( InPipeline );
+        if ( PipelineObject != nullptr and not InBindingSet and PipelineObject->BindingLayoutCount > 0ULL ) [[unlikely]]
+        {
+            return MakeUnexpected( RecordError( "Pass pipeline declares binding sets but no binding set was supplied." ) );
+        }
+        LUMEN_TRY( InScopedEncoder.SetPipeline( InPipeline ) );
+        if ( InBindingSet )
+        {
+            LUMEN_TRY( InScopedEncoder.BindSet( 0U, *InBindingSet ) );
+        }
+        LUMEN_TRY( InScopedEncoder.SetConstants( ERenderShaderStage::Pixel, 0U, InConstants ) );
+        LUMEN_TRY( InScopedEncoder.Draw( 3U ) );
+        return {};
+    };
+    return RecordPassScope( InEncoder, InPassOrdinal, InTargetView, InTargetExtent, ERenderLoadOp::Clear, Body );
+}
+
+/* */
+
+Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPassScope ( IRenderPassEncoder &InEncoder,
+                                                                                      const UInt32 InPassOrdinal,
+                                                                                      const FRenderTextureViewRef &InTargetView,
+                                                                                      const FRenderExtent3D &InTargetExtent,
+                                                                                      const ERenderLoadOp InLoadOp,
+                                                                                      const FRenderPassBody &InBody ) noexcept
+{
     FRenderPassEncoderAdapter *const Adapter               = dynamic_cast<FRenderPassEncoderAdapter *>( &InEncoder );
     const FRenderTextureViewObject *const TargetViewObject = AsOpaque<FRenderTextureViewObject>( InTargetView );
 
@@ -65,7 +98,7 @@ Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
     RenderingDesc.Area = RHI::FRHIRect2D{ 0, 0, InTargetExtent.Width, InTargetExtent.Height };
     RHI::FRHIRenderingAttachment Attachment;
     Attachment.View       = TargetViewObject->View;
-    Attachment.LoadOp     = RHI::ERHIRenderingLoadOp::Clear;
+    Attachment.LoadOp     = InLoadOp == ERenderLoadOp::Load ? RHI::ERHIRenderingLoadOp::Load : RHI::ERHIRenderingLoadOp::Clear;
     Attachment.StoreOp    = RHI::ERHIRenderingStoreOp::Store;
     Attachment.ClearValue = RHI::FRHIColorClearValue{ .Color = { 0.0F, 0.0F, 0.0F, 1.0F } };
     RenderingDesc.ColorAttachments.push_back( Attachment );
@@ -76,23 +109,12 @@ Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
     }
 
     /**
-     * INFO: Set pipeline, then the binding set only when the caller supplied one. An empty optional on a
-     *       pipeline whose layout declares binding sets fails instead of drawing with a stale or absent set.
+     * INFO: The body issues the draws; a failing body still closes the scope so the command list stays valid.
      */
 
-    const FRenderPipelineObject *const PipelineObject = AsOpaque<FRenderPipelineObject>( InPipeline );
-    if ( PipelineObject != nullptr and not InBindingSet and PipelineObject->BindingLayoutCount > 0ULL ) [[unlikely]]
-    {
-        return MakeUnexpected( RecordError( "Pass pipeline declares binding sets but no binding set was supplied." ) );
-    }
-    LUMEN_EXPECT( PipelineResult, Adapter->SetPipeline( InPipeline ) );
-    if ( InBindingSet )
-    {
-        LUMEN_EXPECT( SetResult, Adapter->BindSet( 0U, *InBindingSet ) );
-    }
-    LUMEN_EXPECT( ConstantsResult, Adapter->SetConstants( ERenderShaderStage::Pixel, 0U, InConstants ) );
-    LUMEN_EXPECT( DrawResult, Adapter->Draw( 3U ) );
-    const RHI::FRHIExpected EndResult = CommandList.EndRendering();
+    const FRenderExtensionExpected BodyResult = InBody( *Adapter );
+    const RHI::FRHIExpected EndResult         = CommandList.EndRendering();
+    LUMEN_TRY( BodyResult );
     if ( not EndResult ) [[unlikely]]
     {
         return MakeUnexpected( RecordError( EndResult.Error() ) );

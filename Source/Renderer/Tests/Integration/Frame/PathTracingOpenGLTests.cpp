@@ -8,6 +8,7 @@
 #include <Renderer/Execution/RendererSession.hpp>
 
 #include <Integration/Frame/ForwardTestShaders.hpp>
+#include <Integration/Frame/PostFeatureProbes.hpp>
 
 #include <RHIOpenGL/RHIOpenGLModule.hpp>
 
@@ -333,6 +334,91 @@ namespace
         const auto Readback = Renderer.GetReadbackData();
         LUMEN_CHECK_HAS_VALUE( Readback );
         return Readback ? TVector<Byte>( Readback->begin(), Readback->end() ) : TVector<Byte>{};
+    }
+
+    /**
+     * @brief Accumulates a fixed sample budget on the real device, optionally under a post feature, and returns the readback.
+     * @details The sun-lit floor fills the view; the optional post feature covers the left half with premultiplied red.
+     */
+    struct FPostFeaturePathTracingRun final
+    {
+        TVector<Byte> Readback;
+        UInt64 SampleCount     = 0ULL;
+        UInt64 PostRecordCount = 0ULL;
+    };
+
+    [[nodiscard]] FPostFeaturePathTracingRun RunPathTracingUnderPostFeature ( const Bool bInWithPostFeature )
+    {
+        const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+        const FSimpleMeshData Floor              = MakePlaneMesh( 10.0F );
+
+        constexpr FRenderGeometryId FloorGeo{ 1ULL };
+        constexpr FRenderMaterialId FloorMat{ 10ULL };
+        constexpr FRenderProxyId CameraProxy{ 1ULL };
+        constexpr FRenderProxyId FloorProxy{ 2ULL };
+
+        const FRenderCameraRecord Camera{
+            .ProxyId    = CameraProxy,
+            .View       = Maths::FMat4x4f::LookAt( Maths::FVec3f{ 0.0F, 3.0F, 3.6F }, Maths::FVec3f{ 0.0F, 0.0F, 0.2F },
+                                                   Maths::FVec3f{ 0.0F, 1.0F, 0.0F } ),
+            .Projection = Maths::FMat4x4f::Perspective( 50.0F * Maths::DegToRad<Float32>, 1.0F, 0.1F, 100.0F ),
+            .Flags      = ERenderCameraFlags::Active,
+        };
+        const FRenderTransformRecord Transforms[] = {
+            { .ProxyId = CameraProxy, .Flags = ERenderTransformFlags::Visible },
+            { .ProxyId = FloorProxy, .WorldTransform = Maths::FMat4x4f::Identity(), .Flags = ERenderTransformFlags::Visible },
+        };
+        const FRenderMeshRecord Mesh{ .ProxyId        = FloorProxy,
+                                      .GeometryId     = FloorGeo,
+                                      .MaterialId     = FloorMat,
+                                      .TransformIndex = 1ULL,
+                                      .Flags          = ERenderMeshFlags::Visible };
+
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL } );
+        FSceneExtractor Extractor( Stream );
+        LUMEN_CHECK_HAS_VALUE( Extractor.Publish( { .WorldId    = 1ULL,
+                                                    .FrameIndex = 1ULL,
+                                                    .Transforms = TSpan<const FRenderTransformRecord>{ Transforms },
+                                                    .Meshes     = TSpan<const FRenderMeshRecord>{ &Mesh, 1ULL },
+                                                    .Cameras    = TSpan<const FRenderCameraRecord>{ &Camera, 1ULL } } ) );
+
+        FRenderer Renderer;
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterGeometry( { .Id        = FloorGeo,
+                                                            .Positions = { Floor.Positions.data(), Floor.Positions.size() },
+                                                            .Normals   = { Floor.Normals.data(), Floor.Normals.size() },
+                                                            .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            { .Id      = FloorMat,
+              .Shaders = {},
+              .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.85F }, .Roughness = 1.0F } } } ) );
+
+        const TSharedPtr<FQuadPostFeature> Quad = MakeShared<FQuadPostFeature>( ERenderShaderFormat::Source );
+        FRendererDesc Desc;
+        Desc.SnapshotStream     = &Stream;
+        Desc.Extent             = { TestExtentSize, TestExtentSize, 1U };
+        Desc.Backend            = ERendererBackend::OpenGL;
+        Desc.CommandCapacity    = 64ULL;
+        Desc.Technique          = ERenderTechnique::PathTracing;
+        Desc.PathTracing        = { .MaxBounces = 2U, .TargetSamples = 64U, .RenderScale = 1.0F, .Exposure = 1.0F };
+        Desc.ProxyCapacity      = 8ULL;
+        Desc.AssetCapacity      = 8ULL;
+        Desc.Readback           = { TestExtentSize * TestExtentSize * 4ULL };
+        Desc.PathTracingShaders = GetPathTracingShaders();
+        if ( bInWithPostFeature )
+        {
+            Desc.PostFeatures.push_back( { .Name = "Quad", .Order = 0, .Feature = StaticCastSharedPtr<IRenderFeature>( Quad ) } );
+        }
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+
+        RenderTargetSamples( Renderer, 64ULL );
+        Renderer.SwapStatusBuffers();
+        const UInt64 Samples = Renderer.GetStatus().ExtensionFrameCount;
+        Renderer.RequestStop();
+        Renderer.Join();
+        const auto Readback = Renderer.GetReadbackData();
+        LUMEN_CHECK_HAS_VALUE( Readback );
+        return { Readback ? TVector<Byte>( Readback->begin(), Readback->end() ) : TVector<Byte>{}, Samples, Quad->RecordCount };
     }
 
 } // namespace
@@ -966,6 +1052,52 @@ LUMEN_INTEGRATION_TEST( FTechniqueSwitch_OpenGL, PathTracingToRasterRestoresTheF
 
     const Maths::FVec3f Center = ReadPixelRgb( { Readback.data(), Readback.size() }, TestExtentSize / 2U, TestExtentSize / 2U );
     LUMEN_CHECK_TRUE( Maths::Min( Center.X, Maths::Min( Center.Y, Center.Z ) ) > 0.995F );
+}
+
+LUMEN_INTEGRATION_TEST( FPostFeature_PathTracing_OpenGL, PostFeatureLeavesTheAccumulationAndTheUncoveredPixelsUntouched )
+{
+    const FPostFeaturePathTracingRun Reference = RunPathTracingUnderPostFeature( false );
+    const FPostFeaturePathTracingRun Covered   = RunPathTracingUnderPostFeature( true );
+
+    constexpr USize ByteCount = static_cast<USize>( TestExtentSize ) * TestExtentSize * 4ULL;
+    LUMEN_CHECK_EQ( Reference.Readback.size(), ByteCount );
+    LUMEN_CHECK_EQ( Covered.Readback.size(), ByteCount );
+    if ( Reference.Readback.size() != ByteCount or Covered.Readback.size() != ByteCount )
+    {
+        return;
+    }
+    LUMEN_CHECK_TRUE( Covered.PostRecordCount > 0ULL );
+    LUMEN_CHECK_EQ( Covered.SampleCount, Reference.SampleCount );
+
+    /**
+     * INFO: The post feature draws onto the resolved target only: the right half must match the reference run
+     *       exactly (same accumulation, same resolve), and the left half must lose green under the half-covering red.
+     */
+    USize DifferingRightPixels = 0ULL;
+    Float32 LeftGreenLoss      = 0.0F;
+    for ( UInt32 Y = 0U; Y < TestExtentSize; ++Y )
+    {
+        for ( UInt32 X = 0U; X < TestExtentSize; ++X )
+        {
+            const USize Offset = ( static_cast<USize>( Y ) * TestExtentSize + X ) * 4ULL;
+            if ( X >= TestExtentSize / 2U )
+            {
+                if ( Covered.Readback[Offset] != Reference.Readback[Offset] or
+                     Covered.Readback[Offset + 1ULL] != Reference.Readback[Offset + 1ULL] or
+                     Covered.Readback[Offset + 2ULL] != Reference.Readback[Offset + 2ULL] )
+                {
+                    ++DifferingRightPixels;
+                }
+            }
+            else
+            {
+                LeftGreenLoss += static_cast<Float32>( static_cast<UInt32>( Reference.Readback[Offset + 1ULL] ) ) -
+                                 static_cast<Float32>( static_cast<UInt32>( Covered.Readback[Offset + 1ULL] ) );
+            }
+        }
+    }
+    LUMEN_CHECK_EQ( DifferingRightPixels, 0ULL );
+    LUMEN_CHECK_TRUE( LeftGreenLoss > 0.0F );
 }
 
 } // namespace Lumen

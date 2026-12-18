@@ -150,6 +150,14 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
             SetError( std::move( Error ) );
         }
     }
+    TExpected<void, FRendererError> PostResized = PostFeatures.Resize( InExtent );
+    if ( not PostResized ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Post feature resize to {}x{} failed ({}): {}", InExtent.Width, InExtent.Height,
+                           Lumen::Meta::EnumName( PostResized.Error().Code ), PostResized.Error().Message );
+        InOutStatus.Result = ToFrameResult( PostResized.Error().Code );
+        SetError( std::move( PostResized ).Error() );
+    }
 }
 
 /* */
@@ -200,6 +208,42 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTec
     }
     InOutStatus.Technique = GetTechnique();
     return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::AddPostFeature ( FRenderPostFeature InFeature,
+                                                                                        FRenderFrameStatus &InOutStatus ) noexcept
+{
+    /**
+     * INFO: Initialization creates and may upload GPU objects with control-time submissions, which must not
+     *       share a timeline value with a frame still in flight.
+     */
+
+    if ( not CompleteInFlightFrame( InOutStatus ) ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::RHIError,
+                                "Post feature addition aborted: the in-flight frame did not complete." );
+    }
+
+    const RHI::FRHIExtent3D &Extent = Resources.Target.GetExtent();
+    LUMEN_TRY( PostFeatures.Add( Host, std::move( InFeature ),
+                                 { .Width = Extent.Width, .Height = Extent.Height, .Depth = Extent.Depth } ) );
+    Resources.Channel.SyncTimeline();
+    return {};
+}
+
+/* */
+
+void Lumen::FRenderFrameLoop::RemovePostFeature ( const FStringView InName, FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( not CompleteInFlightFrame( InOutStatus ) ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Post feature '{}' removal aborted: the in-flight frame did not complete.",
+                           InName );
+        return;
+    }
+    static_cast<void>( PostFeatures.Remove( InName ) );
 }
 
 /* */
@@ -507,6 +551,10 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFr
     {
         return false;
     }
+    if ( not RecordPostFeatures( InFrame, InOutStatus ) )
+    {
+        return false;
+    }
     if ( Resources.Readback )
     {
         const TExpected<void, FRendererError> Copied =
@@ -604,6 +652,48 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFeature ( const FRenderFrameInput &In
 
 /* */
 
+Lumen::Bool Lumen::FRenderFrameLoop::RecordPostFeatures ( const FRenderFrameInput &InFrame,
+                                                          FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( PostFeatures.IsEmpty() )
+    {
+        return true;
+    }
+
+    /**
+     * INFO: The state the main content left the target in is known here but not yet committed (committed states
+     *       move after submission), so it is stated explicitly: a main feature ends in Present, the default
+     *       recorders in Common.
+     */
+
+    const TPair<FRenderTextureRef, FRenderTextureViewRef> Wrapped = Host.WrapExternalTexture( InFrame.Texture, InFrame.View );
+    if ( FRenderTextureObject *const Target = AsOpaque<FRenderTextureObject>( Wrapped.first ) )
+    {
+        Target->CommittedState = Feature ? RHI::ERHIResourceState::Present : RHI::ERHIResourceState::Common;
+    }
+
+    FRenderPassEncoderAdapter Encoder( Resources.Channel.GetCommandList() );
+    const FRenderFrameExtensionContext Context{
+        .Snapshot      = InFrame.Snapshot,
+        .Host          = Host,
+        .Encoder       = Encoder,
+        .TargetTexture = Wrapped.first,
+        .TargetView    = Wrapped.second,
+        .Extent        = { .Width = InFrame.Extent.Width, .Height = InFrame.Extent.Height, .Depth = InFrame.Extent.Depth },
+        .Status        = InOutStatus,
+    };
+    TExpected<void, FRendererError> Recorded = PostFeatures.Record( Context );
+    if ( not Recorded ) [[unlikely]]
+    {
+        InOutStatus.Result = ToFrameResult( Recorded.Error().Code );
+        SetError( std::move( Recorded ).Error() );
+        return false;
+    }
+    return true;
+}
+
+/* */
+
 Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept
 {
     TSharedPtr<RHI::IRHISemaphore> AcquireSemaphore;
@@ -628,6 +718,13 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
     if ( Feature )
     {
         Feature->Commit( *Value, InOutStatus );
+    }
+    if ( not PostFeatures.IsEmpty() )
+    {
+        PostFeatures.Commit( *Value, InOutStatus );
+    }
+    if ( Feature or not PostFeatures.IsEmpty() )
+    {
         Host.CommitStates();
     }
     const RHI::FRHIExpected Completion = Resources.Channel.IsComplete( *Value );

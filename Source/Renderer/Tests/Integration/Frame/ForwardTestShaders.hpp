@@ -8,6 +8,7 @@
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 
 #include <String/String.hpp>
+#include <String/StringView.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen

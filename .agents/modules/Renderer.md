@@ -50,6 +50,23 @@
   compiled-frame adapter enforces this from `FRenderPipelineObject::BindingLayoutCount` (captured
   from the pipeline layout at creation) and fails the record instead of drawing with a stale or
   absent set.
+- **Extended extension API (neutral, no RHI type):** `IRenderFeatureHost::CreateBuffer`
+  (`FRenderBufferDesc{Size, Usage}`; `ERenderBufferUsage` Vertex/Index; CPU-writable upload memory),
+  `WriteBuffer` (bounds-checked) and `WriteTexture` (one control-time staging submit; the texture ends in
+  `ShaderResource`, so call it from `Initialize`/`Record` only after the in-flight frame completed, which the
+  loop guarantees). `FRenderGraphicsPipelineDesc` gained `VertexAttributes`/`VertexStride` (slot 0; empty =
+  vertex pulling as before), `Blend` (`ERenderBlendMode` Opaque/PremultipliedAlpha/Additive) and
+  `bDynamicScissor`; `ERenderFormat` gained `R8Unorm`/`RG32Float`, `ERenderLoadOp` gained `Load`.
+  `IRenderPassEncoder` gained `SetVertexBuffer`, `SetIndexBuffer` (UInt32), `SetScissor` and `DrawIndexed`.
+  `IRenderCompiledFrame::RecordPassScope` runs a caller body inside one render pass (`RecordPass` delegates to it).
+- **Post-features:** `FRendererDesc::PostFeatures` / `FRenderer::RequestAddPostFeature` /
+  `RequestRemovePostFeature` (`FRenderPostFeature{Name, Order, Feature}`). They are recorded after the main
+  content (default pass, path tracing or the custom `Feature`) and before the readback, stably ordered by `Order`
+  (ties keep registration order), in `Load` mode on the final target so the path tracing accumulation is never
+  touched. Names are unique (`InvalidState`); additions/removals cross the asset inbox, the loop completes the
+  in-flight frame first, an `Initialize`/`Record` failure is named after the feature and a failed runtime
+  addition drains as an `ERenderAssetKind::PostFeature` failure. They survive technique switches and are
+  resized/committed with the target. Implemented by the private `FRenderPostFeatureChain`.
 - `IRenderFeature::Resize`/`Commit` have default no-op bodies (`Inline/RenderFeature.inl`);
   features owning extent-sized resources must override `Resize` (documented on the hook).
 - `FForwardInlineConstants` (Public `RenderFrameContracts.hpp`) is the single C++

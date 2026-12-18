@@ -152,6 +152,7 @@ enum class ERenderAssetKind : UInt8
     Geometry,
     Material,
     Technique,
+    PostFeature,
 };
 
 /**
