@@ -48,6 +48,22 @@ assembler consumes `IRenderFeatureHost`.
   register by name (`FindShaderSet` / `FindDependencies`, deduplicated) only on
   full success. Owner-thread only: the compiler cache is thread-safe, the
   registry is not.
+- `LoadDirectoryProgram` compiles a plain graphics program from a declarative
+  `FDirectoryProgramDesc` (`Name`, `ProgramsDirectory`, `EntryPoint`, optional inline-block
+  contract `InlineBlockName`/`InlineBlockInstance`/`InlineBlockBinding`/`InlineBlockSize` = minimum
+  bytes, plus include directories, defines and virtual includes). The directory (direct path, else
+  under a search root) is scanned for stage files and the program must hold exactly one vertex and
+  one pixel stage, classified by compiled stage, never by file name. `ValidateDirectoryShaderProgram`
+  checks entry points and, when `InlineBlockName` is set, that both stages declare the block with the
+  contracted instance/binding/size and equal sizes; `ReconcileProgramOutputs` then builds the
+  `FRenderShaderSet`. The result registers under `FindShaderSet` / `FindDependencies` like any
+  generic program. The scan, the per-stage compile (`CompileStages`), the graphics-set registration
+  (`RegisterGraphicsSet`, shared with `LoadProgram`) and the inline-block check
+  (`DescribeInlineBlockViolation`, shared with `ValidatePathTracingShaderProgram`) are the single
+  implementation the path tracing loader also uses; only its three-stage split (the accumulation
+  pixel stage is the one reading storage buffers) and sampler/scene-buffer contract stay specific.
+  Directory enumeration and existence checks go through the injected `IFileSystem`, so tests run on
+  `FMemoryFileSystem`.
 - `LoadPathTracingShaderSet` compiles the engine's three-stage path tracing
   program (fullscreen vertex, trace pixel with six scene SSBOs + three history
   samplers, post pixel with three samplers) from a
@@ -157,6 +173,11 @@ assembler consumes `IRenderFeatureHost`.
   order, cross-root includes, environment merge, duplicate/empty/missing failures,
   generic-vs-forward-pass block acceptance, forward-interface rejection (missing
   colour attribute), and cache hits shared across loads.
+  `LoadDirectoryProgram` is covered on the in-memory filesystem: stage classification independent
+  of file names (and ignoring non-stage files), search-root resolution, no-contract programs,
+  invalid/missing/duplicate descriptions, the exactly-one-vertex-and-one-pixel rule, each inline
+  block violation (name, instance, size), missing entry point and mismatched block sizes, all
+  transactional (nothing registered on failure).
 - `ShaderCompilerTests.cpp` also covers stage-interface/entry-point reflection,
   macro-named locations, and `ValidateForwardShaderProgram` (valid program plus one
   precise rejection per contracted property).
