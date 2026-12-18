@@ -120,6 +120,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
     Respond( Topics::Renderer::CreateGeometry, this, &FEngineRendererModule::OnCreateGeometry );
     Respond( Topics::Renderer::CreatePrimitive, this, &FEngineRendererModule::OnCreatePrimitive );
     Respond( Topics::Renderer::CreateMaterial, this, &FEngineRendererModule::OnCreateMaterial );
+    Respond( Topics::Renderer::AddPostFeature, this, &FEngineRendererModule::OnAddPostFeature );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
     Subscribe( Topics::Renderer::SetTechnique, this, &FEngineRendererModule::OnSetTechnique );
 
@@ -148,6 +149,7 @@ void Lumen::Runtime::FEngineRendererModule::OnStopImpl () noexcept
         CloseSession( *ActiveSession );
     }
     AssetRegistry.Clear();
+    PostFeatures.clear();
 }
 
 /* */
@@ -420,6 +422,19 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
      * INFO: Size readback only for headless rendering (no native window).
      */
 
+    /**
+     * INFO: Every live post feature starts with the session; retired registrations are dropped first so a
+     *       feature whose last lease was released never reaches a fresh renderer.
+     */
+
+    DrainRetiredPostFeatures();
+    TVector<FRenderPostFeature> SessionPostFeatures;
+    SessionPostFeatures.reserve( PostFeatures.size() );
+    for ( const TSharedPtr<Internal::FPostFeatureLeaseState> &Entry : PostFeatures )
+    {
+        SessionPostFeatures.push_back( { .Name = Entry->Name, .Order = Entry->Order, .Feature = Entry->Feature } );
+    }
+
     const Bool bReadback = Config.RenderingConfig.Readback == ERenderReadbackPolicy::WhenHeadless and not NativeWindow.HasValue();
     const FRendererDesc RendererDesc{
         .SnapshotStream  = &State->World->World.GetRenderSnapshotStream(),
@@ -438,6 +453,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             },
         .Feature            = InDesc.Feature,
         .PathTracingShaders = std::move( PathTracingShaders ),
+        .PostFeatures       = std::move( SessionPostFeatures ),
         .AllowedTechniques  = Allowed,
     };
 
@@ -535,6 +551,54 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     ActiveSession = State;
     PublishTechniqueIfChanged( *State, InDesc.Technique );
     return FRenderSession( State );
+}
+
+/* */
+
+Lumen::FAddPostFeatureResult
+Lumen::Runtime::FEngineRendererModule::OnAddPostFeature ( const FBusRequestContext &,
+                                                          const FRenderPostFeatureDesc &InDesc ) noexcept
+{
+    LUMEN_TRY( InDesc.Validate() );
+
+    /**
+     * INFO: Retired registrations leave first, so a name released just before this request is free again and
+     *       its ordered removal reaches the renderer ahead of the new addition.
+     */
+
+    DrainRetiredPostFeatures();
+    for ( const TSharedPtr<Internal::FPostFeatureLeaseState> &Entry : PostFeatures )
+    {
+        if ( Entry->Name == InDesc.Name ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::InvalidState,
+                                    std::format( "A post feature named '{}' is already registered.", InDesc.Name ) );
+        }
+    }
+
+    TSharedPtr<Internal::FPostFeatureLeaseState> State = MakeShared<Internal::FPostFeatureLeaseState>();
+    State->Name                                        = InDesc.Name;
+    State->Order                                       = InDesc.Order;
+    State->Feature                                     = InDesc.Feature;
+    PostFeatures.push_back( State );
+    FRenderPostFeatureHandle Handle( State );
+
+    /**
+     * INFO: A rejected live addition keeps the registration: the next session open replays it, only the delay
+     *       is logged. Initialize failures on the render thread surface on Renderer.AssetFailed.
+     */
+
+    if ( ActiveSession.IsValid() )
+    {
+        const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestAddPostFeature(
+            { .Name = InDesc.Name, .Order = InDesc.Order, .Feature = InDesc.Feature } );
+        if ( not Queued ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Post feature '{}' could not be queued on the open session ({}): {}",
+                               InDesc.Name, Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+        }
+    }
+    return Handle;
 }
 
 /* */
@@ -907,8 +971,40 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
 
 /* */
 
+void Lumen::Runtime::FEngineRendererModule::DrainRetiredPostFeatures () noexcept
+{
+    for ( USize Index = 0ULL; Index < PostFeatures.size(); )
+    {
+        if ( not PostFeatures[Index]->IsRetired() )
+        {
+            ++Index;
+            continue;
+        }
+
+        /**
+         * INFO: With no session the registration simply disappears: a later open no longer replays it.
+         */
+
+        if ( ActiveSession.IsValid() )
+        {
+            const TExpected<void, FRendererError> Removed =
+                ActiveSession->Renderer.RequestRemovePostFeature( PostFeatures[Index]->Name );
+            if ( not Removed ) [[unlikely]]
+            {
+                LUMEN_LOG_WARNING( LogRuntimeRenderer, "Post feature '{}' removal rejected ({}): {}", PostFeatures[Index]->Name,
+                                   Lumen::Meta::EnumName( Removed.Error().Code ), Removed.Error().Message );
+            }
+        }
+        PostFeatures.erase( PostFeatures.begin() + static_cast<ISize>( Index ) );
+    }
+}
+
+/* */
+
 void Lumen::Runtime::FEngineRendererModule::DrainRetiredAssets () noexcept
 {
+    DrainRetiredPostFeatures();
+
     /**
      * INFO: CPU erasure always happens on this drain point; the ordered renderer releases
      *       are enqueued only while a session is active (a closing session's device registry

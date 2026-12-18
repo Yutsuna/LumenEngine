@@ -210,6 +210,13 @@
   budget (kept while raster runs), is published on open, on change and with `bSessionOpen` false on close, and is
   what every client reads instead of polling the status. Requesting path tracing again with another budget restarts
   the accumulation.
+  Post-features: `Renderer.AddPostFeature` (request, `FRenderPostFeatureDesc{Name, Order, Feature}`, native-only
+  as the feature is a C++ object) returns a copyable `FRenderPostFeatureHandle` lease. The provider keeps one
+  registration per lease (`FPostFeatureLeaseState`), replays the live ones into `FRendererDesc::PostFeatures` at
+  every `OpenSession`, queues `RequestAddPostFeature` while a session is open and `RequestRemovePostFeature` when
+  the last lease is released (retired on the next drain; a released name is free again). Empty name or null
+  feature is `InvalidDesc`, a live duplicate name `InvalidState`; Initialize failures surface on
+  `Renderer.AssetFailed`.
   `Renderer.CreatePrimitive` (`FPrimitiveDesc::Validate`, sizes finite and <= 1e6) generates
   centred plane/box/sphere/cylinder meshes with smoothed normals (private
   `EnginePrimitiveFactory`, CCW-outside winding) through the same lease path, memoized exactly

@@ -12,6 +12,7 @@
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameResources.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderPostFeatureChain.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
 #include <Templates/Optional.hpp>
 
@@ -63,6 +64,16 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> SwitchTechnique ( ERenderTechnique InTechnique,
                                                                     const FPathTracingDesc &InPathTracing,
                                                                     FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /**
+     * @brief Initializes and appends a post feature after the in-flight frame completed. Render thread only.
+     * @details A duplicate name or an Initialize failure leaves the chain unchanged and is returned.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> AddPostFeature ( FRenderPostFeature InFeature,
+                                                                   FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Drops the post feature named InName after the in-flight frame completed; unknown names are ignored. */
+    void RemovePostFeature ( FStringView InName, FRenderFrameStatus &InOutStatus ) noexcept;
 
     /** @brief Technique in effect: path tracing exactly while its pass exists. Render thread only. */
     [[nodiscard]] ERenderTechnique GetTechnique () const noexcept;
@@ -128,6 +139,7 @@ private:
     [[nodiscard]] Bool RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordFeature ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
+    [[nodiscard]] Bool RecordPostFeatures ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
 
 private:
@@ -141,6 +153,7 @@ private:
     FRendererAssets &Assets;
     FRenderFeatureHost &Host;
     TSharedPtr<IRenderFeature> Feature;
+    FRenderPostFeatureChain PostFeatures;
     FRenderSnapshotStream &Stream;
     RHI::IRHIDevice &Device;
     const FRenderEnvironment &Environment;

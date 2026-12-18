@@ -15,6 +15,7 @@
 #include <Memory/UniquePtr.hpp>
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Templates/Function.hpp>
 #include <Templates/Optional.hpp>
 
 namespace Lumen
@@ -70,7 +71,23 @@ public:
     [[nodiscard]] virtual FRenderExtensionExpected
     SetConstants ( ERenderShaderStage InStage, UInt32 InOffset, TSpan<const Byte> InConstants ) noexcept = 0;
     [[nodiscard]] virtual FRenderExtensionExpected Draw ( UInt32 InVertexCount ) noexcept                = 0;
+
+    /** @brief Binds the single vertex buffer slot; the stride comes from the pipeline. */
+    [[nodiscard]] virtual FRenderExtensionExpected SetVertexBuffer ( const FRenderBufferRef &InBuffer,
+                                                                     USize InOffset ) noexcept = 0;
+
+    /** @brief Binds a UInt32 index buffer. */
+    [[nodiscard]] virtual FRenderExtensionExpected SetIndexBuffer ( const FRenderBufferRef &InBuffer,
+                                                                    USize InOffset ) noexcept = 0;
+
+    [[nodiscard]] virtual FRenderExtensionExpected SetScissor ( const FRenderRect2D &InRect ) noexcept = 0;
+
+    [[nodiscard]] virtual FRenderExtensionExpected
+    DrawIndexed ( UInt32 InIndexCount, UInt32 InFirstIndex, Int32 InVertexOffset ) noexcept = 0;
 };
+
+/** @brief Body recorded inside the rendering scope opened by IRenderCompiledFrame::RecordPassScope. */
+using FRenderPassBody = TFunction<FRenderExtensionExpected( IRenderPassEncoder & )>;
 
 /**
  * @class IRenderCompiledFrame
@@ -96,6 +113,17 @@ public:
                                                                 const FRenderTextureViewRef &InTargetView,
                                                                 const FRenderExtent3D &InTargetExtent,
                                                                 TSpan<const Byte> InConstants ) noexcept = 0;
+
+    /**
+     * @brief Same transitions and rendering scope as RecordPass, with a caller-provided body and load operation.
+     * @details Post features use ERenderLoadOp::Load to draw over what earlier recording left in the target.
+     */
+    [[nodiscard]] virtual FRenderExtensionExpected RecordPassScope ( IRenderPassEncoder &InEncoder,
+                                                                     UInt32 InPassOrdinal,
+                                                                     const FRenderTextureViewRef &InTargetView,
+                                                                     const FRenderExtent3D &InTargetExtent,
+                                                                     ERenderLoadOp InLoadOp,
+                                                                     const FRenderPassBody &InBody ) noexcept = 0;
 };
 
 /**

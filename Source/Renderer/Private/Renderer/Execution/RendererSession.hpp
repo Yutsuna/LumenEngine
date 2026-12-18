@@ -41,6 +41,8 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique,
                                                                      const FPathTracingDesc &InPathTracing ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestAddPostFeature ( FRenderPostFeature InFeature ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestRemovePostFeature ( FStringView InName ) noexcept;
 
 public:
 
@@ -121,6 +123,8 @@ private:
         ReleaseMaterial,
         EnvironmentUpdate,
         TechniqueChange,
+        AddPostFeature,
+        RemovePostFeature,
         TestSkyOverride,
     };
 
@@ -144,6 +148,7 @@ private:
         ERenderTechnique Technique = ERenderTechnique::Raster;
         FPathTracingDesc PathTracing{};
         TOptional<Maths::FVec3f> SkyOverride{};
+        FRenderPostFeature PostFeature{};
     };
 
     [[nodiscard]] TExpected<void, FRendererError> PublishAssetItem ( FAssetInboxItem InItem ) noexcept;

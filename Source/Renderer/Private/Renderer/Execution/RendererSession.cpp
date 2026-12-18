@@ -147,6 +147,16 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
                   PathTracingShaders );
 
     /**
+     * INFO: Start-time post features initialize before the render thread exists: nothing is in flight yet.
+     */
+
+    FRenderFrameStatus StartStatus{};
+    for ( const FRenderPostFeature &PostFeature : InDesc.PostFeatures )
+    {
+        LUMEN_TRY( Loop->AddPostFeature( PostFeature, StartStatus ) );
+    }
+
+    /**
      * INFO: Start the executor with the configured command capacity and initial extent.
      */
 
@@ -262,6 +272,42 @@ Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique, 
     Item.Kind        = EAssetInboxKind::TechniqueChange;
     Item.Technique   = InTechnique;
     Item.PathTracing = InPathTracing;
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestAddPostFeature ( FRenderPostFeature InFeature ) noexcept
+{
+    if ( InFeature.Name.empty() or not InFeature.Feature.IsValid() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "A post feature needs a non-empty name and a valid feature." );
+    }
+    if ( not Executor.IsRunning() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::NotRunning, "Post features require a running renderer." );
+    }
+
+    FAssetInboxItem Item;
+    Item.Kind        = EAssetInboxKind::AddPostFeature;
+    Item.PostFeature = std::move( InFeature );
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestRemovePostFeature ( const FStringView InName ) noexcept
+{
+    if ( not Executor.IsRunning() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::NotRunning, "Post features require a running renderer." );
+    }
+
+    FAssetInboxItem Item;
+    Item.Kind             = EAssetInboxKind::RemovePostFeature;
+    Item.PostFeature.Name = FString( InName );
     return PublishAssetItem( std::move( Item ) );
 }
 
@@ -651,6 +697,30 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
             }
             break;
         }
+        case EAssetInboxKind::AddPostFeature:
+        {
+            if ( not Loop ) [[unlikely]]
+            {
+                break;
+            }
+            const FString Name                          = Item.PostFeature.Name;
+            const TExpected<void, FRendererError> Added = Loop->AddPostFeature( std::move( Item.PostFeature ), InOutStatus );
+            if ( not Added ) [[unlikely]]
+            {
+                LUMEN_LOG_WARNING( LogRendererSession, "Post feature '{}' was not added ({}): {}", Name,
+                                   Lumen::Meta::EnumName( Added.Error().Code ), Added.Error().Message );
+                RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::PostFeature,
+                                                    .Id      = 0ULL,
+                                                    .Message = Name + ": " + std::move( Added ).Error().Message } );
+            }
+            break;
+        }
+        case EAssetInboxKind::RemovePostFeature:
+            if ( Loop )
+            {
+                Loop->RemovePostFeature( Item.PostFeature.Name, InOutStatus );
+            }
+            break;
         case EAssetInboxKind::TestSkyOverride:
             if ( Loop )
             {
