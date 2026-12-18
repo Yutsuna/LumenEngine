@@ -33,7 +33,7 @@ concept CExpectedReply = requires( TReply &InReply ) {
 };
 
 /** @brief Whether a reply reaches scripts: nothing, a marshalable value, or a TExpected of either. */
-template <typename TReply>  consteval Lumen::Bool IsScriptReply () noexcept
+template <typename TReply> consteval Lumen::Bool IsScriptReply () noexcept
 {
     if constexpr ( Lumen::Concepts::CIsVoid<TReply> )
     {
@@ -52,7 +52,7 @@ template <typename TReply>  consteval Lumen::Bool IsScriptReply () noexcept
 /* */
 
 /** @brief Engine errors reach scripts directly or through FRuntimeError. */
-template <typename TError>  Lumen::Script::FScriptError ToScriptError ( TError &&InError ) noexcept
+template <typename TError> Lumen::Script::FScriptError ToScriptError ( TError &&InError ) noexcept
 {
     using FBare = std::remove_cvref_t<TError>;
     const Lumen::Internal::TErrorTag<Lumen::Script::FScriptError> ScriptTag{};
@@ -75,8 +75,7 @@ template <typename TError>  Lumen::Script::FScriptError ToScriptError ( TError &
 
 /* */
 
-template <typename TReply>
- Lumen::Script::TScriptResult<Lumen::Script::FValue> MarshalReply ( TReply &&InReply ) noexcept
+template <typename TReply> Lumen::Script::TScriptResult<Lumen::Script::FValue> MarshalReply ( TReply &&InReply ) noexcept
 {
     using FBare = std::remove_cvref_t<TReply>;
 
@@ -105,8 +104,8 @@ template <typename TReply>
 
 /** @brief A null payload means "all defaults", so a topic can be called without "{}". */
 template <CScriptPayload TPayload>
- Lumen::Script::TScriptResult<TPayload> ReadPayload ( const Lumen::Script::FValue &InPayload,
-                                                                   Lumen::Script::FCallArena &InArena ) noexcept
+Lumen::Script::TScriptResult<TPayload> ReadPayload ( const Lumen::Script::FValue &InPayload,
+                                                     Lumen::Script::FCallArena &InArena ) noexcept
 {
     if ( InPayload.Kind == Lumen::Parser::EValueKind::Null )
     {
@@ -117,8 +116,8 @@ template <CScriptPayload TPayload>
 
 /* */
 
- inline Lumen::Script::FScriptError MakeUnavailableTopic ( const Lumen::FStringView InTopic,
-                                                                        const Lumen::FStringView InReason ) noexcept
+inline Lumen::Script::FScriptError MakeUnavailableTopic ( const Lumen::FStringView InTopic,
+                                                          const Lumen::FStringView InReason ) noexcept
 {
     return Lumen::Script::FScriptError{ .Code    = Lumen::Script::EScriptErrorCode::Unavailable,
                                         .Message = std::format( "{}: {}", InTopic, InReason ) };
@@ -128,12 +127,11 @@ template <CScriptPayload TPayload>
 
 template <typename TRequest, typename TReply, typename TBus> struct TRequestScriptCodec
 {
-     static Lumen::Script::TScriptResult<Lumen::Script::FValue>
-    Request ( TBus &InBus,
-              const Lumen::FStringView InTopic,
-              const Lumen::Runtime::FBusRequestContext &InContext,
-              const Lumen::Script::FValue &InPayload,
-              Lumen::Script::FCallArena &InArena ) noexcept
+    static Lumen::Script::TScriptResult<Lumen::Script::FValue> Request ( TBus &InBus,
+                                                                         const Lumen::FStringView InTopic,
+                                                                         const Lumen::Runtime::FBusRequestContext &InContext,
+                                                                         const Lumen::Script::FValue &InPayload,
+                                                                         Lumen::Script::FCallArena &InArena ) noexcept
     {
         LUMEN_EXPECT( Payload, ReadPayload<TRequest>( InPayload, InArena ) );
         auto Reply = InBus.Request( Lumen::Runtime::TBusRequestTopic<TRequest, TReply>{ .Name = InTopic }, Payload, InContext );
@@ -155,7 +153,7 @@ template <typename TRequest, typename TReply, typename TBus> struct TRequestScri
 
     /* */
 
-     static Lumen::Script::FValue Schema () noexcept
+    static Lumen::Script::FValue Schema () noexcept
     {
         return Lumen::Script::DescribeType<TRequest>();
     }
@@ -173,10 +171,10 @@ template <typename TRequest, typename TReply, typename TBus> struct TRequestScri
 
 template <typename TPayload, typename TBus> struct TCommandScriptCodec
 {
-     static Lumen::Script::TScriptResult<void> Send ( TBus &InBus,
-                                                                   const Lumen::FStringView InTopic,
-                                                                   const Lumen::Script::FValue &InPayload,
-                                                                   Lumen::Script::FCallArena &InArena ) noexcept
+    static Lumen::Script::TScriptResult<void> Send ( TBus &InBus,
+                                                     const Lumen::FStringView InTopic,
+                                                     const Lumen::Script::FValue &InPayload,
+                                                     Lumen::Script::FCallArena &InArena ) noexcept
     {
         LUMEN_EXPECT( Payload, ReadPayload<TPayload>( InPayload, InArena ) );
         if ( not InBus.Send( Lumen::Runtime::TBusCommandTopic<TPayload>{ .Name = InTopic }, Payload ) ) [[unlikely]]
@@ -188,7 +186,7 @@ template <typename TPayload, typename TBus> struct TCommandScriptCodec
 
     /* */
 
-     static Lumen::Script::FValue Schema () noexcept
+    static Lumen::Script::FValue Schema () noexcept
     {
         return Lumen::Script::DescribeType<TPayload>();
     }
@@ -224,7 +222,7 @@ template <typename TPayload, typename TBus> struct TEventScriptCodec
 
     /* */
 
-     static Lumen::Script::TScriptResult<Lumen::Runtime::FScriptSubscription>
+    static Lumen::Script::TScriptResult<Lumen::Runtime::FScriptSubscription>
     Subscribe ( TBus &InBus,
                 const Lumen::FStringView InTopic,
                 const Lumen::FStringView InOwner,
@@ -253,7 +251,7 @@ template <typename TPayload, typename TBus> struct TEventScriptCodec
 
     /* */
 
-     static Lumen::Script::FValue Schema () noexcept
+    static Lumen::Script::FValue Schema () noexcept
     {
         return Lumen::Script::DescribeType<TPayload>();
     }

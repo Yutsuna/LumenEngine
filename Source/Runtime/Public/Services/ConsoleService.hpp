@@ -102,6 +102,15 @@ struct FConsoleOutputLine final
 };
 
 /**
+ * @struct FConsoleClear
+ * @brief Asks the console view to drop what it has displayed so far.
+ */
+struct FConsoleClear final
+{
+    /* */
+};
+
+/**
  * @struct FConsoleToggle
  * @brief Asks the console view to open or close.
  */
@@ -153,6 +162,11 @@ namespace Topics
         /** @brief Every line the console appends, in order. */
         inline constexpr Runtime::TBusEventTopic<FConsoleOutputLine> Output = {
             .Name = "Console.Output",
+        };
+
+        /** @brief Empties the console view; sent by the `clear` command. */
+        inline constexpr Runtime::TBusCommandTopic<FConsoleClear> Clear = {
+            .Name = "Console.Clear",
         };
 
         /** @brief Opens or closes the console view. */

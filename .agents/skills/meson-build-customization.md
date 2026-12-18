@@ -89,7 +89,7 @@ supported declaration mechanism rather than a callable helper.
 | `Tests` | `Tests:23,54` | Test source dir + custom-main detection | `'Tests'` | `RHI:53` |
 | `Benchmarks` | `Benchmarks:21,52` | Benchmark source dir + custom-main detection | `'Benchmarks'` | `Scene:13` |
 | `PrivateDepends` | `Private:104-112`; `Benchmarks:17` | Compiled/linked into the module and its tests/benchmarks, but excluded from `declare_dependency()`: clients cannot see the dep | `[]` | `Renderer:15` `['RHI','RHIOpenGL']` |
-| `Plugins` | `Private` (dependency resolution) | `Game` only: names of `Type` `'Plugin'` modules linked whole into the executable and its tests. An unknown name, or a plugin whose required plugin is not listed, is a configure error | `[]` (`LumenGameDefinition`) | none in-tree |
+| `Plugins` | `Private` (dependency resolution) | `Game` only: names of `Type` `'Plugin'` modules linked whole into the executable and its tests. An unknown name, or a plugin whose required plugin is not listed, is a configure error | `['DevConsole']` unless `enable_console` is false (`LumenGameDefinition`) | `Scripts/Meson/meson.build` |
 | `Depends` | `Private:17,92-100`; `Benchmarks:17,72-74` | Internal module deps resolved from `GlobalModules`; missing dep → `error()` at `Private:93-97`; also guards benchmark Core auto-link | `[]` | `RHI:54` `['Core']` (Maths types are part of Core, not a module) |
 | `ExternalDeps` | `Private:116-117` | Appended to `ResolvedDependencies` (pkg-config / `dependency()` objects) | `[]` | `AppCore:9,20` (`sdl3`, `required : true`); `RHIOpenGL:9-32`; `RHIVulkan:7-11,21` |
 | `ExtraTestSources` | `Tests:43` | Adds `files()` objects to discovered test sources | `[]` | `RHIOpenGL:34-50`; `Renderer:16` |
@@ -264,7 +264,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | --- | --- | --- |
 | `project()` | `meson.build:6-18` | `'Lumen'`, `'cpp'`, `'c'`; `default_options`; `meson_version : '>=1.10'`. The version comes from `Scripts/Linux/Nix/package.nix:8` reading `VERSION.md` |
 | `add_project_arguments('-freflection', language : 'cpp')` | `meson.build:20` | project-wide; tooling strips it (`.clangd`) |
-| `option()` | `meson.options:6-8` | `enable_testing`, `enable_benchmarking`, `enable_lto` |
+| `option()` | `meson.options:6-9` | `enable_testing`, `enable_benchmarking`, `enable_script_bridge`, `enable_console`, `enable_lto` |
 | `get_option()` | `Meson:31,37` (`buildtype`, `optimization`), `Tests:13`, `Benchmarks:10`, `Private:346` (`bindir`) | `enable_lto` has no consumer |
 | `subdir()` / `subdir_done()` | `meson.build:22-24`; `Source:6,33,52-55`; `Tests:13-15`, `Benchmarks:10-12` | `subdir_done()` is the option-off early exit |
 | `foreach` / `endforeach` | `Source:31-38,44-50`; `Public:9-24`; `Private:13-426`; `Tests:17-150`; `Benchmarks:14-97`; `RHIOpenGL:10-15` | None |
@@ -321,7 +321,8 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | `dependency(..., required : false)` + `.found()` | `RHIOpenGL:10-15`; `RHIVulkan:6-11` | optional backends; flags only when pkg-config finds them |
 | `get_option('enable_testing')` | `Tests:13-15` | `subdir_done()` when false |
 | `get_option('enable_benchmarking')` | `Benchmarks:10-12` | `subdir_done()` when false; `Scripts/Windows/BuildMeson.ps1` enables it for release only |
-| `enable_lto` | declared `meson.options:8` | **no consumer**: no `get_option('enable_lto')` and no `b_lto` anywhere. Do not promise `-Denable_lto` changes linking |
+| `get_option('enable_console')` | `Source/meson.build` (adds `DevConsole` to `ModuleNames`), `Scripts/Meson/meson.build` (the games' `Plugins`) | with `false` the plugin is neither built nor linked |
+| `enable_lto` | declared `meson.options` | **no consumer**: no `get_option('enable_lto')` and no `b_lto` anywhere. Do not promise `-Denable_lto` changes linking |
 | project defaults | `meson.build:11-17` | `cpp_std=c++26`, `c_std=c23`, `default_library=shared`, `warning_level=0`, `b_ndebug=if-release` |
 
 ## 7. Tests and benchmarks wiring

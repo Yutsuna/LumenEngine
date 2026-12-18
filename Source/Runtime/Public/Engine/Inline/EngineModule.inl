@@ -260,6 +260,14 @@ inline Lumen::Runtime::FEngineModule::FProviderScope Lumen::Runtime::FEngineModu
 
 /* */
 
+inline void Lumen::Runtime::FEngineModule::FProviderScope::Release (
+    const TBusCommandTopic<Lumen::FServiceOwnerRelease> &InReleaseTopic ) noexcept
+{
+    Module->ReleaseProviderRegistration( InReleaseTopic.Name );
+}
+
+/* */
+
 template <typename TRequest>
 Lumen::Runtime::TRuntimeResult<Lumen::Bool>
 Lumen::Runtime::FEngineModule::FProviderScope::Register ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,

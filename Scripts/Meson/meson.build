@@ -9,5 +9,5 @@ LumenGameDefinition = {
     'Public' : 'Public',
     'Depends' : ['Core', 'Scene', 'Renderer', 'Runtime', 'Launch', 'Shaders'],
     # Modules of Type 'Plugin' linked whole into the game executable and its tests.
-    'Plugins' : [],
+    'Plugins' : get_option('enable_console') ? ['DevConsole'] : [],
 }
