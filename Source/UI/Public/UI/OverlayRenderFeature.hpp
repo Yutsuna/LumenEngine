@@ -61,6 +61,7 @@ namespace UI
         [[nodiscard]] static FShaderSetResult LoadShaders () noexcept;
 
         /**
+         * @brief Binds the shader set, atlas and frame mailbox the feature draws from.
          * @param InShaders Compiled overlay program (vertex then pixel stage).
          * @param InAtlas Atlas uploaded once at Initialize.
          * @param InFrames Mailbox written by the producer; the feature is its only reader.

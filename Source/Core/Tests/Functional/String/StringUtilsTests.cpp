@@ -464,6 +464,20 @@ namespace
         LUMEN_CHECK_EQ( Out, FString( "18446744073709551615" ) );
     }
 
+    LUMEN_TEST( CoreStringUtils, AppendLine )
+    {
+        FString Out;
+
+        AppendLine( Out, "first" );
+        LUMEN_CHECK_EQ( Out, FString( "first" ) );
+
+        AppendLine( Out, "second" );
+        LUMEN_CHECK_EQ( Out, FString( "first\nsecond" ) );
+
+        AppendLine( Out, "" );
+        LUMEN_CHECK_EQ( Out, FString( "first\nsecond\n" ) );
+    }
+
     LUMEN_TEST( CoreStringUtils, AppendJsonQuotedString )
     {
         FString Out;

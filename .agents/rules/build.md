@@ -99,8 +99,9 @@ intentionally touching one tree with different flags.
   of `.envrc`; keep the two in sync.
 - clangd cannot parse reflection code; `.clangd` strips `-freflection` for
   tooling. Don't "fix" that config by adding it back.
-- `meson.options`: `enable_testing`, `enable_benchmarking`, `enable_script_bridge`,
-  `enable_console` (default true; `false` builds and links no `DevConsole` plugin),
+- `meson.options`: `enable_testing`, `enable_benchmarking`,
+  `enable_script_bridge` (default true; `false` installs no bus codecs and builds and links no `Scripting`
+  plugin), `enable_console` (default true; `false` builds and links no `DevConsole` plugin),
   `enable_lto` (declared, release-oriented, default false: but **no meson
   file consumes it yet**, so `-Denable_lto` currently changes nothing; see
   `skills/meson-build-customization.md`).

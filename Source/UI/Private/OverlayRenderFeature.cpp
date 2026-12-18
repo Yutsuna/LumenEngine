@@ -5,11 +5,13 @@
 
 #include <UI/OverlayRenderFeature.hpp>
 
+#include <OverlayRect.hpp>
+
 #include <Filesystem/Path.hpp>
 
-#include <Renderer/Execution/RenderFrameBuilder.hpp>
+#include <Maths/Scalar.hpp>
 
-#include <algorithm>
+#include <Renderer/Execution/RenderFrameBuilder.hpp>
 
 /**
  * Private
@@ -28,27 +30,13 @@ constexpr Lumen::FStringView OverlayProgramsDirectory = "Lumen/Overlay/Programs"
 constexpr Lumen::FStringView OverlayBlockName         = "LumenOverlay";
 constexpr Lumen::FStringView OverlayBlockInstance     = "Frame";
 
+/* */
+
 /** @return The bytes of InCount contiguous objects starting at InData. */
 template <typename TObject>
 [[nodiscard]] Lumen::TSpan<const Lumen::Byte> BytesOf ( const TObject *const InData, const Lumen::USize InCount ) noexcept
 {
     return Lumen::AsBytes( Lumen::TSpan<const TObject>( InData, InCount ) );
-}
-
-/** @return InRect clipped to the target, or an empty rectangle when nothing of it remains. */
-[[nodiscard]] Lumen::FRenderRect2D ClipToTarget ( const Lumen::FRenderRect2D &InRect,
-                                                  const Lumen::FRenderExtent3D &InExtent ) noexcept
-{
-    const Lumen::Int32 Left = std::max( InRect.X, 0 );
-    const Lumen::Int32 Top  = std::max( InRect.Y, 0 );
-    const Lumen::Int32 Right =
-        std::min( InRect.X + static_cast<Lumen::Int32>( InRect.Width ), static_cast<Lumen::Int32>( InExtent.Width ) );
-    const Lumen::Int32 Bottom =
-        std::min( InRect.Y + static_cast<Lumen::Int32>( InRect.Height ), static_cast<Lumen::Int32>( InExtent.Height ) );
-    return { .X      = Left,
-             .Y      = Top,
-             .Width  = Right > Left ? static_cast<Lumen::UInt32>( Right - Left ) : 0U,
-             .Height = Bottom > Top ? static_cast<Lumen::UInt32>( Bottom - Top ) : 0U };
 }
 
 } // namespace
@@ -173,6 +161,11 @@ Lumen::FRenderExtensionExpected Lumen::UI::FOverlayRenderFeature::Initialize ( I
 Lumen::FRenderExtensionExpected
 Lumen::UI::FOverlayRenderFeature::Record ( const FRenderFrameExtensionContext &InContext ) noexcept
 {
+    if ( not Frames ) [[unlikely]]
+    {
+        return MakeRenderRecordFailed( "The overlay feature was recorded without a frame mailbox." );
+    }
+
     /**
      * INFO: Only this thread swaps the read side. Without a newer frame the previous one stays in the read slot,
      *       so a layer keeps showing until it is replaced.
@@ -223,7 +216,7 @@ Lumen::UI::FOverlayRenderFeature::Record ( const FRenderFrameExtensionContext &I
         for ( const FOverlayDraw &Draw : Frame.Draws )
         {
             const FRenderRect2D Full{ .X = 0, .Y = 0, .Width = Extent.Width, .Height = Extent.Height };
-            const FRenderRect2D Scissor = Draw.bScissored ? ClipToTarget( Draw.Scissor, Extent ) : Full;
+            const FRenderRect2D Scissor = Draw.bScissored ? IntersectRects( Draw.Scissor, Full ) : Full;
             if ( Scissor.Width == 0U or Scissor.Height == 0U or Draw.IndexCount == 0U )
             {
                 continue;
@@ -245,7 +238,7 @@ Lumen::FRenderExtensionExpected Lumen::UI::FOverlayRenderFeature::EnsureCapacity
 {
     if ( not VertexBuffer or InFrame.Vertices.size() > VertexCapacity )
     {
-        USize Capacity = std::max( VertexCapacity, InitialVertexCapacity );
+        USize Capacity = Maths::Max( VertexCapacity, InitialVertexCapacity );
         while ( Capacity < InFrame.Vertices.size() )
         {
             Capacity *= 2ULL;
@@ -256,7 +249,7 @@ Lumen::FRenderExtensionExpected Lumen::UI::FOverlayRenderFeature::EnsureCapacity
     }
     if ( not IndexBuffer or InFrame.Indices.size() > IndexCapacity )
     {
-        USize Capacity = std::max( IndexCapacity, InitialIndexCapacity );
+        USize Capacity = Maths::Max( IndexCapacity, InitialIndexCapacity );
         while ( Capacity < InFrame.Indices.size() )
         {
             Capacity *= 2ULL;

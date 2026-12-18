@@ -65,7 +65,7 @@ LUMEN_TEST( OverlayLayerStack, EqualOrdersKeepTheFirstSubmissionOrder )
     Stack.Submit( MakeLayer( "First", 0, 1.0F, 1U ) );
     Stack.Submit( MakeLayer( "Second", 0, 2.0F, 1U ) );
     Stack.Submit( MakeLayer( "Third", 0, 3.0F, 1U ) );
-    Stack.Submit( MakeLayer( "First", 0, 11.0F, 1U ) ); /* replaced in place: keeps its rank */
+    Stack.Submit( MakeLayer( "First", 0, 11.0F, 1U ) ); /** NOTE: Replaced in place: keeps its rank. */
 
     UI::FRenderOverlayFrame Merged;
     Stack.Merge( Merged );
@@ -91,7 +91,9 @@ LUMEN_TEST( OverlayLayerStack, MergingRebasesIndicesAndDraws )
     LUMEN_CHECK_EQ( Merged.Draws[1].FirstIndex, 12U );
     LUMEN_CHECK_EQ( Merged.Draws[1].IndexCount, 18U );
 
-    /** INFO: Every draw reads only the vertices of its own layer. */
+    /**
+     * INFO: Every draw reads only the vertices of its own layer.
+     */
     for ( USize Draw = 0ULL; Draw < Merged.Draws.size(); ++Draw )
     {
         const Float32 Marker = MarkerOfDraw( Merged, Draw );

@@ -96,7 +96,7 @@ Lumen::DevConsole::FConsoleSessionCommands::OnHistory ( const Runtime::FConsoleN
     FString Text;
     for ( USize Index = 0ULL; Index < Lines.size(); ++Index )
     {
-        AppendConsoleLine( Text, std::format( "{:>4}  {}", Index + 1ULL, Lines[Index] ) );
+        AppendLine( Text, std::format( "{:>4}  {}", Index + 1ULL, Lines[Index] ) );
     }
     return Text;
 }
@@ -127,7 +127,7 @@ Lumen::DevConsole::FConsoleSessionCommands::OnExec ( const FExecArguments &InArg
         FConsoleExecution Execution = Interpreter.Execute( Line.Text );
         for ( const FString &Answer : Execution.Answers )
         {
-            AppendConsoleLine( Output, Answer );
+            AppendLine( Output, Answer );
         }
         if ( Execution.Error )
         {

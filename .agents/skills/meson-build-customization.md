@@ -89,7 +89,7 @@ supported declaration mechanism rather than a callable helper.
 | `Tests` | `Tests:23,54` | Test source dir + custom-main detection | `'Tests'` | `RHI:53` |
 | `Benchmarks` | `Benchmarks:21,52` | Benchmark source dir + custom-main detection | `'Benchmarks'` | `Scene:13` |
 | `PrivateDepends` | `Private:104-112`; `Benchmarks:17` | Compiled/linked into the module and its tests/benchmarks, but excluded from `declare_dependency()`: clients cannot see the dep | `[]` | `Renderer:15` `['RHI','RHIOpenGL']` |
-| `Plugins` | `Private` (dependency resolution) | `Game` only: names of `Type` `'Plugin'` modules linked whole into the executable and its tests. An unknown name, or a plugin whose required plugin is not listed, is a configure error | `['DevConsole']` unless `enable_console` is false (`LumenGameDefinition`) | `Scripts/Meson/meson.build` |
+| `Plugins` | `Private` (dependency resolution) | `Game` only: names of `Type` `'Plugin'` modules linked whole into the executable and its tests. An unknown name, or a plugin whose required plugin is not listed, is a configure error | `['UI']`, plus `DevConsole` unless `enable_console` is false and `Scripting` unless `enable_script_bridge` is false (`GamePlugins` in `Scripts/Meson/meson.build`) | `Scripts/Meson/meson.build` |
 | `Depends` | `Private:17,92-100`; `Benchmarks:17,72-74` | Internal module deps resolved from `GlobalModules`; missing dep → `error()` at `Private:93-97`; also guards benchmark Core auto-link | `[]` | `RHI:54` `['Core']` (Maths types are part of Core, not a module) |
 | `ExternalDeps` | `Private:116-117` | Appended to `ResolvedDependencies` (pkg-config / `dependency()` objects) | `[]` | `AppCore:9,20` (`sdl3`, `required : true`); `RHIOpenGL:9-32`; `RHIVulkan:7-11,21` |
 | `ExtraTestSources` | `Tests:43` | Adds `files()` objects to discovered test sources | `[]` | `RHIOpenGL:34-50`; `Renderer:16` |
@@ -322,6 +322,8 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | `get_option('enable_testing')` | `Tests:13-15` | `subdir_done()` when false |
 | `get_option('enable_benchmarking')` | `Benchmarks:10-12` | `subdir_done()` when false; `Scripts/Windows/BuildMeson.ps1` enables it for release only |
 | `get_option('enable_console')` | `Source/meson.build` (adds `DevConsole` to `ModuleNames`), `Scripts/Meson/meson.build` (the games' `Plugins`) | with `false` the plugin is neither built nor linked |
+| `get_option('enable_script_bridge')` | `Source/meson.build` (adds `Scripting` to `ModuleNames`), `Scripts/Meson/meson.build` (the games' `Plugins`), `Source/Meson/meson.build` (`-DLUMEN_WITH_SCRIPT_BRIDGE`) | with `false` no bus codec is installed and the plugin is neither built nor linked |
+| `get_option('enable_console')` | `Source/Scripting/meson.build` | `Scripting` lists `DevConsole` in `Depends` only when it is on, so the console starts first |
 | `enable_lto` | declared `meson.options` | **no consumer**: no `get_option('enable_lto')` and no `b_lto` anywhere. Do not promise `-Denable_lto` changes linking |
 | project defaults | `meson.build:11-17` | `cpp_std=c++26`, `c_std=c23`, `default_library=shared`, `warning_level=0`, `b_ndebug=if-release` |
 

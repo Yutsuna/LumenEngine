@@ -21,7 +21,9 @@ void Lumen::UI::FOverlayLayerStack::Submit ( const FOverlayLayer &InLayer ) noex
 
     if ( Existing != nullptr )
     {
-        /** INFO: Assignment reuses the capacity of the previous frame of this layer. */
+        /**
+         * INFO: Assignment reuses the capacity of the previous frame of this layer.
+         */
         Existing->Frame = InLayer.Frame;
         if ( Existing->Order != InLayer.Order )
         {

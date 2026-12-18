@@ -27,9 +27,6 @@ namespace DevConsole
      */
     [[nodiscard]] FString FormatConsoleValue ( const Script::FValue &InValue ) noexcept;
 
-    /** @brief Appends one line to InOutText, separated from previous lines by a single '\n'. */
-    void AppendConsoleLine ( FString &InOutText, FStringView InLine ) noexcept;
-
     /** @brief Joins InLines with a single '\n' between consecutive lines. */
     [[nodiscard]] FString JoinConsoleLines ( TSpan<const FString> InLines ) noexcept;
 

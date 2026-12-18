@@ -54,7 +54,9 @@ namespace UI
      */
     struct FOverlayFontRequest final
     {
-        /** INFO: Empty means the font configured for the overlay. */
+        /**
+         * INFO: Empty means the font configured for the overlay.
+         */
         FString FontPath;
     };
 

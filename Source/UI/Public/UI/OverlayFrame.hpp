@@ -46,7 +46,9 @@ namespace UI
         UInt32 FirstIndex = 0U;
         UInt32 IndexCount = 0U;
 
-        /** INFO: Ignored while bScissored is false: the draw then covers the whole target. */
+        /**
+         * INFO: Ignored while bScissored is false: the draw then covers the whole target.
+         */
         FRenderRect2D Scissor{};
         Bool bScissored = false;
     };

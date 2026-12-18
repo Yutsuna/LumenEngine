@@ -7,13 +7,18 @@
 
 #include <Algo/ForEach.hpp>
 
+#include <Core/NonCopyable.hpp>
+
 #include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
+
+#include <Maths/Scalar.hpp>
+
+#include <String/StringUtils.hpp>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-#include <algorithm>
 #include <cmath>
 #include <format>
 
@@ -32,22 +37,23 @@ constexpr Lumen::UInt32 MinPixelHeight    = 4U;
 constexpr Lumen::UInt32 MaxPixelHeight    = 256U;
 constexpr Lumen::UInt32 MinTextureSize    = 64U;
 
+/* */
+
 /** @brief Whether the baked set holds InCodePoint: Basic Latin, Latin-1 Supplement and Latin Extended-A/B. */
 [[nodiscard]] constexpr Lumen::Bool IsBakedRange ( const Lumen::UInt32 InCodePoint ) noexcept
 {
-    const Lumen::Bool bControl = InCodePoint >= 0x7FU and InCodePoint <= 0x9FU;
-    return InCodePoint >= FirstCodePoint and InCodePoint <= LastCodePoint and not bControl;
+    return InCodePoint >= FirstCodePoint and InCodePoint <= LastCodePoint and not Lumen::IsControlCodePoint( InCodePoint );
 }
+
+/* */
 
 /**
  * @struct FFreeTypeSession
  * @brief Owns the library and the face of one bake.
  */
-struct FFreeTypeSession final
+struct FFreeTypeSession final : public Lumen::FNonCopyable
 {
-    FFreeTypeSession () noexcept                            = default;
-    FFreeTypeSession ( const FFreeTypeSession & )           = delete;
-    FFreeTypeSession &operator=( const FFreeTypeSession & ) = delete;
+    FFreeTypeSession () noexcept = default;
 
     ~FFreeTypeSession () noexcept
     {
@@ -65,6 +71,8 @@ struct FFreeTypeSession final
     FT_Face Face       = nullptr;
 };
 
+/* */
+
 /**
  * @struct FRasterGlyph
  * @brief One rendered glyph waiting for its place in the atlas.
@@ -78,6 +86,8 @@ struct FRasterGlyph final
     Lumen::UInt32 Height    = 0U;
     Lumen::TVector<Lumen::Byte> Coverage;
 };
+
+/* */
 
 /** @brief Renders glyph InGlyphIndex of the sized face and copies its coverage out of FreeType's scratch bitmap. */
 [[nodiscard]] Lumen::Bool
@@ -101,9 +111,15 @@ Rasterize ( FT_Face InFace, const FT_UInt InGlyphIndex, const Lumen::UInt32 InCo
     OutGlyph.Height    = Slot->bitmap.rows;
     OutGlyph.Coverage.assign( static_cast<Lumen::USize>( OutGlyph.Width ) * OutGlyph.Height, Lumen::Byte{ 0U } );
 
+    /**
+     * INFO: A negative pitch means bottom-up rows in memory, so the top row is read from the last stored row.
+     */
+    const Lumen::ISize Pitch    = static_cast<Lumen::ISize>( Slot->bitmap.pitch );
+    const Lumen::ISize RowPitch = Pitch >= 0 ? Pitch : -Pitch;
     for ( Lumen::UInt32 Row = 0U; Row < OutGlyph.Height; ++Row )
     {
-        const unsigned char *const Source = Slot->bitmap.buffer + static_cast<Lumen::ISize>( Row ) * Slot->bitmap.pitch;
+        const Lumen::UInt32 StoredRow   = Pitch >= 0 ? Row : OutGlyph.Height - 1U - Row;
+        const Lumen::Byte *const Source = Slot->bitmap.buffer + static_cast<Lumen::ISize>( StoredRow ) * RowPitch;
         for ( Lumen::UInt32 Column = 0U; Column < OutGlyph.Width; ++Column )
         {
             OutGlyph.Coverage[static_cast<Lumen::USize>( Row ) * OutGlyph.Width + Column] =
@@ -112,6 +128,8 @@ Rasterize ( FT_Face InFace, const FT_UInt InGlyphIndex, const Lumen::UInt32 InCo
     }
     return true;
 }
+
+/* */
 
 /** @return InValue in 26.6 fixed point rounded up to whole pixels. */
 [[nodiscard]] Lumen::UInt32 CeilPixels ( const FT_Pos InValue ) noexcept
@@ -196,7 +214,7 @@ Lumen::UI::FFontAtlas::BakeFromMemory ( const TSpan<const Byte> InFontBytes, con
     const FT_Size_Metrics &Size = Face->size->metrics;
     const UInt32 Ascent         = CeilPixels( Size.ascender );
     const UInt32 Descent        = CeilPixels( -Size.descender );
-    const UInt32 LineHeight     = std::max( CeilPixels( Size.height ), Ascent + Descent );
+    const UInt32 LineHeight     = Maths::Max( CeilPixels( Size.height ), Ascent + Descent );
 
     /**
      * INFO: A monospace font gives every glyph the same advance, so the 'M' advance stands for all of them.
@@ -244,21 +262,20 @@ Lumen::UI::FFontAtlas::BakeFromMemory ( const TSpan<const Byte> InFontBytes, con
     UInt32 CellHeight = LineHeight;
     Algo::ForEach( Rasters, [&CellWidth, &CellHeight] ( const FRasterGlyph &InRaster ) noexcept
     {
-        CellWidth  = std::max( CellWidth, InRaster.Width );
-        CellHeight = std::max( CellHeight, InRaster.Height );
+        CellWidth  = Maths::Max( CellWidth, InRaster.Width );
+        CellHeight = Maths::Max( CellHeight, InRaster.Height );
     } );
-    CellWidth  = std::max( { CellWidth, FallbackRaster.Width, 1U } ) + 2U * CellPadding;
-    CellHeight = std::max( { CellHeight, FallbackRaster.Height, 1U } ) + 2U * CellPadding;
+    CellWidth  = Maths::Max( Maths::Max( CellWidth, FallbackRaster.Width ), 1U ) + 2U * CellPadding;
+    CellHeight = Maths::Max( Maths::Max( CellHeight, FallbackRaster.Height ), 1U ) + 2U * CellPadding;
 
     /**
      * INFO: Cell zero is the fully covered block; the glyph cells follow, the fallback last.
      */
     const USize CellCount = Rasters.size() + 2ULL;
-    const UInt32 Columns  = std::max(
-        1U,
-        std::min( InDesc.MaxTextureSize / CellWidth,
-                  static_cast<UInt32>( std::ceil( std::sqrt( static_cast<Float64>( CellCount ) * CellHeight / CellWidth ) ) ) ) );
-    const UInt32 Rows = static_cast<UInt32>( ( CellCount + Columns - 1U ) / Columns );
+    const UInt32 Columns  = Maths::Max( 1U, Maths::Min( InDesc.MaxTextureSize / CellWidth,
+                                                        static_cast<UInt32>( std::ceil( std::sqrt(
+                                                            static_cast<Float64>( CellCount ) * CellHeight / CellWidth ) ) ) ) );
+    const UInt32 Rows     = static_cast<UInt32>( ( CellCount + Columns - 1U ) / Columns );
 
     FFontAtlas Atlas;
     Atlas.Width  = Columns * CellWidth;
@@ -366,7 +383,8 @@ Lumen::Maths::FVec2f Lumen::UI::FFontAtlas::GetSolidUV () const noexcept
 
 Lumen::Bool Lumen::UI::FFontAtlas::HasGlyph ( const UInt32 InCodePoint ) const noexcept
 {
-    return IsBakedRange( InCodePoint ) and Glyphs[InCodePoint - FirstCodePoint].bBaked;
+    return IsBakedRange( InCodePoint ) and InCodePoint - FirstCodePoint < Glyphs.size() and
+           Glyphs[InCodePoint - FirstCodePoint].bBaked;
 }
 
 /* */
