@@ -251,8 +251,9 @@ All target construction is in `Source/Meson/Private/meson.build`.
   plugins, comma-separated; the Runtime starts them first).
 - Only another plugin may name it in `Depends`/`PrivateDepends`; a game lists it in
   `Plugins`, which links it `link_whole` so its registrar survives. Declare it in
-  `ModuleNames` after its dependencies. Its own tests link it (and the plugins it
-  requires) whole.
+  `ModuleNames` after its dependencies. Its own tests link it whole, with every plugin it
+  requires directly or through another plugin (`AllRequiredPlugins`); a game listing it must
+  list those too.
 
 Any other string triggers `error('Unknown module type: …')` (`Private:415-416`).
 
