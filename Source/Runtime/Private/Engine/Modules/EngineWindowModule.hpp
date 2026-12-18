@@ -39,7 +39,7 @@ namespace Runtime
 
     private:
 
-        void OnNativeWindowResized ( const FGenericWindow *const &InWindow ) noexcept;
+        void OnNativeWindowMetricsChanged ( const FGenericWindow *const &InWindow ) noexcept;
         void OnSetTitle ( const FBusRequestContext &, const FStringView &InTitle ) noexcept;
         void PublishState () noexcept;
 
