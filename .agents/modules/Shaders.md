@@ -67,6 +67,13 @@ deduplication). The std430/std140 offsets in the
 `.glsl` contracts mirror the `FPacked*`/`FFrameParams` structs of
 `Renderer/PathTracing/PathTracingConstants.hpp`.
 
+## Overlay program
+
+`Private/Lumen/Overlay/` holds the 2D overlay program of the `UI` plugin: `Layout/Frame.glsl` (attribute
+locations, atlas binding 0, the std140 `LumenOverlay` block: `Scale`, `Offset`) included by both stages of
+`Programs/` (`Overlay.vert`, `Overlay.frag`). It is `Private/`: packaged beside every binary, loaded by
+directory scan from `modules/UI.md`; no C++ names a file of it.
+
 ## Boundary contract
 
 - **No embedded GLSL anywhere else (hard rule, see Role):** no other module

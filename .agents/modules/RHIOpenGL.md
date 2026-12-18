@@ -129,6 +129,10 @@ on failure.
   trip), which exposed and now locks a wrong `GL_PIXEL_PACK_BUFFER` constant
   (`0x88ED`, the *_BINDING query token, instead of `0x88EB`) in `Loader/GLSpec.hpp`:
   every readback copy failed with `GL_INVALID_ENUM` and returned zeros.
+  Buffer/texture copies also set `GL_UNPACK_ALIGNMENT` / `GL_PACK_ALIGNMENT` to 1 around the transfer:
+  the RHI packs rows tightly (`RowLength` pixels), and GL's default 4-byte alignment sheared 1, 2 and 3
+  byte formats whose width is not a multiple of 4 (found by the `UI` overlay tests, which upload an R8
+  atlas and read the drawn image back).
 - **Build/verification:** reconfigure the trees with
   `Scripts/Windows/BuildMeson.ps1` / `Scripts/Linux/BuildMeson.bash` when
   adding a `.cpp`; every configured
