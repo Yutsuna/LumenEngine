@@ -108,7 +108,7 @@ intentionally touching one tree with different flags.
   and compiles out in Release. Keep Debug assertion-enabled when testing
   preconditions.
 - Nix devshell (Linux/macOS; `Scripts/Linux/Nix/shell.nix`, `Scripts/Linux/Nix/deps.nix`): GCC, Meson, Ninja, SDL3,
-  Vulkan loader/headers, clang-tools, shaderc, spirv-tools and spirv-cross;
+  FreeType, Vulkan loader/headers, clang-tools, shaderc, spirv-tools and spirv-cross;
   exports `LD_LIBRARY_PATH`, sets `VK_LAYER_PATH` to validation layers, links
   with `mold`. Shader tooling is available there; no shader generation target
   exists yet.

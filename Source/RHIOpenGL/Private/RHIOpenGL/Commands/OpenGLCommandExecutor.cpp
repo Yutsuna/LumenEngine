@@ -33,6 +33,11 @@ namespace
 constexpr Lumen::RHIOpenGL::GLenum GlColorBuffer        = 0x1800U;
 constexpr Lumen::RHIOpenGL::GLenum GlDepthStencilBuffer = 0x1881U;
 constexpr Lumen::RHIOpenGL::GLenum GlUnpackRowLength    = 0x0CF2U;
+constexpr Lumen::RHIOpenGL::GLenum GlUnpackAlignment    = 0x0CF5U;
+constexpr Lumen::RHIOpenGL::GLenum GlPackAlignment      = 0x0D05U;
+
+/** INFO: GL's initial row alignment, restored after a transfer that needed byte-packed rows. */
+constexpr Lumen::RHIOpenGL::GLint GlDefaultAlignment = 4;
 
 /** @brief Replay-local state that changes only while walking one stream. */
 struct FReplayState
@@ -277,11 +282,17 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
             const Lumen::UInt32 Rows              = InPayload.Height != 0U ? InPayload.Height : 1U;
             const Lumen::RHIOpenGL::GLsizei Bytes = static_cast<Lumen::RHIOpenGL::GLsizei>( RowPixels * Rows * BytesPerPixel );
             InState.State.BindBuffer( Lumen::RHIOpenGL::GlPixelPackBuffer, InPayload.Buffer );
+            /**
+             * INFO: The RHI contract packs rows tightly (RowLength pixels); GL's default 4-byte row alignment would
+             *       pad rows of 1, 2 or 3 byte formats whose width is not a multiple of 4.
+             */
+            InState.Dispatch.PixelStorei( GlPackAlignment, 1 );
             InState.Dispatch.PixelStorei( Lumen::RHIOpenGL::GlPackRowLength,
                                           static_cast<Lumen::RHIOpenGL::GLint>( InPayload.RowLength ) );
             InState.Dispatch.GetTextureImage( InPayload.Texture, InPayload.Level, InPayload.Format, InPayload.Type, Bytes,
                                               reinterpret_cast<void *>( static_cast<Lumen::UPtr>( InPayload.BufferOffset ) ) );
             InState.Dispatch.PixelStorei( Lumen::RHIOpenGL::GlPackRowLength, 0 );
+            InState.Dispatch.PixelStorei( GlPackAlignment, GlDefaultAlignment );
             InState.State.BindBuffer( Lumen::RHIOpenGL::GlPixelPackBuffer, 0U );
             return {};
         } );
@@ -300,6 +311,8 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
                     Lumen::RHI::ERHIErrorCondition::Command, "Three-dimensional buffer/texture transfers are unavailable." ) );
             }
             InState.State.BindBuffer( Lumen::RHIOpenGL::GlPixelUnpackBuffer, InPayload.Buffer );
+            /** INFO: Rows are tightly packed, whatever the format size (see the pack side above). */
+            InState.Dispatch.PixelStorei( GlUnpackAlignment, 1 );
             InState.Dispatch.PixelStorei( GlUnpackRowLength, static_cast<Lumen::RHIOpenGL::GLint>( InPayload.RowLength ) );
             InState.Dispatch.TextureSubImage2D(
                 InPayload.Texture, InPayload.Level, InPayload.X, InPayload.Y,
@@ -307,6 +320,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
                 static_cast<Lumen::RHIOpenGL::GLsizei>( InPayload.Height == 0U ? 1U : InPayload.Height ), InPayload.Format,
                 InPayload.Type, reinterpret_cast<const void *>( static_cast<Lumen::UPtr>( InPayload.BufferOffset ) ) );
             InState.Dispatch.PixelStorei( GlUnpackRowLength, 0 );
+            InState.Dispatch.PixelStorei( GlUnpackAlignment, GlDefaultAlignment );
             InState.State.BindBuffer( Lumen::RHIOpenGL::GlPixelUnpackBuffer, 0U );
             return {};
         } );
