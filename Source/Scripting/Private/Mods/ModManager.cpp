@@ -184,9 +184,15 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Unlo
         return UnknownMod( InName );
     }
 
-    /** INFO: A mod needs the mods it depends on: they leave after it, so unloading one unloads its dependents. */
+    /**
+     * INFO: A mod needs the mods it depends on: they leave after it, so unloading one unloads its dependents.
+     */
     const FString Name             = Entry->Descriptor.Name;
     const TVector<FString> Closure = DependentClosure( { Name } );
+    std::erase_if( PendingReload, [&Closure] ( const FString &InPending ) noexcept
+    {
+        return ContainsName( Closure, InPending );
+    } );
     FString Dependents;
     for ( auto Member = Closure.rbegin(); Member != Closure.rend(); ++Member )
     {
@@ -299,7 +305,9 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::New 
                        std::format( "the mod template is written for {}, not {}.", TemplateDescriptor.Language, InLanguage ) ) );
     }
 
-    /** INFO: Every file of the template is text; the name of the mod replaces its placeholder. */
+    /**
+     * INFO: Every file of the template is text; the name of the mod replaces its placeholder.
+     */
     TVector<Filesystem::FPath> Directories;
     TVector<Filesystem::FPath> Files;
     const auto Listed = FileSystem.ForEachEntry(
@@ -461,12 +469,8 @@ Lumen::Scripting::FModExecuteResult Lumen::Scripting::FModManager::Execute ( con
             std::format( "the mod {} is not running ({}).", Entry->Descriptor.Name, Meta::EnumName( Entry->State ) ) ) );
     }
 
-    auto Values = Entry->Instance->Context->Execute( InRequest.Source, InRequest.ChunkName );
-    if ( not Values )
-    {
-        return MakeUnexpected( std::move( Values.Error() ) );
-    }
-    return FModExecuteReply{ .Values = std::move( *Values ) };
+    LUMEN_EXPECT( Values, Entry->Instance->Context->Execute( InRequest.Source, InRequest.ChunkName ) );
+    return FModExecuteReply{ .Values = std::move( Values ) };
 }
 
 /* */
@@ -485,7 +489,14 @@ void Lumen::Scripting::FModManager::Shutdown () noexcept
 void Lumen::Scripting::FModManager::OnModuleAttached ( const FEngineModuleRef &InModule ) noexcept
 {
     FEntry *const Entry = FindEntryByModule( InModule.Name );
-    if ( Entry != nullptr and Entry->State == EModState::Loading )
+    if ( Entry == nullptr or Entry->PendingAttaches.empty() )
+    {
+        return;
+    }
+
+    TSharedPtr<FModInstance> Attached = std::move( Entry->PendingAttaches.front() );
+    Entry->PendingAttaches.pop();
+    if ( Entry->State == EModState::Loading and Attached == Entry->Instance )
     {
         Entry->State = EModState::Loaded;
         Entry->Problem.clear();
@@ -515,7 +526,14 @@ void Lumen::Scripting::FModManager::OnModuleDetached ( const FEngineModuleRef &I
 void Lumen::Scripting::FModManager::OnModuleAttachFailed ( const FEngineModuleFailure &InFailure ) noexcept
 {
     FEntry *const Entry = FindEntryByModule( InFailure.Name );
-    if ( Entry == nullptr or Entry->State != EModState::Loading )
+    if ( Entry == nullptr or Entry->PendingAttaches.empty() )
+    {
+        return;
+    }
+
+    TSharedPtr<FModInstance> Failed = std::move( Entry->PendingAttaches.front() );
+    Entry->PendingAttaches.pop();
+    if ( Entry->State != EModState::Loading or Failed != Entry->Instance )
     {
         return;
     }
@@ -523,7 +541,9 @@ void Lumen::Scripting::FModManager::OnModuleAttachFailed ( const FEngineModuleFa
     const FString Name = Entry->Descriptor.Name;
     MarkFailed( *Entry, MakeError( Script::EScriptErrorCode::RuntimeError, InFailure.Error.Message ), true );
 
-    /** INFO: A mod that needs it cannot run without it: whatever was queued or started after it goes too. */
+    /**
+     * INFO: A mod that needs it cannot run without it: whatever was queued or started after it goes too.
+     */
     const TVector<FString> Closure = DependentClosure( { Name } );
     for ( auto Dependent = Closure.rbegin(); Dependent != Closure.rend(); ++Dependent )
     {
@@ -556,16 +576,20 @@ void Lumen::Scripting::FModManager::OnModFailed ( const FModFailure &InFailure )
 
 Lumen::Scripting::FModManager::FEntry *Lumen::Scripting::FModManager::FindEntry ( const FStringView InName ) noexcept
 {
-    const USize Index = IndexOf( InName );
-    return Index < Entries.size() ? &Entries[Index] : nullptr;
+    return Algo::FindIf( Entries, [InName] ( const FEntry &InEntry ) noexcept
+    {
+        return EqualsIgnoreCase( InEntry.Descriptor.Name, InName );
+    } );
 }
 
 /* */
 
 const Lumen::Scripting::FModManager::FEntry *Lumen::Scripting::FModManager::FindEntry ( const FStringView InName ) const noexcept
 {
-    const USize Index = IndexOf( InName );
-    return Index < Entries.size() ? &Entries[Index] : nullptr;
+    return Algo::FindIf( Entries, [InName] ( const FEntry &InEntry ) noexcept
+    {
+        return EqualsIgnoreCase( InEntry.Descriptor.Name, InName );
+    } );
 }
 
 /* */
@@ -601,20 +625,6 @@ Lumen::Scripting::FModManager::FEntry *Lumen::Scripting::FModManager::FindEntryO
 Lumen::Bool Lumen::Scripting::FModManager::IsRunning ( const FEntry &InEntry ) noexcept
 {
     return InEntry.State == EModState::Loading or InEntry.State == EModState::Loaded;
-}
-
-/* */
-
-Lumen::USize Lumen::Scripting::FModManager::IndexOf ( const FStringView InName ) const noexcept
-{
-    for ( USize Index = 0ULL; Index < Entries.size(); ++Index )
-    {
-        if ( EqualsIgnoreCase( Entries[Index].Descriptor.Name, InName ) )
-        {
-            return Index;
-        }
-    }
-    return Entries.size();
 }
 
 /* */
@@ -771,7 +781,8 @@ Lumen::Script::TScriptResult<void> Lumen::Scripting::FModManager::Queue ( FEntry
     }
 
     InEntry.Instance = Instance;
-    InEntry.State    = EModState::Loading;
+    InEntry.PendingAttaches.push( Instance );
+    InEntry.State = EModState::Loading;
     InEntry.Problem.clear();
     if ( not Watcher.Watch( InEntry.Directory, true ) )
     {
@@ -787,6 +798,10 @@ void Lumen::Scripting::FModManager::RequestDetach ( FEntry &InEntry ) noexcept
 {
     if ( IsRunning( InEntry ) )
     {
+        if ( InEntry.Instance )
+        {
+            InEntry.Instance->bCancelled = true;
+        }
         const FEngineModuleRef Module{ .Name = MakeModModuleName( InEntry.Descriptor.Name ) };
         if ( not Bus.Send( Topics::Engine::DetachModule, Module ) )
         {
@@ -892,14 +907,22 @@ void Lumen::Scripting::FModManager::UpdateMods ( const Float64 InDeltaSeconds ) 
 {
     /**
      * INFO: One frame subscription for every mod: bus topics hold a fixed number of subscribers, and the number of
-     *       mods is the user's. Detach and attach are applied between frames, so a context never dies in this loop.
+     *       mods is the user's. A hook may queue a load or a reload that grows Entries, so iterate a snapshot of
+     *       the live instances.
      */
-    TVector<FModFailure> Failures;
-    for ( FEntry &Entry : Entries )
+    TVector<TSharedPtr<FModInstance>> Instances;
+    for ( const FEntry &Entry : Entries )
     {
-        FModInstance *const Instance = Entry.Instance.Get();
-        if ( Entry.State != EModState::Loaded or Instance == nullptr or Instance->bUpdateDisabled or not Instance->Context or
-             not Instance->Context->HasHook( "OnUpdate" ) )
+        if ( Entry.State == EModState::Loaded and Entry.Instance )
+        {
+            Instances.push_back( Entry.Instance );
+        }
+    }
+
+    TVector<FModFailure> Failures;
+    for ( const TSharedPtr<FModInstance> &Instance : Instances )
+    {
+        if ( Instance->bUpdateDisabled or not Instance->Context or not Instance->Context->HasHook( "OnUpdate" ) )
         {
             continue;
         }
@@ -910,7 +933,7 @@ void Lumen::Scripting::FModManager::UpdateMods ( const Float64 InDeltaSeconds ) 
         {
             /** NOTE: Once, not every frame: a failing update would otherwise flood the log and the console. */
             Instance->bUpdateDisabled = true;
-            Failures.push_back( FModFailure{ .Name = Entry.Descriptor.Name, .Error = std::move( Updated.Error() ) } );
+            Failures.push_back( FModFailure{ .Name = Instance->Descriptor.Name, .Error = std::move( Updated.Error() ) } );
         }
     }
     Report( Failures );

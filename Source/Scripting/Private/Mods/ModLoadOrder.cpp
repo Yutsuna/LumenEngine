@@ -43,7 +43,9 @@ Lumen::Scripting::FModOrder Lumen::Scripting::OrderMods ( const TSpan<const FMod
     FModOrder Result;
     Result.Refusal.resize( Count );
 
-    /** INFO: Dependencies[I] holds the indices of the mods InMods[I] needs; a name nobody has refuses the mod. */
+    /**
+     * INFO: Dependencies[I] holds the indices of the mods InMods[I] needs; a name nobody has refuses the mod.
+     */
     TVector<TVector<UInt32>> Dependencies( Count );
     for ( USize Mod = 0ULL; Mod < Count; ++Mod )
     {
@@ -65,7 +67,9 @@ Lumen::Scripting::FModOrder Lumen::Scripting::OrderMods ( const TSpan<const FMod
         }
     }
 
-    /** INFO: A refusal spreads to the dependents, until nothing changes. */
+    /**
+     * INFO: A refusal spreads to the dependents, until nothing changes.
+     */
     for ( Bool bChanged = true; bChanged; )
     {
         bChanged = false;

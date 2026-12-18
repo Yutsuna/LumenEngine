@@ -20,13 +20,6 @@
 namespace
 {
 
-Lumen::Bool IsNameCharacter ( const Lumen::AnsiChar InCharacter ) noexcept
-{
-    const Lumen::Bool bLetter = ( InCharacter >= 'a' and InCharacter <= 'z' ) or ( InCharacter >= 'A' and InCharacter <= 'Z' );
-    const Lumen::Bool bDigit  = InCharacter >= '0' and InCharacter <= '9';
-    return bLetter or bDigit or InCharacter == '_' or InCharacter == '-';
-}
-
 /** @brief An entry names a file of the mod directory: no separator, no parent reference. */
 Lumen::Bool IsPlainFileName ( const Lumen::FStringView InName ) noexcept
 {
@@ -54,7 +47,7 @@ Lumen::Bool Lumen::Scripting::IsValidModName ( const FStringView InName ) noexce
     }
     return not Algo::AnyOf( InName, [] ( const AnsiChar InCharacter ) noexcept
     {
-        return not IsNameCharacter( InCharacter );
+        return not IsAlphaNumeric( InCharacter ) and InCharacter != '_' and InCharacter != '-';
     } );
 }
 

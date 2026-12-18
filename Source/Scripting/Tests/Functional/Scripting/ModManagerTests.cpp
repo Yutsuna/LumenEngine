@@ -250,13 +250,22 @@ LUMEN_TEST( ModManager, AModThatCannotLoadDoesNotStopTheOthersAndIsReported )
 
     LUMEN_CHECK_EQ( World.LastNote, FString( "good" ) );
 
-    /** INFO: Broken fails in the engine, Child as its dependent (queued behind it, so detached) and Ghosted at once. */
+    /**
+     * INFO: Broken fails in the engine, Child as its dependent (queued behind it, so detached) and Ghosted at once.
+     */
     LUMEN_CHECK_EQ( World.Failures.size(), 3ULL );
     LUMEN_CHECK_TRUE( Contains( World.Failures[0], "Ghosted" ) );
     LUMEN_CHECK_TRUE( Contains( World.Failures[1], "Broken: " ) );
     LUMEN_CHECK_TRUE( Contains( World.Failures[2], "Child: depends on 'Broken', which failed to load" ) );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Broken" ), 1U );
-    LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Child" ), 1U );
+    LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Child" ), 0U );
+
+    /**
+     * INFO: Child's attach was already queued behind Broken's: cancelling it must stop it before any script runs.
+     */
+    LUMEN_CHECK_EQ( World.Language.Log.Count( "exec " + NoteScript( "child" ) ), 0U );
+    LUMEN_CHECK_EQ( World.Language.Log.Count( "hook OnLoad" ), 1U );
+    LUMEN_CHECK_EQ( World.Language.CreatedContexts, 2U );
 }
 
 LUMEN_TEST( ModManager, ChangingAFileReloadsTheModAndItsDependentsOnly )
@@ -325,7 +334,9 @@ LUMEN_TEST( ModManager, AnUpdateThatFailsIsReportedOnceAndSilencedUntilTheNextRe
     LUMEN_CHECK_EQ( World.Failures.size(), 1ULL );
     LUMEN_CHECK_TRUE( Contains( World.Failures[0], "Ticker: hook failed" ) );
 
-    /** INFO: Stopping the engine unloads the mod like any other detach. */
+    /**
+     * INFO: Stopping the engine unloads the mod like any other detach.
+     */
     LUMEN_CHECK_EQ( World.Language.Log.Count( "hook OnUnload" ), 1U );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Ticker" ), 1U );
 }
@@ -435,8 +446,10 @@ LUMEN_TEST( ModManager, AGrantSurvivesAReload )
 
 LUMEN_TEST( ModManager, NewCreatesTheModFromTheTemplateAndLoadsIt )
 {
-    /** INFO: The in-memory disk cannot create files through a handle, so this one test runs on the real disk, beside the test
-     * binary. */
+    /**
+     * INFO: The in-memory disk cannot create files through a handle, so this one test runs on the real disk, beside the test
+     *       binary.
+     */
     Filesystem::IFileSystem &Disk = Filesystem::GetDefaultFileSystem();
     const auto Executable         = Filesystem::GetExecutableDirectory();
     LUMEN_CHECK_TRUE( Executable.HasValue() );
@@ -515,6 +528,122 @@ LUMEN_TEST( ModManager, AModWhoseLanguageIsNotRegisteredFailsWithTheLanguageName
 
     LUMEN_CHECK_EQ( World.Failures.size(), 1ULL );
     LUMEN_CHECK_TRUE( Contains( World.Failures[0], "'Klingon' is registered" ) );
+}
+
+LUMEN_TEST( ModManager, ReloadingAQueuedModKeepsTheNewInstanceTracked )
+{
+    FModEngine World( 7ULL, false );
+    AddMod( World.Files, "Beta", NoteScript( "beta" ) );
+
+    World.Run( [&World] ( const UInt32 InFrame )
+    {
+        if ( InFrame == 1U )
+        {
+            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Beta" } ), "Loading Beta" ) );
+            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.reload", { "Beta" } ), "Reloading Beta" ) );
+        }
+        if ( InFrame == 4U )
+        {
+            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Beta  0.1.0  Fake  Loaded" ) );
+            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.unload", { "Beta" } ), "Unloaded Beta" ) );
+        }
+        if ( InFrame == 6U )
+        {
+            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Beta  0.1.0  Fake  Unloaded" ) );
+        }
+    } );
+
+    /**
+     * INFO: The cancelled first attach never runs; the second attach is the one that stays loaded and unloads cleanly.
+     */
+    LUMEN_CHECK_EQ( World.Language.Log.Count( "exec " + NoteScript( "beta" ) ), 1U );
+    LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Beta" ), 1U );
+    LUMEN_CHECK_TRUE( World.Failures.empty() );
+}
+
+LUMEN_TEST( ModManager, UnloadingAModCancelsItsPendingHotReload )
+{
+    FModEngine World( 9ULL );
+    AddMod( World.Files, "Base", NoteScript( "base" ) );
+    AddMod( World.Files, "Addon", NoteScript( "addon" ), "[\"Base\"]" );
+
+    World.Run( [&World] ( const UInt32 InFrame )
+    {
+        if ( InFrame == 3U )
+        {
+            LUMEN_CHECK_HAS_VALUE( World.Files.AddFile( "Mods/Base/Main.fake", NoteScript( "changed" ) ) );
+        }
+        if ( InFrame == 4U )
+        {
+            /**
+             * INFO: Frame 4's poll moved the change into the debounce queue; unloading now must drop it from there.
+             */
+            LUMEN_CHECK_TRUE(
+                Contains( World.ConsoleText( "mod.unload", { "Base" } ), "Unloaded Base and its dependents: Addon" ) );
+        }
+    } );
+
+    LUMEN_CHECK_EQ( World.Attached.size(), 2ULL );
+    LUMEN_CHECK_EQ( World.Detached.size(), 2ULL );
+    LUMEN_CHECK_EQ( World.Language.Log.Count( "exec " + NoteScript( "changed" ) ), 0U );
+    LUMEN_CHECK_TRUE( World.Failures.empty() );
+}
+
+LUMEN_TEST( ModManager, LoadingANewModFromOnUpdateDoesNotInvalidateTheUpdateLoop )
+{
+    /**
+     * INFO: mod.new writes through a file handle, which the in-memory disk does not support, so this runs on the real disk.
+     */
+    Filesystem::IFileSystem &Disk = Filesystem::GetDefaultFileSystem();
+    const auto Executable         = Filesystem::GetExecutableDirectory();
+    LUMEN_CHECK_TRUE( Executable.HasValue() );
+    const Filesystem::FPath Root = *Executable / "ModReentrantUpdateTest";
+    static_cast<void>( Disk.DeleteDirectory( Root, true ) );
+    LUMEN_CHECK_HAS_VALUE( Disk.CreateDirectories( Root / "Template" ) );
+    LUMEN_CHECK_HAS_VALUE( Filesystem::FFile::WriteAllText(
+        Disk, Root / "Template" / "mod.toml", "Name = \"@ModName@\"\nLanguage = \"Fake\"\nCapabilities = [\"Tests.*\"]\n" ) );
+    LUMEN_CHECK_HAS_VALUE(
+        Filesystem::FFile::WriteAllText( Disk, Root / "Template" / "Main.fake", NoteScript( "made by @ModName@" ) ) );
+    LUMEN_CHECK_HAS_VALUE( Disk.CreateDirectories( Root / "Mods" / "Ticker" ) );
+    LUMEN_CHECK_HAS_VALUE( Filesystem::FFile::WriteAllText( Disk, Root / "Mods" / "Ticker" / "mod.toml", ModToml( "Ticker" ) ) );
+    LUMEN_CHECK_HAS_VALUE(
+        Filesystem::FFile::WriteAllText( Disk, Root / "Mods" / "Ticker" / "Main.fake", NoteScript( "tick" ) ) );
+    const FString Base = Root.ToString() + "/";
+
+    {
+        FModEngine World( 8ULL, false, &Disk, Base );
+        World.Language.Log.Hooks = { "OnLoad", "OnUpdate" };
+
+        Bool bLoaded              = false;
+        World.Language.Log.OnHook = [&World, &bLoaded] ( const FStringView InHook )
+        {
+            if ( InHook == "OnUpdate" and not bLoaded )
+            {
+                bLoaded = true;
+                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.new", { "Fresh" } ), "Loading Fresh" ) );
+            }
+        };
+
+        World.Run( [&World, &bLoaded] ( const UInt32 InFrame )
+        {
+            if ( InFrame == 1U )
+            {
+                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Ticker" } ), "Loading Ticker" ) );
+            }
+            if ( InFrame == 6U )
+            {
+                LUMEN_CHECK_TRUE( bLoaded );
+                const FString List = World.ConsoleText( "mod.list" );
+                LUMEN_CHECK_TRUE( Contains( List, "Ticker  0.1.0  Fake  Loaded" ) );
+                LUMEN_CHECK_TRUE( Contains( List, "Fresh  0.1.0  Fake  Loaded" ) );
+            }
+        } );
+
+        LUMEN_CHECK_TRUE( World.Language.Log.Count( "hook OnUpdate" ) >= 2U );
+        LUMEN_CHECK_TRUE( World.Failures.empty() );
+    }
+
+    static_cast<void>( Disk.DeleteDirectory( Root, true ) );
 }
 
 } // namespace Lumen

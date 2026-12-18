@@ -51,6 +51,7 @@ namespace Scripting
         const FScriptContextDesc ContextDesc;
 
         TUniquePtr<IScriptContext> Context; /**< Null until the module has started and after it has stopped. */
+        Bool bCancelled      = false;       /**< Unloaded or superseded before its queued attach started. */
         Bool bUpdateDisabled = false;       /**< `OnUpdate` raised: it stays silent until the mod is reloaded. */
     };
 

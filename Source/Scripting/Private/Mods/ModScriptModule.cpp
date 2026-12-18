@@ -53,39 +53,37 @@ Lumen::Scripting::FModScriptModule::FModScriptModule ( Runtime::FEngineBus &InBu
 
 Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FModScriptModule::OnStartImpl () noexcept
 {
-    auto Created = Instance->Language.CreateContext( Instance->ContextDesc );
-    if ( not Created )
+    if ( Instance->bCancelled )
     {
-        return StartFailure( Created.Error() );
-    }
-    Instance->Context = std::move( *Created );
-
-    /**
-     * INFO: Any failure from here on drops the context at once: a module that did not start is destroyed with nothing
-     *       to stop, and its script must not keep running through whatever it already subscribed to.
-     */
-    auto Installed = Instance->Context->InstallApi( Instance->Api );
-    if ( not Installed )
-    {
-        Instance->Context.Reset();
-        return StartFailure( Installed.Error() );
+        return StartFailure( Script::FScriptError{ .Code    = Script::EScriptErrorCode::Rejected,
+                                                   .Message = "load was cancelled before the mod started." } );
     }
 
-    auto Ran = RunEntry();
-    if ( not Ran )
+    const auto Started = Instance->Language.CreateContext( Instance->ContextDesc )
+                             .AndThen(
+                                 [this] ( TUniquePtr<IScriptContext> Context ) noexcept -> Script::TScriptResult<void>
     {
-        Instance->Context.Reset();
-        return StartFailure( Ran.Error() );
-    }
-
-    if ( Instance->Context->HasHook( "OnLoad" ) )
-    {
-        auto Loaded = Instance->Context->CallHook( "OnLoad", {} );
-        if ( not Loaded )
+        Instance->Context = std::move( Context );
+        LUMEN_TRY( Instance->Context->InstallApi( Instance->Api ) );
+        LUMEN_TRY( RunEntry() );
+        if ( Instance->Context->HasHook( "OnLoad" ) )
         {
-            Instance->Context.Reset();
-            return StartFailure( Loaded.Error() );
+            LUMEN_TRY( Instance->Context->CallHook( "OnLoad", {} ) );
         }
+        return {};
+    } )
+                             .OrElse( [this] ( const Script::FScriptError &InError ) noexcept -> Script::TScriptResult<void>
+    {
+        /**
+         * INFO: Any failure drops the context at once: a module that did not start is destroyed with nothing
+         *       to stop, and its script must not keep running through whatever it already subscribed to.
+         */
+        Instance->Context.Reset();
+        return MakeUnexpected( InError );
+    } );
+    if ( not Started )
+    {
+        return StartFailure( Started.Error() );
     }
     return {};
 }
@@ -109,7 +107,9 @@ void Lumen::Scripting::FModScriptModule::OnStopImpl () noexcept
         }
     }
 
-    /** INFO: Destroying the context frees what the script holds: objects, closures and its subscriptions. */
+    /**
+     * INFO: Destroying the context frees what the script holds: objects, closures and its subscriptions.
+     */
     Instance->Context.Reset();
 }
 
@@ -132,11 +132,7 @@ Lumen::Script::TScriptResult<void> Lumen::Scripting::FModScriptModule::RunEntry 
             return MakeUnexpected( Script::FScriptError{ .Code    = Script::EScriptErrorCode::Unavailable,
                                                          .Message = std::format( "'{}' cannot be read.", Entry ) } );
         }
-        auto Results = Instance->Context->Execute( *Source, Entry.ToString() );
-        if ( not Results )
-        {
-            return MakeUnexpected( std::move( Results.Error() ) );
-        }
+        LUMEN_TRY( Instance->Context->Execute( *Source, Entry.ToString() ) );
         return {};
     }
 

@@ -31,6 +31,7 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
+#include <Templates/Queue.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -148,7 +149,8 @@ namespace Scripting
             EModState State = EModState::Unloaded;
             FString Problem;
             TSharedPtr<FModInstance> Instance;
-            TVector<FString> SessionGrants; /**< Patterns granted with `Grant`, kept across reloads. */
+            TQueue<TSharedPtr<FModInstance>> PendingAttaches; /**< Queued attaches waiting for their engine event, in order. */
+            TVector<FString> SessionGrants;                   /**< Patterns granted with `Grant`, kept across reloads. */
         };
 
     private:
@@ -159,8 +161,6 @@ namespace Scripting
         [[nodiscard]] FEntry *FindEntryOwning ( const Filesystem::FPath &InFile ) noexcept;
 
         [[nodiscard]] static Bool IsRunning ( const FEntry &InEntry ) noexcept;
-
-        [[nodiscard]] USize IndexOf ( FStringView InName ) const noexcept;
 
         [[nodiscard]] TVector<FModDescriptor> Describe () const noexcept;
 

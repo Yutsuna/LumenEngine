@@ -19,6 +19,7 @@
 #include <String/String.hpp>
 
 #include <Templates/Array.hpp>
+#include <Templates/Function.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -33,9 +34,10 @@ namespace Tests
      */
     struct FFakeLog final
     {
-        TVector<FString> Calls;             /**< `exec <source>`, `hook <name>`, `destroyed <context>`, in order. */
-        TVector<FString> Hooks{ "OnLoad" }; /**< The hooks every context defines. */
-        FString FailingHook;                /**< Calling this hook fails. */
+        TVector<FString> Calls;                /**< `exec <source>`, `hook <name>`, `destroyed <context>`, in order. */
+        TVector<FString> Hooks{ "OnLoad" };    /**< The hooks every context defines. */
+        FString FailingHook;                   /**< Calling this hook fails. */
+        TFunction<void( FStringView )> OnHook; /**< Side effect run inside CallHook, after logging the call. */
 
         [[nodiscard]] UInt32 Count ( const FStringView InCall ) const noexcept
         {
@@ -128,6 +130,10 @@ namespace Tests
             if ( Log != nullptr )
             {
                 Log->Calls.push_back( FString( "hook " ) + FString( InName ) );
+                if ( Log->OnHook )
+                {
+                    Log->OnHook( InName );
+                }
                 if ( Log->FailingHook == InName )
                 {
                     return MakeUnexpected(
