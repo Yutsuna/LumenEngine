@@ -43,6 +43,12 @@ namespace
             ++ResizeCount;
         }
 
+        void OnWindowMetricsChanged ( const TSharedRef<FGenericWindow> &InWindow ) noexcept override
+        {
+            Metrics = InWindow->GetMetrics();
+            ++MetricsChangeCount;
+        }
+
         void OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept override
         {
             KeyDown = InEvent;
@@ -60,14 +66,27 @@ namespace
         Int32 WheelDelta                     = 0;
         Int32 DoubleClickCount               = 0;
         Int32 ResizeCount                    = 0;
+        Int32 MetricsChangeCount             = 0;
         EMouseButton::Type DoubleClickButton = EMouseButton::Invalid;
         Maths::FVec2i ResizedSize            = Maths::FVec2i( 0, 0 );
+        FGenericWindowMetrics Metrics;
     };
 
     LUMEN_TEST( GenericWindowDescription, DefaultsToNoGraphicsApi )
     {
         const FGenericWindowDescription Description;
         LUMEN_CHECK_EQ( Description.GraphicsApi, EWindowGraphicsApi::None );
+    }
+
+    LUMEN_TEST( GenericWindowMetrics, DefaultsToUnitContentScale )
+    {
+        const FGenericWindow Window;
+        const FGenericWindowMetrics Metrics = Window.GetMetrics();
+        LUMEN_CHECK_EQ( Metrics.LogicalSize.X, 0 );
+        LUMEN_CHECK_EQ( Metrics.LogicalSize.Y, 0 );
+        LUMEN_CHECK_EQ( Metrics.DrawableSize.X, 0 );
+        LUMEN_CHECK_EQ( Metrics.DrawableSize.Y, 0 );
+        LUMEN_CHECK_EQ( Metrics.ContentScale, 1.0F );
     }
 
 #if defined( LUMEN_PLATFORM_LINUX )
@@ -145,8 +164,18 @@ namespace
         Event.window.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
         Application.AddPendingEvent( Event );
         LUMEN_CHECK_EQ( Handler->ResizeCount, 1 );
+        LUMEN_CHECK_EQ( Handler->MetricsChangeCount, 1 );
         LUMEN_CHECK_EQ( Handler->ResizedSize.X, Description->Size.X );
         LUMEN_CHECK_EQ( Handler->ResizedSize.Y, Description->Size.Y );
+        LUMEN_CHECK_EQ( Handler->Metrics.DrawableSize.X, Handler->ResizedSize.X );
+        LUMEN_CHECK_EQ( Handler->Metrics.DrawableSize.Y, Handler->ResizedSize.Y );
+        LUMEN_CHECK_TRUE( Handler->Metrics.ContentScale > 0.0F );
+
+        Event                 = SDL_Event{};
+        Event.type            = SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED;
+        Event.window.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
+        Application.AddPendingEvent( Event );
+        LUMEN_CHECK_EQ( Handler->MetricsChangeCount, 2 );
 
         Application.Shutdown();
         FLinuxBackend::ShutdownSDL();

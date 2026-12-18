@@ -49,6 +49,9 @@ public:
     /** @brief Called when a window is resized */
     virtual void OnWindowResized ( const TSharedRef<FGenericWindow> &InWindow ) noexcept;
 
+    /** @brief Called when a window's logical size, drawable size or content scale changes */
+    virtual void OnWindowMetricsChanged ( const TSharedRef<FGenericWindow> &InWindow ) noexcept;
+
     /** @brief Called when a window gains or loses keyboard focus */
     virtual void OnWindowFocusChanged ( const TSharedRef<FGenericWindow> &InWindow, Bool bFocused ) noexcept;
 

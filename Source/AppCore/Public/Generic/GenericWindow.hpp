@@ -17,6 +17,17 @@ namespace Lumen
 {
 
 /**
+ * @struct FGenericWindowMetrics
+ * @brief Logical window size, physical drawable size and the OS-provided content scale.
+ */
+struct APPCORE_EXPORT FGenericWindowMetrics final
+{
+    Maths::FVec2i LogicalSize{};
+    Maths::FVec2i DrawableSize{};
+    Float32 ContentScale = 1.0F;
+};
+
+/**
  * @class FGenericWindow
  * @brief Platform-independent interface for an OS window.
  */
@@ -100,11 +111,14 @@ public:
     /** @brief Gets the OS Window height */
     [[nodiscard]] virtual Int32 GetWindowHeight () const noexcept;
 
-    /** @brief Gets the OS Window size */
+    /** @brief Gets the native drawable size in physical pixels. */
     [[nodiscard]] virtual Maths::FVec2i GetWindowSize () const noexcept;
 
     /** @brief Gets the OS Window position */
     [[nodiscard]] virtual Maths::FVec2i GetWindowPosition () const noexcept;
+
+    /** @return Logical size, physical drawable size and content scale of the window. */
+    [[nodiscard]] virtual FGenericWindowMetrics GetMetrics () const noexcept;
 
     /**
      * @brief Returns non-owning native handles for composition with a rendering backend.

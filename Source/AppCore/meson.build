@@ -7,6 +7,8 @@ PlatformDeps = []
 
 if OSName == 'linux'
     PlatformDeps += dependency('sdl3', required : true)
+elif OSName == 'windows'
+    PlatformDeps += meson.get_compiler('cpp').find_library('shcore', required : true)
 endif
 
 ModuleDefinition = {

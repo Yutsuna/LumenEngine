@@ -53,6 +53,15 @@ namespace
         return StaticCastSharedRef<FWindowsWindow>( Window )->GetOSWindowHandle();
     }
 
+    LUMEN_TEST( WindowsApplicationMetrics, FactoryEnablesPerMonitorV2 )
+    {
+        const TSharedPtr<FGenericApplication> Application = FWindowsApplication::MakeWindowsApplication();
+        LUMEN_CHECK_TRUE( Application.IsValid() );
+        LUMEN_CHECK_TRUE(
+            AreDpiAwarenessContextsEqual( GetThreadDpiAwarenessContext(), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ) );
+        Application->Shutdown();
+    }
+
     LUMEN_TEST( WindowsApplicationEvents, KeyMessagesCarryLayoutPhysicalKeyAndModifiers )
     {
         FWindowsApplication Application;
@@ -87,6 +96,29 @@ namespace
         LUMEN_CHECK_TRUE( Handler->Up.Modifiers == EModifierKey::None );
         LUMEN_CHECK_FALSE( Handler->Up.bIsRepeated );
 
+        Application.Shutdown();
+    }
+
+    LUMEN_TEST( WindowsWindowMetrics, ReportsPhysicalDrawableAndLogicalClientSize )
+    {
+        FWindowsApplication Application;
+        const TSharedRef<FGenericWindowDescription> Description = MakeShared<FGenericWindowDescription>();
+        Description->bIsVisible                                 = false;
+        const TSharedRef<FGenericWindow> Window                 = Application.MakeWindow();
+        Application.InitializeWindow( Window, Description, nullptr, false );
+
+        const FGenericWindowMetrics Metrics = Window->GetMetrics();
+        LUMEN_CHECK_TRUE( Metrics.ContentScale > 0.0F );
+        LUMEN_CHECK_EQ( Metrics.DrawableSize.X, Window->GetWindowSize().X );
+        LUMEN_CHECK_EQ( Metrics.DrawableSize.Y, Window->GetWindowSize().Y );
+        LUMEN_CHECK_TRUE( Metrics.LogicalSize.X > 0 );
+        LUMEN_CHECK_TRUE( Metrics.LogicalSize.Y > 0 );
+
+        RECT ClientRect{};
+        LUMEN_CHECK_TRUE( GetClientRect( StaticCastSharedRef<FWindowsWindow>( Window )->GetOSWindowHandle(), &ClientRect ) !=
+                          FALSE );
+        LUMEN_CHECK_EQ( Metrics.DrawableSize.X, static_cast<Int32>( ClientRect.right ) );
+        LUMEN_CHECK_EQ( Metrics.DrawableSize.Y, static_cast<Int32>( ClientRect.bottom ) );
         Application.Shutdown();
     }
 
