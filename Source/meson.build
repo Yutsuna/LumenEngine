@@ -24,9 +24,9 @@ ModuleNames += [
     'Runtime',
     'Launch',
     #'RHIVulkan',
+    'UI',
 ]
 
-# Plugins come after the modules they depend on; a game opts into them through its 'Plugins' list.
 if get_option('enable_console')
     ModuleNames += [
         'DevConsole',
