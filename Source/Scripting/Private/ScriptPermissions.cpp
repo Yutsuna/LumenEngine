@@ -18,7 +18,7 @@
 Lumen::Scripting::FScriptPermissions Lumen::Scripting::FScriptPermissions::AllowEverything () noexcept
 {
     FScriptPermissions Permissions;
-    Permissions.Allow.push_back( FString( "*" ) );
+    Permissions.Allow.emplace_back( "*" );
     return Permissions;
 }
 
@@ -43,11 +43,11 @@ Lumen::Scripting::FScriptPermissions::Require ( const FStringView InQualifiedNam
     }
 
     FString Granted;
-    for ( const FString &Pattern : Allow )
+    Algo::ForEach( Allow, [&Granted] ( const FString &InPattern )
     {
         Granted += Granted.empty() ? "" : ", ";
-        Granted += Pattern;
-    }
+        Granted += InPattern;
+    } );
 
     const USize Dot             = InQualifiedName.find( '.' );
     const FStringView Namespace = Dot == FStringView::npos ? InQualifiedName : InQualifiedName.substr( 0U, Dot );

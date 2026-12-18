@@ -5,31 +5,11 @@
 
 #include <ScriptLanguageCatalog.hpp>
 
+#include <Algo/Any.hpp>
+
 #include <String/StringUtils.hpp>
 
 #include <format>
-
-/**
- * Private
- */
-
-namespace
-{
-
-[[nodiscard]] Lumen::Bool HasExtension ( const Lumen::Scripting::IScriptLanguage &InLanguage,
-                                         const Lumen::FStringView InExtension ) noexcept
-{
-    for ( const Lumen::FStringView Extension : InLanguage.GetExtensions() )
-    {
-        if ( Lumen::EqualsIgnoreCase( Extension, InExtension ) )
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-} // namespace
 
 /**
  * Public
@@ -69,7 +49,12 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Scripting::FScriptLanguageCatalog::R
         }
         for ( const FStringView Extension : InLanguage.GetExtensions() )
         {
-            if ( HasExtension( *InHolder, Extension ) )
+            const Bool bClashes =
+                Algo::AnyOf( InHolder->GetExtensions(), [Extension] ( const FStringView InHolderExtension ) noexcept
+            {
+                return EqualsIgnoreCase( InHolderExtension, Extension );
+            } );
+            if ( bClashes )
             {
                 ExtensionHolder = InName;
                 ExtensionClash  = Extension;
@@ -132,7 +117,11 @@ Lumen::Scripting::FScriptLanguageCatalog::FindByExtension ( const FStringView In
     IScriptLanguage *Language = nullptr;
     Languages.ForEach( [&] ( const FStringView, IScriptLanguage *const InCandidate ) noexcept
     {
-        if ( Language == nullptr and HasExtension( *InCandidate, InExtension ) )
+        if ( Language == nullptr and
+             Algo::AnyOf( InCandidate->GetExtensions(), [InExtension] ( const FStringView InCandidateExtension ) noexcept
+        {
+            return EqualsIgnoreCase( InCandidateExtension, InExtension );
+        } ) )
         {
             Language = InCandidate;
         }

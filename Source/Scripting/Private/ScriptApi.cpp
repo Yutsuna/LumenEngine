@@ -19,8 +19,8 @@ namespace
 {
 
 /** @brief Splits a topic name at its first dot; a name without one is its own member, under no namespace. */
-[[nodiscard]] Lumen::Scripting::FScriptApiEntry MakeEntry ( const Lumen::FStringView InName,
-                                                            const Lumen::Runtime::FBusScriptCodec *const InCodec ) noexcept
+Lumen::Scripting::FScriptApiEntry MakeEntry ( const Lumen::FStringView InName,
+                                              const Lumen::Runtime::FBusScriptCodec *const InCodec ) noexcept
 {
     const Lumen::USize Dot = InName.find( '.' );
     Lumen::Scripting::FScriptApiEntry Entry;
@@ -33,8 +33,8 @@ namespace
 
 /* */
 
-[[nodiscard]] Lumen::Script::FScriptError MakeApiError ( const Lumen::Script::EScriptErrorCode InCode,
-                                                         Lumen::FString InMessage ) noexcept
+inline Lumen::Script::FScriptError MakeApiError ( const Lumen::Script::EScriptErrorCode InCode,
+                                                  Lumen::FString InMessage ) noexcept
 {
     return Lumen::Script::FScriptError{ .Code = InCode, .Message = std::move( InMessage ) };
 }
