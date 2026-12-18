@@ -24,7 +24,8 @@ void Lumen::UI::FOverlayLayerStack::Submit ( const FOverlayLayer &InLayer ) noex
         /**
          * INFO: Assignment reuses the capacity of the previous frame of this layer.
          */
-        Existing->Frame = InLayer.Frame;
+        Existing->Frame          = InLayer.Frame;
+        Existing->FontGeneration = InLayer.FontGeneration;
         if ( Existing->Order != InLayer.Order )
         {
             Existing->Order = InLayer.Order;
@@ -33,7 +34,8 @@ void Lumen::UI::FOverlayLayerStack::Submit ( const FOverlayLayer &InLayer ) noex
         return;
     }
 
-    Entries.push_back( { .Name = InLayer.Name, .Order = InLayer.Order, .Frame = InLayer.Frame } );
+    Entries.push_back(
+        { .Name = InLayer.Name, .Order = InLayer.Order, .FontGeneration = InLayer.FontGeneration, .Frame = InLayer.Frame } );
     SortByOrder();
 }
 
@@ -69,11 +71,15 @@ Lumen::USize Lumen::UI::FOverlayLayerStack::GetCount () const noexcept
 
 /* */
 
-void Lumen::UI::FOverlayLayerStack::Merge ( FRenderOverlayFrame &OutFrame ) const noexcept
+void Lumen::UI::FOverlayLayerStack::Merge ( FRenderOverlayFrame &OutFrame, const UInt64 InFontGeneration ) const noexcept
 {
     OutFrame.Clear();
     for ( const FEntry &Entry : Entries )
     {
+        if ( Entry.FontGeneration != InFontGeneration )
+        {
+            continue;
+        }
         const UInt32 VertexBase = static_cast<UInt32>( OutFrame.Vertices.size() );
         const UInt32 IndexBase  = static_cast<UInt32>( OutFrame.Indices.size() );
 

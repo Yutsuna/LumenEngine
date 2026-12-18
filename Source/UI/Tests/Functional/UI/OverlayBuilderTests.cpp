@@ -29,6 +29,12 @@ namespace
         return Atlas;
     }
 
+    const UI::FOverlayFont &GetFont ()
+    {
+        static const UI::FOverlayFont Font = UI::MakeOverlayFont( MakeShared<const UI::FFontAtlas>( GetAtlas() ), 1.0F, 0ULL );
+        return Font;
+    }
+
     constexpr Maths::FColor Red{ 1.0F, 0.0F, 0.0F, 1.0F };
 
     void CheckIndicesAreValid ( const UI::FRenderOverlayFrame &InFrame )
@@ -50,7 +56,7 @@ namespace
 
 LUMEN_TEST( OverlayBuilder, ARectangleIsOneSolidQuadWithPremultipliedColor )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     Builder.AddRect( { 10.0F, 20.0F }, { 30.0F, 40.0F }, { 1.0F, 0.5F, 0.0F, 0.5F } );
 
     const UI::FRenderOverlayFrame &Frame = Builder.GetFrame();
@@ -71,7 +77,7 @@ LUMEN_TEST( OverlayBuilder, ARectangleIsOneSolidQuadWithPremultipliedColor )
 
 LUMEN_TEST( OverlayBuilder, EmptyAndInvisibleRectanglesAddNothing )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     Builder.AddRect( { 0.0F, 0.0F }, { 0.0F, 10.0F }, Red );
     Builder.AddRect( { 0.0F, 0.0F }, { 10.0F, -1.0F }, Red );
     Builder.AddRect( { 0.0F, 0.0F }, { 10.0F, 10.0F }, { 1.0F, 1.0F, 1.0F, 0.0F } );
@@ -82,7 +88,7 @@ LUMEN_TEST( OverlayBuilder, EmptyAndInvisibleRectanglesAddNothing )
 
 LUMEN_TEST( OverlayBuilder, ShapesUnderTheSameScissorShareOneDraw )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     Builder.AddRect( { 0.0F, 0.0F }, { 4.0F, 4.0F }, Red );
     Builder.AddRect( { 8.0F, 0.0F }, { 4.0F, 4.0F }, Red );
 
@@ -92,7 +98,7 @@ LUMEN_TEST( OverlayBuilder, ShapesUnderTheSameScissorShareOneDraw )
 
 LUMEN_TEST( OverlayBuilder, ScissorChangesSplitTheDrawsAndNestedOnesIntersect )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     Builder.AddRect( { 0.0F, 0.0F }, { 4.0F, 4.0F }, Red );
     Builder.PushScissor( { .X = 10, .Y = 10, .Width = 100U, .Height = 100U } );
     Builder.AddRect( { 12.0F, 12.0F }, { 4.0F, 4.0F }, Red );
@@ -127,7 +133,7 @@ LUMEN_TEST( OverlayBuilder, ScissorChangesSplitTheDrawsAndNestedOnesIntersect )
 
 LUMEN_TEST( OverlayBuilder, DisjointScissorsIntersectToNothing )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     Builder.PushScissor( { .X = 0, .Y = 0, .Width = 10U, .Height = 10U } );
     Builder.PushScissor( { .X = 50, .Y = 50, .Width = 10U, .Height = 10U } );
     Builder.AddRect( { 0.0F, 0.0F }, { 100.0F, 100.0F }, Red );
@@ -139,7 +145,7 @@ LUMEN_TEST( OverlayBuilder, DisjointScissorsIntersectToNothing )
 
 LUMEN_TEST( OverlayBuilder, TextAdvancesOneCellPerCharacterAndSkipsBlanks )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     const Float32 Advance = GetAtlas().GetAdvance();
 
     const Float32 End = Builder.AddText( { 5.0F, 7.0F }, "Ab c", Red );
@@ -164,7 +170,7 @@ LUMEN_TEST( OverlayBuilder, TextAdvancesOneCellPerCharacterAndSkipsBlanks )
 
 LUMEN_TEST( OverlayBuilder, NewlinesAndTabsMoveThePen )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     const Float32 Advance    = GetAtlas().GetAdvance();
     const Float32 LineHeight = GetAtlas().GetLineHeight();
 
@@ -184,7 +190,7 @@ LUMEN_TEST( OverlayBuilder, NewlinesAndTabsMoveThePen )
 
 LUMEN_TEST( OverlayBuilder, Utf8TextAndMalformedBytesBothDrawGlyphs )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     const Float32 Advance = GetAtlas().GetAdvance();
 
     /**
@@ -202,7 +208,7 @@ LUMEN_TEST( OverlayBuilder, Utf8TextAndMalformedBytesBothDrawGlyphs )
 
 LUMEN_TEST( OverlayBuilder, TransparentTextDrawsNothingButStillAdvances )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     const Float32 End = Builder.AddText( { 0.0F, 0.0F }, "abc", { 1.0F, 1.0F, 1.0F, 0.0F } );
 
     LUMEN_CHECK_TRUE( Builder.GetFrame().IsEmpty() );
@@ -211,7 +217,7 @@ LUMEN_TEST( OverlayBuilder, TransparentTextDrawsNothingButStillAdvances )
 
 LUMEN_TEST( OverlayBuilder, AVerticalGradientIsOneQuadWithPremultipliedEndpoints )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     Builder.AddVerticalGradient( { 10.0F, 20.0F }, { 30.0F, 40.0F }, { 1.0F, 0.5F, 0.0F, 0.5F }, { 0.0F, 0.25F, 1.0F, 1.0F } );
 
     const UI::FRenderOverlayFrame &Frame = Builder.GetFrame();
@@ -239,7 +245,7 @@ LUMEN_TEST( OverlayBuilder, AVerticalGradientIsOneQuadWithPremultipliedEndpoints
 
 LUMEN_TEST( OverlayBuilder, AHorizontalGradientVariesLeftToRight )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     Builder.AddHorizontalGradient( { 2.0F, 4.0F }, { 20.0F, 8.0F }, { 0.0F, 0.0F, 1.0F, 0.5F }, { 1.0F, 0.5F, 0.0F, 1.0F } );
 
     const UI::FRenderOverlayFrame &Frame = Builder.GetFrame();
@@ -257,7 +263,7 @@ LUMEN_TEST( OverlayBuilder, AHorizontalGradientVariesLeftToRight )
 
 LUMEN_TEST( OverlayBuilder, EmptyOrFullyTransparentGradientsAddNothing )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     Builder.AddVerticalGradient( { 0.0F, 0.0F }, { 0.0F, 10.0F }, Red, Red );
     Builder.AddVerticalGradient( { 0.0F, 0.0F }, { 10.0F, -1.0F }, Red, Red );
     Builder.AddVerticalGradient( { 0.0F, 0.0F }, { 10.0F, 10.0F }, { 1.0F, 1.0F, 1.0F, 0.0F }, { 1.0F, 1.0F, 1.0F, 0.0F } );
@@ -274,7 +280,7 @@ LUMEN_TEST( OverlayBuilder, EmptyOrFullyTransparentGradientsAddNothing )
 
 LUMEN_TEST( OverlayBuilder, MeasuresTheLongestLine )
 {
-    const UI::FOverlayBuilder Builder( GetAtlas() );
+    const UI::FOverlayBuilder Builder( GetFont() );
     const Float32 Advance = GetAtlas().GetAdvance();
 
     LUMEN_CHECK_TRUE( Builder.MeasureText( "" ) == 0.0F );
@@ -285,7 +291,7 @@ LUMEN_TEST( OverlayBuilder, MeasuresTheLongestLine )
 
 LUMEN_TEST( OverlayBuilder, ResetKeepsTheCapacityAndStopsAllocating )
 {
-    UI::FOverlayBuilder Builder( GetAtlas() );
+    UI::FOverlayBuilder Builder( GetFont() );
     const auto Build = [&Builder]
     {
         Builder.Reset();
@@ -315,6 +321,32 @@ LUMEN_TEST( OverlayBuilder, ResetKeepsTheCapacityAndStopsAllocating )
 
     Builder.Reset();
     LUMEN_CHECK_TRUE( Builder.GetFrame().IsEmpty() );
+}
+
+LUMEN_TEST( OverlayBuilder, ContentScaleMapsLogicalLayoutToPhysicalPixels )
+{
+    const UI::FOverlayFont Font = UI::MakeOverlayFont( MakeShared<const UI::FFontAtlas>( GetAtlas() ), 2.0F, 7ULL );
+    UI::FOverlayBuilder Builder( Font );
+    LUMEN_CHECK_EQ( Builder.GetAdvance(), GetAtlas().GetAdvance() / 2.0F );
+    LUMEN_CHECK_EQ( Builder.GetLineHeight(), GetAtlas().GetLineHeight() / 2.0F );
+    LUMEN_CHECK_EQ( Builder.GetFontGeneration(), 7ULL );
+
+    Builder.AddRect( { 3.0F, 5.0F }, { 4.0F, 6.0F }, Red );
+    LUMEN_CHECK_TRUE( Builder.GetFrame().Vertices[0].Position == Maths::FVec2f( 6.0F, 10.0F ) );
+    LUMEN_CHECK_TRUE( Builder.GetFrame().Vertices[3].Position == Maths::FVec2f( 14.0F, 22.0F ) );
+
+    Builder.PushScissor( { .X = 2, .Y = 3, .Width = 5U, .Height = 7U } );
+    Builder.AddText( { 2.0F, 3.0F }, "M", Red );
+    const UI::FOverlayDraw &TextDraw = Builder.GetFrame().Draws.back();
+    LUMEN_CHECK_EQ( TextDraw.Scissor.X, 4 );
+    LUMEN_CHECK_EQ( TextDraw.Scissor.Y, 6 );
+    LUMEN_CHECK_EQ( TextDraw.Scissor.Width, 10U );
+    LUMEN_CHECK_EQ( TextDraw.Scissor.Height, 14U );
+    for ( const UI::FOverlayVertex &Vertex : Builder.GetFrame().Vertices )
+    {
+        LUMEN_CHECK_EQ( Vertex.Position.X, Maths::Floor( Vertex.Position.X ) );
+        LUMEN_CHECK_EQ( Vertex.Position.Y, Maths::Floor( Vertex.Position.Y ) );
+    }
 }
 
 } // namespace Lumen

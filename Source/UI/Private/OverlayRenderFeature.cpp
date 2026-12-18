@@ -5,8 +5,6 @@
 
 #include <UI/OverlayRenderFeature.hpp>
 
-#include <OverlayRect.hpp>
-
 #include <Filesystem/Path.hpp>
 
 #include <Maths/Scalar.hpp>
@@ -29,15 +27,6 @@ constexpr Lumen::FStringView OverlayProgramName       = "Overlay";
 constexpr Lumen::FStringView OverlayProgramsDirectory = "Lumen/Overlay/Programs";
 constexpr Lumen::FStringView OverlayBlockName         = "LumenOverlay";
 constexpr Lumen::FStringView OverlayBlockInstance     = "Frame";
-
-/* */
-
-/** @return The bytes of InCount contiguous objects starting at InData. */
-template <typename TObject>
-Lumen::TSpan<const Lumen::Byte> BytesOf ( const TObject *const InData, const Lumen::USize InCount ) noexcept
-{
-    return Lumen::AsBytes( Lumen::TSpan<const TObject>( InData, InCount ) );
-}
 
 } // namespace
 
@@ -73,8 +62,10 @@ Lumen::FShaderSetResult Lumen::UI::FOverlayRenderFeature::LoadShaders () noexcep
 
 Lumen::UI::FOverlayRenderFeature::FOverlayRenderFeature ( TSharedPtr<const FRenderShaderSet> InShaders,
                                                           TSharedPtr<const FFontAtlas> InAtlas,
-                                                          TSharedPtr<FFrameBuffer> InFrames ) noexcept
-    : Shaders( std::move( InShaders ) ), Atlas( std::move( InAtlas ) ), Frames( std::move( InFrames ) )
+                                                          TSharedPtr<FFrameBuffer> InFrames,
+                                                          const UInt64 InAtlasGeneration ) noexcept
+    : Shaders( std::move( InShaders ) ), Atlas( std::move( InAtlas ) ), Frames( std::move( InFrames ) ),
+      AtlasGeneration( InAtlasGeneration )
 {
     /* */
 }
@@ -100,25 +91,26 @@ Lumen::FRenderExtensionExpected Lumen::UI::FOverlayRenderFeature::Initialize ( I
     IndexCapacity  = 0ULL;
 
     constexpr USize ConstantBytes = sizeof( FOverlayFrameConstants );
-    LUMEN_EXPECT( VertexShader,
-                  InHost.CreateShader( { .Stage      = ERenderShaderStage::Vertex,
-                                         .Format     = Shaders->Format,
-                                         .EntryPoint = Shaders->VertexEntryPoint,
-                                         .Bytecode   = BytesOf( Shaders->VertexBytecode.data(), Shaders->VertexBytecode.size() ),
-                                         .InlineConstantBytes = ConstantBytes } ) );
-    LUMEN_EXPECT( PixelShader,
-                  InHost.CreateShader( { .Stage      = ERenderShaderStage::Pixel,
-                                         .Format     = Shaders->Format,
-                                         .EntryPoint = Shaders->PixelEntryPoint,
-                                         .Bytecode   = BytesOf( Shaders->PixelBytecode.data(), Shaders->PixelBytecode.size() ),
-                                         .InlineConstantBytes = ConstantBytes } ) );
+    LUMEN_EXPECT( VertexShader, InHost.CreateShader( { .Stage               = ERenderShaderStage::Vertex,
+                                                       .Format              = Shaders->Format,
+                                                       .EntryPoint          = Shaders->VertexEntryPoint,
+                                                       .Bytecode            = Lumen::AsBytes( Shaders->VertexBytecode.data(),
+                                                                                              Shaders->VertexBytecode.size() ),
+                                                       .InlineConstantBytes = ConstantBytes } ) );
+    LUMEN_EXPECT( PixelShader, InHost.CreateShader(
+                                   { .Stage      = ERenderShaderStage::Pixel,
+                                     .Format     = Shaders->Format,
+                                     .EntryPoint = Shaders->PixelEntryPoint,
+                                     .Bytecode   = Lumen::AsBytes( Shaders->PixelBytecode.data(), Shaders->PixelBytecode.size() ),
+                                     .InlineConstantBytes = ConstantBytes } ) );
 
-    LUMEN_EXPECT( Sampler, InHost.CreateSampler( { .MinFilter = ERenderFilter::Nearest,
-                                                   .MagFilter = ERenderFilter::Nearest,
-                                                   .MipFilter = ERenderFilter::Nearest } ) );
-    LUMEN_EXPECT( BindingLayout, InHost.CreateBindingLayout( { .Entries = { { .Slot = AtlasBindingSlot,
-                                                                              .Type = ERenderBindingType::CombinedTextureSampler,
-                                                                              .Stages = ERenderShaderStage::Pixel } } } ) );
+    LUMEN_EXPECT_INTO( Sampler, InHost.CreateSampler( { .MinFilter = ERenderFilter::Nearest,
+                                                        .MagFilter = ERenderFilter::Nearest,
+                                                        .MipFilter = ERenderFilter::Nearest } ) );
+    LUMEN_EXPECT_INTO( BindingLayout,
+                       InHost.CreateBindingLayout( { .Entries = { { .Slot   = AtlasBindingSlot,
+                                                                    .Type   = ERenderBindingType::CombinedTextureSampler,
+                                                                    .Stages = ERenderShaderStage::Pixel } } } ) );
     LUMEN_EXPECT( PipelineLayout,
                   InHost.CreatePipelineLayout( { .BindingLayouts  = { BindingLayout },
                                                  .InlineConstants = { { .Offset = 0U,
@@ -144,14 +136,7 @@ Lumen::FRenderExtensionExpected Lumen::UI::FOverlayRenderFeature::Initialize ( I
     PipelineDesc.bDynamicScissor = true;
     LUMEN_EXPECT_INTO( Pipeline, InHost.CreateGraphicsPipeline( PipelineDesc ) );
 
-    LUMEN_EXPECT( AtlasTexture, InHost.CreateTexture( { .Extent = { Atlas->GetWidth(), Atlas->GetHeight(), 1U },
-                                                        .Format = ERenderFormat::R8Unorm } ) );
-    LUMEN_TRY( InHost.WriteTexture( AtlasTexture, Atlas->GetTexels() ) );
-    LUMEN_EXPECT( AtlasView, InHost.CreateTextureView( AtlasTexture ) );
-    LUMEN_EXPECT_INTO( AtlasBindings, InHost.CreateBindingSet( BindingLayout ) );
-    const FRenderBindingWrite AtlasWrite{ .Slot = AtlasBindingSlot, .View = AtlasView, .Sampler = Sampler };
-    LUMEN_TRY( InHost.WriteBindingSet( AtlasBindings, TSpan<const FRenderBindingWrite>( &AtlasWrite, 1U ) ) );
-
+    LUMEN_TRY( RebuildAtlas( InHost, Atlas ) );
     LUMEN_TRY( EnsureCapacity( InHost, FRenderOverlayFrame{} ) );
     return {};
 }
@@ -174,15 +159,21 @@ Lumen::UI::FOverlayRenderFeature::Record ( const FRenderFrameExtensionContext &I
     {
         Frames->SwapReadBuffers();
     }
-    const FRenderOverlayFrame &Frame = Frames->ReadBuffer();
+    const FOverlayRenderPacket &Packet = Frames->ReadBuffer();
+    const FRenderOverlayFrame &Frame   = Packet.Frame;
     if ( Frame.IsEmpty() or InContext.Extent.Width == 0U or InContext.Extent.Height == 0U )
     {
         return {};
     }
+    if ( Packet.Atlas and ( Packet.FontGeneration != AtlasGeneration or Packet.Atlas != Atlas ) )
+    {
+        LUMEN_TRY( RebuildAtlas( InContext.Host, Packet.Atlas ) );
+        AtlasGeneration = Packet.FontGeneration;
+    }
 
     LUMEN_TRY( EnsureCapacity( InContext.Host, Frame ) );
-    LUMEN_TRY( InContext.Host.WriteBuffer( VertexBuffer, 0ULL, BytesOf( Frame.Vertices.data(), Frame.Vertices.size() ) ) );
-    LUMEN_TRY( InContext.Host.WriteBuffer( IndexBuffer, 0ULL, BytesOf( Frame.Indices.data(), Frame.Indices.size() ) ) );
+    LUMEN_TRY( InContext.Host.WriteBuffer( VertexBuffer, 0ULL, Lumen::AsBytes( Frame.Vertices.data(), Frame.Vertices.size() ) ) );
+    LUMEN_TRY( InContext.Host.WriteBuffer( IndexBuffer, 0ULL, Lumen::AsBytes( Frame.Indices.data(), Frame.Indices.size() ) ) );
 
     TUniquePtr<IRenderFrameBuilder> Builder = InContext.Host.CreateFrameBuilder(
         { .PassCount = 1U, .ResourceCount = 1U, .WriteCountPerPass = 1U, .TransitionCount = 4U } );
@@ -209,15 +200,15 @@ Lumen::UI::FOverlayRenderFeature::Record ( const FRenderFrameExtensionContext &I
     {
         LUMEN_TRY( InEncoder.SetPipeline( Pipeline ) );
         LUMEN_TRY( InEncoder.BindSet( AtlasBindingSlot, AtlasBindings ) );
-        LUMEN_TRY( InEncoder.SetConstants( ERenderShaderStage::AllGraphics, 0U, BytesOf( &Constants, 1ULL ) ) );
+        LUMEN_TRY( InEncoder.SetConstants( ERenderShaderStage::AllGraphics, 0U, Lumen::AsBytes( &Constants, 1ULL ) ) );
         LUMEN_TRY( InEncoder.SetVertexBuffer( VertexBuffer, 0ULL ) );
         LUMEN_TRY( InEncoder.SetIndexBuffer( IndexBuffer, 0ULL ) );
 
         for ( const FOverlayDraw &Draw : Frame.Draws )
         {
             const FRenderRect2D Full{ .X = 0, .Y = 0, .Width = Extent.Width, .Height = Extent.Height };
-            const FRenderRect2D Scissor = Draw.bScissored ? IntersectRects( Draw.Scissor, Full ) : Full;
-            if ( Scissor.Width == 0U or Scissor.Height == 0U or Draw.IndexCount == 0U )
+            const FRenderRect2D Scissor = Draw.bScissored ? Draw.Scissor.Intersect( Full ) : Full;
+            if ( not Scissor.IsValid() or Draw.IndexCount == 0U )
             {
                 continue;
             }
@@ -232,6 +223,30 @@ Lumen::UI::FOverlayRenderFeature::Record ( const FRenderFrameExtensionContext &I
 /**
  * Private
  */
+
+Lumen::FRenderExtensionExpected
+Lumen::UI::FOverlayRenderFeature::RebuildAtlas ( IRenderFeatureHost &InHost,
+                                                 const TSharedPtr<const FFontAtlas> &InAtlas ) noexcept
+{
+    if ( not InAtlas ) [[unlikely]]
+    {
+        return MakeRenderInvalidDesc( "The overlay cannot upload an empty font atlas." );
+    }
+
+    LUMEN_EXPECT( Texture, InHost.CreateTexture( { .Extent = { InAtlas->GetWidth(), InAtlas->GetHeight(), 1U },
+                                                   .Format = ERenderFormat::R8Unorm } ) );
+    LUMEN_TRY( InHost.WriteTexture( Texture, InAtlas->GetTexels() ) );
+    LUMEN_EXPECT( View, InHost.CreateTextureView( Texture ) );
+    LUMEN_EXPECT( NewBindings, InHost.CreateBindingSet( BindingLayout ) );
+    const FRenderBindingWrite AtlasWrite{ .Slot = AtlasBindingSlot, .View = View, .Sampler = Sampler };
+    LUMEN_TRY( InHost.WriteBindingSet( NewBindings, TSpan<const FRenderBindingWrite>( &AtlasWrite, 1U ) ) );
+
+    AtlasBindings = std::move( NewBindings );
+    Atlas         = InAtlas;
+    return {};
+}
+
+/* */
 
 Lumen::FRenderExtensionExpected Lumen::UI::FOverlayRenderFeature::EnsureCapacity ( IRenderFeatureHost &InHost,
                                                                                    const FRenderOverlayFrame &InFrame ) noexcept

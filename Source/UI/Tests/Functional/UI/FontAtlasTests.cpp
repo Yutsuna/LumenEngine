@@ -9,7 +9,10 @@
 
 #include <Tests/UnitTest.hpp>
 
+#include <Maths/Scalar.hpp>
+
 #include <UI/FontAtlas.hpp>
+#include <UI/OverlayFont.hpp>
 
 namespace Lumen
 {
@@ -167,6 +170,35 @@ LUMEN_TEST( FontAtlas, ReportsAnAtlasTooSmallForTheGlyphs )
         UI::FFontAtlas::Bake( { .FontPath = FString( PackagedFont ), .PixelHeight = 64U, .MaxTextureSize = 128U } );
     LUMEN_CHECK_HAS_ERROR( Tight );
     LUMEN_CHECK_TRUE( Tight.Error().Code == UI::EFontAtlasErrorCode::AtlasTooSmall );
+}
+
+LUMEN_TEST( OverlayFont, ResolvesPhysicalHeightFromArbitraryContentScales )
+{
+    const auto Unit       = UI::ResolveOverlayFontPixelHeight( 16U, 1.0F );
+    const auto Fractional = UI::ResolveOverlayFontPixelHeight( 16U, 1.25F );
+    const auto OneAndHalf = UI::ResolveOverlayFontPixelHeight( 16U, 1.5F );
+    const auto Double     = UI::ResolveOverlayFontPixelHeight( 16U, 2.0F );
+    LUMEN_CHECK_HAS_VALUE( Unit );
+    LUMEN_CHECK_HAS_VALUE( Fractional );
+    LUMEN_CHECK_HAS_VALUE( OneAndHalf );
+    LUMEN_CHECK_HAS_VALUE( Double );
+    LUMEN_CHECK_EQ( *Unit, 16U );
+    LUMEN_CHECK_EQ( *Fractional, 20U );
+    LUMEN_CHECK_EQ( *OneAndHalf, 24U );
+    LUMEN_CHECK_EQ( *Double, 32U );
+
+    LUMEN_CHECK_HAS_ERROR( UI::ResolveOverlayFontPixelHeight( 16U, 0.0F ) );
+    LUMEN_CHECK_HAS_ERROR( UI::ResolveOverlayFontPixelHeight( 16U, Maths::Infinity<Float32>() ) );
+    LUMEN_CHECK_HAS_ERROR( UI::ResolveOverlayFontPixelHeight( 16U, Maths::QuietNaN<Float32>() ) );
+}
+
+LUMEN_TEST( OverlayFont, LogicalMetricsDeriveFromThePhysicalAtlas )
+{
+    const UI::FFontAtlas Atlas  = BakePackaged( 32U );
+    const UI::FOverlayFont Font = UI::MakeOverlayFont( MakeShared<const UI::FFontAtlas>( Atlas ), 2.0F, 9ULL );
+    LUMEN_CHECK_EQ( Font.Advance, Atlas.GetAdvance() / 2.0F );
+    LUMEN_CHECK_EQ( Font.LineHeight, Atlas.GetLineHeight() / 2.0F );
+    LUMEN_CHECK_EQ( Font.Generation, 9ULL );
 }
 
 } // namespace Lumen

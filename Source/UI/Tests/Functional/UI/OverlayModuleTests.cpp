@@ -77,13 +77,15 @@ namespace
 
         void Show () noexcept
         {
-            if ( not Font )
+            if ( not Font.Atlas )
             {
                 return;
             }
-            UI::FOverlayBuilder Builder( *Font );
+            UI::FOverlayBuilder Builder( Font );
             Builder.AddRect( { 0.0F, 0.0F }, { 10.0F, 10.0F }, { 1.0F, 1.0F, 1.0F, 1.0F } );
-            Send( Topics::Overlay::SubmitLayer, UI::FOverlayLayer{ .Name = "Test", .Order = 0, .Frame = Builder.GetFrame() } );
+            Send(
+                Topics::Overlay::SubmitLayer,
+                UI::FOverlayLayer{ .Name = "Test", .Order = 0, .FontGeneration = Font.Generation, .Frame = Builder.GetFrame() } );
         }
 
         /** @return True when the name "Overlay" is already held by a live post feature. */
@@ -102,11 +104,11 @@ namespace
             if ( Frame == 1ULL )
             {
                 auto Acquired = Request( Topics::Overlay::AcquireFont, UI::FOverlayFontRequest{} );
-                if ( Acquired and Acquired->HasValue() and **Acquired )
+                if ( Acquired and Acquired->HasValue() and ( *Acquired )->Atlas )
                 {
                     Font              = **Acquired;
                     Log.bFontAcquired = true;
-                    Log.FontAdvance   = Font->GetAdvance();
+                    Log.FontAdvance   = Font.Advance;
                 }
                 Log.bFontUnavailable = not Acquired;
 
@@ -119,7 +121,7 @@ namespace
             {
                 Log.bProbed              = true;
                 Log.bNameTakenWhileShown = OverlayNameIsTaken();
-                if ( Font )
+                if ( Font.Atlas )
                 {
                     Send( Topics::Overlay::RemoveLayer, UI::FOverlayLayerRemoval{ .Name = "Test" } );
                 }
@@ -139,7 +141,7 @@ namespace
         }
 
         FDriverLog &Log;
-        TSharedPtr<const UI::FFontAtlas> Font;
+        UI::FOverlayFont Font;
         UInt64 Frame = 0ULL;
     };
 

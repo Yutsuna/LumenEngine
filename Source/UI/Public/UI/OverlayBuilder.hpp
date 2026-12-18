@@ -17,7 +17,7 @@
 
 #include <Templates/Vector.hpp>
 
-#include <UI/FontAtlas.hpp>
+#include <UI/OverlayFont.hpp>
 #include <UI/OverlayFrame.hpp>
 
 namespace Lumen
@@ -34,7 +34,7 @@ namespace UI
     {
     public:
 
-        explicit FOverlayBuilder ( const FFontAtlas &InAtlas ) noexcept;
+        explicit FOverlayBuilder ( const FOverlayFont &InFont ) noexcept;
 
         /** @brief Starts a new frame: drops the geometry and the scissor stack, keeps the capacity. */
         void Reset () noexcept;
@@ -67,10 +67,14 @@ namespace UI
          */
         Float32 AddText ( const Maths::FVec2f &InPosition, FStringView InText, const Maths::FColor &InColor ) noexcept;
 
-        /** @return The width InText occupies on its longest line, in pixels. */
+        /** @return The width InText occupies on its longest line, in logical UI units. */
         [[nodiscard]] Float32 MeasureText ( FStringView InText ) const noexcept;
 
-        /** @brief Clips what follows to InRect, intersected with the scissor already in effect. */
+        [[nodiscard]] Float32 GetAdvance () const noexcept;
+        [[nodiscard]] Float32 GetLineHeight () const noexcept;
+        [[nodiscard]] UInt64 GetFontGeneration () const noexcept;
+
+        /** @brief Clips what follows to a logical rectangle converted and snapped to physical pixels. */
         void PushScissor ( const FRenderRect2D &InRect ) noexcept;
         void PopScissor () noexcept;
 
@@ -90,7 +94,7 @@ namespace UI
                           const Maths::FColor &InBottomLeftColor,
                           const Maths::FColor &InBottomRightColor ) noexcept;
 
-        const FFontAtlas *Atlas = nullptr;
+        FOverlayFont Font;
         FRenderOverlayFrame Frame;
         TVector<FRenderRect2D> ScissorStack;
     };

@@ -16,6 +16,8 @@
 #include <UI/OverlayBuilder.hpp>
 #include <UI/OverlayRenderFeature.hpp>
 
+#include <format>
+
 namespace Lumen
 {
 
@@ -42,15 +44,24 @@ namespace
         }
     };
 
-    UI::FFontAtlas BakeFont ()
+    UI::FFontAtlas BakeFont ( const UInt32 InPixelHeight = 16U )
     {
-        auto Baked = UI::FFontAtlas::Bake( { .FontPath = "Lumen/Fonts/JetBrainsMono-Regular.ttf", .PixelHeight = 16U } );
+        auto Baked =
+            UI::FFontAtlas::Bake( { .FontPath = "Lumen/Fonts/JetBrainsMono-Regular.ttf", .PixelHeight = InPixelHeight } );
         LUMEN_CHECK_MSG( Baked.HasValue(), Baked ? "" : Baked.Error().Message.c_str() );
         return std::move( *Baked );
     }
 
+    UI::FOverlayFont MakeFont ( const UI::FFontAtlas &InAtlas, const Float32 InScale = 1.0F )
+    {
+        return UI::MakeOverlayFont( MakeShared<const UI::FFontAtlas>( InAtlas ), InScale, 0ULL );
+    }
+
     /** @brief Renders InFrame (after InFrameCount frames) over a black 64x64 target. */
-    FOverlayRun RenderOverlay ( const UI::FFontAtlas &InAtlas, const UI::FRenderOverlayFrame &InFrame )
+    FOverlayRun RenderOverlay ( const UI::FFontAtlas &InAtlas,
+                                const UI::FRenderOverlayFrame &InFrame,
+                                const UI::FFontAtlas *const InNextAtlas          = nullptr,
+                                const UI::FRenderOverlayFrame *const InNextFrame = nullptr )
     {
         FOverlayRun Run;
 
@@ -66,7 +77,7 @@ namespace
         LUMEN_CHECK_HAS_VALUE( Extractor.Publish( { .WorldId = 93001ULL, .FrameIndex = 1ULL } ) );
 
         const TSharedPtr<UI::FOverlayRenderFeature::FFrameBuffer> Frames = MakeShared<UI::FOverlayRenderFeature::FFrameBuffer>();
-        Frames->WriteBuffer( InFrame );
+        Frames->WriteBuffer( UI::FOverlayRenderPacket{ .Frame = InFrame, .Atlas = MakeShared<const UI::FFontAtlas>( InAtlas ) } );
         const TSharedPtr<UI::FOverlayRenderFeature> Feature =
             MakeShared<UI::FOverlayRenderFeature>( *Shaders, MakeShared<const UI::FFontAtlas>( InAtlas ), Frames );
 
@@ -89,21 +100,32 @@ namespace
             return Run;
         }
 
-        const Float64 AcceptDeadline = HAL::FPlatformTime::Seconds() + 3.0;
-        while ( HAL::FPlatformTime::Seconds() < AcceptDeadline and not Renderer.RequestRender( 1ULL ) )
+        const auto RenderFrame = [&Renderer] ( const UInt64 InFrameIndex )
         {
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 5.0;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            Renderer.SwapStatusBuffers();
-            if ( Renderer.GetStatus().LastConsumedFrame >= 1ULL or Renderer.GetStatus().Result == ERenderFrameResult::RHIError )
+            const Float64 AcceptDeadline = HAL::FPlatformTime::Seconds() + 3.0;
+            while ( HAL::FPlatformTime::Seconds() < AcceptDeadline and not Renderer.RequestRender( InFrameIndex ) )
             {
-                break;
+                HAL::FPlatformTime::Sleep( 0.001 );
             }
-            HAL::FPlatformTime::Sleep( 0.001 );
+
+            const Float64 Deadline = HAL::FPlatformTime::Seconds() + 5.0;
+            while ( HAL::FPlatformTime::Seconds() < Deadline )
+            {
+                Renderer.SwapStatusBuffers();
+                if ( Renderer.GetStatus().LastConsumedFrame >= InFrameIndex or
+                     Renderer.GetStatus().Result == ERenderFrameResult::RHIError )
+                {
+                    break;
+                }
+                HAL::FPlatformTime::Sleep( 0.001 );
+            }
+        };
+        RenderFrame( 1ULL );
+        if ( InNextAtlas != nullptr and InNextFrame != nullptr )
+        {
+            Frames->WriteBuffer( UI::FOverlayRenderPacket{
+                .Frame = *InNextFrame, .Atlas = MakeShared<const UI::FFontAtlas>( *InNextAtlas ), .FontGeneration = 1ULL } );
+            RenderFrame( 2ULL );
         }
         Renderer.RequestStop();
         Renderer.Join();
@@ -127,7 +149,7 @@ namespace
 LUMEN_INTEGRATION_TEST( OverlayRenderFeature, RectanglesAreDrawnAtTheirPixelsWithPremultipliedBlending )
 {
     const UI::FFontAtlas Atlas = BakeFont();
-    UI::FOverlayBuilder Builder( Atlas );
+    UI::FOverlayBuilder Builder( MakeFont( Atlas ) );
     Builder.AddRect( { 0.0F, 0.0F }, { 16.0F, 16.0F }, { 1.0F, 0.0F, 0.0F, 1.0F } );
     Builder.AddRect( { 48.0F, 48.0F }, { 16.0F, 16.0F }, { 0.0F, 1.0F, 0.0F, 0.5F } );
 
@@ -152,7 +174,7 @@ LUMEN_INTEGRATION_TEST( OverlayRenderFeature, RectanglesAreDrawnAtTheirPixelsWit
 LUMEN_INTEGRATION_TEST( OverlayRenderFeature, TheScissorClipsADraw )
 {
     const UI::FFontAtlas Atlas = BakeFont();
-    UI::FOverlayBuilder Builder( Atlas );
+    UI::FOverlayBuilder Builder( MakeFont( Atlas ) );
     Builder.PushScissor( { .X = 8, .Y = 24, .Width = 48U, .Height = 8U } );
     Builder.AddRect( { 0.0F, 0.0F }, { 64.0F, 64.0F }, { 0.0F, 0.0F, 1.0F, 1.0F } );
     Builder.PopScissor();
@@ -176,7 +198,7 @@ LUMEN_INTEGRATION_TEST( OverlayRenderFeature, TheScissorClipsADraw )
 LUMEN_INTEGRATION_TEST( OverlayRenderFeature, TextCoversPixelsInsideItsCellsOnly )
 {
     const UI::FFontAtlas Atlas = BakeFont();
-    UI::FOverlayBuilder Builder( Atlas );
+    UI::FOverlayBuilder Builder( MakeFont( Atlas ) );
     Builder.AddText( { 4.0F, 4.0F }, "MM", { 1.0F, 1.0F, 1.0F, 1.0F } );
 
     const FOverlayRun Run = RenderOverlay( Atlas, Builder.GetFrame() );
@@ -204,10 +226,49 @@ LUMEN_INTEGRATION_TEST( OverlayRenderFeature, TextCoversPixelsInsideItsCellsOnly
     LUMEN_CHECK_TRUE( Lit > 20U );
 }
 
+LUMEN_INTEGRATION_TEST( OverlayRenderFeature, ANewAtlasGenerationIsUploadedWithoutRecreatingTheFeature )
+{
+    const UI::FFontAtlas SmallAtlas = BakeFont();
+    const UI::FFontAtlas LargeAtlas = BakeFont( 32U );
+    UI::FOverlayBuilder SmallBuilder( MakeFont( SmallAtlas ) );
+    SmallBuilder.AddText( { 4.0F, 4.0F }, "MM", { 1.0F, 1.0F, 1.0F, 1.0F } );
+    UI::FOverlayBuilder LargeBuilder( MakeFont( LargeAtlas, 2.0F ) );
+    LargeBuilder.AddText( { 4.0F, 4.0F }, "MM", { 1.0F, 1.0F, 1.0F, 1.0F } );
+
+    const FOverlayRun Run = RenderOverlay( SmallAtlas, SmallBuilder.GetFrame(), &LargeAtlas, &LargeBuilder.GetFrame() );
+    LUMEN_CHECK_TRUE( Run.bRendered );
+    if ( not Run.bRendered )
+    {
+        return;
+    }
+
+    UInt32 MinY = TargetSize;
+    UInt32 MaxY = 0U;
+    UInt32 Lit  = 0U;
+    for ( UInt32 Y = 0U; Y < TargetSize; ++Y )
+    {
+        for ( UInt32 X = 0U; X < TargetSize; ++X )
+        {
+            if ( Run.Channel( X, Y, 0U ) > 0U )
+            {
+                MinY = Maths::Min( MinY, Y );
+                MaxY = Maths::Max( MaxY, Y );
+                ++Lit;
+            }
+        }
+    }
+    LUMEN_CHECK_TRUE( Lit > 20U );
+    const Float32 ObservedHeight = static_cast<Float32>( MaxY - MinY + 1U );
+    LUMEN_CHECK_MSG( ObservedHeight > SmallAtlas.FindGlyph( 'M' ).Size.Y + 4.0F,
+                     std::format( "Observed glyph height {}, small {}, lit {}, rows {}..{}.", ObservedHeight,
+                                  SmallAtlas.FindGlyph( 'M' ).Size.Y, Lit, MinY, MaxY )
+                         .c_str() );
+}
+
 LUMEN_INTEGRATION_TEST( OverlayRenderFeature, GradientsInterpolateBetweenTheirEndpointColors )
 {
     const UI::FFontAtlas Atlas = BakeFont();
-    UI::FOverlayBuilder Builder( Atlas );
+    UI::FOverlayBuilder Builder( MakeFont( Atlas ) );
     Builder.AddHorizontalGradient( { 0.0F, 0.0F }, { 64.0F, 32.0F }, { 0.0F, 0.0F, 1.0F, 1.0F }, { 1.0F, 0.0F, 0.0F, 1.0F } );
     Builder.AddVerticalGradient( { 0.0F, 32.0F }, { 64.0F, 32.0F }, { 0.0F, 0.0F, 0.0F, 1.0F }, { 0.0F, 1.0F, 0.0F, 1.0F } );
 
