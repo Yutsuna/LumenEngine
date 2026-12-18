@@ -9,6 +9,7 @@
 #include <Benchmarks/BenchmarkReporter.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Maths/Scalar.hpp>
+#include <String/StringUtils.hpp>
 
 #include <exception>
 #include <format>
@@ -25,48 +26,6 @@ namespace Benchmarks
     namespace
     {
 
-        [[nodiscard]] Bool WildcardMatch ( const FStringView Pattern, const FStringView Text ) noexcept
-        {
-            constexpr USize NoStar = static_cast<USize>( -1 );
-
-            USize P     = 0;
-            USize T     = 0;
-            USize StarP = NoStar;
-            USize StarT = 0;
-
-            const AnsiChar *const PatternData = Pattern.data();
-            const AnsiChar *const TextData    = Text.data();
-
-            while ( T < Text.size() )
-            {
-                if ( P < Pattern.size() and ( PatternData[P] == '?' or PatternData[P] == TextData[T] ) )
-                {
-                    ++P;
-                    ++T;
-                }
-                else if ( P < Pattern.size() and PatternData[P] == '*' )
-                {
-                    StarP = P++;
-                    StarT = T;
-                }
-                else if ( StarP != NoStar )
-                {
-                    P = StarP + 1;
-                    T = ++StarT;
-                }
-                else
-                {
-                    return false;
-                }
-            }
-
-            while ( P < Pattern.size() and PatternData[P] == '*' )
-            {
-                ++P;
-            }
-            return P == Pattern.size();
-        }
-
         [[nodiscard]] Bool MatchesFilter ( const FStringView InFilter, const FStringView Suite, const FStringView Name )
         {
             if ( InFilter.empty() )
@@ -77,7 +36,7 @@ namespace Benchmarks
             const FString FullName = std::format( "{}.{}", Suite, Name );
             if ( InFilter.find_first_of( "*?" ) != FStringView::npos )
             {
-                return WildcardMatch( InFilter, Suite ) or WildcardMatch( InFilter, FullName );
+                return MatchesWildcard( InFilter, Suite ) or MatchesWildcard( InFilter, FullName );
             }
             return FullName.contains( InFilter );
         }

@@ -102,6 +102,48 @@ Lumen::FString Lumen::ToString ( const Int64 InValue ) noexcept
 
 /* */
 
+Lumen::Bool Lumen::MatchesWildcard ( const FStringView InPattern, const FStringView InText ) noexcept
+{
+    constexpr USize NoStar = static_cast<USize>( -1 );
+
+    USize PatternIndex = 0U;
+    USize TextIndex    = 0U;
+    USize StarPattern  = NoStar;
+    USize StarText     = 0U;
+
+    while ( TextIndex < InText.size() )
+    {
+        if ( PatternIndex < InPattern.size() and
+             ( InPattern[PatternIndex] == '?' or InPattern[PatternIndex] == InText[TextIndex] ) )
+        {
+            ++PatternIndex;
+            ++TextIndex;
+        }
+        else if ( PatternIndex < InPattern.size() and InPattern[PatternIndex] == '*' )
+        {
+            StarPattern = PatternIndex++;
+            StarText    = TextIndex;
+        }
+        else if ( StarPattern != NoStar )
+        {
+            PatternIndex = StarPattern + 1U;
+            TextIndex    = ++StarText;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    while ( PatternIndex < InPattern.size() and InPattern[PatternIndex] == '*' )
+    {
+        ++PatternIndex;
+    }
+    return PatternIndex == InPattern.size();
+}
+
+/* */
+
 Lumen::TOptional<Lumen::UInt32> Lumen::DecodeUTF8 ( const FStringView InText, USize &InOutOffset ) noexcept
 {
     if ( InOutOffset >= InText.size() )
