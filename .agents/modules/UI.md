@@ -38,11 +38,12 @@
 - `OverlayBuilder.hpp`: `FOverlayBuilder` records `AddRect`, `AddVerticalGradient` / `AddHorizontalGradient`
   (one quad per gradient with interpolated vertex colors), `AddText` (UTF-8 through `DecodeUTF8`; `\n`,
   `\t`; a malformed byte draws the fallback glyph), `MeasureText`, `PushScissor` / `PopScissor` (nested
-  scissors intersect). Coordinates are pixels, origin top-left, y down; colors are straight RGBA, the builder
-  premultiplies. `Reset` keeps the capacity, so a frame rebuilt every tick stops allocating.
+  scissors intersect). Coordinates are pixels, origin top-left, y down; colors are straight `Maths::FColor`, the
+  builder stores `FColor::Premultiplied()` in the frame vertices. `Reset` keeps the capacity, so a frame rebuilt
+  every tick stops allocating.
 - `ColorPalette.hpp`: `FCatppuccinPalette` and the four official flavors in `UI::Catppuccin` (`Latte`, `Frappe`,
   `Macchiato`, `Mocha`), 26 `Maths::FColor` entries each built with `FColor::FromHex`.
-- `Theme.hpp`: `FTheme`, the semantic color roles a surface draws with (`Background`, `BackgroundAlt`,
+- `ColorTheme.hpp`: `FColorTheme`, the semantic color roles a surface draws with (`Background`, `BackgroundAlt`,
   `BackgroundDeep`, `Surface`, `Border`, `Control`, `Accent`, `AccentSecondary`, `Text`, `TextMuted`, `Error`,
   `Warning`, `Success`), and the built-in themes `UI::Themes::CatppuccinLatte`, `CatppuccinFrappe`,
   `CatppuccinMacchiato` and `CatppuccinMocha`.

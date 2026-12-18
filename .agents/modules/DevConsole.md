@@ -95,7 +95,7 @@
 - `ConsoleScrollback`: bounded ring of output lines wrapped to a grid; scrolled up, the rows on screen stay put
   while new lines arrive.
 - `ConsoleTextLayout`: counting cells and wrapping UTF-8 text.
-- `ConsoleStyle`: maps a `UI::FTheme` to the console's color roles (`FConsoleTheme`) and groups the layout
+- `ConsoleStyle`: maps a `UI::FColorTheme` to the console's color roles (`FConsoleTheme`) and groups the layout
   metrics (`FConsoleMetrics`: curtain share, margins, caret and scroll-bar widths, suggestion box);
   `MakeConsoleStyle` defaults to `UI::Themes::CatppuccinMocha`. `ConsoleViewModule` resolves the configured
   `Theme` flavor to a built-in theme.
