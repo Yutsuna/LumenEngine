@@ -40,6 +40,29 @@ namespace
 
 const Lumen::FLogCategory LogWindowsApplication( "WindowsApplication" );
 
+/** @brief Enables per-monitor physical-pixel coordinates before any Lumen window exists. */
+Lumen::Bool EnsurePerMonitorDpiAwareness () noexcept
+{
+    if ( AreDpiAwarenessContextsEqual( GetThreadDpiAwarenessContext(), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ) )
+    {
+        return true;
+    }
+    if ( SetProcessDpiAwarenessContext( DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ) != FALSE )
+    {
+        return true;
+    }
+
+    const DWORD Error = GetLastError();
+    if ( AreDpiAwarenessContextsEqual( GetThreadDpiAwarenessContext(), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ) )
+    {
+        return true;
+    }
+    LUMEN_LOG_ERROR( LogWindowsApplication,
+                     "Cannot enable Per-Monitor V2 DPI awareness; a host with another awareness mode is incompatible (error {}).",
+                     Error );
+    return false;
+}
+
 /** @brief Win32 resource-ID macros encode an integer as a pointer; the wide APIs expect LPCWSTR. */
 template <typename TResource> inline LPCWSTR ToWideResource ( const TResource InResource ) noexcept
 {
@@ -459,6 +482,11 @@ Lumen::TSharedRef<Lumen::FGenericWindow> Lumen::FWindowsApplication::MakeWindow 
 
 Lumen::TSharedPtr<Lumen::FGenericApplication> Lumen::FWindowsApplication::MakeWindowsApplication () noexcept
 {
+    if ( not EnsurePerMonitorDpiAwareness() )
+    {
+        return nullptr;
+    }
+
     /**
      * INFO: Use MakeShared to align the control block and pointer cleanly together.
      */
@@ -478,6 +506,8 @@ Lumen::TSharedPtr<Lumen::FGenericApplication> Lumen::FWindowsApplication::MakeWi
 
     return GPlatformApplication;
 }
+
+/* */
 
 void Lumen::FWindowsApplication::InitializeWindow ( const TSharedRef<FGenericWindow> &InWindow,
                                                     const TSharedRef<FGenericWindowDescription> &InDescription,
@@ -516,6 +546,8 @@ void Lumen::FWindowsApplication::InitializeWindow ( const TSharedRef<FGenericWin
     }
 }
 
+/* */
+
 void Lumen::FWindowsApplication::PumpMessages ( const Float64 LUMEN_UNUSED DeltaTime ) noexcept
 {
     MSG Message{};
@@ -535,6 +567,8 @@ void Lumen::FWindowsApplication::PumpMessages ( const Float64 LUMEN_UNUSED Delta
         DispatchMessageW( &Message );
     }
 }
+
+/* */
 
 void Lumen::FWindowsApplication::Shutdown () noexcept
 {
@@ -600,10 +634,28 @@ LRESULT Lumen::FWindowsApplication::ProcessMessage ( HWND InWindowHandle,
     case WM_SIZE:
         if ( Window->Description.IsValid() )
         {
-            Window->Description->Size = Window->GetWindowSize();
+            Window->Description->Size = Window->GetMetrics().LogicalSize;
         }
         MessageHandler->OnWindowResized( Window );
+        MessageHandler->OnWindowMetricsChanged( Window );
         return 0;
+
+    case WM_DPICHANGED:
+    {
+        const auto *const SuggestedRect = reinterpret_cast<const RECT *>( InLParam );
+        if ( SuggestedRect != nullptr )
+        {
+            SetWindowPos( InWindowHandle, nullptr, SuggestedRect->left, SuggestedRect->top,
+                          static_cast<int>( SuggestedRect->right - SuggestedRect->left ),
+                          static_cast<int>( SuggestedRect->bottom - SuggestedRect->top ), SWP_NOZORDER | SWP_NOACTIVATE );
+        }
+        if ( Window->Description.IsValid() )
+        {
+            Window->Description->Size = Window->GetMetrics().LogicalSize;
+        }
+        MessageHandler->OnWindowMetricsChanged( Window );
+        return 0;
+    }
 
     case WM_PAINT:
     {
