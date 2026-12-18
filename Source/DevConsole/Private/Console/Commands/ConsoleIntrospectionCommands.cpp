@@ -8,12 +8,16 @@
 #include <Algo/ForEach.hpp>
 
 #include <Console/ConsoleCompletion.hpp>
+#include <Console/ConsoleError.hpp>
 #include <Console/ConsoleFormat.hpp>
 #include <Console/ConsoleTopics.hpp>
+
+#include <Concepts/SameAs.hpp>
 
 #include <Meta/Reflection.hpp>
 
 #include <format>
+#include <type_traits>
 
 /**
  * Private
@@ -105,9 +109,8 @@ Lumen::DevConsole::FConsoleIntrospectionCommands::OnHelp ( const FHelpArguments 
     const TOptional<Runtime::FBusScriptTopic> Topic = FindConsoleTopic( Bus, Name );
     if ( not Topic )
     {
-        return MakeUnexpected(
-            Script::FScriptError{ .Code    = Script::EScriptErrorCode::UnknownName,
-                                  .Message = std::format( "nothing is called '{}'; 'list' shows the names", Name ) } );
+        return MakeConsoleRefusal( Script::EScriptErrorCode::UnknownName,
+                                   std::format( "nothing is called '{}'; 'list' shows the names", Name ) );
     }
 
     const Runtime::FBusScriptCodec &Codec = *Topic->Codec;
@@ -130,19 +133,13 @@ Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::DevConsole::FConsoleIntrospectionCommands::OnList ( const FListArguments &InArguments ) noexcept
 {
     TVector<FString> Names;
-    Registry.ForEachCommand( [&Names, this] ( const FStringView InName, const FConsoleCommand &InCommand )
+    Registry.ForEachAllowed(
+        [this] ( const EConsoleFlags InFlags ) noexcept
     {
-        if ( Interpreter.IsAllowed( InCommand.Flags ) )
-        {
-            Names.emplace_back( InName );
-        }
-    } );
-    Registry.ForEachVariable( [&Names, this] ( const FStringView InName, const FConsoleVariable &InVariable )
+        return Interpreter.IsAllowed( InFlags );
+    }, [&Names] ( const FStringView InEntryName, const auto & ) noexcept
     {
-        if ( Interpreter.IsAllowed( InVariable.Flags ) )
-        {
-            Names.emplace_back( InName );
-        }
+        Names.emplace_back( InEntryName );
     } );
     Algo::ForEach( Bus.ListScriptTopics(), [&Names] ( const Runtime::FBusScriptTopic &InTopic )
     {
@@ -169,9 +166,8 @@ Lumen::DevConsole::FConsoleIntrospectionCommands::OnList ( const FListArguments 
             const TOptional<Runtime::FBusScriptTopic> Topic = FindConsoleTopic( Bus, InName );
             Kind = Topic ? Meta::EnumName( Topic->Codec->Contract ) : FStringView( "?" );
         }
-        Text += std::format( "{:<{}}  {}\n", InName, Width, Kind );
+        AppendConsoleLine( Text, std::format( "{:<{}}  {}", InName, Width, Kind ) );
     } );
-    Text.pop_back();
     return Text;
 }
 
@@ -181,40 +177,39 @@ Lumen::FString Lumen::DevConsole::FConsoleIntrospectionCommands::Overview () noe
 {
     TVector<FString> Commands;
     TVector<FString> Variables;
-    Registry.ForEachCommand( [&Commands, this] ( const FStringView InName, const FConsoleCommand &InCommand )
+    Registry.ForEachAllowed(
+        [this] ( const EConsoleFlags InFlags ) noexcept
     {
-        if ( Interpreter.IsAllowed( InCommand.Flags ) )
+        return Interpreter.IsAllowed( InFlags );
+    }, [&Commands, &Variables] ( const FStringView InEntryName, const auto &InEntry ) noexcept
+    {
+        if constexpr ( Concepts::CIsSame<std::remove_cvref_t<decltype( InEntry )>, FConsoleCommand> )
         {
-            Commands.emplace_back( InName );
+            Commands.emplace_back( InEntryName );
         }
-    } );
-    Registry.ForEachVariable( [&Variables, this] ( const FStringView InName, const FConsoleVariable &InVariable )
-    {
-        if ( Interpreter.IsAllowed( InVariable.Flags ) )
+        else
         {
-            Variables.emplace_back( InName );
+            Variables.emplace_back( InEntryName );
         }
     } );
 
-    const auto Describe = [this] ( const TVector<FString> &InNames, const Bool bInCommands ) noexcept -> FString
+    FString Text;
+    const auto AppendSection = [&] ( const FStringView InTitle, const TVector<FString> &InNames, const Bool bInCommands ) noexcept
     {
+        AppendConsoleLine( Text, InTitle );
         const TVector<FString> Sorted = CompleteConsolePrefix( InNames, {} );
         const USize Width             = WidestName( Sorted );
-        FString Text;
         Algo::ForEach( Sorted, [&] ( const FString &InName )
         {
             const FStringView Help = bInCommands ? FStringView( Registry.FindCommand( InName )->Help )
                                                  : FStringView( Registry.FindVariable( InName )->Help );
-            Text += std::format( "  {:<{}}  {}\n", InName, Width, Help );
+            AppendConsoleLine( Text, std::format( "  {:<{}}  {}", InName, Width, Help ) );
         } );
-        return Text;
     };
 
-    FString Text = "Commands:\n";
-    Text += Describe( Commands, true );
-    Text += "Variables:\n";
-    Text += Describe( Variables, false );
-    Text += "'help <name>' describes one name; 'list [prefix]' browses names, scriptable bus topics included;\n";
-    Text += "'call <Topic> [json]' calls one.";
+    AppendSection( "Commands:", Commands, true );
+    AppendSection( "Variables:", Variables, false );
+    AppendConsoleLine( Text, "'help <name>' describes one name; 'list [prefix]' browses names, scriptable bus topics included;" );
+    AppendConsoleLine( Text, "'call <Topic> [json]' calls one." );
     return Text;
 }

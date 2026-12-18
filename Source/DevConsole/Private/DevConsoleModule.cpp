@@ -5,6 +5,7 @@
 
 #include <DevConsoleModule.hpp>
 
+#include <Console/ConsoleFormat.hpp>
 #include <Console/ConsoleRegistrar.hpp>
 
 #include <Engine/EnginePlugin.hpp>
@@ -22,27 +23,6 @@
 #include <format>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogDevConsole, "DevConsole" );
-
-/**
- * Private
- */
-
-namespace
-{
-
-/** @brief The answers of one line, one per line of text. */
-Lumen::FString JoinAnswers ( const Lumen::TVector<Lumen::FString> &InAnswers ) noexcept
-{
-    Lumen::FString Text;
-    for ( const Lumen::FString &Answer : InAnswers )
-    {
-        Text += Text.empty() ? "" : "\n";
-        Text += Answer;
-    }
-    return Text;
-}
-
-} // namespace
 
 /**
  * Public
@@ -96,12 +76,6 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
         LUMEN_LOG_DISPLAY( LogDevConsole, "The developer console is disabled (DevConsole.bEnabled)." );
         return {};
     }
-    if ( not LogSink.Initialize( Settings.LogQueueCapacity ) ) [[unlikely]]
-    {
-        return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Init, Runtime::ERuntimeErrorCode::InvalidDesc,
-                                        "DevConsole.LogQueueCapacity must be greater than zero." );
-    }
-
     Advertise( Topics::Console::Output );
     Advertise( Topics::Console::Clear );
     Advertise( Topics::Console::UnregisterOwner );
@@ -125,6 +99,18 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
             LUMEN_LOG_WARNING( LogDevConsole, "Cannot read the console history '{}': {}.", Settings.HistoryFile,
                                Meta::EnumName( Loaded.Error() ) );
         }
+    }
+    bHistoryLoaded = true;
+
+    if ( not LogSink.Initialize( Settings.LogQueueCapacity ) ) [[unlikely]]
+    {
+        const Bool bInvalidCapacity = Settings.LogQueueCapacity == 0U;
+        return Runtime::RuntimeFailure(
+            Runtime::ERuntimeStage::Init,
+            bInvalidCapacity ? Runtime::ERuntimeErrorCode::InvalidDesc : Runtime::ERuntimeErrorCode::OutOfMemory,
+            bInvalidCapacity
+                ? "DevConsole.LogQueueCapacity must be greater than zero."
+                : std::format( "Cannot allocate the DevConsole log queue ({} entries).", Settings.LogQueueCapacity ) );
     }
 
     /**
@@ -151,7 +137,7 @@ void Lumen::DevConsole::FDevConsoleModule::OnStopImpl () noexcept
      */
     GetProviderScope().Release( Topics::Console::UnregisterOwner );
 
-    if ( not Settings.HistoryFile.empty() )
+    if ( bHistoryLoaded and not Settings.HistoryFile.empty() )
     {
         const auto Saved = History.Save( FileSystem, Filesystem::FPath( Settings.HistoryFile ) );
         if ( not Saved )
@@ -212,7 +198,7 @@ Lumen::DevConsole::FDevConsoleModule::OnExecute ( const Runtime::FBusRequestCont
         PublishLines( EConsoleLineKind::Error, Execution.Error->Message );
         return MakeUnexpected( std::move( *Execution.Error ) );
     }
-    return JoinAnswers( Execution.Answers );
+    return JoinConsoleLines( Execution.Answers );
 }
 
 /* */

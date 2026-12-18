@@ -21,3 +21,26 @@ Lumen::FString Lumen::DevConsole::FormatConsoleValue ( const Script::FValue &InV
     const Bool bStructured = InValue.Kind == Parser::EValueKind::Array or InValue.Kind == Parser::EValueKind::Object;
     return Parser::WriteJSON( InValue, Parser::FJSONOptions{ .bPretty = bStructured, .IndentSize = 2ULL } );
 }
+
+/* */
+
+void Lumen::DevConsole::AppendConsoleLine ( FString &InOutText, const FStringView InLine ) noexcept
+{
+    if ( not InOutText.empty() )
+    {
+        InOutText += '\n';
+    }
+    InOutText += InLine;
+}
+
+/* */
+
+Lumen::FString Lumen::DevConsole::JoinConsoleLines ( const TSpan<const FString> InLines ) noexcept
+{
+    FString Text;
+    for ( const FString &Line : InLines )
+    {
+        AppendConsoleLine( Text, Line );
+    }
+    return Text;
+}

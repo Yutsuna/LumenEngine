@@ -25,17 +25,23 @@ namespace Lumen
 namespace DevConsole
 {
 
-    /** @brief Arguments of `get`. */
+    /**
+     * @struct FGetArguments
+     * @brief Arguments of `get`.
+     */
     struct FGetArguments final
     {
         FString Path; /**< A variable, or a dotted path in the startup configuration (RenderingConfig.MaxFrameRate). */
     };
 
-    /** @brief Arguments of `set`. */
+    /**
+     * @struct FSetArguments
+     * @brief Arguments of `set`.
+     */
     struct FSetArguments final
     {
         FString Path;
-        FString Value; /**< Read as a literal: 30, true, "text", {...}, or a bare word. */
+        FString Value; /**< Bound as command arguments: text, numbers, booleans, enumerators or a {...}/[...] literal. */
     };
 
     /**

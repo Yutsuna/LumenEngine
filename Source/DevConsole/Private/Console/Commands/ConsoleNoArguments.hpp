@@ -11,7 +11,10 @@ namespace Lumen
 namespace DevConsole
 {
 
-    /** @brief Arguments of a command that takes none: it still is a reflected type, as the registrar requires. */
+    /**
+     * @struct FNoArguments
+     * @brief Arguments of a command that takes none: it still is a reflected type, as the registrar requires.
+     */
     struct FNoArguments final
     {
     };

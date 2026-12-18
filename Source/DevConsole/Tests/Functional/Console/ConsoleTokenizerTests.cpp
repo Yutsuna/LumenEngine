@@ -98,6 +98,15 @@ LUMEN_TEST( FConsoleTokenizer_Literals, UnterminatedLiteralNamesItsColumn )
     LUMEN_CHECK_TRUE( Statements.Error().Message.find( "column 8" ) != FString::npos );
 }
 
+LUMEN_TEST( FConsoleTokenizer_Literals, MismatchedCloserNamesItsColumn )
+{
+    const auto Statements = DevConsole::TokenizeConsoleLine( "call T {\"A\": 1]" );
+    LUMEN_CHECK_HAS_ERROR( Statements );
+    LUMEN_CHECK_EQ( Statements.Error().Code, Script::EScriptErrorCode::InvalidArguments );
+    LUMEN_CHECK_TRUE( Statements.Error().Message.find( "mismatched ']'" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Statements.Error().Message.find( "column 8" ) != FString::npos );
+}
+
 LUMEN_TEST( FConsoleTokenizer_Literals, BracesInsideAWordAreOrdinary )
 {
     const auto Statements = Tokenize( "echo a{b}c" );

@@ -8,7 +8,10 @@
 #include <Algo/ForEach.hpp>
 
 #include <Console/ConsoleCompletion.hpp>
+#include <Console/ConsoleError.hpp>
 #include <Console/ConsoleFormat.hpp>
+
+#include <Core/NonCopyable.hpp>
 
 #include <format>
 
@@ -23,16 +26,8 @@ inline constexpr Lumen::USize MaxSuggestions = 5ULL;
 
 /* */
 
-inline Lumen::TUnexpected<Lumen::Script::FScriptError> Refuse ( const Lumen::Script::EScriptErrorCode InCode,
-                                                                Lumen::FString InMessage ) noexcept
-{
-    return Lumen::MakeUnexpected( Lumen::Script::FScriptError{ .Code = InCode, .Message = std::move( InMessage ) } );
-}
-
-/* */
-
 /** @brief Keeps the nesting depth of the interpreter for the duration of one execution. */
-class FDepthScope final
+class FDepthScope final : public Lumen::FNonCopyable
 {
 public:
 
@@ -40,9 +35,6 @@ public:
     {
         ++Depth;
     }
-
-    FDepthScope ( const FDepthScope & )           = delete;
-    FDepthScope &operator=( const FDepthScope & ) = delete;
 
     ~FDepthScope () noexcept
     {
@@ -122,8 +114,8 @@ Lumen::DevConsole::FConsoleInterpreter::ReadVariable ( const FStringView InName,
 {
     if ( not IsAllowed( InVariable.Flags ) )
     {
-        return Refuse( Script::EScriptErrorCode::PermissionDenied,
-                       std::format( "'{}' is a cheat variable: enable DevConsole.bShowCheats to use it", InName ) );
+        return MakeConsoleRefusal( Script::EScriptErrorCode::PermissionDenied,
+                                   std::format( "'{}' is a cheat variable: enable DevConsole.bShowCheats to use it", InName ) );
     }
 
     LUMEN_EXPECT( Value, InVariable.Get( InVariable.Context ) );
@@ -137,12 +129,12 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::DevConsole::FConsoleInterpre
 {
     if ( not IsAllowed( InVariable.Flags ) )
     {
-        return Refuse( Script::EScriptErrorCode::PermissionDenied,
-                       std::format( "'{}' is a cheat variable: enable DevConsole.bShowCheats to use it", InName ) );
+        return MakeConsoleRefusal( Script::EScriptErrorCode::PermissionDenied,
+                                   std::format( "'{}' is a cheat variable: enable DevConsole.bShowCheats to use it", InName ) );
     }
     if ( InVariable.Set == nullptr )
     {
-        return Refuse( Script::EScriptErrorCode::ReadOnly, std::format( "'{}' is read-only", InName ) );
+        return MakeConsoleRefusal( Script::EScriptErrorCode::ReadOnly, std::format( "'{}' is read-only", InName ) );
     }
 
     /**
@@ -153,7 +145,12 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::DevConsole::FConsoleInterpre
     const auto Set      = InVariable.Set;
 
     Script::FCallArena Arena;
-    LUMEN_TRY( Set( Context, Script::ParseLiteral( InText ), Arena ) );
+    Script::TScriptResult<void> Status = Set( Context, Script::FValue::MakeString( FString( InText ) ), Arena );
+    if ( not Status and ( InText.starts_with( '{' ) or InText.starts_with( '[' ) ) )
+    {
+        Status = Set( Context, Script::ParseLiteral( InText ), Arena );
+    }
+    LUMEN_TRY( std::move( Status ) );
 
     /** NOTE: Looked up again, since the setter may have released the variable. */
     const FConsoleVariable *const Current = Registry.FindVariable( InName );
@@ -177,8 +174,8 @@ Lumen::DevConsole::FConsoleInterpreter::ExecuteStatement ( const FConsoleStateme
     {
         if ( not IsAllowed( Command->Flags ) )
         {
-            return Refuse( Script::EScriptErrorCode::PermissionDenied,
-                           std::format( "'{}' is a cheat command: enable DevConsole.bShowCheats to use it", Name ) );
+            return MakeConsoleRefusal( Script::EScriptErrorCode::PermissionDenied,
+                                       std::format( "'{}' is a cheat command: enable DevConsole.bShowCheats to use it", Name ) );
         }
 
         /**
@@ -196,8 +193,8 @@ Lumen::DevConsole::FConsoleInterpreter::ExecuteStatement ( const FConsoleStateme
     {
         if ( InStatement.size() > 2ULL )
         {
-            return Refuse( Script::EScriptErrorCode::InvalidArguments,
-                           std::format( "'{}' takes one value, got {}", Name, InStatement.size() - 1ULL ) );
+            return MakeConsoleRefusal( Script::EScriptErrorCode::InvalidArguments,
+                                       std::format( "'{}' takes one value, got {}", Name, InStatement.size() - 1ULL ) );
         }
         return InStatement.size() == 2ULL ? WriteVariable( Name, *Variable, InStatement[1] ) : ReadVariable( Name, *Variable );
     }
@@ -209,19 +206,13 @@ Lumen::DevConsole::FConsoleInterpreter::ExecuteStatement ( const FConsoleStateme
 Lumen::Script::FScriptError Lumen::DevConsole::FConsoleInterpreter::MakeUnknownName ( const FStringView InName ) noexcept
 {
     TVector<FString> Names;
-    Registry.ForEachCommand( [&Names, this] ( const FStringView InCommand, const FConsoleCommand &InEntry )
+    Registry.ForEachAllowed(
+        [this] ( const EConsoleFlags InFlags ) noexcept
     {
-        if ( IsAllowed( InEntry.Flags ) )
-        {
-            Names.emplace_back( InCommand );
-        }
-    } );
-    Registry.ForEachVariable( [&Names, this] ( const FStringView InVariable, const FConsoleVariable &InEntry )
+        return IsAllowed( InFlags );
+    }, [&Names] ( const FStringView InEntryName, const auto & ) noexcept
     {
-        if ( IsAllowed( InEntry.Flags ) )
-        {
-            Names.emplace_back( InVariable );
-        }
+        Names.emplace_back( InEntryName );
     } );
 
     FString Message                    = std::format( "unknown command or variable '{}'", InName );

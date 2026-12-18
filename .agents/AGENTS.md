@@ -59,6 +59,7 @@ not a rule file; `agents/README.md` is an internal index.
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |
+| `DevConsole` | built (`Plugin`, option `enable_console`; headless developer console provider: variables, commands, `Console.Execute`/`Output`; no view yet) | `modules/DevConsole.md` |
 | `RHIVulkan` | source present but not compiled: commented out in `ModuleNames` (`Source/meson.build:26`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
@@ -72,7 +73,8 @@ backend.
 
 **Plugins:** a module of `Type` `'Plugin'` is an opt-in engine module, linked whole
 into the games that list it in `Plugins` (`modules/Runtime.md`); only another plugin
-may put it in `Depends`.
+may put it in `Depends`. `DevConsole` is the in-tree plugin: `LumenGameDefinition` lists it
+unless `enable_console` is false.
 
 **Games:** `Scripts/Meson/meson.build` supplies `LumenGameDefinition`. A game
 combines it with `Name`, `SourceDir` and optional `ShaderFiles`/`Plugins`; central key

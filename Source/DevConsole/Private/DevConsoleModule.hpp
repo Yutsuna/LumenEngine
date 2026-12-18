@@ -90,6 +90,7 @@ namespace DevConsole
         FConsoleHistory History;
         FConsoleLogSink LogSink;
         FLogSinkRegistration LogRegistration; /**< Declared after the sink it points to, so it is released first. */
+        Bool bHistoryLoaded = false;
 
         FConsoleIntrospectionCommands IntrospectionCommands;
         FConsoleConfigCommands ConfigCommands;

@@ -28,13 +28,19 @@ namespace Lumen
 namespace DevConsole
 {
 
-    /** @brief Arguments of `echo`. */
+    /**
+     * @struct FEchoArguments
+     * @brief Arguments of `echo`.
+     */
     struct FEchoArguments final
     {
         FString Text; /**< Quote it to keep its spaces. */
     };
 
-    /** @brief Arguments of `exec`. */
+    /**
+     * @struct FExecArguments
+     * @brief Arguments of `exec`.
+     */
     struct FExecArguments final
     {
         FString File; /**< A text file of console lines; blank lines and lines starting with // or # are skipped. */

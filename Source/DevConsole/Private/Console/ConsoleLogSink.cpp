@@ -7,6 +7,8 @@
 
 #include <Meta/Reflection.hpp>
 
+#include <String/StringUtils.hpp>
+
 #include <format>
 
 /**
@@ -17,26 +19,20 @@ namespace
 {
 
 /**
- * @brief The length of InText without a trailing UTF-8 sequence that its cut left incomplete.
+ * @brief The length of InText up to the last complete UTF-8 code point, dropping a truncated tail.
  */
 Lumen::USize CompleteLength ( const Lumen::FStringView InText ) noexcept
 {
-    Lumen::USize Start = InText.size();
-
-    /** NOTE: A continuation byte (10xxxxxx) belongs to the sequence opened by the lead byte before it. */
-    while ( Start > 0ULL and ( static_cast<Lumen::UInt8>( InText[Start - 1ULL] ) & 0xC0U ) == 0x80U )
+    Lumen::USize Offset   = 0ULL;
+    Lumen::USize Complete = 0ULL;
+    while ( Offset < InText.size() )
     {
-        --Start;
+        if ( Lumen::DecodeUTF8( InText, Offset ) )
+        {
+            Complete = Offset;
+        }
     }
-    if ( Start == 0ULL )
-    {
-        return InText.size();
-    }
-
-    const Lumen::UInt8 Lead      = static_cast<Lumen::UInt8>( InText[Start - 1ULL] );
-    const Lumen::USize Expected  = Lead >= 0xF0U ? 4ULL : Lead >= 0xE0U ? 3ULL : Lead >= 0xC0U ? 2ULL : 1ULL;
-    const Lumen::USize Available = InText.size() - ( Start - 1ULL );
-    return Available < Expected ? Start - 1ULL : InText.size();
+    return Complete;
 }
 
 } // namespace
@@ -54,6 +50,10 @@ Lumen::FStringView Lumen::DevConsole::FConsoleLogLine::GetText () const noexcept
 
 Lumen::Bool Lumen::DevConsole::FConsoleLogSink::Initialize ( const USize InCapacity ) noexcept
 {
+    if ( Queue.IsInitialized() )
+    {
+        return Queue.GetCapacity() == InCapacity;
+    }
     return InCapacity > 0ULL and static_cast<Bool>( Queue.Initialize( InCapacity ) );
 }
 
@@ -66,7 +66,7 @@ void Lumen::DevConsole::FConsoleLogSink::Receive ( const FLogMessage &InMessage 
     /**
      * INFO: format_to_n writes at most the capacity and returns the length the whole text needs.
      */
-    const auto Written = std::format_to_n( Line.Text.data(), static_cast<std::ptrdiff_t>( FConsoleLogLine::Capacity ),
+    const auto Written = std::format_to_n( Line.Text.data(), static_cast<ISize>( FConsoleLogLine::Capacity ),
                                            "[{:.4f}] {}: {}: {}", InMessage.Timestamp, InMessage.Category.CategoryName,
                                            Meta::EnumName( InMessage.Verbosity ), InMessage.Message );
     const USize Needed = static_cast<USize>( Written.size );

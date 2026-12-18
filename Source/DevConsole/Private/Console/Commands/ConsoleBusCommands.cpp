@@ -5,25 +5,13 @@
 
 #include <Console/Commands/ConsoleBusCommands.hpp>
 
+#include <Console/ConsoleError.hpp>
 #include <Console/ConsoleFormat.hpp>
 #include <Console/ConsoleTopics.hpp>
 
+#include <Parser/ParserJSON.hpp>
+
 #include <format>
-
-/**
- * Private
- */
-
-namespace
-{
-
-inline Lumen::TUnexpected<Lumen::Script::FScriptError> Refuse ( const Lumen::Script::EScriptErrorCode InCode,
-                                                                Lumen::FString InMessage ) noexcept
-{
-    return Lumen::MakeUnexpected( Lumen::Script::FScriptError{ .Code = InCode, .Message = std::move( InMessage ) } );
-}
-
-} // namespace
 
 /**
  * Public
@@ -66,12 +54,27 @@ Lumen::DevConsole::FConsoleBusCommands::OnCall ( const FCallArguments &InArgumen
     const TOptional<Runtime::FBusScriptTopic> Topic = FindConsoleTopic( Bus, InArguments.Topic );
     if ( not Topic )
     {
-        return Refuse( Script::EScriptErrorCode::UnknownName,
-                       std::format( "no scriptable topic is called '{}'; 'list' shows them", InArguments.Topic ) );
+        return MakeConsoleRefusal( Script::EScriptErrorCode::UnknownName,
+                                   std::format( "no scriptable topic is called '{}'; 'list' shows them", InArguments.Topic ) );
     }
 
-    Script::FValue Payload =
-        InArguments.Payload.empty() ? Script::FValue::MakeNull() : Script::ParseLiteral( InArguments.Payload );
+    Script::FValue Payload = Script::FValue::MakeNull();
+    if ( not InArguments.Payload.empty() )
+    {
+        if ( InArguments.Payload.starts_with( '{' ) or InArguments.Payload.starts_with( '[' ) )
+        {
+            const auto Parsed = Parser::ReadJSON( InArguments.Payload );
+            if ( not Parsed ) [[unlikely]]
+            {
+                return MakeUnexpected( ConvertError( Internal::TErrorTag<Script::FScriptError>{}, Parsed.Error() ) );
+            }
+            Payload = *Parsed;
+        }
+        else
+        {
+            Payload = Script::ParseLiteral( InArguments.Payload );
+        }
+    }
     Handles.Resolve( Payload );
 
     const Runtime::FBusScriptCodec &Codec = *Topic->Codec;
@@ -96,8 +99,8 @@ Lumen::DevConsole::FConsoleBusCommands::OnCall ( const FCallArguments &InArgumen
     case Runtime::EBusContract::Event:
         break;
     }
-    return Refuse( Script::EScriptErrorCode::InvalidArguments,
-                   std::format( "'{}' is an event: it is observed, not called", Topic->Name ) );
+    return MakeConsoleRefusal( Script::EScriptErrorCode::InvalidArguments,
+                               std::format( "'{}' is an event: it is observed, not called", Topic->Name ) );
 }
 
 /* */
@@ -112,9 +115,8 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::DevConsole::FConsoleBusComma
     FString Text;
     Handles.ForEach( [&Text] ( const FString &InName, const FStringView InType )
     {
-        Text += std::format( "{}  {}\n", InName, InType );
+        AppendConsoleLine( Text, std::format( "{}  {}", InName, InType ) );
     } );
-    Text.pop_back();
     return Text;
 }
 
@@ -125,8 +127,8 @@ Lumen::DevConsole::FConsoleBusCommands::OnRelease ( const FReleaseArguments &InA
 {
     if ( not Handles.Release( InArguments.Handle ) )
     {
-        return Refuse( Script::EScriptErrorCode::UnknownName,
-                       std::format( "'{}' names no kept object; 'handles' lists them", InArguments.Handle ) );
+        return MakeConsoleRefusal( Script::EScriptErrorCode::UnknownName,
+                                   std::format( "'{}' names no kept object; 'handles' lists them", InArguments.Handle ) );
     }
     return std::format( "released {}", InArguments.Handle );
 }

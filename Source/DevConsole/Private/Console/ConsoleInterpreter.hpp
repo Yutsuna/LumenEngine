@@ -38,7 +38,7 @@ namespace DevConsole
      * @class FConsoleInterpreter
      * @brief Executes lines of "name [arguments]" statements: a command runs, a variable reads or writes.
      * @details `Name` alone reads a variable or runs a command without arguments; `Name value` writes a
-     *          variable (the value is read as a literal: 30, true, "text", {...}, or a bare word). A
+     *          variable (bound as command arguments are: 30, true, text, or a {...}/[...] literal). A
      *          cheat is refused unless the console allows cheats. Commands may execute lines themselves,
      *          up to a fixed nesting depth.
      */
@@ -58,8 +58,10 @@ namespace DevConsole
                                                                     const FConsoleVariable &InVariable ) noexcept;
 
         /**
-         * @brief Writes InVariable from the literal InText, then reads it back as ReadVariable does.
-         * @details The text is read as a literal: 30, true, "text", {...}, or a bare word.
+         * @brief Writes InVariable from InText, then reads it back as ReadVariable does.
+         * @details As for command arguments, InText binds as a string first (numbers, booleans and
+         *          enumerators coerce from it, and a string variable keeps its text); text starting
+         *          with '{' or '[' is read again as a literal for structured variables.
          */
         [[nodiscard]] Script::TScriptResult<FString>
         WriteVariable ( FStringView InName, const FConsoleVariable &InVariable, FStringView InText ) noexcept;

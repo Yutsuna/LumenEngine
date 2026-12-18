@@ -5,9 +5,14 @@
 
 #pragma once
 
+#include <Memory/Span.hpp>
+
 #include <Script/ScriptValue.hpp>
 
 #include <String/String.hpp>
+#include <String/StringView.hpp>
+
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -21,6 +26,12 @@ namespace DevConsole
      *          (several lines). A node holding an object prints its type name between angle brackets.
      */
     [[nodiscard]] FString FormatConsoleValue ( const Script::FValue &InValue ) noexcept;
+
+    /** @brief Appends one line to InOutText, separated from previous lines by a single '\n'. */
+    void AppendConsoleLine ( FString &InOutText, FStringView InLine ) noexcept;
+
+    /** @brief Joins InLines with a single '\n' between consecutive lines. */
+    [[nodiscard]] FString JoinConsoleLines ( TSpan<const FString> InLines ) noexcept;
 
 } // namespace DevConsole
 

@@ -5,6 +5,7 @@
 
 #include <Console/Commands/ConsoleConfigCommands.hpp>
 
+#include <Console/ConsoleError.hpp>
 #include <Console/ConsoleFormat.hpp>
 
 #include <Parser/ParserPath.hpp>
@@ -18,10 +19,30 @@
 namespace
 {
 
-inline Lumen::TUnexpected<Lumen::Script::FScriptError> Refuse ( const Lumen::Script::EScriptErrorCode InCode,
-                                                                Lumen::FString InMessage ) noexcept
+/** @brief A variable when one owns InPath, otherwise its node in the startup configuration. */
+struct FConfigTarget final
 {
-    return Lumen::MakeUnexpected( Lumen::Script::FScriptError{ .Code = InCode, .Message = std::move( InMessage ) } );
+    const Lumen::DevConsole::FConsoleVariable *Variable = nullptr;
+    const Lumen::Parser::FParserValue *ConfigValue      = nullptr;
+};
+
+/* */
+
+Lumen::Script::TScriptResult<FConfigTarget> ResolveConfigTarget ( Lumen::DevConsole::FConsoleRegistry &InRegistry,
+                                                                  const Lumen::Parser::FParserValue &InConfig,
+                                                                  const Lumen::FStringView InPath ) noexcept
+{
+    if ( const auto *Variable = InRegistry.FindVariable( InPath ); Variable != nullptr )
+    {
+        return FConfigTarget{ .Variable = Variable };
+    }
+    if ( const auto *Value = Lumen::Parser::FindPath( InConfig, InPath ); Value != nullptr )
+    {
+        return FConfigTarget{ .ConfigValue = Value };
+    }
+    return Lumen::DevConsole::MakeConsoleRefusal(
+        Lumen::Script::EScriptErrorCode::UnknownName,
+        std::format( "'{}' is neither a variable nor a path of the configuration", InPath ) );
 }
 
 } // namespace
@@ -57,18 +78,12 @@ Lumen::DevConsole::FConsoleConfigCommands::Register ( Runtime::FConsoleRegistrar
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::DevConsole::FConsoleConfigCommands::OnGet ( const FGetArguments &InArguments ) noexcept
 {
-    if ( const FConsoleVariable *const Variable = Registry.FindVariable( InArguments.Path ); Variable != nullptr )
+    LUMEN_EXPECT( Target, ResolveConfigTarget( Registry, Config, InArguments.Path ) );
+    if ( Target.Variable != nullptr )
     {
-        return Interpreter.ReadVariable( InArguments.Path, *Variable );
+        return Interpreter.ReadVariable( InArguments.Path, *Target.Variable );
     }
-
-    const Parser::FParserValue *const Value = Parser::FindPath( Config, InArguments.Path );
-    if ( Value == nullptr )
-    {
-        return Refuse( Script::EScriptErrorCode::UnknownName,
-                       std::format( "'{}' is neither a variable nor a path of the configuration", InArguments.Path ) );
-    }
-    return std::format( "{} = {}", InArguments.Path, FormatConsoleValue( *Value ) );
+    return std::format( "{} = {}", InArguments.Path, FormatConsoleValue( *Target.ConfigValue ) );
 }
 
 /* */
@@ -76,17 +91,13 @@ Lumen::DevConsole::FConsoleConfigCommands::OnGet ( const FGetArguments &InArgume
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::DevConsole::FConsoleConfigCommands::OnSet ( const FSetArguments &InArguments ) noexcept
 {
-    if ( const FConsoleVariable *const Variable = Registry.FindVariable( InArguments.Path ); Variable != nullptr )
+    LUMEN_EXPECT( Target, ResolveConfigTarget( Registry, Config, InArguments.Path ) );
+    if ( Target.Variable != nullptr )
     {
-        return Interpreter.WriteVariable( InArguments.Path, *Variable, InArguments.Value );
+        return Interpreter.WriteVariable( InArguments.Path, *Target.Variable, InArguments.Value );
     }
-
-    if ( Parser::FindPath( Config, InArguments.Path ) == nullptr )
-    {
-        return Refuse( Script::EScriptErrorCode::UnknownName,
-                       std::format( "'{}' is neither a variable nor a path of the configuration", InArguments.Path ) );
-    }
-    return Refuse( Script::EScriptErrorCode::RequiresRestart,
-                   std::format( "'{}' is read when the engine starts: pass --{}=<value> or set it in the configuration file",
-                                InArguments.Path, InArguments.Path ) );
+    return MakeConsoleRefusal(
+        Script::EScriptErrorCode::RequiresRestart,
+        std::format( "'{}' is read when the engine starts: pass --{}=<value> or set it in the configuration file",
+                     InArguments.Path, InArguments.Path ) );
 }

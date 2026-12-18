@@ -72,13 +72,13 @@ inline Lumen::Script::TScriptResult<void> ReadQuoted ( Lumen::FTextScanner &InOu
 
 /**
  * @brief Reads a literal opened by '{' or '[' and appends it verbatim, up to the matching close.
- * @details Brackets inside a JSON string do not count.
+ * @details Brackets inside a JSON string do not count; a mismatched closer is rejected.
  */
 inline Lumen::Script::TScriptResult<void> ReadLiteral ( Lumen::FTextScanner &InOutScanner, Lumen::FString &InOutToken ) noexcept
 {
     const Lumen::USize Column = InOutScanner.GetColumn();
-    Lumen::USize Depth        = 0ULL;
-    Lumen::Bool bInString     = false;
+    Lumen::TVector<Lumen::AnsiChar> Closers;
+    Lumen::Bool bInString = false;
 
     while ( not InOutScanner.AtEnd() )
     {
@@ -104,11 +104,22 @@ inline Lumen::Script::TScriptResult<void> ReadLiteral ( Lumen::FTextScanner &InO
         }
         else if ( Character == '{' or Character == '[' )
         {
-            ++Depth;
+            Closers.push_back( Character == '{' ? '}' : ']' );
         }
-        else if ( ( Character == '}' or Character == ']' ) and --Depth == 0ULL )
+        else if ( Character == '}' or Character == ']' )
         {
-            return {};
+            if ( Closers.empty() or Closers.back() != Character )
+            {
+                return Lumen::MakeUnexpected( Lumen::Script::FScriptError{
+                    .Code    = Lumen::Script::EScriptErrorCode::InvalidArguments,
+                    .Message = std::format( "mismatched '{}' in literal from column {}", Character, Column ),
+                } );
+            }
+            Closers.pop_back();
+            if ( Closers.empty() )
+            {
+                return {};
+            }
         }
     }
     return Unterminated( "literal", Column );

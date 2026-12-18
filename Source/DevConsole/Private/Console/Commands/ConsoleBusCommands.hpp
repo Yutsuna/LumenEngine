@@ -25,14 +25,20 @@ namespace Lumen
 namespace DevConsole
 {
 
-    /** @brief Arguments of `call`. */
+    /**
+     * @struct FCallArguments
+     * @brief Arguments of `call`.
+     */
     struct FCallArguments final
     {
         FString Topic;   /**< A request or command topic, any case (Renderer.CreatePrimitive). */
         FString Payload; /**< A JSON literal; "#3" inside it names an object kept by an earlier call. Empty: all defaults. */
     };
 
-    /** @brief Arguments of `release`. */
+    /**
+     * @struct FReleaseArguments
+     * @brief Arguments of `release`.
+     */
     struct FReleaseArguments final
     {
         FString Handle; /**< "#3", as printed by `call` or `handles`. */

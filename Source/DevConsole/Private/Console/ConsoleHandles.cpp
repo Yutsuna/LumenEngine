@@ -7,6 +7,8 @@
 
 #include <Algo/ForEach.hpp>
 
+#include <String/StringUtils.hpp>
+
 #include <format>
 
 /**
@@ -19,25 +21,19 @@ namespace
 /** @brief Reads a run of decimal digits from the front of InOutText; empty on none or overflow. */
 Lumen::TOptional<Lumen::UInt32> ReadNumber ( Lumen::FStringView &InOutText ) noexcept
 {
-    Lumen::UInt64 Value           = 0ULL;
-    Lumen::USize Length           = 0ULL;
-    constexpr Lumen::UInt64 Limit = 0xFFFFFFFFULL;
-
-    while ( Length < InOutText.size() and InOutText[Length] >= '0' and InOutText[Length] <= '9' )
+    Lumen::USize Length = 0ULL;
+    while ( Length < InOutText.size() and Lumen::IsDecimalDigit( InOutText[Length] ) )
     {
-        Value = ( Value * 10ULL ) + static_cast<Lumen::UInt64>( InOutText[Length] - '0' );
-        if ( Value > Limit )
-        {
-            return {};
-        }
         ++Length;
     }
-    if ( Length == 0ULL )
+
+    Lumen::UInt32 Value = 0U;
+    if ( Length == 0ULL or not Lumen::TryParseNumber( InOutText.substr( 0ULL, Length ), Value ) )
     {
         return {};
     }
     InOutText.remove_prefix( Length );
-    return Lumen::TOptional<Lumen::UInt32>( static_cast<Lumen::UInt32>( Value ) );
+    return Lumen::TOptional<Lumen::UInt32>( Value );
 }
 
 } // namespace

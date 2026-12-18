@@ -65,7 +65,10 @@ namespace DevConsole
     {
     public:
 
-        /** @brief Keeps both registries stable while entries are walked or called. */
+        /**
+         * @struct FDispatchScope
+         * @brief Keeps both registries stable while entries are walked or called.
+         */
         struct FDispatchScope final
         {
             Runtime::TOwnedRegistry<FConsoleVariable>::FDispatchScope Variables;
@@ -89,6 +92,10 @@ namespace DevConsole
 
         /** @brief Visits ( Name, FConsoleCommand ) in registration order. */
         template <typename TCallback> void ForEachCommand ( TCallback &&InCallback ) noexcept;
+
+        /** @brief Visits ( Name, Entry ) of every variable then command whose flags pass InIsAllowed. */
+        template <typename TIsAllowed, typename TCallback>
+        void ForEachAllowed ( TIsAllowed &&InIsAllowed, TCallback &&InCallback ) noexcept;
 
         [[nodiscard]] FDispatchScope BeginDispatch () noexcept;
 

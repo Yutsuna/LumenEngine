@@ -48,8 +48,9 @@
   `ReadPluginConfig( Config, Name, Section )`: unknown keys inside a section are errors, a section
   naming no linked plugin is only warned about.
 - `Services/ConsoleService.hpp`: the developer console contract only (`Console.RegisterVariable`,
-  `RegisterCommand`, `UnregisterOwner`, `Execute`, `Output`, `Toggle`, `VisibilityChanged`); no
-  provider exists yet.
+  `RegisterCommand`, `UnregisterOwner`, `Execute`, `Output`, `Clear`, `Toggle`, `VisibilityChanged`);
+  the provider is the `DevConsole` plugin (`modules/DevConsole.md`). `Clear` (`FConsoleClear`) is
+  sent by the `clear` command so a view drops what it shows.
 - `Console/ConsoleRegistrar.hpp`: how a module exposes state, included only by modules that do:
   `FConsoleRegistrar Console{ GetProviderScope() };` then `Console.Variable( Name, Help, Self,
   Getter[, Setter] )` and `Console.Command( Name, Help, Self, Handler )`. Without effect when no
@@ -115,6 +116,9 @@
 - `FEngineModule::GetProviderScope()`: the extension point for service registrars.
   `FProviderScope::Register( …, Context )` is `RegisterWithProvider` plus ownership of the context the
   provider points to. A new service adds its own registrar class; it adds nothing to `FEngineModule`.
+  `FProviderScope::Release( ReleaseTopic )` sends that release early: a provider registering with
+  itself (the console and its builtins) calls it from `OnStopImpl`, while it still listens, because the
+  automatic release goes out after its subscriptions are gone and would be dropped.
 - `FEngineModule::RegisterWithProvider( RequestTopic, Request, ReleaseTopic, Need )`: the one way
   to register state with a provider. The `FServiceOwnerRelease` topic is sent once per provider at
   stop or failed-start rollback, after the module's subscriptions are disconnected. Input actions
@@ -351,8 +355,8 @@ backend objects remain behind Renderer.
   pre-create extent seeding, retryable creation, multiple instances (broadcast, targeted
   reset, release drain) and owner-closure forwarding gates.
 - `Tests/Functional/Engine/EnginePluginTests.cpp`: start order and its refusals, composition
-  between providers and client modules, declined factory, taken name and config sections. The
-  Meson `Plugin` type has no in-tree user yet.
+  between providers and client modules, declined factory, taken name and config sections. `DevConsole` is the in-tree
+  user of the Meson `Plugin` type.
 - `Tests/Functional/Engine/EngineModuleAttachTests.cpp`: next-frame start, full removal and
   name reuse, taken names, provider detach refusal, isolated wiring failure, factory request,
   self-detach and scoped bus validation.

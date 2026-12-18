@@ -5,6 +5,9 @@
 
 #include <Console/Commands/ConsoleSessionCommands.hpp>
 
+#include <Console/ConsoleError.hpp>
+#include <Console/ConsoleFormat.hpp>
+
 #include <Filesystem/File.hpp>
 #include <Filesystem/Path.hpp>
 
@@ -26,10 +29,7 @@ namespace
 inline Lumen::Bool IsIdleLine ( const Lumen::FStringView InLine ) noexcept
 {
     Lumen::FStringView Text = InLine;
-    while ( not Text.empty() and Lumen::IsSpace( Text.front() ) )
-    {
-        Text.remove_prefix( 1ULL );
-    }
+    Text.remove_prefix( Lumen::SkipWhitespace( Text ) );
     return Text.empty() or Text.starts_with( "//" ) or Text.starts_with( '#' );
 }
 
@@ -95,9 +95,8 @@ Lumen::DevConsole::FConsoleSessionCommands::OnHistory ( const FNoArguments & ) n
     FString Text;
     for ( USize Index = 0ULL; Index < Lines.size(); ++Index )
     {
-        Text += std::format( "{:>4}  {}\n", Index + 1ULL, Lines[Index] );
+        AppendConsoleLine( Text, std::format( "{:>4}  {}", Index + 1ULL, Lines[Index] ) );
     }
-    Text.pop_back();
     return Text;
 }
 
@@ -110,10 +109,8 @@ Lumen::DevConsole::FConsoleSessionCommands::OnExec ( const FExecArguments &InArg
         Filesystem::FFile::ReadAllText( FileSystem, Filesystem::FPath( InArguments.File ) );
     if ( not Content )
     {
-        return MakeUnexpected( Script::FScriptError{
-            .Code    = Script::EScriptErrorCode::Unavailable,
-            .Message = std::format( "cannot read '{}': {}", InArguments.File, Meta::EnumName( Content.Error() ) ),
-        } );
+        return MakeConsoleRefusal( Script::EScriptErrorCode::Unavailable,
+                                   std::format( "cannot read '{}': {}", InArguments.File, Meta::EnumName( Content.Error() ) ) );
     }
 
     FString Output;
@@ -129,21 +126,13 @@ Lumen::DevConsole::FConsoleSessionCommands::OnExec ( const FExecArguments &InArg
         FConsoleExecution Execution = Interpreter.Execute( Line.Text );
         for ( const FString &Answer : Execution.Answers )
         {
-            Output += Answer;
-            Output += '\n';
+            AppendConsoleLine( Output, Answer );
         }
         if ( Execution.Error )
         {
-            return MakeUnexpected( Script::FScriptError{
-                .Code    = Execution.Error->Code,
-                .Message = std::format( "{}:{}: {}", InArguments.File, Line.Line, Execution.Error->Message ),
-            } );
+            return MakeConsoleRefusal( Execution.Error->Code,
+                                       std::format( "{}:{}: {}", InArguments.File, Line.Line, Execution.Error->Message ) );
         }
-    }
-
-    if ( not Output.empty() )
-    {
-        Output.pop_back();
     }
     return Output;
 }

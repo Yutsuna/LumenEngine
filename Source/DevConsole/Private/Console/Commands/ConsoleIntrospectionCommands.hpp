@@ -24,13 +24,19 @@ namespace Lumen
 namespace DevConsole
 {
 
-    /** @brief Arguments of `help`. */
+    /**
+     * @struct FHelpArguments
+     * @brief Arguments of `help`.
+     */
     struct FHelpArguments final
     {
         FString Name; /**< A command, variable or scriptable topic; empty lists the commands and variables. */
     };
 
-    /** @brief Arguments of `list`. */
+    /**
+     * @struct FListArguments
+     * @brief Arguments of `list`.
+     */
     struct FListArguments final
     {
         FString Prefix; /**< Only the names starting with it (any case). */
