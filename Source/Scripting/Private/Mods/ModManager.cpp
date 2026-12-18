@@ -748,7 +748,8 @@ Lumen::Script::TScriptResult<void> Lumen::Scripting::FModManager::Queue ( FEntry
     TSharedRef<FScriptApi> Api = MakeShared<FScriptApi>( Bus, ModuleName, std::move( Permissions ) );
 
     FScriptContextDesc ContextDesc;
-    ContextDesc.Name = Descriptor.Name;
+    ContextDesc.Name       = Descriptor.Name;
+    ContextDesc.FileSystem = &FileSystem;
     ContextDesc.SearchRoots.push_back( InEntry.Directory.ToString() );
     if ( not Settings.StdLibraryDirectory.empty() and
          FileSystem.DirectoryExists( Filesystem::FPath( Settings.StdLibraryDirectory ) ) )

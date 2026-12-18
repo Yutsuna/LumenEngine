@@ -9,6 +9,8 @@
 
 #include <Core/CoreTypes.hpp>
 
+#include <Filesystem/IFileSystem.hpp>
+
 #include <Memory/SharedPtr.hpp>
 #include <Memory/Span.hpp>
 #include <Memory/UniquePtr.hpp>
@@ -39,6 +41,9 @@ namespace Scripting
 
         /** Directories the context may load further chunks from; nothing outside them is reachable. */
         TVector<FString> SearchRoots;
+
+        /** Where the chunks of SearchRoots are read from; null is the default (disk) filesystem. Must outlive the context. */
+        Filesystem::IFileSystem *FileSystem = nullptr;
 
         UInt64 InstructionBudget = 0ULL; /**< Per call (Execute, CallHook, a callback); zero is unlimited. */
         USize MemoryBudgetBytes  = 0ULL; /**< Zero is unlimited. */
