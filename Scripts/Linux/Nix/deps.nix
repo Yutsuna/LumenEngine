@@ -26,6 +26,7 @@ in
 
   buildInputs = with pkgs; [
     sdl3
+    freetype
     vulkan-loader
     vulkan-headers
   ] ++ lib.optionals bIsLinux [
