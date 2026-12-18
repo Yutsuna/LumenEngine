@@ -19,6 +19,7 @@ ModuleNames += [
     'ShaderCompiler',
     'ShadersTests',
     'Shaders',
+    'Content',
     'AppCore',
     'Runtime',
     'Launch',
@@ -57,11 +58,15 @@ foreach Definition : ModuleDefinitions
     endforeach
 endforeach
 
-# Packaged shaders by directory semantics - automatic discovery, nothing to declare per file:
-#   Public/**/*.glsl|vert|frag = exported: packaged structured (path relative to Public/ preserved)
+# Single list of the resource suffixes packaged by directory semantics (shaders, fonts, scripts, mod
+# descriptors, licences): the mechanism, the collision checks and the copies are suffix-agnostic.
+PackagedResourceExtensions = ','.join(['.glsl', '.vert', '.frag', '.ttf', '.otf', '.lua', '.toml', '.txt'])
+
+# Packaged resources by directory semantics - automatic discovery, nothing to declare per file:
+#   Public/**/<PackagedResourceExtensions> = exported: packaged structured (path relative to Public/ preserved)
 #                       beside every target and test binary, so a loader search root holding
 #                       that tree resolves <Lumen/...> includes by filesystem.
-#   Private/**/*.glsl|vert|frag = self: packaged structured (path relative to Private/ preserved) beside
+#   Private/**/<PackagedResourceExtensions> = self: packaged structured (path relative to Private/ preserved) beside
 #                       the owning module's targets/tests only.
 # No module declares shader files and no consumer assumes a flat basename: the stages consume
 # the two global dicts below (relative path -> file); collisions are configure errors.
@@ -73,7 +78,7 @@ foreach Definition : ModuleDefinitions
     PublicDirName = Definition.get('Public', 'Public')
     PublicPath = ModuleDir / PublicDirName
     if FileSystem.is_dir(PublicPath)
-        ScanResult = run_command(PythonInterpreter, SourceGlobber, PublicPath, PublicPath, '.glsl,.vert,.frag', check : false)
+        ScanResult = run_command(PythonInterpreter, SourceGlobber, PublicPath, PublicPath, PackagedResourceExtensions, check : false)
         if ScanResult.returncode() != 0
             error('Could not list public shaders for module @0@: @1@'.format(Definition.get('Name'), ScanResult.stderr().strip()))
         endif
@@ -91,7 +96,7 @@ foreach Definition : ModuleDefinitions
     PrivateDirName = Definition.get('Private', 'Private')
     PrivatePath = ModuleDir / PrivateDirName
     if FileSystem.is_dir(PrivatePath)
-        ScanResult = run_command(PythonInterpreter, SourceGlobber, PrivatePath, PrivatePath, '.glsl,.vert,.frag', check : false)
+        ScanResult = run_command(PythonInterpreter, SourceGlobber, PrivatePath, PrivatePath, PackagedResourceExtensions, check : false)
         if ScanResult.returncode() != 0
             error('Could not list private shaders for module @0@: @1@'.format(Definition.get('Name'), ScanResult.stderr().strip()))
         endif
