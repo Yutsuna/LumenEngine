@@ -40,6 +40,14 @@ constexpr Lumen::Maths::FColor Lumen::Maths::FColor::WithAlpha ( const Float32 I
 
 /* */
 
+constexpr Lumen::Maths::FColor Lumen::Maths::FColor::Premultiplied () const noexcept
+{
+    const Float32 Alpha = ( *this )[3];
+    return { ( *this )[0] * Alpha, ( *this )[1] * Alpha, ( *this )[2] * Alpha, Alpha };
+}
+
+/* */
+
 constexpr Lumen::Maths::FColor Lumen::Maths::FColor::FromHex ( const Lumen::UInt32 InRGB ) noexcept
 {
     constexpr Lumen::Float32 ChannelScale = 255.0F;

@@ -29,6 +29,8 @@ namespace
     static_assert( Maths::FColor::FromHex( 0xFFFFFFU ) == Maths::FVec4f( 1.0F, 1.0F, 1.0F, 1.0F ) );
     static_assert( Maths::FColor::FromHex( 0xFF0000U ) == Maths::FVec4f( 1.0F, 0.0F, 0.0F, 1.0F ) );
     static_assert( Maths::FColor( 0.25F, 0.5F, 0.75F, 0.5F ).WithAlpha( 0.25F ) == Maths::FColor( 0.25F, 0.5F, 0.75F, 0.25F ) );
+    static_assert( Maths::FColor( 0.25F, 0.5F, 0.75F, 0.5F ).Premultiplied() == Maths::FColor( 0.125F, 0.25F, 0.375F, 0.5F ) );
+    static_assert( Maths::FColor( 1.0F, 1.0F, 1.0F, 0.0F ).Premultiplied() == Maths::FColor( 0.0F, 0.0F, 0.0F, 0.0F ) );
     static_assert( Maths::FColor::Mix( Maths::FColor( 0.0F, 0.0F, 0.0F, 0.0F ), Maths::FColor( 1.0F, 1.0F, 1.0F, 1.0F ), 0.5F ) ==
                    Maths::FColor( 0.5F, 0.5F, 0.5F, 0.5F ) );
     static_assert( Maths::FColor::Mix( Maths::FColor( 0.1F, 0.2F, 0.3F, 0.4F ), Maths::FColor( 0.9F, 0.8F, 0.7F, 0.6F ), 0.0F ) ==
@@ -75,6 +77,19 @@ LUMEN_TEST( Color, WithAlphaKeepsTheChannelsAndMixInterpolatesEveryChannel )
     LUMEN_CHECK_TRUE( Maths::IsEqual( Quarter.Y, 0.3F, 1.0e-6F ) );
     LUMEN_CHECK_TRUE( Maths::IsEqual( Quarter.Z, 0.5F, 1.0e-6F ) );
     LUMEN_CHECK_TRUE( Maths::IsEqual( Quarter.W, 0.875F, 1.0e-6F ) );
+}
+
+LUMEN_TEST( Color, PremultipliedScalesRgbByAlphaAndKeepsAlpha )
+{
+    const Maths::FColor Color{ 0.2F, 0.4F, 0.6F, 0.5F };
+    const Maths::FColor Premultiplied = Color.Premultiplied();
+    LUMEN_CHECK_TRUE( Maths::IsEqual( Premultiplied.R, 0.1F, 1.0e-6F ) );
+    LUMEN_CHECK_TRUE( Maths::IsEqual( Premultiplied.G, 0.2F, 1.0e-6F ) );
+    LUMEN_CHECK_TRUE( Maths::IsEqual( Premultiplied.B, 0.3F, 1.0e-6F ) );
+    LUMEN_CHECK_EQ( Premultiplied.A, 0.5F );
+
+    const Maths::FColor Opaque{ 0.2F, 0.4F, 0.6F };
+    LUMEN_CHECK_TRUE( Opaque.Premultiplied() == Opaque );
 }
 
 LUMEN_TEST( Color, BindsToVectorApisAsItsBase )
