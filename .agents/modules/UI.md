@@ -93,8 +93,18 @@ accumulation history.
   `Reset`.
 - `OverlayLayerStackTests`: order, ties, replacement, index and draw rebasing, removal.
 - `OverlayRenderFeatureTests`: a real renderer on the headless OpenGL device, read back pixel by pixel:
+<<<<<<< Updated upstream
   rectangles, premultiplied blending, scissor, gradient interpolation, text confined to its cells, a live atlas
   generation replacement and an empty frame. OpenGL reads the target back bottom row first: the tests flip it.
+=======
+<<<<<<< Updated upstream
+  rectangles, premultiplied blending, scissor, text confined to its cells, an empty frame. OpenGL reads the
+  target back bottom row first: the tests flip it.
+=======
+  rectangles, premultiplied blending over what lies behind, text leaving its background intact, scissor, gradient interpolation, text confined to its cells, a live atlas
+  generation replacement and an empty frame. OpenGL reads the target back bottom row first: the tests flip it.
+>>>>>>> Stashed changes
+>>>>>>> Stashed changes
 - `OverlayModuleTests`: a real headless run: the post feature is registered with the first layer and released
   with the last (probed through the renderer's unique post-feature names), font acquisition, a disabled
   config.

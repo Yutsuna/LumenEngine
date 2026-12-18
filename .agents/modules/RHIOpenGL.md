@@ -106,6 +106,13 @@ on failure.
   rebinding the same state is free); verified at pixel level by
   `OpenGLCullMode.AuthoredCullingChangesRasterization` in `OpenGLReadbackTests.cpp`.
   Native presentation explicitly selects `GL_BACK` before the swapchain blit.
+- **Blend state:** the per-attachment blending and write mask of a graphics pipeline travel in the same
+  `SetPipeline` payload and are applied by `FOpenGLStateCache::SetBlend` (`glEnablei`,
+  `glBlendFuncSeparatei`, `glBlendEquationSeparatei`, `glColorMaski`). GL applies the write mask to
+  clears too, so a load clear lifts it and puts it back. Verified at pixel level by `OpenGLBlendStateTests.cpp`.
+  Test blending over a **non-black** target: over black, a blended and an opaque write give the same image.
+- **Depth and stencil state is not applied yet:** replay never enables `GL_DEPTH_TEST` / `GL_STENCIL_TEST`, so
+  `FRHIGraphicsPipelineDesc::DepthStencil` has no effect on this backend. No in-tree pipeline authors it today.
 - **Honest capabilities:** advertise only what has been functionally verified:
   `AsyncCompute`, bindless resources, pipeline statistics, mesh/geometry/
   tessellation stages and Mailbox presentation are unsupported, and the only
