@@ -40,6 +40,14 @@ public:
     [[nodiscard]] TRenderExtensionExpected<FRenderTextureRef>
     CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept override;
 
+    [[nodiscard]] TRenderExtensionExpected<FRenderBufferRef> CreateBuffer ( const FRenderBufferDesc &InDesc ) noexcept override;
+
+    [[nodiscard]] FRenderExtensionExpected
+    WriteBuffer ( const FRenderBufferRef &InBuffer, USize InOffset, TSpan<const Byte> InBytes ) noexcept override;
+
+    [[nodiscard]] FRenderExtensionExpected WriteTexture ( const FRenderTextureRef &InTexture,
+                                                          TSpan<const Byte> InTexels ) noexcept override;
+
     [[nodiscard]] TRenderExtensionExpected<FRenderTextureViewRef>
     CreateTextureView ( const FRenderTextureRef &InTexture ) noexcept override;
 
