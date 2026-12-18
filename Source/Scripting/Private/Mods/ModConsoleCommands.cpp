@@ -5,31 +5,13 @@
 
 #include <Mods/ModConsoleCommands.hpp>
 
+#include <Algo/ForEach.hpp>
+
 #include <Meta/Reflection.hpp>
 
 #include <String/StringUtils.hpp>
 
 #include <format>
-
-/**
- * Private
- */
-
-namespace
-{
-
-/** @brief Every command that acts on one mod needs its name. */
-Lumen::Script::TScriptResult<Lumen::FStringView> RequireName ( const Lumen::FString &InName ) noexcept
-{
-    if ( InName.empty() )
-    {
-        return Lumen::MakeUnexpected( Lumen::Script::FScriptError{ .Code    = Lumen::Script::EScriptErrorCode::InvalidArguments,
-                                                                   .Message = "a mod name is needed: mod.list shows them." } );
-    }
-    return Lumen::FStringView( InName );
-}
-
-} // namespace
 
 /**
  * Public
@@ -73,34 +55,33 @@ Lumen::Scripting::FModConsoleCommands::Register ( Runtime::FConsoleRegistrar &In
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnList ( const Runtime::FConsoleNoArguments & /** InArguments */ ) noexcept
 {
-    const TVector<FModSummary> Summaries = Mods.List();
-    if ( Summaries.empty() and Mods.GetIssues().empty() )
+    const FModCatalog &Catalog = Mods.GetCatalog();
+    if ( Catalog.GetMods().empty() and Catalog.GetIssues().empty() )
     {
         return FString( "no mod is installed: mod.new <Name> creates one" );
     }
 
     FString Text;
-    for ( const FModSummary &Summary : Summaries )
+    Algo::ForEach( Catalog.GetMods(), [&Text] ( const FModEntry &InMod ) noexcept
     {
-        AppendLine( Text, std::format( "{}  {}  {}  {}", Summary.Name, Summary.Version, Summary.Language,
-                                       Meta::EnumName( Summary.State ) ) );
-        if ( not Summary.Problem.empty() )
+        AppendLine( Text, std::format( "{}  {}  {}  {}", InMod.Descriptor.Name, InMod.Descriptor.Version,
+                                       InMod.Descriptor.Language, Meta::EnumName( InMod.State ) ) );
+        if ( not InMod.Problem.empty() )
         {
-            AppendLine( Text, std::format( "  ! {}", Summary.Problem ) );
+            AppendLine( Text, std::format( "  ! {}", InMod.Problem ) );
         }
 
-        FString Allowed;
-        for ( const FString &Pattern : Summary.Capabilities )
+        FString Permissions = JoinStrings( InMod.Descriptor.Capabilities, " " );
+        Algo::ForEach( InMod.SessionGrants, [&Permissions] ( const FString &InPattern ) noexcept
         {
-            Allowed += Allowed.empty() ? "" : " ";
-            Allowed += Pattern;
-        }
-        AppendLine( Text, std::format( "  may use: {}", Allowed.empty() ? FString( "nothing" ) : Allowed ) );
-    }
-    for ( const FModDiscoveryIssue &Issue : Mods.GetIssues() )
+            AppendSeparated( Permissions, InPattern, " " );
+        } );
+        AppendLine( Text, std::format( "  may use: {}", Permissions.empty() ? "nothing" : Permissions ) );
+    } );
+    Algo::ForEach( Catalog.GetIssues(), [&Text] ( const FModDiscoveryIssue &InIssue ) noexcept
     {
-        AppendLine( Text, std::format( "unusable  {}  ! {}", Issue.Directory, Issue.Message ) );
-    }
+        AppendLine( Text, std::format( "unusable  {}  ! {}", InIssue.Directory, InIssue.Message ) );
+    } );
     return Text;
 }
 
@@ -109,8 +90,7 @@ Lumen::Scripting::FModConsoleCommands::OnList ( const Runtime::FConsoleNoArgumen
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnNew ( const FModNewArguments &InArguments ) noexcept
 {
-    LUMEN_EXPECT( Name, RequireName( InArguments.Name ) );
-    return Mods.New( Name, InArguments.Language );
+    return Mods.New( InArguments.Name, InArguments.Language );
 }
 
 /* */
@@ -118,8 +98,7 @@ Lumen::Scripting::FModConsoleCommands::OnNew ( const FModNewArguments &InArgumen
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnLoad ( const FModNameArguments &InArguments ) noexcept
 {
-    LUMEN_EXPECT( Name, RequireName( InArguments.Name ) );
-    return Mods.Load( Name );
+    return Mods.Load( InArguments.Name );
 }
 
 /* */
@@ -127,8 +106,7 @@ Lumen::Scripting::FModConsoleCommands::OnLoad ( const FModNameArguments &InArgum
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnUnload ( const FModNameArguments &InArguments ) noexcept
 {
-    LUMEN_EXPECT( Name, RequireName( InArguments.Name ) );
-    return Mods.Unload( Name );
+    return Mods.Unload( InArguments.Name );
 }
 
 /* */
@@ -136,8 +114,7 @@ Lumen::Scripting::FModConsoleCommands::OnUnload ( const FModNameArguments &InArg
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnReload ( const FModNameArguments &InArguments ) noexcept
 {
-    LUMEN_EXPECT( Name, RequireName( InArguments.Name ) );
-    return Mods.Reload( Name );
+    return Mods.Reload( InArguments.Name );
 }
 
 /* */
@@ -145,8 +122,8 @@ Lumen::Scripting::FModConsoleCommands::OnReload ( const FModNameArguments &InArg
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnOpen ( const FModNameArguments &InArguments ) noexcept
 {
-    LUMEN_EXPECT( Name, RequireName( InArguments.Name ) );
-    return Mods.Open( Name );
+    LUMEN_EXPECT( Mod, Mods.GetCatalog().Require( InArguments.Name ) );
+    return Mod->Directory.ToString();
 }
 
 /* */
@@ -154,8 +131,7 @@ Lumen::Scripting::FModConsoleCommands::OnOpen ( const FModNameArguments &InArgum
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnAttach ( const FModNameArguments &InArguments ) noexcept
 {
-    LUMEN_EXPECT( Name, RequireName( InArguments.Name ) );
-    return Mods.Attach( Name );
+    return Mods.GetAttachment().Attach( InArguments.Name );
 }
 
 /* */
@@ -163,7 +139,7 @@ Lumen::Scripting::FModConsoleCommands::OnAttach ( const FModNameArguments &InArg
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnDetach ( const Runtime::FConsoleNoArguments & /** InArguments */ ) noexcept
 {
-    return Mods.Detach();
+    return Mods.GetAttachment().Detach();
 }
 
 /* */
@@ -171,6 +147,5 @@ Lumen::Scripting::FModConsoleCommands::OnDetach ( const Runtime::FConsoleNoArgum
 Lumen::Script::TScriptResult<Lumen::FString>
 Lumen::Scripting::FModConsoleCommands::OnGrant ( const FModGrantArguments &InArguments ) noexcept
 {
-    LUMEN_EXPECT( Name, RequireName( InArguments.Name ) );
-    return Mods.Grant( Name, InArguments.Pattern );
+    return Mods.Grant( InArguments.Name, InArguments.Pattern );
 }

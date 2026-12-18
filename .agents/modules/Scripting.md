@@ -35,7 +35,8 @@
   `Describe` all go through it, `List`/`ListNamespaces` only show what is allowed, and the check precedes the
   lookup so a refusal reveals nothing about what exists. A refusal is `PermissionDenied` naming the function,
   the granted patterns and a pattern that would allow it. `FScriptApi::Grant` adds a pattern for the
-  session.
+  session. `FScriptApi::ReleaseRegistrations` gives back whatever the caller registered by name (console commands,
+  input actions, shared worlds, guest actors): it sends every live owner-release command for that caller.
 - `ScriptingService.hpp`: the topics. `Scripting.RegisterLanguage` (`FScriptLanguageRegistration`, a
   non-owning language pointer: the registering module keeps the language alive until it stops),
   `Scripting.UnregisterOwner` (`FServiceOwnerRelease`) and `Scripting.FindLanguage` (`FScriptLanguageQuery`:
@@ -63,6 +64,9 @@
   `Lua`: the language of the console's own context), `ModInstructionBudget` and `ModMemoryBudgetBytes` (per call / per mod), `ModPollSeconds` (hot reload poll period). Hot reload
   itself follows `RuntimeConfig.bEnableHotReload`. A second constructor takes the `IFileSystem` the mods live
   on (the in-memory one in the tests).
+- `ScriptContextFactory`: `FScriptContextFactory::Plan( Language, Name, SearchRoots, Api )` gives a
+  `FScriptContextPlan` whose `Create` builds the context. The one place where the standard library, the filesystem and
+  the budgets are added: the mods and the console go through it.
 - `ScriptLanguageCatalog`: a `TOwnedRegistry` of languages. Names and extensions are each held by one
   language (any case). The same language object registered by two modules is shared; another implementation
   under a held name is refused naming the holder module, one claiming a held extension is refused naming
@@ -88,18 +92,27 @@ on. `Content/Lumen/ModTemplate` is the template `mod.new` copies (`@ModName@` is
 - `FModScriptModule`: the `FEngineModule` named `Mod.<Name>` a loaded mod runs as. `OnStartImpl` creates the
   context, installs the API (filtered by the mod's `Capabilities` plus session grants), runs the entry script
   and the `OnLoad` hook; any failure drops the context and fails the start (the game goes on without the
-  mod, nothing it registered survives). `OnStopImpl` calls `OnUnload` then destroys the context. The
-  `FModInstance` (context, API, descriptor) is shared with the manager.
-- `FModManager`: discovers, orders, loads (`Engine.AttachModule`, a factory building the module), unloads
-  (`Engine.DetachModule`, dependents first), reloads (a mod and its dependents: all detached, then attached
-  again in load order), polls the mod directories (`FFileWatcher`, every `ModPollSeconds`, one quiet poll of
-  debounce so a save in progress is not read half written) and calls `OnUpdate( dt )` in every running mod
-  from one `Frame.Update` subscription (bus topics hold a fixed number of subscribers; the number of mods is
-  the user's). An `OnUpdate` that fails is reported once and silenced until the mod is reloaded. A mod
-  whose dependency fails or is unloaded fails or unloads with it. Session grants (`Grant`) are kept across
-  reloads.
+  mod, nothing it registered survives). `OnStopImpl` calls `OnUnload`, gives back what the script registered by name
+  (`ReleaseRegistrations`) then destroys the context. The `FModInstance` (context, plan, descriptor) is one load of one
+  mod, shared with the catalog: a reload makes a new one.
+- `FModManager` decides **when**; each of its parts does one thing:
+  - `FModCatalog`: the known mods (`FModEntry`: descriptor, state, problem, instance, session grants), found on disk and
+    by name, their load order and who depends on whom. It starts nothing.
+  - `FModLoader`: turns entries into engine modules (`Engine.AttachModule` / `DetachModule`, dependents leave first) and
+    keeps their state in step with the `Engine.Module*` events. A mod whose dependency fails or is unloaded fails or
+    unloads with it.
+  - `FModWatcher`: names the mods whose files changed (`FFileWatcher`, every `ModPollSeconds`), one quiet poll later so
+    that a save in progress is not read half written. A mod that failed to load is watched too: fixing it reloads it.
+  - `FModAttachment`: the mod chosen with `mod.attach`, announced on `Scripting.AttachedModChanged`.
+  - `CreateModFromTemplate` (`ModTemplate`): the copy `mod.new` makes, all of it or nothing.
+  The manager itself loads the installed mods at the first frame, reloads a changed mod with its dependents, and calls
+  `OnUpdate( dt )` in every running mod from one `Frame.Update` subscription (bus topics hold a fixed number of
+  subscribers; the number of mods is the user's). An `OnUpdate` that fails is reported once and silenced until the mod
+  is reloaded. Session grants (`Grant`) are kept across reloads.
 - Languages register after Scripting starts, so the **first load is at the first frame** (`Tick`), not at
   start.
+- **The world of the game:** a mod reaches it by name, `Lumen.World.Find { Name = "Main" }`, when the game shares it
+  (`World.Share`, `modules/Runtime.md`). It is a guest there: what it spawned leaves with it, and it cannot close it.
 - `ModConsoleCommands` (dotted names like `script.api`): `mod.list` (state, problem, permissions, unusable
   directories), `mod.new <Name> [Language]`, `mod.load`, `mod.unload`, `mod.reload <Name>`, `mod.open <Name>`
   (prints the directory: no shell abstraction exists), `mod.attach <Name>` / `mod.detach` (the mod
@@ -134,7 +147,9 @@ language from `OnStartImpl` with `FScriptLanguageRegistrar`, and expose `FScript
 likes (call `Call`/`Subscribe`/`List` lazily so a topic registered later is reachable). Convert between
 `Script::FValue` and the language's values in one place; never check permissions yourself.
 
-## Tests (`Source/Scripting/Tests/Functional/Scripting/`)
+## Tests (`Source/Scripting/Tests/`)
+
+Unit suites in `Functional/Scripting/`, then one whole session in `Integration/Scripting/`.
 
 `FakeLanguage.hpp` is a language with no VM (a chunk is `<Topic> <literal>`, calling the API): it is what
 proves the layer does not depend on a language. `ScriptPermissionsTests` (deny by default, wildcards,
@@ -152,7 +167,9 @@ lines, several values, a syntax error and a failing call that runs once, the who
 the caller `Console`, the prompt, `run` on a file / an unknown extension / a missing file, Tab on root, namespaces
 and functions); `ModManagerTests` checks `lua` follows `mod.attach` (prompt, the mod's context) and falls back on
 the console's context after `mod.detach`. `FakeLanguage.hpp` also logs what its contexts did (`FFakeLog`) and
-`ScriptingTestModules.hpp` holds the language host and the console stub shared by the suites.
+`ScriptingTestModules.hpp` holds the language host, the console stub and `FPluginScope` (the plugins a test composes,
+the global registry restored after it) shared by the suites. `ModSessionTests` (integration) runs a Lua mod in a whole
+headless engine with the real console, input and world: its command, its key, its actors, then unload and reload.
 
 ## Lua backend
 
@@ -259,9 +276,9 @@ folder never includes a higher one). One file holds one responsibility; none exc
 `pcall`/coroutine escapes, sandbox, `load`, `require`), `LuaApiTests` (request, command, event, `Unsubscribe`,
 release with the context, a failing callback, payload errors with their path, permissions and the error object a
 script catches, grants, `List`/`Describe`, the standard library, objects and their release, **10 000 errors raised
-from thunks**). `ScriptingModuleTests` checks that the provider registers Lua and that its contexts run.
-`LuaTestSupport.hpp` is the engine side (one topic per contract, a lease object) and the fixture. The mod system
-end to end runs in the game: see the launch proof in the story.
+from thunks**), `LuaStdTests` (the matrices of `Lumen.Maths` are those of the engine). `ScriptingModuleTests` checks that
+the provider registers Lua and that its contexts run. `LuaTestSupport.hpp` is the engine side (one topic per contract, a
+lease object) and the fixture.
 
 ## Lua known limits
 
@@ -271,17 +288,15 @@ end to end runs in the game: see the launch proof in the story.
 - An empty table is an empty **object**: a field that wants an empty array receives an error that names it.
 - A chunk typed at the console runs with the budgets of a mod: an endless `while true do end` ends in
   `BudgetExceeded`, and the console's context goes on.
-- Console commands and variables a script wants to register are not wrapped yet (`Console.RegisterCommand` takes
-  native pointers); the `Console.*` topics that carry a payload are reachable.
+- A script registers console **commands** (`Lumen.Console.RegisterScriptCommand`), not console variables: those bind
+  native accessors. A command with an optional argument reads and writes a value of the script just as well.
 - The Std library has `Maths` only.
 
 ## Known limits
 
 - A mod runs on a registered language: `script.languages` lists them (`Lua` is always there).
-- What a script registers **by name** with a provider on the mod's behalf (a console command through
-  `Console.RegisterCommand`, for example) is attributed to the caller module `Mod.<Name>` and released with
-  it; the Lua backend does not wrap console registration yet (see "Lua known limits").
+- A mod keeps no state across a reload: `OnLoad` starts from scratch. `Dependencies` are names, without versions.
 - The in-memory filesystem cannot create files through a handle: the `mod.new` test runs on the real disk
   beside the test binary.
-- Console variables and commands, and actor types, are not API functions of their own: they are reachable
-  through the topics that already carry them (`Console.Execute`, `World.*`).
+- Actors of a C++ type can be spawned from a script; an actor whose behaviour is written in a script cannot, since
+  actors run on the world's workers and a mod's state belongs to the game thread.

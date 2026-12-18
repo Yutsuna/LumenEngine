@@ -49,19 +49,15 @@ Lumen::Script::FValue ToReplValue ( Lumen::TVector<Lumen::Script::FValue> InValu
 
 /* */
 
-/** @brief Whether InText starts with InPrefix, whatever the case: the completion forgives a mistyped one. */
-Lumen::Bool StartsWithIgnoreCase ( const Lumen::FStringView InText, const Lumen::FStringView InPrefix ) noexcept
-{
-    return InText.size() >= InPrefix.size() and Lumen::EqualsIgnoreCase( InText.substr( 0ULL, InPrefix.size() ), InPrefix );
-}
-
-/* */
-
 /** @brief The identifier path (`Lumen.Rend`) the text ends with; empty when it ends with anything else. */
 Lumen::FStringView TrailingPath ( const Lumen::FStringView InText ) noexcept
 {
-    Lumen::USize Start = InText.size();
-    while ( Start > 0ULL and ( Lumen::IsAsciiIdentifierChar( InText[Start - 1ULL] ) or InText[Start - 1ULL] == '.' ) )
+    Lumen::USize Start         = InText.size();
+    const auto IsPathCharacter = [] ( const Lumen::AnsiChar InCharacter ) noexcept -> Lumen::Bool
+    {
+        return Lumen::IsAlphaNumeric( InCharacter ) or InCharacter == '_' or InCharacter == '.';
+    };
+    while ( Start > 0ULL and IsPathCharacter( InText[Start - 1ULL] ) )
     {
         --Start;
     }

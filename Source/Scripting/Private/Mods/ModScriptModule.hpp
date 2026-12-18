@@ -49,6 +49,12 @@ namespace Scripting
         /** @brief Runs the first script of the mod found for one of the language's extensions. */
         [[nodiscard]] Script::TScriptResult<void> RunEntry () noexcept;
 
+        /** @brief Creates the context, runs the entry script, then its `OnLoad`. */
+        [[nodiscard]] Script::TScriptResult<void> Start () noexcept;
+
+        /** @brief Gives back what the script registered by name, then frees what it holds. */
+        void DropContext () noexcept;
+
         TSharedRef<FModInstance> Instance;
     };
 

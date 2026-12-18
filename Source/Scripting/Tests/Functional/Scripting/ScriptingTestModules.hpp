@@ -9,8 +9,7 @@
 
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineModule.hpp>
-
-#include <Parser/ParserPath.hpp>
+#include <Engine/EnginePlugin.hpp>
 
 #include <Scripting/ScriptLanguageRegistrar.hpp>
 #include <Scripting/ScriptingService.hpp>
@@ -22,6 +21,41 @@ namespace Lumen
 
 namespace Tests
 {
+
+    /**
+     * @brief An engine composes the linked plugins but 'Scripting', which the tests add themselves on the disk they choose.
+     * @details The registry is process-wide: what it held comes back with the scope.
+     */
+    class FPluginScope final : public FNonCopyable
+    {
+    public:
+
+        explicit FPluginScope ( const Bool bInKeepOthers )
+        {
+            Linked.assign( Runtime::GetEnginePlugins().begin(), Runtime::GetEnginePlugins().end() );
+            Runtime::ClearEnginePlugins();
+            for ( const Runtime::FEnginePluginDesc &Plugin : Linked )
+            {
+                if ( bInKeepOthers and Plugin.Name != "Scripting" )
+                {
+                    Runtime::RegisterEnginePlugin( Plugin );
+                }
+            }
+        }
+
+        ~FPluginScope () noexcept
+        {
+            Runtime::ClearEnginePlugins();
+            for ( const Runtime::FEnginePluginDesc &Plugin : Linked )
+            {
+                Runtime::RegisterEnginePlugin( Plugin );
+            }
+        }
+
+    private:
+
+        TVector<Runtime::FEnginePluginDesc> Linked;
+    };
 
     /** @brief Plays a language plugin: registers one language when it starts. */
     class FLanguageHost final : public Runtime::FEngineModule
@@ -126,6 +160,7 @@ namespace Tests
         struct FEntry final
         {
             FString Name;
+            FString Owner;
             FConsoleCommandRegistration Registration;
         };
 
@@ -142,16 +177,21 @@ namespace Tests
         }
 
         [[nodiscard]] Runtime::TRuntimeResult<void>
-        OnRegisterCommand ( const Runtime::FBusRequestContext &, const FConsoleCommandRegistration &InRegistration ) noexcept
+        OnRegisterCommand ( const Runtime::FBusRequestContext &InContext,
+                            const FConsoleCommandRegistration &InRegistration ) noexcept
         {
-            Commands.push_back( FEntry{ .Name = FString( InRegistration.Name ), .Registration = InRegistration } );
+            Commands.push_back( FEntry{
+                .Name = FString( InRegistration.Name ), .Owner = FString( InContext.Caller ), .Registration = InRegistration } );
             return {};
         }
 
-        void OnRelease ( const FServiceOwnerRelease & ) noexcept
+        void OnRelease ( const FServiceOwnerRelease &InRelease ) noexcept
         {
             ++Releases;
-            Commands.clear();
+            std::erase_if( Commands, [&InRelease] ( const FEntry &InEntry ) noexcept
+            {
+                return InEntry.Owner == InRelease.Owner;
+            } );
         }
 
         TVector<FEntry> Commands;

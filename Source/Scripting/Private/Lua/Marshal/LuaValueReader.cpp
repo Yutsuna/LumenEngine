@@ -144,8 +144,7 @@ private:
             }
             else
             {
-                Path += Path.empty() ? "" : ".";
-                Path += InMember;
+                Lumen::AppendSeparated( Path, InMember, "." );
             }
         }
 

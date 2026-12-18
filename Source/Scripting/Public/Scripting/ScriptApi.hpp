@@ -90,6 +90,14 @@ namespace Scripting
         /** @brief What the topic accepts, as Script::DescribeType describes its payload. */
         [[nodiscard]] Script::TScriptResult<Script::FValue> Describe ( FStringView InQualifiedName ) const noexcept;
 
+        /**
+         * @brief Gives back what the caller registered by name: console commands, input actions and their capture...
+         * @details An engine module remembers the providers it registered with; a script calls them by name and nothing
+         *          does. So every live owner-release command (FServiceOwnerRelease) is sent for the caller: a provider that
+         *          holds nothing of it ignores it.
+         */
+        void ReleaseRegistrations () const noexcept;
+
     private:
 
         Runtime::FEngineBus *Bus = nullptr;

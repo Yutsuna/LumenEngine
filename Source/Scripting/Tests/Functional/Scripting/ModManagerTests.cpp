@@ -9,7 +9,6 @@
 
 #include <ScriptingModule.hpp>
 
-#include <Engine/EnginePlugin.hpp>
 #include <Engine/EngineRuntime.hpp>
 
 #include <Scripting/ModService.hpp>
@@ -109,8 +108,6 @@ namespace
                               const FStringView InBase              = {} )
             : Engine( MakeModConfig( InMaxFrames, bInLoadMods, InBase ) )
         {
-            /** NOTE: The linked plugin would claim the name 'Scripting'; this engine composes its own, on the in-memory disk. */
-            Runtime::ClearEnginePlugins();
             Runtime::FEngineBus &Bus = Engine.GetBus();
             Console                  = new Tests::FConsoleStub( Bus );
             LUMEN_CHECK_HAS_VALUE( Engine.AddModule( TUniquePtr<Runtime::FEngineModule>( Console ) ) );
@@ -181,6 +178,7 @@ namespace
             Failures.push_back( InFailure.Name + ": " + InFailure.Error.Message );
         }
 
+        Tests::FPluginScope Plugins{ false };
         Filesystem::FMemoryFileSystem Files;
         Runtime::FEngineRuntime Engine;
         Tests::FFakeLanguage Language{ "Fake", ".fake" };
@@ -316,6 +314,44 @@ LUMEN_TEST( ModManager, AReloadThatBreaksTheModLeavesItFailedUntilTheFileIsFixed
     LUMEN_CHECK_EQ( World.Failures.size(), 1ULL );
     LUMEN_CHECK_EQ( World.LastNote, FString( "fixed" ) );
     LUMEN_CHECK_EQ( World.Attached.size(), 2ULL );
+}
+
+LUMEN_TEST( ModManager, AModThatNeverLoadedIsLoadedOnceItsFileIsFixed )
+{
+    FModEngine World( 12ULL );
+    AddMod( World.Files, "Typo", "fail now" );
+
+    World.Run( [&World] ( const UInt32 InFrame )
+    {
+        if ( InFrame == 5U )
+        {
+            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Typo  0.1.0  Fake  Failed" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Files.AddFile( "Mods/Typo/Main.fake", NoteScript( "fixed" ) ) );
+        }
+    } );
+
+    LUMEN_CHECK_EQ( World.Failures.size(), 1ULL );
+    LUMEN_CHECK_EQ( World.LastNote, FString( "fixed" ) );
+}
+
+LUMEN_TEST( ModManager, AStoppedModGivesBackWhatItRegisteredByName )
+{
+    FModEngine World( 8ULL );
+    AddMod( World.Files, "Noisy", NoteScript( "noisy" ) );
+
+    World.Run( [&World] ( const UInt32 InFrame )
+    {
+        if ( InFrame == 4U )
+        {
+            LUMEN_CHECK_EQ( World.Console->Releases, 0U );
+            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.unload", { "Noisy" } ), "Unloaded Noisy" ) );
+        }
+        if ( InFrame == 6U )
+        {
+            LUMEN_CHECK_EQ( World.Console->Releases, 1U );
+            LUMEN_CHECK_TRUE( World.Console->Has( "mod.list" ) );
+        }
+    } );
 }
 
 LUMEN_TEST( ModManager, AnUpdateThatFailsIsReportedOnceAndSilencedUntilTheNextReload )

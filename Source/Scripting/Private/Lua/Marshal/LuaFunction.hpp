@@ -22,8 +22,8 @@ namespace Lua
     /**
      * @class FLuaFunction
      * @brief A Lua function held in the registry of its state.
-     * @details Calling it runs it under the call budget of the state. A call that fails disables the function: a broken
-     *          per-frame callback must not fail (and log) every frame; the mod is reloaded to fix it.
+     * @details Calling it runs it under the call budget of the state. What a failed call means is the caller's business: an
+     *          event stops calling its callback, a console command prints the error and can be typed again.
      */
     class FLuaFunction final : public Script::ICallable
     {
@@ -50,7 +50,6 @@ namespace Lua
 
         TSharedPtr<FLuaStateLink> Link;
         Int32 Reference = LUA_NOREF;
-        Bool bDisabled  = false;
     };
 
 } // namespace Lua
