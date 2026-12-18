@@ -102,15 +102,14 @@ namespace
 
         const auto RenderFrame = [&Renderer] ( const UInt64 InFrameIndex )
         {
-            const Float64 AcceptDeadline = HAL::FPlatformTime::Seconds() + 3.0;
-            while ( HAL::FPlatformTime::Seconds() < AcceptDeadline and not Renderer.RequestRender( InFrameIndex ) )
-            {
-                HAL::FPlatformTime::Sleep( 0.001 );
-            }
-
+            /**
+             * INFO: The renderer never blocks: a request arriving while the previous frame is still on the GPU is dropped,
+             *       so the frame is asked for again until it is consumed.
+             */
             const Float64 Deadline = HAL::FPlatformTime::Seconds() + 5.0;
             while ( HAL::FPlatformTime::Seconds() < Deadline )
             {
+                static_cast<void>( Renderer.RequestRender( InFrameIndex ) );
                 Renderer.SwapStatusBuffers();
                 if ( Renderer.GetStatus().LastConsumedFrame >= InFrameIndex or
                      Renderer.GetStatus().Result == ERenderFrameResult::RHIError )
@@ -169,6 +168,59 @@ LUMEN_INTEGRATION_TEST( OverlayRenderFeature, RectanglesAreDrawnAtTheirPixelsWit
     LUMEN_CHECK_EQ( Run.Channel( 56U, 56U, 0U ), 0U );
     LUMEN_CHECK_EQ( Run.Channel( 40U, 8U, 0U ), 0U );
     LUMEN_CHECK_EQ( Run.Channel( 8U, 56U, 1U ), 0U );
+}
+
+LUMEN_INTEGRATION_TEST( OverlayRenderFeature, WhatLiesBehindShowsThroughTranslucentRectangles )
+{
+    const UI::FFontAtlas Atlas = BakeFont();
+    UI::FOverlayBuilder Builder( MakeFont( Atlas ) );
+    Builder.AddRect( { 0.0F, 0.0F }, { 64.0F, 64.0F }, { 1.0F, 0.0F, 0.0F, 1.0F } );
+    Builder.AddRect( { 0.0F, 0.0F }, { 32.0F, 64.0F }, { 0.0F, 1.0F, 0.0F, 0.25F } );
+
+    const FOverlayRun Run = RenderOverlay( Atlas, Builder.GetFrame() );
+    LUMEN_CHECK_TRUE( Run.bRendered );
+    if ( not Run.bRendered )
+    {
+        return;
+    }
+
+    LUMEN_CHECK_TRUE( Run.Channel( 16U, 32U, 0U ) >= 188U and Run.Channel( 16U, 32U, 0U ) <= 194U );
+    LUMEN_CHECK_TRUE( Run.Channel( 16U, 32U, 1U ) >= 61U and Run.Channel( 16U, 32U, 1U ) <= 67U );
+    LUMEN_CHECK_EQ( Run.Channel( 48U, 32U, 0U ), 255U );
+    LUMEN_CHECK_EQ( Run.Channel( 48U, 32U, 1U ), 0U );
+}
+
+LUMEN_INTEGRATION_TEST( OverlayRenderFeature, TextKeepsItsBackgroundAroundAndBetweenItsStrokes )
+{
+    constexpr Maths::FColor Background{ 0.25F, 0.25F, 0.25F, 1.0F };
+    constexpr UInt32 BackgroundLevel = 64U;
+
+    const UI::FFontAtlas Atlas = BakeFont( 32U );
+    UI::FOverlayBuilder Builder( MakeFont( Atlas ) );
+    Builder.AddRect( { 0.0F, 0.0F }, { 64.0F, 64.0F }, Background );
+    Builder.AddText( { 4.0F, 4.0F }, "RaS", { 1.0F, 1.0F, 1.0F, 1.0F } );
+
+    const FOverlayRun Run = RenderOverlay( Atlas, Builder.GetFrame() );
+    LUMEN_CHECK_TRUE( Run.bRendered );
+    if ( not Run.bRendered )
+    {
+        return;
+    }
+
+    /** INFO: White text only lightens its background: any darker pixel is a glyph box written without blending. */
+    UInt32 Darker = 0U;
+    UInt32 Lit    = 0U;
+    for ( UInt32 Y = 0U; Y < TargetSize; ++Y )
+    {
+        for ( UInt32 X = 0U; X < TargetSize; ++X )
+        {
+            const UInt32 Level = Run.Channel( X, Y, 0U );
+            Darker += Level + 1U < BackgroundLevel ? 1U : 0U;
+            Lit += Level > 250U ? 1U : 0U;
+        }
+    }
+    LUMEN_CHECK_EQ( Darker, 0U );
+    LUMEN_CHECK_TRUE( Lit > 20U );
 }
 
 LUMEN_INTEGRATION_TEST( OverlayRenderFeature, TheScissorClipsADraw )
