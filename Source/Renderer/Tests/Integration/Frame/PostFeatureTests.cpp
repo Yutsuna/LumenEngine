@@ -324,8 +324,8 @@ namespace
             return static_cast<UInt32>( ( *Readback )[( InY * 64ULL + InX ) * 4ULL + InChannel] );
         };
 
-        /** INFO: Left half: 0.5 premultiplied red over black is about 127; right half stays at the clear colour. */
-        LUMEN_CHECK_TRUE( Pixel( 16ULL, 32ULL, 0ULL ) >= 120U and Pixel( 16ULL, 32ULL, 0ULL ) <= 135U );
+        /** NOTE: Left half: two layers of half-covered red over black leave 0.75; right half stays at the clear colour. */
+        LUMEN_CHECK_TRUE( Pixel( 16ULL, 32ULL, 0ULL ) >= 186U and Pixel( 16ULL, 32ULL, 0ULL ) <= 196U );
         LUMEN_CHECK_EQ( Pixel( 16ULL, 32ULL, 1ULL ), 0U );
         LUMEN_CHECK_EQ( Pixel( 48ULL, 32ULL, 0ULL ), 0U );
         LUMEN_CHECK_EQ( Pixel( 48ULL, 32ULL, 1ULL ), 0U );
