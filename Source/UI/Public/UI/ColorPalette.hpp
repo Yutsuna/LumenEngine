@@ -17,7 +17,7 @@ namespace UI
      * @struct FCatppuccinPalette
      * @brief The 26 colors of one Catppuccin flavor, from Rosewater to Crust.
      * @details Colors are straight RGBA built from the specification's hex values. A palette is raw material for
-     *          themes: UI code should take semantic roles from an FTheme instead of naming a color directly.
+     *          themes: UI code should take semantic roles from an FColorTheme instead of naming a color directly.
      */
     struct FCatppuccinPalette final
     {

@@ -29,8 +29,6 @@ namespace UI
     /**
      * @struct FOverlayLayer
      * @brief Payload of Overlay.SubmitLayer: a named frame that replaces the layer of the same name.
-     * @details Layers keep showing the last frame submitted under their name until it is replaced or removed. They
-     *          composite by ascending Order (ties keep the order of the first submission): the highest draws on top.
      */
     struct FOverlayLayer final
     {

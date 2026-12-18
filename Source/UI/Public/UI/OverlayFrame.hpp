@@ -57,8 +57,6 @@ namespace UI
     /**
      * @struct FRenderOverlayFrame
      * @brief Everything the overlay feature draws for one frame, in submission order.
-     * @details Defined here, not in Renderer: the renderer knows nothing about the overlay. Indices address Vertices
-     *          (UInt32); draws partition Indices in order.
      */
     struct FRenderOverlayFrame final
     {

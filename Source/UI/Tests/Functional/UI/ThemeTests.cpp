@@ -6,7 +6,7 @@
 #include <Maths/Color.hpp>
 #include <Tests/UnitTest.hpp>
 #include <UI/ColorPalette.hpp>
-#include <UI/Theme.hpp>
+#include <UI/ColorTheme.hpp>
 
 namespace Lumen
 {
@@ -24,7 +24,7 @@ namespace
     static_assert( UI::Themes::CatppuccinMocha.Accent == UI::Catppuccin::Mocha.Mauve );
     static_assert( UI::Themes::CatppuccinLatte.Text == UI::Catppuccin::Latte.Text );
 
-    void CheckThemeMapping ( const UI::FTheme &InTheme, const UI::FCatppuccinPalette &InPalette )
+    void CheckThemeMapping ( const UI::FColorTheme &InTheme, const UI::FCatppuccinPalette &InPalette )
     {
         LUMEN_CHECK_TRUE( InTheme.Background == InPalette.Base );
         LUMEN_CHECK_TRUE( InTheme.BackgroundAlt == InPalette.Mantle );

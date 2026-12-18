@@ -1,5 +1,5 @@
 /**
- * @file Theme.hpp
+ * @file ColorTheme.hpp
  * @brief Semantic UI color roles and the built-in themes.
  */
 
@@ -16,12 +16,10 @@ namespace UI
 {
 
     /**
-     * @struct FTheme
+     * @struct FColorTheme
      * @brief Semantic color roles a UI surface draws with.
-     * @details Widgets name roles rather than palette entries, so a theme can come from any palette, including one a
-     *          game defines itself. Straight RGBA in [0, 1].
      */
-    struct FTheme final
+    struct FColorTheme final
     {
         Maths::FColor Background;      /**< Main backdrop. */
         Maths::FColor BackgroundAlt;   /**< Secondary backdrop, one step from Background. */
@@ -42,39 +40,24 @@ namespace UI
     {
 
         /** @brief Maps a Catppuccin palette onto the semantic roles. */
-        [[nodiscard]] constexpr FTheme MakeCatppuccinTheme ( const FCatppuccinPalette &InPalette ) noexcept
-        {
-            return {
-                .Background      = InPalette.Base,
-                .BackgroundAlt   = InPalette.Mantle,
-                .BackgroundDeep  = InPalette.Crust,
-                .Surface         = InPalette.Surface0,
-                .Border          = InPalette.Surface1,
-                .Control         = InPalette.Surface2,
-                .Accent          = InPalette.Mauve,
-                .AccentSecondary = InPalette.Blue,
-                .Text            = InPalette.Text,
-                .TextMuted       = InPalette.Overlay1,
-                .Error           = InPalette.Red,
-                .Warning         = InPalette.Yellow,
-                .Success         = InPalette.Green,
-            };
-        }
+        constexpr FColorTheme MakeCatppuccinTheme ( const FCatppuccinPalette &InPalette ) noexcept;
 
         /** @brief Catppuccin Latte: light backdrop, dark text. */
-        inline constexpr FTheme CatppuccinLatte = MakeCatppuccinTheme( Catppuccin::Latte );
+        inline constexpr FColorTheme CatppuccinLatte = MakeCatppuccinTheme( Catppuccin::Latte );
 
         /** @brief Catppuccin Frappe: the lightest dark flavor. */
-        inline constexpr FTheme CatppuccinFrappe = MakeCatppuccinTheme( Catppuccin::Frappe );
+        inline constexpr FColorTheme CatppuccinFrappe = MakeCatppuccinTheme( Catppuccin::Frappe );
 
         /** @brief Catppuccin Macchiato: the middle dark flavor. */
-        inline constexpr FTheme CatppuccinMacchiato = MakeCatppuccinTheme( Catppuccin::Macchiato );
+        inline constexpr FColorTheme CatppuccinMacchiato = MakeCatppuccinTheme( Catppuccin::Macchiato );
 
         /** @brief Catppuccin Mocha: the darkest flavor and the default. */
-        inline constexpr FTheme CatppuccinMocha = MakeCatppuccinTheme( Catppuccin::Mocha );
+        inline constexpr FColorTheme CatppuccinMocha = MakeCatppuccinTheme( Catppuccin::Mocha );
 
     } // namespace Themes
 
 } // namespace UI
 
 } // namespace Lumen
+
+#include "Inline/ColorTheme.inl"

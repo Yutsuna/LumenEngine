@@ -29,11 +29,6 @@ namespace UI
     /**
      * @class FOverlayBuilder
      * @brief Turns shapes and UTF-8 text into overlay geometry.
-     * @details Coordinates are pixels with the origin at the top-left and y down. Colors are straight
-     *          `Maths::FColor` in [0, 1]; the builder premultiplies them with `FColor::Premultiplied`. Everything
-     *          is appended in call order, so later shapes draw over earlier ones. Nothing allocates once Reset
-     *          has been called on a builder that already held a frame of the same size. The atlas must outlive the
-     *          builder.
      */
     class FOverlayBuilder final
     {
