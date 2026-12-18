@@ -20,6 +20,7 @@
 #include <String/StringView.hpp>
 
 #include <Templates/Expected.hpp>
+#include <Templates/Map.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -60,6 +61,28 @@ struct SHADERCOMPILER_EXPORT FPathTracingProgramDesc final
     TMap<FString, FString> VirtualIncludes;
 };
 
+/**
+ * @struct FDirectoryProgramDesc
+ * @brief Graphics program compiled from the stages found under ProgramsDirectory.
+ * @details Exactly one vertex and one pixel stage must be present; they are classified by compiled
+ *          stage, never by file name (zero shader filenames in consumer C++). A non-empty
+ *          InlineBlockName makes both stages declare that inline-constants block (instance, binding
+ *          and a minimum size are then enforced); an empty one leaves the block unchecked.
+ */
+struct SHADERCOMPILER_EXPORT FDirectoryProgramDesc final
+{
+    FString Name;
+    FString ProgramsDirectory;
+    FString EntryPoint = "main";
+    FString InlineBlockName;
+    FString InlineBlockInstance;
+    UInt32 InlineBlockBinding = 0U;
+    USize InlineBlockSize     = 0ULL;
+    TVector<FString> IncludeDirectories;
+    TMap<FString, FString> Defines;
+    TMap<FString, FString> VirtualIncludes;
+};
+
 using FShaderSetResult            = TExpected<TSharedPtr<const FRenderShaderSet>, FShaderCompileError>;
 using FPathTracingShaderSetResult = TExpected<TSharedPtr<const FRenderPathTracingShaderSet>, FShaderCompileError>;
 
@@ -75,6 +98,12 @@ ValidatePathTracingShaderProgram ( FStringView InProgramName,
                                    const FShaderCompileOutput &InVertex,
                                    const FShaderCompileOutput &InAccumulatePixel,
                                    const FShaderCompileOutput &InResolvePixel ) noexcept;
+
+/**
+ * @brief Validates the compiled vertex and pixel stages of a directory program against its description.
+ */
+[[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus ValidateDirectoryShaderProgram (
+    const FDirectoryProgramDesc &InDesc, const FShaderCompileOutput &InVertex, const FShaderCompileOutput &InPixel ) noexcept;
 
 /**
  * @class FShaderProgramLoader
@@ -93,6 +122,12 @@ public:
     [[nodiscard]] FShaderSetResult LoadForwardPassShaderSet ( FStringView InProgramName ) noexcept;
     [[nodiscard]] FShaderSetResult LoadShaderSet ( const FShaderProgramDesc &InProgram ) noexcept;
     [[nodiscard]] FShaderSetResult LoadForwardPassShaderSet ( const FShaderProgramDesc &InProgram ) noexcept;
+
+    /**
+     * @brief Scans InProgram.ProgramsDirectory, compiles its vertex and pixel stages and registers the set by name.
+     * @details The result is findable through FindShaderSet / FindDependencies like any generic program.
+     */
+    [[nodiscard]] FShaderSetResult LoadDirectoryProgram ( const FDirectoryProgramDesc &InProgram ) noexcept;
 
     /** @brief Compiles, validates and caches a three-stage path tracing shader set. */
     [[nodiscard]] FPathTracingShaderSetResult LoadPathTracingShaderSet ( const FPathTracingProgramDesc &InProgram ) noexcept;

@@ -9,6 +9,7 @@
 #include <Filesystem/MemoryFileSystem.hpp>
 #include <HAL/LockGuard.hpp>
 
+#include <Algo/Any.hpp>
 #include <Algo/ForEach.hpp>
 #include <Algo/Sort.hpp>
 
@@ -83,9 +84,23 @@ Lumen::Bool Lumen::Filesystem::FMemoryFileSystem::FileExists ( const FPath &InPa
 
 /* */
 
-Lumen::Bool Lumen::Filesystem::FMemoryFileSystem::DirectoryExists ( const FPath LUMEN_UNUSED &InPath ) const noexcept
+Lumen::Bool Lumen::Filesystem::FMemoryFileSystem::DirectoryExists ( const FPath &InPath ) const noexcept
 {
-    return false;
+    FString Prefix = InPath.ToString();
+    if ( Prefix.empty() )
+    {
+        return false;
+    }
+    if ( not Prefix.ends_with( '/' ) )
+    {
+        Prefix.push_back( '/' );
+    }
+
+    const HAL::TSharedLock<HAL::FPlatformSharedMutex> Lock( Mutex );
+    return Algo::AnyOf( Files, [&Prefix] ( const auto &InFile ) noexcept -> Bool
+    {
+        return InFile.first.starts_with( Prefix );
+    } );
 }
 
 /* */
