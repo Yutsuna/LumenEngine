@@ -198,7 +198,8 @@
   `FRenderGeometrySpans` core) copied into the lease state and replayed like positions/colors. Materials resolve `Shader.Load` eagerly in the caller's scope (`ERendererError::
   ShaderFailed` on failure, no identifier consumed). Live assets replay at `OpenSession` (capacity
   overflow fails naming the asset identifier, registry retained for retry); after open, creation/release
-  queue as ordered renderer commands and dynamic failures publish on `Renderer.AssetFailed`.
+  queue as ordered renderer commands and dynamic failures publish on `Renderer.AssetFailed` (the log names the
+  `ERenderAssetKind`; `Technique` failures of the renderer's live switch travel the same channel, no Runtime topic requests a switch yet).
   `Renderer.CreatePrimitive` (`FPrimitiveDesc::Validate`, sizes finite and <= 1e6) generates
   centred plane/box/sphere/cylinder meshes with smoothed normals (private
   `EnginePrimitiveFactory`, CCW-outside winding) through the same lease path, memoized exactly

@@ -17,10 +17,18 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
                                     const TSharedPtr<RHI::IRHISwapchain> &InSwapchain,
                                     const TOptional<Maths::FVec3f> &InInitialSkyOverride ) noexcept
 {
-    const Bool bPresentation = FRenderFrameResources::IsPresentationEnabled( InSwapchain );
-    const Bool bReadback     = FRenderFrameResources::IsReadbackEnabled( bPresentation, InDesc.Readback, InExtent );
-    const Bool bPathTracing  = InDesc.Technique == ERenderTechnique::PathTracing;
-    const Bool bForwardPass  = not bPathTracing and FRenderFrameResources::IsForwardPassEnabled( InDesc.Shaders );
+    const Bool bPresentation           = FRenderFrameResources::IsPresentationEnabled( InSwapchain );
+    const Bool bReadback               = FRenderFrameResources::IsReadbackEnabled( bPresentation, InDesc.Readback, InExtent );
+    const Bool bPathTracing            = InDesc.Technique == ERenderTechnique::PathTracing;
+    const ERenderTechniqueMask Allowed = ResolveAllowedTechniques( InDesc.AllowedTechniques, InDesc.Technique );
+
+    /**
+     * INFO: The forward pass is prepared whenever raster can ever be in effect, so switching back to it
+     *       never rebuilds its pipelines; a path tracing only session still never constructs one.
+     */
+
+    const Bool bForwardPass =
+        Contains( Allowed, ERenderTechnique::Raster ) and FRenderFrameResources::IsForwardPassEnabled( InDesc.Shaders );
 
     LUMEN_EXPECT( Channel, FRenderFrameChannel::Create( InDevice ) );
     LUMEN_EXPECT( Target, FRenderTarget::Create( InDevice, InExtent, bReadback ) );

@@ -31,9 +31,10 @@ Lumen::FRenderFrameLoop::FRenderFrameLoop ( FRenderFrameResources &InResources,
                                             TSharedPtr<IRenderFeature> InFeature,
                                             FRenderSnapshotStream &InStream,
                                             RHI::IRHIDevice &InDevice,
-                                            const FRenderEnvironment &InEnvironment ) noexcept
+                                            const FRenderEnvironment &InEnvironment,
+                                            const FRenderPathTracingShaderSet &InPathTracingShaders ) noexcept
     : Resources( InResources ), Assets( InAssets ), Host( InHost ), Feature( std::move( InFeature ) ), Stream( InStream ),
-      Device( InDevice ), Environment( InEnvironment )
+      Device( InDevice ), Environment( InEnvironment ), PathTracingShaders( InPathTracingShaders )
 {
 }
 
@@ -93,25 +94,11 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
     {
         return;
     }
-    FRenderFrameChannel &Channel = Resources.Channel;
-    if ( Channel.HasSubmitted() )
+    if ( not CompleteInFlightFrame( InOutStatus ) ) [[unlikely]]
     {
-        const RHI::FRHIExpected Waited = Channel.WaitPrevious( 1.0F );
-        if ( not Waited ) [[unlikely]]
-        {
-            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Resize to {}x{} aborted: waiting for the previous frame failed ({}): {}",
-                               Extent.Width, Extent.Height, Lumen::Meta::EnumName( Waited.Error().Code ),
-                               Waited.Error().Message );
-            SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
-            InOutStatus.Result = ERenderFrameResult::RHIError;
-            return;
-        }
-        if ( not CompletePrevious( InOutStatus ) )
-        {
-            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Resize to {}x{} aborted: completing the previous frame failed (status {}).",
-                               Extent.Width, Extent.Height, Lumen::Meta::EnumName( InOutStatus.Result ) );
-            return;
-        }
+        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Resize to {}x{} aborted: the in-flight frame did not complete (status {}).",
+                           Extent.Width, Extent.Height, Lumen::Meta::EnumName( InOutStatus.Result ) );
+        return;
     }
     /**
      * INFO: Both resizes use the NEW extent; the swapchain and the offscreen target stay in sync.
@@ -176,6 +163,50 @@ void Lumen::FRenderFrameLoop::Shutdown ( FRenderFrameStatus &InOutStatus ) noexc
         PresentAcquired( InOutStatus );
     }
     InOutStatus.Result = ERenderFrameResult::Shutdown;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTechnique (
+    const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing, FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( InTechnique == ERenderTechnique::Raster and not Resources.PathTracingPass )
+    {
+        return {};
+    }
+    if ( not CompleteInFlightFrame( InOutStatus ) ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::RHIError,
+                                "Technique switch aborted: the in-flight frame did not complete before its resources changed." );
+    }
+
+    if ( InTechnique == ERenderTechnique::PathTracing )
+    {
+        /**
+         * INFO: Build first, release after: a failed creation keeps the running pass (or the raster path).
+         */
+
+        TOptional<FRenderPathTracingPass> NewPass;
+        LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( NewPass, Device, InPathTracing, PathTracingShaders,
+                                                                         Resources.Target.GetExtent(), {}, true ) );
+        Resources.PathTracingPass.Reset();
+        Resources.PathTracingPass.Emplace( std::move( *NewPass ) );
+        InOutStatus.ExtensionFrameCount = static_cast<UInt64>( Resources.PathTracingPass->GetSampleCount() );
+    }
+    else
+    {
+        Resources.PathTracingPass.Reset();
+        InOutStatus.ExtensionFrameCount = 0ULL;
+    }
+    InOutStatus.Technique = GetTechnique();
+    return {};
+}
+
+/* */
+
+Lumen::ERenderTechnique Lumen::FRenderFrameLoop::GetTechnique () const noexcept
+{
+    return Resources.PathTracingPass ? ERenderTechnique::PathTracing : ERenderTechnique::Raster;
 }
 
 /* */
@@ -320,7 +351,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &In
     InOutStatus.SnapshotMeshCount  = static_cast<UInt64>( InView.Meshes.size() );
     InOutStatus.RejectedProxyCount = 0ULL;
     InOutStatus.bHasActiveCamera   = InView.FindActiveCamera() != nullptr;
-    InOutStatus.bHasForwardPass    = Resources.ForwardPass.HasValue();
+    InOutStatus.bHasForwardPass    = Resources.ForwardPass.HasValue() and not Resources.PathTracingPass;
     if ( Resources.ForwardPass or Resources.PathTracingPass )
     {
         UInt32 RejectedCount                   = 0U;
@@ -436,6 +467,27 @@ Lumen::Bool Lumen::FRenderFrameLoop::CompletePrevious ( FRenderFrameStatus &InOu
         return false;
     }
     return true;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus ) noexcept
+{
+    FRenderFrameChannel &Channel = Resources.Channel;
+    if ( not Channel.HasSubmitted() )
+    {
+        return true;
+    }
+    const RHI::FRHIExpected Waited = Channel.WaitPrevious( 1.0F );
+    if ( not Waited ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Waiting for the in-flight frame failed ({}): {}",
+                           Lumen::Meta::EnumName( Waited.Error().Code ), Waited.Error().Message );
+        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
+        InOutStatus.Result = ERenderFrameResult::RHIError;
+        return false;
+    }
+    return CompletePrevious( InOutStatus );
 }
 
 /* */

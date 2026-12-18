@@ -8,6 +8,7 @@
 
 #include <HAL/LockGuard.hpp>
 #include <Logging/Logger.hpp>
+#include <Meta/Reflection.hpp>
 
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RendererSession.hpp>
@@ -60,6 +61,27 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     LUMEN_TRY( InDesc.PathTracing.Validate() );
 
     /**
+     * INFO: The allowed set always contains the starting technique. Allowing path tracing is a Start-time
+     *       promise (shaders present, CPU geometry retained), so a later switch cannot fail for a missing
+     *       prerequisite; the pass itself is only built when the technique is actually selected.
+     */
+
+    constexpr ERenderTechniqueMask KnownTechniques = ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing;
+    if ( ( InDesc.AllowedTechniques & ~KnownTechniques ) != ERenderTechniqueMask::None ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Allowed techniques contain a bit that is not a defined technique." );
+    }
+    const ERenderTechniqueMask Allowed = ResolveAllowedTechniques( InDesc.AllowedTechniques, InDesc.Technique );
+    if ( Contains( Allowed, ERenderTechnique::PathTracing ) and
+         ( InDesc.PathTracingShaders.VertexBytecode.empty() or InDesc.PathTracingShaders.AccumulatePixelBytecode.empty() or
+           InDesc.PathTracingShaders.ResolvePixelBytecode.empty() ) ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Allowing the path tracing technique requires its compiled shader set (PathTracingShaders)." );
+    }
+
+    /**
      * INFO: Convert the public extent to the RHI extent and select a compatible backend.
      */
 
@@ -89,7 +111,10 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
      */
 
     TOptional<Maths::FVec3f> InitialSkyOverride;
-    Assets.Reset( InDesc.ProxyCapacity, InDesc.AssetCapacity, InDesc.Technique == ERenderTechnique::PathTracing );
+    AllowedTechniques  = Allowed;
+    bHasCustomFeature  = InDesc.Feature.IsValid();
+    PathTracingShaders = InDesc.PathTracingShaders;
+    Assets.Reset( InDesc.ProxyCapacity, InDesc.AssetCapacity, Contains( Allowed, ERenderTechnique::PathTracing ) );
     {
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
         AssetInbox.clear();
@@ -118,7 +143,8 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     {
         LUMEN_TRY( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
     }
-    Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device, RenderEnvironment );
+    Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device, RenderEnvironment,
+                  PathTracingShaders );
 
     /**
      * INFO: Start the executor with the configured command capacity and initial extent.
@@ -204,6 +230,43 @@ Lumen::FRendererSession::RequestEnvironmentUpdate ( const FRenderEnvironment &In
 
 /* */
 
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing ) noexcept
+{
+    switch ( InTechnique )
+    {
+    case ERenderTechnique::Raster:
+    case ERenderTechnique::PathTracing:
+        break;
+    default:
+        return RendererFailure( ERendererError::InvalidDesc, "Requested technique is not a defined ERenderTechnique value." );
+    }
+    LUMEN_TRY( InPathTracing.Validate() );
+
+    if ( not Executor.IsRunning() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::NotRunning, "Technique changes require a running renderer." );
+    }
+    if ( not Contains( AllowedTechniques, InTechnique ) ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::CapabilityUnsupported,
+                                "Requested technique is not in the session's allowed set (FRendererDesc::AllowedTechniques)." );
+    }
+    if ( bHasCustomFeature ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidState,
+                                "Technique changes are unavailable while a custom render feature replaces the default path." );
+    }
+
+    FAssetInboxItem Item;
+    Item.Kind        = EAssetInboxKind::TechniqueChange;
+    Item.Technique   = InTechnique;
+    Item.PathTracing = InPathTracing;
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
 void Lumen::FRendererSession::RequestStop () noexcept
 {
     if ( Executor.IsRunning() )
@@ -240,7 +303,11 @@ void Lumen::FRendererSession::HandleRenderCommand ( const FRenderCommand &InComm
      *       release enqueued before a frame is erased before it records.
      */
 
-    DrainAssetInbox();
+    DrainAssetInbox( InOutStatus );
+    if ( Loop )
+    {
+        InOutStatus.Technique = Loop->GetTechnique();
+    }
 
     switch ( InCommand.Type )
     {
@@ -489,7 +556,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::PublishAs
 
 /* */
 
-void Lumen::FRendererSession::DrainAssetInbox () noexcept
+void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus ) noexcept
 {
     /**
      * INFO: Swap the queue out under the mutex, then process without holding it: uploads submit
@@ -565,6 +632,25 @@ void Lumen::FRendererSession::DrainAssetInbox () noexcept
         case EAssetInboxKind::EnvironmentUpdate:
             RenderEnvironment = Item.Environment;
             break;
+        case EAssetInboxKind::TechniqueChange:
+        {
+            if ( not Loop ) [[unlikely]]
+            {
+                break;
+            }
+            const TExpected<void, FRendererError> Switched =
+                Loop->SwitchTechnique( Item.Technique, Item.PathTracing, InOutStatus );
+            if ( not Switched ) [[unlikely]]
+            {
+                LUMEN_LOG_WARNING( LogRendererSession, "Technique switch to {} failed ({}): {}",
+                                   Lumen::Meta::EnumName( Item.Technique ), Lumen::Meta::EnumName( Switched.Error().Code ),
+                                   Switched.Error().Message );
+                RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::Technique,
+                                                    .Id      = static_cast<UInt64>( Item.Technique ),
+                                                    .Message = std::move( Switched ).Error().Message } );
+            }
+            break;
+        }
         case EAssetInboxKind::TestSkyOverride:
             if ( Loop )
             {

@@ -144,12 +144,14 @@ ValidateRenderGeometry ( const FRenderGeometrySpans &InSpans ) noexcept;
 
 /**
  * @enum ERenderAssetKind
- * @brief Which asset registry a failure belongs to.
+ * @brief Which dynamic render-thread operation a failure belongs to.
+ * @details Technique failures carry the requested `ERenderTechnique` value as their id.
  */
 enum class ERenderAssetKind : UInt8
 {
     Geometry,
     Material,
+    Technique,
 };
 
 /**
