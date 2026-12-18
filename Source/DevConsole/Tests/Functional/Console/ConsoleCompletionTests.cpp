@@ -54,4 +54,19 @@ LUMEN_TEST( FConsoleCompletion_Prefix, ExactNameMatchesItself )
     LUMEN_CHECK_EQ( Matches[0], "get" );
 }
 
+LUMEN_TEST( FConsoleCompletion_CommonPrefix, IsTheLongestSharedTextInTheSpellingOfTheFirst )
+{
+    const TVector<FString> Candidates = { "get Renderer.Technique", "get renderer.TargetSamples" };
+    LUMEN_CHECK_EQ( DevConsole::FindCommonPrefix( Candidates ), "get Renderer.T" );
+    LUMEN_CHECK_EQ( DevConsole::FindCommonPrefix( TVector<FString>{ "help" } ), "help" );
+    LUMEN_CHECK_EQ( DevConsole::FindCommonPrefix( TVector<FString>{ "help", "list" } ), "" );
+    LUMEN_CHECK_EQ( DevConsole::FindCommonPrefix( {} ), "" );
+}
+
+LUMEN_TEST( FConsoleCompletion_CommonPrefix, NeverEndsInsideACodePoint )
+{
+    /** NOTE: é and è share their first byte. */
+    LUMEN_CHECK_EQ( DevConsole::FindCommonPrefix( TVector<FString>{ "caf\xC3\xA9", "caf\xC3\xA8" } ), "caf" );
+}
+
 } // namespace Lumen

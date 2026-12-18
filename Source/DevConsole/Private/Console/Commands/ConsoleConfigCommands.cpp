@@ -5,7 +5,6 @@
 
 #include <Console/Commands/ConsoleConfigCommands.hpp>
 
-#include <Console/ConsoleError.hpp>
 #include <Console/ConsoleFormat.hpp>
 
 #include <Parser/ParserPath.hpp>
@@ -40,7 +39,7 @@ Lumen::Script::TScriptResult<FConfigTarget> ResolveConfigTarget ( Lumen::DevCons
     {
         return FConfigTarget{ .ConfigValue = Value };
     }
-    return Lumen::DevConsole::MakeConsoleRefusal(
+    return Lumen::Script::MakeScriptFailure(
         Lumen::Script::EScriptErrorCode::UnknownName,
         std::format( "'{}' is neither a variable nor a path of the configuration", InPath ) );
 }
@@ -96,7 +95,7 @@ Lumen::DevConsole::FConsoleConfigCommands::OnSet ( const FSetArguments &InArgume
     {
         return Interpreter.WriteVariable( InArguments.Path, *Target.Variable, InArguments.Value );
     }
-    return MakeConsoleRefusal(
+    return Script::MakeScriptFailure(
         Script::EScriptErrorCode::RequiresRestart,
         std::format( "'{}' is read when the engine starts: pass --{}=<value> or set it in the configuration file",
                      InArguments.Path, InArguments.Path ) );

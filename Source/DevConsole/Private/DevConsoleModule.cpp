@@ -5,10 +5,7 @@
 
 #include <DevConsoleModule.hpp>
 
-#include <Console/ConsoleFormat.hpp>
 #include <Console/ConsoleRegistrar.hpp>
-
-#include <Engine/EnginePlugin.hpp>
 
 #include <Filesystem/Path.hpp>
 
@@ -16,8 +13,7 @@
 
 #include <Meta/Reflection.hpp>
 
-#include <Parser/Parser.hpp>
-
+#include <String/StringUtils.hpp>
 #include <String/TextScanner.hpp>
 
 #include <format>
@@ -40,9 +36,9 @@ Lumen::DevConsole::FDevConsoleModule::FDevConsoleModule ( Runtime::FEngineBus &I
 Lumen::DevConsole::FDevConsoleModule::FDevConsoleModule ( Runtime::FEngineBus &InBus,
                                                           const Runtime::FEngineConfig &InConfig,
                                                           Filesystem::IFileSystem &InFileSystem ) noexcept
-    : FEngineModule( InBus ), FileSystem( InFileSystem ), Settings( ReadSettings( InConfig, GetName(), ConfigStatus ) ),
-      ConfigDocument( Parser::Serialize( InConfig ) ), Interpreter( Registry, Settings.bShowCheats ),
-      History( Settings.HistoryLines ), IntrospectionCommands( InBus, Registry, Interpreter ),
+    : FEngineModule( InBus ), FileSystem( InFileSystem ), Settings( InConfig, GetName() ),
+      ConfigDocument( Parser::Serialize( InConfig ) ), Interpreter( Registry, Settings->bShowCheats ),
+      History( Settings->HistoryLines ), IntrospectionCommands( InBus, Registry, Interpreter ),
       ConfigCommands( Registry, Interpreter, ConfigDocument ), BusCommands( InBus, GetName() ), SessionCommands( Interpreter,
                                                                                                                  History,
                                                                                                                  InFileSystem,
@@ -58,20 +54,10 @@ Lumen::DevConsole::FDevConsoleModule::FDevConsoleModule ( Runtime::FEngineBus &I
  * Private
  */
 
-Lumen::DevConsole::FDevConsoleConfig Lumen::DevConsole::FDevConsoleModule::ReadSettings (
-    const Runtime::FEngineConfig &InConfig, const FStringView InPlugin, Runtime::TRuntimeResult<void> &OutStatus ) noexcept
-{
-    FDevConsoleConfig Settings;
-    OutStatus = Runtime::ReadPluginConfig( InConfig, InPlugin, Settings );
-    return Settings;
-}
-
-/* */
-
 Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnStartImpl () noexcept
 {
-    LUMEN_TRY( ConfigStatus );
-    if ( not Settings.bEnabled )
+    LUMEN_TRY( Settings.GetStatus() );
+    if ( not Settings->bEnabled )
     {
         LUMEN_LOG_DISPLAY( LogDevConsole, "The developer console is disabled (DevConsole.bEnabled)." );
         return {};
@@ -83,8 +69,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
     Prompt = FConsolePrompt{}.Text;
     Respond( Topics::Console::RegisterVariable, this, &FDevConsoleModule::OnRegisterVariable );
     Respond( Topics::Console::RegisterCommand, this, &FDevConsoleModule::OnRegisterCommand );
+    Respond( Topics::Console::RegisterScriptCommand, this, &FDevConsoleModule::OnRegisterScriptCommand );
     Respond( Topics::Console::Execute, this, &FDevConsoleModule::OnExecute );
     Respond( Topics::Console::Complete, this, &FDevConsoleModule::OnComplete );
+    Respond( Topics::Console::History, this, &FDevConsoleModule::OnHistory );
     Subscribe( Topics::Console::UnregisterOwner, this, &FDevConsoleModule::OnUnregisterOwner );
     Subscribe( Topics::Frame::Input, this, &FDevConsoleModule::OnFrameInput, Runtime::EBusTopicNeed::Optional );
 
@@ -94,26 +82,26 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
     LUMEN_TRY( BusCommands.Register( Console ) );
     LUMEN_TRY( SessionCommands.Register( Console ) );
 
-    if ( not Settings.HistoryFile.empty() )
+    if ( not Settings->HistoryFile.empty() )
     {
-        const auto Loaded = History.Load( FileSystem, Filesystem::FPath( Settings.HistoryFile ) );
+        const auto Loaded = History.Load( FileSystem, Filesystem::FPath( Settings->HistoryFile ) );
         if ( not Loaded )
         {
-            LUMEN_LOG_WARNING( LogDevConsole, "Cannot read the console history '{}': {}.", Settings.HistoryFile,
+            LUMEN_LOG_WARNING( LogDevConsole, "Cannot read the console history '{}': {}.", Settings->HistoryFile,
                                Meta::EnumName( Loaded.Error() ) );
         }
     }
     bHistoryLoaded = true;
 
-    if ( not LogSink.Initialize( Settings.LogQueueCapacity ) ) [[unlikely]]
+    if ( not LogSink.Initialize( Settings->LogQueueCapacity ) ) [[unlikely]]
     {
-        const Bool bInvalidCapacity = Settings.LogQueueCapacity == 0U;
+        const Bool bInvalidCapacity = Settings->LogQueueCapacity == 0U;
         return Runtime::RuntimeFailure(
             Runtime::ERuntimeStage::Init,
             bInvalidCapacity ? Runtime::ERuntimeErrorCode::InvalidDesc : Runtime::ERuntimeErrorCode::OutOfMemory,
             bInvalidCapacity
                 ? "DevConsole.LogQueueCapacity must be greater than zero."
-                : std::format( "Cannot allocate the DevConsole log queue ({} entries).", Settings.LogQueueCapacity ) );
+                : std::format( "Cannot allocate the DevConsole log queue ({} entries).", Settings->LogQueueCapacity ) );
     }
 
     /**
@@ -140,12 +128,12 @@ void Lumen::DevConsole::FDevConsoleModule::OnStopImpl () noexcept
      */
     GetProviderScope().Release( Topics::Console::UnregisterOwner );
 
-    if ( bHistoryLoaded and not Settings.HistoryFile.empty() )
+    if ( bHistoryLoaded and not Settings->HistoryFile.empty() )
     {
-        const auto Saved = History.Save( FileSystem, Filesystem::FPath( Settings.HistoryFile ) );
+        const auto Saved = History.Save( FileSystem, Filesystem::FPath( Settings->HistoryFile ) );
         if ( not Saved )
         {
-            LUMEN_LOG_WARNING( LogDevConsole, "Cannot write the console history '{}': {}.", Settings.HistoryFile,
+            LUMEN_LOG_WARNING( LogDevConsole, "Cannot write the console history '{}': {}.", Settings->HistoryFile,
                                Meta::EnumName( Saved.Error() ) );
         }
     }
@@ -160,12 +148,8 @@ Lumen::Runtime::TRuntimeResult<void>
 Lumen::DevConsole::FDevConsoleModule::OnRegisterVariable ( const Runtime::FBusRequestContext &InContext,
                                                            const FConsoleVariableRegistration &InRequest ) noexcept
 {
-    if ( InContext.Caller.empty() ) [[unlikely]]
-    {
-        return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Init, Runtime::ERuntimeErrorCode::InvalidDesc,
-                                        "A console variable is registered by a module, which names itself." );
-    }
-    return Registry.RegisterVariable( InContext.Caller, InRequest );
+    LUMEN_EXPECT( Owner, RequireServiceOwner( InContext, Topics::Console::RegisterVariable.Name ) );
+    return Registry.RegisterVariable( Owner, InRequest );
 }
 
 /* */
@@ -174,12 +158,18 @@ Lumen::Runtime::TRuntimeResult<void>
 Lumen::DevConsole::FDevConsoleModule::OnRegisterCommand ( const Runtime::FBusRequestContext &InContext,
                                                           const FConsoleCommandRegistration &InRequest ) noexcept
 {
-    if ( InContext.Caller.empty() ) [[unlikely]]
-    {
-        return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Init, Runtime::ERuntimeErrorCode::InvalidDesc,
-                                        "A console command is registered by a module, which names itself." );
-    }
-    return Registry.RegisterCommand( InContext.Caller, InRequest );
+    LUMEN_EXPECT( Owner, RequireServiceOwner( InContext, Topics::Console::RegisterCommand.Name ) );
+    return Registry.RegisterCommand( Owner, InRequest );
+}
+
+/* */
+
+Lumen::Runtime::TRuntimeResult<void>
+Lumen::DevConsole::FDevConsoleModule::OnRegisterScriptCommand ( const Runtime::FBusRequestContext &InContext,
+                                                                const FConsoleScriptCommand &InRequest ) noexcept
+{
+    LUMEN_EXPECT( Owner, RequireServiceOwner( InContext, Topics::Console::RegisterScriptCommand.Name ) );
+    return Registry.RegisterScriptCommand( Owner, InRequest );
 }
 
 /* */
@@ -202,7 +192,7 @@ Lumen::DevConsole::FDevConsoleModule::OnExecute ( const Runtime::FBusRequestCont
         PublishLines( EConsoleLineKind::Error, Execution.Error->Message );
         return MakeUnexpected( std::move( *Execution.Error ) );
     }
-    return JoinConsoleLines( Execution.Answers );
+    return JoinStrings( Execution.Answers, "\n" );
 }
 
 /* */
@@ -212,6 +202,16 @@ Lumen::DevConsole::FDevConsoleModule::OnComplete ( const Runtime::FBusRequestCon
                                                    const FString &InLine ) noexcept
 {
     return Interpreter.Complete( InLine );
+}
+
+/* */
+
+Lumen::TVector<Lumen::FString>
+Lumen::DevConsole::FDevConsoleModule::OnHistory ( const Runtime::FBusRequestContext & /** InContext */,
+                                                  const FConsoleHistoryQuery & /** InQuery */ ) noexcept
+{
+    const TSpan<const FString> Lines = History.GetLines();
+    return TVector<FString>( Lines.begin(), Lines.end() );
 }
 
 /* */
@@ -231,7 +231,7 @@ void Lumen::DevConsole::FDevConsoleModule::OnFrameInput ( const Runtime::FBusFra
     /**
      * INFO: At most one queue's worth per frame, so that a flood of messages cannot stall the frame.
      */
-    for ( UInt32 Drained = 0U; Drained < Settings.LogQueueCapacity; ++Drained )
+    for ( UInt32 Drained = 0U; Drained < Settings->LogQueueCapacity; ++Drained )
     {
         const TOptional<FConsoleLogLine> Line = LogSink.Pop();
         if ( not Line )

@@ -209,6 +209,16 @@ namespace
             return Reply ? std::move( *Reply ) : Script::TScriptResult<FString>( FString{} );
         }
 
+        [[nodiscard]] TVector<FString> ReadHistory ()
+        {
+            return Request( Topics::Console::History, FConsoleHistoryQuery{} ).ValueOr( TVector<FString>{} );
+        }
+
+        [[nodiscard]] Runtime::TRuntimeResult<void> Register ( const FConsoleScriptCommand &InCommand ) noexcept
+        {
+            return CallService( Topics::Console::RegisterScriptCommand, InCommand );
+        }
+
         [[nodiscard]] Bool CanExecute () noexcept
         {
             return Request( Topics::Console::Execute, FString( "help" ) ).HasValue();
@@ -277,6 +287,24 @@ namespace
         [[nodiscard]] Float32 GetValue () const noexcept
         {
             return 0.0F;
+        }
+    };
+
+    /* */
+
+    /** @brief What a script hands over: a function that keeps what it was called with. */
+    class FRecordingFunction final : public Script::ICallable
+    {
+    public:
+
+        TVector<Script::FValue> Arguments;
+        Script::TScriptResult<Script::FValue> Answer{ Script::FValue::MakeNull() };
+
+        [[nodiscard]] Script::TScriptResult<Script::FValue>
+        Call ( const TSpan<const Script::FValue> InArguments ) noexcept override
+        {
+            Arguments.assign( InArguments.begin(), InArguments.end() );
+            return Answer;
         }
     };
 
@@ -740,6 +768,67 @@ LUMEN_TEST( FDevConsoleModule_Call, MalformedJsonPayloadReportsItsSyntaxError )
     LUMEN_CHECK_HAS_ERROR( Malformed );
     LUMEN_CHECK_EQ( Malformed.Error().Code, Script::EScriptErrorCode::InvalidArguments );
     LUMEN_CHECK_FALSE( Mentions( Malformed.Error(), "TypeMismatch" ) );
+}
+
+LUMEN_TEST( FDevConsoleModule_History, AnswersTheExecutedLinesOldestFirst )
+{
+    FConsoleFixture Fixture;
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "greet Ada" ) );
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Speed" ) );
+
+    const TVector<FString> Lines = Fixture.Caller.ReadHistory();
+    LUMEN_CHECK_EQ( Lines.size(), 2ULL );
+    LUMEN_CHECK_EQ( Lines[0], FString( "greet Ada" ) );
+    LUMEN_CHECK_EQ( Lines[1], FString( "Client.Speed" ) );
+}
+
+LUMEN_TEST( FDevConsoleModule_ScriptCommands, CallTheFunctionWithOneValuePerArgument )
+{
+    FConsoleFixture Fixture;
+    const TSharedRef<FRecordingFunction> Function = MakeShared<FRecordingFunction>();
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Register( { .Name = "rainbow", .Help = "Colours.", .Run = Function } ) );
+
+    /** NOTE: A function that returns nothing prints nothing. */
+    const auto Silent = Fixture.Caller.Run( "rainbow 3 fast {\"X\":1}" );
+    LUMEN_CHECK_HAS_VALUE( Silent );
+    LUMEN_CHECK_TRUE( Silent->empty() );
+    LUMEN_CHECK_EQ( Function->Arguments.size(), 3ULL );
+    LUMEN_CHECK_TRUE( Function->Arguments[0].Kind == Parser::EValueKind::Integer );
+    LUMEN_CHECK_EQ( Function->Arguments[1].Text, FString( "fast" ) );
+    LUMEN_CHECK_TRUE( Function->Arguments[2].Kind == Parser::EValueKind::Object );
+
+    Function->Answer = Script::FValue::MakeString( "done" );
+    LUMEN_CHECK_EQ( *Fixture.Caller.Run( "rainbow" ), FString( "done" ) );
+    LUMEN_CHECK_TRUE( Function->Arguments.empty() );
+
+    Function->Answer = Script::MakeScriptFailure( Script::EScriptErrorCode::RuntimeError, "no sphere" );
+    LUMEN_CHECK_TRUE( Mentions( Fixture.Caller.Run( "rainbow" ).Error(), "no sphere" ) );
+}
+
+LUMEN_TEST( FDevConsoleModule_ScriptCommands, LastAsLongAsTheirOwner )
+{
+    FConsoleFixture Fixture;
+    const TSharedRef<FRecordingFunction> Function = MakeShared<FRecordingFunction>();
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Register( { .Name = "rainbow", .Help = "Colours.", .Run = Function } ) );
+    LUMEN_CHECK_TRUE( Fixture.Bus.Send( Topics::Console::UnregisterOwner, FServiceOwnerRelease{ .Owner = "Caller" } ) );
+
+    LUMEN_CHECK_TRUE( Fixture.Caller.Run( "rainbow" ).Error().Code == Script::EScriptErrorCode::UnknownName );
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "greet Ada" ) );
+}
+
+LUMEN_TEST( FDevConsoleModule_ScriptCommands, NeedANameAFunctionAndAnOwner )
+{
+    FConsoleFixture Fixture;
+    const TSharedRef<FRecordingFunction> Function = MakeShared<FRecordingFunction>();
+    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Register( { .Name = "", .Help = "", .Run = Function } ) );
+    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Register( { .Name = "rainbow", .Help = "", .Run = {} } ) );
+    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Register( { .Name = "client.speed", .Help = "", .Run = Function } ) );
+
+    const auto Anonymous = Fixture.Bus.Request( Topics::Console::RegisterScriptCommand,
+                                                FConsoleScriptCommand{ .Name = "rainbow", .Help = "", .Run = Function } );
+    LUMEN_CHECK_HAS_VALUE( Anonymous );
+    LUMEN_CHECK_HAS_ERROR( *Anonymous );
+    LUMEN_CHECK_TRUE( Anonymous->Error().Message.find( "Console.RegisterScriptCommand" ) != FString::npos );
 }
 
 } // namespace Lumen

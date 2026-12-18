@@ -47,6 +47,15 @@ LUMEN_TEST( FConsoleTokenizer_Statements, SemicolonsSeparateAndEmptyOnesDrop )
     LUMEN_CHECK_EQ( Statements[2][0], "c" );
 }
 
+LUMEN_TEST( FConsoleTokenizer_Statements, LineBreaksSeparateAsSemicolonsDo )
+{
+    const auto Statements = Tokenize( "a 1\n\nb {\n\"K\": 1\n}\r\nc" );
+    LUMEN_CHECK_EQ( Statements.size(), 3ULL );
+    LUMEN_CHECK_EQ( Statements[0].size(), 2ULL );
+    LUMEN_CHECK_EQ( Statements[1][1], "{\n\"K\": 1\n}" );
+    LUMEN_CHECK_EQ( Statements[2][0], "c" );
+}
+
 LUMEN_TEST( FConsoleTokenizer_Quotes, KeepSpacesSemicolonsAndEscapes )
 {
     const auto Statements = Tokenize( R"(echo "a b; c" "say \"hi\"" "tab\there" "C:\dir")" );

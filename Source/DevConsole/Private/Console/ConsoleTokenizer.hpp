@@ -24,10 +24,10 @@ namespace DevConsole
     using FConsoleStatement = TVector<FString>;
 
     /**
-     * @brief Splits a line into statements separated by ';', each into whitespace separated tokens.
+     * @brief Splits a line into statements separated by ';' or a line break, each into blank separated tokens.
      * @details A token may be quoted ("a b", with \" \\ \n \t escapes; other escapes keep their backslash),
      *          and a token starting with '{' or '[' is taken verbatim up to its balanced close, so a JSON
-     *          literal survives spaces and ';'. Empty statements are dropped; an empty quoted token is kept.
+     *          literal survives spaces, ';' and line breaks. Empty statements are dropped; an empty quoted token is kept.
      * @return InvalidArguments naming the column of an unterminated quote or literal.
      */
     [[nodiscard]] Script::TScriptResult<TVector<FConsoleStatement>> TokenizeConsoleLine ( FStringView InLine ) noexcept;

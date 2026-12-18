@@ -8,7 +8,6 @@
 #include <Algo/ForEach.hpp>
 
 #include <Console/ConsoleCompletion.hpp>
-#include <Console/ConsoleError.hpp>
 #include <Console/ConsoleFormat.hpp>
 #include <Console/ConsoleTopics.hpp>
 
@@ -111,8 +110,8 @@ Lumen::DevConsole::FConsoleIntrospectionCommands::OnHelp ( const FHelpArguments 
     const TOptional<Runtime::FBusScriptTopic> Topic = FindConsoleTopic( Bus, Name );
     if ( not Topic )
     {
-        return MakeConsoleRefusal( Script::EScriptErrorCode::UnknownName,
-                                   std::format( "nothing is called '{}'; 'list' shows the names", Name ) );
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::UnknownName,
+                                          std::format( "nothing is called '{}'; 'list' shows the names", Name ) );
     }
 
     const Runtime::FBusScriptCodec &Codec = *Topic->Codec;

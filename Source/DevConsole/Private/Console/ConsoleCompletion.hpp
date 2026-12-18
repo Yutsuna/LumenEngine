@@ -27,6 +27,12 @@ namespace DevConsole
      */
     [[nodiscard]] TVector<FString> CompleteConsolePrefix ( TSpan<const FString> InCandidates, FStringView InPrefix ) noexcept;
 
+    /**
+     * @brief The longest text every candidate starts with, compared case-insensitively and spelled as in the first one.
+     * @details Never ends inside a UTF-8 sequence. Empty for no candidate.
+     */
+    [[nodiscard]] FString FindCommonPrefix ( TSpan<const FString> InCandidates ) noexcept;
+
 } // namespace DevConsole
 
 } // namespace Lumen

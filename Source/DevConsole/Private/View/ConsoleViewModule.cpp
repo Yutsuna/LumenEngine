@@ -1,0 +1,493 @@
+/**
+ * @file ConsoleViewModule.cpp
+ * @brief The console view.
+ */
+
+#include <View/ConsoleViewModule.hpp>
+
+#include <Algo/Any.hpp>
+
+#include <Console/ConsoleCompletion.hpp>
+
+#include <Logging/Logger.hpp>
+
+#include <Services/WindowService.hpp>
+
+#include <String/StringUtils.hpp>
+
+#include <UI/OverlayService.hpp>
+
+LUMEN_LOG_DEFINE_CATEGORY( LogConsoleView, "ConsoleView" );
+
+/**
+ * Private
+ */
+
+namespace
+{
+
+inline constexpr Lumen::FStringView LayerName = "Console";
+
+/** @brief Above the layers a game draws. */
+inline constexpr Lumen::Int32 LayerOrder = 1000;
+
+/** @brief The caret shows for this long, then hides for as long. */
+inline constexpr Lumen::Float64 BlinkSecondsPerState = 0.5;
+
+/** @brief The rows one notch of the wheel moves. */
+inline constexpr Lumen::ISize WheelRows = 3;
+
+/** @brief The text of a key comes right after it: in the same frame, or in the next one. */
+inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
+
+} // namespace
+
+/**
+ * Public
+ */
+
+Lumen::DevConsole::FConsoleViewModule::FConsoleViewModule ( Runtime::FEngineBus &InBus,
+                                                            const Runtime::FEngineConfig &InConfig ) noexcept
+    : FEngineModule( InBus, ConsoleViewName ), Settings( InConfig, LUMEN_MODULE_NAME ), Scrollback( Settings->ScrollbackLines )
+{
+    /* */
+}
+
+/**
+ * Private
+ */
+
+Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FConsoleViewModule::OnStartImpl () noexcept
+{
+    LUMEN_TRY( Settings.GetStatus() );
+    if ( not Settings->bEnabled )
+    {
+        return {};
+    }
+
+    Advertise( Topics::Console::Toggle );
+    Advertise( Topics::Console::VisibilityChanged, FConsoleVisibility{} );
+    Subscribe( Topics::Console::Toggle, this, &FConsoleViewModule::OnToggle );
+
+    /**
+     * INFO: All Optional: a headless run has neither window nor keyboard, and the view then just never opens.
+     */
+    constexpr Runtime::EBusTopicNeed Optional = Runtime::EBusTopicNeed::Optional;
+    Subscribe( Topics::Console::Output, this, &FConsoleViewModule::OnOutput, Optional );
+    Subscribe( Topics::Console::Clear, this, &FConsoleViewModule::OnClear, Optional );
+    Subscribe( Topics::Console::PromptChanged, this, &FConsoleViewModule::OnPromptChanged, Optional );
+    Subscribe( Topics::Window::Extent, this, &FConsoleViewModule::OnExtent, Optional );
+    Subscribe( Topics::Input::KeyDown, this, &FConsoleViewModule::OnKeyDown, Optional );
+    Subscribe( Topics::Input::Text, this, &FConsoleViewModule::OnText, Optional );
+    Subscribe( Topics::Input::MouseWheel, this, &FConsoleViewModule::OnMouseWheel, Optional );
+    Subscribe( Topics::Frame::Update, this, &FConsoleViewModule::OnFrameUpdate, Optional );
+    return {};
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnStopImpl () noexcept
+{
+    if ( not Curtain.IsHidden() )
+    {
+        RemoveLayer();
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnOutput ( const FConsoleOutputLine &InLine ) noexcept
+{
+    FConsoleOutputLine Line = InLine;
+    if ( Line.Kind == EConsoleLineKind::Input )
+    {
+        Line.Text = Prompt + " " + Line.Text;
+    }
+    Scrollback.Add( std::move( Line ) );
+    bChanged = true;
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnClear ( const FConsoleClear & /** InClear */ ) noexcept
+{
+    Scrollback.Clear();
+    bChanged = true;
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnPromptChanged ( const FConsolePrompt &InPrompt ) noexcept
+{
+    Prompt   = InPrompt.Text;
+    bChanged = true;
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnToggle ( const FConsoleToggle & /** InToggle */ ) noexcept
+{
+    if ( Curtain.IsOpen() )
+    {
+        Close();
+    }
+    else
+    {
+        Open();
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnExtent ( const FRenderExtent3D &InExtent ) noexcept
+{
+    Extent   = InExtent;
+    bChanged = true;
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnKeyDown ( const FInputKeyDown &InKey ) noexcept
+{
+    /** NOTE: The physical key: the same one, above Tab, whatever the layout prints on it. */
+    const Bool bToggles = Algo::AnyOf( Settings->ToggleKeys, [&InKey] ( const EKeys::Type InToggleKey ) noexcept -> Bool
+    {
+        return InToggleKey == InKey.PhysicalKey;
+    } );
+    if ( bToggles )
+    {
+        if ( not InKey.bIsRepeated )
+        {
+            OnToggle( {} );
+        }
+
+        /** NOTE: A key that types something (`²` on AZERTY) must not type it in the console it opens, nor while held. */
+        SwallowTextFrames = TextDelayFrames;
+        return;
+    }
+    if ( Curtain.IsOpen() )
+    {
+        HandleKey( InKey );
+        MarkEdited();
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnText ( const FInputText &InText ) noexcept
+{
+    if ( SwallowTextFrames > 0U )
+    {
+        SwallowTextFrames = 0U;
+        return;
+    }
+    if ( Curtain.IsOpen() and not IsControlCodePoint( InText.CodePoint ) )
+    {
+        Editor.Insert( InText.CodePoint );
+        Suggestions.clear();
+        MarkEdited();
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnMouseWheel ( const FInputMouseWheel &InWheel ) noexcept
+{
+    if ( Curtain.IsOpen() )
+    {
+        Scrollback.Scroll( InWheel.Delta > 0 ? WheelRows : -WheelRows );
+        bChanged = true;
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnFrameUpdate ( const Runtime::FBusFrameTick &InTick ) noexcept
+{
+    if ( SwallowTextFrames > 0U )
+    {
+        --SwallowTextFrames;
+    }
+    if ( Curtain.IsHidden() )
+    {
+        return;
+    }
+
+    if ( Curtain.Advance( InTick.DeltaSeconds ) )
+    {
+        bChanged = true;
+    }
+    if ( Curtain.IsHidden() )
+    {
+        RemoveLayer();
+        return;
+    }
+
+    BlinkSeconds += InTick.DeltaSeconds;
+    if ( BlinkSeconds >= BlinkSecondsPerState )
+    {
+        BlinkSeconds  = 0.0;
+        bCaretVisible = not bCaretVisible;
+        bChanged      = true;
+    }
+    if ( bChanged )
+    {
+        SubmitLayer();
+        bChanged = false;
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::Open () noexcept
+{
+    if ( not EnsurePainter() )
+    {
+        return;
+    }
+    if ( const Runtime::TRuntimeResult<void> Captured = CaptureInput(); not Captured )
+    {
+        LUMEN_LOG_WARNING( LogConsoleView, "The console cannot open: {}", Captured.Error().Message );
+        return;
+    }
+
+    Curtain.Open();
+    MarkEdited();
+    Publish( Topics::Console::VisibilityChanged, FConsoleVisibility{ .bVisible = true } );
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::Close () noexcept
+{
+    ReleaseInputCapture();
+    Curtain.Close();
+    Suggestions.clear();
+    Publish( Topics::Console::VisibilityChanged, FConsoleVisibility{ .bVisible = false } );
+}
+
+/* */
+
+Lumen::Bool Lumen::DevConsole::FConsoleViewModule::EnsurePainter () noexcept
+{
+    if ( Painter or bPainterFailed )
+    {
+        return Painter.HasValue();
+    }
+
+    Runtime::TRuntimeResult<TSharedPtr<const UI::FFontAtlas>> Font =
+        CallService( Topics::Overlay::AcquireFont, UI::FOverlayFontRequest{} );
+    if ( not Font )
+    {
+        LUMEN_LOG_ERROR( LogConsoleView, "The console stays headless, it has no font: {}", Font.Error().Message );
+        bPainterFailed = true;
+        return false;
+    }
+    Painter.Emplace( std::move( *Font ) );
+    return true;
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::HandleKey ( const FInputKeyDown &InKey ) noexcept
+{
+    if ( InKey.Key == EKeys::Tab )
+    {
+        CompleteInput();
+        return;
+    }
+    Suggestions.clear();
+
+    /** NOTE: Control with Alt is AltGr, which types characters: it makes no shortcut. */
+    if ( ( InKey.Modifiers & ( EModifierKey::Control | EModifierKey::Alt ) ) == EModifierKey::Control )
+    {
+        HandleShortcut( InKey.Key );
+        return;
+    }
+
+    switch ( InKey.Key )
+    {
+    case EKeys::Escape:
+        Close();
+        break;
+    case EKeys::Enter:
+    case EKeys::NumPadEnter:
+        if ( ( InKey.Modifiers & EModifierKey::Shift ) == EModifierKey::Shift )
+        {
+            Editor.Insert( static_cast<UInt32>( '\n' ) );
+        }
+        else
+        {
+            Submit();
+        }
+        break;
+    case EKeys::Backspace:
+        Editor.EraseBackward();
+        break;
+    case EKeys::Delete:
+        Editor.EraseForward();
+        break;
+    case EKeys::Left:
+        Editor.MoveLeft();
+        break;
+    case EKeys::Right:
+        Editor.MoveRight();
+        break;
+    case EKeys::Home:
+        Editor.MoveToLineStart();
+        break;
+    case EKeys::End:
+        Editor.MoveToLineEnd();
+        break;
+    case EKeys::Up:
+        if ( not Editor.MoveUp() )
+        {
+            BrowseHistory( true );
+        }
+        break;
+    case EKeys::Down:
+        if ( not Editor.MoveDown() )
+        {
+            BrowseHistory( false );
+        }
+        break;
+    case EKeys::PageUp:
+        Scrollback.ScrollPages( 1 );
+        break;
+    case EKeys::PageDown:
+        Scrollback.ScrollPages( -1 );
+        break;
+    default:
+        break;
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::HandleShortcut ( const EKeys::Type InKey ) noexcept
+{
+    switch ( InKey )
+    {
+    case EKeys::Left:
+        Editor.MoveWordLeft();
+        break;
+    case EKeys::Right:
+        Editor.MoveWordRight();
+        break;
+    case EKeys::L:
+        Send( Topics::Console::Clear, FConsoleClear{} );
+        break;
+    case EKeys::C:
+        Editor.Clear();
+        History.End();
+        break;
+    default:
+        break;
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::Submit () noexcept
+{
+    const FString Line = Editor.GetText();
+    Editor.Clear();
+    History.End();
+    Scrollback.ScrollToLatest();
+    if ( IsSpace( FStringView( Line ) ) )
+    {
+        return;
+    }
+
+    /** NOTE: What the line answers, errors included, comes back through Console.Output. */
+    if ( not Request( Topics::Console::Execute, Line ) ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogConsoleView, "No console answers '{}'.", Line );
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::CompleteInput () noexcept
+{
+    Suggestions.clear();
+
+    const FString Typed       = Editor.GetTextBeforeCaret();
+    TVector<FString> Accepted = Request( Topics::Console::Complete, Typed ).ValueOr( TVector<FString>{} );
+    if ( Accepted.empty() )
+    {
+        return;
+    }
+    if ( const FString Common = FindCommonPrefix( Accepted ); Common != Typed )
+    {
+        Editor.ReplaceBeforeCaret( Common );
+    }
+    else if ( Accepted.size() > 1ULL )
+    {
+        Suggestions = std::move( Accepted );
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::BrowseHistory ( const Bool bInBack ) noexcept
+{
+    if ( not History.IsBrowsing() )
+    {
+        History.Begin( Request( Topics::Console::History, FConsoleHistoryQuery{} ).ValueOr( TVector<FString>{} ),
+                       Editor.GetText() );
+    }
+    if ( const TOptional<FString> Line = bInBack ? History.GoBack() : History.GoForward() )
+    {
+        Editor.SetText( *Line );
+    }
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::SubmitLayer () noexcept
+{
+    const FString Input = Editor.GetText();
+    const FConsoleScene Scene{ .Extent        = Extent,
+                               .Opening       = Curtain.GetOpening(),
+                               .Prompt        = Prompt,
+                               .Input         = Input,
+                               .CaretOffset   = Editor.GetTextBeforeCaret().size(),
+                               .bCaretVisible = bCaretVisible,
+                               .Suggestions   = Suggestions };
+    Send( Topics::Overlay::SubmitLayer,
+          UI::FOverlayLayer{ .Name = FString( LayerName ), .Order = LayerOrder, .Frame = Painter->Paint( Scene, Scrollback ) } );
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::RemoveLayer () noexcept
+{
+    Send( Topics::Overlay::RemoveLayer, UI::FOverlayLayerRemoval{ .Name = FString( LayerName ) } );
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::MarkEdited () noexcept
+{
+    bChanged      = true;
+    bCaretVisible = true;
+    BlinkSeconds  = 0.0;
+}
+
+/**
+ * Registration
+ */
+
+namespace
+{
+
+/**
+ * INFO: The second plugin of this module, started after the provider it shows and the overlay it draws in.
+ */
+const Lumen::Runtime::FEnginePluginRegistrar ConsoleViewRegistrar{
+    { .Name         = Lumen::DevConsole::ConsoleViewName,
+      .Dependencies = LUMEN_MODULE_NAME "," LUMEN_PLUGIN_DEPENDENCIES,
+      .Create       = &Lumen::Runtime::CreateEnginePlugin<Lumen::DevConsole::FConsoleViewModule> } };
+
+} // namespace
