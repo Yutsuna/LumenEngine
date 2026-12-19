@@ -1,0 +1,89 @@
+# DESCRIPTION:
+#   Valgrind (Memcheck) suppressions for known third-party still-reachable
+#   allocations on windowed game runs.
+#
+# USAGE:
+#   valgrind --tool=memcheck --leak-check=full --show-leak-kinds=all \
+#       --suppressions=$PWD/Scripts/CI/ValgrindSuppressions.supp \
+#       ./Build-Valgrind/Source/Meson/Private/TriangleGame \
+#       --RuntimeConfig.MaxFrames=100
+#
+# WHY:
+#   Every entry matches `reachable` leaks only: blocks still pointed to by
+#   third-party process-lifetime state at exit (driver caches, locale and
+#   connection registries). Definitely, indirectly and possibly lost blocks
+#   are never matched, so a real Lumen leak is still reported with this file
+#   applied (negative control: a lost allocation must appear in the leak
+#   summary). Allocation sites below are third-party symbols only, observed
+#   by allocation site on windowed TriangleGame and PathTracingGame runs;
+#   Lumen frames appear in some stacks merely as the caller (e.g.
+#   FLinuxBackend::InitializeSDL into SDL_Init). Never add a Lumen
+#   allocation site here. Stack patterns start with `...` (any allocator
+#   frames above the site) and C++ names are mangled, as Valgrind matches
+#   suppression stacks from the top frame against mangled symbol names.
+#
+#   Mesa llvmpipe keeps LLVM JIT buffers (shader machine code and metadata)
+#   in its process-wide driver caches after EGL teardown; the same driver
+#   caches are the ones suppressed in Source/RHIOpenGL/lsan.supp.
+{
+   Mesa llvmpipe LLVM JIT buffers retained in driver caches
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   fun:_ZN4llvm15allocate_bufferEmm
+}
+
+# WHY:
+#   libX11 builds its locale/converter tables once (XSetLocaleModifiers from
+#   SDL's X11_InitIM) and keeps them in process-wide registries for the life
+#   of the process.
+{
+   libX11 locale converter tables
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   fun:_XlcSetConverter
+}
+{
+   libX11 locale creation
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   fun:_XlcCreateLC
+}
+
+# WHY:
+#   libdbus registers its shutdown functions and caches the connection made
+#   for SDL during SDL_Init; both stay reachable from libdbus globals.
+{
+   libdbus connection setup strings
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   fun:_dbus_strdup
+}
+{
+   libdbus shutdown registration
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   fun:_dbus_register_shutdown_func
+}
+{
+   libdbus cached message header
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   fun:dbus_message_new_empty_header
+}
+
+# WHY:
+#   glibc keeps the link-map and symbol structures of every dlopened third
+#   party library reachable from its global namespace until process exit.
+{
+   glibc dlopen link-map structures
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   ...
+   fun:_dl_new_object
+}
