@@ -44,7 +44,7 @@ Lumen::Scripting::FScriptContextFactory::Plan ( const FStringView InLanguage,
     {
         return Script::MakeScriptFailure(
             Script::EScriptErrorCode::Unavailable,
-            std::format( "no script language named '{}' is registered: script.languages lists them.", InLanguage ) );
+            std::format( "no script language named '{}' is registered: Lumen.Scripting.ListLanguages lists them.", InLanguage ) );
     }
 
     if ( not Settings.StdLibraryDirectory.empty() and
@@ -56,6 +56,7 @@ Lumen::Scripting::FScriptContextFactory::Plan ( const FStringView InLanguage,
                                .Desc     = { .Name              = FString( InName ),
                                              .SearchRoots       = std::move( InSearchRoots ),
                                              .FileSystem        = &FileSystem,
+                                             .Output            = {},
                                              .InstructionBudget = Settings.InstructionBudget,
                                              .MemoryBudgetBytes = static_cast<USize>( Settings.MemoryBudgetBytes ) },
                                .Api      = std::move( InApi ) };

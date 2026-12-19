@@ -44,18 +44,19 @@ Lumen::Script::TScriptResult<void> ToResult ( const Lumen::TVector<Lumen::Script
 
 /* */
 
-/** @brief `Rainbow`, or `Rainbow and its dependents: Sky, Sea`. */
-Lumen::FString NameWithDependents ( const Lumen::FStringView InName, const Lumen::TVector<Lumen::FString> &InMembers ) noexcept
+Lumen::Scripting::FModInfo MakeModInfo ( const Lumen::Scripting::FModEntry &InMod ) noexcept
 {
-    Lumen::FString Dependents;
-    Lumen::Algo::ForEach( InMembers, [&Dependents, InName] ( const Lumen::FString &InMember ) noexcept
-    {
-        if ( not Lumen::EqualsIgnoreCase( InMember, InName ) )
-        {
-            Lumen::AppendSeparated( Dependents, InMember, ", " );
-        }
-    } );
-    return Dependents.empty() ? Lumen::FString( InName ) : std::format( "{} and its dependents: {}", InName, Dependents );
+    Lumen::Scripting::FModInfo Info{
+        .Name        = InMod.Descriptor.Name,
+        .Version     = InMod.Descriptor.Version,
+        .Language    = InMod.Descriptor.Language,
+        .Directory   = InMod.Directory.ToString(),
+        .State       = InMod.State,
+        .Problem     = InMod.Problem,
+        .Permissions = InMod.Descriptor.Capabilities,
+    };
+    Info.Permissions.insert( Info.Permissions.end(), InMod.SessionGrants.begin(), InMod.SessionGrants.end() );
+    return Info;
 }
 
 } // namespace
@@ -120,22 +121,38 @@ void Lumen::Scripting::FModManager::Shutdown () noexcept
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Load ( const FStringView InName ) noexcept
+Lumen::Scripting::FModList Lumen::Scripting::FModManager::List () const noexcept
 {
-    LUMEN_EXPECT( Mod, Catalog.Require( InName ) );
-    const FString Name = Mod->Descriptor.Name;
-    if ( Mod->IsRunning() )
+    FModList Reply;
+    Algo::ForEach( Catalog.GetMods(), [&Reply] ( const FModEntry &InMod ) noexcept
     {
-        return FString( std::format( "{} is already loaded.", Name ) );
-    }
-
-    LUMEN_TRY( ToResult( LoadAndWatch( TSpan<const FString>( &Name, 1ULL ) ) ) );
-    return FString( std::format( "Loading {}: it starts at the next frame.", Name ) );
+        Reply.Mods.push_back( MakeModInfo( InMod ) );
+    } );
+    Algo::ForEach( Catalog.GetIssues(), [&Reply] ( const FModDiscoveryIssue &InIssue ) noexcept
+    {
+        Reply.Issues.push_back( FModIssue{ .Directory = InIssue.Directory, .Message = InIssue.Message } );
+    } );
+    return Reply;
 }
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Unload ( const FStringView InName ) noexcept
+Lumen::Script::TScriptResult<Lumen::Scripting::FModOperation>
+Lumen::Scripting::FModManager::Load ( const FStringView InName ) noexcept
+{
+    LUMEN_EXPECT( Mod, Catalog.Require( InName ) );
+    const FString Name = Mod->Descriptor.Name;
+    if ( not Mod->IsRunning() )
+    {
+        LUMEN_TRY( ToResult( LoadAndWatch( TSpan<const FString>( &Name, 1ULL ) ) ) );
+    }
+    return FModOperation{ .Names = { Name } };
+}
+
+/* */
+
+Lumen::Script::TScriptResult<Lumen::Scripting::FModOperation>
+Lumen::Scripting::FModManager::Unload ( const FStringView InName ) noexcept
 {
     LUMEN_EXPECT( Mod, Catalog.Require( InName ) );
     const FString Name = Mod->Descriptor.Name;
@@ -148,12 +165,13 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Unlo
     {
         Watcher.Unwatch( InMember );
     } );
-    return FString( std::format( "Unloaded {}.", NameWithDependents( Name, Members ) ) );
+    return FModOperation{ .Names = Members };
 }
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Reload ( const FStringView InName ) noexcept
+Lumen::Script::TScriptResult<Lumen::Scripting::FModOperation>
+Lumen::Scripting::FModManager::Reload ( const FStringView InName ) noexcept
 {
     LUMEN_EXPECT( Mod, Catalog.Require( InName ) );
     const FString Name = Mod->Descriptor.Name;
@@ -161,13 +179,13 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Relo
     const TVector<FString> Members = Catalog.CollectDependents( TSpan<const FString>( &Name, 1ULL ) );
     Loader.Unload( Members );
     LUMEN_TRY( ToResult( LoadAndWatch( Members ) ) );
-    return FString( std::format( "Reloading {}.", NameWithDependents( Name, Members ) ) );
+    return FModOperation{ .Names = Members };
 }
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::New ( const FStringView InName,
-                                                                                  const FStringView InLanguage ) noexcept
+Lumen::Script::TScriptResult<Lumen::Scripting::FModOperation>
+Lumen::Scripting::FModManager::New ( const FStringView InName, const FStringView InLanguage ) noexcept
 {
     if ( not IsValidModName( InName ) )
     {
@@ -188,16 +206,23 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::New 
     LUMEN_TRY( CreateModFromTemplate( FileSystem, Filesystem::FPath( Settings.TemplateDirectory ), Target, InName, InLanguage ) );
     Catalog.Discover();
 
-    /** NOTE: The mod exists from here on: a load that fails is told, it does not undo the creation. */
-    const Script::TScriptResult<FString> Loaded = Load( InName );
-    return FString( std::format( "Created {} in {}. {}", InName, Target,
-                                 Loaded ? *Loaded : std::format( "Not loaded: {}", Loaded.Error().Message ) ) );
+    /** NOTE: The mod exists even when its first load fails. */
+    return Load( InName );
 }
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Grant ( const FStringView InName,
-                                                                                    const FStringView InPattern ) noexcept
+Lumen::Script::TScriptResult<Lumen::Scripting::FModDirectory>
+Lumen::Scripting::FModManager::GetDirectory ( const FStringView InName ) noexcept
+{
+    LUMEN_EXPECT( Mod, Catalog.Require( InName ) );
+    return FModDirectory{ .Path = Mod->Directory.ToString() };
+}
+
+/* */
+
+Lumen::Script::TScriptResult<void> Lumen::Scripting::FModManager::Grant ( const FStringView InName,
+                                                                          const FStringView InPattern ) noexcept
 {
     LUMEN_EXPECT( Mod, Catalog.Require( InName ) );
     if ( InPattern.empty() )
@@ -211,7 +236,7 @@ Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModManager::Gran
     {
         Mod->Instance->Plan.Api->Grant( FString( InPattern ) );
     }
-    return FString( std::format( "{} may now use {} until the engine stops.", Mod->Descriptor.Name, InPattern ) );
+    return {};
 }
 
 /**

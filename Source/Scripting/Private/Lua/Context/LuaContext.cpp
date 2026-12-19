@@ -160,5 +160,10 @@ const Lumen::Scripting::FScriptApi *Lumen::Lua::FLuaContext::GetApi () const noe
 
 void Lumen::Lua::FLuaContext::Print ( const FStringView InLine ) const noexcept
 {
+    if ( Desc.Output )
+    {
+        Desc.Output( InLine );
+        return;
+    }
     Language.Print( Desc.Name, InLine );
 }

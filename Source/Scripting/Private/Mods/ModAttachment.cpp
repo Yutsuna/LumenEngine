@@ -21,33 +21,29 @@ Lumen::Scripting::FModAttachment::FModAttachment ( Runtime::FEngineBus &InBus, F
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString> Lumen::Scripting::FModAttachment::Attach ( const FStringView InName ) noexcept
+Lumen::Script::TScriptResult<Lumen::Scripting::FAttachedMod>
+Lumen::Scripting::FModAttachment::Attach ( const FStringView InName ) noexcept
 {
     LUMEN_EXPECT( Mod, Catalog.Require( InName ) );
     if ( not Mod->IsRunning() )
     {
         return Script::MakeScriptFailure(
             Script::EScriptErrorCode::Unavailable,
-            std::format( "{} is not running: mod.load {} first.", Mod->Descriptor.Name, Mod->Descriptor.Name ) );
+            std::format( "{} is not running: load it with Lumen.Mod.Load first.", Mod->Descriptor.Name ) );
     }
 
     Name = Mod->Descriptor.Name;
     Publish();
-    return FString( std::format( "Script now runs in the mod {} ({}).", Name, Mod->Descriptor.Language ) );
+    return FAttachedMod{ .Name = Name, .Language = Mod->Descriptor.Language };
 }
 
 /* */
 
-Lumen::FString Lumen::Scripting::FModAttachment::Detach () noexcept
+Lumen::Script::TScriptResult<Lumen::Scripting::FAttachedMod> Lumen::Scripting::FModAttachment::Detach () noexcept
 {
-    if ( Name.empty() )
-    {
-        return "No mod is attached.";
-    }
-    const FString Message = std::format( "Detached from the mod {}.", Name );
     Name.clear();
     Publish();
-    return Message;
+    return FAttachedMod{};
 }
 
 /* */
@@ -56,7 +52,7 @@ void Lumen::Scripting::FModAttachment::OnUnloaded ( const TSpan<const FString> I
 {
     if ( not Name.empty() and ContainsModName( InNames, Name ) )
     {
-        Detach();
+        static_cast<void>( Detach() );
     }
 }
 

@@ -5,14 +5,17 @@
 
 #include <ScriptingModule.hpp>
 
-#include <Console/ConsoleRegistrar.hpp>
+#include <Algo/Any.hpp>
 
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineModule.hpp>
 
 #include <Parser/ParserPath.hpp>
 
+#include <Scripting/ReplService.hpp>
+#include <Scripting/ScriptApi.hpp>
 #include <Scripting/ScriptLanguageRegistrar.hpp>
+#include <Scripting/ScriptPermissions.hpp>
 #include <Scripting/ScriptingService.hpp>
 
 #include <Tests/UnitTest.hpp>
@@ -27,7 +30,6 @@ namespace Lumen
 namespace
 {
 
-    using Tests::FConsoleStub;
     using Tests::FLanguageHost;
 
     /** @brief A module looking for a language, the way the mod manager does. */
@@ -81,7 +83,6 @@ namespace
     {
         explicit FScriptingFixture ( const Bool bEnabled = true ) : Config( MakeConfig( bEnabled ) )
         {
-            LUMEN_CHECK_HAS_VALUE( Console.OnStart() );
             Scripting = MakeUnique<Scripting::FScriptingModule>( Bus, Config );
             LUMEN_CHECK_HAS_VALUE( Scripting->OnStart() );
             LUMEN_CHECK_HAS_VALUE( Client.OnStart() );
@@ -91,12 +92,10 @@ namespace
         {
             Client.OnStop();
             Scripting->OnStop();
-            Console.OnStop();
         }
 
         Runtime::FEngineBus Bus;
         Runtime::FEngineConfig Config;
-        FConsoleStub Console{ Bus };
         TUniquePtr<Scripting::FScriptingModule> Scripting;
         FClientModule Client{ Bus };
     };
@@ -176,33 +175,33 @@ LUMEN_TEST( ScriptingModule, ADisabledProviderAnswersNothingSoARegistrationIsRef
 
     LUMEN_CHECK_HAS_ERROR( Host.Registration );
     LUMEN_CHECK_TRUE( Fixture.Client.Find( "Fake" ) == nullptr );
-    LUMEN_CHECK_FALSE( Fixture.Console.Has( "script.languages" ) );
+    LUMEN_CHECK_HAS_ERROR( Fixture.Bus.Request( Topics::Scripting::ListLanguages, Scripting::FScriptEmptyQuery{} ) );
     Host.OnStop();
 }
 
-LUMEN_TEST( ScriptingModule, TheConsoleListsTheRegisteredLanguages )
+LUMEN_TEST( ScriptingModule, TheServiceListsTheRegisteredLanguages )
 {
     FScriptingFixture Fixture;
-    LUMEN_CHECK_TRUE( Fixture.Console.Has( "script.languages" ) );
 
-    const auto Builtin = Fixture.Console.Run( "script.languages" );
+    const auto Builtin = Fixture.Bus.Request( Topics::Scripting::ListLanguages, Scripting::FScriptEmptyQuery{} );
     LUMEN_CHECK_HAS_VALUE( Builtin );
-    LUMEN_CHECK_TRUE( Contains( *Builtin, "Lua" ) );
-    LUMEN_CHECK_TRUE( Contains( *Builtin, ".lua" ) );
-    LUMEN_CHECK_FALSE( Contains( *Builtin, "Fake" ) );
+    LUMEN_CHECK_EQ( Builtin->Languages.size(), 1ULL );
+    LUMEN_CHECK_EQ( Builtin->Languages[0].Name, FString( "Lua" ) );
+    LUMEN_CHECK_EQ( Builtin->Languages[0].Extensions[0], FString( ".lua" ) );
 
     Tests::FFakeLanguage Language( "Fake", ".fake" );
     FLanguageHost Host( Fixture.Bus, "ScriptingFake", Language );
     LUMEN_CHECK_HAS_VALUE( Host.OnStart() );
 
-    const auto Listed = Fixture.Console.Run( "script.languages" );
+    const auto Listed = Fixture.Bus.Request( Topics::Scripting::ListLanguages, Scripting::FScriptEmptyQuery{} );
     LUMEN_CHECK_HAS_VALUE( Listed );
-    LUMEN_CHECK_TRUE( Contains( *Listed, "Fake" ) );
-    LUMEN_CHECK_TRUE( Contains( *Listed, ".fake" ) );
+    LUMEN_CHECK_EQ( Listed->Languages.size(), 2ULL );
+    LUMEN_CHECK_EQ( Listed->Languages[1].Name, FString( "Fake" ) );
+    LUMEN_CHECK_EQ( Listed->Languages[1].Extensions[0], FString( ".fake" ) );
     Host.OnStop();
 }
 
-LUMEN_TEST( ScriptingModule, TheConsoleExploresTheApiFromNamespacesDownToASchema )
+LUMEN_TEST( ScriptingModule, TheScriptApiExploresNamespacesDownToASchema )
 {
     if constexpr ( not Runtime::bWithScriptBridge )
     {
@@ -211,36 +210,31 @@ LUMEN_TEST( ScriptingModule, TheConsoleExploresTheApiFromNamespacesDownToASchema
     FScriptingFixture Fixture;
     Tests::FProviderModule Provider( Fixture.Bus );
     LUMEN_CHECK_HAS_VALUE( Provider.OnStart() );
+    const Scripting::FScriptApi Api( Fixture.Bus, "Console", Scripting::FScriptPermissions::AllowEverything() );
 
-    const auto Namespaces = Fixture.Console.Run( "script.api" );
-    LUMEN_CHECK_HAS_VALUE( Namespaces );
-    LUMEN_CHECK_TRUE( Contains( *Namespaces, "Tests" ) );
-    LUMEN_CHECK_TRUE( Contains( *Namespaces, "3 functions" ) );
+    LUMEN_CHECK_TRUE( Algo::AnyOf( Api.ListNamespaces(), [] ( const FString &InName )
+    {
+        return InName == "Tests";
+    } ) );
+    LUMEN_CHECK_EQ( Api.List( "Tests" ).size(), 3ULL );
 
-    const auto Functions = Fixture.Console.Run( "script.api", { "tests" } );
-    LUMEN_CHECK_HAS_VALUE( Functions );
-    LUMEN_CHECK_TRUE( Contains( *Functions, "Tests.Double  Request" ) );
-    LUMEN_CHECK_TRUE( Contains( *Functions, "Tests.Note  Command" ) );
-    LUMEN_CHECK_TRUE( Contains( *Functions, "Tests.Ping  Event" ) );
-
-    const auto Detail = Fixture.Console.Run( "script.api", { "Tests.Double" } );
+    const auto Detail = Api.Describe( "Tests.Double" );
     LUMEN_CHECK_HAS_VALUE( Detail );
-    LUMEN_CHECK_TRUE( Contains( *Detail, "Value" ) );
+    LUMEN_CHECK_TRUE( Detail->Kind == Parser::EValueKind::Object );
 
-    const auto Unknown = Fixture.Console.Run( "script.api", { "Nothing.Here" } );
+    const auto Unknown = Api.Describe( "Nothing.Here" );
     LUMEN_CHECK_HAS_ERROR( Unknown );
     LUMEN_CHECK_TRUE( Unknown.Error().Code == Script::EScriptErrorCode::UnknownName );
 
     Provider.OnStop();
 }
 
-LUMEN_TEST( ScriptingModule, StoppingTheProviderReleasesItsConsoleCommands )
+LUMEN_TEST( ScriptingModule, StoppingTheProviderRemovesItsServices )
 {
     FScriptingFixture Fixture;
-    LUMEN_CHECK_TRUE( Fixture.Console.Has( "script.api" ) );
+    LUMEN_CHECK_HAS_VALUE( Fixture.Bus.Request( Topics::Scripting::ListLanguages, Scripting::FScriptEmptyQuery{} ) );
     Fixture.Scripting->OnStop();
-    LUMEN_CHECK_EQ( Fixture.Console.Releases, 1U );
-    LUMEN_CHECK_FALSE( Fixture.Console.Has( "script.api" ) );
+    LUMEN_CHECK_HAS_ERROR( Fixture.Bus.Request( Topics::Scripting::ListLanguages, Scripting::FScriptEmptyQuery{} ) );
 }
 
 LUMEN_TEST( ScriptingModule, ProvidesTheLuaLanguageWhichCreatesWorkingContexts )

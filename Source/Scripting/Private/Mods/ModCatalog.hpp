@@ -21,6 +21,7 @@
 #include <Script/ScriptError.hpp>
 
 #include <Scripting/ModDescriptor.hpp>
+#include <Scripting/ModService.hpp>
 
 #include <String/String.hpp>
 #include <String/StringView.hpp>
@@ -34,17 +35,7 @@ namespace Lumen
 namespace Scripting
 {
 
-    /**
-     * @enum EModState
-     * @brief Where a known mod stands. `Loading` lasts until the engine has started (or refused) its module.
-     */
-    enum class EModState : UInt8
-    {
-        Unloaded,
-        Loading,
-        Loaded,
-        Failed,
-    };
+    /* */
 
     /**
      * @struct FModEntry

@@ -1,6 +1,6 @@
 /**
  * @file ScriptingModule.hpp
- * @brief The scripting provider: the language registry and the console view of the script API.
+ * @brief The scripting, REPL and mod service provider.
  */
 
 #pragma once
@@ -17,18 +17,16 @@
 
 #include <Lua/LuaLanguage.hpp>
 
-#include <Mods/ModConsoleCommands.hpp>
 #include <Mods/ModManager.hpp>
 
-#include <Repl/ReplConsoleCommands.hpp>
 #include <Repl/ScriptRepl.hpp>
 
-#include <ScriptConsoleCommands.hpp>
 #include <ScriptContextFactory.hpp>
 #include <ScriptLanguageCatalog.hpp>
 #include <ScriptingConfig.hpp>
 
 #include <Scripting/ModService.hpp>
+#include <Scripting/ReplService.hpp>
 #include <Scripting/ScriptingService.hpp>
 
 #include <Services/ServiceOwner.hpp>
@@ -41,12 +39,7 @@ namespace Scripting
 
     /**
      * @class FScriptingModule
-     * @brief Keeps the registered languages and answers `Scripting.FindLanguage`.
-     * @details It provides Lua, the language of the engine, and registers it like any other language: the mods, the
-     *          console REPL and any other client build their contexts from the languages found here and an FScriptApi
-     *          of their own, and never name Lua. It also runs the mod system:
-     *          the mods installed on disk are loaded, reloaded when their files change, and driven from the console, which
-     *          also runs script lines (`lua`, `run`) in the attached mod or in a context of its own.
+     * @brief Provides Lua, persistent REPL evaluation and the mod lifecycle API.
      */
     class FScriptingModule final : public Runtime::FEngineModule
     {
@@ -54,7 +47,7 @@ namespace Scripting
 
         FScriptingModule ( Runtime::FEngineBus &InBus, const Runtime::FEngineConfig &InConfig ) noexcept;
 
-        /** @brief Reads and writes the mods through InFileSystem, which must outlive the module. */
+        /** @brief Reads and writes scripts through InFileSystem, which must outlive the module. */
         FScriptingModule ( Runtime::FEngineBus &InBus,
                            const Runtime::FEngineConfig &InConfig,
                            Filesystem::IFileSystem &InFileSystem ) noexcept;
@@ -73,18 +66,42 @@ namespace Scripting
                                                              const FScriptLanguageQuery &InQuery ) noexcept;
         void OnUnregisterOwner ( const FServiceOwnerRelease &InRelease ) noexcept;
 
-        [[nodiscard]] FModExecuteResult OnExecuteInMod ( const Runtime::FBusRequestContext &InContext,
-                                                         const FModExecuteRequest &InRequest ) noexcept;
+        [[nodiscard]] FScriptExecuteResult OnExecute ( const Runtime::FBusRequestContext &InContext,
+                                                       const FScriptExecuteRequest &InRequest ) noexcept;
+        [[nodiscard]] FScriptExecuteResult OnRunFile ( const Runtime::FBusRequestContext &InContext,
+                                                       const FScriptRunFileRequest &InRequest ) noexcept;
+        [[nodiscard]] TVector<FString> OnComplete ( const Runtime::FBusRequestContext &InContext,
+                                                    const FString &InText ) noexcept;
+        [[nodiscard]] FScriptPrompt OnGetPrompt ( const Runtime::FBusRequestContext &InContext,
+                                                  const FScriptEmptyQuery &InQuery ) noexcept;
+        [[nodiscard]] FScriptLanguageList OnListLanguages ( const Runtime::FBusRequestContext &InContext,
+                                                            const FScriptEmptyQuery &InQuery ) noexcept;
+
+        [[nodiscard]] FModList OnListMods ( const Runtime::FBusRequestContext &InContext,
+                                            const FModEmptyQuery &InQuery ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModOperation> OnNewMod ( const Runtime::FBusRequestContext &InContext,
+                                                                      const FModNewRequest &InRequest ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModOperation> OnLoadMod ( const Runtime::FBusRequestContext &InContext,
+                                                                       const FModNameRequest &InRequest ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModOperation> OnUnloadMod ( const Runtime::FBusRequestContext &InContext,
+                                                                         const FModNameRequest &InRequest ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModOperation> OnReloadMod ( const Runtime::FBusRequestContext &InContext,
+                                                                         const FModNameRequest &InRequest ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModDirectory> OnGetModDirectory ( const Runtime::FBusRequestContext &InContext,
+                                                                               const FModNameRequest &InRequest ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FAttachedMod> OnAttachMod ( const Runtime::FBusRequestContext &InContext,
+                                                                        const FModNameRequest &InRequest ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FAttachedMod> OnDetachMod ( const Runtime::FBusRequestContext &InContext,
+                                                                        const FModEmptyQuery &InQuery ) noexcept;
+        [[nodiscard]] Script::TScriptResult<void> OnGrantMod ( const Runtime::FBusRequestContext &InContext,
+                                                               const FModGrantRequest &InRequest ) noexcept;
 
         Runtime::TPluginSettings<FScriptingConfig> Settings;
         FScriptLanguageCatalog Languages;
-        Lua::FLuaLanguage LuaLanguage; /**< Registered under this module's name; the catalog only borrows it. */
+        Lua::FLuaLanguage LuaLanguage;
         FScriptContextFactory Contexts;
         FModManager Mods;
         FScriptRepl Repl;
-        FScriptConsoleCommands ConsoleCommands;
-        FModConsoleCommands ModCommands;
-        FReplConsoleCommands ReplCommands;
     };
 
 } // namespace Scripting

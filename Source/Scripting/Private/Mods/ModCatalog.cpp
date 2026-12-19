@@ -163,14 +163,14 @@ Lumen::Scripting::FModCatalog::Require ( const FStringView InName ) noexcept
     if ( InName.empty() )
     {
         return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments,
-                                          "a mod name is needed: mod.list shows them." );
+                                          "a mod name is needed: Lumen.Mod.List shows them." );
     }
 
     FModEntry *const Found = Find( InName );
     if ( Found == nullptr )
     {
         return Script::MakeScriptFailure( Script::EScriptErrorCode::UnknownName,
-                                          std::format( "no mod named '{}': mod.list shows the installed ones.", InName ) );
+                                          std::format( "no mod named '{}': Lumen.Mod.List shows the installed ones.", InName ) );
     }
     return Found;
 }

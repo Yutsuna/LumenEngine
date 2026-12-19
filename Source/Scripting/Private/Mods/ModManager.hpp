@@ -77,13 +77,15 @@ namespace Scripting
 
     public:
 
-        /** @name Console operations: each returns the sentence the console prints. */
+        /** @name Public mod operations. */
         /** @{ */
-        [[nodiscard]] Script::TScriptResult<FString> Load ( FStringView InName ) noexcept;
-        [[nodiscard]] Script::TScriptResult<FString> Unload ( FStringView InName ) noexcept;
-        [[nodiscard]] Script::TScriptResult<FString> Reload ( FStringView InName ) noexcept;
-        [[nodiscard]] Script::TScriptResult<FString> New ( FStringView InName, FStringView InLanguage ) noexcept;
-        [[nodiscard]] Script::TScriptResult<FString> Grant ( FStringView InName, FStringView InPattern ) noexcept;
+        [[nodiscard]] FModList List () const noexcept;
+        [[nodiscard]] Script::TScriptResult<FModOperation> Load ( FStringView InName ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModOperation> Unload ( FStringView InName ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModOperation> Reload ( FStringView InName ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModOperation> New ( FStringView InName, FStringView InLanguage ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FModDirectory> GetDirectory ( FStringView InName ) noexcept;
+        [[nodiscard]] Script::TScriptResult<void> Grant ( FStringView InName, FStringView InPattern ) noexcept;
         /** @} */
 
     private:

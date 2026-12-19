@@ -23,6 +23,7 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
+#include <Templates/Function.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -44,6 +45,9 @@ namespace Scripting
 
         /** Where the chunks of SearchRoots are read from; null is the default (disk) filesystem. Must outlive the context. */
         Filesystem::IFileSystem *FileSystem = nullptr;
+
+        /** Optional destination of the language's print output; empty keeps the language default. */
+        TFunction<void( FStringView InText )> Output;
 
         UInt64 InstructionBudget = 0ULL; /**< Per call (Execute, CallHook, a callback); zero is unlimited. */
         USize MemoryBudgetBytes  = 0ULL; /**< Zero is unlimited. */

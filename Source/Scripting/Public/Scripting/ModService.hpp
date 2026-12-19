@@ -1,6 +1,6 @@
 /**
  * @file ModService.hpp
- * @brief Bus contract of the mod system: failures, the mod the console is attached to, and running a chunk in a mod.
+ * @brief Mod lifecycle, inspection, attachment and permission services.
  */
 
 #pragma once
@@ -10,11 +10,9 @@
 #include <Engine/EngineBus.hpp>
 
 #include <Script/ScriptError.hpp>
-#include <Script/ScriptValue.hpp>
 
 #include <String/String.hpp>
 
-#include <Templates/Expected.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -24,18 +22,30 @@ namespace Scripting
 {
 
     /**
+     * @enum EModState
+     * @brief Where a known mod stands.
+     */
+    enum class EModState : UInt8
+    {
+        Unloaded,
+        Loading,
+        Loaded,
+        Failed,
+    };
+
+    /**
      * @struct FModFailure
-     * @brief A mod that could not be loaded, or whose script failed while it ran.
+     * @brief A mod that failed to load, or whose script failed while it ran.
      */
     struct FModFailure final
     {
-        FString Name; /**< The mod, not its module. */
+        FString Name;
         Script::FScriptError Error;
     };
 
     /**
      * @struct FAttachedMod
-     * @brief The mod the console runs script in; an empty Name means none (the console's own context).
+     * @brief The mod the console runs script in; an empty Name means the console context.
      */
     struct FAttachedMod final
     {
@@ -44,29 +54,95 @@ namespace Scripting
     };
 
     /**
-     * @struct FModExecuteRequest
-     * @brief Runs a chunk in the context of a loaded mod.
+     * @struct FModInfo
+     * @brief Script-safe description of one installed mod.
      */
-    struct FModExecuteRequest final
+    struct FModInfo final
     {
-        FString Mod; /**< Empty: the attached mod, else the console's own context. */
-        FString Source;
-        FString ChunkName = "console";
-
-        /** The chunk is what a person typed (IScriptContext::Evaluate): an expression gives its value. */
-        Bool bAsExpression = false;
+        FString Name;
+        FString Version;
+        FString Language;
+        FString Directory;
+        EModState State = EModState::Unloaded;
+        FString Problem;
+        TVector<FString> Permissions;
     };
 
     /**
-     * @struct FModExecuteReply
-     * @brief What the chunk returned.
+     * @struct FModIssue
+     * @brief A directory whose mod descriptor could not be used.
      */
-    struct FModExecuteReply final
+    struct FModIssue final
     {
-        TVector<Script::FValue> Values;
+        FString Directory;
+        FString Message;
     };
 
-    using FModExecuteResult = TExpected<FModExecuteReply, Script::FScriptError>;
+    /**
+     * @struct FModList
+     * @brief Every installed mod and every unusable mod directory.
+     */
+    struct FModList final
+    {
+        TVector<FModInfo> Mods;
+        TVector<FModIssue> Issues;
+    };
+
+    /**
+     * @struct FModOperation
+     * @brief Names affected by a lifecycle operation, including dependents.
+     */
+    struct FModOperation final
+    {
+        TVector<FString> Names;
+    };
+
+    /**
+     * @struct FModDirectory
+     * @brief The directory of an installed mod.
+     */
+    struct FModDirectory final
+    {
+        FString Path;
+    };
+
+    /**
+     * @struct FModNameRequest
+     * @brief Selects a mod by name.
+     */
+    struct FModNameRequest final
+    {
+        FString Name;
+    };
+
+    /**
+     * @struct FModNewRequest
+     * @brief Creates and loads a mod from the configured template.
+     */
+    struct FModNewRequest final
+    {
+        FString Name;
+        FString Language;
+    };
+
+    /**
+     * @struct FModGrantRequest
+     * @brief Adds one session permission pattern to a mod.
+     */
+    struct FModGrantRequest final
+    {
+        FString Name;
+        FString Pattern;
+    };
+
+    /**
+     * @struct FModEmptyQuery
+     * @brief Payload of mod requests that need no argument.
+     */
+    struct FModEmptyQuery final
+    {
+        /* */
+    };
 
 } // namespace Scripting
 
@@ -81,20 +157,77 @@ namespace Topics
             .Name = "Scripting.ModFailed",
         };
 
-        /** @brief Retained: the mod the console is attached to. */
+        /** @brief Retained: the mod the console runs script in. */
         inline constexpr Runtime::TBusEventTopic<::Lumen::Scripting::FAttachedMod> AttachedModChanged = {
             .Name      = "Scripting.AttachedModChanged",
             .Retention = Runtime::EBusTopicRetention::Latest,
         };
 
-        /** @brief Runs a chunk in a mod (or in the console's context when none is named or attached); `Unavailable` when the mod
-         * is not running. */
-        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModExecuteRequest, ::Lumen::Scripting::FModExecuteResult>
-            ExecuteInMod = {
-                .Name = "Scripting.ExecuteInMod",
+    } // namespace Scripting
+
+    namespace Mod
+    {
+
+        /** @brief Lists installed mods and descriptor issues. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModEmptyQuery, ::Lumen::Scripting::FModList> List = {
+            .Name = "Mod.List",
         };
 
-    } // namespace Scripting
+        /** @brief Creates and loads a mod from the configured template. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModNewRequest,
+                                                   Script::TScriptResult<::Lumen::Scripting::FModOperation>>
+            New = {
+                .Name = "Mod.New",
+        };
+
+        /** @brief Loads an installed mod. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModNameRequest,
+                                                   Script::TScriptResult<::Lumen::Scripting::FModOperation>>
+            Load = {
+                .Name = "Mod.Load",
+        };
+
+        /** @brief Unloads a mod and its dependents. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModNameRequest,
+                                                   Script::TScriptResult<::Lumen::Scripting::FModOperation>>
+            Unload = {
+                .Name = "Mod.Unload",
+        };
+
+        /** @brief Reloads a mod and its dependents. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModNameRequest,
+                                                   Script::TScriptResult<::Lumen::Scripting::FModOperation>>
+            Reload = {
+                .Name = "Mod.Reload",
+        };
+
+        /** @brief Returns the directory of an installed mod. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModNameRequest,
+                                                   Script::TScriptResult<::Lumen::Scripting::FModDirectory>>
+            GetDirectory = {
+                .Name = "Mod.GetDirectory",
+        };
+
+        /** @brief Runs subsequent console chunks in a running mod. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModNameRequest,
+                                                   Script::TScriptResult<::Lumen::Scripting::FAttachedMod>>
+            Attach = {
+                .Name = "Mod.Attach",
+        };
+
+        /** @brief Runs subsequent console chunks in the console context. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModEmptyQuery,
+                                                   Script::TScriptResult<::Lumen::Scripting::FAttachedMod>>
+            Detach = {
+                .Name = "Mod.Detach",
+        };
+
+        /** @brief Grants an API pattern until the engine stops. */
+        inline constexpr Runtime::TBusRequestTopic<::Lumen::Scripting::FModGrantRequest, Script::TScriptResult<void>> Grant = {
+            .Name = "Mod.Grant",
+        };
+
+    } // namespace Mod
 
 } // namespace Topics
 

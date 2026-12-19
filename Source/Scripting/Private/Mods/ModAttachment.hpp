@@ -26,7 +26,7 @@ namespace Scripting
 
     /**
      * @class FModAttachment
-     * @brief Remembers the mod chosen with `mod.attach` and announces it on `Scripting.AttachedModChanged`.
+     * @brief Remembers the mod chosen with `Mod.Attach` and announces it on `Scripting.AttachedModChanged`.
      * @details It is kept while the mod reloads, so an edited mod stays attached, and ends when the mod is unloaded.
      */
     class FModAttachment final : public FNonCopyable
@@ -36,11 +36,11 @@ namespace Scripting
         /** @brief Both references must outlive the attachment. */
         FModAttachment ( Runtime::FEngineBus &InBus, FModCatalog &InCatalog ) noexcept;
 
-        /** @brief Attaches a running mod, in place of the one attached before; returns the sentence the console prints. */
-        [[nodiscard]] Script::TScriptResult<FString> Attach ( FStringView InName ) noexcept;
+        /** @brief Attaches a running mod and returns the new attachment. */
+        [[nodiscard]] Script::TScriptResult<FAttachedMod> Attach ( FStringView InName ) noexcept;
 
-        /** @brief Goes back to the console's own context; returns the sentence the console prints. */
-        FString Detach () noexcept;
+        /** @brief Goes back to the console's own context and returns the empty attachment. */
+        [[nodiscard]] Script::TScriptResult<FAttachedMod> Detach () noexcept;
 
         /** @brief Detaches when the attached mod is one of InNames. */
         void OnUnloaded ( TSpan<const FString> InNames ) noexcept;

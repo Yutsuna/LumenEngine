@@ -34,14 +34,14 @@ namespace
 
     constexpr FStringView ModToml = R"(
 Name = "Spheres"
-Capabilities = ["World.Find", "Console.RegisterScriptCommand", "Input.RegisterButton", "Spheres.*"]
+Capabilities = ["World.Find", "Input.RegisterButton", "Spheres.*"]
 )";
 
     constexpr FStringView ModScript = R"(
 local World
 local Total = 0
 
-local function Add (Count)
+function Spheres (Count)
     for _ = 1, Count or 1 do
         World:Spawn("Sphere")
     end
@@ -51,10 +51,9 @@ end
 
 function OnLoad ()
     World = Lumen.World.Find { Name = "Main" }
-    Add(2)
-    Lumen.Console.RegisterScriptCommand { Name = "spheres", Help = "Adds spheres.", Run = Add }
+    Spheres(2)
     Lumen.Input.RegisterButton { Name = "Spheres.Add", Keys = { "C" } }
-    Lumen.Spheres.Add:Subscribe(function () Add(1) end)
+    Lumen.Spheres.Add:Subscribe(function () Spheres(1) end)
 end
 )";
 
@@ -183,23 +182,25 @@ LUMEN_INTEGRATION_TEST( ModSession, AModPlaysInTheGameAndLeavesNothingBehind )
         {
         case 3U:
             LUMEN_CHECK_EQ( AliveSpheres, 2 );
-            LUMEN_CHECK_EQ( InGame.Type( "spheres 3" ), FString( "5" ) );
+            LUMEN_CHECK_FALSE( InGame.Type( "Lumen.Mod.Attach { Name = 'Spheres' }" ).starts_with( "ERROR: " ) );
+            LUMEN_CHECK_EQ( InGame.Type( "Spheres(3)" ), FString( "5" ) );
             InGame.Press( EKeys::C );
             LUMEN_CHECK_EQ( AliveSpheres, 6 );
-            LUMEN_CHECK_TRUE( InGame.Type( "spheres many" ).starts_with( "ERROR: " ) );
-            LUMEN_CHECK_EQ( InGame.Type( "spheres" ), FString( "7" ) );
-            LUMEN_CHECK_FALSE( InGame.Type( "mod.unload Spheres" ).starts_with( "ERROR: " ) );
+            LUMEN_CHECK_TRUE( InGame.Type( "Spheres('many')" ).starts_with( "ERROR: " ) );
+            LUMEN_CHECK_EQ( InGame.Type( "Spheres()" ), FString( "7" ) );
+            LUMEN_CHECK_FALSE( InGame.Type( "Lumen.Mod.Unload { Name = 'Spheres' }" ).starts_with( "ERROR: " ) );
             break;
         case 6U:
             LUMEN_CHECK_EQ( AliveSpheres, 0 );
-            LUMEN_CHECK_TRUE( InGame.Type( "spheres" ).starts_with( "ERROR: " ) );
+            LUMEN_CHECK_TRUE( InGame.Type( "Spheres()" ).starts_with( "ERROR: " ) );
             InGame.Press( EKeys::C );
             LUMEN_CHECK_EQ( AliveSpheres, 0 );
-            LUMEN_CHECK_FALSE( InGame.Type( "mod.load Spheres" ).starts_with( "ERROR: " ) );
+            LUMEN_CHECK_FALSE( InGame.Type( "Lumen.Mod.Load { Name = 'Spheres' }" ).starts_with( "ERROR: " ) );
             break;
         case 9U:
             LUMEN_CHECK_EQ( AliveSpheres, 2 );
-            LUMEN_CHECK_EQ( InGame.Type( "spheres" ), FString( "3" ) );
+            LUMEN_CHECK_FALSE( InGame.Type( "Lumen.Mod.Attach { Name = 'Spheres' }" ).starts_with( "ERROR: " ) );
+            LUMEN_CHECK_EQ( InGame.Type( "Spheres()" ), FString( "3" ) );
             break;
         default:
             break;

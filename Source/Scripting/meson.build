@@ -5,12 +5,6 @@
 # MSYS2 ships Lua 5.5 only and the code builds against 5.4 as well: take whichever pkg-config finds.
 #}
 
-ScriptingDepends = ['Core', 'Runtime']
-if get_option('enable_console')
-    # The console commands of this plugin register at its start: the console provider must be running by then.
-    ScriptingDepends += ['DevConsole']
-endif
-
 ModuleDefinition = {
     'Name' : 'Scripting',
     'Type' : 'Plugin',
@@ -18,6 +12,6 @@ ModuleDefinition = {
     'Private' : 'Private',
     'Public' : 'Public',
     'Tests' : 'Tests',
-    'Depends' : ScriptingDepends,
+    'Depends' : ['Core', 'Runtime'],
     'ExternalDeps' : [dependency(['lua5.5', 'lua5.4', 'lua'], version : '>=5.4', required : true)],
 }

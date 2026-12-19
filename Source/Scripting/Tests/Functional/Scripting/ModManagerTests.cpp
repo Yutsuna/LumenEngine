@@ -1,6 +1,6 @@
 /**
  * @file ModManagerTests.cpp
- * @brief The mod system on a real, headless engine: mods on an in-memory disk, run by a language with no VM.
+ * @brief Mod services on a real headless engine with an in-memory script filesystem.
  */
 
 #include <Filesystem/File.hpp>
@@ -12,6 +12,7 @@
 #include <Engine/EngineRuntime.hpp>
 
 #include <Scripting/ModService.hpp>
+#include <Scripting/ReplService.hpp>
 
 #include <Tests/UnitTest.hpp>
 
@@ -46,7 +47,6 @@ namespace
         return Text;
     }
 
-    /** @brief The chunk a mod runs when it loads: one command to the provider, which proves who ran. */
     [[nodiscard]] FString NoteScript ( const FStringView InText )
     {
         FString Text = "Tests.Note {\"Text\":\"";
@@ -77,7 +77,6 @@ namespace
 
         Parser::FParserValue Roots = Parser::FParserValue::MakeArray();
         Roots.Items.push_back( Parser::FParserValue::MakeString( FString( InBase ) + "Mods" ) );
-
         Config.PluginConfigs = Parser::FParserValue::MakeObject();
         LUMEN_CHECK_HAS_VALUE( Parser::AssignPath( Config.PluginConfigs, "Scripting.ModRoots", std::move( Roots ) ) );
         LUMEN_CHECK_HAS_VALUE( Parser::AssignPath( Config.PluginConfigs, "Scripting.ModTemplateDirectory",
@@ -89,19 +88,25 @@ namespace
         return Config;
     }
 
-    [[nodiscard]] Scripting::FModExecuteRequest Execute ( const FStringView InSource, const FStringView InMod = {} )
+    [[nodiscard]] Scripting::FScriptExecuteRequest Chunk ( const FStringView InSource, const FStringView InMod = {} )
     {
-        Scripting::FModExecuteRequest Request;
-        Request.Mod    = FString( InMod );
-        Request.Source = FString( InSource );
-        return Request;
+        return Scripting::FScriptExecuteRequest{
+            .Mod = FString( InMod ), .Source = FString( InSource ), .ChunkName = "console", .bAsExpression = true };
     }
 
-    /** @brief The engine of the tests: provider, console, scripting and a language, started in the engine's order. */
+    template <typename TRequest, typename TReply>
+    [[nodiscard]] Script::TScriptResult<TReply>
+    Call ( Runtime::FEngineBus &InBus,
+           const Runtime::TBusRequestTopic<TRequest, Script::TScriptResult<TReply>> &InTopic,
+           const TRequest &InRequest )
+    {
+        auto Transport = InBus.Request( InTopic, InRequest );
+        LUMEN_CHECK_HAS_VALUE( Transport );
+        return std::move( *Transport );
+    }
+
     struct FModEngine
     {
-        /** @param InDisk The disk the mods live on: the in-memory one, or the real one under InBase when files must be written.
-         */
         explicit FModEngine ( const UInt64 InMaxFrames,
                               const Bool bInLoadMods                = true,
                               Filesystem::IFileSystem *const InDisk = nullptr,
@@ -109,8 +114,6 @@ namespace
             : Engine( MakeModConfig( InMaxFrames, bInLoadMods, InBase ) )
         {
             Runtime::FEngineBus &Bus = Engine.GetBus();
-            Console                  = new Tests::FConsoleStub( Bus );
-            LUMEN_CHECK_HAS_VALUE( Engine.AddModule( TUniquePtr<Runtime::FEngineModule>( Console ) ) );
             LUMEN_CHECK_HAS_VALUE( Engine.AddModule( MakeUnique<Scripting::FScriptingModule>(
                 Bus, MakeModConfig( InMaxFrames, bInLoadMods, InBase ),
                 InDisk != nullptr ? *InDisk : static_cast<Filesystem::IFileSystem &>( Files ) ) ) );
@@ -120,11 +123,9 @@ namespace
             LUMEN_CHECK_HAS_VALUE( Engine.AddModule( TUniquePtr<Runtime::FEngineModule>( Host ) ) );
         }
 
-        /** @brief Runs frames; Step( Frame ) runs in Frame.Update of each one, after the mod manager. */
         void Run ( TFunction<void( UInt32 InFrame )> InStep )
         {
-            Step = std::move( InStep );
-
+            Step                       = std::move( InStep );
             Runtime::FEngineBus &Bus   = Engine.GetBus();
             const FSubscription Update = Bus.Subscribe<&FModEngine::OnUpdate>( Topics::Frame::Update, this, "Driver" );
             const FSubscription OnAttach =
@@ -140,10 +141,82 @@ namespace
             LUMEN_CHECK_MSG( static_cast<Bool>( Ran ), Ran ? "" : Ran.Error().Message.c_str() );
         }
 
-        [[nodiscard]] FString ConsoleText ( const FStringView InCommand, const TVector<FString> &InArguments = {} )
+        [[nodiscard]] Scripting::FModList List ()
         {
-            auto Reply = Console->Run( InCommand, InArguments );
-            return Reply ? *Reply : FString( "ERROR: " ) + Reply.Error().Message;
+            return Engine.GetBus().Request( Topics::Mod::List, Scripting::FModEmptyQuery{} ).ValueOr( Scripting::FModList{} );
+        }
+
+        [[nodiscard]] TOptional<Scripting::FModInfo> Find ( const FStringView InName )
+        {
+            const Scripting::FModList Mods = List();
+            for ( const Scripting::FModInfo &Mod : Mods.Mods )
+            {
+                if ( EqualsIgnoreCase( Mod.Name, InName ) )
+                {
+                    return TOptional<Scripting::FModInfo>( Mod );
+                }
+            }
+            return {};
+        }
+
+        void CheckState ( const FStringView InName, const Scripting::EModState InState )
+        {
+            const auto Mod = Find( InName );
+            LUMEN_CHECK_TRUE( Mod.HasValue() );
+            if ( Mod )
+            {
+                LUMEN_CHECK_EQ( static_cast<UInt8>( Mod->State ), static_cast<UInt8>( InState ) );
+            }
+        }
+
+        [[nodiscard]] Scripting::FScriptExecuteResult Evaluate ( const FStringView InSource, const FStringView InMod = {} )
+        {
+            auto Reply = Engine.GetBus().Request( Topics::Scripting::Execute, Chunk( InSource, InMod ) );
+            LUMEN_CHECK_HAS_VALUE( Reply );
+            return Reply ? std::move( *Reply ) : Scripting::FScriptExecuteReply{};
+        }
+
+        [[nodiscard]] Script::TScriptResult<Scripting::FModOperation> Load ( const FStringView InName )
+        {
+            return Call( Engine.GetBus(), Topics::Mod::Load, Scripting::FModNameRequest{ .Name = FString( InName ) } );
+        }
+        [[nodiscard]] Script::TScriptResult<Scripting::FModOperation> Unload ( const FStringView InName )
+        {
+            return Call( Engine.GetBus(), Topics::Mod::Unload, Scripting::FModNameRequest{ .Name = FString( InName ) } );
+        }
+        [[nodiscard]] Script::TScriptResult<Scripting::FModOperation> Reload ( const FStringView InName )
+        {
+            return Call( Engine.GetBus(), Topics::Mod::Reload, Scripting::FModNameRequest{ .Name = FString( InName ) } );
+        }
+        [[nodiscard]] Script::TScriptResult<Scripting::FModOperation> New ( const FStringView InName,
+                                                                            const FStringView InLanguage = {} )
+        {
+            return Call( Engine.GetBus(), Topics::Mod::New,
+                         Scripting::FModNewRequest{ .Name = FString( InName ), .Language = FString( InLanguage ) } );
+        }
+        [[nodiscard]] Script::TScriptResult<Scripting::FModDirectory> Directory ( const FStringView InName )
+        {
+            return Call( Engine.GetBus(), Topics::Mod::GetDirectory, Scripting::FModNameRequest{ .Name = FString( InName ) } );
+        }
+        [[nodiscard]] Script::TScriptResult<Scripting::FAttachedMod> Attach ( const FStringView InName )
+        {
+            return Call( Engine.GetBus(), Topics::Mod::Attach, Scripting::FModNameRequest{ .Name = FString( InName ) } );
+        }
+        [[nodiscard]] Script::TScriptResult<Scripting::FAttachedMod> Detach ()
+        {
+            return Call( Engine.GetBus(), Topics::Mod::Detach, Scripting::FModEmptyQuery{} );
+        }
+        [[nodiscard]] Script::TScriptResult<void> Grant ( const FStringView InName, const FStringView InPattern )
+        {
+            return Call( Engine.GetBus(), Topics::Mod::Grant,
+                         Scripting::FModGrantRequest{ .Name = FString( InName ), .Pattern = FString( InPattern ) } );
+        }
+        [[nodiscard]] FString Prompt ()
+        {
+            return Engine.GetBus()
+                .Request( Topics::Scripting::GetPrompt, Scripting::FScriptEmptyQuery{} )
+                .ValueOr( Scripting::FScriptPrompt{} )
+                .Text;
         }
 
         void OnUpdate ( const Runtime::FBusFrameTick & ) noexcept
@@ -160,7 +233,6 @@ namespace
                 Engine.RequestExit();
             }
         }
-        /** @brief The provider dies with the engine: what the tests read afterwards is copied while it lives. */
         void Capture () noexcept
         {
             LastNote = Provider->LastNote;
@@ -182,7 +254,6 @@ namespace
         Filesystem::FMemoryFileSystem Files;
         Runtime::FEngineRuntime Engine;
         Tests::FFakeLanguage Language{ "Fake", ".fake" };
-        Tests::FConsoleStub *Console     = nullptr;
         Tests::FProviderModule *Provider = nullptr;
         Tests::FLanguageHost *Host       = nullptr;
 
@@ -207,14 +278,14 @@ LUMEN_TEST( ModManager, LoadsTheInstalledModsAtTheFirstFrameDependenciesFirst )
     {
         if ( InFrame == 4U )
         {
-            const FString List = World.ConsoleText( "mod.list" );
-            LUMEN_CHECK_TRUE( Contains( List, "Base  0.1.0  Fake  Loaded" ) );
-            LUMEN_CHECK_TRUE( Contains( List, "Addon  0.1.0  Fake  Loaded" ) );
-            LUMEN_CHECK_TRUE( Contains( List, "may use: Tests.*" ) );
+            World.CheckState( "Base", Scripting::EModState::Loaded );
+            World.CheckState( "Addon", Scripting::EModState::Loaded );
+            const auto Base = World.Find( "Base" );
+            LUMEN_CHECK_TRUE( Base.HasValue() );
+            LUMEN_CHECK_EQ( Base->Permissions[0], FString( "Tests.*" ) );
         }
     } );
 
-    /** NOTE: Directory order would start Addon first; the dependency decides. */
     LUMEN_CHECK_EQ( World.Attached.size(), 2ULL );
     LUMEN_CHECK_EQ( World.Attached[0], FString( "Mod.Base" ) );
     LUMEN_CHECK_EQ( World.Attached[1], FString( "Mod.Addon" ) );
@@ -236,31 +307,22 @@ LUMEN_TEST( ModManager, AModThatCannotLoadDoesNotStopTheOthersAndIsReported )
     {
         if ( InFrame == 4U )
         {
-            const FString List = World.ConsoleText( "mod.list" );
-            LUMEN_CHECK_TRUE( Contains( List, "Good  0.1.0  Fake  Loaded" ) );
-            LUMEN_CHECK_TRUE( Contains( List, "Broken  0.1.0  Fake  Failed" ) );
-            LUMEN_CHECK_TRUE( Contains( List, "script failed" ) );
-            LUMEN_CHECK_TRUE( Contains( List, "Child  0.1.0  Fake  Failed" ) );
-            LUMEN_CHECK_TRUE( Contains( List, "Ghosted  0.1.0  Fake  Failed" ) );
-            LUMEN_CHECK_TRUE( Contains( List, "'Nobody', which is not installed" ) );
+            World.CheckState( "Good", Scripting::EModState::Loaded );
+            World.CheckState( "Broken", Scripting::EModState::Failed );
+            World.CheckState( "Child", Scripting::EModState::Failed );
+            World.CheckState( "Ghosted", Scripting::EModState::Failed );
+            LUMEN_CHECK_TRUE( Contains( World.Find( "Broken" )->Problem, "script failed" ) );
+            LUMEN_CHECK_TRUE( Contains( World.Find( "Ghosted" )->Problem, "'Nobody', which is not installed" ) );
         }
     } );
 
     LUMEN_CHECK_EQ( World.LastNote, FString( "good" ) );
-
-    /**
-     * INFO: Broken fails in the engine, Child as its dependent (queued behind it, so detached) and Ghosted at once.
-     */
     LUMEN_CHECK_EQ( World.Failures.size(), 3ULL );
     LUMEN_CHECK_TRUE( Contains( World.Failures[0], "Ghosted" ) );
     LUMEN_CHECK_TRUE( Contains( World.Failures[1], "Broken: " ) );
     LUMEN_CHECK_TRUE( Contains( World.Failures[2], "Child: depends on 'Broken', which failed to load" ) );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Broken" ), 1U );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Child" ), 0U );
-
-    /**
-     * INFO: Child's attach was already queued behind Broken's: cancelling it must stop it before any script runs.
-     */
     LUMEN_CHECK_EQ( World.Language.Log.Count( "exec " + NoteScript( "child" ) ), 0U );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "hook OnLoad" ), 1U );
     LUMEN_CHECK_EQ( World.Language.CreatedContexts, 2U );
@@ -287,8 +349,6 @@ LUMEN_TEST( ModManager, ChangingAFileReloadsTheModAndItsDependentsOnly )
     LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Alone" ), 1U );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "exec " + NoteScript( "base v2" ) ), 1U );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "exec " + NoteScript( "alone" ) ), 1U );
-
-    /** NOTE: Down to the last frame the three are running again, and nobody failed. */
     LUMEN_CHECK_EQ( World.Attached.size(), 5ULL );
     LUMEN_CHECK_TRUE( World.Failures.empty() );
 }
@@ -306,7 +366,7 @@ LUMEN_TEST( ModManager, AReloadThatBreaksTheModLeavesItFailedUntilTheFileIsFixed
         }
         if ( InFrame == 9U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Fragile  0.1.0  Fake  Failed" ) );
+            World.CheckState( "Fragile", Scripting::EModState::Failed );
             LUMEN_CHECK_HAS_VALUE( World.Files.AddFile( "Mods/Fragile/Main.fake", NoteScript( "fixed" ) ) );
         }
     } );
@@ -325,7 +385,7 @@ LUMEN_TEST( ModManager, AModThatNeverLoadedIsLoadedOnceItsFileIsFixed )
     {
         if ( InFrame == 5U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Typo  0.1.0  Fake  Failed" ) );
+            World.CheckState( "Typo", Scripting::EModState::Failed );
             LUMEN_CHECK_HAS_VALUE( World.Files.AddFile( "Mods/Typo/Main.fake", NoteScript( "fixed" ) ) );
         }
     } );
@@ -334,7 +394,7 @@ LUMEN_TEST( ModManager, AModThatNeverLoadedIsLoadedOnceItsFileIsFixed )
     LUMEN_CHECK_EQ( World.LastNote, FString( "fixed" ) );
 }
 
-LUMEN_TEST( ModManager, AStoppedModGivesBackWhatItRegisteredByName )
+LUMEN_TEST( ModManager, UnloadingAModDestroysItsContext )
 {
     FModEngine World( 8ULL );
     AddMod( World.Files, "Noisy", NoteScript( "noisy" ) );
@@ -343,15 +403,16 @@ LUMEN_TEST( ModManager, AStoppedModGivesBackWhatItRegisteredByName )
     {
         if ( InFrame == 4U )
         {
-            LUMEN_CHECK_EQ( World.Console->Releases, 0U );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.unload", { "Noisy" } ), "Unloaded Noisy" ) );
+            const auto Unloaded = World.Unload( "Noisy" );
+            LUMEN_CHECK_HAS_VALUE( Unloaded );
+            LUMEN_CHECK_EQ( Unloaded->Names[0], FString( "Noisy" ) );
         }
         if ( InFrame == 6U )
         {
-            LUMEN_CHECK_EQ( World.Console->Releases, 1U );
-            LUMEN_CHECK_TRUE( World.Console->Has( "mod.list" ) );
+            World.CheckState( "Noisy", Scripting::EModState::Unloaded );
         }
     } );
+    LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Noisy" ), 1U );
 }
 
 LUMEN_TEST( ModManager, AnUpdateThatFailsIsReportedOnceAndSilencedUntilTheNextReload )
@@ -365,14 +426,9 @@ LUMEN_TEST( ModManager, AnUpdateThatFailsIsReportedOnceAndSilencedUntilTheNextRe
     {
     } );
 
-    /** NOTE: Started at frame 2, updated from frame 3: one failing call, then nothing more. */
     LUMEN_CHECK_EQ( World.Language.Log.Count( "hook OnUpdate" ), 1U );
     LUMEN_CHECK_EQ( World.Failures.size(), 1ULL );
     LUMEN_CHECK_TRUE( Contains( World.Failures[0], "Ticker: hook failed" ) );
-
-    /**
-     * INFO: Stopping the engine unloads the mod like any other detach.
-     */
     LUMEN_CHECK_EQ( World.Language.Log.Count( "hook OnUnload" ), 1U );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Ticker" ), 1U );
 }
@@ -387,28 +443,28 @@ LUMEN_TEST( ModManager, UnloadingAModUnloadsItsDependentsAndFreesTheName )
     {
         if ( InFrame == 4U )
         {
-            const FString Reply = World.ConsoleText( "mod.unload", { "base" } );
-            LUMEN_CHECK_TRUE( Contains( Reply, "Unloaded Base and its dependents: Addon" ) );
+            const auto Reply = World.Unload( "base" );
+            LUMEN_CHECK_HAS_VALUE( Reply );
+            LUMEN_CHECK_EQ( Reply->Names.size(), 2ULL );
         }
         if ( InFrame == 6U )
         {
-            const FString List = World.ConsoleText( "mod.list" );
-            LUMEN_CHECK_TRUE( Contains( List, "Base  0.1.0  Fake  Unloaded" ) );
-            LUMEN_CHECK_TRUE( Contains( List, "Addon  0.1.0  Fake  Unloaded" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Addon" } ), "depends on 'Base'" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Base" } ), "Loading Base" ) );
+            World.CheckState( "Base", Scripting::EModState::Unloaded );
+            World.CheckState( "Addon", Scripting::EModState::Unloaded );
+            const auto Dependent = World.Load( "Addon" );
+            LUMEN_CHECK_HAS_ERROR( Dependent );
+            LUMEN_CHECK_TRUE( Contains( Dependent.Error().Message, "depends on 'Base'" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Load( "Base" ) );
         }
     } );
 
     LUMEN_CHECK_EQ( World.Detached.size(), 2ULL );
     LUMEN_CHECK_EQ( World.Detached[0], FString( "Mod.Addon" ) );
     LUMEN_CHECK_EQ( World.Detached[1], FString( "Mod.Base" ) );
-
-    /** NOTE: Without hot reload noise: the base came back by hand, so it is the only one running again. */
     LUMEN_CHECK_EQ( World.Attached.size(), 3ULL );
 }
 
-LUMEN_TEST( ModManager, TheConsoleRunsChunksInTheAttachedModWithItsPermissions )
+LUMEN_TEST( ModManager, TheReplRunsChunksInTheAttachedModWithItsPermissions )
 {
     FModEngine World( 9ULL );
     AddMod( World.Files, "Scripty", NoteScript( "hello" ) );
@@ -417,51 +473,37 @@ LUMEN_TEST( ModManager, TheConsoleRunsChunksInTheAttachedModWithItsPermissions )
 
     World.Run( [&World] ( const UInt32 InFrame )
     {
-        Runtime::FEngineBus &Bus = World.Engine.GetBus();
         if ( InFrame == 4U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.attach", { "Missing" } ), "no mod named" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.attach", { "Scripty" } ), "runs in the mod Scripty" ) );
+            LUMEN_CHECK_HAS_ERROR( World.Attach( "Missing" ) );
+            const auto Attached = World.Attach( "Scripty" );
+            LUMEN_CHECK_HAS_VALUE( Attached );
+            LUMEN_CHECK_EQ( Attached->Name, FString( "Scripty" ) );
+            LUMEN_CHECK_EQ( World.Prompt(), FString( "Scripty:fake>" ) );
 
-            /** NOTE: `lua` follows the attachment: the prompt names the mod, and the text runs in its context. */
-            LUMEN_CHECK_EQ( World.Console->PromptOf( "lua" ), FString( "Scripty:fake>" ) );
-            const auto Typed = World.Console->RunValue( "lua", { "Tests.Double {\"Value\":4}" } );
+            const auto Typed = World.Evaluate( "Tests.Double {\"Value\":4}" );
             LUMEN_CHECK_HAS_VALUE( Typed );
-            LUMEN_CHECK_TRUE( Typed->Kind == Parser::EValueKind::Object );
-
-            const auto Echo = Bus.Request( Topics::Scripting::ExecuteInMod, Execute( "Tests.Double {\"Value\":4}" ) );
-            LUMEN_CHECK_HAS_VALUE( Echo );
-            LUMEN_CHECK_HAS_VALUE( *Echo );
-            LUMEN_CHECK_EQ( ( *Echo )->Values.size(), 1ULL );
+            LUMEN_CHECK_EQ( Typed->Values.size(), 1ULL );
             LUMEN_CHECK_EQ( World.Provider->LastCaller, FString( "Mod.Scripty" ) );
 
-            /** NOTE: Its capabilities are Tests.*: the other namespace is out of reach until it is granted. */
-            const auto Denied = Bus.Request( Topics::Scripting::ExecuteInMod, Execute( "Other.Double {\"Value\":1}" ) );
-            LUMEN_CHECK_HAS_VALUE( Denied );
-            LUMEN_CHECK_HAS_ERROR( *Denied );
-            LUMEN_CHECK_TRUE( ( *Denied ).Error().Code == Script::EScriptErrorCode::PermissionDenied );
+            const auto Denied = World.Evaluate( "Other.Double {\"Value\":1}" );
+            LUMEN_CHECK_HAS_ERROR( Denied );
+            LUMEN_CHECK_TRUE( Denied.Error().Code == Script::EScriptErrorCode::PermissionDenied );
 
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.grant", { "Scripty", "Other.*" } ), "Other.*" ) );
-            const auto Allowed = Bus.Request( Topics::Scripting::ExecuteInMod, Execute( "Other.Double {\"Value\":1}" ) );
-            LUMEN_CHECK_HAS_VALUE( Allowed );
-            LUMEN_CHECK_HAS_VALUE( *Allowed );
-
-            /** NOTE: Another mod can be addressed by name without attaching to it. */
-            const auto Named = Bus.Request( Topics::Scripting::ExecuteInMod, Execute( "Other.Double {\"Value\":1}", "Other" ) );
-            LUMEN_CHECK_HAS_VALUE( Named );
-            LUMEN_CHECK_HAS_ERROR( *Named );
+            LUMEN_CHECK_HAS_VALUE( World.Grant( "Scripty", "Other.*" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Evaluate( "Other.Double {\"Value\":1}" ) );
+            LUMEN_CHECK_HAS_ERROR( World.Evaluate( "Other.Double {\"Value\":1}", "Other" ) );
         }
         if ( InFrame == 6U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.detach" ), "Detached from the mod Scripty" ) );
-            LUMEN_CHECK_EQ( World.Console->PromptOf( "lua" ), FString( "lua>" ) );
+            const auto Detached = World.Detach();
+            LUMEN_CHECK_HAS_VALUE( Detached );
+            LUMEN_CHECK_TRUE( Detached->Name.empty() );
+            LUMEN_CHECK_EQ( World.Prompt(), FString( "lua>" ) );
 
-            /** NOTE: Attached to nothing, a chunk runs in the console's own context, not in a mod. */
-            const auto Own = Bus.Request( Topics::Scripting::ExecuteInMod, Execute( "return 6 * 7" ) );
+            const auto Own = World.Evaluate( "return 6 * 7" );
             LUMEN_CHECK_HAS_VALUE( Own );
-            LUMEN_CHECK_HAS_VALUE( *Own );
-            LUMEN_CHECK_EQ( ( *Own )->Values.size(), 1ULL );
-            LUMEN_CHECK_EQ( ( *Own )->Values.front().Magnitude, 42ULL );
+            LUMEN_CHECK_EQ( Own->Values.front().Magnitude, 42ULL );
         }
     } );
 }
@@ -476,15 +518,13 @@ LUMEN_TEST( ModManager, AGrantSurvivesAReload )
     {
         if ( InFrame == 4U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.grant", { "Scripty", "Other.*" } ), "Other.*" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.reload", { "Scripty" } ), "Reloading Scripty" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Grant( "Scripty", "Other.*" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Reload( "Scripty" ) );
         }
         if ( InFrame == 7U )
         {
-            const auto Allowed = World.Engine.GetBus().Request( Topics::Scripting::ExecuteInMod,
-                                                                Execute( "Other.Double {\"Value\":1}", "Scripty" ) );
-            LUMEN_CHECK_HAS_VALUE( Allowed );
-            LUMEN_CHECK_HAS_VALUE( *Allowed );
+            LUMEN_CHECK_HAS_VALUE( World.Evaluate( "Other.Double {\"Value\":1}", "Scripty" ) );
+            LUMEN_CHECK_EQ( World.Find( "Scripty" )->Permissions.size(), 2ULL );
         }
     } );
 
@@ -493,10 +533,6 @@ LUMEN_TEST( ModManager, AGrantSurvivesAReload )
 
 LUMEN_TEST( ModManager, NewCreatesTheModFromTheTemplateAndLoadsIt )
 {
-    /**
-     * INFO: The in-memory disk cannot create files through a handle, so this one test runs on the real disk, beside the test
-     *       binary.
-     */
     Filesystem::IFileSystem &Disk = Filesystem::GetDefaultFileSystem();
     const auto Executable         = Filesystem::GetExecutableDirectory();
     LUMEN_CHECK_TRUE( Executable.HasValue() );
@@ -517,21 +553,22 @@ LUMEN_TEST( ModManager, NewCreatesTheModFromTheTemplateAndLoadsIt )
         {
             if ( InFrame == 1U )
             {
-                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "no mod is installed" ) );
-                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.new", { "../evil" } ), "not a mod name" ) );
-                LUMEN_CHECK_TRUE(
-                    Contains( World.ConsoleText( "mod.new", { "Fresh", "Other" } ), "written for Fake, not Other" ) );
+                LUMEN_CHECK_EQ( World.List().Mods.size(), 0ULL );
+                LUMEN_CHECK_HAS_ERROR( World.New( "../evil" ) );
+                LUMEN_CHECK_HAS_ERROR( World.New( "Fresh", "Other" ) );
                 LUMEN_CHECK_FALSE( Disk.DirectoryExists( Root / "Mods" / "Fresh" ) );
 
-                const FString Created = World.ConsoleText( "mod.new", { "Fresh" } );
-                LUMEN_CHECK_MSG( Contains( Created, "Created Fresh in " ), Created );
-                LUMEN_CHECK_TRUE( Contains( Created, "Loading Fresh" ) );
-                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.new", { "fresh" } ), "already installed" ) );
+                const auto Created = World.New( "Fresh" );
+                LUMEN_CHECK_HAS_VALUE( Created );
+                LUMEN_CHECK_EQ( Created->Names[0], FString( "Fresh" ) );
+                LUMEN_CHECK_HAS_ERROR( World.New( "fresh" ) );
             }
             if ( InFrame == 4U )
             {
-                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Fresh  0.1.0  Fake  Loaded" ) );
-                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.open", { "Fresh" } ), "Fresh" ) );
+                World.CheckState( "Fresh", Scripting::EModState::Loaded );
+                const auto Directory = World.Directory( "Fresh" );
+                LUMEN_CHECK_HAS_VALUE( Directory );
+                LUMEN_CHECK_TRUE( Contains( Directory->Path, "Fresh" ) );
             }
         } );
 
@@ -552,11 +589,11 @@ LUMEN_TEST( ModManager, ModsLoadByHandWhenTheStartLoadIsOff )
     {
         if ( InFrame == 2U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Manual  0.1.0  Fake  Unloaded" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Nope" } ), "no mod named 'Nope'" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load" ), "a mod name is needed" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Manual" } ), "Loading Manual" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Manual" } ), "already loaded" ) );
+            World.CheckState( "Manual", Scripting::EModState::Unloaded );
+            LUMEN_CHECK_HAS_ERROR( World.Load( "Nope" ) );
+            LUMEN_CHECK_HAS_ERROR( World.Load( "" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Load( "Manual" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Load( "Manual" ) );
         }
     } );
 
@@ -586,23 +623,20 @@ LUMEN_TEST( ModManager, ReloadingAQueuedModKeepsTheNewInstanceTracked )
     {
         if ( InFrame == 1U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Beta" } ), "Loading Beta" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.reload", { "Beta" } ), "Reloading Beta" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Load( "Beta" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Reload( "Beta" ) );
         }
         if ( InFrame == 4U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Beta  0.1.0  Fake  Loaded" ) );
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.unload", { "Beta" } ), "Unloaded Beta" ) );
+            World.CheckState( "Beta", Scripting::EModState::Loaded );
+            LUMEN_CHECK_HAS_VALUE( World.Unload( "Beta" ) );
         }
         if ( InFrame == 6U )
         {
-            LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.list" ), "Beta  0.1.0  Fake  Unloaded" ) );
+            World.CheckState( "Beta", Scripting::EModState::Unloaded );
         }
     } );
 
-    /**
-     * INFO: The cancelled first attach never runs; the second attach is the one that stays loaded and unloads cleanly.
-     */
     LUMEN_CHECK_EQ( World.Language.Log.Count( "exec " + NoteScript( "beta" ) ), 1U );
     LUMEN_CHECK_EQ( World.Language.Log.Count( "destroyed Beta" ), 1U );
     LUMEN_CHECK_TRUE( World.Failures.empty() );
@@ -622,11 +656,9 @@ LUMEN_TEST( ModManager, UnloadingAModCancelsItsPendingHotReload )
         }
         if ( InFrame == 4U )
         {
-            /**
-             * INFO: Frame 4's poll moved the change into the debounce queue; unloading now must drop it from there.
-             */
-            LUMEN_CHECK_TRUE(
-                Contains( World.ConsoleText( "mod.unload", { "Base" } ), "Unloaded Base and its dependents: Addon" ) );
+            const auto Unloaded = World.Unload( "Base" );
+            LUMEN_CHECK_HAS_VALUE( Unloaded );
+            LUMEN_CHECK_EQ( Unloaded->Names.size(), 2ULL );
         }
     } );
 
@@ -638,9 +670,6 @@ LUMEN_TEST( ModManager, UnloadingAModCancelsItsPendingHotReload )
 
 LUMEN_TEST( ModManager, LoadingANewModFromOnUpdateDoesNotInvalidateTheUpdateLoop )
 {
-    /**
-     * INFO: mod.new writes through a file handle, which the in-memory disk does not support, so this runs on the real disk.
-     */
     Filesystem::IFileSystem &Disk = Filesystem::GetDefaultFileSystem();
     const auto Executable         = Filesystem::GetExecutableDirectory();
     LUMEN_CHECK_TRUE( Executable.HasValue() );
@@ -667,7 +696,7 @@ LUMEN_TEST( ModManager, LoadingANewModFromOnUpdateDoesNotInvalidateTheUpdateLoop
             if ( InHook == "OnUpdate" and not bLoaded )
             {
                 bLoaded = true;
-                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.new", { "Fresh" } ), "Loading Fresh" ) );
+                LUMEN_CHECK_HAS_VALUE( World.New( "Fresh" ) );
             }
         };
 
@@ -675,14 +704,13 @@ LUMEN_TEST( ModManager, LoadingANewModFromOnUpdateDoesNotInvalidateTheUpdateLoop
         {
             if ( InFrame == 1U )
             {
-                LUMEN_CHECK_TRUE( Contains( World.ConsoleText( "mod.load", { "Ticker" } ), "Loading Ticker" ) );
+                LUMEN_CHECK_HAS_VALUE( World.Load( "Ticker" ) );
             }
             if ( InFrame == 6U )
             {
                 LUMEN_CHECK_TRUE( bLoaded );
-                const FString List = World.ConsoleText( "mod.list" );
-                LUMEN_CHECK_TRUE( Contains( List, "Ticker  0.1.0  Fake  Loaded" ) );
-                LUMEN_CHECK_TRUE( Contains( List, "Fresh  0.1.0  Fake  Loaded" ) );
+                World.CheckState( "Ticker", Scripting::EModState::Loaded );
+                World.CheckState( "Fresh", Scripting::EModState::Loaded );
             }
         } );
 

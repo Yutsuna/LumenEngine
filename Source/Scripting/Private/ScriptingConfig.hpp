@@ -27,7 +27,7 @@ namespace Scripting
     {
         Bool bEnabled = true; /**< Off: no language can register, nothing is looked up and no console command exists. */
 
-        Bool bLoadMods = true; /**< Load the installed mods at the first frame (`mod.load` works either way). */
+        Bool bLoadMods = true; /**< Load the installed mods at the first frame (`Mod.Load` works either way). */
 
         /** The language of the console's own context (`lua`, `run`), when no mod is attached: a registered language name. */
         FString ConsoleLanguage = "Lua";
@@ -35,7 +35,7 @@ namespace Scripting
         /** Directories holding one sub-directory per mod; new mods go in the first. Empty: `<exe>/Mods`. */
         TVector<FString> ModRoots;
 
-        FString ModTemplateDirectory; /**< What `mod.new` copies. Empty: `<exe>/Lumen/ModTemplate`. */
+        FString ModTemplateDirectory; /**< What `Mod.New` copies. Empty: `<exe>/Lumen/ModTemplate`. */
         FString StdLibraryDirectory;  /**< Script library every mod may load from. Empty: `<exe>/Lumen/Scripts/Std`. */
 
         UInt64 ModInstructionBudget =
