@@ -53,7 +53,7 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 | `HistoryLines` | `256` | Executed lines kept for `Console.History`; `0` keeps none. |
 | `LogQueueCapacity` | `1024` | Log messages waiting for the next frame; the excess is dropped and counted. |
 | `HistoryFile` | empty | Where the history is kept between runs (loaded at start, saved at stop); empty keeps it in memory. |
-| `Theme` | `Mocha` | Initial Catppuccin flavor of the view: `Latte`, `Frappe`, `Macchiato` or `Mocha` (case-insensitive; an unknown name fails the start). `Console.SetTheme` changes it live. |
+| `Theme` | `Latte` | Initial Catppuccin flavor of the view: `Latte`, `Frappe`, `Macchiato` or `Mocha` (case-insensitive; an unknown name fails the start). `Console.SetTheme` changes it live. |
 | `ToggleKeys` | `["GraveAccent"]` | Keys that open and close the view, by **physical** position: the key above Tab on any layout (`²` in AZERTY, `` ` `` in QWERTY). |
 | `ScrollbackLines` | `2048` | Output lines the view keeps; the oldest go first. |
 

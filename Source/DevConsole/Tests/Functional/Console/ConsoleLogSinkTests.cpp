@@ -14,7 +14,7 @@ namespace Lumen
 namespace
 {
 
-    [[nodiscard]] FLogMessage MakeMessage ( FString InText, const ELogVerbosity::Type InVerbosity = ELogVerbosity::Display )
+    inline FLogMessage MakeMessage ( FString InText, const ELogVerbosity::Type InVerbosity = ELogVerbosity::Display )
     {
         return FLogMessage{
             .Category = FLogCategory( "LogTest" ), .Verbosity = InVerbosity, .Message = std::move( InText ), .Timestamp = 1.5 };
