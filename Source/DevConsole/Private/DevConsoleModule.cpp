@@ -36,7 +36,7 @@ Lumen::DevConsole::FDevConsoleModule::FDevConsoleModule ( Runtime::FEngineBus &I
 Lumen::DevConsole::FDevConsoleModule::FDevConsoleModule ( Runtime::FEngineBus &InBus,
                                                           const Runtime::FEngineConfig &InConfig,
                                                           Filesystem::IFileSystem &InFileSystem ) noexcept
-    : FEngineModule( InBus ), FileSystem( InFileSystem ), Settings( InConfig, GetName() ),
+    : FEngineModule( InBus, LUMEN_MODULE_NAME ), FileSystem( InFileSystem ), Settings( InConfig, GetName() ),
       ConfigDocument( Parser::Serialize( InConfig ) ), Interpreter( Registry, Settings->bShowCheats ),
       History( Settings->HistoryLines ), IntrospectionCommands( InBus, Registry, Interpreter ),
       ConfigCommands( Registry, Interpreter, ConfigDocument ), BusCommands( InBus, GetName() ), SessionCommands( Interpreter,
