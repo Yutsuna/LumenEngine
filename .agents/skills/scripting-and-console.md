@@ -1,58 +1,44 @@
 ---
 name: Scripting and Console
-description: Expose engine state to the developer console and to scripts (variable, command, service, object, actor type), and write a mod
+description: Expose engine services, objects and actor types to Lua, write a mod, and use the Lua-only developer console
 ---
 
-Contracts live in `modules/Runtime.md` (bus, registrars, services), `modules/DevConsole.md` (console) and
-`modules/Scripting.md` (languages, permissions, mods). This guide says which one to use and how.
+Contracts live in `modules/Runtime.md` (bus and services), `modules/DevConsole.md` (console) and
+`modules/Scripting.md` (languages, permissions, REPL, mods). This guide says which one to use and how.
 
 ## Choose the right door
 
 | You have | Do this | Who can use it |
 | --- | --- | --- |
-| A service (request, command, event) | Nothing: a topic whose payloads are marshalable is scriptable | `call`, scripts |
-| A value worth reading or changing live | A console **variable** | the console |
-| An action typed by a developer | A console **command** | the console |
-| A C++ type handed out by a service | `TObjectTraits<T>` | `call` (`#1`), scripts |
+| A service (request, command, event) | Nothing: a topic whose payloads are marshalable is scriptable | native modules, Lua |
+| A value worth reading or changing live | A typed request or command service | native modules, Lua |
+| An action a developer performs | The same service, called from the console | the developer |
+| A C++ type handed out by a service | `TObjectTraits<T>` | Lua objects |
 | A C++ actor others should spawn | An **actor type** | `World:Spawn` |
 | Behaviour that belongs to a game, not the engine | A **mod** | the game |
 
-Never write a list of bindings, a second value parser or a conversion by hand: `Script::ToValue` / `FromValue`
-walk reflected structs, and the bus installs the codecs.
+Never write a list of bindings, a second value parser, a console command registry or a conversion by hand:
+`Script::ToValue` / `FromValue` walk reflected structs, and the bus installs the codecs.
 
 ## Expose a service
 
 Declare the topic under `Lumen::Topics` and let its provider own it (`Respond`, or `Advertise` for an event or a
-command, so that it is listed before the first use). Check it from the console:
+command, so that it is listed before the first use). Check it directly from the Lua console:
 
-```text
-script.api Renderer
-call Renderer.CreatePrimitive {"Shape":"Box"}
+```lua
+Lumen.List("Renderer")
+Lumen.Renderer.CreatePrimitive { Shape = "Box" }
+Lumen.Describe("Renderer.CreatePrimitive")
 ```
 
-A topic missing from `script.api` has a payload that is not default constructible or not marshalable (a raw pointer, a
+A topic missing from `Lumen.List` has a payload that is not default constructible or not marshalable (a raw pointer, a
 factory). A field that cannot cross (`TSharedPtr<T>`) keeps its default and shows as native-only in the schema.
 
-## Expose a variable or a command
-
-From `OnStartImpl`, in the `.cpp` of the module (`Console/ConsoleRegistrar.hpp`). Without a console it has no effect;
-everything is released when the module stops.
-
-```cpp
-FConsoleRegistrar Console{ GetProviderScope() };
-LUMEN_TRY( Console.Variable( "Weather.Rain", "Rain intensity, 0 to 1.", this, &FWeatherModule::GetRain,
-                             &FWeatherModule::SetRain ) );
-LUMEN_TRY( Console.Command( "weather.strike", "Throws a lightning.", this, &FWeatherModule::OnStrike ) );
-```
-
-- Getter `TValue () const noexcept`; setter `Script::TScriptResult<void> ( const TValue & ) noexcept`, which refuses a bad
-  value with `Script::MakeScriptFailure( Code, Message )`. Leave the setter out for a read-only variable.
-- Handler `Script::TScriptResult<FString> ( const TArguments & ) noexcept`, where `TArguments` is a reflected struct
-  (`FConsoleNoArguments` for none): `weather.strike Distance=200` or, by position, `weather.strike 200`.
-- A variable backed by the configuration takes the **configuration path** as its name: one name for the command line
-  and the console.
-- A provider started before the plugins finds no console yet: register from a module composed after them, as
-  `FEngineRuntimeSettingsModule` does.
+For live state, use a getter request and a setter request/command with reflected payloads. For example,
+`Runtime.GetLoopSettings` and `Runtime.SetLoopSettings` expose live loop state, and
+`Runtime.GetStatistics` returns structured statistics. Services exist with or without the console plugin.
+Commands are fire-and-forget; use a request when the caller needs validation errors, as with
+`Renderer.SetTechnique`.
 
 ## Expose an object
 
@@ -72,7 +58,8 @@ template <> struct TObjectTraits<Lumen::FWeatherHandle>
 ```
 
 Arguments and return values go through the same marshaling; a `TExpected` error becomes a script error, for which its
-type needs a `ConvertError` overload to `Script::FScriptError` or to `FRuntimeError`.
+type needs a `ConvertError` overload to `Script::FScriptError` or to `FRuntimeError`. Lua garbage collection and
+context destruction release objects; there is no textual handle table to maintain.
 
 ## Expose an actor type
 
@@ -96,14 +83,14 @@ it cannot close the world.
 
 ## Write a mod
 
-A mod is `<exe>/Mods/<Name>/` with `mod.toml` and `Main.lua`. `mod.new Rainbow` creates one from the template, and
-saving a file reloads it. To ship one with a game, put its directory under the game's `Private/Mods/` (packaged
-beside the executable, reconfigure after adding files); `Examples/PathTracingGame/Private/Mods/RainbowSpheres` is the
-complete example.
+A mod is `<exe>/Mods/<Name>/` with `mod.toml` and `Main.lua`. `Lumen.Mod.New { Name = "Rainbow" }` creates one
+from the template, and saving a file reloads it. To ship one with a game, put its directory under the game's
+`Private/Mods/` (packaged beside the executable, reconfigure after adding files);
+`Examples/PathTracingGame/Private/Mods/RainbowSpheres` is the complete example.
 
 ```toml
 Name = "Rainbow"
-Capabilities = ["World.Find", "Renderer.Create*", "Console.RegisterScriptCommand"]
+Capabilities = ["World.Find", "Renderer.Create*"]
 ```
 
 ```lua
@@ -116,26 +103,38 @@ function OnLoad ()
         Material = Lumen.Renderer.CreateMaterial { Surface = { BaseColor = { 1, 0.2, 0.2 } } },
     }
     Ball = World:Spawn("StaticActor", { Transform = Lumen.Maths.Translate(0, 1, 0), Mesh = Mesh })
-    Lumen.Console.RegisterScriptCommand { Name = "pop", Help = "pop: removes the ball.", Run = function ()
-        World:DestroyActor(Ball)
-    end }
+end
+
+function Pop ()
+    World:DestroyActor(Ball)
 end
 ```
 
-- `Capabilities` are patterns over the API names, **deny by default**. A refusal names the pattern that is missing;
-  `mod.grant Rainbow World.*` adds one for the session, to try before editing the file.
-- Hooks: `OnLoad`, `OnUpdate( DeltaTime )`, `OnUnload`. There is nothing to undo in `OnUnload`: commands, keys,
-  subscriptions, actors and leases are given back by the engine.
+Call the function from the console inside the mod's context:
+
+```lua
+Lumen.Mod.Attach { Name = "Rainbow" }
+Pop()
+Lumen.Mod.Detach {}
+```
+
+- `Capabilities` are patterns over API names, **deny by default**. A refusal names the missing pattern;
+  `Lumen.Mod.Grant { Name = "Rainbow", Pattern = "World.*" }` adds one for the session.
+- Hooks are `OnLoad`, `OnUpdate( DeltaTime )`, `OnUnload`. There is nothing to undo in `OnUnload`: keys,
+  subscriptions, actors and leases are given back by the engine. A mod registers no console command.
 - Each call has an instruction budget and the mod a memory budget: keep long work out of one call.
 
 ## Explore and debug from the console
 
-`script.api [Name]` lists namespaces, functions, then a schema. `lua <text>` runs script in the console's own context,
-`lua` alone stays in that mode until `.exit`, `mod.attach Rainbow` moves it inside the mod, `mod.list` gives the states
-and the problems.
+Every line is Lua; there is no prefix and no builtin command set. `Lumen.List( [Namespace] )` lists namespaces or
+functions, `Lumen.Describe( "Namespace.Function" )` returns a schema, and `Lumen.Scripting.ListLanguages {}`
+returns the registered languages. `Lumen.Mod.List {}` returns structured mod states and discovery issues.
+`Lumen.Scripting.RunFile { File = "path/to/script.lua" }` runs a file in the current target.
 
 ## Test it
 
-- A module that registers console state: `Tests::FConsoleStub` (`Source/Runtime/Tests/Functional/Console/ConsoleStub.hpp`).
-- A service by name: follow `Source/Runtime/Tests/Functional/Engine/ScriptBridgeTests.cpp`.
-- A script against the real providers: follow `Source/Scripting/Tests/Integration/Scripting/ModSessionTests.cpp`.
+- A service: follow `Source/Runtime/Tests/Functional/Engine/ScriptBridgeTests.cpp`.
+- REPL and mod topics: follow `Source/Scripting/Tests/Functional/Scripting/ScriptReplTests.cpp` and
+  `ModManagerTests.cpp`.
+- A script against the real providers and direct mod-function calls: follow
+  `Source/Scripting/Tests/Integration/Scripting/ModSessionTests.cpp`.
