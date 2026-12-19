@@ -230,24 +230,48 @@ void Lumen::DevConsole::FConsolePainter::PaintSuggestions ( const FConsoleScene 
         return;
     }
 
-    const TSpan<const FString> Named =
-        InScene.Suggestions.first( Maths::Min( InScene.Suggestions.size(), Style.Metrics.MaxSuggestionRows ) );
+    const USize Total = InScene.Suggestions.size();
+    const USize Shown = Maths::Min( Total, Style.Metrics.MaxSuggestionRows );
+
+    /** NOTE: The window follows the selection once it goes past the rows the box names. */
+    const USize First =
+        InScene.SuggestionIndex < Total and InScene.SuggestionIndex >= Shown ? InScene.SuggestionIndex + 1ULL - Shown : 0ULL;
+    const TSpan<const FString> Named = InScene.Suggestions.subspan( First, Shown );
+
     FString Text   = JoinStrings( Named, "\n" );
-    USize RowCount = Named.size();
-    if ( Named.size() < InScene.Suggestions.size() )
+    USize RowCount = Shown;
+    FString More;
+    if ( Shown < Total )
     {
-        AppendLine( Text, std::format( "... and {} more", InScene.Suggestions.size() - Named.size() ) );
+        More = std::format( "... and {} more", Total - Shown );
+        AppendLine( Text, More );
         ++RowCount;
     }
 
-    const Float32 BoxHeight = ( static_cast<Float32>( RowCount ) * Font.LineHeight ) + Style.Metrics.Margin;
+    const Float32 RowHeight = Font.LineHeight;
+    const Float32 BoxHeight = ( static_cast<Float32>( RowCount ) * RowHeight ) + Style.Metrics.Margin;
 
-    const Maths::FVec2f Position     = { 0.0F, InTop };
-    const Maths::FVec2f Size         = { Builder.MeasureText( Text ) + ( 2.0F * Style.Metrics.Margin ), BoxHeight };
-    const Maths::FVec2f BarSize      = { Style.Metrics.SuggestionBar, BoxHeight };
-    const Maths::FVec2f TextPosition = { Style.Metrics.Margin, InTop + ( Style.Metrics.Margin * 0.5F ) };
+    const Maths::FVec2f Position = { 0.0F, InTop };
+    const Maths::FVec2f Size     = { Builder.MeasureText( Text ) + ( 2.0F * Style.Metrics.Margin ), BoxHeight };
+    const Maths::FVec2f BarSize  = { Style.Metrics.SuggestionBar, BoxHeight };
+    const Float32 TextTop        = InTop + ( Style.Metrics.Margin * 0.5F );
 
     Builder.AddRect( Position, Size, Style.Theme.Suggestion );
     Builder.AddRect( Position, BarSize, Style.Theme.Accent );
-    Builder.AddText( TextPosition, Text, Style.Theme.Text );
+
+    /** NOTE: The candidate the cycle is on shows inverted, as menu selection does. */
+    const USize SelectedRow =
+        InScene.SuggestionIndex >= First and InScene.SuggestionIndex < First + Shown ? InScene.SuggestionIndex - First : RowCount;
+    for ( USize Row = 0ULL; Row < RowCount; ++Row )
+    {
+        const Float32 RowTop  = TextTop + ( static_cast<Float32>( Row ) * RowHeight );
+        const Bool bSelected  = Row == SelectedRow;
+        const Bool bCandidate = Row < Shown;
+        if ( bSelected )
+        {
+            Builder.AddRect( { 0.0F, RowTop }, { Size.X, RowHeight }, Style.Theme.Accent );
+        }
+        const FStringView RowText = bCandidate ? FStringView( Named[Row] ) : FStringView( More );
+        Builder.AddText( { Style.Metrics.Margin, RowTop }, RowText, bSelected ? Style.Theme.Suggestion : Style.Theme.Text );
+    }
 }

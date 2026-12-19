@@ -26,6 +26,7 @@
 #include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
 
+#include <View/ConsoleCompletionBrowser.hpp>
 #include <View/ConsoleCurtain.hpp>
 #include <View/ConsoleHistoryBrowser.hpp>
 #include <View/ConsoleLineEditor.hpp>
@@ -86,8 +87,8 @@ namespace DevConsole
         /** @brief Executes the text typed. */
         void Submit () noexcept;
 
-        /** @brief Extends the text before the caret as far as the candidates agree, or lists them when they do not. */
-        void CompleteInput () noexcept;
+        /** @brief Extends the text before the caret, lists the candidates, then walks through them. */
+        void CompleteInput ( Bool bInBack ) noexcept;
 
         /** @brief Shows the previous or the next line of the history in place of the text typed. */
         void BrowseHistory ( Bool bInBack ) noexcept;
@@ -104,7 +105,7 @@ namespace DevConsole
         FConsoleHistoryBrowser History;
         FConsoleCurtain Curtain;
         TOptional<FConsolePainter> Painter;
-        TVector<FString> Suggestions;
+        FConsoleCompletionBrowser Completion;
         FString Prompt = FConsolePrompt{}.Text;
         FRenderExtent3D Extent{};
         Float64 BlinkSeconds     = 0.0;

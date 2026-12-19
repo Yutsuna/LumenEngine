@@ -218,7 +218,7 @@ void Lumen::DevConsole::FConsoleViewModule::OnText ( const FInputText &InText ) 
     if ( Curtain.IsOpen() and not IsControlCodePoint( InText.CodePoint ) )
     {
         Editor.Insert( InText.CodePoint );
-        Suggestions.clear();
+        Completion.End();
         MarkEdited();
     }
 }
@@ -296,7 +296,7 @@ void Lumen::DevConsole::FConsoleViewModule::Close () noexcept
 {
     ReleaseInputCapture();
     Curtain.Close();
-    Suggestions.clear();
+    Completion.End();
     Publish( Topics::Console::VisibilityChanged, FConsoleVisibility{ .bVisible = false } );
 }
 
@@ -346,10 +346,10 @@ void Lumen::DevConsole::FConsoleViewModule::HandleKey ( const FInputKeyDown &InK
 {
     if ( InKey.Key == EKeys::Tab )
     {
-        CompleteInput();
+        CompleteInput( ( InKey.Modifiers & EModifierKey::Shift ) == EModifierKey::Shift );
         return;
     }
-    Suggestions.clear();
+    Completion.End();
 
     /**
      * NOTE: Control with Alt is AltGr, which types characters: it makes no shortcut.
@@ -448,6 +448,7 @@ void Lumen::DevConsole::FConsoleViewModule::Submit () noexcept
     const FString Line = Editor.GetText();
     Editor.Clear();
     History.End();
+    Completion.End();
     Scrollback.ScrollToLatest();
     if ( IsSpace( FStringView( Line ) ) )
     {
@@ -465,9 +466,16 @@ void Lumen::DevConsole::FConsoleViewModule::Submit () noexcept
 
 /* */
 
-void Lumen::DevConsole::FConsoleViewModule::CompleteInput () noexcept
+void Lumen::DevConsole::FConsoleViewModule::CompleteInput ( const Bool bInBack ) noexcept
 {
-    Suggestions.clear();
+    if ( Completion.IsCycling() )
+    {
+        if ( const TOptional<FString> Candidate = Completion.Step( bInBack ) )
+        {
+            Editor.ReplaceBeforeCaret( *Candidate );
+        }
+        return;
+    }
 
     const FString Typed       = Editor.GetTextBeforeCaret();
     TVector<FString> Accepted = Request( Topics::Console::Complete, Typed ).ValueOr( TVector<FString>{} );
@@ -481,7 +489,7 @@ void Lumen::DevConsole::FConsoleViewModule::CompleteInput () noexcept
     }
     else if ( Accepted.size() > 1ULL )
     {
-        Suggestions = std::move( Accepted );
+        Completion.Begin( std::move( Accepted ) );
     }
 }
 
@@ -505,13 +513,14 @@ void Lumen::DevConsole::FConsoleViewModule::BrowseHistory ( const Bool bInBack )
 void Lumen::DevConsole::FConsoleViewModule::SubmitLayer () noexcept
 {
     const FString Input = Editor.GetText();
-    const FConsoleScene Scene{ .Extent        = Extent,
-                               .Opening       = Curtain.GetOpening(),
-                               .Prompt        = Prompt,
-                               .Input         = Input,
-                               .CaretOffset   = Editor.GetTextBeforeCaret().size(),
-                               .bCaretVisible = bCaretVisible,
-                               .Suggestions   = Suggestions };
+    const FConsoleScene Scene{ .Extent          = Extent,
+                               .Opening         = Curtain.GetOpening(),
+                               .Prompt          = Prompt,
+                               .Input           = Input,
+                               .CaretOffset     = Editor.GetTextBeforeCaret().size(),
+                               .bCaretVisible   = bCaretVisible,
+                               .Suggestions     = Completion.GetCandidates(),
+                               .SuggestionIndex = Completion.GetSelection() };
     Send( Topics::Overlay::SubmitLayer, UI::FOverlayLayer{ .Name           = FString( LayerName ),
                                                            .Order          = LayerOrder,
                                                            .FontGeneration = Painter->GetFontGeneration(),

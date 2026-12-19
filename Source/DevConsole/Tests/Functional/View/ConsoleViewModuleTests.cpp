@@ -434,6 +434,46 @@ LUMEN_TEST( FConsoleViewModule_Input, TabCompletesAsFarAsItCanThenListsTheCandid
     LUMEN_CHECK_EQ( Fixture.Engine.Submit(), "Renderer.T" );
 }
 
+/* */
+
+LUMEN_TEST( FConsoleViewModule_Input, TabCyclesTheListedCandidatesAndShiftTabGoesBack )
+{
+    FViewFixture Fixture;
+    Fixture.Open();
+    Fixture.Engine.Candidates = { "Renderer.Technique", "Renderer.TargetSamples" };
+    Fixture.Engine.Type( "rend" );
+    Fixture.Engine.Press( EKeys::Tab );
+    Fixture.Engine.Press( EKeys::Tab );
+    Fixture.Engine.Press( EKeys::Tab );
+    Fixture.Engine.Press( EKeys::Tab );
+    Fixture.Engine.Press( EKeys::Tab );
+    LUMEN_CHECK_EQ( Fixture.Engine.Submit(), "Renderer.Technique" );
+
+    FViewFixture Back;
+    Back.Open();
+    Back.Engine.Candidates = { "Renderer.Technique", "Renderer.TargetSamples" };
+    Back.Engine.Type( "rend" );
+    Back.Engine.Press( EKeys::Tab );
+    Back.Engine.Press( EKeys::Tab );
+    Back.Engine.Press( EKeys::Tab, EModifierKey::Shift );
+    LUMEN_CHECK_EQ( Back.Engine.Submit(), "Renderer.TargetSamples" );
+}
+
+/* */
+
+LUMEN_TEST( FConsoleViewModule_Input, TypingAfterTheListCompletesFromTheNewText )
+{
+    FViewFixture Fixture;
+    Fixture.Open();
+    Fixture.Engine.Candidates = { "Renderer.Technique", "Renderer.TargetSamples" };
+    Fixture.Engine.Type( "rend" );
+    Fixture.Engine.Press( EKeys::Tab );
+    Fixture.Engine.Press( EKeys::Tab );
+    Fixture.Engine.Type( "x" );
+    Fixture.Engine.Press( EKeys::Tab );
+    LUMEN_CHECK_EQ( Fixture.Engine.Completed.back(), "Renderer.Tx" );
+}
+
 LUMEN_TEST( FConsoleViewModule_Input, ArrowsWalkTheHistoryOnceOutOfLines )
 {
     FViewFixture Fixture;

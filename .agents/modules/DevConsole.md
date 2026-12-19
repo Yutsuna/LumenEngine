@@ -83,6 +83,7 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 - `ConsoleCurtain`: open or not, and how far down during the travel (0.12 s).
 - `ConsoleLineEditor`: UTF-32 text and caret, several lines, word moves.
 - `ConsoleHistoryBrowser`: the walk through `Console.History`, from and back to the line being typed.
+- `ConsoleCompletionBrowser`: the walk through the candidates Tab listed, wrapping at both ends; any edit ends it.
 - `ConsoleScrollback`: bounded ring of output lines wrapped to a grid; scrolled up, the rows on screen stay put
   while new lines arrive.
 - `ConsoleTextLayout`: counting cells and wrapping UTF-8 text.
@@ -92,14 +93,15 @@ Nested executions are bounded. The view and the log sink are unchanged by script
   `Theme` flavor to a built-in theme.
 - `ConsolePainter`: lays the scene out with `UI::FOverlayBuilder` (output, scroll bar, input line, caret,
   suggestions) over 40 % of the logical window, using the logical metrics of its `FConsoleStyle` (vertical
-  curtain and input gradients as single quads, accent-to-secondary edge). It contains layout only. The view follows
-  `Window.Metrics`: an open console reacquires the font and rebuilds the painter when content scale changes, while a
-  closed console stays lazy and rebuilds on its next opening.
+  curtain and input gradients as single quads, accent-to-secondary edge). The suggestion box shows the candidate
+  the cycle is on inverted and follows it when there are more than `MaxSuggestionRows` candidates. It contains
+  layout only. The view follows `Window.Metrics`: an open console reacquires the font and rebuilds the painter
+  when content scale changes, while a closed console stays lazy and rebuilds on its next opening.
 
 | Key | Effect |
 | --- | --- |
 | Enter / Shift+Enter | Run the text / start a new line of it |
-| Tab | Complete as far as the candidates agree, or list them |
+| Tab / Shift+Tab | Complete as far as the candidates agree, list them, then cycle the text through the candidates (backwards with Shift) |
 | Up / Down | Previous or next line of the text, then of the history |
 | Page Up / Page Down, wheel | Scroll the output |
 | Left / Right, Home / End, Ctrl+Left / Ctrl+Right | Move by character, line, word |
@@ -108,8 +110,9 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 
 ## Tests (`Source/DevConsole/Tests/Functional/`)
 
-`View/`: one suite per piece of the view, `ConsoleStyleTests.cpp` (theme role mapping, default style, every
-flavor), and `ConsoleViewModuleTests.cpp`, the view on a headless bus against a played console, overlay and input.
+`View/`: one suite per piece of the view (including `ConsoleCompletionBrowserTests.cpp`), `ConsoleStyleTests.cpp`
+(theme role mapping, default style, every flavor), and `ConsoleViewModuleTests.cpp`, the view on a headless bus
+against a played console, overlay and input.
 
 `Console/`: history, log sink and completion unit tests; `RuntimeSettingsTests.cpp` drives the real Runtime
 through Lua and checks the services remain available without a console. `DevConsoleModuleTests.cpp` composes

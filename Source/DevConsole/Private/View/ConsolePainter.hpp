@@ -43,6 +43,7 @@ namespace DevConsole
         USize CaretOffset  = 0ULL;          /**< In bytes of Input. */
         Bool bCaretVisible = true;          /**< Off half of the time: the caret blinks. */
         TSpan<const FString> Suggestions{}; /**< What Tab listed; empty shows no box. */
+        USize SuggestionIndex = 0ULL;       /**< The candidate the cycle is on; Suggestions.size() while none is. */
     };
 
     /**
