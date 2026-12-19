@@ -75,7 +75,7 @@ Lumen::Scripting::FScriptingModule::FScriptingModule ( Runtime::FEngineBus &InBu
 Lumen::Scripting::FScriptingModule::FScriptingModule ( Runtime::FEngineBus &InBus,
                                                        const Runtime::FEngineConfig &InConfig,
                                                        Filesystem::IFileSystem &InFileSystem ) noexcept
-    : FEngineModule( InBus ), Settings( InConfig, GetName() ),
+    : FEngineModule( InBus, LUMEN_MODULE_NAME ), Settings( InConfig, GetName() ),
       Contexts( InFileSystem, Languages, MakeContextSettings( *Settings ) ),
       Mods( InBus, InFileSystem, Contexts, MakeModSettings( *Settings, InConfig.RuntimeConfig.bEnableHotReload ) ),
       Repl( InBus, Contexts, Mods, Settings->ConsoleLanguage ), ConsoleCommands( InBus, Languages ), ModCommands( Mods ),
