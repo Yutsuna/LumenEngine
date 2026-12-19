@@ -30,8 +30,9 @@
   game entry point. It owns only pre-launch and the transfer to Runtime, not the frame loop.
 - `Game/Game.hpp`: game SDK facade: typed actors, world and render leases, input actions,
   orbit service, module base and bootstrap registration. Engine modules continue to use
-  precise includes. The game build definition supplies `LUMEN_MODULE_NAME`, consumed by
-  the single-argument `FEngineModule` constructor to name the module and its owned logger.
+  precise includes. The game build definition supplies `LUMEN_MODULE_NAME`, consumed as the
+  default module name of the `FEngineModule` constructor (expanded at the call site, in the
+  calling module's translation unit) to name the module and its owned logger.
 
 ## Private surface
 
