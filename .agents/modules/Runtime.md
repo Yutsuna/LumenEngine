@@ -49,10 +49,13 @@
   naming no linked plugin is only warned about. A module holds its settings in a `TPluginSettings<TSection>`,
   which reads them at construction; `OnStartImpl` begins with `LUMEN_TRY( Settings.GetStatus() )`.
 - `Services/ConsoleService.hpp`: the developer console contract only (`Execute`, `Complete`, `History`,
-  `Output`, `Clear`, `Toggle`, `VisibilityChanged`, `PromptChanged`); the provider is the `DevConsole` plugin.
+  `Output`, `Clear`, `Toggle`, `VisibilityChanged`, `PromptChanged`, `SetTheme`, `ThemeChanged`, and the
+  public `EConsoleTheme`); the provider is the `DevConsole` plugin.
   `Execute` evaluates Lua through `Scripting.Execute`; no variable or command registry exists. `History`
   answers executed lines oldest first, `Complete` returns whole replacement lines and `PromptChanged`
   carries `lua>` or the attached mod's prompt. `Clear` is an ordinary scriptable command that a view consumes.
+  `SetTheme` is a validating request returning the applied flavor (`Latte`, `Frappe`, `Macchiato`, `Mocha`)
+  and publishing the retained `ThemeChanged` event the view follows.
 - `Services/RuntimeService.hpp`: `Runtime.GetLoopSettings`, `SetLoopSettings` and `GetStatistics`. Loop
   settings carry `MaxFrameRate` and `MaxFrameTime`; the setter validates both and returns the applied struct.
   Statistics are a reflected `FRuntimeStat`, not a preformatted string. These services need no console.

@@ -31,6 +31,18 @@ enum class EConsoleLineKind : UInt8
 };
 
 /**
+ * @enum EConsoleTheme
+ * @brief The Catppuccin flavor the console view draws with.
+ */
+enum class EConsoleTheme : UInt8
+{
+    Latte,
+    Frappe,
+    Macchiato,
+    Mocha,
+};
+
+/**
  * @struct FConsoleOutputLine
  * @brief One line appended to the console.
  */
@@ -74,6 +86,24 @@ struct FConsoleToggle final
 struct FConsolePrompt final
 {
     FString Text = "lua>";
+};
+
+/**
+ * @struct FConsoleThemeRequest
+ * @brief Payload of Console.SetTheme: the Catppuccin flavor to draw with from now on.
+ */
+struct FConsoleThemeRequest final
+{
+    EConsoleTheme Theme = EConsoleTheme::Mocha;
+};
+
+/**
+ * @struct FConsoleThemeChanged
+ * @brief Retained: the Catppuccin flavor the console view draws with.
+ */
+struct FConsoleThemeChanged final
+{
+    EConsoleTheme Theme = EConsoleTheme::Mocha;
 };
 
 /**
@@ -129,6 +159,17 @@ namespace Topics
         /** @brief Opens or closes the console view. */
         inline constexpr Runtime::TBusCommandTopic<FConsoleToggle> Toggle = {
             .Name = "Console.Toggle",
+        };
+
+        /** @brief Validates and applies the Catppuccin flavor of the console view, then returns it. */
+        inline constexpr Runtime::TBusRequestTopic<FConsoleThemeRequest, Script::TScriptResult<EConsoleTheme>> SetTheme = {
+            .Name = "Console.SetTheme",
+        };
+
+        /** @brief Retained: the flavor the console view draws with. */
+        inline constexpr Runtime::TBusEventTopic<FConsoleThemeChanged> ThemeChanged = {
+            .Name      = "Console.ThemeChanged",
+            .Retention = Runtime::EBusTopicRetention::Latest,
         };
 
         /** @brief Retained view state. */
