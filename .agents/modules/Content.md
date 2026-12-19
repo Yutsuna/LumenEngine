@@ -19,7 +19,7 @@ Content under `Public/Lumen/`:
   backend). `Maths.lua`: vector and 4x4 matrix helpers, no engine call. A matrix
   is an array of 4 columns of 4 numbers, the form the engine reads and writes (checked by the `LuaStdTests` of
   `Scripting`).
-- `ModTemplate/`: the skeleton copied by `mod.new`: `mod.toml` (reflected
+- `ModTemplate/`: the skeleton copied by `Mod.New`: `mod.toml` (reflected
   `FModDescriptor` schema; `@ModName@` is the placeholder to substitute) and the
   entry script `Main.lua` (`OnLoad` / `OnUpdate` / `OnUnload`).
 

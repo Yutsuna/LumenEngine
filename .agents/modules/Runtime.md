@@ -48,25 +48,14 @@
   `ReadPluginConfig( Config, Name, Section )`: unknown keys inside a section are errors, a section
   naming no linked plugin is only warned about. A module holds its settings in a `TPluginSettings<TSection>`,
   which reads them at construction; `OnStartImpl` begins with `LUMEN_TRY( Settings.GetStatus() )`.
-- `Services/ConsoleService.hpp`: the developer console contract only (`Console.RegisterVariable`,
-  `RegisterCommand`, `RegisterScriptCommand`, `UnregisterOwner`, `Execute`, `Complete`, `History`, `Output`, `Clear`,
-  `Toggle`, `VisibilityChanged`, `PromptChanged`); the provider is the `DevConsole` plugin (`modules/DevConsole.md`). `Clear` (`FConsoleClear`) is
-  sent by the `clear` command so a view drops what it shows. `RegisterScriptCommand` (`FConsoleScriptCommand`) is
-  `RegisterCommand` for a handler that is a script function. `History` answers the executed lines, oldest first. `Complete` answers what Tab offers for a line (whole
-  replacement lines); `PromptChanged` (`Latest`, `FConsolePrompt`, `>` by default) carries what the input line shows
-  before the text, which follows the input mode below. `EConsoleFlags::RawLine` marks a command that takes the rest
-  of the line as written (a script chunk: no tokens, quotes or `;`), so it must start the line; typed alone, with a
-  `GetPrompt` in its registration, it puts the console in an **input mode** where every line is that command's text
-  until `.exit`. `Complete` of a registration completes the text of such a command.
-- `Console/ConsoleRegistrar.hpp`: how a module exposes state, included only by modules that do:
-  `FConsoleRegistrar Console{ GetProviderScope() };` then `Console.Variable( Name, Help, Self,
-  Getter[, Setter] )`, `Console.Command( Name, Help, Self, Handler )` and, for a script-like command,
-  `Console.RawCommand( Name, Help, Self, Handler( FStringView Text ), Prompt, Complete )`. Without effect when no
-  console responds, released on stop. `Console/ConsoleArguments.hpp` is its untyped half, compiled
-  once. `FConsoleNoArguments` is the argument type of a command that takes none.
-  Values cross through `Script`; command arguments are the fields of a reflected struct, bound by
-  `Field=Value` (any case, `Field.Member=Value`) or by position, and a `{...}`/`[...]` literal reaches
-  structured fields. Unknown names, extra tokens and unknown enumerators are refused.
+- `Services/ConsoleService.hpp`: the developer console contract only (`Execute`, `Complete`, `History`,
+  `Output`, `Clear`, `Toggle`, `VisibilityChanged`, `PromptChanged`); the provider is the `DevConsole` plugin.
+  `Execute` evaluates Lua through `Scripting.Execute`; no variable or command registry exists. `History`
+  answers executed lines oldest first, `Complete` returns whole replacement lines and `PromptChanged`
+  carries `lua>` or the attached mod's prompt. `Clear` is an ordinary scriptable command that a view consumes.
+- `Services/RuntimeService.hpp`: `Runtime.GetLoopSettings`, `SetLoopSettings` and `GetStatistics`. Loop
+  settings carry `MaxFrameRate` and `MaxFrameTime`; the setter validates both and returns the applied struct.
+  Statistics are a reflected `FRuntimeStat`, not a preformatted string. These services need no console.
 - `Errors/RuntimeError.hpp`: structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
 - `Errors/RuntimeErrorConversion.hpp`: exhaustive `ConvertError` overloads into `FRuntimeError`
@@ -127,7 +116,7 @@
   `FProviderScope::Register( …, Context )` is `RegisterWithProvider` plus ownership of the context the
   provider points to. A new service adds its own registrar class; it adds nothing to `FEngineModule`.
   `FProviderScope::Release( ReleaseTopic )` sends that release early: a provider registering with
-  itself (the console and its builtins) calls it from `OnStopImpl`, while it still listens, because the
+  itself calls it from `OnStopImpl`, while it still listens, because the
   automatic release goes out after its subscriptions are gone and would be dropped. On the provider's side,
   `RequireServiceOwner( Context, Topic )` (`Services/ServiceOwner.hpp`) gives the owner to record, and refuses a
   request without a caller, which nobody could release.
@@ -226,11 +215,11 @@
   (`ShaderFailed` by name without a provider), whatever the starting technique. Raster draws with the shader set of a
   `Shader` material: a session whose materials are all `Surface` has none and shows nothing in raster, which is why
   `PathTracingGame` leaves the mask at its default. `Renderer.SetTechnique`
-  (command, `FRenderTechniqueRequest`: technique + `FPathTracingDesc`) is validated by the provider against the
-  session's allowed set and a refusal is logged; `Renderer.TechniqueChanged` (`Latest`, `FRenderTechniqueState`)
-  carries the render thread's technique (a frame behind a request), what the session allows and the last accepted
-  budget (kept while raster runs), is published on open, on change and with `bSessionOpen` false on close, and is
-  what every client reads instead of polling the status. Requesting path tracing again with another budget restarts
+  (request, `FRenderTechniqueRequest`: technique + `FPathTracingDesc`) is validated synchronously by the provider
+  and returns the accepted state or a structured refusal. `Renderer.GetTechnique` reads the latest published state.
+  `Renderer.TechniqueChanged` (`Latest`, `FRenderTechniqueState`) carries the render thread's technique (a frame
+  behind a request), what the session allows and the last accepted budget (kept while raster runs), is published on
+  open, on change and with `bSessionOpen` false on close. Requesting path tracing again with another budget restarts
   the accumulation.
   Post-features: `Renderer.AddPostFeature` (request, `FRenderPostFeatureDesc{Name, Order, Feature}`, native-only
   as the feature is a C++ object) returns a copyable `FRenderPostFeatureHandle` lease. The provider keeps one
@@ -350,23 +339,14 @@
   resolves the path tracing shader set from the shader provider for PT sessions, and forwards
   live `RenderStateChanged` publications for the session's world to `RequestEnvironmentUpdate`.
 
-- `FEngineRendererSettingsModule` is the renderer's console surface, a client of the provider like any module: it
-  follows `Renderer.TechniqueChanged` and acts through `Renderer.SetTechnique`, owning no renderer state. It
-  registers `Renderer.Technique` and `Renderer.PathTracing.{MaxBounces, TargetSamples, bDenoise, bAutoExposure,
-  Exposure}`. A write with no session fails `Unavailable` (reads return the defaults: a getter has no error channel);
-  a technique outside the session's allowed set fails `Rejected` naming it; an out-of-range budget fails
-  `InvalidArguments`. A write is read back at once, before the render thread reports the switch. Editing the budget
-  while raster runs only keeps it for the next switch. Composed right after
-  the Runtime settings, for the same reason.
-- `FEngineRuntimeSettingsModule` is the Runtime's own console surface. It registers
-  `RenderingConfig.MaxFrameRate` and `RuntimeConfig.MaxFrameTime` as variables **on the configuration
-  fields themselves** (one name for the command line and the console; the configuration stays what is
-  running), plus `quit` (`Engine.ExitRequested`) and `stat` (frame count, last and averaged frame
-  milliseconds, latest `Renderer.FrameCompleted` as JSON). `MaxFrameTime` must stay positive and finite.
-  `FEngineRuntime::ComposePlugins` inserts it right after the plugins, before client modules:
-  a module that registers console state at its own start must come after the console provider, and it
-  stops (releasing its entries) while the console still listens. Providers earlier in the list (Input,
-  World, Renderer…) therefore cannot register variables at start; give them a later module like this one.
+- `FEngineRendererModule` owns `Renderer.GetTechnique` and the `SetTechnique` request directly on its active
+  session. With no session a read returns the default state and a write fails `NotRunning`; invalid techniques
+  and budgets return their `FRendererError` to native and script callers instead of only logging it.
+- `FEngineRuntimeSettingsModule` provides `Runtime.GetLoopSettings`, `SetLoopSettings` and `GetStatistics`.
+  Settings are applied **to the configuration fields themselves** read by the loop; `MaxFrameTime` must stay
+  positive and finite. Statistics count frames, keep last/average milliseconds and retain the latest
+  `Renderer.FrameCompleted`. `FEngineRuntime::ComposePlugins` inserts the module before client modules, but
+  its services have no console dependency.
 - `Internal::FEngineRuntimeLoop` owns the ordered frame publication, fixed-step
   alpha accumulation, frame-rate pacing and OS exit-signal polling. It reads
   `RenderingConfig.MaxFrameRate` and `RuntimeConfig.MaxFrameTime` by reference every frame, so a live
@@ -421,16 +401,10 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Engine/EngineModuleAttachTests.cpp`: next-frame start, full removal and
   name reuse, taken names, provider detach refusal, isolated wiring failure, factory request,
   self-detach and scoped bus validation.
-- `Tests/Functional/Renderer/RendererTechniqueTests.cpp`: the console surface against a played provider
-  (unavailable, rejected, kept budget, resend while path tracing, range) and the real provider on the headless
-  device: announce on open, default allowed set, config switch off, `ShaderFailed` without provider, Raster to
-  path tracing and back, immediate budget announcement, close announcement.
-- `Tests/Functional/Console/ConsoleStub.hpp`: `Tests::FConsoleStub`, the console provider played by tests of modules
-  that register console state.
-- `Tests/Functional/Console/ConsoleRegistrarTests.cpp`: variables and commands through a stub
-  provider: marshaling, refusals, argument binding, release on stop, absent console; a raw-line command
-  (one token as written, `RawLine` flag, prompt, completion).
-- `Tests/Functional/Console/ConsoleArgumentsTests.cpp`: tokens to the argument document.
+- `Tests/Functional/Renderer/RendererTechniqueTests.cpp`: the typed request service with no session and on
+  the real headless provider: default and accepted states, refusals, announce on open, default allowed set,
+  config switch off, `ShaderFailed` without provider, Raster to path tracing and back, immediate budget
+  announcement and close announcement.
 - `Tests/Functional/Engine/ScriptBridgeTests.cpp`: the headless providers driven by name only:
   topic listing and schemas, request/send/subscribe, lease release, spawn and post by name.
 - `Tests/Functional/Engine/OwnedRegistryTests.cpp`: sharing, collisions, casing, release
