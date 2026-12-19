@@ -68,11 +68,6 @@ namespace Runtime
 
         /**
          * @brief Names the module InName, or the calling module's build name when omitted.
-         * @details The default expands at each call site, in the calling module's translation
-         *          unit (`LUMEN_MODULE_NAME` from its Meson definition, "Game" without one), so
-         *          the single definition stays identical in every module. An inline body reading
-         *          the macro would keep whichever copy the linker picks, naming modules alike
-         *          whenever nothing inlines it (unoptimized builds).
          */
         explicit FEngineModule ( FEngineBus &InBus,
 #if defined( LUMEN_MODULE_NAME )
