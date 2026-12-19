@@ -1,12 +1,13 @@
 /**
  * @file RuntimeSettingsTests.cpp
- * @brief The Runtime's own console surface, driven through a real headless run with the console plugin composed.
+ * @brief Runtime services driven through real Lua and directly through the bus in a headless run.
  */
 
 #include <Engine/EngineModule.hpp>
 #include <Engine/EngineRuntime.hpp>
 #include <Parser/ParserPath.hpp>
 #include <Services/ConsoleService.hpp>
+#include <Services/RuntimeService.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
@@ -15,14 +16,13 @@ namespace Lumen
 namespace
 {
 
-    /** @brief What the driver saw; owned by the test because the Runtime destroys its modules when the run ends. */
     struct FDriverLog final
     {
         TVector<Script::TScriptResult<FString>> Answers;
+        TOptional<Runtime::FRuntimeLoopSettings> DirectSettings;
         UInt64 QuitFrame = 0ULL;
     };
 
-    /** @brief A client module issuing console lines at chosen frames, the way a view or a script would. */
     class FDriverModule final : public Runtime::FEngineModule
     {
     public:
@@ -49,35 +49,42 @@ namespace
             Log.Answers.push_back( Reply ? std::move( *Reply ) : Script::TScriptResult<FString>( FString{} ) );
         }
 
+        void ReadDirectly () noexcept
+        {
+            const auto Reply = Request( Topics::Runtime::GetLoopSettings, Runtime::FRuntimeServiceQuery{} );
+            if ( Reply )
+            {
+                Log.DirectSettings.Emplace( *Reply );
+            }
+        }
+
         void OnUpdate ( const Runtime::FBusFrameTick & ) noexcept
         {
             ++Frame;
             if ( Frame == 1ULL )
             {
-                Run( "RenderingConfig.MaxFrameRate" );        /* 0 */
-                Run( "RuntimeConfig.MaxFrameTime 0" );        /* 1: refused */
-                Run( "RuntimeConfig.MaxFrameTime 0.25" );     /* 2 */
-                Run( "RuntimeConfig.MaxFrameTime" );          /* 3 */
-                Run( "set RenderingConfig.WindowWidth 800" ); /* 4: not live */
-                Run( "stat" );                                /* 5 */
+                ReadDirectly();
+                Run( "(Lumen.Runtime.GetLoopSettings {}).MaxFrameRate" );
+                Run( "Lumen.Runtime.SetLoopSettings { MaxFrameRate = 0, MaxFrameTime = 0 }" );
+                Run( "Lumen.Runtime.SetLoopSettings { MaxFrameRate = 0, MaxFrameTime = 0.25 }" );
+                Run( "(Lumen.Runtime.GetLoopSettings {}).MaxFrameTime" );
+                Run( "Lumen.Runtime.GetStatistics {}" );
             }
             else if ( Frame == 2ULL )
             {
-                Run( "RenderingConfig.MaxFrameRate 50" ); /* 6 */
-                Run( "RenderingConfig.MaxFrameRate" );    /* 7 */
+                Run( "Lumen.Runtime.SetLoopSettings { MaxFrameRate = 50, MaxFrameTime = 0.25 }" );
+                Run( "(Lumen.Runtime.GetLoopSettings {}).MaxFrameRate" );
             }
             else if ( Frame == 12ULL )
             {
                 Log.QuitFrame = Frame;
-                Run( "quit" ); /* 8 */
+                Run( "Lumen.Engine.ExitRequested {}" );
             }
         }
 
         FDriverLog &Log;
         UInt64 Frame = 0ULL;
     };
-
-    /* */
 
     [[nodiscard]] Runtime::FEngineConfig MakeHeadlessConfig () noexcept
     {
@@ -90,7 +97,7 @@ namespace
 
 } // namespace
 
-LUMEN_TEST( RuntimeSettings, TheConsoleEditsTheLoopAndQuitEndsTheRun )
+LUMEN_TEST( RuntimeSettings, LuaEditsTheLoopAndExitRequestedEndsTheRun )
 {
     FDriverLog Log;
     Runtime::FEngineRuntime Engine( MakeHeadlessConfig() );
@@ -98,39 +105,23 @@ LUMEN_TEST( RuntimeSettings, TheConsoleEditsTheLoopAndQuitEndsTheRun )
 
     auto Summary = Engine.Run();
     LUMEN_CHECK_HAS_VALUE( Summary );
-    LUMEN_CHECK_EQ( Log.Answers.size(), 9ULL );
-    if ( Log.Answers.size() != 9ULL )
+    LUMEN_CHECK_EQ( Log.Answers.size(), 8ULL );
+    if ( Log.Answers.size() != 8ULL )
     {
         return;
     }
 
-    /** NOTE: Variables answer under their configuration path, with the value the loop is running with. */
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[0] );
-    LUMEN_CHECK_EQ( *Log.Answers[0], FString( "RenderingConfig.MaxFrameRate = 0" ) );
-
+    LUMEN_CHECK_EQ( *Log.Answers[0], FString( "0" ) );
     LUMEN_CHECK_HAS_ERROR( Log.Answers[1] );
     LUMEN_CHECK_TRUE( Log.Answers[1].Error().Code == Script::EScriptErrorCode::InvalidArguments );
-
     LUMEN_CHECK_HAS_VALUE( Log.Answers[2] );
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[3] );
-    LUMEN_CHECK_EQ( *Log.Answers[3], FString( "RuntimeConfig.MaxFrameTime = 0.25" ) );
-
-    LUMEN_CHECK_HAS_ERROR( Log.Answers[4] );
-    LUMEN_CHECK_TRUE( Log.Answers[4].Error().Code == Script::EScriptErrorCode::RequiresRestart );
-
+    LUMEN_CHECK_EQ( *Log.Answers[3], FString( "0.25" ) );
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[4] );
+    LUMEN_CHECK_TRUE( Log.Answers[4]->find( "FrameCount" ) != FString::npos );
     LUMEN_CHECK_HAS_VALUE( Log.Answers[5] );
-    LUMEN_CHECK_TRUE( Log.Answers[5]->find( "FrameCount" ) != FString::npos );
-
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[6] );
+    LUMEN_CHECK_EQ( *Log.Answers[6], FString( "50" ) );
     LUMEN_CHECK_HAS_VALUE( Log.Answers[7] );
-    LUMEN_CHECK_EQ( *Log.Answers[7], FString( "RenderingConfig.MaxFrameRate = 50" ) );
 
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[8] );
-
-    /**
-     * NOTE: quit ended the run at its own frame, long before MaxFrames, and the live 50 Hz cap held the
-     *       eleven frames since it was set to at least 0.2 s (a lower bound: pacing never releases early).
-     */
     if ( Summary )
     {
         LUMEN_CHECK_EQ( Summary->FrameCount, Log.QuitFrame );
@@ -139,7 +130,7 @@ LUMEN_TEST( RuntimeSettings, TheConsoleEditsTheLoopAndQuitEndsTheRun )
     }
 }
 
-LUMEN_TEST( RuntimeSettings, TheRuntimeRegistersNothingWithoutAConsole )
+LUMEN_TEST( RuntimeSettings, ServicesRemainAvailableWithoutAConsole )
 {
     Runtime::FEngineConfig Config  = MakeHeadlessConfig();
     Config.PluginConfigs           = Parser::FParserValue::MakeObject();
@@ -150,9 +141,9 @@ LUMEN_TEST( RuntimeSettings, TheRuntimeRegistersNothingWithoutAConsole )
     FDriverLog Log;
     Runtime::FEngineRuntime Engine( std::move( Config ) );
     LUMEN_CHECK_HAS_VALUE( Engine.AddModule( MakeUnique<FDriverModule>( Engine.GetBus(), Log ) ) );
-
-    /** NOTE: The run still succeeds: the registrations are optional and degrade to no-ops. */
     LUMEN_CHECK_HAS_VALUE( Engine.Run() );
+    LUMEN_CHECK_TRUE( Log.DirectSettings.HasValue() );
+    LUMEN_CHECK_EQ( Log.DirectSettings->MaxFrameRate, 0U );
 }
 
 } // namespace Lumen

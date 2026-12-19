@@ -9,5 +9,6 @@ ModuleDefinition = {
     'SourceDir' : meson.current_source_dir(),
     'Private' : 'Private',
     'Tests' : 'Tests',
-    'Depends' : ['Core', 'Runtime', 'UI'],
+    'Depends' : ['Core', 'Runtime', 'UI', 'Scripting'],
+    'ExtraTestIncludeDirectories' : [include_directories('../Scripting/Private')],
 }

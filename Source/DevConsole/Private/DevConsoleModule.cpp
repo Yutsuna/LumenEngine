@@ -5,7 +5,7 @@
 
 #include <DevConsoleModule.hpp>
 
-#include <Console/ConsoleRegistrar.hpp>
+#include <Console/ConsoleFormat.hpp>
 
 #include <Filesystem/Path.hpp>
 
@@ -19,6 +19,32 @@
 #include <format>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogDevConsole, "DevConsole" );
+
+/**
+ * Private
+ */
+
+namespace
+{
+
+/** @brief Nothing for no value, the value for one, an array for several. */
+Lumen::Script::FValue ToConsoleValue ( Lumen::TVector<Lumen::Script::FValue> InValues ) noexcept
+{
+    if ( InValues.empty() )
+    {
+        return Lumen::Script::FValue::MakeString( {} );
+    }
+    if ( InValues.size() == 1ULL )
+    {
+        return std::move( InValues.front() );
+    }
+
+    Lumen::Script::FValue Array = Lumen::Script::FValue::MakeArray();
+    Array.Items                 = std::move( InValues );
+    return Array;
+}
+
+} // namespace
 
 /**
  * Public
@@ -37,15 +63,7 @@ Lumen::DevConsole::FDevConsoleModule::FDevConsoleModule ( Runtime::FEngineBus &I
                                                           const Runtime::FEngineConfig &InConfig,
                                                           Filesystem::IFileSystem &InFileSystem ) noexcept
     : FEngineModule( InBus, LUMEN_MODULE_NAME ), FileSystem( InFileSystem ), Settings( InConfig, GetName() ),
-      ConfigDocument( Parser::Serialize( InConfig ) ), Interpreter( Registry, Settings->bShowCheats ),
-      History( Settings->HistoryLines ), IntrospectionCommands( InBus, Registry, Interpreter ),
-      ConfigCommands( Registry, Interpreter, ConfigDocument ), BusCommands( InBus, GetName() ), SessionCommands( Interpreter,
-                                                                                                                 History,
-                                                                                                                 InFileSystem,
-                                                                                                                 [this] ()
-{
-    ClearOutput();
-} )
+      History( Settings->HistoryLines )
 {
     /* */
 }
@@ -64,23 +82,14 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
     }
     Advertise( Topics::Console::Output );
     Advertise( Topics::Console::Clear );
-    Advertise( Topics::Console::UnregisterOwner );
     Advertise( Topics::Console::PromptChanged, FConsolePrompt{} );
     Prompt = FConsolePrompt{}.Text;
-    Respond( Topics::Console::RegisterVariable, this, &FDevConsoleModule::OnRegisterVariable );
-    Respond( Topics::Console::RegisterCommand, this, &FDevConsoleModule::OnRegisterCommand );
-    Respond( Topics::Console::RegisterScriptCommand, this, &FDevConsoleModule::OnRegisterScriptCommand );
     Respond( Topics::Console::Execute, this, &FDevConsoleModule::OnExecute );
     Respond( Topics::Console::Complete, this, &FDevConsoleModule::OnComplete );
     Respond( Topics::Console::History, this, &FDevConsoleModule::OnHistory );
-    Subscribe( Topics::Console::UnregisterOwner, this, &FDevConsoleModule::OnUnregisterOwner );
+    Subscribe( Topics::Scripting::AttachedModChanged, this, &FDevConsoleModule::OnAttachedModChanged,
+               Runtime::EBusTopicNeed::Optional );
     Subscribe( Topics::Frame::Input, this, &FDevConsoleModule::OnFrameInput, Runtime::EBusTopicNeed::Optional );
-
-    Runtime::FConsoleRegistrar Console{ GetProviderScope() };
-    LUMEN_TRY( IntrospectionCommands.Register( Console ) );
-    LUMEN_TRY( ConfigCommands.Register( Console ) );
-    LUMEN_TRY( BusCommands.Register( Console ) );
-    LUMEN_TRY( SessionCommands.Register( Console ) );
 
     if ( not Settings->HistoryFile.empty() )
     {
@@ -104,10 +113,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
                 : std::format( "Cannot allocate the DevConsole log queue ({} entries).", Settings->LogQueueCapacity ) );
     }
 
-    /**
-     * INFO: Attached last, once nothing can fail: a failed start leaves no sink behind.
-     */
     LogRegistration = FLogger::GetInstance().AddSink( LogSink );
+    PublishPrompt();
     LUMEN_LOG_DISPLAY( LogDevConsole, "Developer console ready." );
     return {};
 }
@@ -116,17 +123,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
 
 void Lumen::DevConsole::FDevConsoleModule::OnStopImpl () noexcept
 {
-    /**
-     * INFO: The sink goes first: releasing it waits for the log calls in flight, so nothing reaches it
-     *       while the console is being emptied.
-     */
     LogRegistration.Reset();
-
-    /**
-     * INFO: The builtins were registered with this very module: they are released now, while it still
-     *       listens, since the automatic release goes out once its subscriptions are gone.
-     */
-    GetProviderScope().Release( Topics::Console::UnregisterOwner );
 
     if ( bHistoryLoaded and not Settings->HistoryFile.empty() )
     {
@@ -137,39 +134,6 @@ void Lumen::DevConsole::FDevConsoleModule::OnStopImpl () noexcept
                                Meta::EnumName( Saved.Error() ) );
         }
     }
-
-    BusCommands.ReleaseAll();
-    Registry.Clear();
-}
-
-/* */
-
-Lumen::Runtime::TRuntimeResult<void>
-Lumen::DevConsole::FDevConsoleModule::OnRegisterVariable ( const Runtime::FBusRequestContext &InContext,
-                                                           const FConsoleVariableRegistration &InRequest ) noexcept
-{
-    LUMEN_EXPECT( Owner, RequireServiceOwner( InContext, Topics::Console::RegisterVariable.Name ) );
-    return Registry.RegisterVariable( Owner, InRequest );
-}
-
-/* */
-
-Lumen::Runtime::TRuntimeResult<void>
-Lumen::DevConsole::FDevConsoleModule::OnRegisterCommand ( const Runtime::FBusRequestContext &InContext,
-                                                          const FConsoleCommandRegistration &InRequest ) noexcept
-{
-    LUMEN_EXPECT( Owner, RequireServiceOwner( InContext, Topics::Console::RegisterCommand.Name ) );
-    return Registry.RegisterCommand( Owner, InRequest );
-}
-
-/* */
-
-Lumen::Runtime::TRuntimeResult<void>
-Lumen::DevConsole::FDevConsoleModule::OnRegisterScriptCommand ( const Runtime::FBusRequestContext &InContext,
-                                                                const FConsoleScriptCommand &InRequest ) noexcept
-{
-    LUMEN_EXPECT( Owner, RequireServiceOwner( InContext, Topics::Console::RegisterScriptCommand.Name ) );
-    return Registry.RegisterScriptCommand( Owner, InRequest );
 }
 
 /* */
@@ -181,18 +145,32 @@ Lumen::DevConsole::FDevConsoleModule::OnExecute ( const Runtime::FBusRequestCont
     History.Add( InLine );
     PublishLines( EConsoleLineKind::Input, InLine );
 
-    FConsoleExecution Execution = Interpreter.Execute( InLine );
-    PublishPrompt();
-    for ( const FString &Answer : Execution.Answers )
+    auto Transport =
+        Request( Topics::Scripting::Execute,
+                 Scripting::FScriptExecuteRequest{ .Mod = {}, .Source = InLine, .ChunkName = "console", .bAsExpression = true } );
+    if ( not Transport )
+    {
+        auto Error = Script::MakeScriptFailure(
+            Script::EScriptErrorCode::Unavailable,
+            std::format( "Scripting.Execute is unavailable: {}.", Meta::EnumName( Transport.Error() ) ) );
+        PublishLines( EConsoleLineKind::Error, Error.Error().Message );
+        return Error;
+    }
+
+    auto Reply = std::move( *Transport );
+    if ( not Reply )
+    {
+        PublishLines( EConsoleLineKind::Error, Reply.Error().Message );
+        return MakeUnexpected( std::move( Reply ).Error() );
+    }
+
+    const FString Answer = FormatConsoleValue( ToConsoleValue( std::move( Reply->Values ) ) );
+    if ( not Answer.empty() )
     {
         PublishLines( EConsoleLineKind::Result, Answer );
     }
-    if ( Execution.Error )
-    {
-        PublishLines( EConsoleLineKind::Error, Execution.Error->Message );
-        return MakeUnexpected( std::move( *Execution.Error ) );
-    }
-    return JoinStrings( Execution.Answers, "\n" );
+    PublishPrompt();
+    return Answer;
 }
 
 /* */
@@ -201,7 +179,8 @@ Lumen::TVector<Lumen::FString>
 Lumen::DevConsole::FDevConsoleModule::OnComplete ( const Runtime::FBusRequestContext & /** InContext */,
                                                    const FString &InLine ) noexcept
 {
-    return Interpreter.Complete( InLine );
+    auto Reply = Request( Topics::Scripting::Complete, InLine );
+    return Reply ? std::move( *Reply ) : TVector<FString>{};
 }
 
 /* */
@@ -216,11 +195,8 @@ Lumen::DevConsole::FDevConsoleModule::OnHistory ( const Runtime::FBusRequestCont
 
 /* */
 
-void Lumen::DevConsole::FDevConsoleModule::OnUnregisterOwner ( const FServiceOwnerRelease &InOwner ) noexcept
+void Lumen::DevConsole::FDevConsoleModule::OnAttachedModChanged ( const Scripting::FAttachedMod & /** InMod */ ) noexcept
 {
-    Registry.ReleaseOwner( InOwner.Owner );
-
-    /** NOTE: The released commands may include the one of the input mode: its prompt falls back on the next line. */
     PublishPrompt();
 }
 
@@ -228,9 +204,6 @@ void Lumen::DevConsole::FDevConsoleModule::OnUnregisterOwner ( const FServiceOwn
 
 void Lumen::DevConsole::FDevConsoleModule::OnFrameInput ( const Runtime::FBusFrameTick & /** InTick */ ) noexcept
 {
-    /**
-     * INFO: At most one queue's worth per frame, so that a flood of messages cannot stall the frame.
-     */
     for ( UInt32 Drained = 0U; Drained < Settings->LogQueueCapacity; ++Drained )
     {
         const TOptional<FConsoleLogLine> Line = LogSink.Pop();
@@ -263,21 +236,16 @@ void Lumen::DevConsole::FDevConsoleModule::PublishLines ( const EConsoleLineKind
 
 /* */
 
-void Lumen::DevConsole::FDevConsoleModule::ClearOutput () noexcept
-{
-    Send( Topics::Console::Clear, FConsoleClear{} );
-}
-
-/* */
-
 void Lumen::DevConsole::FDevConsoleModule::PublishPrompt () noexcept
 {
-    FString Current = Interpreter.GetPrompt();
-    if ( Current != Prompt )
+    auto Reply = Request( Topics::Scripting::GetPrompt, Scripting::FScriptEmptyQuery{} );
+    if ( not Reply or Reply->Text == Prompt )
     {
-        Prompt = std::move( Current );
-        Publish( Topics::Console::PromptChanged, FConsolePrompt{ .Text = Prompt } );
+        return;
     }
+
+    Prompt = std::move( Reply->Text );
+    Publish( Topics::Console::PromptChanged, FConsolePrompt{ .Text = Prompt } );
 }
 
 /**

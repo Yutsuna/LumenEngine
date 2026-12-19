@@ -1,19 +1,17 @@
 /**
  * @file DevConsoleModuleTests.cpp
- * @brief Headless tests of the console provider: lines executed through the bus, as a view or a script would.
+ * @brief Headless tests of direct Lua execution through Console.Execute.
  */
-
-#include <Filesystem/File.hpp>
-#include <Filesystem/MemoryFileSystem.hpp>
 
 #include <DevConsoleModule.hpp>
 
-#include <Console/ConsoleRegistrar.hpp>
+#include <ScriptingModule.hpp>
+
+#include <Algo/Any.hpp>
+#include <HAL/PlatformTime.hpp>
 #include <Logging/Logger.hpp>
 #include <Parser/ParserPath.hpp>
 #include <Tests/UnitTest.hpp>
-
-#include <Algo/Any.hpp>
 
 namespace Lumen
 {
@@ -37,34 +35,6 @@ namespace
         .Name = "Tests.Double",
     };
 
-    struct FProbeLease final
-    {
-        Int32 Value = 42;
-    };
-
-    struct FLeaseRequest final
-    {
-        FProbeLease Lease;
-    };
-
-    struct FEmptyRequest final
-    {
-    };
-
-    inline constexpr Runtime::TBusRequestTopic<FEmptyRequest, FProbeLease> LeaseTopic = {
-        .Name = "Tests.Lease",
-    };
-
-    inline constexpr Runtime::TBusRequestTopic<FLeaseRequest, FDoubleReply> ConsumeLeaseTopic = {
-        .Name = "Tests.ConsumeLease",
-    };
-
-    struct FGreetArguments final
-    {
-        FString Name;
-    };
-
-    /** @brief A module of the game: exposes what a console is for. */
     class FClientModule final : public Runtime::FEngineModule
     {
     public:
@@ -74,115 +44,26 @@ namespace
             /* */
         }
 
-        Float32 Speed         = 2.0F;
-        Float32 Secret        = 1.0F;
-        FString Name          = "Ada";
-        TVector<Int32> Values = { 1, 2 };
-        Runtime::TRuntimeResult<void> Registration{};
+        FString LastCaller;
 
     protected:
 
         [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
         {
             Respond( DoubleTopic, this, &FClientModule::OnDouble );
-            Respond( LeaseTopic, this, &FClientModule::OnLease );
-            Respond( ConsumeLeaseTopic, this, &FClientModule::OnConsumeLease );
-
-            Runtime::FConsoleRegistrar Console{ GetProviderScope() };
-            Registration = Console.Variable( "Client.Speed", "Speed of the client.", this, &FClientModule::GetSpeed,
-                                             &FClientModule::SetSpeed );
-            if ( Registration )
-            {
-                Registration = Console.Variable( "Client.Secret", "Only with cheats.", this, &FClientModule::GetSecret,
-                                                 &FClientModule::SetSecret, EConsoleFlags::Cheat );
-            }
-            if ( Registration )
-            {
-                Registration = Console.Variable( "Client.Name", "Name of the client.", this, &FClientModule::GetName,
-                                                 &FClientModule::SetName );
-            }
-            if ( Registration )
-            {
-                Registration = Console.Variable( "Client.Values", "Values of the client.", this, &FClientModule::GetValues,
-                                                 &FClientModule::SetValues );
-            }
-            if ( Registration )
-            {
-                Registration = Console.Command( "greet", "Greets someone.", this, &FClientModule::OnGreet );
-            }
             return {};
         }
 
     private:
 
-        [[nodiscard]] FDoubleReply OnDouble ( const Runtime::FBusRequestContext &, const FDoubleRequest &InRequest ) noexcept
+        [[nodiscard]] FDoubleReply OnDouble ( const Runtime::FBusRequestContext &InContext,
+                                              const FDoubleRequest &InRequest ) noexcept
         {
+            LastCaller = InContext.Caller;
             return FDoubleReply{ .Doubled = InRequest.Value * 2 };
-        }
-
-        [[nodiscard]] FProbeLease OnLease ( const Runtime::FBusRequestContext &, const FEmptyRequest & ) noexcept
-        {
-            return FProbeLease{};
-        }
-
-        [[nodiscard]] FDoubleReply OnConsumeLease ( const Runtime::FBusRequestContext &, const FLeaseRequest &InRequest ) noexcept
-        {
-            return FDoubleReply{ .Doubled = InRequest.Lease.Value * 2 };
-        }
-
-        [[nodiscard]] FString GetName () const noexcept
-        {
-            return Name;
-        }
-
-        [[nodiscard]] Script::TScriptResult<void> SetName ( const FString &InValue ) noexcept
-        {
-            Name = InValue;
-            return {};
-        }
-
-        [[nodiscard]] TVector<Int32> GetValues () const noexcept
-        {
-            return Values;
-        }
-
-        [[nodiscard]] Script::TScriptResult<void> SetValues ( const TVector<Int32> &InValue ) noexcept
-        {
-            Values = InValue;
-            return {};
-        }
-
-        [[nodiscard]] Float32 GetSpeed () const noexcept
-        {
-            return Speed;
-        }
-
-        [[nodiscard]] Script::TScriptResult<void> SetSpeed ( const Float32 &InValue ) noexcept
-        {
-            Speed = InValue;
-            return {};
-        }
-
-        [[nodiscard]] Float32 GetSecret () const noexcept
-        {
-            return Secret;
-        }
-
-        [[nodiscard]] Script::TScriptResult<void> SetSecret ( const Float32 &InValue ) noexcept
-        {
-            Secret = InValue;
-            return {};
-        }
-
-        [[nodiscard]] Script::TScriptResult<FString> OnGreet ( const FGreetArguments &InArguments ) noexcept
-        {
-            return FString( "hello " ) + InArguments.Name;
         }
     };
 
-    /* */
-
-    /** @brief What a view is: it sends lines, and watches what the console says. */
     class FCallerModule final : public Runtime::FEngineModule
     {
     public:
@@ -192,16 +73,10 @@ namespace
             /* */
         }
 
-        struct FLine final
-        {
-            EConsoleLineKind Kind = EConsoleLineKind::Log;
-            FString Text;
-        };
-
         UInt32 ClearCount = 0U;
-        TVector<FLine> Lines;
+        FString Prompt;
+        TVector<FConsoleOutputLine> Lines;
 
-        /** @brief Runs one line like a view would: through Console.Execute. */
         [[nodiscard]] Script::TScriptResult<FString> Run ( const FStringView InLine )
         {
             auto Reply = Request( Topics::Console::Execute, FString( InLine ) );
@@ -214,25 +89,20 @@ namespace
             return Request( Topics::Console::History, FConsoleHistoryQuery{} ).ValueOr( TVector<FString>{} );
         }
 
-        [[nodiscard]] Runtime::TRuntimeResult<void> Register ( const FConsoleScriptCommand &InCommand ) noexcept
+        [[nodiscard]] TVector<FString> Complete ( const FStringView InLine )
         {
-            return CallService( Topics::Console::RegisterScriptCommand, InCommand );
-        }
-
-        [[nodiscard]] Bool CanExecute () noexcept
-        {
-            return Request( Topics::Console::Execute, FString( "help" ) ).HasValue();
+            return Request( Topics::Console::Complete, FString( InLine ) ).ValueOr( TVector<FString>{} );
         }
 
         [[nodiscard]] Bool HasLine ( const EConsoleLineKind InKind, const FStringView InText ) const noexcept
         {
-            return Algo::AnyOf( Lines, [&] ( const FLine &InLine ) noexcept -> Bool
+            return Algo::AnyOf( Lines, [InKind, InText] ( const FConsoleOutputLine &InLine ) noexcept
             {
-                return InLine.Kind == InKind and InLine.Text.find( InText ) != FString::npos;
+                return InLine.Kind == InKind and InLine.Text == InText;
             } );
         }
 
-        void Tick () noexcept
+        void TickInput ()
         {
             Publish( Topics::Frame::Input, Runtime::FBusFrameTick{} );
         }
@@ -243,6 +113,7 @@ namespace
         {
             Subscribe( Topics::Console::Output, this, &FCallerModule::OnOutput, Runtime::EBusTopicNeed::Optional );
             Subscribe( Topics::Console::Clear, this, &FCallerModule::OnClear, Runtime::EBusTopicNeed::Optional );
+            Subscribe( Topics::Console::PromptChanged, this, &FCallerModule::OnPrompt, Runtime::EBusTopicNeed::Optional );
             return {};
         }
 
@@ -250,585 +121,156 @@ namespace
 
         void OnOutput ( const FConsoleOutputLine &InLine ) noexcept
         {
-            Lines.push_back( FLine{ .Kind = InLine.Kind, .Text = InLine.Text } );
+            Lines.push_back( InLine );
         }
 
         void OnClear ( const FConsoleClear & ) noexcept
         {
             ++ClearCount;
         }
-    };
 
-    /* */
-
-    /** @brief Another module claiming a name the client already owns. */
-    class FRivalModule final : public Runtime::FEngineModule
-    {
-    public:
-
-        explicit FRivalModule ( Runtime::FEngineBus &InBus ) noexcept : FEngineModule( InBus, "Rival" )
+        void OnPrompt ( const FConsolePrompt &InPrompt ) noexcept
         {
-            /* */
-        }
-
-        Runtime::TRuntimeResult<void> Registration{};
-
-    protected:
-
-        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
-        {
-            Runtime::FConsoleRegistrar Console{ GetProviderScope() };
-            Registration = Console.Variable( "client.speed", "Mine now.", this, &FRivalModule::GetValue );
-            return {};
-        }
-
-    private:
-
-        [[nodiscard]] Float32 GetValue () const noexcept
-        {
-            return 0.0F;
+            Prompt = InPrompt.Text;
         }
     };
 
-    /* */
-
-    /** @brief What a script hands over: a function that keeps what it was called with. */
-    class FRecordingFunction final : public Script::ICallable
-    {
-    public:
-
-        TVector<Script::FValue> Arguments;
-        Script::TScriptResult<Script::FValue> Answer{ Script::FValue::MakeNull() };
-
-        [[nodiscard]] Script::TScriptResult<Script::FValue>
-        Call ( const TSpan<const Script::FValue> InArguments ) noexcept override
-        {
-            Arguments.assign( InArguments.begin(), InArguments.end() );
-            return Answer;
-        }
-    };
-
-    /* */
-
-    /** @brief The console and one client, started in the order the engine starts them. */
     struct FConsoleFixture
     {
-        explicit FConsoleFixture ( const Bool bCheats = false, const Bool bEnabled = true )
+        explicit FConsoleFixture ( const Bool bInEnabled = true )
         {
             Config.PluginConfigs = Parser::FParserValue::MakeObject();
             LUMEN_CHECK_HAS_VALUE(
-                Parser::AssignPath( Config.PluginConfigs, "DevConsole.bShowCheats", Parser::FParserValue::MakeBool( bCheats ) ) );
-            LUMEN_CHECK_HAS_VALUE(
-                Parser::AssignPath( Config.PluginConfigs, "DevConsole.bEnabled", Parser::FParserValue::MakeBool( bEnabled ) ) );
-            Console = MakeUnique<DevConsole::FDevConsoleModule>( Bus, Config, FileSystem );
+                Parser::AssignPath( Config.PluginConfigs, "DevConsole.bEnabled", Parser::FParserValue::MakeBool( bInEnabled ) ) );
+            Scripting = MakeUnique<Scripting::FScriptingModule>( Bus, Config );
+            Console   = MakeUnique<DevConsole::FDevConsoleModule>( Bus, Config );
+            LUMEN_CHECK_HAS_VALUE( Scripting->OnStart() );
             LUMEN_CHECK_HAS_VALUE( Console->OnStart() );
-            LUMEN_CHECK_HAS_VALUE( Caller.OnStart() );
             LUMEN_CHECK_HAS_VALUE( Client.OnStart() );
-            LUMEN_CHECK_HAS_VALUE( Client.Registration );
+            LUMEN_CHECK_HAS_VALUE( Caller.OnStart() );
         }
 
         ~FConsoleFixture ()
         {
-            Client.OnStop();
             Caller.OnStop();
+            Client.OnStop();
             Console->OnStop();
+            Scripting->OnStop();
         }
 
         Runtime::FEngineBus Bus;
         Runtime::FEngineConfig Config;
-        Filesystem::FMemoryFileSystem FileSystem;
+        TUniquePtr<Scripting::FScriptingModule> Scripting;
         TUniquePtr<DevConsole::FDevConsoleModule> Console;
-        FCallerModule Caller{ Bus };
         FClientModule Client{ Bus };
-    };
-
-    [[nodiscard]] Bool Mentions ( const Script::FScriptError &InError, const FStringView InText ) noexcept
-    {
-        return InError.Message.find( InText ) != FString::npos;
-    }
-
-    /** @brief Refuses command registrations once, so a failed console start can be retried. */
-    class FFlakyConsoleProvider final : public Runtime::FEngineModule
-    {
-    public:
-
-        explicit FFlakyConsoleProvider ( Runtime::FEngineBus &InBus ) noexcept : FEngineModule( InBus, "Flaky" )
-        {
-            /* */
-        }
-
-        Bool bFailCommands = true;
-
-    protected:
-
-        [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
-        {
-            Respond( Topics::Console::RegisterVariable, this, &FFlakyConsoleProvider::OnRegisterVariable );
-            Respond( Topics::Console::RegisterCommand, this, &FFlakyConsoleProvider::OnRegisterCommand );
-            return {};
-        }
-
-    private:
-
-        [[nodiscard]] Runtime::TRuntimeResult<void> OnRegisterVariable ( const Runtime::FBusRequestContext &,
-                                                                         const FConsoleVariableRegistration & ) noexcept
-        {
-            return {};
-        }
-
-        [[nodiscard]] Runtime::TRuntimeResult<void> OnRegisterCommand ( const Runtime::FBusRequestContext &,
-                                                                        const FConsoleCommandRegistration & ) noexcept
-        {
-            if ( bFailCommands )
-            {
-                return Runtime::RuntimeFailure( Runtime::ERuntimeStage::Init, Runtime::ERuntimeErrorCode::WiringError,
-                                                "Injected command collision." );
-            }
-            return {};
-        }
+        FCallerModule Caller{ Bus };
     };
 
 } // namespace
 
-namespace Script
+LUMEN_TEST( DevConsoleModule, ExpressionsStatementsAndStateUseLuaDirectly )
 {
+    FConsoleFixture Fixture;
 
-    /** @brief A probe lease is a script object so the console stashes it under a handle. */
-    template <> struct TObjectTraits<FProbeLease>
+    const auto Sum = Fixture.Caller.Run( "1 + 2" );
+    LUMEN_CHECK_HAS_VALUE( Sum );
+    LUMEN_CHECK_EQ( *Sum, FString( "3" ) );
+
+    LUMEN_CHECK_EQ( *Fixture.Caller.Run( "Answer = 21" ), FString{} );
+    const auto Doubled = Fixture.Caller.Run( "Answer * 2" );
+    LUMEN_CHECK_HAS_VALUE( Doubled );
+    LUMEN_CHECK_EQ( *Doubled, FString( "42" ) );
+
+    const auto Several = Fixture.Caller.Run( "return 1, 'two'" );
+    LUMEN_CHECK_HAS_VALUE( Several );
+    LUMEN_CHECK_TRUE( Several->find( "two" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Several->starts_with( "[" ) );
+}
+
+LUMEN_TEST( DevConsoleModule, LuaErrorsArePublishedAndACallRunsOnce )
+{
+    FConsoleFixture Fixture;
+
+    const auto Broken = Fixture.Caller.Run( "x = = 1" );
+    LUMEN_CHECK_HAS_ERROR( Broken );
+    LUMEN_CHECK_TRUE( Fixture.Caller.HasLine( EConsoleLineKind::Error, Broken.Error().Message ) );
+
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Count = 0" ) );
+    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Run( "(function () Count = Count + 1 error('boom') end)()" ) );
+    const auto Count = Fixture.Caller.Run( "Count" );
+    LUMEN_CHECK_HAS_VALUE( Count );
+    LUMEN_CHECK_EQ( *Count, FString( "1" ) );
+
+    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Run( "echo('no builtin')" ) );
+    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Run( "help()" ) );
+}
+
+LUMEN_TEST( DevConsoleModule, PrintAndTheGeneratedApiAreOrdinaryLua )
+{
+    FConsoleFixture Fixture;
+
+    LUMEN_CHECK_EQ( *Fixture.Caller.Run( "print('hello', 42)" ), FString{} );
+    LUMEN_CHECK_TRUE( Fixture.Caller.HasLine( EConsoleLineKind::Result, "hello\t42" ) );
+
+    const auto Doubled = Fixture.Caller.Run( "Lumen.Tests.Double{ Value = 4 }.Doubled" );
+    LUMEN_CHECK_HAS_VALUE( Doubled );
+    LUMEN_CHECK_EQ( *Doubled, FString( "8" ) );
+    LUMEN_CHECK_EQ( Fixture.Client.LastCaller, FString( "Console" ) );
+
+    const auto Table = Fixture.Caller.Run( "{ Value = 4, Items = { 1, 2 } }" );
+    LUMEN_CHECK_HAS_VALUE( Table );
+    LUMEN_CHECK_TRUE( Table->find( "\"Value\": 4" ) != FString::npos );
+}
+
+LUMEN_TEST( DevConsoleModule, CompletionPromptAndHistoryComeFromTheRepl )
+{
+    FConsoleFixture Fixture;
+    LUMEN_CHECK_EQ( Fixture.Caller.Prompt, FString( "lua>" ) );
+    LUMEN_CHECK_TRUE( Algo::AnyOf( Fixture.Caller.Complete( "Lum" ), [] ( const FString &InCandidate )
     {
-        static constexpr FStringView Name = "ProbeLease";
-    };
-
-} // namespace Script
-
-LUMEN_TEST( FDevConsoleModule_Variables, ReadAndWriteThroughALine )
-{
-    FConsoleFixture Fixture;
-
-    const auto Read = Fixture.Caller.Run( "Client.Speed" );
-    LUMEN_CHECK_HAS_VALUE( Read );
-    LUMEN_CHECK_TRUE( Read->find( "Client.Speed = 2" ) != FString::npos );
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Speed 7.5" ) );
-    LUMEN_CHECK_EQ( Fixture.Client.Speed, 7.5F );
-
-    const auto Refused = Fixture.Caller.Run( "Client.Speed fast" );
-    LUMEN_CHECK_HAS_ERROR( Refused );
-    LUMEN_CHECK_TRUE( Refused.Error().Code == Script::EScriptErrorCode::TypeMismatch );
-    LUMEN_CHECK_EQ( Fixture.Client.Speed, 7.5F );
-}
-
-LUMEN_TEST( FDevConsoleModule_Variables, NamesAreCaseInsensitive )
-{
-    FConsoleFixture Fixture;
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "client.SPEED 3" ) );
-    LUMEN_CHECK_EQ( Fixture.Client.Speed, 3.0F );
-}
-
-LUMEN_TEST( FDevConsoleModule_Variables, StringsKeepTheirTextAndStructuresParseAsLiterals )
-{
-    FConsoleFixture Fixture;
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Name \"123\"" ) );
-    LUMEN_CHECK_EQ( Fixture.Client.Name, "123" );
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Name true" ) );
-    LUMEN_CHECK_EQ( Fixture.Client.Name, "true" );
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "set Client.Name \"Ada Lovelace\"" ) );
-    LUMEN_CHECK_EQ( Fixture.Client.Name, "Ada Lovelace" );
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Speed \"7.5\"" ) );
-    LUMEN_CHECK_EQ( Fixture.Client.Speed, 7.5F );
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Values [4, 5, 6]" ) );
-    LUMEN_CHECK_TRUE( Fixture.Client.Values == TVector<Int32>( { 4, 5, 6 } ) );
-}
-
-LUMEN_TEST( FDevConsoleModule_Variables, CheatsAreRefusedUnlessEnabled )
-{
+        return InCandidate == "Lumen";
+    } ) );
+    LUMEN_CHECK_TRUE( Algo::AnyOf( Fixture.Caller.Complete( "x = Lumen.Te" ), [] ( const FString &InCandidate )
     {
-        FConsoleFixture Fixture;
-        const auto Refused = Fixture.Caller.Run( "Client.Secret 5" );
-        LUMEN_CHECK_HAS_ERROR( Refused );
-        LUMEN_CHECK_TRUE( Refused.Error().Code == Script::EScriptErrorCode::PermissionDenied );
-        LUMEN_CHECK_EQ( Fixture.Client.Secret, 1.0F );
-    }
-    {
-        FConsoleFixture Fixture( true );
-        LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Secret 5" ) );
-        LUMEN_CHECK_EQ( Fixture.Client.Secret, 5.0F );
-    }
+        return InCandidate == "x = Lumen.Tests";
+    } ) );
+
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "First = 1" ) );
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "First + 1" ) );
+    const TVector<FString> History = Fixture.Caller.ReadHistory();
+    LUMEN_CHECK_EQ( History.size(), 2ULL );
+    LUMEN_CHECK_EQ( History[0], FString( "First = 1" ) );
+    LUMEN_CHECK_EQ( History[1], FString( "First + 1" ) );
 }
 
-LUMEN_TEST( FDevConsoleModule_Variables, ExtraValuesAreRefused )
+LUMEN_TEST( DevConsoleModule, ClearIsAnOrdinaryServiceCall )
 {
     FConsoleFixture Fixture;
-    const auto Refused = Fixture.Caller.Run( "Client.Speed 1 2" );
-    LUMEN_CHECK_HAS_ERROR( Refused );
-    LUMEN_CHECK_TRUE( Refused.Error().Code == Script::EScriptErrorCode::InvalidArguments );
-}
-
-LUMEN_TEST( FDevConsoleModule_Commands, RunWithTheirArguments )
-{
-    FConsoleFixture Fixture;
-    const auto Answer = Fixture.Caller.Run( "greet Ada" );
-    LUMEN_CHECK_HAS_VALUE( Answer );
-    LUMEN_CHECK_EQ( *Answer, "hello Ada" );
-
-    const auto Quoted = Fixture.Caller.Run( "greet \"Ada Lovelace\"" );
-    LUMEN_CHECK_HAS_VALUE( Quoted );
-    LUMEN_CHECK_EQ( *Quoted, "hello Ada Lovelace" );
-
-    const auto TooMany = Fixture.Caller.Run( "greet Ada Lovelace" );
-    LUMEN_CHECK_HAS_ERROR( TooMany );
-    LUMEN_CHECK_TRUE( TooMany.Error().Code == Script::EScriptErrorCode::InvalidArguments );
-}
-
-LUMEN_TEST( FDevConsoleModule_Lines, UnknownNamesSuggestTheClosestOnes )
-{
-    FConsoleFixture Fixture;
-    const auto Refused = Fixture.Caller.Run( "Client.Spee" );
-    LUMEN_CHECK_HAS_ERROR( Refused );
-    LUMEN_CHECK_TRUE( Refused.Error().Code == Script::EScriptErrorCode::UnknownName );
-    LUMEN_CHECK_TRUE( Mentions( Refused.Error(), "Client.Speed" ) );
-
-    const auto Nothing = Fixture.Caller.Run( "zzz" );
-    LUMEN_CHECK_HAS_ERROR( Nothing );
-    LUMEN_CHECK_TRUE( Mentions( Nothing.Error(), "help" ) );
-}
-
-LUMEN_TEST( FDevConsoleModule_Lines, StatementsRunInOrderAndStopAtTheFirstError )
-{
-    FConsoleFixture Fixture;
-    const auto Answer = Fixture.Caller.Run( "echo \"a b\" ; echo c" );
-    LUMEN_CHECK_HAS_VALUE( Answer );
-    LUMEN_CHECK_EQ( *Answer, "a b\nc" );
-
-    const auto Failed = Fixture.Caller.Run( "Client.Speed 9 ; nope ; Client.Speed 11" );
-    LUMEN_CHECK_HAS_ERROR( Failed );
-    LUMEN_CHECK_EQ( Fixture.Client.Speed, 9.0F );
-}
-
-LUMEN_TEST( FDevConsoleModule_Output, PublishesTheEchoTheAnswersAndTheErrors )
-{
-    FConsoleFixture Fixture;
-    static_cast<void>( Fixture.Caller.Run( "echo \"one\ntwo\"" ) );
-    static_cast<void>( Fixture.Caller.Run( "nope" ) );
-
-    const TVector<FCallerModule::FLine> Expected = {
-        { .Kind = EConsoleLineKind::Input, .Text = "echo \"one" },
-        { .Kind = EConsoleLineKind::Input, .Text = "two\"" },
-        { .Kind = EConsoleLineKind::Result, .Text = "one" },
-        { .Kind = EConsoleLineKind::Result, .Text = "two" },
-        { .Kind = EConsoleLineKind::Input, .Text = "nope" },
-        { .Kind = EConsoleLineKind::Error, .Text = "unknown command or variable 'nope' (try 'help')" },
-    };
-    LUMEN_CHECK_EQ( Fixture.Caller.Lines.size(), Expected.size() );
-    for ( USize Index = 0ULL; Index < Fixture.Caller.Lines.size() and Index < Expected.size(); ++Index )
-    {
-        LUMEN_CHECK_TRUE( Fixture.Caller.Lines[Index].Kind == Expected[Index].Kind );
-        LUMEN_CHECK_EQ( Fixture.Caller.Lines[Index].Text, Expected[Index].Text );
-    }
-}
-
-LUMEN_TEST( FDevConsoleModule_Output, ClearSendsTheClearCommand )
-{
-    FConsoleFixture Fixture;
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "clear" ) );
+    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Lumen.Console.Clear {}" ) );
     LUMEN_CHECK_EQ( Fixture.Caller.ClearCount, 1U );
 }
 
-LUMEN_TEST( FDevConsoleModule_Output, RelaysTheLogOnTheNextFrame )
+LUMEN_TEST( DevConsoleModule, LogsAreRelayedOnTheNextInputFrame )
 {
-    /** NOTE: Synchronous logging, so the message has reached the sink when the call returns. */
-    FLogger::GetInstance().Shutdown();
+    FConsoleFixture Fixture;
+    LUMEN_LOG_DISPLAY( LogDevConsoleTest, "Console log relay" );
+    Bool bRelayed = false;
+    for ( UInt32 Attempt = 0U; Attempt < 100U and not bRelayed; ++Attempt )
     {
-        FConsoleFixture Fixture;
-        LUMEN_LOG_DISPLAY( LogDevConsoleTest, "marker-{}", 42 );
-        LUMEN_CHECK_FALSE( Fixture.Caller.HasLine( EConsoleLineKind::Log, "marker-42" ) );
-
-        Fixture.Caller.Tick();
-        LUMEN_CHECK_TRUE( Fixture.Caller.HasLine( EConsoleLineKind::Log, "marker-42" ) );
-        LUMEN_CHECK_TRUE( Fixture.Caller.HasLine( EConsoleLineKind::Log, "DevConsoleTest" ) );
+        HAL::FPlatformTime::Sleep( 0.001 );
+        Fixture.Caller.TickInput();
+        bRelayed = Algo::AnyOf( Fixture.Caller.Lines, [] ( const FConsoleOutputLine &InLine )
+        {
+            return InLine.Kind == EConsoleLineKind::Log and InLine.Text.find( "Console log relay" ) != FString::npos;
+        } );
     }
-    FLogger::GetInstance().Initialize();
+    LUMEN_CHECK_TRUE( bRelayed );
 }
 
-LUMEN_TEST( FDevConsoleModule_Registry, ACollisionNamesTheOwner )
+LUMEN_TEST( DevConsoleModule, DisabledConsoleAnswersNothing )
 {
-    FConsoleFixture Fixture;
-    FRivalModule Rival( Fixture.Bus );
-    LUMEN_CHECK_HAS_VALUE( Rival.OnStart() );
-    LUMEN_CHECK_HAS_ERROR( Rival.Registration );
-    LUMEN_CHECK_TRUE( Rival.Registration.Error().Message.find( "Client" ) != FString::npos );
-    Rival.OnStop();
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Speed" ) );
-}
-
-LUMEN_TEST( FDevConsoleModule_Registry, EntriesDisappearWhenTheirOwnerStops )
-{
-    FConsoleFixture Fixture;
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "greet Ada" ) );
-
-    Fixture.Client.OnStop();
-    const auto Gone = Fixture.Caller.Run( "greet Ada" );
-    LUMEN_CHECK_HAS_ERROR( Gone );
-    LUMEN_CHECK_TRUE( Gone.Error().Code == Script::EScriptErrorCode::UnknownName );
-    LUMEN_CHECK_FALSE( Fixture.Caller.Run( "Client.Speed" ).HasValue() );
-}
-
-LUMEN_TEST( FDevConsoleModule_Disabled, AnswersNothingAndRefusesNoRegistration )
-{
-    FConsoleFixture Fixture( false, false );
-    LUMEN_CHECK_HAS_VALUE( Fixture.Client.Registration );
-    LUMEN_CHECK_FALSE( Fixture.Caller.CanExecute() );
-}
-
-LUMEN_TEST( FDevConsoleModule_Disabled, PreservesTheHistoryFileOnStop )
-{
-    Runtime::FEngineBus Bus;
-    Runtime::FEngineConfig Config;
-    Config.PluginConfigs = Parser::FParserValue::MakeObject();
-    LUMEN_CHECK_HAS_VALUE(
-        Parser::AssignPath( Config.PluginConfigs, "DevConsole.bEnabled", Parser::FParserValue::MakeBool( false ) ) );
-    LUMEN_CHECK_HAS_VALUE(
-        Parser::AssignPath( Config.PluginConfigs, "DevConsole.HistoryFile", Parser::FParserValue::MakeString( "history.txt" ) ) );
-    Filesystem::FMemoryFileSystem FileSystem;
-    LUMEN_CHECK_HAS_VALUE( FileSystem.AddFile( "history.txt", "echo previous\n" ) );
-
-    DevConsole::FDevConsoleModule Console( Bus, Config, FileSystem );
-    LUMEN_CHECK_HAS_VALUE( Console.OnStart() );
-    Console.OnStop();
-
-    const auto Content = Filesystem::FFile::ReadAllText( FileSystem, Filesystem::FPath( "history.txt" ) );
-    LUMEN_CHECK_HAS_VALUE( Content );
-    LUMEN_CHECK_EQ( *Content, "echo previous\n" );
-}
-
-LUMEN_TEST( FDevConsoleModule_Start, RetriesAfterAFailedBuiltinRegistration )
-{
-    Runtime::FEngineBus Bus;
-    Runtime::FEngineConfig Config;
-    Config.PluginConfigs = Parser::FParserValue::MakeObject();
-    Filesystem::FMemoryFileSystem FileSystem;
-
-    FFlakyConsoleProvider Provider( Bus );
-    LUMEN_CHECK_HAS_VALUE( Provider.OnStart() );
-
-    DevConsole::FDevConsoleModule Console( Bus, Config, FileSystem );
-    LUMEN_CHECK_HAS_ERROR( Console.OnStart() );
-
-    Provider.bFailCommands = false;
-    LUMEN_CHECK_HAS_VALUE( Console.OnStart() );
-    Console.OnStop();
-    Provider.OnStop();
-}
-
-LUMEN_TEST( FDevConsoleModule_Builtins, HelpAndListShowWhatModulesRegistered )
-{
-    FConsoleFixture Fixture;
-
-    const auto Overview = Fixture.Caller.Run( "help" );
-    LUMEN_CHECK_HAS_VALUE( Overview );
-    LUMEN_CHECK_TRUE( Overview->find( "greet" ) != FString::npos );
-    LUMEN_CHECK_TRUE( Overview->find( "Client.Speed" ) != FString::npos );
-
-    const auto Detail = Fixture.Caller.Run( "help greet" );
-    LUMEN_CHECK_HAS_VALUE( Detail );
-    LUMEN_CHECK_TRUE( Detail->find( "Greets someone." ) != FString::npos );
-
-    const auto Listed = Fixture.Caller.Run( "list client." );
-    LUMEN_CHECK_HAS_VALUE( Listed );
-    LUMEN_CHECK_TRUE( Listed->find( "Client.Speed" ) != FString::npos );
-    LUMEN_CHECK_TRUE( Listed->find( "greet" ) == FString::npos );
-}
-
-LUMEN_TEST( FDevConsoleModule_Builtins, GetReadsTheConfigAndSetRefusesWhatNeedsARestart )
-{
-    FConsoleFixture Fixture;
-
-    const auto Read = Fixture.Caller.Run( "get RenderingConfig.MaxFrameRate" );
-    LUMEN_CHECK_HAS_VALUE( Read );
-    LUMEN_CHECK_TRUE( Read->find( "60" ) != FString::npos );
-
-    const auto Restart = Fixture.Caller.Run( "set RenderingConfig.WindowWidth 800" );
-    LUMEN_CHECK_HAS_ERROR( Restart );
-    LUMEN_CHECK_TRUE( Restart.Error().Code == Script::EScriptErrorCode::RequiresRestart );
-    LUMEN_CHECK_TRUE( Mentions( Restart.Error(), "RenderingConfig.WindowWidth" ) );
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "set Client.Speed 4" ) );
-    LUMEN_CHECK_EQ( Fixture.Client.Speed, 4.0F );
-
-    const auto Unknown = Fixture.Caller.Run( "get Not.A.Path" );
-    LUMEN_CHECK_HAS_ERROR( Unknown );
-    LUMEN_CHECK_TRUE( Unknown.Error().Code == Script::EScriptErrorCode::UnknownName );
-}
-
-LUMEN_TEST( FDevConsoleModule_Builtins, HistoryNumbersTheExecutedLines )
-{
-    FConsoleFixture Fixture;
-    static_cast<void>( Fixture.Caller.Run( "echo first" ) );
-    static_cast<void>( Fixture.Caller.Run( "echo second" ) );
-
-    const auto Shown = Fixture.Caller.Run( "history" );
-    LUMEN_CHECK_HAS_VALUE( Shown );
-    LUMEN_CHECK_TRUE( Shown->find( "echo first" ) != FString::npos );
-    LUMEN_CHECK_TRUE( Shown->find( "echo second" ) != FString::npos );
-    LUMEN_CHECK_TRUE( Shown->find( "echo first" ) < Shown->find( "echo second" ) );
-}
-
-LUMEN_TEST( FDevConsoleModule_Builtins, ExecRunsAFileSkippingCommentsAndNamesTheFailingLine )
-{
-    FConsoleFixture Fixture;
-    LUMEN_CHECK_HAS_VALUE( Fixture.FileSystem.AddFile( "ok.cfg", "// a comment\n\n# another\necho one\nClient.Speed 6\n" ) );
-    LUMEN_CHECK_HAS_VALUE( Fixture.FileSystem.AddFile( "bad.cfg", "echo fine\nnope\necho never\n" ) );
-    LUMEN_CHECK_HAS_VALUE( Fixture.FileSystem.AddFile( "loop.cfg", "exec loop.cfg\n" ) );
-
-    const auto Done = Fixture.Caller.Run( "exec ok.cfg" );
-    LUMEN_CHECK_HAS_VALUE( Done );
-    LUMEN_CHECK_TRUE( Done->find( "one" ) != FString::npos );
-    LUMEN_CHECK_EQ( Fixture.Client.Speed, 6.0F );
-
-    const auto Failed = Fixture.Caller.Run( "exec bad.cfg" );
-    LUMEN_CHECK_HAS_ERROR( Failed );
-    LUMEN_CHECK_TRUE( Mentions( Failed.Error(), "bad.cfg:2" ) );
-    LUMEN_CHECK_TRUE( Failed.Error().Code == Script::EScriptErrorCode::UnknownName );
-
-    const auto Missing = Fixture.Caller.Run( "exec absent.cfg" );
-    LUMEN_CHECK_HAS_ERROR( Missing );
-
-    const auto Looping = Fixture.Caller.Run( "exec loop.cfg" );
-    LUMEN_CHECK_HAS_ERROR( Looping );
-    LUMEN_CHECK_TRUE( Looping.Error().Code == Script::EScriptErrorCode::Rejected );
-}
-
-LUMEN_TEST( FDevConsoleModule_Call, SendsARequestByNameAndPrintsItsReply )
-{
-    FConsoleFixture Fixture;
-
-    const auto Answer = Fixture.Caller.Run( "call Tests.Double {\"Value\": 21}" );
-    LUMEN_CHECK_HAS_VALUE( Answer );
-    LUMEN_CHECK_TRUE( Answer->find( "42" ) != FString::npos );
-
-    const auto Insensitive = Fixture.Caller.Run( "call tests.double {\"Value\": 4}" );
-    LUMEN_CHECK_HAS_VALUE( Insensitive );
-    LUMEN_CHECK_TRUE( Insensitive->find( "8" ) != FString::npos );
-
-    const auto Invalid = Fixture.Caller.Run( "call Tests.Double {\"Value\": \"many\"}" );
-    LUMEN_CHECK_HAS_ERROR( Invalid );
-
-    const auto Unknown = Fixture.Caller.Run( "call Tests.Nothing" );
-    LUMEN_CHECK_HAS_ERROR( Unknown );
-    LUMEN_CHECK_TRUE( Unknown.Error().Code == Script::EScriptErrorCode::UnknownName );
-}
-
-LUMEN_TEST( FDevConsoleModule_Call, HandlesListAndReleaseRefuseWhatDoesNotExist )
-{
-    FConsoleFixture Fixture;
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "handles" ) );
-
-    const auto Refused = Fixture.Caller.Run( "release #1" );
-    LUMEN_CHECK_HAS_ERROR( Refused );
-    LUMEN_CHECK_TRUE( Refused.Error().Code == Script::EScriptErrorCode::UnknownName );
-}
-
-LUMEN_TEST( FDevConsoleModule_Call, StashesAReturnedLeaseAndResolvesItInALaterCallUntilReleased )
-{
-    FConsoleFixture Fixture;
-
-    const auto Created = Fixture.Caller.Run( "call Tests.Lease" );
-    LUMEN_CHECK_HAS_VALUE( Created );
-    LUMEN_CHECK_TRUE( Created->starts_with( "#1" ) );
-
-    const auto Listed = Fixture.Caller.Run( "handles" );
-    LUMEN_CHECK_HAS_VALUE( Listed );
-    LUMEN_CHECK_TRUE( Listed->find( "#1" ) != FString::npos );
-    LUMEN_CHECK_TRUE( Listed->find( "ProbeLease" ) != FString::npos );
-
-    const auto Consumed = Fixture.Caller.Run( "call Tests.ConsumeLease {\"Lease\": \"#1\"}" );
-    LUMEN_CHECK_HAS_VALUE( Consumed );
-    LUMEN_CHECK_TRUE( Consumed->find( "84" ) != FString::npos );
-
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "release #1" ) );
-    const auto Empty = Fixture.Caller.Run( "handles" );
-    LUMEN_CHECK_HAS_VALUE( Empty );
-    LUMEN_CHECK_EQ( *Empty, "no object is kept" );
-
-    const auto Stale = Fixture.Caller.Run( "call Tests.ConsumeLease {\"Lease\": \"#1\"}" );
-    LUMEN_CHECK_HAS_ERROR( Stale );
-    LUMEN_CHECK_TRUE( Stale.Error().Code == Script::EScriptErrorCode::TypeMismatch );
-}
-
-LUMEN_TEST( FDevConsoleModule_Call, MalformedJsonPayloadReportsItsSyntaxError )
-{
-    FConsoleFixture Fixture;
-    const auto Malformed = Fixture.Caller.Run( "call Tests.Double {\"Value\": }" );
-    LUMEN_CHECK_HAS_ERROR( Malformed );
-    LUMEN_CHECK_EQ( Malformed.Error().Code, Script::EScriptErrorCode::InvalidArguments );
-    LUMEN_CHECK_FALSE( Mentions( Malformed.Error(), "TypeMismatch" ) );
-}
-
-LUMEN_TEST( FDevConsoleModule_History, AnswersTheExecutedLinesOldestFirst )
-{
-    FConsoleFixture Fixture;
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "greet Ada" ) );
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Client.Speed" ) );
-
-    const TVector<FString> Lines = Fixture.Caller.ReadHistory();
-    LUMEN_CHECK_EQ( Lines.size(), 2ULL );
-    LUMEN_CHECK_EQ( Lines[0], FString( "greet Ada" ) );
-    LUMEN_CHECK_EQ( Lines[1], FString( "Client.Speed" ) );
-}
-
-LUMEN_TEST( FDevConsoleModule_ScriptCommands, CallTheFunctionWithOneValuePerArgument )
-{
-    FConsoleFixture Fixture;
-    const TSharedRef<FRecordingFunction> Function = MakeShared<FRecordingFunction>();
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Register( { .Name = "rainbow", .Help = "Colours.", .Run = Function } ) );
-
-    /** NOTE: A function that returns nothing prints nothing. */
-    const auto Silent = Fixture.Caller.Run( "rainbow 3 fast {\"X\":1}" );
-    LUMEN_CHECK_HAS_VALUE( Silent );
-    LUMEN_CHECK_TRUE( Silent->empty() );
-    LUMEN_CHECK_EQ( Function->Arguments.size(), 3ULL );
-    LUMEN_CHECK_TRUE( Function->Arguments[0].Kind == Parser::EValueKind::Integer );
-    LUMEN_CHECK_EQ( Function->Arguments[1].Text, FString( "fast" ) );
-    LUMEN_CHECK_TRUE( Function->Arguments[2].Kind == Parser::EValueKind::Object );
-
-    Function->Answer = Script::FValue::MakeString( "done" );
-    LUMEN_CHECK_EQ( *Fixture.Caller.Run( "rainbow" ), FString( "done" ) );
-    LUMEN_CHECK_TRUE( Function->Arguments.empty() );
-
-    Function->Answer = Script::MakeScriptFailure( Script::EScriptErrorCode::RuntimeError, "no sphere" );
-    LUMEN_CHECK_TRUE( Mentions( Fixture.Caller.Run( "rainbow" ).Error(), "no sphere" ) );
-}
-
-LUMEN_TEST( FDevConsoleModule_ScriptCommands, LastAsLongAsTheirOwner )
-{
-    FConsoleFixture Fixture;
-    const TSharedRef<FRecordingFunction> Function = MakeShared<FRecordingFunction>();
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Register( { .Name = "rainbow", .Help = "Colours.", .Run = Function } ) );
-    LUMEN_CHECK_TRUE( Fixture.Bus.Send( Topics::Console::UnregisterOwner, FServiceOwnerRelease{ .Owner = "Caller" } ) );
-
-    LUMEN_CHECK_TRUE( Fixture.Caller.Run( "rainbow" ).Error().Code == Script::EScriptErrorCode::UnknownName );
-    LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "greet Ada" ) );
-}
-
-LUMEN_TEST( FDevConsoleModule_ScriptCommands, NeedANameAFunctionAndAnOwner )
-{
-    FConsoleFixture Fixture;
-    const TSharedRef<FRecordingFunction> Function = MakeShared<FRecordingFunction>();
-    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Register( { .Name = "", .Help = "", .Run = Function } ) );
-    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Register( { .Name = "rainbow", .Help = "", .Run = {} } ) );
-    LUMEN_CHECK_HAS_ERROR( Fixture.Caller.Register( { .Name = "client.speed", .Help = "", .Run = Function } ) );
-
-    const auto Anonymous = Fixture.Bus.Request( Topics::Console::RegisterScriptCommand,
-                                                FConsoleScriptCommand{ .Name = "rainbow", .Help = "", .Run = Function } );
-    LUMEN_CHECK_HAS_VALUE( Anonymous );
-    LUMEN_CHECK_HAS_ERROR( *Anonymous );
-    LUMEN_CHECK_TRUE( Anonymous->Error().Message.find( "Console.RegisterScriptCommand" ) != FString::npos );
+    FConsoleFixture Fixture( false );
+    LUMEN_CHECK_HAS_ERROR( Fixture.Bus.Request( Topics::Console::Execute, FString( "1 + 2" ) ) );
 }
 
 } // namespace Lumen
