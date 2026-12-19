@@ -144,6 +144,17 @@ struct RUNTIME_EXPORT FRenderTechniqueState final
 };
 
 /**
+ * @struct FRenderTechniqueQuery
+ * @brief Payload of Renderer.GetTechnique.
+ */
+struct FRenderTechniqueQuery final
+{
+    /* */
+};
+
+using FSetTechniqueResult = TExpected<FRenderTechniqueState, FRendererError>;
+
+/**
  * @class FRenderSession
  * @brief Copyable session lease; the last release asks the provider to close without joining on the caller.
  */
@@ -308,12 +319,17 @@ namespace Topics
             .Name = "Renderer.AssetFailed",
         };
 
+        /** @brief Returns the latest technique state published by the open session. */
+        inline constexpr Runtime::TBusRequestTopic<FRenderTechniqueQuery, FRenderTechniqueState> GetTechnique{
+            .Name = "Renderer.GetTechnique",
+        };
+
         /**
-         * @brief Command asking the open session to run another technique without recreating the device.
-         * @details Fire-and-forget: the provider validates it against the session's allowed set and logs a
-         *          refusal; the switch lands on the render thread and is observed through TechniqueChanged.
+         * @brief Asks the open session to run another technique without recreating the device.
+         * @details The provider validates synchronously and returns the accepted state or the refusal. The effective
+         *          switch lands on the render thread and is observed through TechniqueChanged.
          */
-        inline constexpr Runtime::TBusCommandTopic<FRenderTechniqueRequest> SetTechnique{
+        inline constexpr Runtime::TBusRequestTopic<FRenderTechniqueRequest, FSetTechniqueResult> SetTechnique{
             .Name = "Renderer.SetTechnique",
         };
 

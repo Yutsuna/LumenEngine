@@ -71,7 +71,10 @@ namespace Runtime
 
         void OnTickPreRender ( const FBusFrameTick &InTick ) noexcept;
         void OnWindowState ( const FNativeWindowHandles &InHandles ) noexcept;
-        void OnSetTechnique ( const FRenderTechniqueRequest &InRequest ) noexcept;
+        [[nodiscard]] FRenderTechniqueState OnGetTechnique ( const FBusRequestContext &InContext,
+                                                             const FRenderTechniqueQuery &InQuery ) noexcept;
+        [[nodiscard]] FSetTechniqueResult OnSetTechnique ( const FBusRequestContext &InContext,
+                                                           const FRenderTechniqueRequest &InRequest ) noexcept;
         void OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept;
         [[nodiscard]] FOpenSessionResult OnOpenSession ( const FBusRequestContext &, const FRenderSessionDesc &InDesc ) noexcept;
         [[nodiscard]] FCreateGeometryResult OnCreateGeometry ( const FBusRequestContext &, const FGeometryDesc &InDesc ) noexcept;

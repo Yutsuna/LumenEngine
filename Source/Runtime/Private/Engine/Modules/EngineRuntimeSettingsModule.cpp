@@ -1,13 +1,9 @@
 /**
  * @file EngineRuntimeSettingsModule.cpp
- * @brief Console surface of the Runtime itself: live loop settings, quit and frame statistics.
+ * @brief Live runtime loop settings and statistics service.
  */
 
 #include <Engine/Modules/EngineRuntimeSettingsModule.hpp>
-
-#include <Parser/ParserJSON.hpp>
-
-#include <Services/RendererService.hpp>
 
 #include <cmath>
 #include <format>
@@ -19,7 +15,6 @@
 namespace
 {
 
-/** @brief Weight of the newest frame in the average: about the last twenty frames count. */
 constexpr Lumen::Float64 AverageFrameWeight = 0.1;
 
 } // namespace
@@ -40,19 +35,11 @@ Lumen::Runtime::FEngineRuntimeSettingsModule::FEngineRuntimeSettingsModule ( FEn
 
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntimeSettingsModule::OnStartImpl () noexcept
 {
+    Respond( Topics::Runtime::GetLoopSettings, this, &FEngineRuntimeSettingsModule::OnGetLoopSettings );
+    Respond( Topics::Runtime::SetLoopSettings, this, &FEngineRuntimeSettingsModule::OnSetLoopSettings );
+    Respond( Topics::Runtime::GetStatistics, this, &FEngineRuntimeSettingsModule::OnGetStatistics );
     Subscribe( Topics::Frame::Update, this, &FEngineRuntimeSettingsModule::OnFrameUpdate, EBusTopicNeed::Optional );
     Subscribe( Topics::Renderer::FrameCompleted, this, &FEngineRuntimeSettingsModule::OnFrameCompleted, EBusTopicNeed::Optional );
-
-    FConsoleRegistrar Console{ GetProviderScope() };
-    LUMEN_TRY( Console.Variable( "RenderingConfig.MaxFrameRate", "Frames per second the loop is paced to; 0 is uncapped.", this,
-                                 &FEngineRuntimeSettingsModule::GetMaxFrameRate,
-                                 &FEngineRuntimeSettingsModule::SetMaxFrameRate ) );
-    LUMEN_TRY( Console.Variable( "RuntimeConfig.MaxFrameTime", "Longest frame duration, in seconds, the simulation is fed.", this,
-                                 &FEngineRuntimeSettingsModule::GetMaxFrameTime,
-                                 &FEngineRuntimeSettingsModule::SetMaxFrameTime ) );
-    LUMEN_TRY( Console.Command( "quit", "Ends the run at the end of this frame.", this, &FEngineRuntimeSettingsModule::OnQuit ) );
-    LUMEN_TRY( Console.Command( "stat", "Prints frame timings and the latest renderer frame status.", this,
-                                &FEngineRuntimeSettingsModule::OnStat ) );
     return {};
 }
 
@@ -60,61 +47,38 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntimeSettingsModul
  * Private
  */
 
-Lumen::UInt32 Lumen::Runtime::FEngineRuntimeSettingsModule::GetMaxFrameRate () const noexcept
+Lumen::Runtime::FRuntimeLoopSettings
+Lumen::Runtime::FEngineRuntimeSettingsModule::OnGetLoopSettings ( const FBusRequestContext & /** InContext */,
+                                                                  const FRuntimeServiceQuery & /** InQuery */ ) noexcept
 {
-    return MaxFrameRate;
+    return FRuntimeLoopSettings{ .MaxFrameRate = MaxFrameRate, .MaxFrameTime = MaxFrameTime };
 }
 
 /* */
 
-Lumen::Script::TScriptResult<void>
-Lumen::Runtime::FEngineRuntimeSettingsModule::SetMaxFrameRate ( const UInt32 &InValue ) noexcept
+Lumen::Runtime::FRuntimeLoopSettingsResult
+Lumen::Runtime::FEngineRuntimeSettingsModule::OnSetLoopSettings ( const FBusRequestContext & /** InContext */,
+                                                                  const FRuntimeLoopSettings &InSettings ) noexcept
 {
-    MaxFrameRate = InValue;
-    return {};
-}
-
-/* */
-
-Lumen::Float64 Lumen::Runtime::FEngineRuntimeSettingsModule::GetMaxFrameTime () const noexcept
-{
-    return MaxFrameTime;
-}
-
-/* */
-
-Lumen::Script::TScriptResult<void>
-Lumen::Runtime::FEngineRuntimeSettingsModule::SetMaxFrameTime ( const Float64 &InValue ) noexcept
-{
-    /**
-     * INFO: The same rule Start applies to the configuration: the loop divides by neither, but a
-     *       non-positive clamp would freeze the simulation clock.
-     */
-    if ( not std::isfinite( InValue ) or InValue <= 0.0 ) [[unlikely]]
+    if ( not std::isfinite( InSettings.MaxFrameTime ) or InSettings.MaxFrameTime <= 0.0 ) [[unlikely]]
     {
         return Script::MakeScriptFailure(
             Script::EScriptErrorCode::InvalidArguments,
-            std::format( "RuntimeConfig.MaxFrameTime must be a positive, finite number of seconds (got {}).", InValue ) );
+            std::format( "MaxFrameTime must be a positive, finite number of seconds (got {}).", InSettings.MaxFrameTime ) );
     }
-    MaxFrameTime = InValue;
-    return {};
+
+    MaxFrameRate = InSettings.MaxFrameRate;
+    MaxFrameTime = InSettings.MaxFrameTime;
+    return InSettings;
 }
 
 /* */
 
-Lumen::Script::TScriptResult<Lumen::FString>
-Lumen::Runtime::FEngineRuntimeSettingsModule::OnQuit ( const FConsoleNoArguments & ) noexcept
+Lumen::Runtime::FRuntimeStat
+Lumen::Runtime::FEngineRuntimeSettingsModule::OnGetStatistics ( const FBusRequestContext & /** InContext */,
+                                                                const FRuntimeServiceQuery & /** InQuery */ ) noexcept
 {
-    Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
-    return FString( "Exit requested." );
-}
-
-/* */
-
-Lumen::Script::TScriptResult<Lumen::FString>
-Lumen::Runtime::FEngineRuntimeSettingsModule::OnStat ( const FConsoleNoArguments & ) noexcept
-{
-    return Parser::ToJSON( Stat );
+    return Stat;
 }
 
 /* */

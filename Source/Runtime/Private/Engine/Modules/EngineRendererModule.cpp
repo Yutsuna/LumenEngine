@@ -109,7 +109,6 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
 
     Advertise( Topics::Renderer::FrameCompleted );
     Advertise( Topics::Renderer::AssetFailed );
-    Advertise( Topics::Renderer::SetTechnique );
     Advertise( Topics::Renderer::TechniqueChanged );
 
     /**
@@ -122,7 +121,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
     Respond( Topics::Renderer::CreateMaterial, this, &FEngineRendererModule::OnCreateMaterial );
     Respond( Topics::Renderer::AddPostFeature, this, &FEngineRendererModule::OnAddPostFeature );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
-    Subscribe( Topics::Renderer::SetTechnique, this, &FEngineRendererModule::OnSetTechnique );
+    Respond( Topics::Renderer::GetTechnique, this, &FEngineRendererModule::OnGetTechnique );
+    Respond( Topics::Renderer::SetTechnique, this, &FEngineRendererModule::OnSetTechnique );
 
     /**
      * INFO: Track window state (optional: absent in headless runs) and dispatch per-frame work.
@@ -267,38 +267,45 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 /* */
 
-void Lumen::Runtime::FEngineRendererModule::OnSetTechnique ( const FRenderTechniqueRequest &InRequest ) noexcept
+Lumen::FRenderTechniqueState
+Lumen::Runtime::FEngineRendererModule::OnGetTechnique ( const FBusRequestContext & /** InContext */,
+                                                        const FRenderTechniqueQuery & /** InQuery */ ) noexcept
 {
-    /**
-     * INFO: A command has no reply, so a refusal is terminal here: the renderer validates the request
-     *       synchronously against the session's allowed set and names the cause.
-     */
+    if ( not ActiveSession.IsValid() or not ActiveSession->PublishedTechnique )
+    {
+        return FRenderTechniqueState{};
+    }
+    return *ActiveSession->PublishedTechnique;
+}
+
+/* */
+
+Lumen::FSetTechniqueResult
+Lumen::Runtime::FEngineRendererModule::OnSetTechnique ( const FBusRequestContext & /** InContext */,
+                                                        const FRenderTechniqueRequest &InRequest ) noexcept
+{
     if ( not ActiveSession.IsValid() )
     {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Technique request ignored: no render session is open." );
-        return;
+        return RendererFailure( ERendererError::NotRunning, "No render session is open." );
     }
 
     Internal::FRenderSessionState &Session = *ActiveSession;
-    const TExpected<void, FRendererError> Requested =
-        Session.Renderer.RequestTechnique( InRequest.Technique, InRequest.PathTracing );
-    if ( not Requested ) [[unlikely]]
-    {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Technique request rejected ({}): {}",
-                           Lumen::Meta::EnumName( Requested.Error().Code ), Requested.Error().Message );
-        return;
-    }
+    LUMEN_TRY( Session.Renderer.RequestTechnique( InRequest.Technique, InRequest.PathTracing ) );
 
-    /**
-     * INFO: The budget only belongs to path tracing; a raster request leaves the last one in place for
-     *       the next switch. The effective technique is published once the render thread reports it.
-     */
     if ( InRequest.Technique == ERenderTechnique::PathTracing )
     {
         Session.PathTracing = InRequest.PathTracing;
         PublishTechniqueIfChanged( Session,
                                    Session.PublishedTechnique ? Session.PublishedTechnique->Technique : InRequest.Technique );
     }
+
+    return FRenderTechniqueState{
+        .bSessionOpen       = true,
+        .Technique          = InRequest.Technique,
+        .bAllowsRaster      = Contains( Session.AllowedTechniques, ERenderTechnique::Raster ),
+        .bAllowsPathTracing = Contains( Session.AllowedTechniques, ERenderTechnique::PathTracing ),
+        .PathTracing        = Session.PathTracing,
+    };
 }
 
 /* */
