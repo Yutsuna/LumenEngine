@@ -27,15 +27,19 @@ ModuleNames += [
     'UI',
 ]
 
-if get_option('enable_console')
-    ModuleNames += [
-        'DevConsole',
-    ]
+if get_option('enable_console') and not get_option('enable_script_bridge')
+    error('enable_console requires enable_script_bridge: the console evaluates Lua through Scripting.')
 endif
 
 if get_option('enable_script_bridge')
     ModuleNames += [
         'Scripting',
+    ]
+endif
+
+if get_option('enable_console')
+    ModuleNames += [
+        'DevConsole',
     ]
 endif
 
