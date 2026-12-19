@@ -44,6 +44,33 @@ inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
 
 /* */
 
+/** @brief Keys that only set the modifiers of the key pressed with them: they edit nothing, so they end no cycle. */
+[[nodiscard]] Lumen::Bool IsModifierKey ( const Lumen::EKeys::Type InKey ) noexcept
+{
+    switch ( InKey )
+    {
+    case Lumen::EKeys::Shift:
+    case Lumen::EKeys::Control:
+    case Lumen::EKeys::Alt:
+    case Lumen::EKeys::LeftControl:
+    case Lumen::EKeys::LeftShift:
+    case Lumen::EKeys::LeftAlt:
+    case Lumen::EKeys::LeftGui:
+    case Lumen::EKeys::RightControl:
+    case Lumen::EKeys::RightShift:
+    case Lumen::EKeys::RightAlt:
+    case Lumen::EKeys::RightGui:
+    case Lumen::EKeys::LeftMeta:
+    case Lumen::EKeys::RightMeta:
+    case Lumen::EKeys::LeftHyper:
+    case Lumen::EKeys::RightHyper:
+    case Lumen::EKeys::Level5Shift:
+        return true;
+    default:
+        return false;
+    }
+}
+
 /** @brief The UI theme the configured flavor names; an out-of-range value keeps the default. */
 [[nodiscard]] const Lumen::UI::FColorTheme &ResolveConsoleTheme ( const Lumen::DevConsole::EConsoleTheme InTheme ) noexcept
 {
@@ -347,6 +374,10 @@ void Lumen::DevConsole::FConsoleViewModule::HandleKey ( const FInputKeyDown &InK
     if ( InKey.Key == EKeys::Tab )
     {
         CompleteInput( ( InKey.Modifiers & EModifierKey::Shift ) == EModifierKey::Shift );
+        return;
+    }
+    if ( IsModifierKey( InKey.Key ) )
+    {
         return;
     }
     Completion.End();

@@ -455,6 +455,8 @@ LUMEN_TEST( FConsoleViewModule_Input, TabCyclesTheListedCandidatesAndShiftTabGoe
     Back.Engine.Type( "rend" );
     Back.Engine.Press( EKeys::Tab );
     Back.Engine.Press( EKeys::Tab );
+    Back.Engine.Press( EKeys::Tab );
+    Back.Engine.Press( EKeys::LeftShift );
     Back.Engine.Press( EKeys::Tab, EModifierKey::Shift );
     LUMEN_CHECK_EQ( Back.Engine.Submit(), "Renderer.TargetSamples" );
 }
