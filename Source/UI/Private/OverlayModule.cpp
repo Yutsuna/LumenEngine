@@ -30,7 +30,7 @@ constexpr Lumen::FStringView OverlayFeatureName = "Overlay";
  */
 
 Lumen::UI::FOverlayModule::FOverlayModule ( Runtime::FEngineBus &InBus, const Runtime::FEngineConfig &InConfig ) noexcept
-    : FEngineModule( InBus ), Settings( InConfig, GetName() )
+    : FEngineModule( InBus, LUMEN_MODULE_NAME ), Settings( InConfig, GetName() )
 {
     /* */
 }
