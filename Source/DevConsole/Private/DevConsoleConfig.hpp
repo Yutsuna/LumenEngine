@@ -9,6 +9,8 @@
 
 #include <Generic/GenericApplicationInput.hpp>
 
+#include <Services/ConsoleService.hpp>
+
 #include <String/String.hpp>
 
 #include <Templates/Vector.hpp>
@@ -18,18 +20,6 @@ namespace Lumen
 
 namespace DevConsole
 {
-
-    /**
-     * @enum EConsoleTheme
-     * @brief The Catppuccin flavor the console view draws with.
-     */
-    enum class EConsoleTheme : UInt8
-    {
-        Latte,
-        Frappe,
-        Macchiato,
-        Mocha,
-    };
 
     /**
      * @struct FDevConsoleConfig
@@ -42,7 +32,7 @@ namespace DevConsole
         UInt32 LogQueueCapacity = 1024U; /**< Log messages that can wait for the next frame; later ones are dropped. */
         FString HistoryFile;             /**< Where the history is kept between runs; empty keeps it in memory only. */
 
-        EConsoleTheme Theme = EConsoleTheme::Mocha; /**< Catppuccin flavor of the view. */
+        EConsoleTheme Theme = EConsoleTheme::Latte; /**< Catppuccin flavor of the view. */
 
         /** The keys that open and close the view, by physical position: `GraveAccent` is the one above Tab on any layout. */
         TVector<EKeys::Type> ToggleKeys = { EKeys::GraveAccent };

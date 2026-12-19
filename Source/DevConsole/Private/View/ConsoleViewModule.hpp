@@ -64,6 +64,7 @@ namespace DevConsole
         void OnOutput ( const FConsoleOutputLine &InLine ) noexcept;
         void OnClear ( const FConsoleClear &InClear ) noexcept;
         void OnPromptChanged ( const FConsolePrompt &InPrompt ) noexcept;
+        void OnThemeChanged ( const FConsoleThemeChanged &InTheme ) noexcept;
         void OnToggle ( const FConsoleToggle &InToggle ) noexcept;
         void OnWindowMetrics ( const FGenericWindowMetrics &InMetrics ) noexcept;
         void OnKeyDown ( const FInputKeyDown &InKey ) noexcept;
@@ -100,6 +101,7 @@ namespace DevConsole
         void MarkEdited () noexcept;
 
         Runtime::TPluginSettings<FDevConsoleConfig> Settings;
+        EConsoleTheme Theme = EConsoleTheme::Mocha;
         FConsoleScrollback Scrollback;
         FConsoleLineEditor Editor;
         FConsoleHistoryBrowser History;

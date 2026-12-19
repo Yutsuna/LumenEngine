@@ -71,18 +71,18 @@ inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
     }
 }
 
-/** @brief The UI theme the configured flavor names; an out-of-range value keeps the default. */
-[[nodiscard]] const Lumen::UI::FColorTheme &ResolveConsoleTheme ( const Lumen::DevConsole::EConsoleTheme InTheme ) noexcept
+/** @brief The UI theme the flavor names; an out-of-range value keeps the default. */
+[[nodiscard]] const Lumen::UI::FColorTheme &ResolveConsoleTheme ( const Lumen::EConsoleTheme InTheme ) noexcept
 {
     switch ( InTheme )
     {
-    case Lumen::DevConsole::EConsoleTheme::Latte:
+    case Lumen::EConsoleTheme::Latte:
         return Lumen::UI::Themes::CatppuccinLatte;
-    case Lumen::DevConsole::EConsoleTheme::Frappe:
+    case Lumen::EConsoleTheme::Frappe:
         return Lumen::UI::Themes::CatppuccinFrappe;
-    case Lumen::DevConsole::EConsoleTheme::Macchiato:
+    case Lumen::EConsoleTheme::Macchiato:
         return Lumen::UI::Themes::CatppuccinMacchiato;
-    case Lumen::DevConsole::EConsoleTheme::Mocha:
+    case Lumen::EConsoleTheme::Mocha:
         break;
     }
     return Lumen::UI::Themes::CatppuccinMocha;
@@ -96,7 +96,8 @@ inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
 
 Lumen::DevConsole::FConsoleViewModule::FConsoleViewModule ( Runtime::FEngineBus &InBus,
                                                             const Runtime::FEngineConfig &InConfig ) noexcept
-    : FEngineModule( InBus, ConsoleViewName ), Settings( InConfig, LUMEN_MODULE_NAME ), Scrollback( Settings->ScrollbackLines )
+    : FEngineModule( InBus, ConsoleViewName ), Settings( InConfig, LUMEN_MODULE_NAME ), Theme( Settings->Theme ),
+      Scrollback( Settings->ScrollbackLines )
 {
     /* */
 }
@@ -124,6 +125,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FConsoleViewModule::OnSt
     Subscribe( Topics::Console::Output, this, &FConsoleViewModule::OnOutput, Optional );
     Subscribe( Topics::Console::Clear, this, &FConsoleViewModule::OnClear, Optional );
     Subscribe( Topics::Console::PromptChanged, this, &FConsoleViewModule::OnPromptChanged, Optional );
+    Subscribe( Topics::Console::ThemeChanged, this, &FConsoleViewModule::OnThemeChanged, Optional );
     Subscribe( Topics::Window::Metrics, this, &FConsoleViewModule::OnWindowMetrics, Optional );
     Subscribe( Topics::Input::KeyDown, this, &FConsoleViewModule::OnKeyDown, Optional );
     Subscribe( Topics::Input::Text, this, &FConsoleViewModule::OnText, Optional );
@@ -168,6 +170,22 @@ void Lumen::DevConsole::FConsoleViewModule::OnClear ( const FConsoleClear & /** 
 void Lumen::DevConsole::FConsoleViewModule::OnPromptChanged ( const FConsolePrompt &InPrompt ) noexcept
 {
     Prompt   = InPrompt.Text;
+    bChanged = true;
+}
+
+/* */
+
+void Lumen::DevConsole::FConsoleViewModule::OnThemeChanged ( const FConsoleThemeChanged &InTheme ) noexcept
+{
+    if ( InTheme.Theme == Theme )
+    {
+        return;
+    }
+    Theme = InTheme.Theme;
+    if ( Painter )
+    {
+        Painter->SetStyle( MakeConsoleStyle( ResolveConsoleTheme( Theme ) ) );
+    }
     bChanged = true;
 }
 
@@ -363,8 +381,7 @@ Lumen::TOptional<Lumen::DevConsole::FConsolePainter> Lumen::DevConsole::FConsole
         LUMEN_LOG_ERROR( LogConsoleView, "The console has no font: {}", Font.Error().Message );
         return {};
     }
-    return TOptional<FConsolePainter>(
-        FConsolePainter( std::move( *Font ), MakeConsoleStyle( ResolveConsoleTheme( Settings->Theme ) ) ) );
+    return TOptional<FConsolePainter>( FConsolePainter( std::move( *Font ), MakeConsoleStyle( ResolveConsoleTheme( Theme ) ) ) );
 }
 
 /* */

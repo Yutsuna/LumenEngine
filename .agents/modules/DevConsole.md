@@ -8,10 +8,11 @@
   `ModuleNames` after `Scripting` and to `LumenGameDefinition`'s `Plugins`.
 - **Role:** the developer console, as two engine modules that share the topics of
   `Runtime/Public/Services/ConsoleService.hpp`:
-  - the **provider** (`FDevConsoleModule`, plugin `DevConsole`) answers `Console.Execute`, `Complete` and
-    `History`, and publishes `Console.Output` and `PromptChanged`. It owns no command or variable registry;
+  - the **provider** (`FDevConsoleModule`, plugin `DevConsole`) answers `Console.Execute`, `Complete`,
+    `History` and `SetTheme`, publishes `Console.Output`, and advertises the retained `PromptChanged` and
+    `ThemeChanged` state. It owns no command or variable registry;
   - the **view** (`FConsoleViewModule`, plugin `DevConsoleView`) is the drop-down curtain: it edits Lua,
-    sends it to `Execute` and draws what `Output` says.
+    sends it to `Execute`, follows `ThemeChanged` and draws what `Output` says.
 
   `Scripting` starts before `DevConsole` through their plugin dependency. The provider also works headless.
 
@@ -31,6 +32,7 @@ engine surface: ordinary bus topics become functions automatically. There are no
 1 + 2
 print("hello")
 Lumen.Console.Clear {}
+Lumen.Console.SetTheme { Theme = "Latte" }
 Lumen.Runtime.SetLoopSettings { MaxFrameRate = 60, MaxFrameTime = 0.1 }
 Lumen.Engine.ExitRequested {}
 ```
@@ -51,7 +53,7 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 | `HistoryLines` | `256` | Executed lines kept for `Console.History`; `0` keeps none. |
 | `LogQueueCapacity` | `1024` | Log messages waiting for the next frame; the excess is dropped and counted. |
 | `HistoryFile` | empty | Where the history is kept between runs (loaded at start, saved at stop); empty keeps it in memory. |
-| `Theme` | `Mocha` | Catppuccin flavor of the view: `Latte`, `Frappe`, `Macchiato` or `Mocha` (case-insensitive; an unknown name fails the start). |
+| `Theme` | `Mocha` | Initial Catppuccin flavor of the view: `Latte`, `Frappe`, `Macchiato` or `Mocha` (case-insensitive; an unknown name fails the start). `Console.SetTheme` changes it live. |
 | `ToggleKeys` | `["GraveAccent"]` | Keys that open and close the view, by **physical** position: the key above Tab on any layout (`²` in AZERTY, `` ` `` in QWERTY). |
 | `ScrollbackLines` | `2048` | Output lines the view keeps; the oldest go first. |
 
@@ -60,7 +62,9 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 - `DevConsoleModule.hpp/.cpp`: `FDevConsoleModule`, registered with `LUMEN_REGISTER_ENGINE_PLUGIN`.
   The engine constructor uses the default filesystem; the test constructor injects the filesystem used by
   history. `Execute` records and publishes the input, requests `Scripting.Execute`, formats returned values
-  and publishes output/errors. `Complete` and the prompt come from the same REPL. A `Frame.Input`
+  and publishes output/errors. `Complete` and the prompt come from the same REPL. `SetTheme` validates
+  the requested `EConsoleTheme`, publishes the retained `ThemeChanged` event and returns the applied
+  flavor; an unknown name or out-of-range value is a `Script::FScriptError`. A `Frame.Input`
   subscription drains the log queue into `Log` lines. The log sink is attached last at start and detached
   first at stop.
 - `Console/ConsoleCompletion`: case-insensitive, de-duplicated, sorted prefix completion used by the view.
@@ -89,8 +93,9 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 - `ConsoleTextLayout`: counting cells and wrapping UTF-8 text.
 - `ConsoleStyle`: maps a `UI::FColorTheme` to the console's color roles (`FConsoleTheme`) and groups the layout
   metrics (`FConsoleMetrics`: curtain share, margins, caret and scroll-bar widths, suggestion box);
-  `MakeConsoleStyle` defaults to `UI::Themes::CatppuccinMocha`. `ConsoleViewModule` resolves the configured
-  `Theme` flavor to a built-in theme.
+  `MakeConsoleStyle` defaults to `UI::Themes::CatppuccinMocha`. `ConsoleViewModule` resolves the current
+  `Theme` flavor to a built-in theme: the configured initial value, updated live by `ThemeChanged` (the
+  painter swaps its style without refetching the font; a closed view uses the new flavor at its next opening).
 - `ConsolePainter`: lays the scene out with `UI::FOverlayBuilder` (output, scroll bar, input line, caret,
   suggestions) over 40 % of the logical window, using the logical metrics of its `FConsoleStyle` (vertical
   curtain and input gradients as single quads, accent-to-secondary edge). The suggestion box shows the candidate
@@ -117,7 +122,8 @@ against a played console, overlay and input.
 `Console/`: history, log sink and completion unit tests; `RuntimeSettingsTests.cpp` drives the real Runtime
 through Lua and checks the services remain available without a console. `DevConsoleModuleTests.cpp` composes
 the real Scripting and DevConsole providers: direct expressions and statements, persistent state, multiple
-values, tables, `print`, errors that run once, generated API calls, history, prompt, completion, `Clear`, log
+values, tables, `print`, errors that run once, generated API calls, history, prompt, completion, `Clear`,
+`SetTheme` (startup value, live switch, rejected name and out-of-range value, `ThemeChanged` retention), log
 relay, absence of legacy builtins and disabled configuration.
 
 ## Known limits

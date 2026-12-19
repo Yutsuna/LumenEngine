@@ -73,8 +73,10 @@ namespace
             /* */
         }
 
-        UInt32 ClearCount = 0U;
+        UInt32 ClearCount   = 0U;
+        UInt32 ThemeChanges = 0U;
         FString Prompt;
+        EConsoleTheme Theme = EConsoleTheme::Mocha;
         TVector<FConsoleOutputLine> Lines;
 
         [[nodiscard]] Script::TScriptResult<FString> Run ( const FStringView InLine )
@@ -114,6 +116,7 @@ namespace
             Subscribe( Topics::Console::Output, this, &FCallerModule::OnOutput, Runtime::EBusTopicNeed::Optional );
             Subscribe( Topics::Console::Clear, this, &FCallerModule::OnClear, Runtime::EBusTopicNeed::Optional );
             Subscribe( Topics::Console::PromptChanged, this, &FCallerModule::OnPrompt, Runtime::EBusTopicNeed::Optional );
+            Subscribe( Topics::Console::ThemeChanged, this, &FCallerModule::OnTheme, Runtime::EBusTopicNeed::Optional );
             return {};
         }
 
@@ -133,15 +136,26 @@ namespace
         {
             Prompt = InPrompt.Text;
         }
+
+        void OnTheme ( const FConsoleThemeChanged &InTheme ) noexcept
+        {
+            Theme = InTheme.Theme;
+            ++ThemeChanges;
+        }
     };
 
     struct FConsoleFixture
     {
-        explicit FConsoleFixture ( const Bool bInEnabled = true )
+        explicit FConsoleFixture ( const Bool bInEnabled = true, const FStringView InTheme = {} )
         {
             Config.PluginConfigs = Parser::FParserValue::MakeObject();
             LUMEN_CHECK_HAS_VALUE(
                 Parser::AssignPath( Config.PluginConfigs, "DevConsole.bEnabled", Parser::FParserValue::MakeBool( bInEnabled ) ) );
+            if ( not InTheme.empty() )
+            {
+                LUMEN_CHECK_HAS_VALUE( Parser::AssignPath( Config.PluginConfigs, "DevConsole.Theme",
+                                                           Parser::FParserValue::MakeString( FString( InTheme ) ) ) );
+            }
             Scripting = MakeUnique<Scripting::FScriptingModule>( Bus, Config );
             Console   = MakeUnique<DevConsole::FDevConsoleModule>( Bus, Config );
             LUMEN_CHECK_HAS_VALUE( Scripting->OnStart() );
@@ -248,6 +262,35 @@ LUMEN_TEST( DevConsoleModule, ClearIsAnOrdinaryServiceCall )
     FConsoleFixture Fixture;
     LUMEN_CHECK_HAS_VALUE( Fixture.Caller.Run( "Lumen.Console.Clear {}" ) );
     LUMEN_CHECK_EQ( Fixture.Caller.ClearCount, 1U );
+}
+
+LUMEN_TEST( DevConsoleModule, ThemeStartsConfiguredAndChangesLive )
+{
+    FConsoleFixture Fixture( true, "Frappe" );
+    LUMEN_CHECK_TRUE( Fixture.Caller.Theme == EConsoleTheme::Frappe );
+    LUMEN_CHECK_EQ( Fixture.Caller.ThemeChanges, 1U );
+    LUMEN_CHECK_TRUE( Algo::AnyOf( Fixture.Caller.Complete( "Lumen.Console.SetT" ), [] ( const FString &InCandidate ) noexcept
+    {
+        return InCandidate == "Lumen.Console.SetTheme";
+    } ) );
+
+    const auto Applied = Fixture.Caller.Run( "Lumen.Console.SetTheme { Theme = 'latte' }" );
+    LUMEN_CHECK_HAS_VALUE( Applied );
+    LUMEN_CHECK_EQ( *Applied, FString( "Latte" ) );
+    LUMEN_CHECK_TRUE( Fixture.Caller.Theme == EConsoleTheme::Latte );
+    LUMEN_CHECK_EQ( Fixture.Caller.ThemeChanges, 2U );
+
+    const auto Unknown = Fixture.Caller.Run( "Lumen.Console.SetTheme { Theme = 'Elephant' }" );
+    LUMEN_CHECK_HAS_ERROR( Unknown );
+    LUMEN_CHECK_TRUE( Unknown.Error().Code == Script::EScriptErrorCode::TypeMismatch );
+    LUMEN_CHECK_TRUE( Fixture.Caller.Theme == EConsoleTheme::Latte );
+    LUMEN_CHECK_EQ( Fixture.Caller.ThemeChanges, 2U );
+
+    const auto OutOfRange = Fixture.Caller.Run( "Lumen.Console.SetTheme { Theme = 99 }" );
+    LUMEN_CHECK_HAS_ERROR( OutOfRange );
+    LUMEN_CHECK_TRUE( OutOfRange.Error().Code == Script::EScriptErrorCode::InvalidArguments );
+    LUMEN_CHECK_TRUE( Fixture.Caller.Theme == EConsoleTheme::Latte );
+    LUMEN_CHECK_EQ( Fixture.Caller.ThemeChanges, 2U );
 }
 
 LUMEN_TEST( DevConsoleModule, LogsAreRelayedOnTheNextInputFrame )

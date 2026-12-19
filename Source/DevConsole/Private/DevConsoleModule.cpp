@@ -44,6 +44,22 @@ Lumen::Script::FValue ToConsoleValue ( Lumen::TVector<Lumen::Script::FValue> InV
     return Array;
 }
 
+/* */
+
+/** @brief Whether InTheme is one of the Catppuccin flavors the console knows. */
+[[nodiscard]] Lumen::Bool IsValidConsoleTheme ( const Lumen::EConsoleTheme InTheme ) noexcept
+{
+    switch ( InTheme )
+    {
+    case Lumen::EConsoleTheme::Latte:
+    case Lumen::EConsoleTheme::Frappe:
+    case Lumen::EConsoleTheme::Macchiato:
+    case Lumen::EConsoleTheme::Mocha:
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 /**
@@ -83,10 +99,13 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::DevConsole::FDevConsoleModule::OnSta
     Advertise( Topics::Console::Output );
     Advertise( Topics::Console::Clear );
     Advertise( Topics::Console::PromptChanged, FConsolePrompt{} );
+    Theme = Settings->Theme;
+    Advertise( Topics::Console::ThemeChanged, FConsoleThemeChanged{ .Theme = Theme } );
     Prompt = FConsolePrompt{}.Text;
     Respond( Topics::Console::Execute, this, &FDevConsoleModule::OnExecute );
     Respond( Topics::Console::Complete, this, &FDevConsoleModule::OnComplete );
     Respond( Topics::Console::History, this, &FDevConsoleModule::OnHistory );
+    Respond( Topics::Console::SetTheme, this, &FDevConsoleModule::OnSetTheme );
     Subscribe( Topics::Scripting::AttachedModChanged, this, &FDevConsoleModule::OnAttachedModChanged,
                Runtime::EBusTopicNeed::Optional );
     Subscribe( Topics::Frame::Input, this, &FDevConsoleModule::OnFrameInput, Runtime::EBusTopicNeed::Optional );
@@ -191,6 +210,24 @@ Lumen::DevConsole::FDevConsoleModule::OnHistory ( const Runtime::FBusRequestCont
 {
     const TSpan<const FString> Lines = History.GetLines();
     return TVector<FString>( Lines.begin(), Lines.end() );
+}
+
+/* */
+
+Lumen::Script::TScriptResult<Lumen::EConsoleTheme>
+Lumen::DevConsole::FDevConsoleModule::OnSetTheme ( const Runtime::FBusRequestContext & /** InContext */,
+                                                   const FConsoleThemeRequest &InRequest ) noexcept
+{
+    if ( not IsValidConsoleTheme( InRequest.Theme ) ) [[unlikely]]
+    {
+        return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments,
+                                          std::format( "unknown console theme '{}': use Latte, Frappe, Macchiato or Mocha.",
+                                                       Meta::EnumName( InRequest.Theme ) ) );
+    }
+
+    Theme = InRequest.Theme;
+    Publish( Topics::Console::ThemeChanged, FConsoleThemeChanged{ .Theme = Theme } );
+    return Theme;
 }
 
 /* */

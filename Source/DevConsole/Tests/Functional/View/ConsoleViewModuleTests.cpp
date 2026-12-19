@@ -96,6 +96,11 @@ namespace
             Send( Topics::Console::Toggle, FConsoleToggle{} );
         }
 
+        void ChangeTheme ( const EConsoleTheme InTheme ) noexcept
+        {
+            Publish( Topics::Console::ThemeChanged, FConsoleThemeChanged{ .Theme = InTheme } );
+        }
+
         void SetContentScale ( const Float32 InScale ) noexcept
         {
             ContentScale = InScale;
@@ -120,6 +125,7 @@ namespace
             Advertise( Topics::Input::Text );
             Advertise( Topics::Frame::Update );
             Advertise( Topics::Console::Output );
+            Advertise( Topics::Console::ThemeChanged );
             Publish( Topics::Window::Metrics,
                      FGenericWindowMetrics{ .LogicalSize = { 800, 600 }, .DrawableSize = { 800, 600 } } );
 
@@ -506,6 +512,38 @@ LUMEN_TEST( FConsoleViewModule_Theme, DrawsWithTheConfiguredFlavorAndDefaultsToM
     LUMEN_CHECK_TRUE( MochaCurtain == UI::Themes::CatppuccinMocha.Background.WithAlpha( 0.94F ).Premultiplied() );
     LUMEN_CHECK_TRUE( LatteCurtain != MochaCurtain );
 }
+
+LUMEN_TEST( FConsoleViewModule_Theme, RuntimeChangeRepaintsTheOpenConsoleWithoutRebuildingTheFont )
+{
+    FViewFixture Fixture( true, "Latte" );
+    Fixture.Open();
+    const Maths::FColor LatteCurtain = Fixture.Engine.Layer->Frame.Vertices[0].Color;
+    LUMEN_CHECK_TRUE( LatteCurtain == UI::Themes::CatppuccinLatte.Background.WithAlpha( 0.94F ).Premultiplied() );
+    const UInt32 Settled = Fixture.Engine.Submissions;
+
+    Fixture.Engine.ChangeTheme( EConsoleTheme::Mocha );
+    Fixture.Engine.Tick( 0.001 );
+    const Maths::FColor MochaCurtain = Fixture.Engine.Layer->Frame.Vertices[0].Color;
+    LUMEN_CHECK_TRUE( MochaCurtain == UI::Themes::CatppuccinMocha.Background.WithAlpha( 0.94F ).Premultiplied() );
+    LUMEN_CHECK_EQ( Fixture.Engine.FontRequests, 1U );
+    LUMEN_CHECK_EQ( Fixture.Engine.Submissions, Settled + 1U );
+}
+
+/* */
+
+LUMEN_TEST( FConsoleViewModule_Theme, AChangeWhileClosedIsUsedAtTheNextOpening )
+{
+    FViewFixture Fixture( true, "Latte" );
+    Fixture.Engine.ChangeTheme( EConsoleTheme::Macchiato );
+    LUMEN_CHECK_EQ( Fixture.Engine.FontRequests, 0U );
+
+    Fixture.Open();
+    const Maths::FColor Curtain = Fixture.Engine.Layer->Frame.Vertices[0].Color;
+    LUMEN_CHECK_TRUE( Curtain == UI::Themes::CatppuccinMacchiato.Background.WithAlpha( 0.94F ).Premultiplied() );
+    LUMEN_CHECK_EQ( Fixture.Engine.FontRequests, 1U );
+}
+
+/* */
 
 LUMEN_TEST( FConsoleViewModule_Theme, AnUnknownFlavorIsRejectedAtStart )
 {

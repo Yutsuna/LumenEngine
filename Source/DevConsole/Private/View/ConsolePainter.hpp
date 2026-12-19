@@ -64,6 +64,12 @@ namespace DevConsole
         [[nodiscard]] const UI::FRenderOverlayFrame &Paint ( const FConsoleScene &InScene,
                                                              FConsoleScrollback &InOutScrollback ) noexcept;
 
+        /** @brief Replaces the colors and metrics without touching the font. */
+        void SetStyle ( const FConsoleStyle &InStyle ) noexcept
+        {
+            Style = InStyle;
+        }
+
         [[nodiscard]] UInt64 GetFontGeneration () const noexcept
         {
             return Font.Generation;

@@ -67,6 +67,8 @@ namespace DevConsole
                                                     const FString &InLine ) noexcept;
         [[nodiscard]] TVector<FString> OnHistory ( const Runtime::FBusRequestContext &InContext,
                                                    const FConsoleHistoryQuery &InQuery ) noexcept;
+        [[nodiscard]] Script::TScriptResult<EConsoleTheme> OnSetTheme ( const Runtime::FBusRequestContext &InContext,
+                                                                        const FConsoleThemeRequest &InRequest ) noexcept;
         void OnAttachedModChanged ( const Scripting::FAttachedMod &InMod ) noexcept;
         void OnFrameInput ( const Runtime::FBusFrameTick &InTick ) noexcept;
 
@@ -83,6 +85,7 @@ namespace DevConsole
         FLogSinkRegistration LogRegistration;
         Bool bHistoryLoaded = false;
         FString Prompt;
+        EConsoleTheme Theme = EConsoleTheme::Mocha;
     };
 
 } // namespace DevConsole
