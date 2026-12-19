@@ -66,9 +66,21 @@ namespace Runtime
     {
     public:
 
-        /** @brief Uses the module name supplied by the game build definition. */
-        explicit FEngineModule ( FEngineBus &InBus ) noexcept;
-        FEngineModule ( FEngineBus &InBus, FStringView InName ) noexcept;
+        /**
+         * @brief Names the module InName, or the calling module's build name when omitted.
+         * @details The default expands at each call site, in the calling module's translation
+         *          unit (`LUMEN_MODULE_NAME` from its Meson definition, "Game" without one), so
+         *          the single definition stays identical in every module. An inline body reading
+         *          the macro would keep whichever copy the linker picks, naming modules alike
+         *          whenever nothing inlines it (unoptimized builds).
+         */
+        explicit FEngineModule ( FEngineBus &InBus,
+#if defined( LUMEN_MODULE_NAME )
+                                 FStringView InName = LUMEN_MODULE_NAME
+#else
+                                 FStringView InName = "Game"
+#endif
+                                 ) noexcept;
         virtual ~FEngineModule () noexcept;
 
     public:
