@@ -499,17 +499,17 @@ LUMEN_TEST( FConsoleViewModule_Input, ArrowsWalkTheHistoryOnceOutOfLines )
     LUMEN_CHECK_EQ( Fixture.Engine.Submit(), "draft" );
 }
 
-LUMEN_TEST( FConsoleViewModule_Theme, DrawsWithTheConfiguredFlavorAndDefaultsToMocha )
+LUMEN_TEST( FConsoleViewModule_Theme, DrawsWithTheConfiguredFlavorAndDefaultsToLatte )
 {
-    FViewFixture Latte( true, "Latte" );
-    Latte.Open();
-    const Maths::FColor LatteCurtain = Latte.Engine.Layer->Frame.Vertices[0].Color;
-    LUMEN_CHECK_TRUE( LatteCurtain == UI::Themes::CatppuccinLatte.Background.WithAlpha( 0.94F ).Premultiplied() );
-
-    FViewFixture Mocha;
+    FViewFixture Mocha( true, "Mocha" );
     Mocha.Open();
     const Maths::FColor MochaCurtain = Mocha.Engine.Layer->Frame.Vertices[0].Color;
     LUMEN_CHECK_TRUE( MochaCurtain == UI::Themes::CatppuccinMocha.Background.WithAlpha( 0.94F ).Premultiplied() );
+
+    FViewFixture Latte;
+    Latte.Open();
+    const Maths::FColor LatteCurtain = Latte.Engine.Layer->Frame.Vertices[0].Color;
+    LUMEN_CHECK_TRUE( LatteCurtain == UI::Themes::CatppuccinLatte.Background.WithAlpha( 0.94F ).Premultiplied() );
     LUMEN_CHECK_TRUE( LatteCurtain != MochaCurtain );
 }
 
