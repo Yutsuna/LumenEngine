@@ -14,6 +14,7 @@
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Pipelines/IRHIPipeline.hpp>
 #include <RHI/Pipelines/IRHIPipelineLayout.hpp>
+#include <RHI/Resources/IRHIBuffer.hpp>
 #include <RHI/Resources/IRHISampler.hpp>
 #include <RHI/Resources/IRHITexture.hpp>
 #include <RHI/Resources/IRHITextureView.hpp>
@@ -45,6 +46,17 @@ struct FRenderTextureViewObject final : IRenderOpaqueObject
 
     TSharedRef<RHI::IRHITextureView> View;
     TSharedPtr<FRenderTextureObject> Texture;
+};
+
+/**
+ * @struct FRenderBufferObject
+ * @brief Opaque CPU-writable buffer.
+ */
+struct FRenderBufferObject final : IRenderOpaqueObject
+{
+    explicit FRenderBufferObject ( TSharedRef<RHI::IRHIBuffer> InBuffer ) noexcept;
+
+    TSharedRef<RHI::IRHIBuffer> Buffer;
 };
 
 /**
@@ -163,6 +175,17 @@ public:
     /** @brief Creates a texture from the given description. */
     [[nodiscard]] TRenderExtensionExpected<FRenderTextureRef>
     CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept override;
+
+    /** @brief Creates a CPU-writable vertex/index buffer. */
+    [[nodiscard]] TRenderExtensionExpected<FRenderBufferRef> CreateBuffer ( const FRenderBufferDesc &InDesc ) noexcept override;
+
+    /** @brief Copies bytes into the buffer through a transient mapping. */
+    [[nodiscard]] FRenderExtensionExpected
+    WriteBuffer ( const FRenderBufferRef &InBuffer, USize InOffset, TSpan<const Byte> InBytes ) noexcept override;
+
+    /** @brief Stages tightly packed texels, copies them to mip 0 and waits for the copy. */
+    [[nodiscard]] FRenderExtensionExpected WriteTexture ( const FRenderTextureRef &InTexture,
+                                                          TSpan<const Byte> InTexels ) noexcept override;
 
     /** @brief Creates a texture view from the given texture. */
     [[nodiscard]] TRenderExtensionExpected<FRenderTextureViewRef>

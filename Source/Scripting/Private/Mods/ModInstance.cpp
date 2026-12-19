@@ -1,0 +1,18 @@
+/**
+ * @file ModInstance.cpp
+ * @brief The state one load of a mod shares between its engine module and the mod manager.
+ */
+
+#include <Mods/ModInstance.hpp>
+
+/**
+ * Public
+ */
+
+Lumen::Scripting::FModInstance::FModInstance ( FModDescriptor InDescriptor,
+                                               Filesystem::FPath InDirectory,
+                                               FScriptContextPlan InPlan ) noexcept
+    : Descriptor( std::move( InDescriptor ) ), Directory( std::move( InDirectory ) ), Plan( std::move( InPlan ) )
+{
+    /* */
+}

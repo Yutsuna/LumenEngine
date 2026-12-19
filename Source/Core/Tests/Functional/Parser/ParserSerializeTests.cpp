@@ -3,6 +3,7 @@
  * @brief Unit tests for reflection-driven serialization to FParserValue.
  */
 
+#include <Parser/ParserPath.hpp>
 #include <Parser/ParserSerialize.hpp>
 #include <Tests/UnitTest.hpp>
 
@@ -189,8 +190,9 @@ namespace
         LUMEN_CHECK_EQ( Node.Keys[5], "Scale" );
         LUMEN_CHECK_EQ( Node.Keys[6], "Backend" );
 
-        LUMEN_CHECK_EQ( Node.Find( "Title" )->Text, "Lumen" );
-        LUMEN_CHECK_EQ( Node.Find( "Inner" )->Find( "X" )->Magnitude, 10ULL );
+        const FParserValue *InnerX = FindPath( Node, "Inner.X" );
+        LUMEN_CHECK_TRUE( InnerX != nullptr );
+        LUMEN_CHECK_EQ( InnerX->Magnitude, 10ULL );
         LUMEN_CHECK_EQ( Node.Find( "Scale" )->Kind, EValueKind::Null );
         LUMEN_CHECK_EQ( Node.Find( "Backend" )->Text, "Vulkan" );
     }

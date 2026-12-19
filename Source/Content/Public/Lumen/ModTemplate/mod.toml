@@ -1,0 +1,8 @@
+# Mod descriptor. Mod.New replaces @ModName@ with the requested name.
+Name = "@ModName@"
+Version = "0.1.0"
+Language = "Lua"
+Entry = "Main"
+Dependencies = []
+Capabilities = []
+bHotReload = true

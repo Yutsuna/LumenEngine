@@ -94,6 +94,16 @@ condition variables, locks, the HAL and the algorithms).
 | Sort | `std::sort` / `std::stable_sort` | `Algo::Sort` / `Algo::StableSort` (`Algo/Sort.hpp`; introsort variants in `Algo/{IntroSort,QuickSort,HeapSort,InsertionSort}.hpp`) |
 | Range access / traits | `std::ranges` | `Algo::Begin` / `End` / `IterMove`, `Concepts::CRange` / `CInputRange` / `CBorrowedRange` (`Algo/Range.hpp`) |
 | Find | `std::find*` | `Algo::Find*` + `…OrNone` (`Algo/Find.hpp`) |
+| Glob match (`*`, `?`) | hand-rolled matcher | `MatchesWildcard( Pattern, Text )` (`String/StringUtils.hpp`) |
+| Replace every occurrence in a text | hand-rolled `find`/`replace` loop | `ReplaceAll( Text, Pattern, Replacement )` (`String/StringUtils.hpp`) |
+| Case-insensitive compare / prefix | hand-rolled `tolower` loop | `EqualsIgnoreCase` / `StartsWithIgnoreCase` (`String/StringUtils.hpp`) |
+| Build a list or lines of text | hand-rolled separator flag | `JoinStrings` / `AppendSeparated` / `AppendLine` (`String/StringUtils.hpp`) |
+| Decode UTF-8 / UTF-16 | hand-rolled decoder | `DecodeUTF8` / `DecodeUTF16`, `AppendUTF8` to encode (`String/StringUtils.hpp`) |
+| Dotted path or `Name=Value` tokens | hand-rolled split | `Parser::FindPath` / `AssignPath` / `ReadAssignments` (`Parser/ParserPath.hpp`) |
+| Dependency order | hand-rolled Kahn or DFS | `Algo::TopologicalSort` (`Algo/TopologicalSort.hpp`) |
+| React to changed files | timestamp bookkeeping | `Filesystem::FFileWatcher` (`Filesystem/FileWatcher.hpp`) |
+| Receive the engine log | patching `FLogger` | `ILogSink` + `FLogger::AddSink` (`Logging/LogSink.hpp`) |
+| Value crossing the console or a script | hand-written conversion | `Script::ToValue` / `FromValue` (`Script/ScriptMarshal.hpp`); failures through `Script::MakeScriptFailure` |
 | For-each | `std::for_each` | `Algo::ForEach` / `Algo::ForEachUntil` (`Algo/ForEach.hpp`) |
 | Any match | `std::any_of` | `Algo::AnyOf` (`Algo/Any.hpp`) |
 | Range equality | `std::equal` | `Algo::Equal` (`Algo/Equal.hpp`) |

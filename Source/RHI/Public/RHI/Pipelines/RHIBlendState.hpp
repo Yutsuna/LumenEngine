@@ -53,7 +53,10 @@ namespace RHI
         ERHIBlendFactor SourceAlpha      = ERHIBlendFactor::One;
         ERHIBlendFactor DestinationAlpha = ERHIBlendFactor::Zero;
         ERHIBlendOp AlphaOp              = ERHIBlendOp::Add;
-        UInt8 WriteMask                  = 0xFU;
+        UInt8 WriteMask                  = 0xFU; /**< Red, green, blue and alpha from the lowest bit up. */
+
+        /** @brief Whether both attachments blend and write the exact same way. */
+        [[nodiscard]] constexpr Bool operator==( const FRHIBlendAttachmentState &InOther ) const noexcept = default;
     };
     /**
      * @struct FRHIBlendState

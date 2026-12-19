@@ -13,6 +13,7 @@
 #include <Parser/ParserCommandLine.hpp>
 #include <Parser/ParserDeserialize.hpp>
 #include <Parser/ParserJSON.hpp>
+#include <Parser/ParserPath.hpp>
 #include <Parser/ParserTOML.hpp>
 #include <Parser/ParserYAML.hpp>
 
@@ -54,7 +55,8 @@ namespace Parser
                                   const FDeserializeOptions &InOptions = {} );
 
     /** @brief Reflection-generated "--help" body: one line per leaf field with type and default. */
-    template <typename TObject> [[nodiscard]] FString BuildCommandLineHelp ( const TObject &InDefaults );
+    template <typename TObject>
+    [[nodiscard]] FString BuildCommandLineHelp ( const TObject &InDefaults, FStringView InOptionPrefix = "--" );
 
 } // namespace Parser
 

@@ -28,7 +28,6 @@ Lumen::FRenderGraph::FRenderGraph ( const FRenderGraphCapacities &InCapacities )
 
     TopologicalOrder.reserve( Capacities.PassCount );
     ExecutionOrder.reserve( Capacities.PassCount );
-    ReadyHeap.Reserve( Capacities.PassCount );
     CullingStack.reserve( Capacities.PassCount );
     PassSegmentIndices.resize( Capacities.PassCount, InvalidRenderQueueSegmentIndex );
 
@@ -76,7 +75,6 @@ void Lumen::FRenderGraph::Reset () noexcept
 
     TopologicalOrder.clear();
     ExecutionOrder.clear();
-    ReadyHeap.Clear();
     CullingStack.clear();
 
     /**

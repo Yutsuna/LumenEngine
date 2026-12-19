@@ -3,7 +3,7 @@
 # Lumen TriangleGame example
 #}
 
-ModuleDefinition = LumenGameDefinition + {
+ModuleDefinition += LumenGameDefinition + {
     'Name' : 'TriangleGame',
     'SourceDir' : meson.current_source_dir(),
     'ShaderFiles' : files(

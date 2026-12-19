@@ -3,7 +3,7 @@
 # Lumen PathTracingGame example
 #}
 
-ModuleDefinition = LumenGameDefinition + {
+ModuleDefinition += LumenGameDefinition + {
     'Name': 'PathTracingGame',
     'SourceDir': meson.current_source_dir(),
 }

@@ -16,20 +16,26 @@
 
     #include <Generic/GenericApplicationInput.hpp>
     #include <Generic/GenericApplicationMessageHandler.hpp>
+    #include <Generic/PhysicalKeyTables.hpp>
 
     #include <Logging/Logger.hpp>
     #include <Logging/LoggingCategory.hpp>
 
     #include <Meta/Reflection.hpp>
 
+    #include <String/StringUtils.hpp>
+
     #include <Algo/Find.hpp>
+    #include <Algo/ForEach.hpp>
 
     #include <SDL3/SDL.h>
     #include <SDL3/SDL_events.h>
 
 Lumen::TAtomic<Lumen::FLinuxApplication *> Lumen::GLinuxApplication{ nullptr };
 
-/** INFO: Private helpers for SDL key translation and event dispatch. */
+/**
+ * INFO: Private helpers for SDL key translation and event dispatch.
+ */
 
 namespace
 {
@@ -578,23 +584,37 @@ inline Lumen::EMouseButton::Type TranslateSDLMouseButtonToEMouseButton ( const L
     }
 }
 
-inline void SendKeyDownEvent ( const Lumen::TSharedPtr<Lumen::FGenericApplicationMessageHandler> &InMessageHandler,
-                               const SDL_KeyboardEvent &InKeyboardEvent ) noexcept
+/** @brief Translate the SDL modifier state carried by a keyboard event. */
+inline Lumen::EModifierKey TranslateSDLModifiers ( const SDL_Keymod InModifiers ) noexcept
 {
-    const SDL_Keycode KeyCode        = InKeyboardEvent.key;
-    const Lumen::EKeys::Type KeyType = TranslateSDLKeyCodeToEKeys( KeyCode );
-    const Lumen::Bool bIsRepeated    = InKeyboardEvent.repeat;
-
-    InMessageHandler->OnKeyDown( KeyType, bIsRepeated );
+    Lumen::EModifierKey Modifiers = Lumen::EModifierKey::None;
+    if ( ( InModifiers & SDL_KMOD_SHIFT ) != 0U )
+    {
+        Modifiers |= Lumen::EModifierKey::Shift;
+    }
+    if ( ( InModifiers & SDL_KMOD_CTRL ) != 0U )
+    {
+        Modifiers |= Lumen::EModifierKey::Control;
+    }
+    if ( ( InModifiers & SDL_KMOD_ALT ) != 0U )
+    {
+        Modifiers |= Lumen::EModifierKey::Alt;
+    }
+    if ( ( InModifiers & SDL_KMOD_GUI ) != 0U )
+    {
+        Modifiers |= Lumen::EModifierKey::Super;
+    }
+    return Modifiers;
 }
 
-inline void SendKeyUpEvent ( const Lumen::TSharedPtr<Lumen::FGenericApplicationMessageHandler> &InMessageHandler,
-                             const SDL_KeyboardEvent &InKeyboardEvent ) noexcept
+/** @brief Builds the neutral key event of an SDL keyboard event (SDL scancodes are USB HID usages). */
+inline Lumen::FGenericKeyEvent MakeSDLKeyEvent ( const SDL_KeyboardEvent &InKeyboardEvent ) noexcept
 {
-    const SDL_Keycode KeyCode        = InKeyboardEvent.key;
-    const Lumen::EKeys::Type KeyType = TranslateSDLKeyCodeToEKeys( KeyCode );
-
-    InMessageHandler->OnKeyUp( KeyType, InKeyboardEvent.repeat );
+    return Lumen::FGenericKeyEvent{ .Key = TranslateSDLKeyCodeToEKeys( InKeyboardEvent.key ),
+                                    .PhysicalKey =
+                                        Lumen::TranslateUsbScancode( static_cast<Lumen::UInt32>( InKeyboardEvent.scancode ) ),
+                                    .Modifiers   = TranslateSDLModifiers( InKeyboardEvent.mod ),
+                                    .bIsRepeated = InKeyboardEvent.repeat };
 }
 
 inline void SendMouseButtonDownEvent ( const Lumen::TSharedPtr<Lumen::FGenericApplicationMessageHandler> &InMessageHandler,
@@ -690,11 +710,14 @@ void Lumen::FLinuxApplication::InitializeWindow ( const TSharedRef<FGenericWindo
     {
         MainWindow = InWindow;
     }
+    ApplyTextInputState( *LinuxWindow );
 }
 
 void Lumen::FLinuxApplication::Shutdown () noexcept
 {
-    /** INFO: Clear all tracked windows and message handlers */
+    /**
+     * INFO: Clear all tracked windows and message handlers.
+     */
     Windows.clear();
     MainWindow.Reset();
     MessageHandler.Reset();
@@ -704,6 +727,16 @@ void Lumen::FLinuxApplication::Shutdown () noexcept
     {
         GLinuxApplication.store( nullptr, std::memory_order_release );
     }
+}
+
+void Lumen::FLinuxApplication::SetTextInputEnabled ( const Bool bInEnabled ) noexcept
+{
+    FGenericApplication::SetTextInputEnabled( bInEnabled );
+
+    Algo::ForEach( Windows, [this] ( const TSharedRef<FLinuxWindow> &Window ) noexcept
+    {
+        ApplyTextInputState( *Window );
+    } );
 }
 
 void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noexcept
@@ -726,6 +759,9 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
     case SDL_EVENT_KEY_UP:
         WindowId = InEvent.key.windowID;
         break;
+    case SDL_EVENT_TEXT_INPUT:
+        WindowId = InEvent.text.windowID;
+        break;
     case SDL_EVENT_MOUSE_MOTION:
         WindowId = InEvent.motion.windowID;
         break;
@@ -740,6 +776,7 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
     case SDL_EVENT_WINDOW_MOVED:
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
     case SDL_EVENT_WINDOW_EXPOSED:
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -770,11 +807,13 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
         break;
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
         if ( Window->Description.IsValid() )
         {
-            Window->Description->Size = Window->GetWindowSize();
+            Window->Description->Size = Window->GetMetrics().LogicalSize;
         }
         MessageHandler->OnWindowResized( Window );
+        MessageHandler->OnWindowMetricsChanged( Window );
         break;
     case SDL_EVENT_WINDOW_EXPOSED:
         MessageHandler->OnOSPaint( Window );
@@ -786,11 +825,24 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
         MessageHandler->OnWindowFocusChanged( Window, false );
         break;
     case SDL_EVENT_KEY_DOWN:
-        SendKeyDownEvent( MessageHandler, InEvent.key );
+        MessageHandler->OnKeyDown( MakeSDLKeyEvent( InEvent.key ) );
         break;
     case SDL_EVENT_KEY_UP:
-        SendKeyUpEvent( MessageHandler, InEvent.key );
+        MessageHandler->OnKeyUp( MakeSDLKeyEvent( InEvent.key ) );
         break;
+    case SDL_EVENT_TEXT_INPUT:
+    {
+        const FStringView Text( InEvent.text.text );
+        for ( USize Offset = 0U; Offset < Text.size(); )
+        {
+            DecodeUTF8( Text, Offset )
+                .Inspect( [this] ( const UInt32 InCodePoint ) noexcept
+            {
+                DispatchTextInput( InCodePoint );
+            } );
+        }
+        break;
+    }
     case SDL_EVENT_MOUSE_MOTION:
         MessageHandler->OnMouseMove( static_cast<Int32>( InEvent.motion.x ), static_cast<Int32>( InEvent.motion.y ) );
         break;
@@ -822,6 +874,21 @@ void Lumen::FLinuxApplication::AddPendingEvent ( const SDL_Event &InEvent ) noex
 void Lumen::FLinuxApplication::PumpMessages ( const Float64 LUMEN_UNUSED DeltaTime ) noexcept
 {
     FLinuxBackend::PumpSDLMessagesQueue();
+}
+
+void Lumen::FLinuxApplication::ApplyTextInputState ( const FLinuxWindow &InWindow ) const noexcept
+{
+    SDL_Window *const Handle = InWindow.GetOSWindowHandle();
+    if ( Handle == nullptr )
+    {
+        return;
+    }
+
+    const Bool bApplied = IsTextInputEnabled() ? SDL_StartTextInput( Handle ) : SDL_StopTextInput( Handle );
+    if ( not bApplied ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogLinuxApplication, "Failed to change the SDL text input state: {}", SDL_GetError() );
+    }
 }
 
 Lumen::TOptional<Lumen::TSharedRef<Lumen::FLinuxWindow>>

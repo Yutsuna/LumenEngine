@@ -9,6 +9,8 @@
 
 #include <Meta/Reflection.hpp>
 
+#include <Parser/ParserArena.hpp>
+#include <Parser/ParserBinding.hpp>
 #include <Parser/ParserError.hpp>
 #include <Parser/ParserValue.hpp>
 
@@ -34,6 +36,9 @@ namespace Parser
 
         /** @brief Accept String nodes for bool/number/enum targets (command line: everything is text). */
         Bool bCoerceStrings = false;
+
+        /** @brief Storage for targets that borrow (views): set only when it outlives every use of the target. */
+        FParserArena *Arena = nullptr;
     };
 
     /**

@@ -30,25 +30,30 @@ open the file before editing it.
 ```
 meson.build                 project(), default_options, -freflection
   ├─ subdir('Scripts/Meson/') shared LumenGameDefinition defaults
-  ├─ subdir('Examples/')     combines LumenGameDefinition with module-specific values
+  ├─ subdir('Examples/')     initializes ModuleDefinition = [], then each game
+  │                          appends its LumenGameDefinition + overrides with `+=`
   └─ subdir('Source/')
        ├─ subdir('Meson/')   helpers: ALL_WARNINGS, FileSystem, OSName,
        │                     SourceRoot, GlobalModules, GlobalTestModules,
        │                     PublicIncludes, ModuleDefinitions
-       ├─ capture ModuleDefinition left by Examples (`Source:8`)
        ├─ foreach ModuleName : ModuleNames
        │     subdir(ModuleName)   declares ModuleDefinition
-       │     copy it + derive SourceDirRel from SourceDir (`Source:34-35`)
+       │     copy it + derive SourceDirRel from SourceDir (`Source:32-33`)
+       ├─ capture ExternalModuleDefinitions = ModuleDefinition before ModuleNames overwrites it (`Source:8`)
+       ├─ foreach Definition : ExternalModuleDefinitions + derive SourceDirRel (`Source:40-44`)
        └─ subdir('Meson/Public')     pass 1: include dirs
           subdir('Meson/Private')    pass 2: targets + dependencies
           subdir('Meson/Tests')      pass 3: test() targets
           subdir('Meson/Benchmarks') pass 4: benchmark() targets
 ```
 
-`subdir` order is load-bearing: an external module must be read **before**
-`Source/` so its `ModuleDefinition` is still in scope (`Source:8`), helpers
-must exist before any module file is read, and target passes must run after
-every definition has been collected (`meson.build:22-24`, `Source:52-55`).
+`subdir` order is load-bearing: `Examples/` must run **before** `Source/` so
+its `ModuleDefinition` list (which each game appends to with `+=`, since all
+`subdir()` calls share the parent scope) is captured at `Source:8` before the
+`ModuleNames` loop overwrites `ModuleDefinition`, and collected at
+`Source:40-44`; helpers must exist before any module file is read, and target
+passes must run after every definition has been collected (`meson.build:22-24`,
+`Source:52-55`).
 
 Stage files use a `#{ … #}` header with `Reads :` / `Writes :` lines, e.g.
 `Source/Meson/Private/meson.build:1-9`. Keep it accurate when editing. One
@@ -68,7 +73,7 @@ Every module produces a dictionary named exactly `ModuleDefinition`.
 `Source/meson.build` copies those dictionaries and derives `SourceDirRel`
 from each `SourceDir`. A module that defines no such variable breaks collection.
 A game starts with `LumenGameDefinition`, supplied by `Scripts/Meson/meson.build`,
-and adds its `Name`, `SourceDir` and optional `ShaderFiles`. The central collector
+and adds its `Name`, `SourceDir` and optional `ShaderFiles` / `Plugins`. The central collector
 checks every key against `KnownModuleKeys`; unknown keys are configure errors.
 Meson has no project-defined function syntax, so the shared dictionary is the
 supported declaration mechanism rather than a callable helper.
@@ -76,7 +81,7 @@ supported declaration mechanism rather than a callable helper.
 | Key | Read by | Effect | Default | Real example |
 | --- | --- | --- | --- | --- |
 | `Name` | `Public:10`, `Private:13`, `Tests:15`, `Benchmarks:15` | Key in `PublicIncludes` / `GlobalModules` / `GlobalTestModules`; target name `<Name>`, `<Name>Tests`, `<Name>Benchmarks`; suite name; export macro prefix | **mandatory** (no default; read via `.get('Name')`) | `Core:22` `'Core'` |
-| `Type` | `Private:15` | Chooses one of four topologies (§4); unknown value → `error()` in the final type dispatch | machinery: `'StaticLibrary'`; **scaffold: `'SharedLibrary'`** (`Scripts/Tools/NewModule.py:24`); `LumenGameDefinition`: `'Game'` (`Scripts/Meson/meson.build:9`) | `Launch:8` `'SharedLibrary'` |
+| `Type` | `Private:15` | Chooses one of five topologies (§4); unknown value → `error()` in the final type dispatch | machinery: `'StaticLibrary'`; **scaffold: `'SharedLibrary'`** (`Scripts/Tools/NewModule.py:24`); `LumenGameDefinition`: `'Game'` (`Scripts/Meson/meson.build:9`) | `Launch:8` `'SharedLibrary'` |
 | `SourceDir` | `Source:35,41` | Absolute module dir (`meson.current_source_dir()`); `Source/` derives `SourceDirRel` from it with `FileSystem.relative_to` | **mandatory** | `Core:24`, `Examples:8` |
 | `SourceDirRel` | derived at `Source:34-35,40-41`; read `Public:11`, `Private:16`, `Tests:19`, `Benchmarks:16` | Relative module dir under `SourceRoot`; stage files resolve it with `SourceRoot / <dir>` and compute includes via `FileSystem.relative_to`, so modules outside the engine tree work too | computed automatically from `SourceDir` | `Source/meson.build:35` |
 | `Private` | `Private:20,25-26`; `Tests:22,53-56`; `Benchmarks:20,51,54` | Implementation dir: globbed sources + private include dir | `'Private'` | `Core:25` |
@@ -84,15 +89,16 @@ supported declaration mechanism rather than a callable helper.
 | `Tests` | `Tests:23,54` | Test source dir + custom-main detection | `'Tests'` | `RHI:53` |
 | `Benchmarks` | `Benchmarks:21,52` | Benchmark source dir + custom-main detection | `'Benchmarks'` | `Scene:13` |
 | `PrivateDepends` | `Private:104-112`; `Benchmarks:17` | Compiled/linked into the module and its tests/benchmarks, but excluded from `declare_dependency()`: clients cannot see the dep | `[]` | `Renderer:15` `['RHI','RHIOpenGL']` |
+| `Plugins` | `Private` (dependency resolution) | `Game` only: names of `Type` `'Plugin'` modules linked whole into the executable and its tests. An unknown name, or a plugin whose required plugin is not listed, is a configure error | `['UI']`, plus `DevConsole` unless `enable_console` is false and `Scripting` unless `enable_script_bridge` is false (`GamePlugins` in `Scripts/Meson/meson.build`; console requires the bridge) | `Scripts/Meson/meson.build` |
 | `Depends` | `Private:17,92-100`; `Benchmarks:17,72-74` | Internal module deps resolved from `GlobalModules`; missing dep → `error()` at `Private:93-97`; also guards benchmark Core auto-link | `[]` | `RHI:54` `['Core']` (Maths types are part of Core, not a module) |
 | `ExternalDeps` | `Private:116-117` | Appended to `ResolvedDependencies` (pkg-config / `dependency()` objects) | `[]` | `AppCore:9,20` (`sdl3`, `required : true`); `RHIOpenGL:9-32`; `RHIVulkan:7-11,21` |
 | `ExtraTestSources` | `Tests:43` | Adds `files()` objects to discovered test sources | `[]` | `RHIOpenGL:34-50`; `Renderer:16` |
-| `ExtraTestIncludeDirectories` | `Tests:65` | Adds `include_directories()` objects to the test target | `[]` | `RHIOpenGL:52`; `Renderer:17` |
+| `ExtraTestIncludeDirectories` | `Tests:65` | Adds `include_directories()` objects to the test target | `[]` | `RHIOpenGL:52`; `Renderer:17`; `DevConsole` exposes `Scripting/Private` to its REPL fixture |
 | `ExtraTestDependencies` | `Tests:68` | Appends deps after the module's test dep (linked into the test binary) | `[]` | none in-tree: extension point |
 | `ExtraTestDepends` | `Tests:70-79` | Module **names** (not dependency objects) whose public `declare_dependency()` is linked into this module's test executable; resolved from `GlobalModules` after every module exists, so a test may consume a later module that depends on this one (module dependency direction is untouched) | `[]` | `Renderer:18` `['ShaderCompiler']` (PT shader set compiled by the loader in OpenGL tests) |
 | `TestBuildDepends` | `Tests:73-81` → `depends:` at `:147` | Build-only target names passed to `test(depends:)`: built before the test runs, never linked | `[]` | `Renderer:16` `['Shaders']` (packaged PT GLSL beside the test binary) |
 | `TestEnvironment` | `Tests:69` → `env:` at `:146` | `KEY=VALUE` strings for `test()` | `[]` | `RHIVulkan:22-24`, `RHIOpenGL:53-55` (`LSAN_OPTIONS=suppressions=` + `meson.current_source_dir() / 'lsan.supp'`) |
-| `ResourceFiles` | `Private:126-128`; `Tests:84-99` | `files()` objects copied flat beside the module target. Tests share `fs.copyfile()` targets, whose actual copied files are tracked by Meson; `GlobalTestResourceTargets`/`GlobalTestResourceInputs` deduplicate identical inputs and reject different resources with the same output name. Shader packaging is **not** this key: it is automatic by directory — `Source/meson.build` discovers `Public/**/*.glsl` (exported: structured copies beside every target/test binary) and `Private/**/*.glsl` (self: beside the owning module's targets/tests only) into the global `ExportedPackagedShaders`/`PrivatePackagedShaders` dicts; no module declares shader files, conflicts are configure errors, and a loader search root over the packaged tree resolves `<Lumen/...>` by filesystem. | `[]` | none in-tree |
+| `ResourceFiles` | `Private:126-128`; `Tests:84-99` | `files()` objects copied flat beside the module target. Tests share `fs.copyfile()` targets, whose actual copied files are tracked by Meson; `GlobalTestResourceTargets`/`GlobalTestResourceInputs` deduplicate identical inputs and reject different resources with the same output name. Shader packaging is **not** this key: it is automatic by directory — `Source/meson.build` discovers `Public/**` (exported: structured copies beside every target/test binary) and `Private/**` (self: beside the owning module's targets/tests only) files whose suffix is in the single `PackagedResourceExtensions` list (`.glsl .vert .frag .ttf .otf .lua .toml .txt`) into the global `ExportedPackagedShaders`/`PrivatePackagedShaders` dicts (despite their names they carry every packaged resource); no module declares shader files, conflicts are configure errors, and a loader search root over the packaged tree resolves `<Lumen/...>` by filesystem. | `[]` | none in-tree |
 | `TestResourceFiles` | `Tests:84` | Additional files staged only beside the test binary, with the same collision checks. `LumenGameDefinition` uses it for `Forward.glsl`. | `[]` | `Scripts/Meson/meson.build:13` |
 | `ShaderFiles` | `Private:134-224` (after `ResourceFiles` handling) | `files()` objects forming `.vert`/`.frag` pairs by stem (orphans, duplicates and foreign extensions are configure errors; a file also listed in `ResourceFiles` is an error). Copies are staged module-scoped as `<Module>.resources/<file>` (suffix `ShaderCopyDirSuffix` in `Source/Meson/meson.build`; a bare `<Module>` directory collides with the `<Module>` executable on hosts without an executable suffix) beside the module target (one `custom_target` per module via `Scripts/Meson/CopyFile.py`), every program is cooked by the `ShadersTests` executable target (`custom_target` per program, fails the build on a broken forward interface), and a generated manifest unit (`GenerateShaderManifest.py`) registers the module's shader manifest at static-init. Requires `ShadersTests` earlier in `ModuleNames` so `GlobalModuleTargets` holds it; `StaticLibrary` modules are rejected at configure time (the linker would drop the registrar) | `[]` | `Examples/TriangleGame/meson.build` (`ShaderFiles : files('Shaders/Triangle.vert', 'Shaders/Triangle.frag')`) |
 | `TestWorkdir` | `Tests:123` → `workdir:` at `:144` | `test()` working directory override; default is the project source root for every suite (binaries locate `ResourceFiles` copies from their own directory, never from the cwd) | source root | none in-tree: extension point |
@@ -120,6 +126,7 @@ Globals the machinery supplies, not definition keys:
 | `GlobalModuleTargets` | `Meson:52`, filled `Private:425` | `Tests:73-80,119-121`; `Private:201-204` (locates `ShadersTests`) |
 | `GlobalTestResourceTargets` / `GlobalTestResourceInputs` | `Meson:53-54`, filled `Tests:83-99` | Shared test-resource copies and their source paths; prevents duplicate outputs and detects same-name conflicts. |
 | `KnownModuleKeys` | `Meson:63-70` | Allow-list checked at `Source:44-50`; rejects misspelled or unsupported keys. |
+| `GlobalPluginDependencies` / `GlobalPluginRequirements` | declared in `Meson`, filled by the `Plugin` branch of `Private` | `Private` (`Game` linking and validation, plugin test dependencies) |
 | `RuntimeLibraries` | `Meson:58`, filled `Private:368-370` | no in-tree consumer (the former example DLL-staging step is gone) |
 
 `ALL_WARNINGS` is the single source of warning flags (`-Werror`,
@@ -133,21 +140,22 @@ the module system receives none of it (`rules/build.md:118-121`).
 1. `ModuleNames` is an ordered list: `Source/meson.build:10-14` (`Core`,
    `RHI`, then `RHIOpenGL`: backends precede `Renderer` on every host),
    followed by `:16-27` (`Scene`, `Renderer`, `ShaderCompiler`, `ShadersTests`,
-   `Shaders`, `AppCore`, `Runtime`, `Launch`, `TestPlugin`). `RHIVulkan` is
-   commented out at `:26` and is not compiled; `TestPlugin` is listed but has no
-   `Source/TestPlugin/` directory, so point 2's gate skips it.
+   `Shaders`, `AppCore`, `Runtime`, `Launch`). `RHIVulkan` is commented out and
+   is not compiled.
 2. A `Source/` module is compiled **only if** its name is in `ModuleNames`
    **and** `Source/<Name>/meson.build` exists: the `FileSystem.is_file` gate
-   at `Source/meson.build:32`. An external module (e.g. `Examples`) is loaded
-   by the root `subdir()` **before** `Source/` and collected from the scope
-   (`Source:8,40-42`); its file only declares `ModuleDefinition`.
+   at `Source/meson.build:30`. External games under `Examples/` are loaded by
+   the root `subdir()` **before** `Source/`: `Examples/meson.build` initializes
+   `ModuleDefinition = []` and each game appends its dictionary with
+   `ModuleDefinition += LumenGameDefinition + { … }` (captured at `Source:8`,
+   collected at `Source:40-44`).
 3. Dependency order *is* `ModuleNames` order: `GlobalModules` is filled only
    after a module's targets exist (`Private:423`), and `Depends` resolution
    fails with `error()` if a dependency has not been built yet
    (`Private:92-100`). Do not move a module earlier to "make it build".
 4. Every definition is copied into `ModuleDefinitions`, never mutated; the
    copy gets `SourceDirRel` derived from its `SourceDir`
-   (`Source:34-35,40-42`).
+   (`Source:32-33,40-44`).
 5. Source discovery runs at **configure time** through
    `Scripts/Meson/MesonRGlobSourceFiles.py` (`Private:35`, `Tests:28`,
    `Benchmarks:26`): after adding, deleting or renaming any `.cpp`/`.c`,
@@ -155,16 +163,17 @@ the module system receives none of it (`rules/build.md:118-121`).
    `Scripts/Linux/BuildMeson.bash`; see `rules/build.md:76-82` for a fresh
    tree).
 6. Compile ≠ boot: being in `ModuleNames` does not register a runtime engine
-   module, and there is no registration macro/manager. `Runtime::FEngineRuntime`
-   is the composition root that creates, starts and stops its private
-   providers; Launch only parses `Runtime::FEngineConfig`, transfers it to
+   module. The one opt-in path is a `Plugin` module using
+   `LUMEN_REGISTER_ENGINE_PLUGIN` and listed in a game's `Plugins`.
+   `Runtime::FEngineRuntime` is the composition root that creates, starts and
+   stops its private providers and those plugins; Launch only parses `Runtime::FEngineConfig`, transfers it to
    Runtime and passes the registered game bootstrap hook
    (`Launch::GetGameBootstrap()`) to the `Runtime::Run` configure overload,
    which invokes it before `Start` so a game can `AddModule` its modules
    (`modules/Runtime.md`, `modules/Launch.md`; `commands/new-module.md:30-39`).
 7. New module names must not collide with PR scope tags (`commands/new-module.md:42-46`).
 
-## 4. The four legal `Type` values
+## 4. The five legal `Type` values
 
 All target construction is in `Source/Meson/Private/meson.build`.
 
@@ -235,6 +244,17 @@ All target construction is in `Source/Meson/Private/meson.build`.
   ModuleDependency` (`:419-421`). `Shaders` explicitly selects this topology
   (`Source/Shaders/meson.build:8`); the machinery's fallback is at `Private:15`.
 
+### `Plugin`
+
+- An opt-in engine module: a `static_library(<Name>, …)` compiled with
+  `-DLUMEN_MODULE_NAME` and `-DLUMEN_PLUGIN_DEPENDENCIES` (its `Depends` that are
+  plugins, comma-separated; the Runtime starts them first).
+- Only another plugin may name it in `Depends`/`PrivateDepends`; a game lists it in
+  `Plugins`, which links it `link_whole` so its registrar survives. Declare it in
+  `ModuleNames` after its dependencies. Its own tests link it whole, with every plugin it
+  requires directly or through another plugin (`AllRequiredPlugins`); a game listing it must
+  list those too.
+
 Any other string triggers `error('Unknown module type: …')` (`Private:415-416`).
 
 ## 5. Declarative builtins inventory
@@ -245,7 +265,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | --- | --- | --- |
 | `project()` | `meson.build:6-18` | `'Lumen'`, `'cpp'`, `'c'`; `default_options`; `meson_version : '>=1.10'`. The version comes from `Scripts/Linux/Nix/package.nix:8` reading `VERSION.md` |
 | `add_project_arguments('-freflection', language : 'cpp')` | `meson.build:20` | project-wide; tooling strips it (`.clangd`) |
-| `option()` | `meson.options:6-8` | `enable_testing`, `enable_benchmarking`, `enable_lto` |
+| `option()` | `meson.options:6-9` | `enable_testing`, `enable_benchmarking`, `enable_script_bridge`, `enable_console`, `enable_lto` |
 | `get_option()` | `Meson:31,37` (`buildtype`, `optimization`), `Tests:13`, `Benchmarks:10`, `Private:346` (`bindir`) | `enable_lto` has no consumer |
 | `subdir()` / `subdir_done()` | `meson.build:22-24`; `Source:6,33,52-55`; `Tests:13-15`, `Benchmarks:10-12` | `subdir_done()` is the option-off early exit |
 | `foreach` / `endforeach` | `Source:31-38,44-50`; `Public:9-24`; `Private:13-426`; `Tests:17-150`; `Benchmarks:14-97`; `RHIOpenGL:10-15` | None |
@@ -258,7 +278,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | Construct | Evidence | Notes |
 | --- | --- | --- |
 | dict literals | every module file, e.g. `Core:21-30` | the `ModuleDefinition` variable |
-| dict `+` | `Examples:6-13`; `Source:34-35,40-42` | game defaults and the derived `SourceDirRel` |
+| dict `+` / list `+=` | `Examples/TriangleGame:6-13`; `Source:32-33,40-44` | game defaults, game list accumulation and the derived `SourceDirRel` |
 | `.get(key, default)` | `Public:10-12`; `Private:14-20,50,104,119,126,134`; `Tests:18-23,43,65-69,123`; `Benchmarks:15-21,41,63,65,70` | always supply a default for optional keys |
 | `.has_key()` | `Private:93,104,201`, `Tests:74,86`, `Benchmarks:72` | dependency, shader-tool and resource validation |
 | `.contains()` | `Source:46`; `Private:76,149,165,175`; `Benchmarks:73` | key validation, exclusions and duplicate detection |
@@ -302,7 +322,10 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | `dependency(..., required : false)` + `.found()` | `RHIOpenGL:10-15`; `RHIVulkan:6-11` | optional backends; flags only when pkg-config finds them |
 | `get_option('enable_testing')` | `Tests:13-15` | `subdir_done()` when false |
 | `get_option('enable_benchmarking')` | `Benchmarks:10-12` | `subdir_done()` when false; `Scripts/Windows/BuildMeson.ps1` enables it for release only |
-| `enable_lto` | declared `meson.options:8` | **no consumer**: no `get_option('enable_lto')` and no `b_lto` anywhere. Do not promise `-Denable_lto` changes linking |
+| `get_option('enable_console')` | `Source/meson.build` (adds `DevConsole` to `ModuleNames`), `Scripts/Meson/meson.build` (the games' `Plugins`) | with `false` the plugin is neither built nor linked |
+| `get_option('enable_script_bridge')` | `Source/meson.build` (adds `Scripting` to `ModuleNames`), `Scripts/Meson/meson.build` (the games' `Plugins`), `Source/Meson/meson.build` (`-DLUMEN_WITH_SCRIPT_BRIDGE`) | with `false` no bus codec is installed and the plugin is neither built nor linked |
+| `get_option('enable_console')` + `get_option('enable_script_bridge')` | `Source/meson.build`, `Source/DevConsole/meson.build` | Console requires the bridge; `DevConsole` lists `Scripting` in `Depends`, so the REPL starts first and the incompatible options fail at configure time |
+| `enable_lto` | declared `meson.options` | **no consumer**: no `get_option('enable_lto')` and no `b_lto` anywhere. Do not promise `-Denable_lto` changes linking |
 | project defaults | `meson.build:11-17` | `cpp_std=c++26`, `c_std=c23`, `default_library=shared`, `warning_level=0`, `b_ndebug=if-release` |
 
 ## 7. Tests and benchmarks wiring

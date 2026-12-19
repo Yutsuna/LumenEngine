@@ -6,6 +6,7 @@
 #pragma once
 
 #include <Engine/EngineBus.hpp>
+#include <Generic/GenericWindow.hpp>
 #include <HAL/NativeWindowHandles.hpp>
 #include <String/StringView.hpp>
 
@@ -26,6 +27,10 @@ namespace Topics
         /** @brief Latest native handles and drawable extent; absent in headless runs. */
         inline constexpr Runtime::TBusEventTopic<FNativeWindowHandles> State{ .Name      = "Window.State",
                                                                               .Retention = Runtime::EBusTopicRetention::Latest };
+
+        /** @brief Latest logical size, physical drawable size and OS content scale; absent in headless runs. */
+        inline constexpr Runtime::TBusEventTopic<FGenericWindowMetrics> Metrics{
+            .Name = "Window.Metrics", .Retention = Runtime::EBusTopicRetention::Latest };
 
         /**
          * @brief Latest drawable extent by value; absent in headless runs.

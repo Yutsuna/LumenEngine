@@ -74,6 +74,36 @@ TRenderExtensionExpected<FRenderTextureRef> FCapturingShaderHost::CreateTexture 
 
 /* */
 
+TRenderExtensionExpected<FRenderBufferRef> FCapturingShaderHost::CreateBuffer ( const FRenderBufferDesc &InDesc ) noexcept
+{
+    static_cast<void>( InDesc );
+    return MakeShared<IRenderOpaqueObject>();
+}
+
+/* */
+
+FRenderExtensionExpected FCapturingShaderHost::WriteBuffer ( const FRenderBufferRef &InBuffer,
+                                                             const USize InOffset,
+                                                             const TSpan<const Byte> InBytes ) noexcept
+{
+    static_cast<void>( InBuffer );
+    static_cast<void>( InOffset );
+    static_cast<void>( InBytes );
+    return {};
+}
+
+/* */
+
+FRenderExtensionExpected FCapturingShaderHost::WriteTexture ( const FRenderTextureRef &InTexture,
+                                                              const TSpan<const Byte> InTexels ) noexcept
+{
+    static_cast<void>( InTexture );
+    static_cast<void>( InTexels );
+    return {};
+}
+
+/* */
+
 TRenderExtensionExpected<FRenderTextureViewRef>
 FCapturingShaderHost::CreateTextureView ( const FRenderTextureRef &InTexture ) noexcept
 {

@@ -7,6 +7,7 @@
 #include <Generic/GenericWindow.hpp>
 #include <Linux/LinuxApplication.hpp>
 #include <Linux/LinuxWindow.hpp>
+#include <Templates/Vector.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
@@ -42,19 +43,50 @@ namespace
             ++ResizeCount;
         }
 
+        void OnWindowMetricsChanged ( const TSharedRef<FGenericWindow> &InWindow ) noexcept override
+        {
+            Metrics = InWindow->GetMetrics();
+            ++MetricsChangeCount;
+        }
+
+        void OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept override
+        {
+            KeyDown = InEvent;
+        }
+
+        void OnTextInput ( const UInt32 InCodePoint ) noexcept override
+        {
+            Text.push_back( InCodePoint );
+        }
+
+        FGenericKeyEvent KeyDown;
+        TVector<UInt32> Text;
         Int32 MouseX                         = 0;
         Int32 MouseY                         = 0;
         Int32 WheelDelta                     = 0;
         Int32 DoubleClickCount               = 0;
         Int32 ResizeCount                    = 0;
+        Int32 MetricsChangeCount             = 0;
         EMouseButton::Type DoubleClickButton = EMouseButton::Invalid;
         Maths::FVec2i ResizedSize            = Maths::FVec2i( 0, 0 );
+        FGenericWindowMetrics Metrics;
     };
 
     LUMEN_TEST( GenericWindowDescription, DefaultsToNoGraphicsApi )
     {
         const FGenericWindowDescription Description;
         LUMEN_CHECK_EQ( Description.GraphicsApi, EWindowGraphicsApi::None );
+    }
+
+    LUMEN_TEST( GenericWindowMetrics, DefaultsToUnitContentScale )
+    {
+        const FGenericWindow Window;
+        const FGenericWindowMetrics Metrics = Window.GetMetrics();
+        LUMEN_CHECK_EQ( Metrics.LogicalSize.X, 0 );
+        LUMEN_CHECK_EQ( Metrics.LogicalSize.Y, 0 );
+        LUMEN_CHECK_EQ( Metrics.DrawableSize.X, 0 );
+        LUMEN_CHECK_EQ( Metrics.DrawableSize.Y, 0 );
+        LUMEN_CHECK_EQ( Metrics.ContentScale, 1.0F );
     }
 
 #if defined( LUMEN_PLATFORM_LINUX )
@@ -82,6 +114,27 @@ namespace
         }
 
         SDL_Event Event{};
+        Event.type         = SDL_EVENT_KEY_DOWN;
+        Event.key.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
+        Event.key.scancode = SDL_SCANCODE_GRAVE;
+        Event.key.key      = SDLK_APOSTROPHE;
+        Event.key.mod      = SDL_KMOD_LSHIFT;
+        Application.AddPendingEvent( Event );
+        LUMEN_CHECK_EQ( Handler->KeyDown.Key, EKeys::Apostrophe );
+        LUMEN_CHECK_EQ( Handler->KeyDown.PhysicalKey, EKeys::GraveAccent );
+        LUMEN_CHECK_TRUE( Handler->KeyDown.Modifiers == EModifierKey::Shift );
+
+        Application.SetTextInputEnabled( true );
+        Event               = SDL_Event{};
+        Event.type          = SDL_EVENT_TEXT_INPUT;
+        Event.text.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
+        Event.text.text     = "\xC2\xB2\xF0\x9F\x98\x80";
+        Application.AddPendingEvent( Event );
+        LUMEN_CHECK_EQ( Handler->Text.size(), 2U );
+        LUMEN_CHECK_EQ( Handler->Text[0], 0xB2U );
+        LUMEN_CHECK_EQ( Handler->Text[1], 0x1F600U );
+
+        Event                 = SDL_Event{};
         Event.type            = SDL_EVENT_MOUSE_MOTION;
         Event.motion.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
         Event.motion.x        = 17.0F;
@@ -111,8 +164,18 @@ namespace
         Event.window.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
         Application.AddPendingEvent( Event );
         LUMEN_CHECK_EQ( Handler->ResizeCount, 1 );
+        LUMEN_CHECK_EQ( Handler->MetricsChangeCount, 1 );
         LUMEN_CHECK_EQ( Handler->ResizedSize.X, Description->Size.X );
         LUMEN_CHECK_EQ( Handler->ResizedSize.Y, Description->Size.Y );
+        LUMEN_CHECK_EQ( Handler->Metrics.DrawableSize.X, Handler->ResizedSize.X );
+        LUMEN_CHECK_EQ( Handler->Metrics.DrawableSize.Y, Handler->ResizedSize.Y );
+        LUMEN_CHECK_TRUE( Handler->Metrics.ContentScale > 0.0F );
+
+        Event                 = SDL_Event{};
+        Event.type            = SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED;
+        Event.window.windowID = StaticCastSharedRef<FLinuxWindow>( Window )->GetOSWindowID();
+        Application.AddPendingEvent( Event );
+        LUMEN_CHECK_EQ( Handler->MetricsChangeCount, 2 );
 
         Application.Shutdown();
         FLinuxBackend::ShutdownSDL();

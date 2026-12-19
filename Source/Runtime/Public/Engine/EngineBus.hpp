@@ -18,6 +18,8 @@
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
 
+#include <Engine/BusScriptCodec.hpp>
+#include <Engine/EngineBusTopics.hpp>
 #include <RuntimeExport.hpp>
 #include <Services/MulticastDelegate.hpp>
 
@@ -32,77 +34,12 @@ namespace Runtime
 {
 
     /**
-     * @enum EBusTopicRetention
-     * @brief Whether a late subscriber receives the last published value when it subscribes.
-     */
-    enum class EBusTopicRetention : UInt8
-    {
-        None,
-        Latest,
-    };
-
-    /**
-     * @enum EBusTopicNeed
-     * @brief Whether a subscription without any publisher is a wiring error.
-     */
-    enum class EBusTopicNeed : UInt8
-    {
-        Required,
-        Optional,
-    };
-
-    /**
-     * @enum EBusError
-     * @brief Transport failures of a request.
-     */
-    enum class EBusError : UInt8
-    {
-        NoResponder,
-        PayloadMismatch,
-    };
-
-    /**
      * @struct FBusWiringError
      * @brief Owns the first inconsistency found by Validate().
      */
     struct FBusWiringError
     {
         FString Message;
-    };
-
-    /**
-     * @struct TBusEventTopic
-     * @brief Typed key of a published fact or state projection, optionally retained (Latest).
-     */
-    template <typename TPayload> struct TBusEventTopic
-    {
-        using FPayload = TPayload;
-        FStringView Name;
-        EBusTopicRetention Retention = EBusTopicRetention::None;
-    };
-
-    /**
-     * @struct TBusRequestTopic
-     * @brief Typed key of a channel with exactly one responder and a synchronous reply.
-     */
-    template <typename TRequest, typename TReply> struct TBusRequestTopic
-    {
-        using FRequest = TRequest;
-        using FReply   = TReply;
-        FStringView Name;
-    };
-
-    /**
-     * @struct TBusCommandTopic
-     * @brief Typed key of a fire-and-forget intention channel: no reply, no retention.
-     * @details Send delivers synchronously on the game thread; acceptance is observed through
-     *          events, never through a return value. There is deliberately no retention field:
-     *          asking for Latest on a command does not compile.
-     */
-    template <typename TPayload> struct TBusCommandTopic
-    {
-        using FPayload = TPayload;
-        FStringView Name;
     };
 
     /**
@@ -122,19 +59,6 @@ namespace Runtime
     struct FBusExitRequested
     {
         /* */
-    };
-
-    /**
-     * @struct FBusRequestContext
-     * @brief Identity of the module issuing one synchronous request.
-     * @details Passed explicitly to the responder on every dispatch (never stored on the
-     *          bus), so nested requests from inside a handler keep their own caller. An
-     *          empty caller marks a caller-less request (direct bus use in tests and tools);
-     *          services that scope names by caller reject it with a precise error.
-     */
-    struct FBusRequestContext final
-    {
-        FStringView Caller;
     };
 
     namespace Internal
@@ -161,9 +85,11 @@ namespace Runtime
         {
             virtual ~FBusTopic () noexcept = default;
 
-            UInt64 TypeToken             = 0ULL;
-            EBusTopicRetention Retention = EBusTopicRetention::None;
-            Bool bPayloadMismatch        = false;
+            UInt64 TypeToken                   = 0ULL;
+            EBusTopicRetention Retention       = EBusTopicRetention::None;
+            Bool bPayloadMismatch              = false;
+            const FBusScriptCodec *ScriptCodec = nullptr; /**< Null for native-only payloads. */
+            FString MismatchOwner;                        /**< Last owner that raised the mismatch; its detach clears it. */
             TVector<FStringView> Advertisers;
             TVector<FStringView> RequiredOwners;
 
@@ -257,10 +183,12 @@ namespace Runtime
 
         public:
 
-            UInt64 RequestToken = 0ULL;
-            UInt64 ReplyToken   = 0ULL;
-            FStringView Owner;
+            UInt64 RequestToken                = 0ULL;
+            UInt64 ReplyToken                  = 0ULL;
+            const FBusScriptCodec *ScriptCodec = nullptr; /**< Null for native-only payloads. */
+            FString Owner;                                /**< Owned: the entry outlives a detached responder. */
             TVector<FStringView> ExtraResponders;
+            FString MismatchOwner;
             Bool bPayloadMismatch = false;
             Bool bDetached        = false;
             UInt32 DispatchDepth  = 0U;
@@ -350,8 +278,14 @@ namespace Runtime
         template <typename TPayload> void Advertise ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
         template <typename TPayload> void Advertise ( const TBusCommandTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
         template <typename TPayload> void Publish ( const TBusEventTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
-        template <typename TPayload> void Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
-        template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
+        /**
+         * @brief Dispatches a command synchronously to its current subscribers.
+         * @return True when at least one subscriber received it; false when dropped without a subscriber
+         *         or when the topic carries a mismatched payload type.
+         */
+        template <typename TPayload> Bool Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
+        /** @brief Undoes Advertise and Publish: InOwner offers the topic no more and its retained value is forgotten. */
+        template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic, FStringView InOwner ) noexcept;
 
         /** @return The number of commands dropped for want of a subscriber on this topic (0 when unknown). */
         [[nodiscard]] UInt64 GetDroppedCommandCount ( FStringView InName ) const noexcept;
@@ -418,15 +352,33 @@ namespace Runtime
                                                              const FBusRequestContext &InContext = {} ) noexcept;
 
         void Detach ( FStringView InOwner ) noexcept;
-        [[nodiscard]] TExpected<void, FBusWiringError> Validate () const noexcept;
+
+        /**
+         * @brief The script codec of a live topic: a request with a responder, or an event or command
+         *        still advertised or required.
+         * @return Null for unknown, abandoned or native-only topics.
+         */
+        [[nodiscard]] const FBusScriptCodec *FindScriptTopic ( FStringView InName ) const noexcept;
+
+        /** @brief Every topic FindScriptTopic answers for: requests, then commands, then events. */
+        [[nodiscard]] TVector<FBusScriptTopic> ListScriptTopics () const noexcept;
+
+        /**
+         * @brief Reports the first wiring inconsistency.
+         * @param InOwner Restricts the check to what this owner declared (live module attach);
+         *                empty checks the whole graph (startup).
+         */
+        [[nodiscard]] TExpected<void, FBusWiringError> Validate ( FStringView InOwner = {} ) const noexcept;
 
     private:
 
         template <typename TPayload>
-        Internal::TBusTopicState<TPayload> *EnsureTopic ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
+        Internal::TBusTopicState<TPayload> *EnsureTopic ( const TBusEventTopic<TPayload> &InTopic,
+                                                          FStringView InOwner = {} ) noexcept;
 
         template <typename TPayload>
-        Internal::TBusCommandTopicState<TPayload> *EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic ) noexcept;
+        Internal::TBusCommandTopicState<TPayload> *EnsureCommand ( const TBusCommandTopic<TPayload> &InTopic,
+                                                                   FStringView InOwner = {} ) noexcept;
 
         Internal::FBusTopic *FindTopic ( FStringView InName ) noexcept;
         const Internal::FBusTopic *FindTopic ( FStringView InName ) const noexcept;
@@ -446,14 +398,19 @@ namespace Runtime
          */
         void LogCommandDropOnce ( Internal::FBusTopic &InTopic, FStringView InName ) noexcept;
         void AddAdvertiser ( Internal::FBusTopic &InTopic, FStringView InOwner ) noexcept;
+        void RemoveAdvertiser ( Internal::FBusTopic &InTopic, FStringView InOwner ) noexcept;
         [[nodiscard]] TExpected<void, FBusWiringError> ValidateTopicState ( const Internal::FBusTopic &InTopic,
                                                                             const FString &InName,
                                                                             FStringView InKindLabel,
-                                                                            FStringView InRequiredKindLabel ) const noexcept;
+                                                                            FStringView InRequiredKindLabel,
+                                                                            FStringView InOwner ) const noexcept;
 
         template <typename TState, typename TFind, typename TInsert>
-        [[nodiscard]] TState *
-        EnsureChannel ( FStringView InName, EBusTopicRetention InRetention, TFind &&InFind, TInsert &&InInsert ) noexcept;
+        [[nodiscard]] TState *EnsureChannel ( FStringView InName,
+                                              EBusTopicRetention InRetention,
+                                              FStringView InOwner,
+                                              TFind &&InFind,
+                                              TInsert &&InInsert ) noexcept;
 
         template <typename TPayload>
         [[nodiscard]] const TPayload *GetReplayValue ( const Internal::TBusTopicState<TPayload> *InTopicState ) const noexcept;

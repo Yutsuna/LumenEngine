@@ -4,6 +4,7 @@
  */
 
 #include <Parser/ParserJSON.hpp>
+#include <Parser/ParserPath.hpp>
 #include <Tests/UnitTest.hpp>
 
 #include <cmath>
@@ -152,9 +153,7 @@ namespace
         LUMEN_CHECK_EQ( Array->Items[1].Kind, EValueKind::Null );
         LUMEN_CHECK_EQ( Array->Items[2].Text, "x" );
 
-        const FParserValue *Nested = Doc->Find( "C" );
-        LUMEN_CHECK_TRUE( Nested != nullptr );
-        const FParserValue *Leaf = Nested->Find( "D" );
+        const FParserValue *Leaf = FindPath( *Doc, "C.D" );
         LUMEN_CHECK_TRUE( Leaf != nullptr );
         LUMEN_CHECK_EQ( Leaf->Real, 1.5 );
     }

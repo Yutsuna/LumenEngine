@@ -36,6 +36,45 @@ inline void RemoveOwner ( Lumen::TVector<Lumen::FStringView> &InOwners, const Lu
 
 /* */
 
+Lumen::Bool ContainsOwner ( const Lumen::TVector<Lumen::FStringView> &InOwners, const Lumen::FStringView InOwner ) noexcept
+{
+    return Lumen::Algo::AnyOf( InOwners, [InOwner] ( const Lumen::FStringView InOther ) noexcept -> Lumen::Bool
+    {
+        return InOther == InOwner;
+    } );
+}
+
+/* */
+
+/** @brief Lifts the payload mismatch raised by a detaching owner: its registrations are gone. */
+template <typename TChannel> void ClearMismatch ( TChannel &InChannel, const Lumen::FStringView InOwner ) noexcept
+{
+    if ( not InOwner.empty() and InChannel.MismatchOwner == InOwner )
+    {
+        InChannel.bPayloadMismatch = false;
+        InChannel.MismatchOwner.clear();
+    }
+}
+
+/* */
+
+/** @brief True when a scoped validation (non-empty owner) must look at this channel. */
+Lumen::Bool IsDeclaredBy ( const Lumen::Runtime::Internal::FBusTopic &InTopic, const Lumen::FStringView InOwner ) noexcept
+{
+    return InOwner.empty() or InTopic.MismatchOwner == InOwner or ContainsOwner( InTopic.Advertisers, InOwner ) or
+           ContainsOwner( InTopic.RequiredOwners, InOwner );
+}
+
+/* */
+
+Lumen::Bool IsDeclaredBy ( const Lumen::Runtime::Internal::FBusRequest &InRequest, const Lumen::FStringView InOwner ) noexcept
+{
+    return InOwner.empty() or InRequest.Owner == InOwner or InRequest.MismatchOwner == InOwner or
+           ContainsOwner( InRequest.ExtraResponders, InOwner );
+}
+
+/* */
+
 template <typename TIndexMap> TIndexMap::mapped_type FindInIndex ( TIndexMap &InIndex, const Lumen::FStringView InName ) noexcept
 {
     const auto Entry = InIndex.find( InName );
@@ -109,6 +148,22 @@ struct FDispatchKey
     Lumen::UInt64 ActorId = 0ULL;
     Lumen::UInt64 EventId = 0ULL;
 };
+
+/* */
+
+/** @brief A detached responder keeps its entry but answers nothing. */
+Lumen::Bool IsAnswerable ( const Lumen::Runtime::Internal::FBusRequest &InRequest ) noexcept
+{
+    return not InRequest.bDetached and InRequest.HasResponder();
+}
+
+/* */
+
+/** @brief Topics outlive their owners: one nobody advertises or requires any more is not offered to scripts. */
+Lumen::Bool IsInUse ( const Lumen::Runtime::Internal::FBusTopic &InTopic ) noexcept
+{
+    return not InTopic.Advertisers.empty() or not InTopic.RequiredOwners.empty();
+}
 
 /* */
 
@@ -227,6 +282,7 @@ void Lumen::Runtime::FEngineBus::Detach ( const FStringView InOwner ) noexcept
     {
         RemoveOwner( Entry.Topic->Advertisers, InOwner );
         RemoveOwner( Entry.Topic->RequiredOwners, InOwner );
+        ClearMismatch( *Entry.Topic, InOwner );
     };
     Algo::ForEach( State->Topics, RemoveChannelOwner );
     Algo::ForEach( State->Commands, RemoveChannelOwner );
@@ -242,6 +298,7 @@ void Lumen::Runtime::FEngineBus::Detach ( const FStringView InOwner ) noexcept
             Entry.Request->bDetached = true;
         }
         RemoveOwner( Entry.Request->ExtraResponders, InOwner );
+        ClearMismatch( *Entry.Request, InOwner );
     } );
 
     /**
@@ -264,7 +321,8 @@ void Lumen::Runtime::FEngineBus::Detach ( const FStringView InOwner ) noexcept
 
 /* */
 
-Lumen::TExpected<void, Lumen::Runtime::FBusWiringError> Lumen::Runtime::FEngineBus::Validate () const noexcept
+Lumen::TExpected<void, Lumen::Runtime::FBusWiringError>
+Lumen::Runtime::FEngineBus::Validate ( const FStringView InOwner ) const noexcept
 {
 
     /**
@@ -273,7 +331,7 @@ Lumen::TExpected<void, Lumen::Runtime::FBusWiringError> Lumen::Runtime::FEngineB
 
     for ( const FEngineBusState::FChannelEntry &Entry : State->Topics )
     {
-        if ( auto Result = ValidateTopicState( *Entry.Topic, Entry.Name, "Topic", "topic" ); not Result ) [[unlikely]]
+        if ( auto Result = ValidateTopicState( *Entry.Topic, Entry.Name, "Topic", "topic", InOwner ); not Result ) [[unlikely]]
         {
             return MakeUnexpected( std::move( Result.Error() ) );
         }
@@ -286,12 +344,16 @@ Lumen::TExpected<void, Lumen::Runtime::FBusWiringError> Lumen::Runtime::FEngineB
     for ( const FEngineBusState::FRequestEntry &Entry : State->Requests )
     {
         const Internal::FBusRequest *Request = Entry.Request.Get();
+        if ( not IsDeclaredBy( *Request, InOwner ) )
+        {
+            continue;
+        }
 
         /**
          * INFO: Validate the request's payload to ensure it matches the expected type
          */
 
-        if ( Request->bPayloadMismatch ) [[unlikely]]
+        if ( Request->bPayloadMismatch and ( InOwner.empty() or Request->MismatchOwner == InOwner ) ) [[unlikely]]
         {
             FString Message = std::format( "Request topic '{}': payload type mismatch between registrations.", Entry.Name );
             return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
@@ -315,7 +377,7 @@ Lumen::TExpected<void, Lumen::Runtime::FBusWiringError> Lumen::Runtime::FEngineB
 
     for ( const FEngineBusState::FChannelEntry &Entry : State->Commands )
     {
-        if ( auto Result = ValidateTopicState( *Entry.Topic, Entry.Name, "Command topic", "command topic" ); not Result )
+        if ( auto Result = ValidateTopicState( *Entry.Topic, Entry.Name, "Command topic", "command topic", InOwner ); not Result )
             [[unlikely]]
         {
             return MakeUnexpected( std::move( Result.Error() ) );
@@ -327,29 +389,34 @@ Lumen::TExpected<void, Lumen::Runtime::FBusWiringError> Lumen::Runtime::FEngineB
      *       different contracts (event/command/request) is a wiring error, never a merge.
      */
 
+    const auto Collision = [] ( const FString &InName, const FStringView InKinds ) noexcept
+    {
+        FString Message = std::format( "Topic '{}': name registered as both {}.", InName, InKinds );
+        return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
+    };
+
     for ( const FEngineBusState::FChannelEntry &Entry : State->Topics )
     {
-        if ( State->CommandIndex.find( Entry.Name ) != State->CommandIndex.end() ) [[unlikely]]
+        const Bool bDeclared = IsDeclaredBy( *Entry.Topic, InOwner );
+        if ( const auto Command = State->CommandIndex.find( Entry.Name );
+             Command != State->CommandIndex.end() and ( bDeclared or IsDeclaredBy( *Command->second, InOwner ) ) ) [[unlikely]]
         {
-            FString Message =
-                std::format( "Topic '{}': name registered as both an event topic and a command topic.", Entry.Name );
-            return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
+            return Collision( Entry.Name, "an event topic and a command topic" );
         }
-        if ( State->RequestIndex.find( Entry.Name ) != State->RequestIndex.end() ) [[unlikely]]
+        if ( const auto Request = State->RequestIndex.find( Entry.Name );
+             Request != State->RequestIndex.end() and ( bDeclared or IsDeclaredBy( *Request->second, InOwner ) ) ) [[unlikely]]
         {
-            FString Message =
-                std::format( "Topic '{}': name registered as both an event topic and a request topic.", Entry.Name );
-            return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
+            return Collision( Entry.Name, "an event topic and a request topic" );
         }
     }
 
     for ( const FEngineBusState::FChannelEntry &Entry : State->Commands )
     {
-        if ( State->RequestIndex.find( Entry.Name ) != State->RequestIndex.end() ) [[unlikely]]
+        if ( const auto Request = State->RequestIndex.find( Entry.Name );
+             Request != State->RequestIndex.end() and
+             ( IsDeclaredBy( *Entry.Topic, InOwner ) or IsDeclaredBy( *Request->second, InOwner ) ) ) [[unlikely]]
         {
-            FString Message =
-                std::format( "Topic '{}': name registered as both a command topic and a request topic.", Entry.Name );
-            return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
+            return Collision( Entry.Name, "a command topic and a request topic" );
         }
     }
 
@@ -428,6 +495,47 @@ void Lumen::Runtime::FEngineBus::InsertCommand ( const FStringView InName, TUniq
 {
     InsertChannelEntry( State->Commands, State->CommandIndex,
                         FEngineBusState::FChannelEntry{ FString( InName ), std::move( InTopic ) } );
+}
+
+/* */
+
+const Lumen::Runtime::FBusScriptCodec *Lumen::Runtime::FEngineBus::FindScriptTopic ( const FStringView InName ) const noexcept
+{
+    if ( const auto Request = State->RequestIndex.find( InName ); Request != State->RequestIndex.end() )
+    {
+        return IsAnswerable( *Request->second ) ? Request->second->ScriptCodec : nullptr;
+    }
+    if ( const Internal::FBusTopic *const Command = FindCommand( InName ); Command != nullptr )
+    {
+        return IsInUse( *Command ) ? Command->ScriptCodec : nullptr;
+    }
+    const Internal::FBusTopic *const Topic = FindTopic( InName );
+    return Topic != nullptr and IsInUse( *Topic ) ? Topic->ScriptCodec : nullptr;
+}
+
+/* */
+
+Lumen::TVector<Lumen::Runtime::FBusScriptTopic> Lumen::Runtime::FEngineBus::ListScriptTopics () const noexcept
+{
+    TVector<FBusScriptTopic> Listed;
+    const auto List = [this, &Listed] ( const auto &InEntry ) noexcept
+    {
+        if ( const FBusScriptCodec *const Codec = FindScriptTopic( InEntry.Name ); Codec != nullptr )
+        {
+            Listed.push_back( FBusScriptTopic{ .Name = InEntry.Name, .Codec = Codec } );
+        }
+    };
+    Algo::ForEach( State->Requests, List );
+    Algo::ForEach( State->Commands, List );
+    Algo::ForEach( State->Topics, List );
+    return Listed;
+}
+
+/* */
+
+void Lumen::Runtime::Internal::LogScriptCallbackFailure ( const FStringView InTopic, const FStringView InMessage ) noexcept
+{
+    LUMEN_LOG_ERROR( LogRuntimeBus, "Script callback of topic '{}' failed: {}", InTopic, InMessage );
 }
 
 /* */
@@ -629,22 +737,32 @@ void Lumen::Runtime::FEngineBus::AddAdvertiser ( Internal::FBusTopic &InTopic, F
 
 /* */
 
+void Lumen::Runtime::FEngineBus::RemoveAdvertiser ( Internal::FBusTopic &InTopic, const FStringView InOwner ) noexcept
+{
+    RemoveOwner( InTopic.Advertisers, InOwner );
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::Runtime::FBusWiringError>
 Lumen::Runtime::FEngineBus::ValidateTopicState ( const Internal::FBusTopic &InTopic,
                                                  const FString &InName,
                                                  const FStringView InKindLabel,
-                                                 const FStringView InRequiredKindLabel ) const noexcept
+                                                 const FStringView InRequiredKindLabel,
+                                                 const FStringView InOwner ) const noexcept
 {
-    if ( InTopic.bPayloadMismatch ) [[unlikely]]
+    if ( InTopic.bPayloadMismatch and ( InOwner.empty() or InTopic.MismatchOwner == InOwner ) ) [[unlikely]]
     {
         FString Message = std::format( "{} '{}': payload type mismatch between registrations.", InKindLabel, InName );
         return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
     }
 
-    if ( not InTopic.RequiredOwners.empty() and InTopic.Advertisers.empty() ) [[unlikely]]
+    const Bool bRequired =
+        InOwner.empty() ? not InTopic.RequiredOwners.empty() : ContainsOwner( InTopic.RequiredOwners, InOwner );
+    if ( bRequired and InTopic.Advertisers.empty() ) [[unlikely]]
     {
-        FString Message = std::format( "Module '{}': Required {} '{}' has no publisher.", InTopic.RequiredOwners.front(),
-                                       InRequiredKindLabel, InName );
+        FString Message = std::format( "Module '{}': Required {} '{}' has no publisher.",
+                                       InOwner.empty() ? InTopic.RequiredOwners.front() : InOwner, InRequiredKindLabel, InName );
         return MakeUnexpected( FBusWiringError{ .Message = std::move( Message ) } );
     }
 

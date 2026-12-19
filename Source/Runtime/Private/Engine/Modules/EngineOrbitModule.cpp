@@ -51,6 +51,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineOrbitModule::OnStart
     Subscribe( Topics::Input::MouseMove, this, &FEngineOrbitModule::OnMouseMove, EBusTopicNeed::Optional );
     Subscribe( Topics::Input::MouseWheel, this, &FEngineOrbitModule::OnMouseWheel, EBusTopicNeed::Optional );
     Subscribe( Topics::Input::FocusChanged, this, &FEngineOrbitModule::OnFocusChanged, EBusTopicNeed::Optional );
+    Subscribe( Topics::Input::CaptureChanged, this, &FEngineOrbitModule::OnCaptureChanged, EBusTopicNeed::Optional );
     Subscribe( Topics::Window::Extent, this, &FEngineOrbitModule::OnWindowExtent, EBusTopicNeed::Optional );
     Subscribe( Topics::Frame::Update, this, &FEngineOrbitModule::OnFrameUpdate, EBusTopicNeed::Optional );
     return {};
@@ -93,6 +94,7 @@ void Lumen::Runtime::FEngineOrbitModule::OnStopImpl () noexcept
     }
     Instances.clear();
     bDragging = false;
+    bCaptured = false;
 }
 
 /**
@@ -262,7 +264,7 @@ void Lumen::Runtime::FEngineOrbitModule::OnMouseDown ( const FInputMouseDown &In
      * INFO: A press taken before any instance exists must not latch drag state: it would fire
      *       on the first move after a later creation. Only a press over a live instance drags.
      */
-    if ( InEvent.Button == EMouseButton::Left )
+    if ( InEvent.Button == EMouseButton::Left and not bCaptured )
     {
         bDragging = Algo::AnyOf( Instances, [this] ( const TMap<FOrbitId, FOrbitInstance>::value_type &InEntry ) noexcept -> Bool
         {
@@ -314,6 +316,10 @@ void Lumen::Runtime::FEngineOrbitModule::OnMouseMove ( const FInputMouseMove &In
 void Lumen::Runtime::FEngineOrbitModule::OnMouseWheel ( const FInputMouseWheel &InEvent ) noexcept
 {
     DrainReleasedInstances();
+    if ( bCaptured )
+    {
+        return;
+    }
 
     /**
      * INFO: Wheel deltas are discrete zoom steps and are intentionally not scaled by mouse
@@ -334,6 +340,17 @@ void Lumen::Runtime::FEngineOrbitModule::OnMouseWheel ( const FInputMouseWheel &
 void Lumen::Runtime::FEngineOrbitModule::OnFocusChanged ( const FInputFocusChanged &InEvent ) noexcept
 {
     if ( not InEvent.bFocused )
+    {
+        bDragging = false;
+    }
+}
+
+/* */
+
+void Lumen::Runtime::FEngineOrbitModule::OnCaptureChanged ( const FInputCaptureState &InState ) noexcept
+{
+    bCaptured = InState.bCaptured;
+    if ( bCaptured )
     {
         bDragging = false;
     }

@@ -42,6 +42,14 @@ public:
                                                         const FRenderExtent3D &InTargetExtent,
                                                         TSpan<const Byte> InConstants ) noexcept override;
 
+    /** @brief Records a pass whose draws are issued by a caller-provided body. */
+    [[nodiscard]] FRenderExtensionExpected RecordPassScope ( IRenderPassEncoder &InEncoder,
+                                                             UInt32 InPassOrdinal,
+                                                             const FRenderTextureViewRef &InTargetView,
+                                                             const FRenderExtent3D &InTargetExtent,
+                                                             ERenderLoadOp InLoadOp,
+                                                             const FRenderPassBody &InBody ) noexcept override;
+
 private:
 
     /** @brief Records the transitions for the given pass using the given command list. */

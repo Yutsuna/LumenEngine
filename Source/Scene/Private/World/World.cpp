@@ -41,7 +41,7 @@ Lumen::TAtomic<Lumen::UInt64> GNextWorldId{ 1ULL };
  * INFO: The one resolution point of a descriptor's render capacities: engaged descriptors resolve
  *       their zero fields, disengaged ones store the all-zero snapshot capacities.
  */
-[[nodiscard]] Lumen::FRenderSnapshotCapacities ResolveRenderCapacities ( const Lumen::FWorldDesc &InDesc ) noexcept
+inline Lumen::FRenderSnapshotCapacities ResolveRenderCapacities ( const Lumen::FWorldDesc &InDesc ) noexcept
 {
     return InDesc.Rendering.HasValue() ? InDesc.Rendering->Resolve( InDesc.MaxActors ) : Lumen::FRenderSnapshotCapacities{};
 }

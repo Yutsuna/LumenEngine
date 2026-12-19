@@ -89,3 +89,58 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::Draw ( const U
     const RHI::FRHIExpected Result = CommandList.Draw( { .VertexCount = InVertexCount } );
     return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }
+
+/* */
+
+Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetVertexBuffer ( const FRenderBufferRef &InBuffer,
+                                                                                    const USize InOffset ) noexcept
+{
+    const FRenderBufferObject *const Object = AsOpaque<FRenderBufferObject>( InBuffer );
+    if ( Object == nullptr )
+    {
+        return MakeUnexpected( RecordError( "Invalid vertex buffer in pass encoder." ) );
+    }
+
+    const RHI::FRHIExpected Result = CommandList.SetVertexBuffer( 0U, Object->Buffer, static_cast<UInt64>( InOffset ) );
+    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
+}
+
+/* */
+
+Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetIndexBuffer ( const FRenderBufferRef &InBuffer,
+                                                                                   const USize InOffset ) noexcept
+{
+    const FRenderBufferObject *const Object = AsOpaque<FRenderBufferObject>( InBuffer );
+    if ( Object == nullptr )
+    {
+        return MakeUnexpected( RecordError( "Invalid index buffer in pass encoder." ) );
+    }
+
+    const RHI::FRHIExpected Result =
+        CommandList.SetIndexBuffer( Object->Buffer, static_cast<UInt64>( InOffset ), RHI::ERHIIndexFormat::Index32 );
+    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
+}
+
+/* */
+
+Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetScissor ( const FRenderRect2D &InRect ) noexcept
+{
+    if ( not InRect.IsValid() ) [[unlikely]]
+    {
+        return MakeUnexpected( RecordError( "Invalid scissor in pass encoder." ) );
+    }
+
+    const RHI::FRHIExpected Result = CommandList.SetScissor( RHI::FRHIRect2D{ InRect.X, InRect.Y, InRect.Width, InRect.Height } );
+    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
+}
+
+/* */
+
+Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::DrawIndexed ( const UInt32 InIndexCount,
+                                                                                const UInt32 InFirstIndex,
+                                                                                const Int32 InVertexOffset ) noexcept
+{
+    const RHI::FRHIExpected Result =
+        CommandList.DrawIndexed( { .IndexCount = InIndexCount, .FirstIndex = InFirstIndex, .VertexOffset = InVertexOffset } );
+    return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
+}

@@ -240,7 +240,13 @@ namespace RHIOpenGL
     inline constexpr GLenum GlOne               = 0x0001U;
     inline constexpr GLenum GlSrcAlpha          = 0x0302U;
     inline constexpr GLenum GlOneMinusSrcAlpha  = 0x0303U;
+    inline constexpr GLenum GlDstColor          = 0x0306U;
+    inline constexpr GLenum GlOneMinusDstColor  = 0x0307U;
     inline constexpr GLenum GlFuncAdd           = 0x8006U;
+    inline constexpr GLenum GlMin               = 0x8007U;
+    inline constexpr GLenum GlMax               = 0x8008U;
+    inline constexpr GLenum GlFuncSubtract      = 0x800AU;
+    inline constexpr GLenum GlFuncRevSubtract   = 0x800BU;
     inline constexpr GLenum GlKeep              = 0x1E00U;
     inline constexpr GLenum GlReplace           = 0x1E01U;
 
@@ -360,16 +366,19 @@ namespace RHIOpenGL
     using TGLGetTextureImage     = void ( * )( GLuint, GLint, GLenum, GLenum, GLsizei, void * );
 
     /* Dynamic state and readback entry points (core 4.6). */
-    using TGLBlendColor            = void ( * )( GLfloat, GLfloat, GLfloat, GLfloat );
-    using TGLBlendEquationSeparate = void ( * )( GLenum, GLenum );
-    using TGLBlendFuncSeparate     = void ( * )( GLenum, GLenum, GLenum, GLenum );
-    using TGLPolygonOffset         = void ( * )( GLfloat, GLfloat );
-    using TGLCullFace              = void ( * )( GLenum );
-    using TGLFrontFace             = void ( * )( GLenum );
-    using TGLStencilFunc           = void ( * )( GLenum, GLint, GLuint );
-    using TGLGetBufferSubData      = void ( * )( GLenum, GLintptr, GLsizeiptr, void * );
-    using TGLBindBuffer            = void ( * )( GLenum, GLuint );
-    using TGLBlitFramebuffer       = void ( * )( GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum );
+    using TGLBlendColor             = void ( * )( GLfloat, GLfloat, GLfloat, GLfloat );
+    using TGLBlendEquationSeparatei = void ( * )( GLuint, GLenum, GLenum );
+    using TGLBlendFuncSeparatei     = void ( * )( GLuint, GLenum, GLenum, GLenum, GLenum );
+    using TGLColorMaski             = void ( * )( GLuint, GLboolean, GLboolean, GLboolean, GLboolean );
+    using TGLEnablei                = void ( * )( GLenum, GLuint );
+    using TGLDisablei               = void ( * )( GLenum, GLuint );
+    using TGLPolygonOffset          = void ( * )( GLfloat, GLfloat );
+    using TGLCullFace               = void ( * )( GLenum );
+    using TGLFrontFace              = void ( * )( GLenum );
+    using TGLStencilFunc            = void ( * )( GLenum, GLint, GLuint );
+    using TGLGetBufferSubData       = void ( * )( GLenum, GLintptr, GLsizeiptr, void * );
+    using TGLBindBuffer             = void ( * )( GLenum, GLuint );
+    using TGLBlitFramebuffer        = void ( * )( GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum );
 
     using TEGLGetProcAddress        = void *( * )( const AnsiChar * );
     using TEGLGetDisplay            = EGLDisplay ( * )( EGLNativeDisplayType );

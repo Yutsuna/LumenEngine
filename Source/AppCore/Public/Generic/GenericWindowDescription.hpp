@@ -97,7 +97,7 @@ struct APPCORE_EXPORT FGenericWindowDescription
     FString Title = FString{ Internal::DefaultWindowTitle };
     /** Initial position of the window on screen */
     Maths::FVec2i Position = Maths::FVec2i( Internal::DefaultWindowPosX, Internal::DefaultWindowPosY );
-    /** Initial size of the window */
+    /** Initial size of the window in logical units; the drawable size follows the display content scale. */
     Maths::FVec2i Size = Maths::FVec2i( Internal::DefaultWindowWidth, Internal::DefaultWindowHeight );
     /** Initial window mode */
     EWindowMode::Type WindowMode = EWindowMode::Windowed;

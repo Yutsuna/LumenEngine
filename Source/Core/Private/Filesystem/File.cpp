@@ -6,10 +6,13 @@
 #include <Filesystem/File.hpp>
 #include <Filesystem/IFileSystem.hpp>
 
+#include <Maths/Scalar.hpp>
+
+#include <Memory/Span.hpp>
+
 #include <Templates/Expected.hpp>
 
 #include <cstring>
-#include <limits>
 
 /**
  * Anonymous namespace helpers
@@ -17,17 +20,6 @@
 
 namespace
 {
-
-/* */
-
-/**
- * INFO: Returns a non-owning byte view over the content of a string view.
- */
-
-Lumen::TSpan<const Lumen::Byte> AsByteSpan ( const Lumen::FStringView InContent ) noexcept
-{
-    return { reinterpret_cast<const Lumen::Byte *>( InContent.data() ), InContent.size() };
-}
 
 /* */
 
@@ -138,7 +130,7 @@ OpenAndReadAll ( Lumen::Filesystem::IFileSystem &InFileSystem, const Lumen::File
          */
 
         const Lumen::UInt64 FileSize = Handle->Size();
-        if ( FileSize > static_cast<Lumen::UInt64>( std::numeric_limits<Lumen::USize>::max() ) ) [[unlikely]]
+        if ( FileSize > static_cast<Lumen::UInt64>( Lumen::Maths::MaxValue<Lumen::USize> ) ) [[unlikely]]
         {
             return Lumen::MakeUnexpected( Lumen::Filesystem::EFileError::PathTooLong );
         }
@@ -216,7 +208,7 @@ Lumen::Filesystem::FFile::WriteAllBytes ( const FPath &InPath, const TSpan<const
 Lumen::TExpected<void, Lumen::Filesystem::EFileError>
 Lumen::Filesystem::FFile::WriteAllText ( const FPath &InPath, const FStringView InContent ) noexcept
 {
-    return OpenAndWriteAll( GetDefaultFileSystem(), InPath, AsByteSpan( InContent ) );
+    return OpenAndWriteAll( GetDefaultFileSystem(), InPath, Lumen::AsBytes( InContent.data(), InContent.size() ) );
 }
 
 /* */
@@ -224,7 +216,7 @@ Lumen::Filesystem::FFile::WriteAllText ( const FPath &InPath, const FStringView 
 Lumen::TExpected<void, Lumen::Filesystem::EFileError>
 Lumen::Filesystem::FFile::WriteAllText ( IFileSystem &InFileSystem, const FPath &InPath, const FStringView InContent ) noexcept
 {
-    return OpenAndWriteAll( InFileSystem, InPath, AsByteSpan( InContent ) );
+    return OpenAndWriteAll( InFileSystem, InPath, Lumen::AsBytes( InContent.data(), InContent.size() ) );
 }
 
 /* */

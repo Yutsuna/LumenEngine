@@ -12,6 +12,8 @@ $LumenConfig = @{
         )
         BuildInputs = @(
             'mingw-w64-ucrt-x86_64-sdl3'
+            'mingw-w64-ucrt-x86_64-freetype'
+            'mingw-w64-ucrt-x86_64-lua'
             'mingw-w64-ucrt-x86_64-vulkan-headers'
             'mingw-w64-ucrt-x86_64-vulkan-loader'
             "mingw-w64-ucrt-x86_64-mesa"

@@ -8,6 +8,7 @@
 #include <RendererExport.hpp>
 
 #include <Core/CoreTypes.hpp>
+#include <Core/EnumFlags.hpp>
 
 #include <Renderer/Execution/RendererError.hpp>
 
@@ -34,8 +35,10 @@ struct FRenderFrameCapacities;
 enum class ERenderFormat : UInt8
 {
     Unknown,
+    R8Unorm,
     RGBA8Unorm,
     RGBA16Float,
+    RG32Float,
     RGBA32Float,
     RGB32Float,
 };
@@ -128,6 +131,7 @@ enum class ERenderLoadOp : UInt8
 {
     DontCare,
     Clear,
+    Load,
 };
 
 /**
@@ -137,6 +141,58 @@ enum class ERenderLoadOp : UInt8
 enum class ERenderStoreOp : UInt8
 {
     Store,
+};
+
+/**
+ * @enum ERenderBufferUsage
+ * @brief Roles a feature buffer may play (bitmask).
+ */
+enum class ERenderBufferUsage : UInt8
+{
+    None   = 0U,
+    Vertex = 1U << 0U,
+    Index  = 1U << 1U,
+};
+
+LUMEN_ENUM_FLAGS( ERenderBufferUsage )
+
+/**
+ * @enum ERenderBlendMode
+ * @brief Color blending presets exposed to features.
+ */
+enum class ERenderBlendMode : UInt8
+{
+    Opaque,
+    PremultipliedAlpha,
+    Additive,
+};
+
+/**
+ * @struct FRenderRect2D
+ * @brief Signed top-left-origin rectangle used for scissors.
+ */
+struct FRenderRect2D final
+{
+    Int32 X       = 0;
+    Int32 Y       = 0;
+    UInt32 Width  = 0U;
+    UInt32 Height = 0U;
+
+    /** @brief Whether the rectangle encloses at least one pixel. */
+    [[nodiscard]] constexpr Bool IsValid () const noexcept;
+
+    /** @brief Whether both rectangles cover the exact same bounds. */
+    [[nodiscard]] constexpr Bool operator==( const FRenderRect2D &InOther ) const noexcept = default;
+
+    /** @brief Whether the rectangles cover different bounds. */
+    [[nodiscard]] constexpr Bool operator!=( const FRenderRect2D &InOther ) const noexcept = default;
+
+    /**
+     * @brief The intersection of this rectangle and InOther, or a zero-sized rectangle at the intersection origin
+     *        when disjoint.
+     * @details Edges are computed in 64-bit, so extreme-but-typable rectangles cannot overflow.
+     */
+    [[nodiscard]] constexpr FRenderRect2D Intersect ( const FRenderRect2D &InOther ) const noexcept;
 };
 
 /**
@@ -159,6 +215,27 @@ using FRenderPipelineRef       = TSharedPtr<IRenderOpaqueObject>;
 using FRenderPipelineLayoutRef = TSharedPtr<IRenderOpaqueObject>;
 using FRenderBindingLayoutRef  = TSharedPtr<IRenderOpaqueObject>;
 using FRenderBindingSetRef     = TSharedPtr<IRenderOpaqueObject>;
+
+/**
+ * @struct FRenderBufferDesc
+ * @brief Neutral buffer creation inputs; buffers are CPU-writable and rewritten by their feature during Record.
+ */
+struct FRenderBufferDesc final
+{
+    USize Size               = 0ULL;
+    ERenderBufferUsage Usage = ERenderBufferUsage::Vertex;
+};
+
+/**
+ * @struct FRenderVertexAttribute
+ * @brief One vertex attribute read from the single vertex buffer slot.
+ */
+struct FRenderVertexAttribute final
+{
+    UInt32 Location      = 0U;
+    ERenderFormat Format = ERenderFormat::Unknown;
+    UInt32 Offset        = 0U;
+};
 
 /**
  * @struct FRenderShaderDesc
@@ -232,6 +309,14 @@ struct FRenderGraphicsPipelineDesc final
     FRenderPipelineLayoutRef Layout;
     ERenderPrimitiveTopology Topology = ERenderPrimitiveTopology::TriangleList;
     TVector<ERenderFormat> ColorFormats;
+
+    /** INFO: Empty means vertex pulling / fullscreen draws without a vertex buffer. */
+    TVector<FRenderVertexAttribute> VertexAttributes;
+    UInt32 VertexStride    = 0U;
+    ERenderBlendMode Blend = ERenderBlendMode::Opaque;
+
+    /** INFO: When true the pipeline expects IRenderPassEncoder::SetScissor before drawing. */
+    Bool bDynamicScissor = false;
 };
 
 /**
@@ -290,6 +375,20 @@ public:
     CreateGraphicsPipeline ( const FRenderGraphicsPipelineDesc &InDesc ) noexcept = 0;
     [[nodiscard]] virtual TRenderExtensionExpected<FRenderTextureRef>
     CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept = 0;
+    [[nodiscard]] virtual TRenderExtensionExpected<FRenderBufferRef>
+    CreateBuffer ( const FRenderBufferDesc &InDesc ) noexcept = 0;
+
+    /**
+     * @brief Copies bytes into a dynamic buffer; valid during Initialize and Record, when the previous frame
+     *        has completed on the GPU.
+     */
+    [[nodiscard]] virtual FRenderExtensionExpected
+    WriteBuffer ( const FRenderBufferRef &InBuffer, USize InOffset, TSpan<const Byte> InBytes ) noexcept = 0;
+
+    /** @brief Uploads tightly packed texels of the texture's format to mip 0 and returns once they are visible. */
+    [[nodiscard]] virtual FRenderExtensionExpected WriteTexture ( const FRenderTextureRef &InTexture,
+                                                                  TSpan<const Byte> InTexels ) noexcept = 0;
+
     [[nodiscard]] virtual TRenderExtensionExpected<FRenderTextureViewRef>
     CreateTextureView ( const FRenderTextureRef &InTexture ) noexcept = 0;
     [[nodiscard]] virtual TRenderExtensionExpected<FRenderBindingSetRef>
@@ -341,6 +440,20 @@ public:
 
     /** @brief Post-submission hook; the default leaves the frame status untouched. */
     virtual void Commit ( UInt64 InTimelineValue, FRenderFrameStatus &InOutStatus ) noexcept;
+};
+
+/**
+ * @struct FRenderPostFeature
+ * @brief A feature recorded after the frame's main content, ordered by Order (ties keep insertion order).
+ * @details Post features draw over the finished target (ERenderLoadOp::Load) and never replace the default
+ *          rendering: they are unaffected by the technique and run after the path tracing resolve, so
+ *          anything they draw stays out of any accumulation history.
+ */
+struct FRenderPostFeature final
+{
+    FString Name;
+    Int32 Order = 0;
+    TSharedPtr<IRenderFeature> Feature;
 };
 
 } // namespace Lumen

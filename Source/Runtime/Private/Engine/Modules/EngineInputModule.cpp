@@ -43,19 +43,10 @@ void CopyBinding ( const Lumen::TSpan<const Lumen::EKeys::Type> InSpan, Lumen::T
 
 Lumen::FString FormatKeys ( const Lumen::TVector<Lumen::EKeys::Type> &InKeys ) noexcept
 {
-    Lumen::FString Formatted;
-    Lumen::Bool bFirst = true;
-    Lumen::Algo::ForEach( InKeys, [&Formatted, &bFirst] ( const Lumen::EKeys::Type InKey ) noexcept
+    return Lumen::JoinStrings( InKeys, ", ", [] ( const Lumen::EKeys::Type InKey ) noexcept -> Lumen::FStringView
     {
-        if ( not bFirst )
-        {
-            Formatted += ", ";
-        }
-        bFirst                        = false;
-        const Lumen::FStringView Name = Lumen::Meta::EnumName( InKey );
-        Formatted.append( Name.data(), Name.size() );
+        return Lumen::Meta::EnumName( InKey );
     } );
-    return Formatted;
 }
 
 /* */
@@ -79,40 +70,14 @@ Lumen::FString FormatAxisBindings ( const Lumen::TVector<Lumen::EKeys::Type> &In
 
 /* */
 
-void AddOwnerRef ( Lumen::TMap<Lumen::FString, Lumen::UInt32> &InOutRefs, const Lumen::FStringView InOwner ) noexcept
-{
-    const auto Found = InOutRefs.find( Lumen::FString( InOwner ) );
-    if ( Found == InOutRefs.end() )
-    {
-        InOutRefs.emplace( Lumen::FString( InOwner ), 1U );
-    }
-    else
-    {
-        ++Found->second;
-    }
-}
-
-/* */
-
-Lumen::FString FirstOwnerName ( const Lumen::TMap<Lumen::FString, Lumen::UInt32> &InRefs ) noexcept
-{
-    for ( const auto &Entry : InRefs )
-    {
-        return Entry.first;
-    }
-    return Lumen::FString{};
-}
-
-/* */
-
-Lumen::Runtime::TBusEventTopic<Lumen::FInputAxis2D> MakeAxisTopic ( const Lumen::FString &InName ) noexcept
+Lumen::Runtime::TBusEventTopic<Lumen::FInputAxis2D> MakeAxisTopic ( const Lumen::FStringView InName ) noexcept
 {
     return { .Name = InName, .Retention = Lumen::Runtime::EBusTopicRetention::Latest };
 }
 
 /* */
 
-Lumen::Runtime::TBusEventTopic<Lumen::FInputButtonPressed> MakeButtonTopic ( const Lumen::FString &InName ) noexcept
+Lumen::Runtime::TBusEventTopic<Lumen::FInputButtonPressed> MakeButtonTopic ( const Lumen::FStringView InName ) noexcept
 {
     return { .Name = InName };
 }
@@ -146,6 +111,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineInputModule::OnStart
      */
 
     Advertise( Topics::Input::UnregisterOwner );
+    Advertise( Topics::Input::ReleaseCapture );
+    Advertise( Topics::Input::CaptureChanged, FInputCaptureState{} );
+    Respond( Topics::Input::Capture, this, &FEngineInputModule::OnCapture );
+    Subscribe( Topics::Input::ReleaseCapture, this, &FEngineInputModule::OnReleaseCapture );
     Respond( Topics::Input::RegisterAxis, this, &FEngineInputModule::OnRegisterAxis );
     Respond( Topics::Input::RegisterButton, this, &FEngineInputModule::OnRegisterButton );
     Subscribe( Topics::Input::UnregisterOwner, this, &FEngineInputModule::OnUnregisterOwner );
@@ -162,13 +131,15 @@ void Lumen::Runtime::FEngineInputModule::OnStopImpl () noexcept
      * INFO: Retained axis values are withdrawn with the registry: Bus Detach alone would leave
      *       a stale (possibly non-neutral) replay behind for later subscribers.
      */
-    Algo::ForEach( Axes, [this] ( const FAxisEntry &InEntry ) noexcept
+    Axes.ForEach( [this] ( const FStringView InName, const FAxisEntry & ) noexcept
     {
-        Withdraw( MakeAxisTopic( InEntry.Name ) );
+        Withdraw( MakeAxisTopic( InName ) );
     } );
-    Axes.clear();
-    Buttons.clear();
+    Withdraw( Topics::Input::CaptureChanged );
+    Axes.Clear();
+    Buttons.Clear();
     HeldKeys.clear();
+    CaptureOwner.clear();
 }
 
 /**
@@ -217,56 +188,54 @@ Lumen::Runtime::FEngineInputModule::OnRegisterAxis ( const FBusRequestContext &I
         CopyBinding( InAction.Down, ResolvedDown );
     }
 
-    for ( FAxisEntry &Entry : Axes )
+    FAxisEntry Candidate{ .Left  = std::move( ResolvedLeft ),
+                          .Right = std::move( ResolvedRight ),
+                          .Up    = std::move( ResolvedUp ),
+                          .Down  = std::move( ResolvedDown ) };
+
+    /**
+     * INFO: The exact spelling is part of the contract: the name is also the bus topic, so a
+     *       case-only variant would subscribe to a topic nobody publishes.
+     */
+    const auto Registered = Axes.Register(
+        InAction.Name, InContext.Caller, std::move( Candidate ),
+        [&InAction] ( const FStringView InStoredName, const FAxisEntry &InStored, const FAxisEntry &InNew ) noexcept -> Bool
     {
-        if ( Entry.Name != InAction.Name )
-        {
-            continue;
-        }
-
-        const Bool bSameBindings = Algo::Equal( Entry.Left, ResolvedLeft ) and Algo::Equal( Entry.Right, ResolvedRight ) and
-                                   Algo::Equal( Entry.Up, ResolvedUp ) and Algo::Equal( Entry.Down, ResolvedDown );
-        if ( not bSameBindings ) [[unlikely]]
-        {
-            FString Message = "Input axis action '";
-            Message += Entry.Name;
-            Message += "' already registered by '";
-            Message += FirstOwnerName( Entry.OwnerRefs );
-            Message += "' with bindings ";
-            Message += FormatAxisBindings( Entry.Left, Entry.Right, Entry.Up, Entry.Down );
-            Message += "; '";
-            Message += FString( InContext.Caller );
-            Message += "' resolved different bindings ";
-            Message += FormatAxisBindings( ResolvedLeft, ResolvedRight, ResolvedUp, ResolvedDown );
-            Message += ". Use identical bindings or a configuration override for this name.";
-            return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WiringError, std::move( Message ) );
-        }
-
-        AddOwnerRef( Entry.OwnerRefs, InContext.Caller );
+        return InStoredName == InAction.Name and Algo::Equal( InStored.Left, InNew.Left ) and
+               Algo::Equal( InStored.Right, InNew.Right ) and Algo::Equal( InStored.Up, InNew.Up ) and
+               Algo::Equal( InStored.Down, InNew.Down );
+    } );
+    if ( not Registered ) [[unlikely]]
+    {
+        /**
+         * INFO: A refused candidate is never moved from, so it still describes the caller's bindings.
+         */
+        const FOwnedCollision &Collision = Registered.Error();
+        const FAxisEntry &Stored         = *Axes.Find( Collision.Name );
+        FString Message =
+            std::format( "Input axis action '{}' already registered by '{}' with bindings {}; '{}' attempted to register '{}' "
+                         "with bindings {}.",
+                         Collision.Name, Collision.Owner, FormatAxisBindings( Stored.Left, Stored.Right, Stored.Up, Stored.Down ),
+                         InContext.Caller, InAction.Name,
+                         FormatAxisBindings( Candidate.Left, Candidate.Right, Candidate.Up, Candidate.Down ) );
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WiringError, std::move( Message ) );
+    }
+    if ( not Registered->bCreated )
+    {
         return {};
     }
 
-    FAxisEntry Entry;
-    Entry.Name              = FString( InAction.Name );
-    Entry.Left              = std::move( ResolvedLeft );
-    Entry.Right             = std::move( ResolvedRight );
-    Entry.Up                = std::move( ResolvedUp );
-    Entry.Down              = std::move( ResolvedDown );
-    const FString EntryName = Entry.Name;
-    AddOwnerRef( Entry.OwnerRefs, InContext.Caller );
-
     /**
-     * INFO: Logged from the local entry before any dispatch: publishing synchronously may run
-     *       handlers that unregister this owner or stop this provider, invalidating Axes.
+     * INFO: Logged before any dispatch: publishing synchronously may run handlers that unregister
+     *       this owner or stop this provider, destroying the entry.
      */
-    LogResolvedAxis( Entry );
-    Axes.push_back( std::move( Entry ) );
+    LogResolvedAxis( InAction.Name, *Registered->Entry );
 
     /**
      * INFO: The neutral value is published at creation; the Latest retention replays it to every
      *       subscriber, including the one that triggered this registration moments ago.
      */
-    Publish( MakeAxisTopic( EntryName ), FInputAxis2D{} );
+    Publish( MakeAxisTopic( InAction.Name ), FInputAxis2D{} );
     return {};
 }
 
@@ -301,77 +270,91 @@ Lumen::Runtime::FEngineInputModule::OnRegisterButton ( const FBusRequestContext 
         CopyBinding( InAction.Keys, ResolvedKeys );
     }
 
-    for ( FButtonEntry &Entry : Buttons )
+    FButtonEntry Candidate{ .Keys = std::move( ResolvedKeys ) };
+    const auto Registered = Buttons.Register(
+        InAction.Name, InContext.Caller, std::move( Candidate ),
+        [&InAction] ( const FStringView InStoredName, const FButtonEntry &InStored, const FButtonEntry &InNew ) noexcept -> Bool
     {
-        if ( Entry.Name != InAction.Name )
-        {
-            continue;
-        }
-
-        if ( not Algo::Equal( Entry.Keys, ResolvedKeys ) ) [[unlikely]]
-        {
-            FString Message = "Input button action '";
-            Message += Entry.Name;
-            Message += "' already registered by '";
-            Message += FirstOwnerName( Entry.OwnerRefs );
-            Message += "' with keys [";
-            Message += FormatKeys( Entry.Keys );
-            Message += "]; '";
-            Message += FString( InContext.Caller );
-            Message += "' resolved different keys [";
-            Message += FormatKeys( ResolvedKeys );
-            Message += "]. Use identical bindings or a configuration override for this name.";
-            return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WiringError, std::move( Message ) );
-        }
-
-        AddOwnerRef( Entry.OwnerRefs, InContext.Caller );
-        return {};
+        return InStoredName == InAction.Name and Algo::Equal( InStored.Keys, InNew.Keys );
+    } );
+    if ( not Registered ) [[unlikely]]
+    {
+        const FOwnedCollision &Collision = Registered.Error();
+        const FButtonEntry &Stored       = *Buttons.Find( Collision.Name );
+        FString Message                  = std::format(
+            "Input button action '{}' already registered by '{}' with keys {}; '{}' attempted to register '{}' with keys {}.",
+            Collision.Name, Collision.Owner, FormatKeys( Stored.Keys ), InContext.Caller, InAction.Name,
+            FormatKeys( Candidate.Keys ) );
+        return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::WiringError, std::move( Message ) );
     }
+    if ( Registered->bCreated )
+    {
+        LogResolvedButton( InAction.Name, *Registered->Entry );
 
-    FButtonEntry Entry;
-    Entry.Name = FString( InAction.Name );
-    Entry.Keys = std::move( ResolvedKeys );
-    AddOwnerRef( Entry.OwnerRefs, InContext.Caller );
-    LogResolvedButton( Entry );
-    Buttons.push_back( std::move( Entry ) );
+        /** NOTE: Known from now on, not from the first press: a script finds the topic by name to subscribe to it. */
+        Advertise( MakeButtonTopic( InAction.Name ) );
+    }
     return {};
 }
 
 /* */
 
-void Lumen::Runtime::FEngineInputModule::OnUnregisterOwner ( const FInputUnregisterOwner &InOwner ) noexcept
+Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineInputModule::OnCapture ( const FBusRequestContext &InContext,
+                                                                                     const FInputCaptureRequest & ) noexcept
+{
+    LUMEN_EXPECT( Caller, RequireServiceOwner( InContext, Topics::Input::Capture.Name ) );
+    if ( CaptureOwner == Caller )
+    {
+        return {};
+    }
+    if ( IsCaptured() ) [[unlikely]]
+    {
+        FString Message = std::format( "Input is already captured by '{}'; '{}' cannot capture it.", CaptureOwner, Caller );
+        return RuntimeFailure( ERuntimeStage::Update, ERuntimeErrorCode::InvalidState, std::move( Message ) );
+    }
+
+    CaptureOwner = FString( Caller );
+    Algo::ForEach( HeldKeys, [] ( FHeldKey &InHeld ) noexcept
+    {
+        InHeld.bLatched = true;
+    } );
+    RecomputeAxes();
+    PublishCaptureState();
+    return {};
+}
+
+/* */
+
+void Lumen::Runtime::FEngineInputModule::OnReleaseCapture ( const FServiceOwnerRelease &InOwner ) noexcept
+{
+    if ( not IsCaptured() or CaptureOwner != InOwner.Owner )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Held keys stay latched: the axes are already neutral and remain so, no recompute.
+     */
+    CaptureOwner.clear();
+    PublishCaptureState();
+}
+
+/* */
+
+void Lumen::Runtime::FEngineInputModule::OnUnregisterOwner ( const FServiceOwnerRelease &InOwner ) noexcept
 {
     /**
-     * INFO: Entry destruction withdraws the retained axis value with it; a retained entry (other
-     *       owners remain) keeps publishing untouched.
+     * INFO: The destruction of an entry withdraws its topic, with the retained value of an axis; an entry other
+     *       owners still hold keeps publishing untouched.
      */
-    for ( USize Index = 0ULL; Index < Axes.size(); )
+    Axes.ReleaseOwner( InOwner.Owner, [this] ( const FStringView InName, const FAxisEntry & ) noexcept
     {
-        FAxisEntry &Entry = Axes[Index];
-        Entry.OwnerRefs.erase( InOwner.Owner );
-        if ( Entry.OwnerRefs.empty() )
-        {
-            Withdraw( MakeAxisTopic( Entry.Name ) );
-            Axes.erase( Axes.begin() + static_cast<ISize>( Index ) );
-        }
-        else
-        {
-            ++Index;
-        }
-    }
-    for ( USize Index = 0ULL; Index < Buttons.size(); )
+        Withdraw( MakeAxisTopic( InName ) );
+    } );
+    Buttons.ReleaseOwner( InOwner.Owner, [this] ( const FStringView InName, const FButtonEntry & ) noexcept
     {
-        FButtonEntry &Entry = Buttons[Index];
-        Entry.OwnerRefs.erase( InOwner.Owner );
-        if ( Entry.OwnerRefs.empty() )
-        {
-            Buttons.erase( Buttons.begin() + static_cast<ISize>( Index ) );
-        }
-        else
-        {
-            ++Index;
-        }
-    }
+        Withdraw( MakeButtonTopic( InName ) );
+    } );
 }
 
 /* */
@@ -383,14 +366,17 @@ void Lumen::Runtime::FEngineInputModule::OnKeyDown ( const FInputKeyDown &InEven
         return;
     }
 
-    const Bool bNewEdge = not IsHeld( InEvent.Key );
+    const Bool bNewEdge = not Algo::AnyOf( HeldKeys, [&InEvent] ( const FHeldKey &InHeld ) noexcept -> Bool
+    {
+        return InHeld.Key == InEvent.Key;
+    } );
     if ( bNewEdge )
     {
-        HeldKeys.push_back( InEvent.Key );
+        HeldKeys.push_back( FHeldKey{ .Key = InEvent.Key, .bLatched = IsCaptured() } );
     }
     RecomputeAxes();
 
-    if ( not bNewEdge ) [[unlikely]]
+    if ( not bNewEdge or IsCaptured() ) [[unlikely]]
     {
         return;
     }
@@ -400,19 +386,25 @@ void Lumen::Runtime::FEngineInputModule::OnKeyDown ( const FInputKeyDown &InEven
      *       during dispatch, unregistering (and erasing) entries under the iteration.
      */
     TVector<FString> FiredNames;
-    Algo::ForEach( Buttons, [&InEvent, &FiredNames] ( const FButtonEntry &InEntry ) noexcept
+    Buttons.ForEach( [&InEvent, &FiredNames] ( const FStringView InName, const FButtonEntry &InEntry ) noexcept
     {
         if ( Algo::AnyOf( InEntry.Keys, [&InEvent] ( const EKeys::Type InBound ) noexcept -> Bool
         {
             return InBound == InEvent.Key;
         } ) )
         {
-            FiredNames.push_back( InEntry.Name );
+            FiredNames.emplace_back( InName );
         }
     } );
     Algo::ForEach( FiredNames, [this] ( const FString &InName ) noexcept
     {
-        Publish( MakeButtonTopic( InName ), FInputButtonPressed{} );
+        /**
+         * INFO: An earlier handler of this very press may have captured input.
+         */
+        if ( not IsCaptured() )
+        {
+            Publish( MakeButtonTopic( InName ), FInputButtonPressed{} );
+        }
     } );
 }
 
@@ -422,7 +414,7 @@ void Lumen::Runtime::FEngineInputModule::OnKeyUp ( const FInputKeyUp &InEvent ) 
 {
     for ( USize Index = 0ULL; Index < HeldKeys.size(); ++Index )
     {
-        if ( HeldKeys[Index] == InEvent.Key )
+        if ( HeldKeys[Index].Key == InEvent.Key )
         {
             HeldKeys.erase( HeldKeys.begin() + static_cast<ISize>( Index ) );
             break;
@@ -435,10 +427,28 @@ void Lumen::Runtime::FEngineInputModule::OnKeyUp ( const FInputKeyUp &InEvent ) 
 
 Lumen::Bool Lumen::Runtime::FEngineInputModule::IsHeld ( const EKeys::Type InKey ) const noexcept
 {
-    return Algo::AnyOf( HeldKeys, [InKey] ( const EKeys::Type InHeld ) noexcept -> Bool
+    return Algo::AnyOf( HeldKeys, [InKey] ( const FHeldKey &InHeld ) noexcept -> Bool
     {
-        return InHeld == InKey;
+        return InHeld.Key == InKey and not InHeld.bLatched;
     } );
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::FEngineInputModule::IsCaptured () const noexcept
+{
+    return not CaptureOwner.empty();
+}
+
+/* */
+
+void Lumen::Runtime::FEngineInputModule::PublishCaptureState () noexcept
+{
+    /**
+     * INFO: Built from the current state, so a handler that released during the axis
+     *       publications is never followed by a stale "captured" state.
+     */
+    Publish( Topics::Input::CaptureChanged, FInputCaptureState{ .Owner = CaptureOwner, .bCaptured = IsCaptured() } );
 }
 
 /* */
@@ -452,7 +462,7 @@ void Lumen::Runtime::FEngineInputModule::RecomputeAxes () noexcept
      *       that was already computed; entries are matched by owned name, never by reference.
      */
     TVector<TPair<FString, FInputAxis2D>> Dirty;
-    Algo::ForEach( Axes, [this, &Dirty] ( FAxisEntry &InEntry ) noexcept
+    Axes.ForEach( [this, &Dirty] ( const FStringView InName, FAxisEntry &InEntry ) noexcept
     {
         const auto DirectionHeld = [this] ( const TVector<EKeys::Type> &InDirection ) noexcept -> Bool
         {
@@ -477,19 +487,17 @@ void Lumen::Runtime::FEngineInputModule::RecomputeAxes () noexcept
             return;
         }
         InEntry.Value = Next;
-        Dirty.push_back( TPair<FString, FInputAxis2D>{ InEntry.Name, Next } );
+        Dirty.emplace_back( FString( InName ), Next );
     } );
     Algo::ForEach( Dirty, [this] ( const TPair<FString, FInputAxis2D> &InDirty ) noexcept
     {
         /**
-         * INFO: Liveness is re-checked between publishes: an entry unregistered (or withdrawn
-         *       by provider stop) by an earlier handler in this same batch is not resurrected.
+         * INFO: Re-checked between publishes: an entry unregistered (or withdrawn by provider
+         *       stop) by an earlier handler in this batch is not resurrected, and a value
+         *       superseded by one (input captured mid-batch) is not replayed over the newer one.
          */
-        const Bool bStillRegistered = Algo::AnyOf( Axes, [&InDirty] ( const FAxisEntry &InEntry ) noexcept -> Bool
-        {
-            return InEntry.Name == InDirty.first;
-        } );
-        if ( bStillRegistered )
+        const FAxisEntry *const Entry = Axes.Find( InDirty.first );
+        if ( Entry != nullptr and Entry->Value == InDirty.second )
         {
             Publish( MakeAxisTopic( InDirty.first ), InDirty.second );
         }
@@ -498,20 +506,15 @@ void Lumen::Runtime::FEngineInputModule::RecomputeAxes () noexcept
 
 /* */
 
-void Lumen::Runtime::FEngineInputModule::LogResolvedAxis ( const FAxisEntry &InEntry ) noexcept
+void Lumen::Runtime::FEngineInputModule::LogResolvedAxis ( FStringView InName, const FAxisEntry &InEntry ) noexcept
 {
-    LUMEN_LOG_DISPLAY( LogRuntimeInput, "Input action '{}' resolved: {}.", InEntry.Name,
-                       FormatAxisBindings( InEntry.Left, InEntry.Right, InEntry.Up, InEntry.Down ) );
+    LUMEN_LOG_INFO( LogRuntimeInput, "Resolved axis action '{}' with bindings {}.", InName,
+                    FormatAxisBindings( InEntry.Left, InEntry.Right, InEntry.Up, InEntry.Down ) );
 }
 
 /* */
 
-void Lumen::Runtime::FEngineInputModule::LogResolvedButton ( const FButtonEntry &InEntry ) noexcept
+void Lumen::Runtime::FEngineInputModule::LogResolvedButton ( FStringView InName, const FButtonEntry &InEntry ) noexcept
 {
-    FString Formatted = "Input action '";
-    Formatted += InEntry.Name;
-    Formatted += "' resolved: Keys=[";
-    Formatted += FormatKeys( InEntry.Keys );
-    Formatted += "].";
-    LUMEN_LOG_DISPLAY( LogRuntimeInput, "{}", Formatted );
+    LUMEN_LOG_INFO( LogRuntimeInput, "Resolved button action '{}' with keys {}.", InName, FormatKeys( InEntry.Keys ) );
 }

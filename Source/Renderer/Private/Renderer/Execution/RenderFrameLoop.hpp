@@ -12,6 +12,7 @@
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameResources.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderPostFeatureChain.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
 #include <Templates/Optional.hpp>
 
@@ -40,7 +41,8 @@ public:
                        TSharedPtr<IRenderFeature> InFeature,
                        FRenderSnapshotStream &InStream,
                        RHI::IRHIDevice &InDevice,
-                       const FRenderEnvironment &InEnvironment ) noexcept;
+                       const FRenderEnvironment &InEnvironment,
+                       const FRenderPathTracingShaderSet &InPathTracingShaders ) noexcept;
 
     FRenderFrameLoop ( const FRenderFrameLoop & )           = delete;
     FRenderFrameLoop &operator=( const FRenderFrameLoop & ) = delete;
@@ -50,6 +52,31 @@ public:
     void Render ( const FRenderFrameRequest &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     void Resize ( const FRenderExtent3D &InExtent, FRenderFrameStatus &InOutStatus ) noexcept;
     void Shutdown ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /**
+     * @brief Switches the technique in effect: completes the in-flight frame, then swaps the passes.
+     * @details Render thread only. A path tracing switch builds the new pass first, so a failure leaves
+     *          the previous technique untouched; Raster to Raster is a no-op and PathTracing to
+     *          PathTracing recreates the pass with the new budget (accumulation restarts). The scene
+     *          needs no explicit rebuild: a fresh pass has no history and flattens the retained CPU
+     *          geometry on its first frame.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> SwitchTechnique ( ERenderTechnique InTechnique,
+                                                                    const FPathTracingDesc &InPathTracing,
+                                                                    FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /**
+     * @brief Initializes and appends a post feature after the in-flight frame completed. Render thread only.
+     * @details A duplicate name or an Initialize failure leaves the chain unchanged and is returned.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> AddPostFeature ( FRenderPostFeature InFeature,
+                                                                   FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Drops the post feature named InName after the in-flight frame completed; unknown names are ignored. */
+    void RemovePostFeature ( FStringView InName, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Technique in effect: path tracing exactly while its pass exists. Render thread only. */
+    [[nodiscard]] ERenderTechnique GetTechnique () const noexcept;
 
     /** @brief Evicts forward-pass pipelines no registered material references. Render thread only. */
     void EvictUnusedPipelines () noexcept;
@@ -92,9 +119,27 @@ private:
     [[nodiscard]] FRenderFrameInput MakeFrameInput ( const FRenderSnapshotView &InView ) noexcept;
 
     [[nodiscard]] Bool CompletePrevious ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Wait budget of a resize for the in-flight frame. */
+    static constexpr Float32 InFlightWaitSeconds = 1.0F;
+
+    /**
+     * @brief Wait budget of a technique switch: the first path tracing frame can spend seconds in the driver
+     *        compiling its programs, and aborting the switch for that would fail a perfectly good request.
+     */
+    static constexpr Float32 TechniqueSwitchWaitSeconds = 15.0F;
+
+    /**
+     * @brief Blocks (bounded) until the last submission finished, then presents/maps it like the next frame would.
+     * @details Required before any change that releases or resizes GPU objects the in-flight frame may use.
+     *          A no-op when nothing was submitted; on failure the diagnostic is captured and false returned.
+     */
+    [[nodiscard]] Bool CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus,
+                                               Float32 InTimeoutSeconds = InFlightWaitSeconds ) noexcept;
     [[nodiscard]] Bool RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordFeature ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
+    [[nodiscard]] Bool RecordPostFeatures ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
 
 private:
@@ -108,9 +153,11 @@ private:
     FRendererAssets &Assets;
     FRenderFeatureHost &Host;
     TSharedPtr<IRenderFeature> Feature;
+    FRenderPostFeatureChain PostFeatures;
     FRenderSnapshotStream &Stream;
     RHI::IRHIDevice &Device;
     const FRenderEnvironment &Environment;
+    const FRenderPathTracingShaderSet &PathTracingShaders;
 
     /** @brief Reused clear-only rendering description when no pass exists. */
     RHI::FRHIRenderingDesc ClearDesc{};

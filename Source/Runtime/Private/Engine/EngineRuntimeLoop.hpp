@@ -29,8 +29,15 @@ namespace Runtime
         {
             explicit FFrameLimiter ( UInt32 InMaxFrameRate ) noexcept;
 
+            /**
+             * @brief Changes the cap; 0 lifts it. A no-op when unchanged; otherwise the next frame
+             *        starts a fresh deadline, so neither a stale one nor the old cap leaks into it.
+             */
+            void SetMaxFrameRate ( UInt32 InMaxFrameRate ) noexcept;
+
             void Wait () noexcept;
 
+            UInt32 MaxFrameRate;
             Float64 FrameBudget;
             Float64 NextDeadline;
         };
@@ -43,15 +50,20 @@ namespace Runtime
         {
         public:
 
+            /**
+             * @param InRuntimeConfig Read every frame (MaxFrameTime), so live changes apply at once.
+             * @param InMaxFrameRate Read every frame, same contract.
+             */
             FEngineRuntimeLoop ( FEngineBus &InBus,
                                  const FRuntimeConfig &InRuntimeConfig,
-                                 UInt32 InMaxFrameRate,
+                                 const UInt32 &InMaxFrameRate,
                                  Bool &InOutExitRequested,
                                  Bool &InOutInterrupted ) noexcept;
 
         public:
 
-            [[nodiscard]] FEngineRunSummary Run () noexcept;
+            /** @brief Runs frames; InAtFrameBoundary is invoked at the head of each, before Frame.Input. */
+            [[nodiscard]] FEngineRunSummary Run ( const TDelegateCallback<> &InAtFrameBoundary ) noexcept;
 
             static void BindExitSignals () noexcept;
             static void UnbindExitSignals () noexcept;
@@ -61,6 +73,7 @@ namespace Runtime
 
             FEngineBus &Bus;
             const FRuntimeConfig &RuntimeConfig;
+            const UInt32 &MaxFrameRate;
             FFrameLimiter Limiter;
             Bool &bExitRequested;
             Bool &bInterrupted;

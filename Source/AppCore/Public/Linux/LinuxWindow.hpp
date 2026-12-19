@@ -117,6 +117,9 @@ public:
     /** @return The current window position in screen coordinates. */
     [[nodiscard]] Maths::FVec2i GetWindowPosition () const noexcept override;
 
+    /** @return Logical window size, physical drawable size and the SDL content scale. */
+    [[nodiscard]] FGenericWindowMetrics GetMetrics () const noexcept override;
+
     /** @return Non-owning X11 or Wayland handles queried from SDL on the calling main thread. */
     [[nodiscard]] TOptional<FNativeWindowHandles> GetNativeHandles () const noexcept override;
 

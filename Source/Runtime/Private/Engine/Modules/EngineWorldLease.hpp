@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <Actors/ActorType.hpp>
+#include <Engine/Registry/OwnedRegistry.hpp>
 #include <HAL/PlatformMutex.hpp>
 #include <Services/RendererAssetHandles.hpp>
 #include <Templates/Map.hpp>
@@ -21,27 +23,41 @@ namespace Runtime
     {
 
         /**
+         * @struct FActorTypeCatalog
+         * @brief The actor types spawnable by name, shared by the provider and its worlds.
+         */
+        struct FActorTypeCatalog
+        {
+            TOwnedRegistry<const FActorType *> Types;
+        };
+
+        /**
          * @struct FWorldLease
          * @brief Holds a world instance, its ingress journal and its atomic frame/closure state.
          */
         struct FWorldLease
         {
-            explicit FWorldLease ( const FWorldDesc &InDesc ) noexcept;
+            FWorldLease ( const FWorldDesc &InDesc, TSharedRef<FActorTypeCatalog> InActorTypes ) noexcept;
 
             void RequestClose () noexcept;
             [[nodiscard]] Bool IsCloseRequested () const noexcept;
 
             /**
-             * INFO: Replays refused rollback destroys, then releases retained handles whose actor no
-             *       longer exists (tick-end purge). Takes Mutex; see MeshAttachments below.
+             * INFO: Replays refused destroys, then drops what is kept for the actors that no longer exist:
+             *       mesh handles and guest records (tick-end purge). Takes Mutex; see MeshAttachments below.
              */
-            void RetireDeadMeshAttachments () noexcept;
+            void RetireDeadActors () noexcept;
 
             /**
              * INFO: Records an actor whose spawn-rollback destroy was refused (partition journal
              *       pressure) so the tick-end purge replays the destroy instead of leaking it.
              */
             void RecordPendingDestroy ( FActorId InActorId ) noexcept;
+
+            /** @brief Destroys every actor InGuest spawned here; a refused destroy is replayed by the tick-end purge. */
+            void ReleaseGuest ( FStringView InGuest ) noexcept;
+
+            TSharedRef<FActorTypeCatalog> ActorTypes;
 
             FWorld World;
             FWorldIngressJournal Journal;
@@ -63,6 +79,19 @@ namespace Runtime
              *       stores only the POD ids projected into snapshots.
              */
             TMap<FActorId, FMeshAttachment> MeshAttachments;
+
+            /**
+             * INFO: Actors spawned through a control obtained with World.Find, keyed by the finding
+             *       module. Game thread only, like the controls that write it.
+             */
+            TMap<FString, TVector<FActorId>> GuestActors;
+
+            /**
+             * INFO: The name other modules find this world by and the module that gave it; both empty
+             *       while the world is not shared. Game thread only.
+             */
+            FString SharedName;
+            FString SharedBy;
 
             /**
              * INFO: Actors whose refused rollback destroy is replayed at the next purge. Guarded by Mutex.

@@ -39,6 +39,10 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> RequestRender ( UInt64 InFrameIndex ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique,
+                                                                     const FPathTracingDesc &InPathTracing ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestAddPostFeature ( FRenderPostFeature InFeature ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestRemovePostFeature ( FStringView InName ) noexcept;
 
 public:
 
@@ -84,6 +88,15 @@ private:
     TOptional<Maths::FVec3f> PendingSkyOverrideForTest;
     Bool bStarted = false;
 
+    /**
+     * @brief Technique switching inputs fixed at Start (written before the render thread exists, read-only after).
+     * @details PathTracingShaders is the session-owned copy the frame loop builds a path tracing pass from
+     *          when a switch needs one.
+     */
+    ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
+    Bool bHasCustomFeature                 = false;
+    FRenderPathTracingShaderSet PathTracingShaders;
+
     TOptional<FRenderFrameLoop> Loop;
     TOptional<TSharedRef<RHI::IRHIDevice>> InjectedDevice;
     TSharedPtr<RHI::IRHISwapchain> InjectedSwapchain;
@@ -109,6 +122,9 @@ private:
         ReleaseGeometry,
         ReleaseMaterial,
         EnvironmentUpdate,
+        TechniqueChange,
+        AddPostFeature,
+        RemovePostFeature,
         TestSkyOverride,
     };
 
@@ -129,11 +145,14 @@ private:
         TOptional<FSurfaceDesc> Surface{};
         ERenderCullMode Cull = ERenderCullMode::Back;
         FRenderEnvironment Environment{};
+        ERenderTechnique Technique = ERenderTechnique::Raster;
+        FPathTracingDesc PathTracing{};
         TOptional<Maths::FVec3f> SkyOverride{};
+        FRenderPostFeature PostFeature{};
     };
 
     [[nodiscard]] TExpected<void, FRendererError> PublishAssetItem ( FAssetInboxItem InItem ) noexcept;
-    void DrainAssetInbox () noexcept;
+    void DrainAssetInbox ( FRenderFrameStatus &InOutStatus ) noexcept;
     void SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
     /**

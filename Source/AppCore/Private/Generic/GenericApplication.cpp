@@ -7,6 +7,8 @@
 #include <Generic/GenericApplicationMessageHandler.hpp>
 #include <Generic/GenericWindow.hpp>
 
+#include <String/StringUtils.hpp>
+
 Lumen::TSharedPtr<Lumen::FGenericApplication> Lumen::GPlatformApplication;
 
 /**
@@ -60,4 +62,30 @@ void Lumen::FGenericApplication::PumpMessages ( const Float64 LUMEN_UNUSED Delta
 void Lumen::FGenericApplication::Shutdown () noexcept
 {
     /** Empty */
+}
+
+/* */
+
+void Lumen::FGenericApplication::SetTextInputEnabled ( const Bool bInEnabled ) noexcept
+{
+    bTextInputEnabled = bInEnabled;
+}
+
+/* */
+
+Lumen::Bool Lumen::FGenericApplication::IsTextInputEnabled () const noexcept
+{
+    return bTextInputEnabled;
+}
+
+/**
+ * Private
+ */
+
+void Lumen::FGenericApplication::DispatchTextInput ( const UInt32 InCodePoint ) noexcept
+{
+    if ( bTextInputEnabled and MessageHandler.IsValid() and not IsControlCodePoint( InCodePoint ) )
+    {
+        MessageHandler->OnTextInput( InCodePoint );
+    }
 }

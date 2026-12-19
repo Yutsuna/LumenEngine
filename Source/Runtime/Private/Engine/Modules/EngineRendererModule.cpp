@@ -108,6 +108,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
      */
 
     Advertise( Topics::Renderer::FrameCompleted );
+    Advertise( Topics::Renderer::AssetFailed );
+    Advertise( Topics::Renderer::TechniqueChanged );
 
     /**
      * INFO: Respond to session open, geometry registration and resize requests.
@@ -117,7 +119,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
     Respond( Topics::Renderer::CreateGeometry, this, &FEngineRendererModule::OnCreateGeometry );
     Respond( Topics::Renderer::CreatePrimitive, this, &FEngineRendererModule::OnCreatePrimitive );
     Respond( Topics::Renderer::CreateMaterial, this, &FEngineRendererModule::OnCreateMaterial );
+    Respond( Topics::Renderer::AddPostFeature, this, &FEngineRendererModule::OnAddPostFeature );
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
+    Respond( Topics::Renderer::GetTechnique, this, &FEngineRendererModule::OnGetTechnique );
+    Respond( Topics::Renderer::SetTechnique, this, &FEngineRendererModule::OnSetTechnique );
 
     /**
      * INFO: Track window state (optional: absent in headless runs) and dispatch per-frame work.
@@ -144,6 +149,7 @@ void Lumen::Runtime::FEngineRendererModule::OnStopImpl () noexcept
         CloseSession( *ActiveSession );
     }
     AssetRegistry.Clear();
+    PostFeatures.clear();
 }
 
 /* */
@@ -261,6 +267,49 @@ void Lumen::Runtime::FEngineRendererModule::OnWindowState ( const FNativeWindowH
 
 /* */
 
+Lumen::FRenderTechniqueState
+Lumen::Runtime::FEngineRendererModule::OnGetTechnique ( const FBusRequestContext & /** InContext */,
+                                                        const FRenderTechniqueQuery & /** InQuery */ ) noexcept
+{
+    if ( not ActiveSession.IsValid() or not ActiveSession->PublishedTechnique )
+    {
+        return FRenderTechniqueState{};
+    }
+    return *ActiveSession->PublishedTechnique;
+}
+
+/* */
+
+Lumen::FSetTechniqueResult
+Lumen::Runtime::FEngineRendererModule::OnSetTechnique ( const FBusRequestContext & /** InContext */,
+                                                        const FRenderTechniqueRequest &InRequest ) noexcept
+{
+    if ( not ActiveSession.IsValid() )
+    {
+        return RendererFailure( ERendererError::NotRunning, "No render session is open." );
+    }
+
+    Internal::FRenderSessionState &Session = *ActiveSession;
+    LUMEN_TRY( Session.Renderer.RequestTechnique( InRequest.Technique, InRequest.PathTracing ) );
+
+    if ( InRequest.Technique == ERenderTechnique::PathTracing )
+    {
+        Session.PathTracing = InRequest.PathTracing;
+        PublishTechniqueIfChanged( Session,
+                                   Session.PublishedTechnique ? Session.PublishedTechnique->Technique : InRequest.Technique );
+    }
+
+    return FRenderTechniqueState{
+        .bSessionOpen       = true,
+        .Technique          = InRequest.Technique,
+        .bAllowsRaster      = Contains( Session.AllowedTechniques, ERenderTechnique::Raster ),
+        .bAllowsPathTracing = Contains( Session.AllowedTechniques, ERenderTechnique::PathTracing ),
+        .PathTracing        = Session.PathTracing,
+    };
+}
+
+/* */
+
 void Lumen::Runtime::FEngineRendererModule::OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept
 {
     /**
@@ -317,14 +366,17 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
      *       session state exists so a failure leaves nothing to roll back; there is no silent
      *       raster fallback — the open fails by name.
      */
+    const ERenderTechniqueMask Allowed = ResolveAllowedTechniques(
+        Config.RenderingConfig.bAllowLiveTechniqueSwitch ? InDesc.AllowedTechniques : ERenderTechniqueMask::None,
+        InDesc.Technique );
     FRenderPathTracingShaderSet PathTracingShaders;
-    if ( InDesc.Technique == ERenderTechnique::PathTracing )
+    if ( Contains( Allowed, ERenderTechnique::PathTracing ) )
     {
         if ( ShaderProvider == nullptr ) [[unlikely]]
         {
             return RendererFailure( ERendererError::ShaderFailed,
-                                    "Path tracing session requires the shader provider to compile the path tracing "
-                                    "shader set; none is composed." );
+                                    "A session that may run path tracing requires the shader provider to compile the path "
+                                    "tracing shader set; none is composed." );
         }
         const FPathTracingShaderSetResult Loaded = ShaderProvider->GetPathTracingShaderSet();
         if ( not Loaded ) [[unlikely]]
@@ -341,7 +393,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     TSharedRef<Internal::FRenderSessionState> State = MakeShared<Internal::FRenderSessionState>();
     State->Owner                                    = this;
     State->World                                    = InDesc.World.GetLease();
-    State->Technique                                = InDesc.Technique;
+    State->AllowedTechniques                        = Allowed;
+    State->PathTracing                              = InDesc.PathTracing;
 
     /**
      * INFO: Capacities are no longer descriptor fields: proxy capacity derives from the world's
@@ -359,9 +412,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     }
     if ( AssetCapacity > MaxWorldCapacity ) [[unlikely]]
     {
-        FString Message = "Rendering.AssetCapacity exceeds the maximum supported capacity of ";
-        Message += ToString( static_cast<UInt64>( MaxWorldCapacity ) );
-        Message += ".";
+        FString Message = std::format( "Rendering.AssetCapacity exceeds the maximum supported capacity of {}",
+                                       static_cast<UInt64>( MaxWorldCapacity ) );
         CloseSession( *State );
         return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
     }
@@ -376,6 +428,19 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     /**
      * INFO: Size readback only for headless rendering (no native window).
      */
+
+    /**
+     * INFO: Every live post feature starts with the session; retired registrations are dropped first so a
+     *       feature whose last lease was released never reaches a fresh renderer.
+     */
+
+    DrainRetiredPostFeatures();
+    TVector<FRenderPostFeature> SessionPostFeatures;
+    SessionPostFeatures.reserve( PostFeatures.size() );
+    for ( const TSharedPtr<Internal::FPostFeatureLeaseState> &Entry : PostFeatures )
+    {
+        SessionPostFeatures.push_back( { .Name = Entry->Name, .Order = Entry->Order, .Feature = Entry->Feature } );
+    }
 
     const Bool bReadback = Config.RenderingConfig.Readback == ERenderReadbackPolicy::WhenHeadless and not NativeWindow.HasValue();
     const FRendererDesc RendererDesc{
@@ -395,6 +460,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             },
         .Feature            = InDesc.Feature,
         .PathTracingShaders = std::move( PathTracingShaders ),
+        .PostFeatures       = std::move( SessionPostFeatures ),
+        .AllowedTechniques  = Allowed,
     };
 
     /**
@@ -414,11 +481,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     const TVector<TSharedPtr<Internal::FGeometryLeaseState>> LiveGeometries = AssetRegistry.GetLiveGeometries();
     if ( LiveGeometries.size() > AssetCapacity ) [[unlikely]]
     {
-        FString Message = "Geometry asset capacity exceeded at asset ";
-        Message += ToString( LiveGeometries[AssetCapacity]->Id.GetValue() );
-        Message += ": session capacity is ";
-        Message += ToString( static_cast<UInt64>( AssetCapacity ) );
-        Message += ".";
+        FString Message = std::format( "Geometry asset capacity exceeded at asset {}: session capacity is {}.",
+                                       LiveGeometries[AssetCapacity]->Id.GetValue(), AssetCapacity );
         CloseSession( *State );
         return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
     }
@@ -426,11 +490,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     const TVector<TSharedPtr<Internal::FMaterialLeaseState>> LiveMaterials = AssetRegistry.GetLiveMaterials();
     if ( LiveMaterials.size() > AssetCapacity ) [[unlikely]]
     {
-        FString Message = "Material asset capacity exceeded at asset ";
-        Message += ToString( LiveMaterials[AssetCapacity]->Id.GetValue() );
-        Message += ": session capacity is ";
-        Message += ToString( static_cast<UInt64>( AssetCapacity ) );
-        Message += ".";
+        FString Message = std::format( "Material asset capacity exceeded at asset {}: session capacity is {}.",
+                                       LiveMaterials[AssetCapacity]->Id.GetValue(), AssetCapacity );
         CloseSession( *State );
         return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
     }
@@ -441,10 +502,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterGeometry( GeometryDesc );
         if ( not Registered ) [[unlikely]]
         {
-            FString Message = "Failed to register geometry asset ";
-            Message += ToString( Entry->Id.GetValue() );
-            Message += ": ";
-            Message += Registered.Error().Message;
+            FString Message =
+                std::format( "Failed to register geometry asset {}: {}", Entry->Id.GetValue(), Registered.Error().Message );
             CloseSession( *State );
             return RendererFailure( Registered.Error().Code, std::move( Message ) );
         }
@@ -457,10 +516,8 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         const TExpected<void, FRendererError> Registered = State->Renderer.RegisterMaterial( MaterialDesc );
         if ( not Registered ) [[unlikely]]
         {
-            FString Message = "Failed to register material asset ";
-            Message += ToString( Entry->Id.GetValue() );
-            Message += ": ";
-            Message += Registered.Error().Message;
+            FString Message =
+                std::format( "Failed to register material asset {}: {}", Entry->Id.GetValue(), Registered.Error().Message );
             CloseSession( *State );
             return RendererFailure( Registered.Error().Code, std::move( Message ) );
         }
@@ -499,7 +556,56 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
      */
 
     ActiveSession = State;
+    PublishTechniqueIfChanged( *State, InDesc.Technique );
     return FRenderSession( State );
+}
+
+/* */
+
+Lumen::FAddPostFeatureResult
+Lumen::Runtime::FEngineRendererModule::OnAddPostFeature ( const FBusRequestContext &,
+                                                          const FRenderPostFeatureDesc &InDesc ) noexcept
+{
+    LUMEN_TRY( InDesc.Validate() );
+
+    /**
+     * INFO: Retired registrations leave first, so a name released just before this request is free again and
+     *       its ordered removal reaches the renderer ahead of the new addition.
+     */
+
+    DrainRetiredPostFeatures();
+    for ( const TSharedPtr<Internal::FPostFeatureLeaseState> &Entry : PostFeatures )
+    {
+        if ( Entry->Name == InDesc.Name ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::InvalidState,
+                                    std::format( "A post feature named '{}' is already registered.", InDesc.Name ) );
+        }
+    }
+
+    TSharedPtr<Internal::FPostFeatureLeaseState> State = MakeShared<Internal::FPostFeatureLeaseState>();
+    State->Name                                        = InDesc.Name;
+    State->Order                                       = InDesc.Order;
+    State->Feature                                     = InDesc.Feature;
+    PostFeatures.push_back( State );
+    FRenderPostFeatureHandle Handle( State );
+
+    /**
+     * INFO: A rejected live addition keeps the registration: the next session open replays it, only the delay
+     *       is logged. Initialize failures on the render thread surface on Renderer.AssetFailed.
+     */
+
+    if ( ActiveSession.IsValid() )
+    {
+        const TExpected<void, FRendererError> Queued = ActiveSession->Renderer.RequestAddPostFeature(
+            { .Name = InDesc.Name, .Order = InDesc.Order, .Feature = InDesc.Feature } );
+        if ( not Queued ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRuntimeRenderer, "Post feature '{}' could not be queued on the open session ({}): {}",
+                               InDesc.Name, Lumen::Meta::EnumName( Queued.Error().Code ), Queued.Error().Message );
+        }
+    }
+    return Handle;
 }
 
 /* */
@@ -550,7 +656,7 @@ Lumen::FCreateGeometryResult Lumen::Runtime::FEngineRendererModule::OnCreatePrim
 
     if ( PrimitiveCache.size() < MaxCachedPrimitives )
     {
-        PrimitiveCache.push_back( { InDesc, CreatedHandle } );
+        PrimitiveCache.emplace_back( InDesc, CreatedHandle );
     }
     QueueCreatedGeometry( CreatedHandle );
     return CreatedHandle;
@@ -593,9 +699,8 @@ Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMate
         const TOptional<FString> ResolvedName = ResolveMaterialShaderName( InContext.Caller, InDesc.Shader );
         if ( not ResolvedName ) [[unlikely]]
         {
-            FString Message = "Material shader name '";
-            Message += InDesc.Shader;
-            Message += "' is unqualified and the request carries no caller scope.";
+            FString Message =
+                std::format( "Material shader name '{}' is unqualified and the request carries no caller scope.", InDesc.Shader );
             return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
         }
 
@@ -609,14 +714,12 @@ Lumen::FCreateMaterialResult Lumen::Runtime::FEngineRendererModule::OnCreateMate
             Bus->Request( Topics::Shader::Load, FString( InDesc.Shader ), InContext );
         if ( not Loaded ) [[unlikely]]
         {
-            FString Message = "Shader.Load request failed: ";
-            Message += Lumen::Meta::EnumName( Loaded.Error() );
-            Message += ".";
+            FString Message = std::format( "Shader.Load request failed: {}", Lumen::Meta::EnumName( Loaded.Error() ) );
             return RendererFailure( ERendererError::NotRunning, std::move( Message ) );
         }
 
         LUMEN_EXPECT( LoadedSet, std::move( *Loaded ) );
-        ShaderSet     = LoadedSet;
+        ShaderSet     = std::move( LoadedSet );
         QualifiedName = *ResolvedName;
     }
 
@@ -770,6 +873,7 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     {
         Publish( Topics::Renderer::FrameCompleted, Current );
     }
+    PublishTechniqueIfChanged( InState, Current.Technique );
 
     /**
      * INFO: The provider owns the first-frame log (once per session, on the first promoted
@@ -785,7 +889,7 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
                            Current.SnapshotMeshCount, Current.bHasActiveCamera, Current.bHasForwardPass );
         /* Raster-only diagnostic: a path tracing session draws through its private pass, so a
            zero forward draw count is its normal state, never a blank scene. */
-        if ( InState.Technique == ERenderTechnique::Raster and Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL )
+        if ( Current.Technique == ERenderTechnique::Raster and Current.ProxyCount > 0ULL and Current.DrawCallCount == 0ULL )
             [[unlikely]]
         {
             LUMEN_LOG_WARNING( LogRuntimeRenderer,
@@ -820,7 +924,7 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
     }
 
     /* Raster-only diagnostic, same reason as the first-frame guard above. */
-    if ( InState.Technique == ERenderTechnique::Raster and not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and
+    if ( Current.Technique == ERenderTechnique::Raster and not Current.bHasCustomFeature and Current.SnapshotMeshCount > 0ULL and
          not Current.bHasForwardPass and not InState.bMissingForwardPassLogged ) [[unlikely]]
     {
         InState.bMissingForwardPassLogged = true;
@@ -874,8 +978,40 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
 
 /* */
 
+void Lumen::Runtime::FEngineRendererModule::DrainRetiredPostFeatures () noexcept
+{
+    for ( USize Index = 0ULL; Index < PostFeatures.size(); )
+    {
+        if ( not PostFeatures[Index]->IsRetired() )
+        {
+            ++Index;
+            continue;
+        }
+
+        /**
+         * INFO: With no session the registration simply disappears: a later open no longer replays it.
+         */
+
+        if ( ActiveSession.IsValid() )
+        {
+            const TExpected<void, FRendererError> Removed =
+                ActiveSession->Renderer.RequestRemovePostFeature( PostFeatures[Index]->Name );
+            if ( not Removed ) [[unlikely]]
+            {
+                LUMEN_LOG_WARNING( LogRuntimeRenderer, "Post feature '{}' removal rejected ({}): {}", PostFeatures[Index]->Name,
+                                   Lumen::Meta::EnumName( Removed.Error().Code ), Removed.Error().Message );
+            }
+        }
+        PostFeatures.erase( PostFeatures.begin() + static_cast<ISize>( Index ) );
+    }
+}
+
+/* */
+
 void Lumen::Runtime::FEngineRendererModule::DrainRetiredAssets () noexcept
 {
+    DrainRetiredPostFeatures();
+
     /**
      * INFO: CPU erasure always happens on this drain point; the ordered renderer releases
      *       are enqueued only while a session is active (a closing session's device registry
@@ -921,10 +1057,30 @@ void Lumen::Runtime::FEngineRendererModule::PublishAssetFailures ( Internal::FRe
 
     for ( const FRenderAssetFailure &Failure : InState.Renderer.DrainAssetFailures() )
     {
-        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic {} asset creation failed (id {}): {}",
-                           Failure.Kind == ERenderAssetKind::Geometry ? "geometry" : "material", Failure.Id, Failure.Message );
+        LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic {} operation failed (id {}): {}", Meta::EnumName( Failure.Kind ),
+                           Failure.Id, Failure.Message );
         Publish( Topics::Renderer::AssetFailed, Failure );
     }
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::PublishTechniqueIfChanged ( Internal::FRenderSessionState &InState,
+                                                                        const ERenderTechnique InEffective ) noexcept
+{
+    const FRenderTechniqueState State{
+        .bSessionOpen       = true,
+        .Technique          = InEffective,
+        .bAllowsRaster      = Contains( InState.AllowedTechniques, ERenderTechnique::Raster ),
+        .bAllowsPathTracing = Contains( InState.AllowedTechniques, ERenderTechnique::PathTracing ),
+        .PathTracing        = InState.PathTracing,
+    };
+    if ( InState.PublishedTechnique and *InState.PublishedTechnique == State )
+    {
+        return;
+    }
+    InState.PublishedTechnique.Emplace( State );
+    Publish( Topics::Renderer::TechniqueChanged, State );
 }
 
 /* */
@@ -941,6 +1097,15 @@ void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSess
     }
     InState.RequestClose();
     PublishAssetFailures( InState );
+
+    /**
+     * INFO: Late subscribers replay the last retained state, so a closed session must say so.
+     */
+    if ( InState.PublishedTechnique.HasValue() )
+    {
+        InState.PublishedTechnique.Reset();
+        Publish( Topics::Renderer::TechniqueChanged, FRenderTechniqueState{} );
+    }
 
     /**
      * INFO: Shut the renderer down fully, resources included, before releasing the world

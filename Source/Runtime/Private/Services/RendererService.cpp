@@ -6,6 +6,7 @@
 #include <Services/RendererService.hpp>
 
 #include <Engine/Modules/EngineAssetLeaseState.hpp>
+#include <Engine/Modules/EnginePostFeatureLeaseState.hpp>
 #include <Engine/Modules/EngineRenderSessionState.hpp>
 
 /**
@@ -95,6 +96,34 @@ Lumen::Bool Lumen::Runtime::Internal::FMaterialLeaseState::ReleasePublicLease ()
 /* */
 
 Lumen::Bool Lumen::Runtime::Internal::FMaterialLeaseState::IsRetired () const noexcept
+{
+    return bRetired.load( std::memory_order_acquire );
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FPostFeatureLeaseState::RetainPublicLease () noexcept
+{
+    PublicLeases.fetch_add( 1U, std::memory_order_relaxed );
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::Internal::FPostFeatureLeaseState::ReleasePublicLease () noexcept
+{
+    const UInt32 PreviousCount = PublicLeases.fetch_sub( 1U, std::memory_order_acq_rel );
+    LUMEN_ASSERT( PreviousCount > 0U );
+    if ( PreviousCount == 1U )
+    {
+        bRetired.store( true, std::memory_order_release );
+        return true;
+    }
+    return false;
+}
+
+/* */
+
+Lumen::Bool Lumen::Runtime::Internal::FPostFeatureLeaseState::IsRetired () const noexcept
 {
     return bRetired.load( std::memory_order_acquire );
 }
@@ -238,6 +267,12 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderSessionDesc::Validat
         return RendererFailure( ERendererError::InvalidDesc,
                                 "Render session technique is not a defined ERenderTechnique value." );
     }
+    constexpr UInt8 DefinedTechniqueBits = static_cast<UInt8>( ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing );
+    if ( ( static_cast<UInt8>( AllowedTechniques ) & ~DefinedTechniqueBits ) != 0U ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "Render session allowed techniques contain bits that are not ERenderTechniqueMask values." );
+    }
     LUMEN_TRY( PathTracing.Validate() );
     return {};
 }
@@ -264,6 +299,106 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FMaterialDesc::Validate () 
     default:
         return RendererFailure( ERendererError::InvalidDesc, "Material culling is not a defined ERenderCullMode value." );
     }
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPostFeatureDesc::Validate () const noexcept
+{
+    if ( Name.empty() or not Feature.IsValid() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "A post feature needs a non-empty name and a valid feature." );
+    }
+    return {};
+}
+
+/* */
+
+Lumen::FRenderPostFeatureHandle::FRenderPostFeatureHandle (
+    TSharedPtr<Runtime::Internal::FPostFeatureLeaseState> InState ) noexcept
+    : State( std::move( InState ) )
+{
+    LUMEN_ASSERT( State.IsValid() );
+    State->RetainPublicLease();
+}
+
+/* */
+
+Lumen::FRenderPostFeatureHandle::FRenderPostFeatureHandle ( const FRenderPostFeatureHandle &InOther ) noexcept
+    : State( InOther.State )
+{
+    if ( State.IsValid() )
+    {
+        State->RetainPublicLease();
+    }
+}
+
+/* */
+
+Lumen::FRenderPostFeatureHandle::FRenderPostFeatureHandle ( FRenderPostFeatureHandle &&InOther ) noexcept
+    : State( std::move( InOther.State ) )
+{
+    /* */
+}
+
+/* */
+
+Lumen::FRenderPostFeatureHandle &Lumen::FRenderPostFeatureHandle::operator=( const FRenderPostFeatureHandle &InOther ) noexcept
+{
+    if ( this != &InOther )
+    {
+        Reset();
+        State = InOther.State;
+        if ( State.IsValid() )
+        {
+            State->RetainPublicLease();
+        }
+    }
+    return *this;
+}
+
+/* */
+
+Lumen::FRenderPostFeatureHandle &Lumen::FRenderPostFeatureHandle::operator=( FRenderPostFeatureHandle &&InOther ) noexcept
+{
+    if ( this != &InOther )
+    {
+        Reset();
+        State = std::move( InOther.State );
+    }
+    return *this;
+}
+
+/* */
+
+Lumen::FRenderPostFeatureHandle::~FRenderPostFeatureHandle () noexcept
+{
+    Reset();
+}
+
+/* */
+
+void Lumen::FRenderPostFeatureHandle::Reset () noexcept
+{
+    if ( State.IsValid() )
+    {
+        static_cast<void>( State->ReleasePublicLease() );
+    }
+    State.Reset();
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderPostFeatureHandle::IsValid () const noexcept
+{
+    return State.IsValid();
+}
+
+/* */
+
+Lumen::FStringView Lumen::FRenderPostFeatureHandle::GetName () const noexcept
+{
+    return State.IsValid() ? FStringView( State->Name ) : FStringView{};
 }
 
 /* */

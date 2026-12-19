@@ -126,6 +126,9 @@ public:
     /** @return The current window position in screen coordinates. */
     [[nodiscard]] Maths::FVec2i GetWindowPosition () const noexcept override;
 
+    /** @return Logical client size, physical drawable size and the current monitor content scale. */
+    [[nodiscard]] FGenericWindowMetrics GetMetrics () const noexcept override;
+
     /** @return Non-owning Win32 handles (HWND in NativeWindow, HINSTANCE in NativeDisplay). */
     [[nodiscard]] TOptional<FNativeWindowHandles> GetNativeHandles () const noexcept override;
 

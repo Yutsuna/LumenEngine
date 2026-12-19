@@ -22,7 +22,7 @@ to `.agents/`; an explicit `.agents/` prefix is equally valid.
 | `modules/<Module>.md` | working in `Source/<Module>/` (status, links, inventory) |
 | `agents/` | agent definitions: `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, `documentation` auditor of the `.agents/` corpus, `test-writer` for unit-test authoring, and `perf-auditor` for measured performance audits (definitions in `agents/*.md`) |
 | `commands/` | ready-made recipes: `build-debug`, `build-release`, `test`, `review`, `new-module` |
-| `skills/` | procedural guides: `core-abstractions`, `debug-sanitizer`, `write-benchmarks`, `nix-workflow`, `windows-workflow`, `meson-build-customization` (declarative Meson mechanics: `ModuleDefinition` keys, target types) |
+| `skills/` | procedural guides: `core-abstractions`, `scripting-and-console` (expose a service, an object or an actor type; write a mod; use the Lua console), `debug-sanitizer`, `write-benchmarks`, `nix-workflow`, `windows-workflow`, `meson-build-customization` (declarative Meson mechanics: `ModuleDefinition` keys, target types) |
 
 `opencode.json` is harness-internal agent configuration (subagent depth),
 not a rule file; `agents/README.md` is an internal index.
@@ -56,10 +56,13 @@ not a rule file; `agents/README.md` is an internal index.
 | `ShaderCompiler` | built (shared library; CPU frontend + declarative program library) | `modules/ShaderCompiler.md` |
 | `ShadersTests` | built (executable; build-time forward-interface validator for `ShaderFiles`) | `modules/ShadersTests.md` |
 | `Shaders` | built (static library; owns `Lumen/Forward.glsl` and the `Lumen/PathTracing/` GLSL, no C++ sources) | `modules/Shaders.md` |
+| `Content` | built (static library; resources only: monospace font + OFL licence, `Lumen/Scripts/Std` script library, `Lumen/ModTemplate`; no C++ sources) | `modules/Content.md` |
 | `AppCore` | built (shared library) | `modules/AppCore.md` |
 | `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |
-| `TestPlugin` | listed in `ModuleNames` (`Source/meson.build:25`) but no `Source/TestPlugin/` exists, so the `is_file` gate (`:32`) skips it: not compiled | None |
+| `UI` | built (`Plugin`; FreeType font atlas, 2D overlay geometry builder, the post feature that draws it and the layer provider `Overlay.SubmitLayer` / `RemoveLayer` / `AcquireFont`; lazy: nothing is built until the first layer) | `modules/UI.md` |
+| `DevConsole` | built (`Plugin`, option `enable_console`; Lua-only developer console: a headless `Console.Execute`/`Output` provider over `Scripting`, with no command registry or builtins, and its drop-down view over `UI`) | `modules/DevConsole.md` |
+| `Scripting` | built (`Plugin`, option `enable_script_bridge`; scripting layer: `IScriptLanguage`/`IScriptContext`, generated `FScriptApi` with permissions, language registry, Lua 5.5, persistent REPL services and structured `Mod.*` lifecycle API; sandboxed mods as engine modules with dependency order and hot reload) | `modules/Scripting.md` |
 | `RHIVulkan` | source present but not compiled: commented out in `ModuleNames` (`Source/meson.build:26`); do not depend on it | `modules/RHIVulkan.md` |
 
 A module is compiled only if listed in `ModuleNames` (`Source/meson.build`) and
@@ -71,8 +74,14 @@ absent from the `declare_dependency()` consumed by clients. `Renderer` uses it
 for `RHI`/`RHIOpenGL`; `Launch` and clients must never declare or include a
 backend.
 
+**Plugins:** a module of `Type` `'Plugin'` is an opt-in engine module, linked whole
+into the games that list it in `Plugins` (`modules/Runtime.md`); only another plugin
+may put it in `Depends`. `UI`, `DevConsole` and `Scripting` are the in-tree plugins: `LumenGameDefinition` lists `UI`
+always, `DevConsole` unless `enable_console` is false and `Scripting` unless `enable_script_bridge` is false.
+`DevConsole` depends on `Scripting`, so `enable_console=true` requires the script bridge.
+
 **Games:** `Scripts/Meson/meson.build` supplies `LumenGameDefinition`. A game
-combines it with `Name`, `SourceDir` and optional `ShaderFiles`; central key
+combines it with `Name`, `SourceDir` and optional `ShaderFiles`/`Plugins`; central key
 validation rejects unknown entries. The `Game` topology creates a public
 `<Name>Module` static library and a `<Name>` executable with a generated entry
 point, retaining bootstrap and shader registrars through `link_whole`.

@@ -5,7 +5,6 @@
 
 #include <Algo/Any.hpp>
 #include <Algo/Sort.hpp>
-#include <Filesystem/Directory.hpp>
 #include <Filesystem/FilesystemUtils.hpp>
 #include <Filesystem/Path.hpp>
 
@@ -66,14 +65,14 @@ ResolveProgramDirectory ( const Lumen::FShaderProgramLoaderState &InState, const
         return {};
     }
     const Lumen::Filesystem::FPath DirectPath( InDirectory );
-    if ( Lumen::Filesystem::FDirectory::Exists( DirectPath ) )
+    if ( InState.CompilerConfig.GetFileSystem().DirectoryExists( DirectPath ) )
     {
         return Lumen::TOptional<Lumen::Filesystem::FPath>( DirectPath );
     }
     for ( const Lumen::FString &Root : InState.SearchRoots )
     {
         const Lumen::Filesystem::FPath Candidate = Lumen::Filesystem::FPath( Root ) / InDirectory;
-        if ( Lumen::Filesystem::FDirectory::Exists( Candidate ) )
+        if ( InState.CompilerConfig.GetFileSystem().DirectoryExists( Candidate ) )
         {
             return Lumen::TOptional<Lumen::Filesystem::FPath>( Candidate );
         }
@@ -118,41 +117,43 @@ void AppendDependencies ( Lumen::TVector<Lumen::FString> &InOutDependencies,
 /* */
 
 [[nodiscard]] Lumen::TExpected<Lumen::TVector<Lumen::FString>, Lumen::FShaderCompileError>
-CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState, const Lumen::FPathTracingProgramDesc &InProgram ) noexcept
+CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState,
+                    const Lumen::TVector<Lumen::FString> &InStageFiles,
+                    const Lumen::FStringView InProgramsDirectory ) noexcept
 {
-    if ( not InProgram.StageFiles.empty() )
+    if ( not InStageFiles.empty() )
     {
         Lumen::TVector<Lumen::FString> ResolvedFiles;
-        ResolvedFiles.reserve( InProgram.StageFiles.size() );
-        for ( const Lumen::FString &StageFile : InProgram.StageFiles )
+        ResolvedFiles.reserve( InStageFiles.size() );
+        for ( const Lumen::FString &StageFile : InStageFiles )
         {
-            LUMEN_OPTIONAL_AS( Resolved, ResolveProgramFile( InState, StageFile ),
-                               Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound,
-                                                       "Path tracing shader stage was not found: ", StageFile ) );
+            LUMEN_OPTIONAL_AS(
+                Resolved, ResolveProgramFile( InState, StageFile ),
+                Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound, "Shader stage was not found: ", StageFile ) );
             ResolvedFiles.push_back( Resolved );
         }
         return ResolvedFiles;
     }
 
-    LUMEN_OPTIONAL_AS( ResolvedDir, ResolveProgramDirectory( InState, InProgram.ProgramsDirectory ),
+    LUMEN_OPTIONAL_AS( ResolvedDir, ResolveProgramDirectory( InState, InProgramsDirectory ),
                        Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound,
-                                               "Path tracing shader directory was not found: ", InProgram.ProgramsDirectory ) );
+                                               "Shader directory was not found: ", Lumen::FString( InProgramsDirectory ) ) );
 
     Lumen::TVector<Lumen::FString> Discovered;
-    const Lumen::TExpected<void, Lumen::Filesystem::EFileError> Listed = Lumen::Filesystem::FDirectory::ForEachEntry(
+    const Lumen::TExpected<void, Lumen::Filesystem::EFileError> Listed = InState.CompilerConfig.GetFileSystem().ForEachEntry(
         ResolvedDir, false,
-        [&Discovered] ( const Lumen::Filesystem::FPath &InEntryPath, const Lumen::Bool bInIsDirectory ) noexcept
+        [&Discovered] ( const Lumen::Filesystem::FPath &InEntryPath, const Lumen::Bool bInIsDirectory ) noexcept -> Lumen::Bool
     {
         if ( not bInIsDirectory and InferStageFromPath( InEntryPath.ToString() ).HasValue() )
         {
             Discovered.push_back( InEntryPath.ToString() );
         }
+        return true;
     } );
     if ( not Listed ) [[unlikely]]
     {
-        return Lumen::MakeUnexpected(
-            Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound,
-                                    "Failed to enumerate path tracing shader directory: ", ResolvedDir.ToString() ) );
+        return Lumen::MakeUnexpected( Lumen::MakeShaderError(
+            Lumen::EShaderIssueCode::SourceNotFound, "Failed to enumerate shader directory: ", ResolvedDir.ToString() ) );
     }
 
     Lumen::Algo::Sort( Discovered );
@@ -161,10 +162,66 @@ CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState, const Lumen
 
 /* */
 
-[[nodiscard]] Lumen::FShaderCompileInput MakePathTracingStageInput ( const Lumen::FShaderProgramLoaderState &InState,
-                                                                     const Lumen::FPathTracingProgramDesc &InProgram,
-                                                                     const Lumen::FStringView InStageFile,
-                                                                     const Lumen::ERenderShaderStage InStage ) noexcept
+/**
+ * @struct FCompiledStages
+ * @brief Compiled graphics stages of one directory scan, in discovery order.
+ */
+struct FCompiledStages final
+{
+    Lumen::TVector<Lumen::FShaderCompileOutputRef> Vertex;
+    Lumen::TVector<Lumen::FShaderCompileOutputRef> Pixel;
+};
+
+/**
+ * @brief Compiles every vertex/pixel stage file of a program; other stages are ignored.
+ */
+[[nodiscard]] Lumen::TExpected<FCompiledStages, Lumen::FShaderCompileError>
+CompileStages ( Lumen::FShaderProgramLoaderState &InOutState,
+                const Lumen::FShaderProgramDesc &InProgram,
+                const Lumen::FStringView InInlineBlockName,
+                const Lumen::TVector<Lumen::FString> &InStageFiles ) noexcept
+{
+    FCompiledStages Stages;
+    for ( const Lumen::FString &StageFile : InStageFiles )
+    {
+        const Lumen::TOptional<Lumen::ERenderShaderStage> Stage = InferStageFromPath( StageFile );
+        if ( not Stage )
+        {
+            continue;
+        }
+
+        LUMEN_EXPECT( Compiled,
+                      InOutState.Compiler->Compile( Lumen::MakeShaderCompileInput(
+                          InProgram, StageFile, *Stage, InOutState.Environment, InOutState.SearchRoots, InInlineBlockName ) ) );
+        if ( Compiled->Stage == Lumen::ERenderShaderStage::Vertex )
+        {
+            Stages.Vertex.push_back( Compiled );
+        }
+        else if ( Compiled->Stage == Lumen::ERenderShaderStage::Pixel )
+        {
+            Stages.Pixel.push_back( Compiled );
+        }
+    }
+    return Stages;
+}
+
+/* */
+
+[[nodiscard]] Lumen::FShaderProgramDesc MakeProgramDesc ( const Lumen::FDirectoryProgramDesc &InProgram ) noexcept
+{
+    Lumen::FShaderProgramDesc ProgramDesc;
+    ProgramDesc.Name               = InProgram.Name;
+    ProgramDesc.EntryPoint         = InProgram.EntryPoint;
+    ProgramDesc.IncludeDirectories = InProgram.IncludeDirectories;
+    ProgramDesc.Defines            = InProgram.Defines;
+    ProgramDesc.VirtualIncludes    = InProgram.VirtualIncludes;
+    return ProgramDesc;
+}
+
+/* */
+
+[[nodiscard]] Lumen::FShaderProgramDesc MakeProgramDesc ( [[maybe_unused]] const Lumen::FShaderProgramLoaderState &InState,
+                                                          const Lumen::FPathTracingProgramDesc &InProgram ) noexcept
 {
     Lumen::FShaderProgramDesc ProgramDesc;
     ProgramDesc.Name               = InProgram.Name;
@@ -181,8 +238,45 @@ CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState, const Lumen
     }
 #endif
 
-    return Lumen::MakeShaderCompileInput( ProgramDesc, InStageFile, InStage, InState.Environment, InState.SearchRoots,
-                                          InProgram.InlineBlockName );
+    return ProgramDesc;
+}
+
+/* */
+
+/**
+ * @brief Reconciles (and, for a forward pass, validates) one vertex/pixel pair, registers the resulting set under InProgram.Name
+ * and returns it.
+ */
+[[nodiscard]] Lumen::FShaderSetResult RegisterGraphicsSet ( Lumen::FShaderProgramLoaderState &InOutState,
+                                                            const Lumen::FShaderProgramDesc &InProgram,
+                                                            const Lumen::FShaderCompileOutput &InVertex,
+                                                            const Lumen::FShaderCompileOutput &InPixel,
+                                                            const Lumen::Bool bInForwardPass ) noexcept
+{
+    Lumen::UInt32 ConstantBytes = 0U;
+    LUMEN_TRY( Lumen::ReconcileProgramOutputs( InVertex, InPixel, ConstantBytes ) );
+    if ( bInForwardPass )
+    {
+        LUMEN_TRY( Lumen::ValidateForwardShaderProgram( InProgram.Name, InVertex, InPixel ) );
+    }
+
+    Lumen::FRenderShaderSet ShaderSet;
+    ShaderSet.VertexBytecode      = InVertex.Code;
+    ShaderSet.PixelBytecode       = InPixel.Code;
+    ShaderSet.VertexEntryPoint    = InProgram.EntryPoint;
+    ShaderSet.PixelEntryPoint     = InProgram.EntryPoint;
+    ShaderSet.Format              = InVertex.Format;
+    ShaderSet.InlineConstantBytes = ConstantBytes;
+
+    Lumen::TVector<Lumen::FString> Dependencies;
+    AppendDependencies( Dependencies, InVertex.Dependencies );
+    AppendDependencies( Dependencies, InPixel.Dependencies );
+
+    const Lumen::TSharedRef<const Lumen::FRenderShaderSet> SharedSet =
+        Lumen::MakeShared<const Lumen::FRenderShaderSet>( std::move( ShaderSet ) );
+    InOutState.Programs.insert_or_assign(
+        InProgram.Name, Lumen::FLoadedShaderSet{ .ShaderSet = SharedSet, .Dependencies = std::move( Dependencies ) } );
+    return Lumen::FShaderSetResult( Lumen::TSharedPtr<const Lumen::FRenderShaderSet>( SharedSet ) );
 }
 
 /* */
@@ -278,6 +372,49 @@ Lumen::FShaderSetResult Lumen::FShaderProgramLoader::LoadForwardPassShaderSet ( 
 
 /* */
 
+Lumen::FShaderSetResult Lumen::FShaderProgramLoader::LoadDirectoryProgram ( const FDirectoryProgramDesc &InProgram ) noexcept
+{
+    if ( InProgram.Name.empty() ) [[unlikely]]
+    {
+        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, "A directory shader program has no name." ) );
+    }
+    if ( InProgram.EntryPoint.empty() ) [[unlikely]]
+    {
+        return MakeUnexpected(
+            MakeShaderError( EShaderIssueCode::InvalidInput, "A directory shader program has no entry point." ) );
+    }
+    if ( State->Programs.contains( InProgram.Name ) ) [[unlikely]]
+    {
+        return MakeUnexpected(
+            MakeShaderError( EShaderIssueCode::InvalidInput, "Duplicate shader program name: ", InProgram.Name ) );
+    }
+
+    const FShaderProgramDesc ProgramDesc = MakeProgramDesc( InProgram );
+    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, {}, InProgram.ProgramsDirectory ) );
+    LUMEN_EXPECT( Stages, CompileStages( *State, ProgramDesc, InProgram.InlineBlockName, StageFiles ) );
+
+    if ( Stages.Vertex.size() != 1ULL or Stages.Pixel.size() != 1ULL ) [[unlikely]]
+    {
+        FString Message = "Shader program '";
+        Message += InProgram.Name;
+        Message += "' requires exactly one vertex and one pixel stage in '";
+        Message += InProgram.ProgramsDirectory;
+        Message += "'; found ";
+        Message += ToString( static_cast<UInt64>( Stages.Vertex.size() ) );
+        Message += " vertex and ";
+        Message += ToString( static_cast<UInt64>( Stages.Pixel.size() ) );
+        Message += " pixel.";
+        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, Message ) );
+    }
+
+    const FShaderCompileOutput &Vertex = *Stages.Vertex.front();
+    const FShaderCompileOutput &Pixel  = *Stages.Pixel.front();
+    LUMEN_TRY( ValidateDirectoryShaderProgram( InProgram, Vertex, Pixel ) );
+    return RegisterGraphicsSet( *State, ProgramDesc, Vertex, Pixel, false );
+}
+
+/* */
+
 Lumen::FPathTracingShaderSetResult
 Lumen::FShaderProgramLoader::LoadPathTracingShaderSet ( const FPathTracingProgramDesc &InProgram ) noexcept
 {
@@ -295,47 +432,38 @@ Lumen::FShaderProgramLoader::LoadPathTracingShaderSet ( const FPathTracingProgra
             MakeShaderError( EShaderIssueCode::InvalidInput, "Duplicate path tracing program name: ", InProgram.Name ) );
     }
 
-    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, InProgram ) );
+    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, InProgram.StageFiles, InProgram.ProgramsDirectory ) );
+    LUMEN_EXPECT( Stages, CompileStages( *State, MakeProgramDesc( *State, InProgram ), InProgram.InlineBlockName, StageFiles ) );
+
+    /**
+     * INFO: The accumulation pixel stage is the one that reads the scene storage buffers; the resolve
+     *       stage reads none. This reflected property, not a file name, tells them apart.
+     */
 
     FShaderCompileOutputRef VertexOutput;
     FShaderCompileOutputRef AccumulateOutput;
     FShaderCompileOutputRef ResolveOutput;
-    UInt32 VertexCount     = 0U;
     UInt32 AccumulateCount = 0U;
     UInt32 ResolveCount    = 0U;
-
-    for ( const FString &StageFile : StageFiles )
+    for ( const FShaderCompileOutputRef &Pixel : Stages.Pixel )
     {
-        const TOptional<ERenderShaderStage> Stage = InferStageFromPath( StageFile );
-        if ( not Stage )
+        if ( not Pixel->ResourceTable.StorageBuffers.empty() )
         {
-            continue;
+            AccumulateOutput = Pixel;
+            ++AccumulateCount;
         }
-
-        const FShaderCompileInput Input = MakePathTracingStageInput( *State, InProgram, StageFile, *Stage );
-        LUMEN_EXPECT( Compiled, State->Compiler->Compile( Input ) );
-
-        if ( Compiled->Stage == ERenderShaderStage::Vertex )
+        else
         {
-            VertexOutput = Compiled;
-            ++VertexCount;
-        }
-        else if ( Compiled->Stage == ERenderShaderStage::Pixel )
-        {
-            if ( not Compiled->ResourceTable.StorageBuffers.empty() )
-            {
-                AccumulateOutput = Compiled;
-                ++AccumulateCount;
-            }
-            else
-            {
-                ResolveOutput = Compiled;
-                ++ResolveCount;
-            }
+            ResolveOutput = Pixel;
+            ++ResolveCount;
         }
     }
+    if ( not Stages.Vertex.empty() )
+    {
+        VertexOutput = Stages.Vertex.front();
+    }
 
-    if ( VertexCount != 1U or AccumulateCount != 1U or ResolveCount != 1U ) [[unlikely]]
+    if ( Stages.Vertex.size() != 1ULL or AccumulateCount != 1U or ResolveCount != 1U ) [[unlikely]]
     {
         return MakeUnexpected( MakeShaderError(
             EShaderIssueCode::InvalidInput,
@@ -460,28 +588,5 @@ Lumen::FShaderSetResult Lumen::FShaderProgramLoader::LoadProgram ( const FShader
     LUMEN_EXPECT( Pixel, State->Compiler->Compile( MakeShaderCompileInput( InProgram, ResolvedPixel, ERenderShaderStage::Pixel,
                                                                            State->Environment, State->SearchRoots ) ) );
 
-    UInt32 ConstantBytes = 0U;
-    LUMEN_TRY( ReconcileProgramOutputs( *Vertex, *Pixel, ConstantBytes ) );
-
-    if ( bForwardPass )
-    {
-        LUMEN_TRY( ValidateForwardShaderProgram( InProgram.Name, *Vertex, *Pixel ) );
-    }
-
-    FRenderShaderSet ShaderSet;
-    ShaderSet.VertexBytecode      = Vertex->Code;
-    ShaderSet.PixelBytecode       = Pixel->Code;
-    ShaderSet.VertexEntryPoint    = InProgram.EntryPoint;
-    ShaderSet.PixelEntryPoint     = InProgram.EntryPoint;
-    ShaderSet.Format              = Vertex->Format;
-    ShaderSet.InlineConstantBytes = ConstantBytes;
-
-    TVector<FString> Dependencies;
-    AppendDependencies( Dependencies, Vertex->Dependencies );
-    AppendDependencies( Dependencies, Pixel->Dependencies );
-
-    const TSharedRef<const FRenderShaderSet> SharedSet = MakeShared<const FRenderShaderSet>( std::move( ShaderSet ) );
-    State->Programs.insert_or_assign( InProgram.Name,
-                                      FLoadedShaderSet{ .ShaderSet = SharedSet, .Dependencies = std::move( Dependencies ) } );
-    return FShaderSetResult( TSharedPtr<const FRenderShaderSet>( SharedSet ) );
+    return RegisterGraphicsSet( *State, InProgram, *Vertex, *Pixel, bForwardPass );
 }

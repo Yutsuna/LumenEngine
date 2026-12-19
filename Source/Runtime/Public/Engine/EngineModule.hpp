@@ -7,13 +7,16 @@
 
 #include <Core/CoreDefinitions.hpp>
 #include <Core/CoreTypes.hpp>
+#include <String/String.hpp>
 #include <String/StringView.hpp>
 
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
 #include <Logging/LoggingCategory.hpp>
 #include <Services/InputService.hpp>
+#include <Services/ServiceOwner.hpp>
 #include <Services/Subscription.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -63,9 +66,16 @@ namespace Runtime
     {
     public:
 
-        /** @brief Uses the module name supplied by the game build definition. */
-        explicit FEngineModule ( FEngineBus &InBus ) noexcept;
-        FEngineModule ( FEngineBus &InBus, FStringView InName ) noexcept;
+        /**
+         * @brief Names the module InName, or the calling module's build name when omitted.
+         */
+        explicit FEngineModule ( FEngineBus &InBus,
+#if defined( LUMEN_MODULE_NAME )
+                                 FStringView InName = LUMEN_MODULE_NAME
+#else
+                                 FStringView InName = "Game"
+#endif
+                                 ) noexcept;
         virtual ~FEngineModule () noexcept;
 
     public:
@@ -82,6 +92,50 @@ namespace Runtime
          * @brief Stops the provider exactly once: OnStopImpl runs first, then every tracked registration is detached.
          */
         void OnStop () noexcept;
+
+        /** @brief The name this module registers under; owned by the module. */
+        [[nodiscard]] FStringView GetName () const noexcept;
+
+    public:
+
+        /**
+         * @class FProviderScope
+         * @brief What a service registrar needs from a module: register with a provider and hand
+         *        over the context that provider points to.
+         * @details Obtained from GetProviderScope, so that each service keeps its own registrar and
+         *          FEngineModule knows none of them. Must not outlive the module.
+         */
+        class FProviderScope final
+        {
+        public:
+
+            /**
+             * @brief RegisterWithProvider, keeping InContext alive until after the release is sent.
+             * @return False when degraded; InContext is destroyed unless registered.
+             */
+            template <typename TRequest>
+            [[nodiscard]] TRuntimeResult<Bool> Register ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                          const TRequest &InRequest,
+                                                          const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic,
+                                                          EBusTopicNeed InNeed,
+                                                          TUniquePtr<Internal::FModuleBinding> InContext ) noexcept;
+
+            /**
+             * @brief Sends the release of InReleaseTopic now instead of at stop.
+             * @details For a provider registering with itself: the automatic release goes out after
+             *          its subscriptions are gone, where nobody would receive it. Call it from
+             *          OnStopImpl, while the provider still listens. No-op when nothing is owed.
+             */
+            void Release ( const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic ) noexcept;
+
+        private:
+
+            friend class FEngineModule;
+
+            explicit FProviderScope ( FEngineModule &InModule ) noexcept;
+
+            FEngineModule *Module = nullptr;
+        };
 
     protected:
 
@@ -149,6 +203,35 @@ namespace Runtime
                                                        EBusTopicNeed InNeed = EBusTopicNeed::Optional ) noexcept;
 
         /**
+         * @brief Takes exclusive input capture from the Input provider (see Topics::Input).
+         * @details Idempotent for the holder; fails naming the holder otherwise, or when no
+         *          provider is registered. Released by ReleaseInputCapture, stop and rollback.
+         */
+        [[nodiscard]] TRuntimeResult<void> CaptureInput () noexcept;
+
+        /** @brief Releases the capture taken by CaptureInput; no-op when this module holds none. */
+        void ReleaseInputCapture () noexcept;
+
+        /**
+         * @brief Register-first request to a provider that holds state per calling module.
+         * @details On success the provider's release topic is remembered and sent once, at stop or
+         *          rollback (or at once if the module was stopped during the request). The name of
+         *          InReleaseTopic is kept by view and must outlive the module.
+         * @return False when degraded (Optional need without a provider).
+         */
+        template <typename TRequest>
+        [[nodiscard]] TRuntimeResult<Bool> RegisterWithProvider ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
+                                                                  const TRequest &InRequest,
+                                                                  const TBusCommandTopic<FServiceOwnerRelease> &InReleaseTopic,
+                                                                  EBusTopicNeed InNeed ) noexcept;
+
+        /** @brief Access given to a service registrar to register on behalf of this module. */
+        [[nodiscard]] FProviderScope GetProviderScope () noexcept;
+
+        /** @brief Takes ownership of a subscription made outside the typed helpers; detached on stop. */
+        void AdoptSubscription ( FSubscription InSubscription ) noexcept;
+
+        /**
          * @brief Routes a command topic to one typed actor mailbox: Send journals the payload
          *        to the actor for the next tick, with no pre-validation at routing time.
          * @details Compile error if TActorType does not list TMessage in its Messages. The
@@ -186,7 +269,7 @@ namespace Runtime
         /** @brief Sends a command on the bus. Sending implicitly advertises the topic; no result is returned. */
         template <typename TPayload> void Send ( const TBusCommandTopic<TPayload> &InTopic, const TPayload &InValue ) noexcept;
 
-        /** @brief Withdraws a topic from the bus. */
+        /** @brief Takes back a topic this module advertised or published, with its retained value. */
         template <typename TPayload> void Withdraw ( const TBusEventTopic<TPayload> &InTopic ) noexcept;
 
         /** @brief Requests a reply from a topic on the bus. */
@@ -202,6 +285,10 @@ namespace Runtime
         CallService ( const TBusRequestTopic<TRequest, TExpected<TReplyValue, EReply>> &InTopic,
                       const TRequest &InRequest ) noexcept;
 
+    private:
+
+        FString NameStorage; /**< Declared first: Log and Name are built from it. */
+
     protected:
 
         /** @brief Category owned by the module, named from its single build identity. */
@@ -210,6 +297,15 @@ namespace Runtime
         FStringView Name;
 
     private:
+
+        friend class FEngineRuntime;
+
+        /**
+         * @brief Cuts a never-started module from the bus before it is discarded.
+         * @details Its destructor detaches by name, which would drop the registrations of the
+         *          live module a rejected duplicate shares that name with.
+         */
+        void Abandon () noexcept;
 
         /**
          * @brief Stores a fresh subscription+binding pair, or discards both if the module was
@@ -229,27 +325,24 @@ namespace Runtime
                               const TTopic &InTopic,
                               EBusTopicNeed InNeed ) noexcept;
 
-        /**
-         * @brief Registers one action binding with the Input provider (register-first step of both overloads).
-         * @return True when registered, false when degraded (Optional need without a provider).
-         */
-        template <typename TRequest>
-        [[nodiscard]] TRuntimeResult<Bool> RegisterInputAction ( const TBusRequestTopic<TRequest, TRuntimeResult<void>> &InTopic,
-                                                                 const TRequest &InRequest,
-                                                                 EBusTopicNeed InNeed ) noexcept;
+        /** @brief Bus failure of a service request, naming the topic. */
+        [[nodiscard]] static FRuntimeError MakeTransportError ( FStringView InTopicName, EBusError InError ) noexcept;
+
+        /** @brief Sends one remembered release; no-op when nothing was registered through that topic. */
+        void ReleaseProviderRegistration ( FStringView InReleaseTopic ) noexcept;
 
         /**
-         * @brief Releases every Input action registration of this module with the provider.
-         * @details Called from OnStop (after OnStopImpl) and from the failed-start rollback,
-         *          always before Detach; dropped silently when the provider is already gone.
+         * @brief Sends every remembered release, in registration order.
+         * @details Called from OnStop (after disconnect) and from the failed-start rollback, always
+         *          before Detach; dropped silently when the provider is already gone.
          */
-        void ReleaseInputRegistrations () noexcept;
+        void ReleaseProviderRegistrations () noexcept;
 
         TVector<FSubscription> Subscriptions;
         TVector<TUniquePtr<Internal::FModuleBinding>> Bindings;
-        UInt32 RegisteredInputActions = 0U;
-        Bool bStarted                 = false;
-        Bool bStopped                 = false;
+        TVector<FStringView> PendingReleaseTopics; /**< Distinct release command topics still owed. */
+        Bool bStarted = false;
+        Bool bStopped = false;
     };
 
 } // namespace Runtime

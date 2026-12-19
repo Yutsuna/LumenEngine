@@ -135,6 +135,12 @@ Lumen::Maths::FVec2i Lumen::FGenericWindow::GetWindowPosition () const noexcept
     return Description.IsValid() ? Description->Position : Maths::FVec2i( 0, 0 );
 }
 
+Lumen::FGenericWindowMetrics Lumen::FGenericWindow::GetMetrics () const noexcept
+{
+    const Maths::FVec2i Size = GetWindowSize();
+    return { .LogicalSize = Size, .DrawableSize = Size, .ContentScale = 1.0F };
+}
+
 Lumen::TOptional<Lumen::FNativeWindowHandles> Lumen::FGenericWindow::GetNativeHandles () const noexcept
 {
     return {};

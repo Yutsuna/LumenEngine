@@ -10,8 +10,10 @@
     #include <Windows/WindowsApplication.hpp>
 
     #include <Logging/Logger.hpp>
+    #include <Maths/Scalar.hpp>
     #include <Templates/Unexpected.hpp>
 
+    #include <ShellScalingAPI.h>
     #include <string>
 
 namespace
@@ -20,6 +22,35 @@ namespace
 const Lumen::FLogCategory LogWindowsWindow( "WindowsWindow" );
 
 constexpr const Lumen::WideChar *const LumenWindowClassName = L"LumenWindow";
+
+/** @brief Returns the physical DPI of a window, or the Windows reference DPI before its creation. */
+UINT GetWindowDpi ( HWND InWindowHandle ) noexcept
+{
+    if ( InWindowHandle != nullptr )
+    {
+        const UINT Dpi = GetDpiForWindow( InWindowHandle );
+        if ( Dpi != 0U )
+        {
+            return Dpi;
+        }
+    }
+    return USER_DEFAULT_SCREEN_DPI;
+}
+
+/** @brief Returns the physical DPI of the monitor nearest to a requested window position. */
+UINT GetMonitorDpi ( const Lumen::Int32 InX, const Lumen::Int32 InY ) noexcept
+{
+    const POINT Anchor{ .x = static_cast<LONG>( InX ), .y = static_cast<LONG>( InY ) };
+    HMONITOR Monitor = MonitorFromPoint( Anchor, MONITOR_DEFAULTTONEAREST );
+    UINT DpiX        = 0U;
+    UINT DpiY        = 0U;
+    if ( Monitor != nullptr and GetDpiForMonitor( Monitor, MDT_EFFECTIVE_DPI, &DpiX, &DpiY ) == S_OK and DpiY != 0U )
+    {
+        return DpiY;
+    }
+    const UINT SystemDpi = GetDpiForSystem();
+    return SystemDpi != 0U ? SystemDpi : static_cast<UINT>( USER_DEFAULT_SCREEN_DPI );
+}
 
 /** @brief Converts a UTF-8 C string to a UTF-16 std::wstring for Win32 wide APIs. */
 inline std::wstring Utf8ToWide ( const Lumen::AnsiChar *const InUtf8 ) noexcept
@@ -101,6 +132,8 @@ Lumen::TSharedRef<Lumen::FWindowsWindow> Lumen::FWindowsWindow::Make () noexcept
     return MakeShareable<FWindowsWindow>( new FWindowsWindow() );
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::EAppCoreError::Type>
 Lumen::FWindowsWindow::Initialize ( FWindowsApplication *InApplication,
                                     const TSharedRef<FGenericWindowDescription> &InDescription,
@@ -130,17 +163,23 @@ Lumen::FWindowsWindow::Initialize ( FWindowsApplication *InApplication,
 
     if ( InDescription->WindowMode == EWindowMode::Windowed )
     {
-        WindowStyle = GetWindowedStyle( InDescription->bIsResizable );
-        RECT AdjustedRect{
+        WindowStyle       = GetWindowedStyle( InDescription->bIsResizable );
+        RECT AdjustedRect = {
             .left   = 0,
             .top    = 0,
             .right  = static_cast<LONG>( InDescription->Size.X ),
             .bottom = static_cast<LONG>( InDescription->Size.Y ),
         };
-        if ( AdjustWindowRectEx( &AdjustedRect, WindowStyle, FALSE, WindowExStyle ) != FALSE )
+        const UINT TargetDpi = GetMonitorDpi( InDescription->Position.X, InDescription->Position.Y );
+        if ( AdjustWindowRectExForDpi( &AdjustedRect, WindowStyle, FALSE, WindowExStyle, TargetDpi ) != FALSE )
         {
             OuterWidth  = static_cast<Int32>( AdjustedRect.right - AdjustedRect.left );
             OuterHeight = static_cast<Int32>( AdjustedRect.bottom - AdjustedRect.top );
+        }
+        else
+        {
+            LUMEN_LOG_WARNING( LogWindowsWindow, "Failed to adjust the initial window rectangle for DPI {} (error {}).",
+                               TargetDpi, GetLastError() );
         }
     }
     else
@@ -198,6 +237,8 @@ void Lumen::FWindowsWindow::Destroy () noexcept
     }
 }
 
+/* */
+
 void Lumen::FWindowsWindow::Show () noexcept
 {
     if ( WindowHandle != nullptr )
@@ -210,6 +251,8 @@ void Lumen::FWindowsWindow::Show () noexcept
     }
 }
 
+/* */
+
 void Lumen::FWindowsWindow::Minimize () noexcept
 {
     if ( WindowHandle != nullptr )
@@ -217,6 +260,8 @@ void Lumen::FWindowsWindow::Minimize () noexcept
         ShowWindow( WindowHandle, SW_MINIMIZE );
     }
 }
+
+/* */
 
 void Lumen::FWindowsWindow::Maximize () noexcept
 {
@@ -230,6 +275,8 @@ void Lumen::FWindowsWindow::Maximize () noexcept
     }
 }
 
+/* */
+
 void Lumen::FWindowsWindow::Hide () noexcept
 {
     if ( WindowHandle != nullptr )
@@ -241,6 +288,8 @@ void Lumen::FWindowsWindow::Hide () noexcept
         }
     }
 }
+
+/* */
 
 void Lumen::FWindowsWindow::SetWindowMode ( const EWindowMode::Type InWindowMode ) noexcept
 {
@@ -309,7 +358,7 @@ void Lumen::FWindowsWindow::SetWindowMode ( const EWindowMode::Type InWindowMode
                 .right  = static_cast<LONG>( ClientWidth ),
                 .bottom = static_cast<LONG>( ClientHeight ),
             };
-            AdjustWindowRectEx( &AdjustedRect, TargetStyle, FALSE, CurrentExStyle );
+            AdjustWindowRectExForDpi( &AdjustedRect, TargetStyle, FALSE, CurrentExStyle, GetWindowDpi( WindowHandle ) );
 
             SetWindowPos( WindowHandle, HWND_NOTOPMOST, static_cast<int>( PosX ), static_cast<int>( PosY ),
                           static_cast<int>( AdjustedRect.right - AdjustedRect.left ),
@@ -342,10 +391,14 @@ Lumen::Bool Lumen::FWindowsWindow::IsMinimized () const noexcept
     return ( WindowHandle != nullptr ) and ( IsIconic( WindowHandle ) != FALSE );
 }
 
+/* */
+
 Lumen::Bool Lumen::FWindowsWindow::IsVisible () const noexcept
 {
     return ( WindowHandle != nullptr ) and ( IsWindowVisible( WindowHandle ) != FALSE );
 }
+
+/* */
 
 void Lumen::FWindowsWindow::SetWindowFocus () noexcept
 {
@@ -355,6 +408,8 @@ void Lumen::FWindowsWindow::SetWindowFocus () noexcept
         SetFocus( WindowHandle );
     }
 }
+
+/* */
 
 void Lumen::FWindowsWindow::SetOpacity ( const Float32 InOpacity ) noexcept
 {
@@ -381,6 +436,8 @@ void Lumen::FWindowsWindow::SetOpacity ( const Float32 InOpacity ) noexcept
     }
 }
 
+/* */
+
 void Lumen::FWindowsWindow::EnableInput ( const Bool bEnable ) noexcept
 {
     if ( WindowHandle != nullptr )
@@ -388,6 +445,8 @@ void Lumen::FWindowsWindow::EnableInput ( const Bool bEnable ) noexcept
         EnableWindow( WindowHandle, bEnable ? TRUE : FALSE );
     }
 }
+
+/* */
 
 Lumen::Int32 Lumen::FWindowsWindow::GetOSWindowBorderSize () const noexcept
 {
@@ -398,14 +457,17 @@ Lumen::Int32 Lumen::FWindowsWindow::GetOSWindowBorderSize () const noexcept
 
     const DWORD Style   = static_cast<DWORD>( GetWindowLongPtrW( WindowHandle, GWL_STYLE ) );
     const DWORD ExStyle = static_cast<DWORD>( GetWindowLongPtrW( WindowHandle, GWL_EXSTYLE ) );
-    RECT BorderRect{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
-    if ( AdjustWindowRectEx( &BorderRect, Style, FALSE, ExStyle ) == FALSE )
+    RECT BorderRect     = { .left = 0, .top = 0, .right = 0, .bottom = 0 };
+
+    if ( AdjustWindowRectExForDpi( &BorderRect, Style, FALSE, ExStyle, GetWindowDpi( WindowHandle ) ) == FALSE )
     {
         return 0;
     }
 
     return static_cast<Int32>( -BorderRect.left );
 }
+
+/* */
 
 Lumen::Int32 Lumen::FWindowsWindow::GetOSWindowTitleBarSize () const noexcept
 {
@@ -422,7 +484,7 @@ Lumen::Int32 Lumen::FWindowsWindow::GetOSWindowTitleBarSize () const noexcept
 
     const DWORD ExStyle = static_cast<DWORD>( GetWindowLongPtrW( WindowHandle, GWL_EXSTYLE ) );
     RECT BorderRect{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
-    if ( AdjustWindowRectEx( &BorderRect, Style, FALSE, ExStyle ) == FALSE )
+    if ( AdjustWindowRectExForDpi( &BorderRect, Style, FALSE, ExStyle, GetWindowDpi( WindowHandle ) ) == FALSE )
     {
         return 0;
     }
@@ -430,10 +492,14 @@ Lumen::Int32 Lumen::FWindowsWindow::GetOSWindowTitleBarSize () const noexcept
     return static_cast<Int32>( -BorderRect.top + BorderRect.left );
 }
 
+/* */
+
 Lumen::Bool Lumen::FWindowsWindow::IsForegroundWindow () const noexcept
 {
     return ( WindowHandle != nullptr ) and ( GetForegroundWindow() == WindowHandle );
 }
+
+/* */
 
 void Lumen::FWindowsWindow::SetWindowTitle ( const AnsiChar *const InText ) noexcept
 {
@@ -448,15 +514,21 @@ void Lumen::FWindowsWindow::SetWindowTitle ( const AnsiChar *const InText ) noex
     }
 }
 
+/* */
+
 Lumen::Int32 Lumen::FWindowsWindow::GetWindowWidth () const noexcept
 {
     return GetWindowSize().X;
 }
 
+/* */
+
 Lumen::Int32 Lumen::FWindowsWindow::GetWindowHeight () const noexcept
 {
     return GetWindowSize().Y;
 }
+
+/* */
 
 Lumen::Maths::FVec2i Lumen::FWindowsWindow::GetWindowSize () const noexcept
 {
@@ -473,6 +545,8 @@ Lumen::Maths::FVec2i Lumen::FWindowsWindow::GetWindowSize () const noexcept
     return Size;
 }
 
+/* */
+
 Lumen::Maths::FVec2i Lumen::FWindowsWindow::GetWindowPosition () const noexcept
 {
     Maths::FVec2i Position( 0, 0 );
@@ -487,6 +561,28 @@ Lumen::Maths::FVec2i Lumen::FWindowsWindow::GetWindowPosition () const noexcept
     }
     return Position;
 }
+
+/* */
+
+Lumen::FGenericWindowMetrics Lumen::FWindowsWindow::GetMetrics () const noexcept
+{
+    FGenericWindowMetrics Metrics;
+    Metrics.DrawableSize = GetWindowSize();
+    if ( WindowHandle == nullptr )
+    {
+        return Metrics;
+    }
+
+    Metrics.ContentScale = static_cast<Float32>( GetWindowDpi( WindowHandle ) ) / static_cast<Float32>( USER_DEFAULT_SCREEN_DPI );
+    const auto ToLogical = [&Metrics] ( const Int32 InPhysical ) noexcept
+    {
+        return static_cast<Int32>( Maths::Floor( ( static_cast<Float32>( InPhysical ) / Metrics.ContentScale ) + 0.5F ) );
+    };
+    Metrics.LogicalSize = { ToLogical( Metrics.DrawableSize.X ), ToLogical( Metrics.DrawableSize.Y ) };
+    return Metrics;
+}
+
+/* */
 
 Lumen::TOptional<Lumen::FNativeWindowHandles> Lumen::FWindowsWindow::GetNativeHandles () const noexcept
 {
@@ -517,15 +613,21 @@ Lumen::TOptional<Lumen::FNativeWindowHandles> Lumen::FWindowsWindow::GetNativeHa
     return TOptional<FNativeWindowHandles>( Handles );
 }
 
+/* */
+
 HWND Lumen::FWindowsWindow::GetOSWindowHandle () const noexcept
 {
     return WindowHandle;
 }
 
+/* */
+
 HINSTANCE Lumen::FWindowsWindow::GetOSInstanceHandle () const noexcept
 {
     return InstanceHandle;
 }
+
+/* */
 
 const Lumen::WideChar *Lumen::FWindowsWindow::GetWindowClassName () noexcept
 {

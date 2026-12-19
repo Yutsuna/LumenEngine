@@ -7,6 +7,8 @@
 
 #include <Filesystem/File.hpp>
 
+#include <Concepts/SameAs.hpp>
+
 #include <Meta/Reflection.hpp>
 
 #include <Parser/Parser.hpp>
@@ -55,19 +57,26 @@ namespace Parser
 
         /* */
 
-        template <typename TValue> void AppendHelp ( FString &Out, const TValue &InValue, const FStringView InPath ) /** NOLINT */
+        template <typename TValue>
+        void
+        AppendHelp ( FString &Out, const TValue &InValue, const FStringView InPath, const FStringView InPrefix ) /** NOLINT */
         {
             using Bare = std::remove_cvref_t<TValue>;
-            if constexpr ( Meta::CReflected<Bare> )
+            if constexpr ( Concepts::CSameAs<Bare, FParserValue> )
+            {
+                /** NOTE: An untyped subtree: its schema belongs to whoever reads it. */
+                Out += std::format( "  {}{}.<Name>.<Field> <value>\n", InPrefix, InPath );
+            }
+            else if constexpr ( Meta::CReflected<Bare> and not CParserBound<Bare> )
             {
                 Meta::ForEachMember( InValue, [&] ( const FStringView Name, const auto &Field )
                 {
-                    AppendHelp( Out, Field, JoinPath( InPath, Name ) );
+                    AppendHelp( Out, Field, JoinPath( InPath, Name ), InPrefix );
                 } );
             }
             else
             {
-                Out += std::format( "  --{} <{}>  (default: ", InPath, Meta::TypeName<Bare>() );
+                Out += std::format( "  {}{} <{}>  (default: ", InPrefix, InPath, Meta::TypeName<Bare>() );
                 Out += WriteJSON( Serialize( InValue ), FJSONOptions{ .bPretty = false } );
                 Out += ")\n";
             }
@@ -167,10 +176,10 @@ namespace Parser
 
     /* */
 
-    template <typename TObject> FString BuildCommandLineHelp ( const TObject &InDefaults )
+    template <typename TObject> FString BuildCommandLineHelp ( const TObject &InDefaults, const FStringView InOptionPrefix )
     {
         FString Out;
-        Internal::AppendHelp( Out, InDefaults, {} );
+        Internal::AppendHelp( Out, InDefaults, {}, InOptionPrefix );
         return Out;
     }
 

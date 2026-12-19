@@ -49,6 +49,9 @@ public:
     /** @brief Called when a window is resized */
     virtual void OnWindowResized ( const TSharedRef<FGenericWindow> &InWindow ) noexcept;
 
+    /** @brief Called when a window's logical size, drawable size or content scale changes */
+    virtual void OnWindowMetricsChanged ( const TSharedRef<FGenericWindow> &InWindow ) noexcept;
+
     /** @brief Called when a window gains or loses keyboard focus */
     virtual void OnWindowFocusChanged ( const TSharedRef<FGenericWindow> &InWindow, Bool bFocused ) noexcept;
 
@@ -76,10 +79,17 @@ public:
     /** Keyboard message handler */
 
     /** @brief Called when a key is pressed */
-    virtual void OnKeyDown ( EKeys::Type InKey, Bool bIsRepeated ) noexcept;
+    virtual void OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept;
 
     /** @brief Called when a key is released */
-    virtual void OnKeyUp ( EKeys::Type InKey, Bool bIsRepeated ) noexcept;
+    virtual void OnKeyUp ( const FGenericKeyEvent &InEvent ) noexcept;
+
+public:
+
+    /** Text message handler */
+
+    /** @brief Called for each typed character (never a control character), while text input is enabled. */
+    virtual void OnTextInput ( UInt32 InCodePoint ) noexcept;
 };
 
 } // namespace Lumen

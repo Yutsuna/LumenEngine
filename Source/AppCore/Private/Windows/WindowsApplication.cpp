@@ -3,6 +3,7 @@
  * @brief Implementation of the FWindowsApplication class for Windows-specific application management.
  */
 
+#include "Algo/ForEach.hpp"
 #include <Windows/WindowsApplication.hpp>
 
 #if defined( LUMEN_PLATFORM_WINDOWS )
@@ -13,17 +14,22 @@
 
     #include <Generic/GenericApplicationInput.hpp>
     #include <Generic/GenericApplicationMessageHandler.hpp>
+    #include <Generic/PhysicalKeyTables.hpp>
 
     #include <Logging/Logger.hpp>
     #include <Logging/LoggingCategory.hpp>
 
     #include <Meta/Reflection.hpp>
 
+    #include <String/StringUtils.hpp>
+
     #include <Algo/Find.hpp>
 
 Lumen::TAtomic<Lumen::FWindowsApplication *> Lumen::GWindowsApplication{ nullptr };
 
-/** INFO: Private helpers for Win32 virtual-key and mouse translation. */
+/**
+ * INFO: Private helpers for Win32 virtual-key and mouse translation.
+ */
 
 namespace
 {
@@ -34,17 +40,56 @@ namespace
 
 const Lumen::FLogCategory LogWindowsApplication( "WindowsApplication" );
 
+/** @brief Enables per-monitor physical-pixel coordinates before any Lumen window exists. */
+Lumen::Bool EnsurePerMonitorDpiAwareness () noexcept
+{
+    if ( AreDpiAwarenessContextsEqual( GetThreadDpiAwarenessContext(), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ) )
+    {
+        return true;
+    }
+    if ( SetProcessDpiAwarenessContext( DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ) != FALSE )
+    {
+        return true;
+    }
+
+    const DWORD Error = GetLastError();
+    if ( AreDpiAwarenessContextsEqual( GetThreadDpiAwarenessContext(), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ) )
+    {
+        return true;
+    }
+    LUMEN_LOG_ERROR( LogWindowsApplication,
+                     "Cannot enable Per-Monitor V2 DPI awareness; a host with another awareness mode is incompatible (error {}).",
+                     Error );
+    return false;
+}
+
 /** @brief Win32 resource-ID macros encode an integer as a pointer; the wide APIs expect LPCWSTR. */
 template <typename TResource> inline LPCWSTR ToWideResource ( const TResource InResource ) noexcept
 {
     return reinterpret_cast<LPCWSTR>( InResource );
 }
 
-/** @brief Translates a Win32 Virtual-Key code and lParam flags into the corresponding Lumen key. */
-inline Lumen::EKeys::Type TranslateWin32VirtualKeyToEKeys ( const WPARAM InVirtualKey, const LPARAM InLParam ) noexcept
+/**
+ * @struct FWin32ScanCode
+ * @brief Hardware scan code carried by the lParam of a keyboard message.
+ */
+struct FWin32ScanCode
 {
-    const Lumen::Bool bIsExtended = ( InLParam & ( static_cast<LPARAM>( 1 ) << 24 ) ) != 0; /** NOLINT */
-    const UINT ScanCode           = static_cast<UINT>( ( static_cast<Lumen::UPtr>( InLParam ) >> 16U ) & 0xFFU );
+    UINT Code               = 0U;
+    Lumen::Bool bIsExtended = false;
+};
+
+/** @brief Extracts the scan code and its extended flag from a keyboard message lParam. */
+inline FWin32ScanCode ReadWin32ScanCode ( const LPARAM InLParam ) noexcept
+{
+    return FWin32ScanCode{ .Code        = static_cast<UINT>( ( static_cast<Lumen::UPtr>( InLParam ) >> 16U ) & 0xFFU ),
+                           .bIsExtended = ( InLParam & ( static_cast<LPARAM>( 1 ) << 24 ) ) != 0 }; /** NOLINT */
+}
+
+/** @brief Translates a Win32 Virtual-Key code and scan code into the corresponding layout Lumen key. */
+inline Lumen::EKeys::Type TranslateWin32VirtualKeyToEKeys ( const WPARAM InVirtualKey, const FWin32ScanCode InScanCode ) noexcept
+{
+    const Lumen::Bool bIsExtended = InScanCode.bIsExtended;
 
     switch ( InVirtualKey )
     {
@@ -132,7 +177,7 @@ inline Lumen::EKeys::Type TranslateWin32VirtualKeyToEKeys ( const WPARAM InVirtu
 
     case VK_SHIFT:
     {
-        const UINT ExtendedKey = MapVirtualKeyW( ScanCode, MAPVK_VSC_TO_VK_EX );
+        const UINT ExtendedKey = MapVirtualKeyW( InScanCode.Code, MAPVK_VSC_TO_VK_EX );
         return ( ExtendedKey == VK_RSHIFT ) ? Lumen::EKeys::RightShift : Lumen::EKeys::LeftShift;
     }
     case VK_LSHIFT:
@@ -354,6 +399,46 @@ inline Lumen::EKeys::Type TranslateWin32VirtualKeyToEKeys ( const WPARAM InVirtu
     }
 }
 
+/** @brief Samples the modifier keys as of the keyboard message being processed. */
+inline Lumen::EModifierKey ReadWin32Modifiers () noexcept
+{
+    const auto IsHeld = [] ( const int InVirtualKey ) noexcept -> Lumen::Bool
+    {
+        return ( static_cast<Lumen::UInt16>( GetKeyState( InVirtualKey ) ) & 0x8000U ) != 0U;
+    };
+
+    Lumen::EModifierKey Modifiers = Lumen::EModifierKey::None;
+    if ( IsHeld( VK_SHIFT ) )
+    {
+        Modifiers |= Lumen::EModifierKey::Shift;
+    }
+    if ( IsHeld( VK_CONTROL ) )
+    {
+        Modifiers |= Lumen::EModifierKey::Control;
+    }
+    if ( IsHeld( VK_MENU ) )
+    {
+        Modifiers |= Lumen::EModifierKey::Alt;
+    }
+    if ( IsHeld( VK_LWIN ) or IsHeld( VK_RWIN ) )
+    {
+        Modifiers |= Lumen::EModifierKey::Super;
+    }
+    return Modifiers;
+}
+
+/** @brief Builds the neutral key event of a WM_(SYS)KEYDOWN / WM_(SYS)KEYUP message. */
+inline Lumen::FGenericKeyEvent
+MakeWin32KeyEvent ( const WPARAM InVirtualKey, const LPARAM InLParam, const Lumen::Bool bInIsRepeated ) noexcept
+{
+    const FWin32ScanCode ScanCode = ReadWin32ScanCode( InLParam );
+
+    return Lumen::FGenericKeyEvent{ .Key         = TranslateWin32VirtualKeyToEKeys( InVirtualKey, ScanCode ),
+                                    .PhysicalKey = Lumen::TranslateSetOneScanCode( ScanCode.Code, ScanCode.bIsExtended ),
+                                    .Modifiers   = ReadWin32Modifiers(),
+                                    .bIsRepeated = bInIsRepeated };
+}
+
 /** @brief Translates a Win32 XBUTTON parameter into the corresponding Lumen mouse button. */
 inline Lumen::EMouseButton::Type TranslateWin32XButtonToEMouseButton ( const WPARAM InWParam ) noexcept
 {
@@ -397,13 +482,22 @@ Lumen::TSharedRef<Lumen::FGenericWindow> Lumen::FWindowsApplication::MakeWindow 
 
 Lumen::TSharedPtr<Lumen::FGenericApplication> Lumen::FWindowsApplication::MakeWindowsApplication () noexcept
 {
-    /** Use MakeShared to align the control block and pointer cleanly together */
+    if ( not EnsurePerMonitorDpiAwareness() )
+    {
+        return nullptr;
+    }
+
+    /**
+     * INFO: Use MakeShared to align the control block and pointer cleanly together.
+     */
     const TSharedPtr<FWindowsApplication> Application = MakeShared<FWindowsApplication>();
     if ( not Application->EnsureWindowClassRegistered() )
     {
         LUMEN_LOG_FATAL( LogWindowsApplication, "Failed to register Win32 window class for Windows application (error {}).",
                          GetLastError() );
-        /** INFO: unused as LUMEN LOG FATAL will raise a terminate signal after logging the message */
+        /**
+         * INFO: unused as LUMEN LOG FATAL will raise a terminate signal after logging the message
+         */
         return nullptr;
     }
 
@@ -413,12 +507,16 @@ Lumen::TSharedPtr<Lumen::FGenericApplication> Lumen::FWindowsApplication::MakeWi
     return GPlatformApplication;
 }
 
+/* */
+
 void Lumen::FWindowsApplication::InitializeWindow ( const TSharedRef<FGenericWindow> &InWindow,
                                                     const TSharedRef<FGenericWindowDescription> &InDescription,
                                                     const TSharedPtr<FGenericWindow> &InParentWindow,
                                                     const Bool bShowImmediately ) noexcept
 {
-    /** INFO: Reject anything that is not the Windows-backed window this factory produces. */
+    /**
+     * INFO: Reject anything that is not the Windows-backed window this factory produces.
+     */
     if ( dynamic_cast<FWindowsWindow *>( InWindow.Get() ) == nullptr ) [[unlikely]]
     {
         LUMEN_LOG_ERROR( LogWindowsApplication, "InitializeWindow requires a Windows window instance." );
@@ -448,6 +546,8 @@ void Lumen::FWindowsApplication::InitializeWindow ( const TSharedRef<FGenericWin
     }
 }
 
+/* */
+
 void Lumen::FWindowsApplication::PumpMessages ( const Float64 LUMEN_UNUSED DeltaTime ) noexcept
 {
     MSG Message{};
@@ -468,13 +568,17 @@ void Lumen::FWindowsApplication::PumpMessages ( const Float64 LUMEN_UNUSED Delta
     }
 }
 
+/* */
+
 void Lumen::FWindowsApplication::Shutdown () noexcept
 {
-    /** INFO: Destroy all tracked OS windows before unregistering the Win32 window class. */
-    for ( const TSharedRef<FWindowsWindow> &Window : Windows )
+    /**
+     * INFO: Destroy all tracked OS windows before unregistering the Win32 window class.
+     */
+    Algo::ForEach( Windows, [] ( const TSharedRef<FWindowsWindow> &Window )
     {
         Window->Destroy();
-    }
+    } );
     Windows.clear();
     MainWindow.Reset();
     MessageHandler.Reset();
@@ -530,10 +634,28 @@ LRESULT Lumen::FWindowsApplication::ProcessMessage ( HWND InWindowHandle,
     case WM_SIZE:
         if ( Window->Description.IsValid() )
         {
-            Window->Description->Size = Window->GetWindowSize();
+            Window->Description->Size = Window->GetMetrics().LogicalSize;
         }
         MessageHandler->OnWindowResized( Window );
+        MessageHandler->OnWindowMetricsChanged( Window );
         return 0;
+
+    case WM_DPICHANGED:
+    {
+        const auto *const SuggestedRect = reinterpret_cast<const RECT *>( InLParam );
+        if ( SuggestedRect != nullptr )
+        {
+            SetWindowPos( InWindowHandle, nullptr, SuggestedRect->left, SuggestedRect->top,
+                          static_cast<int>( SuggestedRect->right - SuggestedRect->left ),
+                          static_cast<int>( SuggestedRect->bottom - SuggestedRect->top ), SWP_NOZORDER | SWP_NOACTIVATE );
+        }
+        if ( Window->Description.IsValid() )
+        {
+            Window->Description->Size = Window->GetMetrics().LogicalSize;
+        }
+        MessageHandler->OnWindowMetricsChanged( Window );
+        return 0;
+    }
 
     case WM_PAINT:
     {
@@ -551,9 +673,8 @@ LRESULT Lumen::FWindowsApplication::ProcessMessage ( HWND InWindowHandle,
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
     {
-        const EKeys::Type KeyType = TranslateWin32VirtualKeyToEKeys( InWParam, InLParam );
-        const Bool bIsRepeated    = ( InLParam & ( static_cast<LPARAM>( 1 ) << 30 ) ) != 0; /** NOLINT */
-        MessageHandler->OnKeyDown( KeyType, bIsRepeated );
+        const Bool bIsRepeated = ( InLParam & ( static_cast<LPARAM>( 1 ) << 30 ) ) != 0; /** NOLINT */
+        MessageHandler->OnKeyDown( MakeWin32KeyEvent( InWParam, InLParam, bIsRepeated ) );
         if ( InMessage == WM_SYSKEYDOWN )
         {
             break;
@@ -564,12 +685,21 @@ LRESULT Lumen::FWindowsApplication::ProcessMessage ( HWND InWindowHandle,
     case WM_KEYUP:
     case WM_SYSKEYUP:
     {
-        const EKeys::Type KeyType = TranslateWin32VirtualKeyToEKeys( InWParam, InLParam );
-        MessageHandler->OnKeyUp( KeyType, false );
+        MessageHandler->OnKeyUp( MakeWin32KeyEvent( InWParam, InLParam, false ) );
         if ( InMessage == WM_SYSKEYUP )
         {
             break;
         }
+        return 0;
+    }
+
+    case WM_CHAR:
+    {
+        DecodeUTF16( static_cast<UInt16>( InWParam ), PendingHighSurrogate )
+            .Inspect( [this] ( const UInt32 InCodePoint ) noexcept
+        {
+            DispatchTextInput( InCodePoint );
+        } );
         return 0;
     }
 

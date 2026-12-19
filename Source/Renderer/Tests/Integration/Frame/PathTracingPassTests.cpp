@@ -8,6 +8,8 @@
 #include <Renderer/Execution/RendererSession.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
 
+#include <Integration/Frame/MinimalFrameExtension.hpp>
+
 #include <Device/RHIConformanceDeviceFactory.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Rendering/RenderSnapshotStream.hpp>
@@ -130,6 +132,86 @@ namespace
         }
         LUMEN_CHECK_MSG( false, "Path tracing frame did not complete in time." );
     }
+
+    [[nodiscard]] FRenderShaderSet MakeNullRasterShaders () noexcept
+    {
+        return FRenderShaderSet{ .VertexBytecode   = { Byte{ 1U } },
+                                 .PixelBytecode    = { Byte{ 1U } },
+                                 .VertexEntryPoint = "main",
+                                 .PixelEntryPoint  = "main",
+                                 .Format           = ERenderShaderFormat::Null };
+    }
+
+    /**
+     * @brief Everything a technique switch test needs: the floor scene, a started renderer and a frame pump.
+     */
+    struct FSwitchFixture final
+    {
+        FRenderSnapshotStream Stream{
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } };
+        FSceneExtractor Extractor{ Stream };
+        FRenderer Renderer;
+        UInt64 NextFrame     = 1ULL;
+        UInt64 PreviousDraws = 0ULL;
+
+        [[nodiscard]] Bool Start ( const TSharedRef<RHI::IRHIDevice> &InDevice,
+                                   const ERenderTechnique InTechnique,
+                                   const ERenderTechniqueMask InAllowed,
+                                   const FRenderPathTracingShaderSet &InPathTracingShaders,
+                                   const TSharedPtr<IRenderFeature> &InFeature = {} ) noexcept
+        {
+            if ( not PublishScene( Extractor, NextFrame, Maths::FVec3f{ 0.0F, 3.0F, 4.0F } ) )
+            {
+                return false;
+            }
+            const auto Positions = MakeFloorPositions();
+            const auto Normals   = MakeFloorNormals();
+            const auto Indices   = MakeFloorIndices();
+            if ( not Renderer
+                         .RegisterGeometry( { .Id        = FloorGeometryId,
+                                              .Positions = { Positions.data(), Positions.size() },
+                                              .Normals   = { Normals.data(), Normals.size() },
+                                              .Indices   = { Indices.data(), Indices.size() } } )
+                         .HasValue() or
+                 not Renderer
+                         .RegisterMaterial( { .Id      = FloorMaterialId,
+                                              .Shaders = {},
+                                              .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{
+                                                  .BaseColor = Maths::FVec3f{ 0.75F }, .Roughness = 0.9F } } } )
+                         .HasValue() )
+            {
+                return false;
+            }
+
+            const FRendererDesc Desc{
+                .SnapshotStream     = &Stream,
+                .Extent             = { 32U, 32U, 1U },
+                .NativeWindow       = {},
+                .Backend            = ERendererBackend::Null,
+                .CommandCapacity    = 64ULL,
+                .Shaders            = MakeNullRasterShaders(),
+                .Technique          = InTechnique,
+                .PathTracing        = { .MaxBounces = 4U, .TargetSamples = 0U, .RenderScale = 1.0F, .Exposure = 1.0F },
+                .ProxyCapacity      = 16ULL,
+                .AssetCapacity      = 8ULL,
+                .Readback           = { 32ULL * 32ULL * 4ULL },
+                .Feature            = InFeature,
+                .PathTracingShaders = InPathTracingShaders,
+                .AllowedTechniques  = InAllowed,
+            };
+            return StartWithTestDevice( Renderer, InDevice, Desc ).HasValue();
+        }
+
+        /** @brief Renders one frame and returns the draws it issued (status counters accumulate). */
+        [[nodiscard]] UInt64 RenderFrame () noexcept
+        {
+            RenderOneFrameAndWait( Renderer, ++NextFrame );
+            Renderer.SwapStatusBuffers();
+            const UInt64 Draws = Renderer.GetStatus().DrawCallCount - PreviousDraws;
+            PreviousDraws      = Renderer.GetStatus().DrawCallCount;
+            return Draws;
+        }
+    };
 
 } // namespace
 
@@ -297,6 +379,214 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, SampleCountGrowsFadesOnChangesAnd
 
     Renderer.RequestStop();
     Renderer.Join();
+}
+
+LUMEN_INTEGRATION_TEST( FTechniqueSwitch_Null, SwitchesBetweenRasterAndPathTracingWithoutRestartingTheSession )
+{
+    RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+    const auto DeviceResult                           = Factory.CreateDevice( true );
+    LUMEN_CHECK_HAS_VALUE( DeviceResult );
+    if ( not DeviceResult )
+    {
+        return;
+    }
+
+    FSwitchFixture Fixture;
+    LUMEN_CHECK_TRUE( Fixture.Start( *DeviceResult, ERenderTechnique::Raster,
+                                     ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing,
+                                     MakeNullPathTracingShaders() ) );
+    constexpr UInt64 TracedFrameDraws = 2ULL + static_cast<UInt64>( PathTracing::DenoiseWaveletPassCount );
+    const FPathTracingDesc Budget{ .MaxBounces = 4U, .TargetSamples = 0U, .RenderScale = 1.0F, .Exposure = 1.0F };
+
+    /**
+     * INFO: Raster first: one forward draw, no path tracing sample.
+     */
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), 1ULL );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().Technique, ERenderTechnique::Raster );
+    LUMEN_CHECK_TRUE( Fixture.Renderer.GetStatus().bHasForwardPass );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 0ULL );
+
+    /**
+     * INFO: The switch lands before the next frame: that frame is already a traced one starting at one sample.
+     */
+    LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, Budget ) );
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), TracedFrameDraws );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().Technique, ERenderTechnique::PathTracing );
+    LUMEN_CHECK_FALSE( Fixture.Renderer.GetStatus().bHasForwardPass );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 1ULL );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ProxyCount, 1ULL );
+
+    static_cast<void>( Fixture.RenderFrame() );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 2ULL );
+
+    /**
+     * INFO: Back to raster: the pass is gone, the forward pass draws again and the sample counter reads zero.
+     */
+    LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::Raster, Budget ) );
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), 1ULL );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().Technique, ERenderTechnique::Raster );
+    LUMEN_CHECK_TRUE( Fixture.Renderer.GetStatus().bHasForwardPass );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 0ULL );
+
+    /**
+     * INFO: Raster to raster changes nothing; a second path tracing switch starts a fresh accumulation, and a
+     *       budget change while tracing recreates the pass the same way.
+     */
+    LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::Raster, Budget ) );
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), 1ULL );
+    LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, Budget ) );
+    static_cast<void>( Fixture.RenderFrame() );
+    static_cast<void>( Fixture.RenderFrame() );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 2ULL );
+    FPathTracingDesc ChangedBudget = Budget;
+    ChangedBudget.MaxBounces       = 2U;
+    LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, ChangedBudget ) );
+    static_cast<void>( Fixture.RenderFrame() );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 1ULL );
+    LUMEN_CHECK_TRUE( Fixture.Renderer.DrainAssetFailures().empty() );
+
+    Fixture.Renderer.RequestStop();
+    Fixture.Renderer.Join();
+}
+
+LUMEN_INTEGRATION_TEST( FTechniqueSwitch_Null, StartsOnPathTracingAndSwitchesToRasterWithItsPreparedForwardPass )
+{
+    RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+    const auto DeviceResult                           = Factory.CreateDevice( true );
+    LUMEN_CHECK_HAS_VALUE( DeviceResult );
+    if ( not DeviceResult )
+    {
+        return;
+    }
+
+    FSwitchFixture Fixture;
+    LUMEN_CHECK_TRUE( Fixture.Start( *DeviceResult, ERenderTechnique::PathTracing,
+                                     ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing,
+                                     MakeNullPathTracingShaders() ) );
+    constexpr UInt64 TracedFrameDraws = 2ULL + static_cast<UInt64>( PathTracing::DenoiseWaveletPassCount );
+
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), TracedFrameDraws );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().Technique, ERenderTechnique::PathTracing );
+    LUMEN_CHECK_FALSE( Fixture.Renderer.GetStatus().bHasForwardPass );
+
+    LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::Raster, {} ) );
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), 1ULL );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().Technique, ERenderTechnique::Raster );
+    LUMEN_CHECK_TRUE( Fixture.Renderer.GetStatus().bHasForwardPass );
+
+    Fixture.Renderer.RequestStop();
+    Fixture.Renderer.Join();
+}
+
+LUMEN_INTEGRATION_TEST( FTechniqueSwitch_Null, RejectsRequestsOutsideTheSessionContract )
+{
+    RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+    const auto DeviceResult                           = Factory.CreateDevice( true );
+    LUMEN_CHECK_HAS_VALUE( DeviceResult );
+    if ( not DeviceResult )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Before Start there is no render thread to apply the change.
+     */
+    {
+        FRenderer NotStarted;
+        const auto Result = NotStarted.RequestTechnique( ERenderTechnique::Raster, {} );
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error().Code, ERendererError::NotRunning );
+    }
+
+    /**
+     * INFO: The default allowed set is the starting technique alone: the session stays immutable as before.
+     */
+    {
+        FSwitchFixture Fixture;
+        LUMEN_CHECK_TRUE( Fixture.Start( *DeviceResult, ERenderTechnique::PathTracing, ERenderTechniqueMask::None,
+                                         MakeNullPathTracingShaders() ) );
+        const auto Raster = Fixture.Renderer.RequestTechnique( ERenderTechnique::Raster, {} );
+        LUMEN_CHECK_HAS_ERROR( Raster );
+        LUMEN_CHECK_EQ( Raster.Error().Code, ERendererError::CapabilityUnsupported );
+        LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, {} ) );
+
+        FPathTracingDesc BadBudget;
+        BadBudget.MaxBounces = 0U;
+        const auto Invalid   = Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, BadBudget );
+        LUMEN_CHECK_HAS_ERROR( Invalid );
+        LUMEN_CHECK_EQ( Invalid.Error().Code, ERendererError::InvalidDesc );
+
+        const auto Undefined = Fixture.Renderer.RequestTechnique( static_cast<ERenderTechnique>( 9U ), {} );
+        LUMEN_CHECK_HAS_ERROR( Undefined );
+        LUMEN_CHECK_EQ( Undefined.Error().Code, ERendererError::InvalidDesc );
+
+        Fixture.Renderer.RequestStop();
+        Fixture.Renderer.Join();
+    }
+
+    /**
+     * INFO: A custom feature replaces the default path, so there is no technique to switch.
+     */
+    {
+        FSwitchFixture Fixture;
+        const TSharedPtr<IRenderFeature> Feature = MakeShared<FMinimalFrameExtension>();
+        LUMEN_CHECK_TRUE( Fixture.Start( *DeviceResult, ERenderTechnique::Raster,
+                                         ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing,
+                                         MakeNullPathTracingShaders(), Feature ) );
+        const auto Result = Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, {} );
+        LUMEN_CHECK_HAS_ERROR( Result );
+        LUMEN_CHECK_EQ( Result.Error().Code, ERendererError::InvalidState );
+        Fixture.Renderer.RequestStop();
+        Fixture.Renderer.Join();
+    }
+
+    /**
+     * INFO: Allowing path tracing is a Start-time promise: it needs its compiled shaders.
+     */
+    {
+        FSwitchFixture Fixture;
+        LUMEN_CHECK_FALSE( Fixture.Start( *DeviceResult, ERenderTechnique::Raster,
+                                          ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing, {} ) );
+    }
+}
+
+LUMEN_INTEGRATION_TEST( FTechniqueSwitch_Null, FailedSwitchKeepsThePreviousTechniqueAndReportsTheFailure )
+{
+    RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
+    const auto DeviceResult                           = Factory.CreateDevice( true );
+    LUMEN_CHECK_HAS_VALUE( DeviceResult );
+    if ( not DeviceResult )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Non-empty bytecode passes the Start gate; the pass rejects the wrong inline block size when it is built.
+     */
+    FRenderPathTracingShaderSet BrokenShaders = MakeNullPathTracingShaders();
+    BrokenShaders.InlineConstantBytes         = 4U;
+
+    FSwitchFixture Fixture;
+    LUMEN_CHECK_TRUE( Fixture.Start( *DeviceResult, ERenderTechnique::Raster,
+                                     ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing, BrokenShaders ) );
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), 1ULL );
+
+    LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, {} ) );
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), 1ULL );
+    LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().Technique, ERenderTechnique::Raster );
+    LUMEN_CHECK_TRUE( Fixture.Renderer.GetStatus().bHasForwardPass );
+
+    const TVector<FRenderAssetFailure> Failures = Fixture.Renderer.DrainAssetFailures();
+    LUMEN_CHECK_EQ( Failures.size(), 1ULL );
+    if ( Failures.size() == 1ULL )
+    {
+        LUMEN_CHECK_EQ( Failures.front().Kind, ERenderAssetKind::Technique );
+        LUMEN_CHECK_EQ( Failures.front().Id, static_cast<UInt64>( ERenderTechnique::PathTracing ) );
+        LUMEN_CHECK_FALSE( Failures.front().Message.empty() );
+    }
+
+    Fixture.Renderer.RequestStop();
+    Fixture.Renderer.Join();
 }
 
 } // namespace Lumen

@@ -56,6 +56,9 @@ public:
     /** @brief Shuts down the application. */
     void Shutdown () noexcept override;
 
+    /** @brief Starts or stops SDL text input on every window. */
+    void SetTextInputEnabled ( Bool bInEnabled ) noexcept override;
+
 public:
 
     /** @brief Factory to create the Application instance */
@@ -65,6 +68,9 @@ private:
 
     /** @brief helper function to find a window by its SDL Window ID */
     [[nodiscard]] TOptional<TSharedRef<FLinuxWindow>> FindWindowByID ( SDL_WindowID InWindowID ) const noexcept;
+
+    /** @brief Applies the text input state to one window: SDL tracks it per window. */
+    void ApplyTextInputState ( const FLinuxWindow &InWindow ) const noexcept;
 
 private:
 

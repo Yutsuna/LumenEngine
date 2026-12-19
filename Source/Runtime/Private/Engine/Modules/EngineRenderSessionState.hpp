@@ -8,6 +8,7 @@
 #include <Engine/Modules/EngineWorldLease.hpp>
 #include <Memory/SharedPtr.hpp>
 #include <Renderer/Execution/Renderer.hpp>
+#include <Services/RendererService.hpp>
 #include <Templates/Optional.hpp>
 
 namespace Lumen
@@ -33,8 +34,12 @@ namespace Runtime
             FEngineRendererModule *Owner = nullptr;
             FRenderer Renderer;
             TSharedPtr<FWorldLease> World;
-            /** @brief Session shading technique, fixed at open; gates the forward-pass diagnostics below. */
-            ERenderTechnique Technique = ERenderTechnique::Raster;
+            /** @brief Techniques this session may run: the starting one plus the allowed mask, as the renderer resolved it. */
+            ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
+            /** @brief Integrator budget last accepted (the open one until a switch is accepted). */
+            FPathTracingDesc PathTracing{};
+            /** @brief Last state published on Renderer.TechniqueChanged; empty until the session announces itself. */
+            TOptional<FRenderTechniqueState> PublishedTechnique;
             TAtomic<UInt64> PublicLeases{ 0ULL };
             TAtomic<Bool> bCloseRequested{ false };
             TOptional<UInt64> PendingFrame;

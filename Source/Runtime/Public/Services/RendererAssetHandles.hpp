@@ -11,6 +11,8 @@
 
 #include <Maths/Matrix.hpp>
 #include <Memory/SharedPtr.hpp>
+#include <Script/ScriptMarshal.hpp>
+#include <Templates/Array.hpp>
 #include <Templates/Optional.hpp>
 
 #include <Rendering/RenderIds.hpp>
@@ -123,5 +125,41 @@ struct RUNTIME_EXPORT FSpawnDesc final
     Maths::FMat4x4f Transform = Maths::FMat4x4f::Identity();
     TOptional<FMeshAttachment> Mesh{};
 };
+
+} // namespace Lumen
+
+namespace Lumen
+{
+
+namespace Script
+{
+
+    /** @brief A Geometry lease is a script object; dropping the last value releases it. */
+    template <> struct TObjectTraits<Lumen::FGeometryHandle>
+    {
+        static constexpr FStringView Name = "Geometry";
+
+        static constexpr TArray<FMethod, 3ULL> Methods{
+            MakeMethod<Lumen::FGeometryHandle, &Lumen::FGeometryHandle::IsValid>( "IsValid" ),
+            MakeMethod<Lumen::FGeometryHandle, &Lumen::FGeometryHandle::GetId>( "GetId" ),
+            MakeMethod<Lumen::FGeometryHandle, &Lumen::FGeometryHandle::Reset>( "Reset" ),
+        };
+    };
+
+    /* */
+
+    /** @brief A Material lease is a script object; dropping the last value releases it. */
+    template <> struct TObjectTraits<Lumen::FMaterialHandle>
+    {
+        static constexpr FStringView Name = "Material";
+
+        static constexpr TArray<FMethod, 3ULL> Methods{
+            MakeMethod<Lumen::FMaterialHandle, &Lumen::FMaterialHandle::IsValid>( "IsValid" ),
+            MakeMethod<Lumen::FMaterialHandle, &Lumen::FMaterialHandle::GetId>( "GetId" ),
+            MakeMethod<Lumen::FMaterialHandle, &Lumen::FMaterialHandle::Reset>( "Reset" ),
+        };
+    };
+
+} // namespace Script
 
 } // namespace Lumen

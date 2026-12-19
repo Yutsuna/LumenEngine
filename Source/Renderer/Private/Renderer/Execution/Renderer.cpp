@@ -68,6 +68,28 @@ void Lumen::FRenderer::Join () noexcept
 
 /* */
 
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderer::RequestTechnique ( const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing ) noexcept
+{
+    return Session->RequestTechnique( InTechnique, InPathTracing );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestAddPostFeature ( FRenderPostFeature InFeature ) noexcept
+{
+    return Session->RequestAddPostFeature( std::move( InFeature ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestRemovePostFeature ( const FStringView InName ) noexcept
+{
+    return Session->RequestRemovePostFeature( InName );
+}
+
+/* */
+
 void Lumen::FRenderer::Shutdown () noexcept
 {
     RequestStop();

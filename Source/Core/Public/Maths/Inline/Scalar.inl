@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 /**
  * Public
@@ -58,9 +59,51 @@ template <typename Type> constexpr Type Lumen::Maths::Clamp ( const Type V, cons
 
 /* */
 
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Floor ( const Type V ) noexcept
+{
+    return static_cast<Type>( std::floor( V ) );
+}
+
+/* */
+
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Ceil ( const Type V ) noexcept
+{
+    return static_cast<Type>( std::ceil( V ) );
+}
+
+/* */
+
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Sqrt ( const Type V ) noexcept
+{
+    return static_cast<Type>( std::sqrt( V ) );
+}
+
+/* */
+
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Lumen::Bool Lumen::Maths::IsNaN ( const Type V ) noexcept
+{
+    return std::isnan( V );
+}
+
+/* */
+
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::Infinity () noexcept
+{
+    return std::numeric_limits<Type>::infinity();
+}
+
+/* */
+
+template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Type Lumen::Maths::QuietNaN () noexcept
+{
+    return std::numeric_limits<Type>::quiet_NaN();
+}
+
+/* */
+
 template <Lumen::Concepts::CIsFloatingPoint Type> constexpr Lumen::Bool Lumen::Maths::IsFinite ( const Type Value ) noexcept
 {
-    return ( Value >= std::numeric_limits<Type>::lowest() ) and ( Value <= std::numeric_limits<Type>::max() );
+    return ( Value >= MinValue<Type> ) and ( Value <= MaxValue<Type> );
 }
 
 /* */

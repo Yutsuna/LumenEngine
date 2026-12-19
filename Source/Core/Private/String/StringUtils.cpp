@@ -9,6 +9,54 @@
 #include <format>
 
 /**
+ * Private
+ */
+
+namespace
+{
+
+/**
+ * @struct FUTF8Lead
+ * @brief Properties of a multi-byte UTF-8 sequence announced by its lead byte.
+ */
+struct FUTF8Lead final
+{
+    Lumen::USize Length;          /**< Total byte count of the sequence. */
+    Lumen::UInt32 Payload;        /**< Code point bits carried by the lead byte. */
+    Lumen::UInt32 FirstCodePoint; /**< Smallest code point that needs this length; anything below is overlong. */
+};
+
+/* */
+
+/** @brief Classifies a multi-byte lead; empty for continuation bytes and for leads of no valid length. */
+inline Lumen::TOptional<FUTF8Lead> ClassifyUTF8Lead ( const Lumen::UInt32 InLead ) noexcept
+{
+    if ( ( InLead & 0xE0U ) == 0xC0U )
+    {
+        return Lumen::TOptional<FUTF8Lead>( FUTF8Lead{ 2U, InLead & 0x1FU, 0x80U } );
+    }
+    if ( ( InLead & 0xF0U ) == 0xE0U )
+    {
+        return Lumen::TOptional<FUTF8Lead>( FUTF8Lead{ 3U, InLead & 0x0FU, 0x800U } );
+    }
+    if ( ( InLead & 0xF8U ) == 0xF0U )
+    {
+        return Lumen::TOptional<FUTF8Lead>( FUTF8Lead{ 4U, InLead & 0x07U, 0x10000U } );
+    }
+    return {};
+}
+
+/* */
+
+/** @brief Checks if the value is a Unicode scalar value: in range and not a UTF-16 surrogate. */
+inline Lumen::Bool IsUnicodeScalar ( const Lumen::UInt32 InCodePoint ) noexcept
+{
+    return InCodePoint <= 0x10FFFFU and not Lumen::IsHighSurrogate( InCodePoint ) and not Lumen::IsLowSurrogate( InCodePoint );
+}
+
+} // namespace
+
+/**
  * Public
  */
 
@@ -50,6 +98,138 @@ Lumen::FString Lumen::ToString ( const Int64 InValue ) noexcept
     FString Result         = ToString( Magnitude );
     Result.insert( Result.begin(), '-' );
     return Result;
+}
+
+/* */
+
+Lumen::FString Lumen::ReplaceAll ( const FStringView InText, const FStringView InPattern, const FStringView InReplacement )
+{
+    if ( InPattern.empty() )
+    {
+        return FString( InText );
+    }
+
+    FString Result;
+    USize Offset = 0U;
+    for ( USize Found = InText.find( InPattern ); Found != FStringView::npos; Found = InText.find( InPattern, Offset ) )
+    {
+        Result.append( InText.substr( Offset, Found - Offset ) );
+        Result.append( InReplacement );
+        Offset = Found + InPattern.size();
+    }
+    Result.append( InText.substr( Offset ) );
+    return Result;
+}
+
+/* */
+
+Lumen::Bool Lumen::MatchesWildcard ( const FStringView InPattern, const FStringView InText ) noexcept
+{
+    constexpr USize NoStar = static_cast<USize>( -1 );
+
+    USize PatternIndex = 0U;
+    USize TextIndex    = 0U;
+    USize StarPattern  = NoStar;
+    USize StarText     = 0U;
+
+    while ( TextIndex < InText.size() )
+    {
+        if ( PatternIndex < InPattern.size() and
+             ( InPattern[PatternIndex] == '?' or InPattern[PatternIndex] == InText[TextIndex] ) )
+        {
+            ++PatternIndex;
+            ++TextIndex;
+        }
+        else if ( PatternIndex < InPattern.size() and InPattern[PatternIndex] == '*' )
+        {
+            StarPattern = PatternIndex++;
+            StarText    = TextIndex;
+        }
+        else if ( StarPattern != NoStar )
+        {
+            PatternIndex = StarPattern + 1U;
+            TextIndex    = ++StarText;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    while ( PatternIndex < InPattern.size() and InPattern[PatternIndex] == '*' )
+    {
+        ++PatternIndex;
+    }
+    return PatternIndex == InPattern.size();
+}
+
+/* */
+
+Lumen::TOptional<Lumen::UInt32> Lumen::DecodeUTF8 ( const FStringView InText, USize &InOutOffset ) noexcept
+{
+    if ( InOutOffset >= InText.size() )
+    {
+        return {};
+    }
+
+    const FStringView Sequence = InText.substr( InOutOffset );
+    const UInt32 LeadByte      = static_cast<UInt8>( Sequence.front() );
+
+    /** NOTE: Consumed up front, so every rejection below advances by exactly one byte. */
+    ++InOutOffset;
+
+    if ( LeadByte <= 0x7FU ) [[likely]]
+    {
+        return TOptional<UInt32>( LeadByte );
+    }
+
+    LUMEN_OPTIONAL( Lead, ClassifyUTF8Lead( LeadByte ) );
+    if ( Sequence.size() < Lead.Length )
+    {
+        return {};
+    }
+
+    UInt32 CodePoint = Lead.Payload;
+    for ( const AnsiChar Character : Sequence.substr( 1U, Lead.Length - 1U ) )
+    {
+        const UInt32 Continuation = static_cast<UInt8>( Character );
+        if ( ( Continuation & 0xC0U ) != 0x80U )
+        {
+            return {};
+        }
+        CodePoint = ( CodePoint << 6U ) | ( Continuation & 0x3FU );
+    }
+
+    if ( CodePoint < Lead.FirstCodePoint or not IsUnicodeScalar( CodePoint ) )
+    {
+        return {};
+    }
+
+    InOutOffset += Lead.Length - 1U;
+    return TOptional<UInt32>( CodePoint );
+}
+
+/* */
+
+Lumen::TOptional<Lumen::UInt32> Lumen::DecodeUTF16 ( const UInt16 InCodeUnit, UInt16 &InOutHighSurrogate ) noexcept
+{
+    const UInt32 HighSurrogate = InOutHighSurrogate;
+    InOutHighSurrogate         = 0U;
+
+    if ( IsHighSurrogate( InCodeUnit ) )
+    {
+        InOutHighSurrogate = InCodeUnit;
+        return {};
+    }
+    if ( not IsLowSurrogate( InCodeUnit ) ) [[likely]]
+    {
+        return TOptional<UInt32>( static_cast<UInt32>( InCodeUnit ) );
+    }
+    if ( HighSurrogate == 0U )
+    {
+        return {};
+    }
+    return TOptional<UInt32>( CombineSurrogates( HighSurrogate, InCodeUnit ) );
 }
 
 /* */

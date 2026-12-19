@@ -50,6 +50,23 @@
   compiled-frame adapter enforces this from `FRenderPipelineObject::BindingLayoutCount` (captured
   from the pipeline layout at creation) and fails the record instead of drawing with a stale or
   absent set.
+- **Extended extension API (neutral, no RHI type):** `IRenderFeatureHost::CreateBuffer`
+  (`FRenderBufferDesc{Size, Usage}`; `ERenderBufferUsage` Vertex/Index; CPU-writable upload memory),
+  `WriteBuffer` (bounds-checked) and `WriteTexture` (one control-time staging submit; the texture ends in
+  `ShaderResource`, so call it from `Initialize`/`Record` only after the in-flight frame completed, which the
+  loop guarantees). `FRenderGraphicsPipelineDesc` gained `VertexAttributes`/`VertexStride` (slot 0; empty =
+  vertex pulling as before), `Blend` (`ERenderBlendMode` Opaque/PremultipliedAlpha/Additive) and
+  `bDynamicScissor`; `ERenderFormat` gained `R8Unorm`/`RG32Float`, `ERenderLoadOp` gained `Load`.
+  `IRenderPassEncoder` gained `SetVertexBuffer`, `SetIndexBuffer` (UInt32), `SetScissor` and `DrawIndexed`.
+  `IRenderCompiledFrame::RecordPassScope` runs a caller body inside one render pass (`RecordPass` delegates to it).
+- **Post-features:** `FRendererDesc::PostFeatures` / `FRenderer::RequestAddPostFeature` /
+  `RequestRemovePostFeature` (`FRenderPostFeature{Name, Order, Feature}`). They are recorded after the main
+  content (default pass, path tracing or the custom `Feature`) and before the readback, stably ordered by `Order`
+  (ties keep registration order), in `Load` mode on the final target so the path tracing accumulation is never
+  touched. Names are unique (`InvalidState`); additions/removals cross the asset inbox, the loop completes the
+  in-flight frame first, an `Initialize`/`Record` failure is named after the feature and a failed runtime
+  addition drains as an `ERenderAssetKind::PostFeature` failure. They survive technique switches and are
+  resized/committed with the target. Implemented by the private `FRenderPostFeatureChain`.
 - `IRenderFeature::Resize`/`Commit` have default no-op bodies (`Inline/RenderFeature.inl`);
   features owning extent-sized resources must override `Resize` (documented on the hook).
 - `FForwardInlineConstants` (Public `RenderFrameContracts.hpp`) is the single C++
@@ -87,7 +104,7 @@
   the device registry re-validates as second barrier); `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.
 - Session shading technique: `FRendererDesc::Technique` (`ERenderTechnique::Raster` default
-  or `PathTracing`) plus `FPathTracingDesc` budget and `FRenderEnvironment` state live in
+  or `PathTracing`) is the starting technique; `FPathTracingDesc` budget and `FRenderEnvironment` state live in
   `Execution/RenderFrameTypes.hpp` (both validated at their frontiers, `Validate()` bodies in
   `Inline/RenderFrameTypes.inl`). `FRenderer::RequestEnvironmentUpdate` validates synchronously,
   stores control-time before `Start` (mirroring `RegisterGeometry`) and otherwise crosses the
@@ -95,6 +112,31 @@
   caps the PT history (it never discards it); camera motion never rebuilds the scene.
   `FPathTracingDesc::bDenoise` (default true) enables the spatial denoiser and `bAutoExposure`
   (default false) scales `Exposure` by an estimate from the sun and sky radiance.
+- **Live technique switch** (`FRenderer::RequestTechnique( Technique, FPathTracingDesc )`): the
+  session allows `FRendererDesc::AllowedTechniques` (`ERenderTechniqueMask`, always including the
+  starting technique; default `None` = starting technique only, i.e. the former immutable session).
+  Allowing path tracing is a Start-time promise: `PathTracingShaders` must be present
+  (`InvalidDesc` otherwise) and the asset registry retains CPU geometry copies so a later flatten
+  never lacks data; allowing raster prepares the forward pass eagerly when `Shaders` is explicit
+  (otherwise the first material seeds it, as before). The request is validated synchronously
+  (`NotRunning`, `InvalidDesc` for an undefined technique or budget, `CapabilityUnsupported` outside
+  the allowed set, `InvalidState` with a custom `IRenderFeature`) and crosses the ordered asset inbox
+  (`EAssetInboxKind::TechniqueChange`). On the render thread `FRenderFrameLoop::SwitchTechnique`
+  completes the in-flight frame (`CompleteInFlightFrame`, shared with `Resize`; a switch waits up to 15 s
+  where a resize waits 1 s, since the first path tracing frame may sit in the driver compiling its programs), builds the new
+  `FRenderPathTracingPass` through `FRenderFrameResources::CreatePathTracingPassIfNeeded` *before*
+  releasing the old pass (a failure keeps the previous technique and is drained as an
+  `ERenderAssetKind::Technique` failure whose id is the requested technique) or resets the pass to
+  fall back to the retained forward pass. The technique in effect is "path tracing exactly while its
+  pass exists"; `FRenderFrameStatus::Technique` mirrors it (stamped at the head of every render
+  command) and `bHasForwardPass` is false while path tracing runs. A fresh pass has no history and
+  flattens the retained geometry on its first frame, so no explicit scene rebuild exists; a switch to
+  PathTracing with a new budget (or the same technique again) restarts the accumulation. The device,
+  swapchain and extent are untouched. Coverage: `FTechniqueSwitch_Null.*` (Raster/PathTracing
+  round trips, draw counts, sample reset, rejections, failure reporting) in
+  `PathTracingPassTests.cpp` and `FTechniqueSwitch_OpenGL.*` (real pixels in both directions) in
+  `PathTracingOpenGLTests.cpp`; the shared Source-format forward program is
+  `Tests/Integration/Frame/ForwardTestShaders.hpp`.
 - Materials are strict XOR: exactly one of `Shaders` (raster) or `Surface` (`FSurfaceDesc`,
   principled subset in `Frame/RenderAssetTypes.hpp`, no anisotropy without tangents). Under
   Raster a surface material draws through the pinned session-default pipeline directly (its
@@ -195,7 +237,10 @@
   by `RequestEnvironmentUpdate`; it replaces sky and clouds but keeps the sun params.
 - `Graph/RenderGraph*` and `Graph/CompiledRenderGraph.*` (under
   `Renderer/Private/Renderer/`) are private. Clients implement `IRenderFeature`
-  instead.
+  instead. `Graph/RenderGraphTopologicalSorter` is a thin adapter over Core's
+  `Algo::TopologicalSort`: the full run passes ordinals unchanged, the active-only run compacts
+  the counted (dependency-closed) active set to dense indices and translates the result back;
+  on a cycle it reports the first blocked pass and its first dependency.
 - Barrier state (Committed/Pending) is owned and committed in
   `Private/Renderer/Backend/RenderFeatureHost.cpp`; features declare intent only and
   never carry transition arrays.

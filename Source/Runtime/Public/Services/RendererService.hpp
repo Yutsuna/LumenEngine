@@ -30,9 +30,41 @@ namespace Runtime
     namespace Internal
     {
         struct FRenderSessionState;
+        struct FPostFeatureLeaseState;
     } // namespace Internal
 
 } // namespace Runtime
+
+/**
+ * @class FRenderPostFeatureHandle
+ * @brief Copyable lease on one registered post feature; the last release removes it from the frame.
+ * @details Registered post features outlive render sessions: each session opened afterwards starts with them,
+ *          and the renderer initializes them again on the new device. The handle carries no operations.
+ */
+class RUNTIME_EXPORT FRenderPostFeatureHandle final
+{
+public:
+
+    FRenderPostFeatureHandle () noexcept = default;
+    FRenderPostFeatureHandle ( const FRenderPostFeatureHandle &InOther ) noexcept;
+    FRenderPostFeatureHandle ( FRenderPostFeatureHandle &&InOther ) noexcept;
+    FRenderPostFeatureHandle &operator=( const FRenderPostFeatureHandle &InOther ) noexcept;
+    FRenderPostFeatureHandle &operator=( FRenderPostFeatureHandle &&InOther ) noexcept;
+    ~FRenderPostFeatureHandle () noexcept;
+
+    void Reset () noexcept;
+    [[nodiscard]] Bool IsValid () const noexcept;
+    [[nodiscard]] FStringView GetName () const noexcept;
+
+private:
+
+    explicit FRenderPostFeatureHandle ( TSharedPtr<Runtime::Internal::FPostFeatureLeaseState> InState ) noexcept;
+
+private:
+
+    TSharedPtr<Runtime::Internal::FPostFeatureLeaseState> State;
+    friend class Runtime::FEngineRendererModule;
+};
 
 /**
  * @struct FRenderSessionDesc
@@ -47,9 +79,80 @@ struct RUNTIME_EXPORT FRenderSessionDesc
     ERenderTechnique Technique = ERenderTechnique::Raster;
     FPathTracingDesc PathTracing{};
 
-    /** @return InvalidDesc when the technique is undefined or the integrator budget leaves its range. */
+    /**
+     * Techniques the session may switch to while it runs (`Renderer.SetTechnique`); `Technique` is always
+     * allowed, so the default keeps the session on it. Honored only while
+     * `FRenderingConfig::bAllowLiveTechniqueSwitch` is set. Allowing path tracing makes the open resolve
+     * the path tracing shader set (failing by name without it) and keeps CPU copies of the geometry.
+     */
+    ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
+
+    /** @return InvalidDesc when the technique or the allowed mask is undefined or the integrator budget leaves its range. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
+
+/**
+ * @struct FRenderPostFeatureDesc
+ * @brief Payload of Renderer.AddPostFeature: a feature recorded after every frame's main content.
+ * @details Native-only (the feature is a C++ object). Names are unique among live post features; equal orders
+ *          keep registration order.
+ */
+struct RUNTIME_EXPORT FRenderPostFeatureDesc final
+{
+    FString Name;
+    Int32 Order = 0;
+    TSharedPtr<IRenderFeature> Feature{};
+
+    /** @return InvalidDesc for an empty name or a null feature. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+};
+
+/**
+ * @struct FRenderTechniqueRequest
+ * @brief Payload of Renderer.SetTechnique: the technique to run and the integrator budget it uses.
+ * @details The budget only matters to path tracing. Requesting the technique already running is not a
+ *          no-op for path tracing: a changed budget restarts the accumulation.
+ */
+struct RUNTIME_EXPORT FRenderTechniqueRequest final
+{
+    ERenderTechnique Technique = ERenderTechnique::Raster;
+    FPathTracingDesc PathTracing{};
+};
+
+/**
+ * @struct FRenderTechniqueState
+ * @brief Payload of Renderer.TechniqueChanged: the technique in effect and what the session allows.
+ * @details The technique is the render thread's (`FRenderFrameStatus::Technique`), so it lags a request by
+ *          a frame; `PathTracing` is the budget last accepted, kept while raster runs so a later switch
+ *          reuses it. With no session open only `bSessionOpen` (false) is meaningful.
+ */
+struct RUNTIME_EXPORT FRenderTechniqueState final
+{
+    Bool bSessionOpen          = false;
+    ERenderTechnique Technique = ERenderTechnique::Raster;
+    Bool bAllowsRaster         = false;
+    Bool bAllowsPathTracing    = false;
+    FPathTracingDesc PathTracing{};
+
+    /** @return Whether the open session may run InTechnique. */
+    [[nodiscard]] constexpr Bool Allows ( const ERenderTechnique InTechnique ) const noexcept
+    {
+        return bSessionOpen and ( InTechnique == ERenderTechnique::Raster ? bAllowsRaster : bAllowsPathTracing );
+    }
+
+    friend constexpr Bool operator==( const FRenderTechniqueState &, const FRenderTechniqueState & ) noexcept = default;
+};
+
+/**
+ * @struct FRenderTechniqueQuery
+ * @brief Payload of Renderer.GetTechnique.
+ */
+struct FRenderTechniqueQuery final
+{
+    /* */
+};
+
+using FSetTechniqueResult = TExpected<FRenderTechniqueState, FRendererError>;
 
 /**
  * @class FRenderSession
@@ -155,6 +258,7 @@ using FOpenSessionResult    = TExpected<FRenderSession, FRendererError>;
 using FCreateGeometryResult = TExpected<FGeometryHandle, FRendererError>;
 using FCreateMaterialResult = TExpected<FMaterialHandle, FRendererError>;
 using FResizeResult         = TExpected<void, FRendererError>;
+using FAddPostFeatureResult = TExpected<FRenderPostFeatureHandle, FRendererError>;
 
 namespace Topics
 {
@@ -200,9 +304,42 @@ namespace Topics
             .Name = "Renderer.CreateMaterial",
         };
 
+        /**
+         * @brief Request topic registering a post feature; the reply lease keeps it in the frame.
+         * @details With a session open the feature is added on the render thread before the next frame
+         *          (an Initialize failure surfaces on AssetFailed); without one it is replayed at the next
+         *          open. Releasing the last lease removes it.
+         */
+        inline constexpr Runtime::TBusRequestTopic<FRenderPostFeatureDesc, FAddPostFeatureResult> AddPostFeature{
+            .Name = "Renderer.AddPostFeature",
+        };
+
         /** @brief Published when a dynamic (post-open) asset creation fails on the render thread. */
         inline constexpr Runtime::TBusEventTopic<FRenderAssetFailure> AssetFailed{
             .Name = "Renderer.AssetFailed",
+        };
+
+        /** @brief Returns the latest technique state published by the open session. */
+        inline constexpr Runtime::TBusRequestTopic<FRenderTechniqueQuery, FRenderTechniqueState> GetTechnique{
+            .Name = "Renderer.GetTechnique",
+        };
+
+        /**
+         * @brief Asks the open session to run another technique without recreating the device.
+         * @details The provider validates synchronously and returns the accepted state or the refusal. The effective
+         *          switch lands on the render thread and is observed through TechniqueChanged.
+         */
+        inline constexpr Runtime::TBusRequestTopic<FRenderTechniqueRequest, FSetTechniqueResult> SetTechnique{
+            .Name = "Renderer.SetTechnique",
+        };
+
+        /**
+         * @brief Technique in effect, published when it or the accepted budget changes, and with
+         *        `bSessionOpen` false when the session closes.
+         */
+        inline constexpr Runtime::TBusEventTopic<FRenderTechniqueState> TechniqueChanged{
+            .Name      = "Renderer.TechniqueChanged",
+            .Retention = Runtime::EBusTopicRetention::Latest,
         };
 
         /** @brief Request topic for resizing the render session. */
@@ -213,5 +350,26 @@ namespace Topics
     } // namespace Renderer
 
 } // namespace Topics
+
+} // namespace Lumen
+
+namespace Lumen
+{
+
+namespace Script
+{
+
+    /** @brief A RenderSession lease is a script object; dropping the last value releases it. */
+    template <> struct TObjectTraits<Lumen::FRenderSession>
+    {
+        static constexpr FStringView Name = "RenderSession";
+
+        static constexpr TArray<FMethod, 2ULL> Methods{
+            MakeMethod<Lumen::FRenderSession, &Lumen::FRenderSession::IsActive>( "IsActive" ),
+            MakeMethod<Lumen::FRenderSession, &Lumen::FRenderSession::Reset>( "Reset" ),
+        };
+    };
+
+} // namespace Script
 
 } // namespace Lumen

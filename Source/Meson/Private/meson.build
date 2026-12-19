@@ -7,8 +7,9 @@
 #          ModuleDefinition.get('Depends'), ModuleDefinition.get('PrivateDepends'),
 #          ModuleDefinition.get('TestsExcludeFiles'), ModuleDefinition.get('ResourceFiles'),
 #          ModuleDefinition.get('ShaderFiles'), ModuleDefinition.get('ExtraCppArgs'),
-#          ExportedPackagedShaders/PrivatePackagedShaders (global discovered dicts from Source/meson.build)
-# Writes : GlobalModules, GlobalTestModules, GlobalModuleTargets, RuntimeLibraries
+#          ModuleDefinition.get('Plugins'), ExportedPackagedShaders/PrivatePackagedShaders (global discovered dicts from Source/meson.build)
+# Writes : GlobalModules, GlobalTestModules, GlobalModuleTargets, GlobalPluginDependencies,
+#          GlobalPluginRequirements, RuntimeLibraries
 #}
 
 # Structured packaged shaders: one copy target for the whole stage (every Private target shares
@@ -133,12 +134,50 @@ foreach ModuleDefinition : ModuleDefinitions
 
     TargetDependencies = ResolvedDependencies + ResolvedPrivateDependencies
 
+    # A plugin only registers itself when linked whole, which a game asks for through 'Plugins'.
+    RequiredPlugins = []
+    foreach DependencyName : ModuleDependencies + ModuleDefinition.get('PrivateDepends', [])
+        if GlobalPluginDependencies.has_key(DependencyName)
+            if ModuleType != 'Plugin'
+                error(
+                    'Module @0@ depends on the plugin @1@: only a plugin may, a game lists it in Plugins.'
+                    .format(ModuleName, DependencyName)
+                )
+            endif
+            RequiredPlugins += DependencyName
+        endif
+    endforeach
+
+    if ModuleDefinition.has_key('Plugins') and ModuleType != 'Game'
+        error('Module @0@: Plugins is only supported by Game modules.'.format(ModuleName))
+    endif
+
+    LinkedPluginDependencies = []
+    ListedPlugins = ModuleDefinition.get('Plugins', [])
+    foreach PluginName : ListedPlugins
+        if not GlobalPluginDependencies.has_key(PluginName)
+            error('Module @0@: unknown plugin @1@.'.format(ModuleName, PluginName))
+        endif
+        foreach RequiredName : GlobalPluginRequirements.get(PluginName)
+            if not ListedPlugins.contains(RequiredName)
+                error(
+                    'Module @0@: plugin @1@ requires plugin @2@, which is not listed in Plugins.'
+                    .format(ModuleName, PluginName, RequiredName)
+                )
+            endif
+        endforeach
+        LinkedPluginDependencies += GlobalPluginDependencies.get(PluginName)
+    endforeach
+
     ResolvedDependencies += ModuleDefinition.get('ExternalDeps', [])
     TargetDependencies += ModuleDefinition.get('ExternalDeps', [])
 
     ModuleCompileArguments = ModuleDefinition.get('ExtraCppArgs', [])
-    if ModuleType == 'Game'
+    if ModuleType == 'Game' or ModuleType == 'Plugin'
         ModuleCompileArguments += '-DLUMEN_MODULE_NAME="@0@"'.format(ModuleName)
+    endif
+    if ModuleType == 'Plugin'
+        ModuleCompileArguments += '-DLUMEN_PLUGIN_DEPENDENCIES="@0@"'.format(','.join(RequiredPlugins))
     endif
     CompileArguments = ALL_WARNINGS + ModuleCompileArguments
 
@@ -260,7 +299,14 @@ foreach ModuleDefinition : ModuleDefinitions
                 ModuleName + '_' + ShaderStem + '_cook',
                 input : [ ShaderProgram.get('Vertex'), ShaderProgram.get('Pixel'), files(ForwardGlslPath) ],
                 output : ModuleName + '_' + ShaderStem + '.cook',
-                command : [ ShaderTestExe, '--forward', ForwardGlslPath, '--name', ShaderStem, '@INPUT0@', '@INPUT1@', '--stamp', '@OUTPUT@' ],
+                command : [
+                    ShaderTestExe,
+                    '--ForwardPath=' + ForwardGlslPath,
+                    '--ProgramName=' + ShaderStem,
+                    '--VertexPath=@INPUT0@',
+                    '--PixelPath=@INPUT1@',
+                    '--StampPath=@OUTPUT@',
+                ],
                 build_by_default : true,
             )
         endforeach
@@ -360,7 +406,7 @@ foreach ModuleDefinition : ModuleDefinitions
         ModuleTarget = executable(
             ModuleName, [ GameMain ] + ResourceTargets + ShaderTargets,
             include_directories : IncludeDirectories,
-            dependencies : TargetDependencies,
+            dependencies : LinkedPluginDependencies + TargetDependencies,
             link_whole : ModuleLibrary,
             cpp_args : CompileArguments,
             c_args : CompileArguments,
@@ -375,9 +421,46 @@ foreach ModuleDefinition : ModuleDefinitions
         ModuleTestDependency = declare_dependency(
             include_directories : PublicIncludeDirectories,
             link_whole : ModuleLibrary,
-            dependencies : TargetDependencies,
+            dependencies : LinkedPluginDependencies + TargetDependencies,
             compile_args : ModuleCompileArguments,
         )
+
+    elif ModuleType == 'Plugin'
+        ModuleTarget = static_library(
+            ModuleName, PrivateSources + ResourceTargets + ShaderTargets + ShaderManifestTargets,
+            include_directories : IncludeDirectories,
+            dependencies : TargetDependencies,
+            cpp_args : CompileArguments,
+            c_args : CompileArguments,
+            install : true,
+        )
+        ModuleDependency = declare_dependency(
+            include_directories : PublicIncludeDirectories,
+            link_with : ModuleTarget,
+            dependencies : ResolvedDependencies,
+        )
+        WholeDependency = declare_dependency(
+            include_directories : PublicIncludeDirectories,
+            link_whole : ModuleTarget,
+            dependencies : TargetDependencies,
+        )
+        # Everything a composition of this plugin needs: its requirements and, plugins being declared after theirs,
+        # what those need in turn.
+        AllRequiredPlugins = []
+        foreach RequiredName : RequiredPlugins
+            foreach TransitiveName : GlobalPluginRequirements.get(RequiredName) + [ RequiredName ]
+                if not AllRequiredPlugins.contains(TransitiveName)
+                    AllRequiredPlugins += TransitiveName
+                endif
+            endforeach
+        endforeach
+        RequiredDependencies = []
+        foreach RequiredName : AllRequiredPlugins
+            RequiredDependencies += GlobalPluginDependencies.get(RequiredName)
+        endforeach
+        ModuleTestDependency = declare_dependency(dependencies : [ WholeDependency ] + RequiredDependencies)
+        GlobalPluginDependencies += { ModuleName : WholeDependency }
+        GlobalPluginRequirements += { ModuleName : AllRequiredPlugins }
 
     elif ModuleType == 'SharedLibrary'
         ExportConfiguration = configuration_data()

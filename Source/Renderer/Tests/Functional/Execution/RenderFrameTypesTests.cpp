@@ -4,6 +4,7 @@
  */
 
 #include <Renderer/Execution/RenderErrorConversion.hpp>
+#include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Tests/UnitTest.hpp>
@@ -244,6 +245,42 @@ LUMEN_TEST( FRenderEnvironment, ValidateRejectsNonFiniteAndOutOfRangeState )
     FRenderEnvironment NonFiniteOffset;
     NonFiniteOffset.CloudWindOffset = std::numeric_limits<Float32>::infinity();
     LUMEN_CHECK_HAS_ERROR( NonFiniteOffset.Validate() );
+}
+
+LUMEN_TEST( FRenderRect2D, EqualityAndValidity )
+{
+    constexpr FRenderRect2D Rect{ .X = 1, .Y = 2, .Width = 3U, .Height = 4U };
+    constexpr FRenderRect2D Same{ .X = 1, .Y = 2, .Width = 3U, .Height = 4U };
+    constexpr FRenderRect2D Different{ .X = 1, .Y = 2, .Width = 3U, .Height = 5U };
+
+    static_assert( Rect == Same );
+    static_assert( Rect != Different );
+    static_assert( Rect.IsValid() );
+    static_assert( not FRenderRect2D{ .X = 0, .Y = 0, .Width = 0U, .Height = 10U }.IsValid() );
+    static_assert( not FRenderRect2D{ .X = 0, .Y = 0, .Width = 10U, .Height = 0U }.IsValid() );
+
+    LUMEN_CHECK_TRUE( Rect == Same );
+    LUMEN_CHECK_TRUE( Rect != Different );
+    LUMEN_CHECK_TRUE( Rect.IsValid() );
+}
+
+LUMEN_TEST( FRenderRect2D, IntersectClampsAndReportsDisjointAsEmpty )
+{
+    constexpr FRenderRect2D First{ .X = 0, .Y = 0, .Width = 100U, .Height = 50U };
+    constexpr FRenderRect2D Second{ .X = 25, .Y = 10, .Width = 100U, .Height = 100U };
+    constexpr FRenderRect2D Overlap = First.Intersect( Second );
+    static_assert( Overlap == FRenderRect2D{ .X = 25, .Y = 10, .Width = 75U, .Height = 40U } );
+
+    constexpr FRenderRect2D Disjoint = First.Intersect( FRenderRect2D{ .X = 200, .Y = 0, .Width = 10U, .Height = 10U } );
+    static_assert( Disjoint.X == 200 and Disjoint.Y == 0 );
+    static_assert( Disjoint.Width == 0U and Disjoint.Height == 0U );
+    static_assert( not Disjoint.IsValid() );
+
+    constexpr FRenderRect2D Huge{ .X = -1000, .Y = -1000, .Width = Maths::MaxValue<UInt32>, .Height = Maths::MaxValue<UInt32> };
+    constexpr FRenderRect2D HugeOverlap = Huge.Intersect( Huge );
+    static_assert( HugeOverlap == Huge );
+    LUMEN_CHECK_TRUE( Overlap.IsValid() );
+    LUMEN_CHECK_FALSE( Disjoint.IsValid() );
 }
 
 } // namespace Lumen

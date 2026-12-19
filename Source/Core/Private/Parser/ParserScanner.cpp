@@ -145,20 +145,20 @@ Lumen::Parser::TParseResult<Lumen::FString> Lumen::Parser::Internal::ReadQuotedS
         {
             LUMEN_EXPECT( High, ReadHex4( InScanner ) );
             UInt32 CodePoint = High;
-            if ( CodePoint >= 0xD800 and CodePoint <= 0xDBFF )
+            if ( Lumen::IsHighSurrogate( CodePoint ) )
             {
                 if ( not InScanner.Eat( '\\' ) or not InScanner.Eat( 'u' ) )
                 {
                     return InScanner.Fail( EParseErrorCode::SyntaxError, "high surrogate not followed by \\u low surrogate" );
                 }
                 LUMEN_EXPECT( Low, ReadHex4( InScanner ) );
-                if ( Low < 0xDC00 or Low > 0xDFFF )
+                if ( not Lumen::IsLowSurrogate( Low ) )
                 {
                     return InScanner.Fail( EParseErrorCode::SyntaxError, "invalid low surrogate" );
                 }
-                CodePoint = 0x10000 + ( ( CodePoint - 0xD800 ) << 10U ) + ( Low - 0xDC00 );
+                CodePoint = Lumen::CombineSurrogates( CodePoint, Low );
             }
-            else if ( CodePoint >= 0xDC00 and CodePoint <= 0xDFFF )
+            else if ( Lumen::IsLowSurrogate( CodePoint ) )
             {
                 return InScanner.Fail( EParseErrorCode::SyntaxError, "lone low surrogate" );
             }

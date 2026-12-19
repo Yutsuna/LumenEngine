@@ -40,9 +40,9 @@ namespace Runtime
      *          instance retains its world lease so the controller's world and journal pointers
      *          stay valid until the instance retires. Drag, wheel and extent changes broadcast
      *          to all instances whose world is still live; a closed world stops its instances'
-     *          forwarding only. Released instances are drained (camera destroyed while the
-     *          world lives) at the head of every handler and at stop: an instance released
-     *          with no subsequent event survives until then, bounded by the provider lifetime.
+     *          forwarding only. While input is captured, drag and wheel are ignored. Released instances are drained (camera
+     * destroyed while the world lives) at the head of every handler and at stop: an instance released with no subsequent event
+     * survives until then, bounded by the provider lifetime.
      */
     class FEngineOrbitModule final : public FEngineModule
     {
@@ -78,6 +78,7 @@ namespace Runtime
         void OnMouseMove ( const FInputMouseMove &InEvent ) noexcept;
         void OnMouseWheel ( const FInputMouseWheel &InEvent ) noexcept;
         void OnFocusChanged ( const FInputFocusChanged &InEvent ) noexcept;
+        void OnCaptureChanged ( const FInputCaptureState &InState ) noexcept;
         void OnWindowExtent ( const FRenderExtent3D &InExtent ) noexcept;
 
     private:
@@ -87,6 +88,7 @@ namespace Runtime
         UInt64 NextOrbitId = 1ULL;
         Float32 Aspect     = 1.0F;
         Bool bDragging     = false;
+        Bool bCaptured     = false;
     };
 
 } // namespace Runtime

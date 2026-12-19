@@ -10,6 +10,7 @@
 #include <Generic/GenericApplicationInput.hpp>
 
 #include <HAL/PlatformTime.hpp>
+#include <Parser/ParserValue.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <RuntimeExport.hpp>
 #include <String/String.hpp>
@@ -54,6 +55,13 @@ namespace Runtime
 
         /** @brief Live CPU asset capacity of the global registry, enforced at session open. */
         USize AssetCapacity = 64ULL;
+
+        /**
+         * @brief Whether a session may switch technique while running (`FRenderSessionDesc::AllowedTechniques`).
+         * @details Off keeps every session on its starting technique and spares the CPU geometry copies
+         *          that path tracing needs to be switched to later.
+         */
+        Bool bAllowLiveTechniqueSwitch = true;
 
         FString AdapterName;
     };
@@ -141,6 +149,12 @@ namespace Runtime
         FWindowConfig WindowConfig;
         FInputConfig InputConfig;
         FRuntimeConfig RuntimeConfig;
+
+        /**
+         * @brief One untyped section per plugin ("PluginConfigs.<Plugin>.<Field>"), read by the plugin itself.
+         * @details Kept as parsed so Runtime needs no plugin type (see ReadPluginConfig).
+         */
+        Parser::FParserValue PluginConfigs;
     };
 
 } // namespace Runtime

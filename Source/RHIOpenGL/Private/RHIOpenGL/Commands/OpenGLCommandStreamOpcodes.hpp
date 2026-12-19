@@ -7,6 +7,7 @@
 
 #include <Core/CoreTypes.hpp>
 
+#include <RHI/Pipelines/RHIBlendState.hpp>
 #include <RHI/Types/RHIExtent.hpp>
 
 #include <RHIOpenGL/Loader/GLSpec.hpp>
@@ -173,16 +174,18 @@ namespace RHIOpenGL
      * @struct FOpenGLSetPipelinePayload
      * @brief Program switch, with the compute flag retained for validation.
      * @details CullMode/FrontFace carry the pipeline's RHI rasterizer values (ERHICullMode /
-     *          ERHIFrontFace enumerators) so replay applies the authored rasterization state;
-     *          compute pipelines leave the defaults and never apply them.
+     *          ERHIFrontFace enumerators) and Blend its per-attachment blending, so replay applies
+     *          the authored state; attachments the pipeline leaves out keep the opaque default.
+     *          Compute pipelines leave the defaults and never apply them.
      */
     struct FOpenGLSetPipelinePayload
     {
-        GLuint Program     = 0U;
-        GLuint VertexArray = 0U;
-        Bool bIsCompute    = false;
-        UInt8 CullMode     = 2U;
-        UInt8 FrontFace    = 0U;
+        GLuint Program                                                        = 0U;
+        GLuint VertexArray                                                    = 0U;
+        Bool bIsCompute                                                       = false;
+        UInt8 CullMode                                                        = 2U;
+        UInt8 FrontFace                                                       = 0U;
+        RHI::FRHIBlendAttachmentState Blend[MaxOpenGLCommandColorAttachments] = {};
     };
 
     /** @brief Absolute flat unit bases and handles for one binding set. */

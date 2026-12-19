@@ -9,10 +9,11 @@
 
 #include <Actor/ActorLifecycle.hpp>
 #include <Camera/OrbitController.hpp>
-#include <Engine/EngineBus.hpp>
+#include <Engine/EngineBusTopics.hpp>
 #include <Errors/RuntimeError.hpp>
 #include <Meta/Reflection.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Script/ScriptError.hpp>
 #include <ShaderCompiler/ShaderCompilerTypes.hpp>
 #include <String/String.hpp>
 #include <String/StringView.hpp>
@@ -74,6 +75,22 @@ namespace Runtime
     [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
                                                const FRuntimeError &InError ) noexcept;
 
+    /** @brief Converts an interactive failure, moving its message (rvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               Script::FScriptError &&InError ) noexcept;
+
+    /** @brief Converts an interactive failure, copying its message (lvalue source). */
+    [[nodiscard]] FRuntimeError ConvertError ( Lumen::Internal::TErrorTag<FRuntimeError> LUMEN_UNUSED InTag,
+                                               const Script::FScriptError &InError ) noexcept;
+
+    /** @brief Converts a Runtime failure answered to the console or a script (rvalue source). */
+    [[nodiscard]] Script::FScriptError ConvertError ( Lumen::Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                      FRuntimeError &&InError ) noexcept;
+
+    /** @brief Converts a Runtime failure answered to the console or a script (lvalue source). */
+    [[nodiscard]] Script::FScriptError ConvertError ( Lumen::Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                      const FRuntimeError &InError ) noexcept;
+
     /**
      * @brief Describes a discarded error for `LUMEN_LOG_DISCARD`, without allocating: enumerator
      *        name for enums, a view of the carried `Message` for structured errors (their `Code`
@@ -93,6 +110,14 @@ namespace Runtime
  */
 [[nodiscard]] FRendererError ConvertError ( Lumen::Internal::TErrorTag<FRendererError> LUMEN_UNUSED InTag,
                                             Lumen::FShaderCompileError &&InError ) noexcept;
+
+/** @brief Converts an authored mesh attachment failure into an interactive script error (ADL hook for LUMEN_TRY). */
+[[nodiscard]] Script::FScriptError ConvertError ( Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                  EWorldRenderContentError InError ) noexcept;
+
+/** @brief Converts a refused actor destruction into an interactive script error (ADL hook for LUMEN_TRY). */
+[[nodiscard]] Script::FScriptError ConvertError ( Internal::TErrorTag<Script::FScriptError> LUMEN_UNUSED InTag,
+                                                  EActorDestroyError InError ) noexcept;
 
 } // namespace Lumen
 

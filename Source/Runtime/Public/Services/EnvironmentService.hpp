@@ -9,6 +9,7 @@
 #include <Engine/EngineBus.hpp>
 #include <Errors/RuntimeError.hpp>
 #include <RuntimeExport.hpp>
+#include <Services/ScriptRef.hpp>
 #include <Services/WorldService.hpp>
 
 #include <HAL/PlatformTime.hpp>
@@ -248,6 +249,38 @@ struct FEnvironmentRenderState final
     UInt64 WorldId = 0ULL;
     FRenderEnvironment State;
 };
+
+} // namespace Lumen
+
+namespace Lumen
+{
+
+namespace Script
+{
+
+    /** @brief A Environment lease is a script object; dropping the last value releases it. */
+    template <> struct TObjectTraits<Lumen::FEnvironmentHandle>
+    {
+        static constexpr FStringView Name = "Environment";
+
+        static constexpr TArray<FMethod, 3ULL> Methods{
+            MakeMethod<Lumen::FEnvironmentHandle, &Lumen::FEnvironmentHandle::IsValid>( "IsValid" ),
+            MakeMethod<Lumen::FEnvironmentHandle, &Lumen::FEnvironmentHandle::GetId>( "GetId" ),
+            MakeMethod<Lumen::FEnvironmentHandle, &Lumen::FEnvironmentHandle::Reset>( "Reset" ),
+        };
+    };
+
+} // namespace Script
+
+} // namespace Lumen
+
+template <> struct Lumen::Runtime::TScriptRefTraits<Lumen::FEnvironmentRef>
+{
+    using FHandle = Lumen::FEnvironmentHandle;
+};
+
+namespace Lumen
+{
 
 namespace Topics
 {

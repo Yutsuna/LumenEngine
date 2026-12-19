@@ -35,6 +35,8 @@ namespace Filesystem
     /**
      * @class FMemoryFileSystem
      * @brief In-memory IFileSystem: virtual files with the same contract as the platform filesystem.
+     * @details Directories are implicit: one exists for enumeration while a file lies under it. LastModifiedTime is
+     *          a revision counter advanced by AddFile, not a timestamp.
      */
     class CORE_EXPORT FMemoryFileSystem final : public IFileSystem
     {
@@ -62,6 +64,11 @@ namespace Filesystem
 
         [[nodiscard]] TExpected<FFileStat, EFileError> GetStat ( const FPath &InPath ) const noexcept override;
 
+        [[nodiscard]] TExpected<void, EFileError>
+        ForEachEntry ( const FPath &InPath,
+                       Bool bRecursive,
+                       const TFunction<Bool( const FPath &, Bool )> &InCallback ) const noexcept override;
+
     private:
 
         struct FEntry final
@@ -72,6 +79,7 @@ namespace Filesystem
 
         mutable HAL::FPlatformSharedMutex Mutex;
         TMap<FString, FEntry> Files;
+        UInt64 Revision = 0ULL; ///< Only access under Mutex.
     };
 
 } // namespace Filesystem

@@ -39,6 +39,19 @@ public:
     /** @brief Draws a vertex buffer. */
     [[nodiscard]] FRenderExtensionExpected Draw ( UInt32 InVertexCount ) noexcept override;
 
+    /** @brief Binds the vertex buffer at slot zero. */
+    [[nodiscard]] FRenderExtensionExpected SetVertexBuffer ( const FRenderBufferRef &InBuffer, USize InOffset ) noexcept override;
+
+    /** @brief Binds a UInt32 index buffer. */
+    [[nodiscard]] FRenderExtensionExpected SetIndexBuffer ( const FRenderBufferRef &InBuffer, USize InOffset ) noexcept override;
+
+    /** @brief Sets the dynamic scissor rectangle. */
+    [[nodiscard]] FRenderExtensionExpected SetScissor ( const FRenderRect2D &InRect ) noexcept override;
+
+    /** @brief Draws indexed primitives. */
+    [[nodiscard]] FRenderExtensionExpected
+    DrawIndexed ( UInt32 InIndexCount, UInt32 InFirstIndex, Int32 InVertexOffset ) noexcept override;
+
 private:
 
     RHI::IRHICommandList &CommandList;

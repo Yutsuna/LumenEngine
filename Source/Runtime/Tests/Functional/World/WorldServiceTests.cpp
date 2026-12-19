@@ -292,12 +292,26 @@ namespace
         return FWorldDesc{ .MaxActors = 1ULL };
     }
 
-    [[nodiscard]] FWorldOwner CreateWorld ( Runtime::FEngineBus &InBus )
+    [[nodiscard]] FWorldOwner CreateWorld ( Runtime::FEngineBus &InBus, const UInt32 InMaxActors = 1U )
     {
-        auto Created = InBus.Request( Topics::World::Create, MakeWorldDesc() );
+        FWorldDesc Desc = MakeWorldDesc();
+        Desc.MaxActors  = InMaxActors;
+        auto Created    = InBus.Request( Topics::World::Create, Desc );
         LUMEN_CHECK_HAS_VALUE( Created );
         LUMEN_CHECK_HAS_VALUE( *Created );
         return std::move( **Created );
+    }
+
+    /** @brief The answer to a request sent by the module named InCaller. */
+    template <typename TRequest, typename TReply>
+    [[nodiscard]] TReply Ask ( Runtime::FEngineBus &InBus,
+                               const FStringView InCaller,
+                               const Runtime::TBusRequestTopic<TRequest, TReply> &InTopic,
+                               const TRequest &InRequest )
+    {
+        auto Reply = InBus.Request( InTopic, InRequest, Runtime::FBusRequestContext{ .Caller = InCaller } );
+        LUMEN_CHECK_HAS_VALUE( Reply );
+        return std::move( *Reply );
     }
 
     struct FTickFailureRecorder final
@@ -458,8 +472,9 @@ LUMEN_TEST( FWorldOwner_Reset, ProviderDrainsRetainedStorageAfterLastLease )
     Bool bDestroyed   = false;
     FWorldOwner Owner = CreateWorld( Bus );
     {
-        auto Actor =
-            Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner )->SpawnActor<FWorldStorageProbeActor>( &bDestroyed );
+        FWorld *const World = Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner );
+        LUMEN_CHECK_TRUE( World != nullptr );
+        auto Actor = World->SpawnActor<FWorldStorageProbeActor>( &bDestroyed );
         LUMEN_CHECK_HAS_VALUE( Actor );
     }
     FWorldHandle Retained = Owner;
@@ -1197,6 +1212,77 @@ LUMEN_TEST( FWorldService_SpawnDesc, InitialTransformAppliesToSpatialActor )
     LUMEN_CHECK_EQ( Committed.EntityIDs.size(), 1ULL );
     LUMEN_CHECK_EQ( Committed.EntityIDs[0ULL], SpawnedRef->GetId() );
     LUMEN_CHECK_TRUE( Committed.Transforms[0ULL] == Initial );
+}
+
+LUMEN_TEST( FWorldService_Guest, SpawnsInASharedWorldUntilItLeaves )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+
+    FWorldOwner Owner = CreateWorld( Bus, 4U );
+    LUMEN_CHECK_HAS_VALUE( Ask( Bus, "Game", Topics::World::Share, FWorldShare{ .Name = "Main", .World = Owner } ) );
+
+    TAtomic<UInt32> Count{ 0U };
+    const auto Native = Owner.Spawn<FTypedSpatialProbeActor>( {}, &Count );
+    LUMEN_CHECK_HAS_VALUE( Native );
+
+    const auto Found = Ask( Bus, "Mod.A", Topics::World::Find, FWorldQuery{ .Name = "main" } );
+    LUMEN_CHECK_HAS_VALUE( Found );
+    LUMEN_CHECK_EQ( Found->GetWorldId(), Owner.GetWorldId() );
+    const auto Kept      = Found->Spawn<FTypedSpatialProbeActor>( {}, &Count );
+    const auto Destroyed = Found->Spawn<FTypedSpatialProbeActor>( {}, &Count );
+    LUMEN_CHECK_HAS_VALUE( Kept );
+    LUMEN_CHECK_HAS_VALUE( Destroyed );
+    LUMEN_CHECK_HAS_VALUE( Found->DestroyActor( Destroyed->GetId() ) );
+
+    /** NOTE: Another module leaving takes nothing away from this guest. */
+    const FWorld *const World = Runtime::Internal::FWorldServiceTestAccess::GetWorld( Owner );
+    LUMEN_CHECK_TRUE( Bus.Send( Topics::World::UnregisterOwner, FServiceOwnerRelease{ .Owner = "Mod.B" } ) );
+    LUMEN_CHECK_TRUE( World->HasActor( Kept->GetId() ) );
+
+    LUMEN_CHECK_TRUE( Bus.Send( Topics::World::UnregisterOwner, FServiceOwnerRelease{ .Owner = "Mod.A" } ) );
+    LUMEN_CHECK_FALSE( World->HasActor( Kept->GetId() ) );
+    LUMEN_CHECK_TRUE( World->HasActor( Native->GetId() ) );
+    LUMEN_CHECK_TRUE( Owner.IsValid() );
+}
+
+LUMEN_TEST( FWorldService_Share, ANameBelongsToOneOpenWorld )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+
+    FWorldOwner First        = CreateWorld( Bus );
+    const FWorldOwner Second = CreateWorld( Bus );
+    const auto Share         = [&Bus] ( const FStringView InCaller, const FString &InName, const FWorldOwner &InWorld )
+    {
+        return Ask( Bus, InCaller, Topics::World::Share, FWorldShare{ .Name = InName, .World = InWorld } );
+    };
+
+    const auto Missing = Ask( Bus, "Mod.A", Topics::World::Find, FWorldQuery{ .Name = "Main" } );
+    LUMEN_CHECK_HAS_ERROR( Missing );
+    LUMEN_CHECK_TRUE( Missing.Error().Message.find( "none" ) != FString::npos );
+
+    LUMEN_CHECK_HAS_ERROR( Share( "", "Main", First ) );
+    LUMEN_CHECK_HAS_ERROR( Share( "Game", "", First ) );
+    LUMEN_CHECK_HAS_ERROR( Share( "Game", "Main", FWorldOwner{} ) );
+    LUMEN_CHECK_HAS_VALUE( Share( "Game", "Main", First ) );
+    LUMEN_CHECK_HAS_VALUE( Share( "Game", "Main", First ) );
+    LUMEN_CHECK_HAS_ERROR( Share( "Mod.A", "Mine", First ) );
+
+    const auto Taken = Share( "Other", "MAIN", Second );
+    LUMEN_CHECK_HAS_ERROR( Taken );
+    LUMEN_CHECK_TRUE( Taken.Error().Message.find( "Game" ) != FString::npos );
+
+    /** NOTE: A closed world leaves its name; so does a module that stops. */
+    First.Reset();
+    LUMEN_CHECK_HAS_ERROR( Ask( Bus, "Mod.A", Topics::World::Find, FWorldQuery{ .Name = "Main" } ) );
+    LUMEN_CHECK_HAS_VALUE( Share( "Other", "Main", Second ) );
+    LUMEN_CHECK_TRUE( Bus.Send( Topics::World::UnregisterOwner, FServiceOwnerRelease{ .Owner = "Other" } ) );
+    LUMEN_CHECK_HAS_ERROR( Ask( Bus, "Mod.A", Topics::World::Find, FWorldQuery{ .Name = "Main" } ) );
 }
 
 LUMEN_TEST( FWorldService_TickFailure, DefaultPolicyPublishesTickFailedAndRequestsExit )

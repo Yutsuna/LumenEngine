@@ -236,11 +236,21 @@ LUMEN_TEST( FEngineBus_Latest, ReplaysAndWithdrawsRetainedValue )
 
     Bus.Publish( ValueTopic, 7 );
     LUMEN_CHECK_EQ( Receiver.Value, 7 );
-    Bus.Withdraw( ValueTopic );
+    Bus.Withdraw( ValueTopic, "Producer" );
 
     FReceiver LateReceiver;
     FSubscription LateSubscription = Bus.Subscribe<&FReceiver::Receive>( ValueTopic, &LateReceiver, "LateConsumer" );
     LUMEN_CHECK_EQ( LateReceiver.Value, 0 );
+}
+
+LUMEN_TEST( FEngineBus_Latest, AWithdrawnTopicIsOfferedToScriptsNoMore )
+{
+    Runtime::FEngineBus Bus;
+    Bus.Advertise( ValueTopic, "Producer" );
+    LUMEN_CHECK_TRUE( Bus.FindScriptTopic( ValueTopic.Name ) != nullptr );
+
+    Bus.Withdraw( ValueTopic, "Producer" );
+    LUMEN_CHECK_TRUE( Bus.FindScriptTopic( ValueTopic.Name ) == nullptr );
 }
 
 LUMEN_TEST( FEngineModule_Subscribe, DeliversLikeBusSubscribe )

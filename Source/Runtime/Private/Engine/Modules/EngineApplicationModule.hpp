@@ -8,6 +8,7 @@
 #include <Engine/EngineBus.hpp>
 #include <Engine/EngineModule.hpp>
 #include <Errors/RuntimeError.hpp>
+#include <Services/InputService.hpp>
 #include <Services/NativeWindowEventsService.hpp>
 
 #include <Generic/GenericApplicationMessageHandler.hpp>
@@ -47,14 +48,23 @@ namespace Runtime
         /** @brief Called when the window is resized.*/
         void OnWindowResized ( const TSharedRef<FGenericWindow> &InWindow ) noexcept override;
 
+        /** @brief Called when the window size or content scale changes.*/
+        void OnWindowMetricsChanged ( const TSharedRef<FGenericWindow> &InWindow ) noexcept override;
+
         /** @brief Called when the window gains or loses keyboard focus; loss releases every held input synthetically.*/
         void OnWindowFocusChanged ( const TSharedRef<FGenericWindow> &InWindow, Bool bFocused ) noexcept override;
 
         /** @brief Called when a key is pressed.*/
-        void OnKeyDown ( EKeys::Type InKey, Bool bIsRepeated ) noexcept override;
+        void OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept override;
 
         /** @brief Called when a key is released.*/
-        void OnKeyUp ( EKeys::Type InKey, Bool bIsRepeated ) noexcept override;
+        void OnKeyUp ( const FGenericKeyEvent &InEvent ) noexcept override;
+
+        /** @brief Called for each typed character while text input is enabled.*/
+        void OnTextInput ( UInt32 InCodePoint ) noexcept override;
+
+        /** @brief While captured, Escape belongs to the holder and no longer requests exit. */
+        void SetInputCaptured ( Bool bInCaptured ) noexcept;
 
         /** @brief Called when a mouse button is pressed.*/
         void OnMouseDown ( EMouseButton::Type InMouseButton ) noexcept override;
@@ -78,13 +88,14 @@ namespace Runtime
          *       exists only to know what to release; action evaluation keeps its own derived
          *       state in the Input provider from the same event stream.
          */
-        TVector<EKeys::Type> PressedKeys;
+        TVector<FGenericKeyEvent> PressedKeys;
         TVector<EMouseButton::Type> PressedButtons;
 
         FEngineApplicationModule *Owner = nullptr;
         Int32 LastMouseX                = 0;
         Int32 LastMouseY                = 0;
         Bool bHasLastMousePosition      = false;
+        Bool bInputCaptured             = false;
     };
 
     /**
@@ -106,6 +117,7 @@ namespace Runtime
     private:
 
         void OnTickInput ( const FBusFrameTick &InTick ) noexcept;
+        void OnCaptureChanged ( const FInputCaptureState &InState ) noexcept;
         [[nodiscard]] TSharedPtr<FGenericWindow>
         OnCreateNativeWindow ( const FBusRequestContext &, const TSharedRef<FGenericWindowDescription> &InDescription ) noexcept;
 

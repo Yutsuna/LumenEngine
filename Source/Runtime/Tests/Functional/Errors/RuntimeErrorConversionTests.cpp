@@ -261,4 +261,45 @@ LUMEN_TEST( ConvertError_ShaderCompileError, FoldsDiagnosticsAndMapsCode )
     LUMEN_CHECK_TRUE( Converted.Message.find( "Shaders/Missing.vert:3: include failed (test)" ) != FString::npos );
 }
 
+LUMEN_TEST( ConvertError_ScriptError, CrossesBothWaysKeepingTheMessage )
+{
+    const Script::FScriptError Interactive{ .Code = Script::EScriptErrorCode::Unavailable, .Message = "No session." };
+    const Runtime::FRuntimeError Engine = ConvertError( Internal::TErrorTag<Runtime::FRuntimeError>{}, Interactive );
+    LUMEN_CHECK_EQ( Engine.Code, Runtime::ERuntimeErrorCode::ServiceUnavailable );
+    LUMEN_CHECK_TRUE( Engine.Message == "No session." );
+
+    const Script::FScriptError Answered = ConvertError( Internal::TErrorTag<Script::FScriptError>{}, Engine );
+    LUMEN_CHECK_TRUE( Answered.Code == Script::EScriptErrorCode::Unavailable );
+    LUMEN_CHECK_TRUE( Answered.Message == "No session." );
+}
+
+LUMEN_TEST( ConvertError_WorldErrors, MapsEveryCategoryWithoutCollapsingToRejected )
+{
+    const auto ToScript = [] ( auto InError ) noexcept -> Script::FScriptError
+    {
+        return ConvertError( Internal::TErrorTag<Script::FScriptError>{}, InError );
+    };
+
+    LUMEN_CHECK_TRUE( ToScript( EWorldRenderContentError::WorldClosed ).Code == Script::EScriptErrorCode::Unavailable );
+    LUMEN_CHECK_TRUE( ToScript( EWorldRenderContentError::UnknownActor ).Code == Script::EScriptErrorCode::UnknownName );
+    LUMEN_CHECK_TRUE( ToScript( EWorldRenderContentError::NotSpatial ).Code == Script::EScriptErrorCode::Rejected );
+    LUMEN_CHECK_TRUE( ToScript( EWorldRenderContentError::InvalidGeometry ).Code == Script::EScriptErrorCode::InvalidArguments );
+    LUMEN_CHECK_TRUE( ToScript( EWorldRenderContentError::CapacityExceeded ).Code == Script::EScriptErrorCode::BudgetExceeded );
+
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::InvalidActor ).Code == Script::EScriptErrorCode::InvalidArguments );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::UnknownActor ).Code == Script::EScriptErrorCode::UnknownName );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::ActorRetiring ).Code == Script::EScriptErrorCode::Rejected );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::DeferredQueueFull ).Code == Script::EScriptErrorCode::BudgetExceeded );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::PartitionJournalFull ).Code == Script::EScriptErrorCode::BudgetExceeded );
+    LUMEN_CHECK_TRUE( ToScript( EActorDestroyError::WorldClosed ).Code == Script::EScriptErrorCode::Unavailable );
+
+    LUMEN_CHECK_TRUE( ToScript( EWorldPostError::InvalidHandle ).Code == Script::EScriptErrorCode::Unavailable );
+    LUMEN_CHECK_TRUE( ToScript( EWorldPostError::WorldClosed ).Code == Script::EScriptErrorCode::Unavailable );
+    LUMEN_CHECK_TRUE( ToScript( EWorldPostError::CapacityExceeded ).Code == Script::EScriptErrorCode::BudgetExceeded );
+    LUMEN_CHECK_TRUE( ToScript( EWorldPostError::FrameOrderViolation ).Code == Script::EScriptErrorCode::Rejected );
+
+    LUMEN_CHECK_FALSE( ToScript( EWorldRenderContentError::UnknownActor ).Message.empty() );
+    LUMEN_CHECK_FALSE( ToScript( EWorldPostError::WorldClosed ).Message.empty() );
+}
+
 } // namespace Lumen

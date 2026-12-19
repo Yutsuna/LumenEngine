@@ -56,9 +56,23 @@ void Lumen::Runtime::FEngineMessageHandler::OnWindowResized ( const TSharedRef<F
 
 /* */
 
-void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
+void Lumen::Runtime::FEngineMessageHandler::OnWindowMetricsChanged ( const TSharedRef<FGenericWindow> &InWindow ) noexcept
 {
-    if ( InKey == EKeys::Escape )
+    const FGenericWindow *Window = InWindow.Get();
+    Owner->Publish( Topics::NativeWindow::MetricsChanged, Window );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const FGenericKeyEvent &InEvent ) noexcept
+{
+    const EKeys::Type Key = InEvent.Key;
+
+    /**
+     * INFO: Press edge only: the capture holder may release on an Escape press, and the
+     *       repeats of that still-held key must not quit the engine.
+     */
+    if ( Key == EKeys::Escape and not InEvent.bIsRepeated and not bInputCaptured )
     {
         Owner->Send( Topics::Engine::ExitRequested, FBusExitRequested{} );
     }
@@ -67,19 +81,22 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyDown ( const EKeys::Type InKey,
      * INFO: Only the press edge enters the held set: repeats are published raw for consumers that
      *       care, but must never double-track a key (focus synthesis would release it twice).
      */
-    if ( not bIsRepeated and not Algo::AnyOf( PressedKeys, [InKey] ( const EKeys::Type InPressed ) noexcept -> Bool
+    if ( not InEvent.bIsRepeated and not Algo::AnyOf( PressedKeys, [Key] ( const FGenericKeyEvent &InPressed ) noexcept -> Bool
     {
-        return InPressed == InKey;
+        return InPressed.Key == Key;
     } ) )
     {
-        PressedKeys.push_back( InKey );
+        PressedKeys.push_back( InEvent );
     }
-    Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key = InKey, .bIsRepeated = bIsRepeated } );
+    Owner->Publish( Topics::Input::KeyDown, FInputKeyDown{ .Key         = Key,
+                                                           .PhysicalKey = InEvent.PhysicalKey,
+                                                           .Modifiers   = InEvent.Modifiers,
+                                                           .bIsRepeated = InEvent.bIsRepeated } );
 }
 
 /* */
 
-void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, const Bool bIsRepeated ) noexcept
+void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const FGenericKeyEvent &InEvent ) noexcept
 {
     /**
      * INFO: Erasure needs the index, which Algo does not hand back (core-abstractions §5.2): one
@@ -87,13 +104,30 @@ void Lumen::Runtime::FEngineMessageHandler::OnKeyUp ( const EKeys::Type InKey, c
      */
     for ( USize Index = 0ULL; Index < PressedKeys.size(); ++Index )
     {
-        if ( PressedKeys[Index] == InKey )
+        if ( PressedKeys[Index].Key == InEvent.Key )
         {
             PressedKeys.erase( PressedKeys.begin() + static_cast<ISize>( Index ) );
             break;
         }
     }
-    Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = bIsRepeated } );
+    Owner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key         = InEvent.Key,
+                                                       .PhysicalKey = InEvent.PhysicalKey,
+                                                       .Modifiers   = InEvent.Modifiers,
+                                                       .bIsRepeated = InEvent.bIsRepeated } );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::OnTextInput ( const UInt32 InCodePoint ) noexcept
+{
+    Owner->Publish( Topics::Input::Text, FInputText{ .CodePoint = InCodePoint } );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineMessageHandler::SetInputCaptured ( const Bool bInCaptured ) noexcept
+{
+    bInputCaptured = bInCaptured;
 }
 
 /* */
@@ -144,7 +178,7 @@ void Lumen::Runtime::FEngineMessageHandler::OnWindowFocusChanged ( const TShared
      *       are snapshotted and cleared before any publish: a subscriber may stop this module
      *       mid-synthesis, destroying this handler under the loop.
      */
-    TVector<EKeys::Type> ReleasedKeys           = std::move( PressedKeys );
+    TVector<FGenericKeyEvent> ReleasedKeys      = std::move( PressedKeys );
     TVector<EMouseButton::Type> ReleasedButtons = std::move( PressedButtons );
     PressedKeys.clear();
     PressedButtons.clear();
@@ -156,9 +190,10 @@ void Lumen::Runtime::FEngineMessageHandler::OnWindowFocusChanged ( const TShared
      *       through the freed `this`.
      */
     FEngineApplicationModule *const PublishingOwner = Owner;
-    Algo::ForEach( ReleasedKeys, [PublishingOwner] ( const EKeys::Type InKey ) noexcept
+    Algo::ForEach( ReleasedKeys, [PublishingOwner] ( const FGenericKeyEvent &InPressed ) noexcept
     {
-        PublishingOwner->Publish( Topics::Input::KeyUp, FInputKeyUp{ .Key = InKey, .bIsRepeated = false } );
+        PublishingOwner->Publish( Topics::Input::KeyUp,
+                                  FInputKeyUp{ .Key = InPressed.Key, .PhysicalKey = InPressed.PhysicalKey } );
     } );
     Algo::ForEach( ReleasedButtons, [PublishingOwner] ( const EMouseButton::Type InButton ) noexcept
     {
@@ -243,8 +278,10 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::O
 
     Advertise( Topics::Engine::ExitRequested );
     Advertise( Topics::NativeWindow::Resized );
+    Advertise( Topics::NativeWindow::MetricsChanged );
     Advertise( Topics::Input::KeyDown );
     Advertise( Topics::Input::KeyUp );
+    Advertise( Topics::Input::Text );
     Advertise( Topics::Input::MouseDown );
     Advertise( Topics::Input::MouseUp );
     Advertise( Topics::Input::MouseDoubleClick );
@@ -289,6 +326,12 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineApplicationModule::O
 
     MessageHandler.Emplace( MakeShared<FEngineMessageHandler>( *this ) );
     Application->SetMessageHandler( *MessageHandler );
+
+    /**
+     * INFO: Subscribed last: the retained replay needs the application and handler above.
+     *       Optional, since a manual composition may run without the Input provider.
+     */
+    Subscribe( Topics::Input::CaptureChanged, this, &FEngineApplicationModule::OnCaptureChanged, EBusTopicNeed::Optional );
     return {};
 }
 
@@ -315,6 +358,17 @@ void Lumen::Runtime::FEngineApplicationModule::OnTickInput ( const FBusFrameTick
     if ( Application.IsValid() ) [[likely]]
     {
         Application->PumpMessages( InTick.DeltaSeconds );
+    }
+}
+
+/* */
+
+void Lumen::Runtime::FEngineApplicationModule::OnCaptureChanged ( const FInputCaptureState &InState ) noexcept
+{
+    if ( Application.IsValid() and MessageHandler.HasValue() ) [[likely]]
+    {
+        Application->SetTextInputEnabled( InState.bCaptured );
+        ( *MessageHandler )->SetInputCaptured( InState.bCaptured );
     }
 }
 

@@ -7,6 +7,7 @@
 
 #include <Concepts/TriviallyCopyable.hpp>
 #include <Core/CoreTypes.hpp>
+#include <Core/EnumFlags.hpp>
 
 #include <Maths/Vec.hpp>
 #include <String/String.hpp>
@@ -126,13 +127,38 @@ struct FRendererError final
 
 /**
  * @enum ERenderTechnique
- * @brief Session-wide shading technique, immutable for the session (hybrid switching is future work).
+ * @brief Shading technique of a session: chosen at Start, then switchable among the allowed ones.
  */
 enum class ERenderTechnique : UInt8
 {
     Raster,
     PathTracing,
 };
+
+/**
+ * @enum ERenderTechniqueMask
+ * @brief Set of techniques a session may run (bitmask over ERenderTechnique).
+ * @details Declared at Start through FRendererDesc::AllowedTechniques: it decides which resources
+ *          the session prepares up front (CPU geometry copies for path tracing, validated shader
+ *          sets) so a later FRenderer::RequestTechnique never has to fail for a missing prerequisite.
+ */
+enum class ERenderTechniqueMask : UInt8
+{
+    None        = 0U,
+    Raster      = 1U << 0U,
+    PathTracing = 1U << 1U,
+};
+LUMEN_ENUM_FLAGS( ERenderTechniqueMask )
+
+/** @brief Single-technique mask of InTechnique. */
+[[nodiscard]] constexpr ERenderTechniqueMask ToTechniqueMask ( ERenderTechnique InTechnique ) noexcept;
+
+/** @brief True when InMask contains InTechnique. */
+[[nodiscard]] constexpr Bool Contains ( ERenderTechniqueMask InMask, ERenderTechnique InTechnique ) noexcept;
+
+/** @brief Techniques a session really allows: the declared mask plus the one it starts with. */
+[[nodiscard]] constexpr ERenderTechniqueMask ResolveAllowedTechniques ( ERenderTechniqueMask InDeclared,
+                                                                        ERenderTechnique InInitial ) noexcept;
 
 /**
  * @struct FPathTracingDesc
@@ -150,6 +176,8 @@ struct FPathTracingDesc final
 
     /** @return InvalidDesc naming the offending field when a budget leaves its validated range. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
+
+    friend constexpr Bool operator==( const FPathTracingDesc &, const FPathTracingDesc & ) noexcept = default;
 };
 
 /**
@@ -214,6 +242,7 @@ enum class ERenderFrameResult : UInt8
 struct FRenderFrameStatus
 {
     ERenderFrameResult Result    = ERenderFrameResult::Idle;
+    ERenderTechnique Technique   = ERenderTechnique::Raster; /**< Technique in effect on the render thread. */
     UInt64 LastRequestedFrame    = 0ULL;
     UInt64 LastConsumedFrame     = 0ULL;
     UInt64 LastConsumedSequence  = 0ULL;

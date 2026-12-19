@@ -37,6 +37,21 @@ public:
     TOptional<FRenderForwardPass> ForwardPass;
     TOptional<FRenderPathTracingPass> PathTracingPass;
 
+public:
+
+    /**
+     * @brief Creates the path tracing pass when bInPathTracing is set; shared by session creation and
+     *        the live technique switch so both go through one construction path.
+     */
+    [[nodiscard]] static TExpected<void, FRendererError>
+    CreatePathTracingPassIfNeeded ( TOptional<FRenderPathTracingPass> &OutPathTracingPass,
+                                    RHI::IRHIDevice &InDevice,
+                                    const FPathTracingDesc &InDesc,
+                                    const FRenderPathTracingShaderSet &InShaders,
+                                    const RHI::FRHIExtent3D &InExtent,
+                                    const TOptional<Maths::FVec3f> &InInitialSkyOverride,
+                                    Bool bInPathTracing ) noexcept;
+
 private:
 
     friend TExpected<FRenderFrameResources, FRendererError>
@@ -64,15 +79,6 @@ private:
                                 RHI::IRHIDevice &InDevice,
                                 const FRenderShaderSet &InShaders,
                                 Bool bInForwardPass ) noexcept;
-
-    [[nodiscard]] static TExpected<void, FRendererError>
-    CreatePathTracingPassIfNeeded ( TOptional<FRenderPathTracingPass> &OutPathTracingPass,
-                                    RHI::IRHIDevice &InDevice,
-                                    const FPathTracingDesc &InDesc,
-                                    const FRenderPathTracingShaderSet &InShaders,
-                                    const RHI::FRHIExtent3D &InExtent,
-                                    const TOptional<Maths::FVec3f> &InInitialSkyOverride,
-                                    Bool bInPathTracing ) noexcept;
 
     [[nodiscard]] static TExpected<void, FRendererError> CreateReadbackIfNeeded ( TOptional<FRenderReadback> &OutReadback,
                                                                                   RHI::IRHIDevice &InDevice,

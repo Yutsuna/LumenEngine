@@ -56,7 +56,15 @@ Lumen::Parser::FParserValue Lumen::Parser::Serialize /**< NOLINT(misc-no-recursi
      * INFO: Booleans, floats and integers map to their dedicated node kinds
      */
 
-    if constexpr ( Concepts::CIsBool<Bare> )
+    if constexpr ( Concepts::CSameAs<Bare, FParserValue> )
+    {
+        return InValue;
+    }
+    else if constexpr ( CParserBound<Bare> )
+    {
+        return TParserBinding<Bare>::Serialize( InValue );
+    }
+    else if constexpr ( Concepts::CIsBool<Bare> )
     {
         return FParserValue::MakeBool( InValue );
     }

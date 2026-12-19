@@ -49,12 +49,32 @@ public:
 
 public:
 
+    /**
+     * @brief Starts or stops the delivery of OnTextInput; disabled by default.
+     * @details Key events are unaffected. Enable it only while a text field has the keyboard.
+     */
+    virtual void SetTextInputEnabled ( Bool bInEnabled ) noexcept;
+
+    /** @return Whether typed characters are currently delivered. */
+    [[nodiscard]] Bool IsTextInputEnabled () const noexcept;
+
+public:
+
     [[nodiscard]] virtual TSharedRef<FGenericWindow> MakeWindow () noexcept;
+
+protected:
+
+    /** @brief The single gate every platform delivers typed characters through: enabled and printable only. */
+    void DispatchTextInput ( UInt32 InCodePoint ) noexcept;
 
 protected:
 
     TSharedPtr<FGenericApplicationMessageHandler> MessageHandler;
     TSharedPtr<FGenericWindow> MainWindow;
+
+private:
+
+    Bool bTextInputEnabled = false;
 };
 
 extern APPCORE_EXPORT TSharedPtr<FGenericApplication> GPlatformApplication;
