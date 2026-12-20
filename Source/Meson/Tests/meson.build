@@ -204,12 +204,16 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
             build_by_default : false,
         )
 
+        # Slow software-OpenGL and sanitizer suites need more than Meson's 30s default.
+        TestTimeout = ModuleDefinition.get('TestTimeout', 120)
+
         test(
             '@0@Tests'.format(ModuleName),
             TestTarget,
             workdir : TestWorkdir,
             suite : ModuleName,
             env : TestEnvironment,
+            timeout : TestTimeout,
             depends : TestBuildDepends,
         )
     endif
