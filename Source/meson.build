@@ -70,7 +70,7 @@ endforeach
 
 # Single list of the resource suffixes packaged by directory semantics (shaders, fonts, scripts, mod
 # descriptors, licences): the mechanism, the collision checks and the copies are suffix-agnostic.
-PackagedResourceExtensions = ','.join(['.glsl', '.vert', '.frag', '.ttf', '.otf', '.lua', '.toml', '.txt'])
+PackagedResourceExtensions = ','.join(['.glsl', '.vert', '.frag', '.comp', '.ttf', '.otf', '.lua', '.toml', '.txt'])
 
 # Packaged resources by directory semantics - automatic discovery, nothing to declare per file:
 #   Public/**/<PackagedResourceExtensions> = exported: packaged structured (path relative to Public/ preserved)
