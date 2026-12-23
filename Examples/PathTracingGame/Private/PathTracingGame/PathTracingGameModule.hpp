@@ -1,6 +1,6 @@
 /**
  * @file PathTracingGameModule.hpp
- * @brief Composes the path traced showcase: world, environment, props and render session.
+ * @brief Composes the path traced.
  */
 
 #pragma once
@@ -32,6 +32,11 @@ namespace PathTracingGame
 
         void OnAtmosphereInput ( const FInputAxis2D &InAxis ) noexcept;
         void OnResetInput () noexcept;
+
+        void OnModuleAttached ( const FEngineModuleRef &InModule ) noexcept;
+        void OnModuleAttachFailed ( const FEngineModuleFailure &InFailure ) noexcept;
+
+        void OpenRenderSession () noexcept;
 
     private:
 
