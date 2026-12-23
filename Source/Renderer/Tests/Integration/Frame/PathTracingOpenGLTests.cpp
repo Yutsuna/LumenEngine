@@ -34,6 +34,8 @@ namespace
 {
 
     constexpr UInt32 TestExtentSize = 64U;
+    /** @brief Stall budget for GPU frame waits: on a cold cache llvmpipe compiles the PT kernels on first use. */
+    constexpr Float64 SampleWaitTimeoutSeconds = 60.0;
 
     struct FSimpleMeshData final
     {
@@ -185,7 +187,7 @@ namespace
      */
     void RenderTargetSamples ( FRenderer &InRenderer, const UInt64 InTargetSamples )
     {
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 8.0;
+        const Float64 Deadline = HAL::FPlatformTime::Seconds() + SampleWaitTimeoutSeconds;
         UInt64 NextFrameIndex  = 1ULL;
         while ( HAL::FPlatformTime::Seconds() < Deadline )
         {
@@ -324,7 +326,7 @@ namespace
         const auto PumpFrames = [&Renderer] ( const UInt64 InFirstFrame, const UInt64 InFrameCount,
                                               const ERenderTechnique InExpected ) -> UInt64
         {
-            const Float64 Deadline  = HAL::FPlatformTime::Seconds() + 8.0;
+            const Float64 Deadline  = HAL::FPlatformTime::Seconds() + SampleWaitTimeoutSeconds;
             UInt64 NextFrameIndex   = InFirstFrame;
             const UInt64 LastWanted = InFirstFrame + InFrameCount - 1ULL;
             while ( HAL::FPlatformTime::Seconds() < Deadline )
@@ -763,7 +765,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MovingCameraKeepsTheSamplesOfWhatIt
          *       request, and to end the last frame, with nothing else to wake it up. A repeated request would also
          *       render the last view twice, and let a still camera hide what the moving one lost.
          */
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 8.0;
+        const Float64 Deadline = HAL::FPlatformTime::Seconds() + SampleWaitTimeoutSeconds;
         UInt64 Requested       = 0ULL;
         Bool bDone             = false;
         while ( not bDone and HAL::FPlatformTime::Seconds() < Deadline )
