@@ -160,7 +160,7 @@ namespace Benchmarks
             return;
         }
 
-        const FBenchmarkStatistics &Stats = Result.NanosecondsPerIteration;
+        const Maths::FSampleStatistics &Stats = Result.NanosecondsPerIteration;
 
         FLogger::Flush( FormatRuntime( "{:<{}}  {:>12}  {:>12}  {:>6.1f}%  {:>22}  {}" LUMEN_NEWLINE, Name, NameColumnWidth,
                                        FormatDuration( Stats.Median ), FormatDuration( Stats.Min ), Stats.CoefficientOfVariation,
