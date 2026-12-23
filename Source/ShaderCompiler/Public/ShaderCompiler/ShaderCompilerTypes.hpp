@@ -165,6 +165,17 @@ struct SHADERCOMPILER_EXPORT FShaderStorageBufferBinding final
 };
 
 /**
+ * @struct FShaderStorageImageBinding
+ * @brief One reflected storage image binding (`layout(binding = N, rgba8) uniform image2D Name`).
+ */
+struct SHADERCOMPILER_EXPORT FShaderStorageImageBinding final
+{
+    UInt32 Slot = 0U;
+    FString Name;
+    Bool bReadOnly = false;
+};
+
+/**
  * @struct FShaderUniformBlockBinding
  * @brief One reflected std140 uniform block declaration.
  */
@@ -190,12 +201,13 @@ struct SHADERCOMPILER_EXPORT FShaderStageInterfaceAttribute final
 
 /**
  * @struct FShaderResourceTable
- * @brief Reflected samplers, storage buffers, uniform blocks and inline constant block identity and size.
+ * @brief Reflected samplers, storage buffers and images, uniform blocks and inline constant block identity and size.
  */
 struct SHADERCOMPILER_EXPORT FShaderResourceTable final
 {
     TVector<FShaderResourceBinding> Bindings;
     TVector<FShaderStorageBufferBinding> StorageBuffers;
+    TVector<FShaderStorageImageBinding> StorageImages;
     TVector<FShaderUniformBlockBinding> UniformBlocks;
     UInt32 InlineConstantBytes = 0U;
     FString InlineBlockName;
@@ -284,6 +296,8 @@ struct SHADERCOMPILER_EXPORT FShaderCompileOutput final
     ERenderShaderFormat Format = ERenderShaderFormat::Source;
     ERenderShaderStage Stage   = ERenderShaderStage::Pixel;
     FString EntryPoint;
+    /** Role the source declares with `#pragma lumen_kernel <Name>`; empty when it declares none. */
+    FString KernelName;
     FShaderParameterMap ParameterMap;
     FShaderResourceTable ResourceTable;
     TVector<FShaderStageInterfaceAttribute> Inputs;

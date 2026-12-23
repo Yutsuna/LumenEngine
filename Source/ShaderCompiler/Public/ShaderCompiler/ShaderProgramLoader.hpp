@@ -42,8 +42,8 @@ struct SHADERCOMPILER_EXPORT FShaderProgramLoaderConfig final
 /**
  * @struct FPathTracingProgramDesc
  * @brief Declarative request to compile the packaged path tracing stages via FShaderCompiler.
- * @details Stages are read from StageFiles or scanned under ProgramsDirectory and classified strictly
- *          by compiled stage and reflected storage-buffer bindings (zero shader filenames in C++).
+ * @details Stages are read from StageFiles or scanned under ProgramsDirectory and classified strictly by
+ *          compiled stage and, for compute stages, by the kernel they declare (zero shader filenames in C++).
  */
 struct SHADERCOMPILER_EXPORT FPathTracingProgramDesc final
 {
@@ -59,6 +59,18 @@ struct SHADERCOMPILER_EXPORT FPathTracingProgramDesc final
     TVector<FString> IncludeDirectories;
     TMap<FString, FString> Defines;
     TMap<FString, FString> VirtualIncludes;
+};
+
+/**
+ * @struct FPathTracingStages
+ * @brief Compiled stages of a path tracing program: one vertex, one pixel and every compute kernel.
+ */
+struct SHADERCOMPILER_EXPORT FPathTracingStages final
+{
+    FShaderCompileOutputRef Vertex;
+    FShaderCompileOutputRef PresentPixel;
+    /** Compute stages indexed by EPathTracingKernel. */
+    TArray<FShaderCompileOutputRef, FRenderPathTracingShaderSet::KernelCount> Kernels{};
 };
 
 /**
@@ -90,14 +102,10 @@ using FPathTracingShaderSetResult = TExpected<TSharedPtr<const FRenderPathTracin
     FStringView InProgramName, const FShaderCompileOutput &InVertex, const FShaderCompileOutput &InPixel ) noexcept;
 
 /**
- * @brief Validates the compiled vertex, accumulation and resolve stages of a path tracing program.
+ * @brief Validates the compiled stages of a path tracing program; every one of them must be present.
  */
-[[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus
-ValidatePathTracingShaderProgram ( FStringView InProgramName,
-                                   const FPathTracingProgramDesc &InDesc,
-                                   const FShaderCompileOutput &InVertex,
-                                   const FShaderCompileOutput &InAccumulatePixel,
-                                   const FShaderCompileOutput &InResolvePixel ) noexcept;
+[[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus ValidatePathTracingShaderProgram (
+    FStringView InProgramName, const FPathTracingProgramDesc &InDesc, const FPathTracingStages &InStages ) noexcept;
 
 /**
  * @brief Validates the compiled vertex and pixel stages of a directory program against its description.
@@ -129,7 +137,7 @@ public:
      */
     [[nodiscard]] FShaderSetResult LoadDirectoryProgram ( const FDirectoryProgramDesc &InProgram ) noexcept;
 
-    /** @brief Compiles, validates and caches a three-stage path tracing shader set. */
+    /** @brief Compiles, validates and caches a path tracing shader set: fullscreen vertex, present pixel, compute kernels. */
     [[nodiscard]] FPathTracingShaderSetResult LoadPathTracingShaderSet ( const FPathTracingProgramDesc &InProgram ) noexcept;
 
     [[nodiscard]] TOptional<TSharedPtr<const FRenderShaderSet>> FindShaderSet ( FStringView InProgramName ) const noexcept;

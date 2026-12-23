@@ -71,6 +71,7 @@ Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShader
     Translated.Inputs         = std::move( Output.Inputs );
     Translated.Outputs        = std::move( Output.Outputs );
     Translated.bHasEntryPoint = Output.bHasEntryPoint;
+    Translated.KernelName     = FString( FShaderReflectionParser::FindKernelName( Preprocessed.Source ) );
     Algo::ForEach( Preprocessed.Diagnostics, [&Translated] ( const FShaderDiagnostic &InDiagnostic ) noexcept
     {
         Translated.Diagnostics.push_back( InDiagnostic );

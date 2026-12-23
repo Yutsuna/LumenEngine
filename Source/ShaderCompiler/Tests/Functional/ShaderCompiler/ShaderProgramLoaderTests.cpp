@@ -836,4 +836,143 @@ LUMEN_TEST( ShaderProgramLoader, DirectoryProgramRejectsMissingEntryPointAndBloc
     LUMEN_CHECK( Mismatch.Message.find( "differ" ) != FString::npos );
 }
 
+namespace
+{
+
+    /**
+     * INFO: One stage of a path tracing program: the shared frame block, InSceneBuffers storage buffers and one
+     *       image on unit InImageUnit. An empty kernel name leaves the role undeclared.
+     */
+
+    [[nodiscard]] FString MakeKernelSource ( const FStringView InKernelName,
+                                             const UInt32 InSceneBuffers,
+                                             const UInt32 InImageUnit    = 0U,
+                                             const UInt32 InFrameVectors = 30U ) noexcept
+    {
+        FString Source = "#version 460 core\n";
+        if ( not InKernelName.empty() )
+        {
+            Source += "#pragma lumen_kernel ";
+            Source += InKernelName;
+            Source += '\n';
+        }
+        Source += "layout( local_size_x = 8, local_size_y = 8 ) in;\n";
+        Source += "layout( std140, binding = 0 ) uniform LumenPathTracingFrame { vec4 Values[";
+        Source += ToString( static_cast<UInt64>( InFrameVectors ) );
+        Source += "]; } Frame;\n";
+        for ( UInt32 Index = 0U; Index < InSceneBuffers; ++Index )
+        {
+            const FString Slot = ToString( static_cast<UInt64>( Index ) );
+            Source +=
+                "layout( std430, binding = " + Slot + " ) readonly buffer Scene" + Slot + " { uint Words" + Slot + "[]; };\n";
+        }
+        Source += "layout( binding = " + ToString( static_cast<UInt64>( InImageUnit ) ) + ", rgba8 ) uniform image2D Target;\n";
+        Source += "void main () {}\n";
+        return Source;
+    }
+
+    /* */
+
+    /** @brief Adds a valid path tracing program under file names that say nothing of the roles. */
+    void AddPathTracingProgram ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem, const FStringView InDirectory )
+    {
+        const FString Directory( InDirectory );
+        InFileSystem->AddFile( Directory + "m.vert",
+                               FString( "#version 460 core\nvoid main () { gl_Position = vec4( 1.0 ); }\n" ) );
+        InFileSystem->AddFile(
+            Directory + "n.frag",
+            FString( "#version 460 core\n"
+                     "layout( std140, binding = 0 ) uniform LumenPathTracingFrame { vec4 Values[30]; } Frame;\n"
+                     "layout( binding = 0 ) uniform sampler2D Lighting;\n"
+                     "layout( location = 0 ) out vec4 OutColor;\n"
+                     "void main () { OutColor = vec4( 1.0 ); }\n" ) );
+        InFileSystem->AddFile( Directory + "a.comp", MakeKernelSource( "Compose", 6U ) );
+        InFileSystem->AddFile( Directory + "b.comp", MakeKernelSource( "Trace", 6U ) );
+        InFileSystem->AddFile( Directory + "c.comp", MakeKernelSource( "CloudNoise", 0U ) );
+        InFileSystem->AddFile( Directory + "d.comp", MakeKernelSource( "CoarseWavelet", 0U ) );
+        InFileSystem->AddFile( Directory + "e.comp", MakeKernelSource( "Reproject", 6U ) );
+        InFileSystem->AddFile( Directory + "f.comp", MakeKernelSource( "FineWavelet", 0U ) );
+    }
+
+    /* */
+
+    [[nodiscard]] FPathTracingProgramDesc MakePathTracingDesc ( const FStringView InDirectory ) noexcept
+    {
+        FPathTracingProgramDesc Desc;
+        Desc.Name              = "PathTracing";
+        Desc.ProgramsDirectory = FString( InDirectory );
+        return Desc;
+    }
+
+    /* */
+
+    /** @brief Loads the program of InDirectory after replacing one of its files, and returns the error text. */
+    [[nodiscard]] FString LoadBrokenPathTracingProgram ( const FStringView InFileName, const FStringView InSource )
+    {
+        const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+        AddPathTracingProgram( FileSystem, "Programs/" );
+        FileSystem->AddFile( FString( "Programs/" ) + FString( InFileName ), FString( InSource ) );
+
+        FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+        FPathTracingShaderSetResult Loaded = Loader.LoadPathTracingShaderSet( MakePathTracingDesc( "Programs" ) );
+        LUMEN_CHECK_FALSE( Loaded.HasValue() );
+        LUMEN_CHECK_FALSE( Loader.FindPathTracingShaderSet( "PathTracing" ).HasValue() );
+        return Loaded ? FString{} : std::move( Loaded ).Error().Message;
+    }
+
+} // namespace
+
+LUMEN_TEST( ShaderProgramLoader, PathTracingProgramAssignsKernelsByDeclaredRole )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    AddPathTracingProgram( FileSystem, "Programs/" );
+
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+    const FPathTracingShaderSetResult Loaded = Loader.LoadPathTracingShaderSet( MakePathTracingDesc( "Programs" ) );
+    LUMEN_CHECK( Loaded );
+    if ( not Loaded ) [[unlikely]]
+    {
+        return;
+    }
+
+    const FRenderPathTracingShaderSet &Shaders = **Loaded;
+    LUMEN_CHECK_TRUE( Shaders.IsComplete() );
+    LUMEN_CHECK_EQ( Shaders.InlineConstantBytes, FRenderPathTracingShaderSet::ExpectedInlineConstantBytes );
+    LUMEN_CHECK_EQ( Shaders.SceneBufferSlots.size(), 6U );
+    const TVector<Byte> &Trace = Shaders.KernelBytecode[static_cast<USize>( EPathTracingKernel::Trace )];
+    const FString TraceText( reinterpret_cast<const AnsiChar *>( Trace.data() ), Trace.size() );
+    LUMEN_CHECK( TraceText.find( "#pragma lumen_kernel Trace" ) != FString::npos );
+    const TOptional<TVector<FString>> Dependencies = Loader.FindDependencies( "PathTracing" );
+    LUMEN_CHECK_TRUE( Dependencies.HasValue() );
+    LUMEN_CHECK_EQ( Dependencies->size(), 8U );
+}
+
+LUMEN_TEST( ShaderProgramLoader, PathTracingProgramRejectsUnknownAndDuplicateKernels )
+{
+    LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Tracer", 6U ) ).find( "no known kernel: Tracer" ) !=
+                 FString::npos );
+    LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( {}, 6U ) ).find( "no known kernel" ) !=
+                 FString::npos );
+    LUMEN_CHECK(
+        LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Compose", 6U ) ).find( "declare the kernel: Compose" ) !=
+        FString::npos );
+    LUMEN_CHECK(
+        LoadBrokenPathTracingProgram( "z.comp", MakeKernelSource( "Trace", 6U ) ).find( "found 1 vertex, 1 pixel and 7" ) !=
+        FString::npos );
+}
+
+LUMEN_TEST( ShaderProgramLoader, PathTracingProgramRejectsKernelsOutsideTheContract )
+{
+    LUMEN_CHECK(
+        LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 5U ) ).find( "'Trace' must declare 6 scene" ) !=
+        FString::npos );
+    LUMEN_CHECK(
+        LoadBrokenPathTracingProgram( "f.comp", MakeKernelSource( "FineWavelet", 1U ) ).find( "'FineWavelet' must declare 0" ) !=
+        FString::npos );
+    LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 6U, 5U ) ).find( "outside the units" ) !=
+                 FString::npos );
+    LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 6U, 0U, 31U ) ).find( "differ in size" ) !=
+                 FString::npos );
+}
+
 } // namespace Lumen

@@ -1,6 +1,6 @@
 /**
  * @file ShaderSamplerBinding.cpp
- * @brief Implements sampler and storage-buffer resource registration.
+ * @brief Implements sampler, storage-buffer and storage-image resource registration.
  */
 
 #include <Core/CoreDefinitions.hpp>
@@ -80,5 +80,29 @@ Lumen::FShaderCompileStatus Lumen::RecordShaderStorageBufferBinding ( const FStr
     Binding.Name      = FString( InName );
     Binding.bReadOnly = bInReadOnly;
     OutResources.StorageBuffers.push_back( std::move( Binding ) );
+    return {};
+}
+
+/* */
+
+Lumen::FShaderCompileStatus Lumen::RecordShaderStorageImageBinding ( const FStringView InName,
+                                                                     const TOptional<UInt32> InSlot,
+                                                                     const Bool bInReadOnly,
+                                                                     const FShaderSourceLocation &InLocation,
+                                                                     const EShaderCompileFlags InFlags,
+                                                                     FShaderResourceTable &OutResources,
+                                                                     TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept
+{
+    if ( not InSlot )
+    {
+        return HandleMissingBindingSlot( "Missing binding slot for storage image: ", InName, InLocation, InFlags,
+                                         OutDiagnostics );
+    }
+
+    FShaderStorageImageBinding Binding;
+    Binding.Slot      = *InSlot;
+    Binding.Name      = FString( InName );
+    Binding.bReadOnly = bInReadOnly;
+    OutResources.StorageImages.push_back( std::move( Binding ) );
     return {};
 }
