@@ -5,7 +5,6 @@
 
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/RHITextureViewDesc.hpp>
-#include <RHI/Synchronization/RHISemaphoreDesc.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderPresenter.hpp>
 #include <utility>
@@ -17,16 +16,8 @@
 Lumen::TExpected<Lumen::FRenderPresenter, Lumen::FRendererError> Lumen::FRenderPresenter::Create (
     RHI::IRHIDevice &InDevice, TSharedPtr<RHI::IRHISwapchain> InSwapchain, const RHI::FRHIExtent3D &InExtent ) noexcept
 {
-
-    /**
-     * INFO:
-     */
-
-    const RHI::FRHISemaphoreDesc SemaphoreDesc = { .Type = RHI::ERHISemaphoreType::Binary, .DebugName = {} };
-    LUMEN_EXPECT( Semaphore, InDevice.CreateSemaphore( SemaphoreDesc ) );
-
     LUMEN_EXPECT( Views, CreateViews( InDevice, InSwapchain ) );
-    return FRenderPresenter( InDevice, std::move( InSwapchain ), Semaphore, std::move( Views ), InExtent );
+    return FRenderPresenter( InDevice, std::move( InSwapchain ), std::move( Views ), InExtent );
 }
 
 /* */
@@ -88,7 +79,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPresenter::Present (
      * INFO: Present the acquired image to the swapchain and update state.
      */
 
-    const RHI::FRHIExpected Presented = Swapchain->Present( InQueue, Acquired, RenderComplete.Get() );
+    const RHI::FRHIExpected Presented = Swapchain->Present( InQueue, Acquired, nullptr );
     bHasAcquired                      = false;
     AcquiredTexture.Reset();
 
@@ -147,24 +138,15 @@ const Lumen::TSharedPtr<Lumen::RHI::IRHISemaphore> &Lumen::FRenderPresenter::Get
     return Acquired.AcquireSemaphore;
 }
 
-/* */
-
-Lumen::TSharedPtr<Lumen::RHI::IRHISemaphore> Lumen::FRenderPresenter::GetRenderComplete () const noexcept
-{
-    return { RenderComplete };
-}
-
 /**
  * Private
  */
 
 Lumen::FRenderPresenter::FRenderPresenter ( RHI::IRHIDevice &InDevice,
                                             TSharedPtr<RHI::IRHISwapchain> InSwapchain,
-                                            TSharedRef<RHI::IRHISemaphore> InRenderComplete,
                                             TVector<TSharedRef<RHI::IRHITextureView>> InViews,
                                             const RHI::FRHIExtent3D &InExtent ) noexcept
-    : Device( InDevice ), Swapchain( std::move( InSwapchain ) ), RenderComplete( std::move( InRenderComplete ) ),
-      Views( std::move( InViews ) ), Extent( InExtent )
+    : Device( InDevice ), Swapchain( std::move( InSwapchain ) ), Views( std::move( InViews ) ), Extent( InExtent )
 {
     /* */
 }

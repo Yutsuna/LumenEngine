@@ -64,10 +64,11 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
      * INFO: Run the frame phases in order; each phase stops the frame by returning false with Result set.
      */
 
-    if ( not WaitForPreviousFrame( InOutStatus ) )
+    if ( not WaitForPreviousFrame( InFrame, InOutStatus ) )
     {
         return;
     }
+    WaitingFrame.Reset();
 
     FRenderSnapshotView View{};
     if ( not ConsumeSnapshot( InFrame, InOutStatus, View ) or not SyncProxies( View, InOutStatus ) or
@@ -165,12 +166,57 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
 void Lumen::FRenderFrameLoop::Shutdown ( FRenderFrameStatus &InOutStatus ) noexcept
 {
     LastError.Reset();
-    if ( Resources.Channel.HasSubmitted() and Resources.Channel.WaitPrevious( 1.0F ) )
+    if ( Resources.Channel.HasSubmitted() and Resources.Channel.WaitPrevious( ShutdownWaitSeconds ) )
     {
         MapReadback( InOutStatus );
         PresentAcquired( InOutStatus );
     }
     InOutStatus.Result = ERenderFrameResult::Shutdown;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::AwaitInFlightFrame ( FRenderFrameStatus &InOutStatus ) noexcept
+{
+    LastError.Reset();
+    if ( not bFrameInFlight )
+    {
+        return false;
+    }
+
+    /**
+     * INFO: With no frame waiting and a free command list, the next request can be recorded at once: do not make it wait
+     *       for the end of the frame in flight.
+     */
+
+    const UInt64 LastValue         = Resources.Channel.GetPreviousValue();
+    const UInt64 BlockingValue     = GetBlockingValue();
+    const Bool bCanRecord          = BlockingValue != LastValue and not WaitingFrame.HasValue();
+    const UInt64 AwaitedValue      = WaitingFrame.HasValue() ? BlockingValue : LastValue;
+    const RHI::FRHIExpected Waited = Resources.Channel.WaitFor( AwaitedValue, bCanRecord ? 0.0F : IdleWaitSeconds );
+    if ( not Waited )
+    {
+        if ( Waited.Error().Code == RHI::ERHIErrorCode::Timeout )
+        {
+            return not bCanRecord;
+        }
+        bFrameInFlight = false;
+        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
+        InOutStatus.Result = ERenderFrameResult::RHIError;
+        return false;
+    }
+    InOutStatus.LastCompletedTimeline = AwaitedValue;
+    static_cast<void>( CompletePrevious( InOutStatus ) );
+    return false;
+}
+
+/* */
+
+Lumen::TOptional<Lumen::FRenderFrameRequest> Lumen::FRenderFrameLoop::TakeWaitingFrame () noexcept
+{
+    const TOptional<FRenderFrameRequest> Frame = WaitingFrame;
+    WaitingFrame.Reset();
+    return Frame;
 }
 
 /* */
@@ -321,29 +367,45 @@ void Lumen::FRenderFrameLoop::SetError ( FRendererError InError ) noexcept
 
 /* */
 
-Lumen::Bool Lumen::FRenderFrameLoop::WaitForPreviousFrame ( FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::UInt64 Lumen::FRenderFrameLoop::GetBlockingValue () const noexcept
+{
+    const Bool bGpuKeepsAhead =
+        Resources.Presenter and Resources.PathTracingPass and not Resources.Readback and not Feature and PostFeatures.IsEmpty();
+    return bGpuKeepsAhead ? Resources.Channel.GetReusableValue() : Resources.Channel.GetPreviousValue();
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::WaitForPreviousFrame ( const FRenderFrameRequest &InFrame,
+                                                            FRenderFrameStatus &InOutStatus ) noexcept
 {
     /**
-     * INFO: Non-blocking probe: a still-running previous frame enqueues or drops this one.
+     * INFO: Non-blocking probe. While the GPU has enough work, only the newest frame asked for is kept: it is rendered as
+     *       soon as it can be, instead of waiting for the next request. A frame already consumed is not.
      */
 
     FRenderFrameChannel &Channel = Resources.Channel;
     if ( Channel.HasSubmitted() )
     {
-        const RHI::FRHIExpected Waited = Channel.WaitPrevious( 0.0F );
+        const UInt64 BlockingValue     = GetBlockingValue();
+        const RHI::FRHIExpected Waited = Channel.WaitFor( BlockingValue, 0.0F );
         if ( not Waited )
         {
             if ( Waited.Error().Code == RHI::ERHIErrorCode::Timeout )
             {
-                InOutStatus.Result = Resources.Presenter and Resources.Presenter->HasAcquired() ? ERenderFrameResult::Enqueued
-                                                                                                : ERenderFrameResult::Dropped;
+                InOutStatus.Result = ERenderFrameResult::Dropped;
+                if ( InFrame.FrameIndex > InOutStatus.LastConsumedFrame )
+                {
+                    WaitingFrame.Emplace( InFrame );
+                    InOutStatus.Result = ERenderFrameResult::Enqueued;
+                }
                 return false;
             }
             SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
             InOutStatus.Result = ERenderFrameResult::RHIError;
             return false;
         }
-        InOutStatus.LastCompletedTimeline = Channel.GetPreviousValue();
+        InOutStatus.LastCompletedTimeline = BlockingValue;
         if ( not CompletePrevious( InOutStatus ) )
         {
             return false;
@@ -446,10 +508,11 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::EnsureFor
 Lumen::Bool Lumen::FRenderFrameLoop::AcquirePresenterImage ( FRenderFrameStatus &InOutStatus ) noexcept
 {
     /**
-     * INFO: A suboptimal swapchain still renders this frame; only acquire failure stops it.
+     * INFO: A suboptimal swapchain still renders this frame; only acquire failure stops it. An image acquired by a frame
+     *       that failed before its submission is still ours: it serves this one.
      */
 
-    if ( Resources.Presenter )
+    if ( Resources.Presenter and not Resources.Presenter->HasAcquired() )
     {
         const TExpected<void, FRendererError> Acquired = Resources.Presenter->Acquire();
         if ( not Acquired ) [[unlikely]]
@@ -491,14 +554,8 @@ Lumen::FRenderFrameInput Lumen::FRenderFrameLoop::MakeFrameInput ( const FRender
 
 Lumen::Bool Lumen::FRenderFrameLoop::CompletePrevious ( FRenderFrameStatus &InOutStatus ) noexcept
 {
-    if ( Resources.Presenter and Resources.Presenter->HasAcquired() )
-    {
-        PresentAcquired( InOutStatus );
-    }
-    else
-    {
-        MapReadback( InOutStatus );
-    }
+    bFrameInFlight = false;
+    MapReadback( InOutStatus );
     if ( InOutStatus.Result == ERenderFrameResult::RHIError )
     {
         return false;
@@ -697,13 +754,11 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordPostFeatures ( const FRenderFrameInpu
 Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept
 {
     TSharedPtr<RHI::IRHISemaphore> AcquireSemaphore;
-    TSharedPtr<RHI::IRHISemaphore> PresentSemaphore;
     if ( Resources.Presenter )
     {
         AcquireSemaphore = Resources.Presenter->GetAcquireSemaphore();
-        PresentSemaphore = Resources.Presenter->GetRenderComplete();
     }
-    const TExpected<UInt64, FRendererError> Value = Resources.Channel.Submit( AcquireSemaphore, PresentSemaphore );
+    const TExpected<UInt64, FRendererError> Value = Resources.Channel.Submit( AcquireSemaphore );
     if ( not Value ) [[unlikely]]
     {
         InOutStatus.Result = ToFrameResult( Value.Error().Code );
@@ -727,12 +782,19 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
     {
         Host.CommitStates();
     }
-    const RHI::FRHIExpected Completion = Resources.Channel.IsComplete( *Value );
+    const RHI::FRHIExpected Completion = Resources.Channel.WaitFor( *Value, 0.0F );
     if ( not Completion )
     {
         if ( Completion.Error().Code == RHI::ERHIErrorCode::Timeout )
         {
+            /**
+             * INFO: The image is handed to the screen now, behind the work that draws it. Waiting for the end of that
+             *       work first would leave the GPU idle while this thread wakes up and asks for the presentation.
+             */
+
+            bFrameInFlight     = true;
             InOutStatus.Result = ERenderFrameResult::Enqueued;
+            PresentAcquired( InOutStatus );
             return true;
         }
         SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Completion.Error() ) );

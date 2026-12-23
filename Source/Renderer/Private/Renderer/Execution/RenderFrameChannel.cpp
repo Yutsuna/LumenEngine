@@ -22,17 +22,8 @@ Lumen::FRenderFrameChannel::Create ( RHI::IRHIDevice &InDevice ) noexcept
 
     LUMEN_EXPECT( Queue, InDevice.GetQueue( RHI::ERHIQueueType::Graphics, 0U ) );
 
-    /**
-     * INFO: Create the graphics command allocator backing the frame command list; it is reset between frames.
-     */
-
-    LUMEN_EXPECT( Allocator, InDevice.CreateCommandAllocator( RHI::ERHIQueueType::Graphics ) );
-
-    /**
-     * INFO: Create the command list from that allocator; frame features record their GPU work into it.
-     */
-
-    LUMEN_EXPECT( List, InDevice.CreateCommandList( Allocator ) );
+    LUMEN_EXPECT( FirstSlot, CreateSlot( InDevice ) );
+    LUMEN_EXPECT( SecondSlot, CreateSlot( InDevice ) );
 
     /**
      * INFO: Create the timeline semaphore at zero; each submission signals the next value for CPU/GPU sync.
@@ -41,7 +32,7 @@ Lumen::FRenderFrameChannel::Create ( RHI::IRHIDevice &InDevice ) noexcept
     LUMEN_EXPECT( Timeline, InDevice.CreateSemaphore(
                                 { .Type = RHI::ERHISemaphoreType::Timeline, .InitialValue = 0ULL, .DebugName = {} } ) );
 
-    return FRenderFrameChannel( Queue, Allocator, List, Timeline );
+    return FRenderFrameChannel( Queue, { std::move( FirstSlot ), std::move( SecondSlot ) }, Timeline );
 }
 
 /* */
@@ -55,7 +46,7 @@ Lumen::RHI::IRHIQueue &Lumen::FRenderFrameChannel::GetQueue () const noexcept
 
 Lumen::RHI::IRHICommandList &Lumen::FRenderFrameChannel::GetCommandList () const noexcept
 {
-    return *CommandList;
+    return *Slots[SlotIndex].CommandList;
 }
 
 /* */
@@ -63,6 +54,13 @@ Lumen::RHI::IRHICommandList &Lumen::FRenderFrameChannel::GetCommandList () const
 Lumen::UInt64 Lumen::FRenderFrameChannel::GetPreviousValue () const noexcept
 {
     return PreviousValue;
+}
+
+/* */
+
+Lumen::UInt64 Lumen::FRenderFrameChannel::GetReusableValue () const noexcept
+{
+    return Slots[SlotIndex].Value;
 }
 
 /* */
@@ -76,21 +74,21 @@ Lumen::Bool Lumen::FRenderFrameChannel::HasSubmitted () const noexcept
 
 Lumen::RHI::FRHIExpected Lumen::FRenderFrameChannel::WaitPrevious ( const Float32 InTimeoutSeconds ) noexcept
 {
-    return ( *Queue ).Wait( { PreviousValue }, static_cast<Float64>( InTimeoutSeconds ) );
+    return WaitFor( PreviousValue, InTimeoutSeconds );
 }
 
 /* */
 
-Lumen::RHI::FRHIExpected Lumen::FRenderFrameChannel::IsComplete ( const UInt64 InValue ) noexcept
+Lumen::RHI::FRHIExpected Lumen::FRenderFrameChannel::WaitFor ( const UInt64 InValue, const Float32 InTimeoutSeconds ) noexcept
 {
-    return ( *Queue ).Wait( { InValue }, 0.0 );
+    return ( *Queue ).Wait( { InValue }, static_cast<Float64>( InTimeoutSeconds ) );
 }
 
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameChannel::ResetAllocator () noexcept
 {
-    LUMEN_TRY( Allocator->Reset( ( *Queue ).GetCompletedValue() ) );
+    LUMEN_TRY( Slots[SlotIndex].Allocator->Reset( ( *Queue ).GetCompletedValue() ) );
     return {};
 }
 
@@ -108,8 +106,7 @@ void Lumen::FRenderFrameChannel::SyncTimeline () noexcept
 /* */
 
 Lumen::TExpected<Lumen::UInt64, Lumen::FRendererError>
-Lumen::FRenderFrameChannel::Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcquireSemaphore,
-                                     const TSharedPtr<RHI::IRHISemaphore> &InPresentSemaphore ) noexcept
+Lumen::FRenderFrameChannel::Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcquireSemaphore ) noexcept
 {
     const UInt64 Completed = ( *Queue ).GetCompletedValue().Value;
     const UInt64 Value     = ( Completed > PreviousValue ? Completed : PreviousValue ) + 1ULL;
@@ -121,7 +118,7 @@ Lumen::FRenderFrameChannel::Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcq
     SubmitDesc.CommandLists.clear();
     SubmitDesc.Waits.clear();
     SubmitDesc.Signals.clear();
-    SubmitDesc.CommandLists.push_back( CommandList );
+    SubmitDesc.CommandLists.push_back( Slots[SlotIndex].CommandList );
     SubmitDesc.Signals.push_back( { .Semaphore = Timeline, .Value = Value } );
 
     /**
@@ -131,15 +128,6 @@ Lumen::FRenderFrameChannel::Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcq
     if ( InAcquireSemaphore )
     {
         SubmitDesc.Waits.push_back( { .Semaphore = InAcquireSemaphore, .Value = 1ULL } );
-    }
-
-    /**
-     * INFO: Signal the present semaphore, when present, so presentation can proceed once this frame completes.
-     */
-
-    if ( InPresentSemaphore )
-    {
-        SubmitDesc.Signals.push_back( { .Semaphore = InPresentSemaphore, .Value = 1ULL } );
     }
 
     /**
@@ -154,8 +142,10 @@ Lumen::FRenderFrameChannel::Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcq
 
     LUMEN_TRY( ( *Queue ).Submit( SubmitDesc ) );
 
-    PreviousValue = Value;
-    bHasSubmitted = true;
+    Slots[SlotIndex].Value = Value;
+    SlotIndex              = ( SlotIndex + 1ULL ) % SlotCount;
+    PreviousValue          = Value;
+    bHasSubmitted          = true;
     return Value;
 }
 
@@ -163,12 +153,20 @@ Lumen::FRenderFrameChannel::Submit ( const TSharedPtr<RHI::IRHISemaphore> &InAcq
  * Private
  */
 
+Lumen::TExpected<Lumen::FRenderFrameChannel::FSlot, Lumen::FRendererError>
+Lumen::FRenderFrameChannel::CreateSlot ( RHI::IRHIDevice &InDevice ) noexcept
+{
+    LUMEN_EXPECT( Allocator, InDevice.CreateCommandAllocator( RHI::ERHIQueueType::Graphics ) );
+    LUMEN_EXPECT( CommandList, InDevice.CreateCommandList( Allocator ) );
+    return FSlot{ .Allocator = Allocator, .CommandList = CommandList };
+}
+
+/* */
+
 Lumen::FRenderFrameChannel::FRenderFrameChannel ( TSharedRef<RHI::IRHIQueue> InQueue,
-                                                  TSharedRef<RHI::IRHICommandAllocator> InAllocator,
-                                                  TSharedRef<RHI::IRHICommandList> InCommandList,
+                                                  TArray<FSlot, SlotCount> InSlots,
                                                   TSharedRef<RHI::IRHISemaphore> InTimeline ) noexcept
-    : Queue( std::move( InQueue ) ), Allocator( std::move( InAllocator ) ), CommandList( std::move( InCommandList ) ),
-      Timeline( std::move( InTimeline ) )
+    : Queue( std::move( InQueue ) ), Slots( std::move( InSlots ) ), Timeline( std::move( InTimeline ) )
 {
     /* */
 }

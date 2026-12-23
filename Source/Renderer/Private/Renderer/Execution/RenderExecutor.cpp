@@ -13,6 +13,13 @@
  * Public
  */
 
+Lumen::Bool Lumen::IRenderCommandHandler::HandleIdle ( FRenderFrameStatus & ) noexcept
+{
+    return false;
+}
+
+/* */
+
 Lumen::FRenderExecutor::FRenderExecutor () noexcept = default;
 
 /* */
@@ -264,11 +271,7 @@ void Lumen::FRenderExecutor::Run ( FStopToken InStopToken ) noexcept
              */
 
             Handler->HandleRenderCommand( *Command, LocalStatus );
-            {
-                const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ StatusMutex };
-                WorkingStatus = LocalStatus;
-                PublishStatusLocked();
-            }
+            PublishWorkerStatus( LocalStatus );
         }
 
         if ( bStopRequested.load( std::memory_order_acquire ) or InStopToken.StopRequested() )
@@ -292,6 +295,21 @@ void Lumen::FRenderExecutor::Run ( FStopToken InStopToken ) noexcept
         }
 
         /**
+         * INFO: Without this, a frame the GPU has finished would only reach the screen with the next command.
+         */
+
+        const FRenderFrameStatus StatusBeforeIdle = LocalStatus;
+        const Bool bCallAgain                     = Handler->HandleIdle( LocalStatus );
+        if ( LocalStatus != StatusBeforeIdle )
+        {
+            PublishWorkerStatus( LocalStatus );
+        }
+        if ( bCallAgain )
+        {
+            continue;
+        }
+
+        /**
          * INFO: Wait until work is available or stop is requested.
          */
 
@@ -303,11 +321,7 @@ void Lumen::FRenderExecutor::Run ( FStopToken InStopToken ) noexcept
         WakeMutex.Unlock();
     }
 
-    {
-        const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ StatusMutex };
-        WorkingStatus = LocalStatus;
-        PublishStatusLocked();
-    }
+    PublishWorkerStatus( LocalStatus );
 }
 
 /* */
@@ -332,4 +346,13 @@ void Lumen::FRenderExecutor::PublishStatusLocked () noexcept
 {
     WorkingStatus.RejectedCommandCount = RejectedCommandCount.load( std::memory_order_relaxed );
     StatusBuffer.WriteBuffer( WorkingStatus );
+}
+
+/* */
+
+void Lumen::FRenderExecutor::PublishWorkerStatus ( const FRenderFrameStatus &InStatus ) noexcept
+{
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ StatusMutex };
+    WorkingStatus = InStatus;
+    PublishStatusLocked();
 }

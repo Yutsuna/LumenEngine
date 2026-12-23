@@ -50,6 +50,7 @@ public:
     void Join () noexcept;
     void SwapStatusBuffers () noexcept;
     void HandleRenderCommand ( const FRenderCommand &InCommand, FRenderFrameStatus &InOutStatus ) noexcept override;
+    [[nodiscard]] Bool HandleIdle ( FRenderFrameStatus &InOutStatus ) noexcept override;
 
 public:
 

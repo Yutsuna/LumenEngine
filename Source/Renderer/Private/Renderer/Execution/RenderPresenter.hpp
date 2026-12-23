@@ -29,13 +29,13 @@ namespace RHI
 
 /**
  * @class FRenderPresenter
- * @brief Owns the swapchain views, the present semaphore and the currently acquired image.
+ * @brief Owns the swapchain views and the currently acquired image.
  */
 class FRenderPresenter final
 {
 public:
 
-    /** @brief Creates the per-image views and the binary present semaphore. */
+    /** @brief Creates the per-image views. */
     [[nodiscard]] static TExpected<FRenderPresenter, FRendererError>
     Create ( RHI::IRHIDevice &InDevice, TSharedPtr<RHI::IRHISwapchain> InSwapchain, const RHI::FRHIExtent3D &InExtent ) noexcept;
 
@@ -52,7 +52,11 @@ public:
     /** @brief Acquires the next image; recreates the swapchain once on OutOfDate. */
     [[nodiscard]] TExpected<void, FRendererError> Acquire () noexcept;
 
-    /** @brief Presents the acquired image and releases it; no-op without an acquired image. */
+    /**
+     * @brief Presents the acquired image and releases it; no-op without an acquired image.
+     * @details Call it right after the submission that draws the image: the queue shows it once that work is done, so the
+     *          caller does not wait for it.
+     */
     [[nodiscard]] TExpected<void, FRendererError> Present ( RHI::IRHIQueue &InQueue ) noexcept;
 
     /** @brief Resizes the swapchain and recreates its views; the caller must have drained the GPU. */
@@ -73,14 +77,10 @@ public:
     /** @brief Returns the acquire semaphore; valid only while HasAcquired. */
     [[nodiscard]] const TSharedPtr<RHI::IRHISemaphore> &GetAcquireSemaphore () const noexcept;
 
-    /** @brief Returns the render complete semaphore; valid only while HasAcquired. */
-    [[nodiscard]] TSharedPtr<RHI::IRHISemaphore> GetRenderComplete () const noexcept;
-
 private:
 
     FRenderPresenter ( RHI::IRHIDevice &InDevice,
                        TSharedPtr<RHI::IRHISwapchain> InSwapchain,
-                       TSharedRef<RHI::IRHISemaphore> InRenderComplete,
                        TVector<TSharedRef<RHI::IRHITextureView>> InViews,
                        const RHI::FRHIExtent3D &InExtent ) noexcept;
 
@@ -91,7 +91,6 @@ private:
 
     RHI::IRHIDevice &Device; /**< Borrowed, out-live the presenter */
     TSharedPtr<RHI::IRHISwapchain> Swapchain;
-    TSharedRef<RHI::IRHISemaphore> RenderComplete;
     TVector<TSharedRef<RHI::IRHITextureView>> Views;
     RHI::FRHIAcquiredImage Acquired;
     TOptional<TSharedRef<RHI::IRHITexture>> AcquiredTexture;
