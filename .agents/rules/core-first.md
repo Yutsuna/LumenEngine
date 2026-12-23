@@ -82,6 +82,7 @@ condition variables, locks, the HAL and the algorithms).
 | Address-based wait/wake | `std::atomic::wait` / raw futex syscalls | `HAL::FPlatformFutex` (`HAL/PlatformFutex.hpp`) |
 | Native thread backend | `pthread_*` / Win32 threads | `HAL::FPlatformThread` (`HAL/PlatformThread.hpp`): prefer `FThread` |
 | Timing / sleeping | `std::chrono`, `std::this_thread::sleep_for` | `HAL::FPlatformTime` (`HAL/PlatformTime.hpp`) |
+| CPU time and memory of this process | raw `GetProcessTimes` / `getrusage` / `/proc` reads | `HAL::FPlatformResources::Sample` (`HAL/PlatformResources.hpp`) |
 | OS signal handling | `std::signal` | `HAL::FPlatformSignal` / `HAL::FSignal` (`HAL/PlatformSignal.hpp`) |
 | Dynamic library loading | raw `dlopen` / `LoadLibrary` / `GetProcAddress` | `HAL::FPlatformDynamicLibrary`, `HAL::FDynamicLibraryError` (`HAL/PlatformDynamicLibrary.hpp`) |
 | Lock-free bounded SPMC queue | hand-rolled ring buffer | `Thread::TSPMCQueue<T>` (`Thread/SPMCQueue.hpp`) |
@@ -108,6 +109,7 @@ condition variables, locks, the HAL and the algorithms).
 | Any match | `std::any_of` | `Algo::AnyOf` (`Algo/Any.hpp`) |
 | Range equality | `std::equal` | `Algo::Equal` (`Algo/Equal.hpp`) |
 | Type hash | `std::hash` (where applicable) | `FHash::TypeHash<T>()` (`Templates/Hash.hpp`) |
+| Mean, median, percentiles of a series | hand-rolled sort and index | `Maths::ComputeSampleStatistics` (`Maths/Statistics.hpp`) |
 | Bit reinterpretation | `std::bit_cast` | `BitCast<To>(From)` (`Templates/Bit.hpp`) |
 
 Platform, compiler and build-level definitions come from

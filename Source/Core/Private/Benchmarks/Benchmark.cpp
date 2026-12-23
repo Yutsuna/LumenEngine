@@ -9,11 +9,11 @@
 #include <Benchmarks/BenchmarkReporter.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Maths/Scalar.hpp>
+#include <Maths/Statistics.hpp>
 #include <String/StringUtils.hpp>
 
 #include <exception>
 #include <format>
-#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -137,7 +137,7 @@ namespace Benchmarks
 
                 Result.IterationsPerSample     = Iterations;
                 Result.SampleCount             = SamplesNs.size();
-                Result.NanosecondsPerIteration = ComputeStatistics( std::move( SamplesNs ) );
+                Result.NanosecondsPerIteration = Maths::ComputeSampleStatistics( std::move( SamplesNs ) );
 
                 const Float64 MedianNs = Result.NanosecondsPerIteration.Median;
                 if ( MedianNs > 0.0 )
@@ -165,38 +165,6 @@ namespace Benchmarks
         };
 
     } // namespace
-
-    FBenchmarkStatistics ComputeStatistics ( TVector<Float64> Samples )
-    {
-        FBenchmarkStatistics Stats{};
-        if ( Samples.empty() )
-        {
-            return Stats;
-        }
-
-        Algo::Sort( Samples );
-
-        const USize Count       = Samples.size();
-        const auto MiddleSample = Samples.begin() + static_cast<ISize>( Count / 2U );
-        Stats.Min               = Samples.front();
-        Stats.Max               = Samples.back();
-        Stats.Median            = ( Count % 2U == 1U ) ? *MiddleSample : ( *( MiddleSample - 1 ) + *MiddleSample ) * 0.5;
-        Stats.Mean              = std::accumulate( Samples.begin(), Samples.end(), 0.0 ) / static_cast<Float64>( Count );
-
-        if ( Count > 1 )
-        {
-            Float64 SquaredDeviations = 0.0;
-            for ( const Float64 Sample : Samples )
-            {
-                const Float64 Difference = Sample - Stats.Mean;
-                SquaredDeviations += Difference * Difference;
-            }
-            Stats.StdDev = std::sqrt( SquaredDeviations / static_cast<Float64>( Count - 1 ) );
-        }
-
-        Stats.CoefficientOfVariation = Stats.Mean > 0.0 ? Stats.StdDev / Stats.Mean * 100.0 : 0.0;
-        return Stats;
-    }
 
     FString FormatBenchmarkName ( const FStringView SuiteName, const FStringView BenchmarkName, const TOptional<Int64> Argument )
     {
