@@ -71,31 +71,45 @@ struct RENDERER_EXPORT FRenderShaderSet final
 };
 
 /**
+ * @enum EPathTracingKernel
+ * @brief Compute kernels of the path tracer, in the order a frame may run them.
+ * @details A source declares its role with `#pragma lumen_kernel <Name>`, where Name is the enumerator.
+ */
+enum class EPathTracingKernel : UInt8
+{
+    CloudNoise = 0U, /**< Bakes the tiled noise the cloud layer samples. Runs once. */
+    Reproject,       /**< Carries the history of the pixels about to be traced to the new camera. */
+    Trace,           /**< Traces one path per pixel of a slot and blends it into the history. */
+    FineWavelet,     /**< First denoising pass, over neighbouring pixels of every slot. */
+    CoarseWavelet,   /**< Wider denoising passes, over the pixels of one slot. */
+    Compose,         /**< Brings the pixels that were not traced to the new camera. */
+    Count,
+};
+
+/**
  * @struct FRenderPathTracingShaderSet
  * @brief Compiled shader programs and reflected binding slots for one path tracing session.
  */
 struct RENDERER_EXPORT FRenderPathTracingShaderSet final
 {
-    static constexpr UInt32 ExpectedInlineConstantBytes = 256U;
+    static constexpr UInt32 ExpectedInlineConstantBytes = 480U;
     static constexpr UInt32 ExpectedSceneBufferCount    = 6U;
-    /** Samplers of the trace stage: history colour, history geometry, short history. */
-    static constexpr UInt32 AccumulateTextureCount = 3U;
-    /** Samplers of the post stage: filter input, geometry, albedo. */
-    static constexpr UInt32 ResolveTextureCount = 3U;
+    /** Texture units and image units every stage draws its bindings from; a stage may use fewer. */
+    static constexpr UInt32 SampledTextureCount = 4U;
+    static constexpr UInt32 StorageImageCount   = 5U;
+    static constexpr USize KernelCount          = static_cast<USize>( EPathTracingKernel::Count );
 
     TVector<Byte> VertexBytecode;
-    TVector<Byte> AccumulatePixelBytecode;
-    TVector<Byte> ResolvePixelBytecode;
-    FString VertexEntryPoint     = "main";
-    FString AccumulateEntryPoint = "main";
-    FString ResolveEntryPoint    = "main";
-    ERenderShaderFormat Format   = ERenderShaderFormat::Source;
-    UInt32 InlineConstantBytes   = 0U;
+    TVector<Byte> PresentPixelBytecode;
+    /** Bytecode of each kernel, indexed by EPathTracingKernel. */
+    TArray<TVector<Byte>, KernelCount> KernelBytecode{};
+    FString EntryPoint         = "main";
+    ERenderShaderFormat Format = ERenderShaderFormat::Source;
+    UInt32 InlineConstantBytes = 0U;
     TVector<UInt32> SceneBufferSlots;
-    /** Reflected texture units of the trace stage, in increasing order (the order is their meaning). */
-    TArray<UInt32, AccumulateTextureCount> AccumulateTextureSlots{ 0U, 1U, 2U };
-    /** Reflected texture units of the post stage, in increasing order (the order is their meaning). */
-    TArray<UInt32, ResolveTextureCount> ResolveTextureSlots{ 0U, 1U, 2U };
+
+    /** @brief Whether every stage holds bytecode. */
+    [[nodiscard]] Bool IsComplete () const noexcept;
 };
 
 /**

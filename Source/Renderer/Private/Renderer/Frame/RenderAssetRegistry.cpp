@@ -35,10 +35,14 @@ namespace
  */
 Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
 {
-    return InDesc.Id.IsValid() and
-           Lumen::ValidateRenderGeometry(
-               { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } )
-               .HasValue();
+    const Lumen::FRenderGeometrySpans Spans = {
+        .Positions = InDesc.Positions,
+        .Colors    = InDesc.Colors,
+        .Normals   = InDesc.Normals,
+        .Indices   = InDesc.Indices,
+    };
+
+    return InDesc.Id.IsValid() and Lumen::ValidateRenderGeometry( Spans ).HasValue();
 }
 
 /* */
@@ -58,8 +62,10 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
 
     const Lumen::UInt64 TotalBytes = InVertexBytes + InIndexBytes;
     LUMEN_EXPECT( UploadAllocator, InDevice.CreateUploadAllocator( TotalBytes ) );
-    LUMEN_EXPECT( Staging, UploadAllocator->Allocate( Lumen::RHI::FRHIAllocationDesc{
-                               .Size = TotalBytes, .Alignment = 16ULL, .MemoryClass = Lumen::RHI::ERHIMemoryClass::Upload } ) );
+
+    const Lumen::RHI::FRHIAllocationDesc AllocationDesc{
+        .Size = TotalBytes, .Alignment = 16ULL, .MemoryClass = Lumen::RHI::ERHIMemoryClass::Upload };
+    LUMEN_EXPECT( Staging, UploadAllocator->Allocate( AllocationDesc ) );
 
     Lumen::FScopedUploadRange UploadRange( UploadAllocator, std::move( Staging ) );
     const Lumen::RHI::FRHIUploadAllocation &Allocation = UploadRange.GetAllocation();
@@ -80,18 +86,20 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     std::memcpy( Allocation.MappedData.data() + static_cast<Lumen::USize>( InVertexBytes ), InDesc.Indices.data(),
                  static_cast<Lumen::USize>( InIndexBytes ) );
 
-    const Lumen::RHI::FRHIBufferDesc VertexDesc{ .Size         = InVertexBytes,
-                                                 .Usage        = Lumen::RHI::ERHIResourceUsage::VertexBuffer |
-                                                                 Lumen::RHI::ERHIResourceUsage::CopySource |
-                                                                 Lumen::RHI::ERHIResourceUsage::CopyDestination,
-                                                 .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
-                                                 .InitialState = Lumen::RHI::ERHIResourceState::Common };
-    const Lumen::RHI::FRHIBufferDesc IndexDesc{ .Size         = InIndexBytes,
-                                                .Usage        = Lumen::RHI::ERHIResourceUsage::IndexBuffer |
-                                                                Lumen::RHI::ERHIResourceUsage::CopySource |
-                                                                Lumen::RHI::ERHIResourceUsage::CopyDestination,
-                                                .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
-                                                .InitialState = Lumen::RHI::ERHIResourceState::Common };
+    const Lumen::RHI::FRHIBufferDesc VertexDesc = {
+        .Size         = InVertexBytes,
+        .Usage        = Lumen::RHI::ERHIResourceUsage::VertexBuffer | Lumen::RHI::ERHIResourceUsage::CopySource |
+                        Lumen::RHI::ERHIResourceUsage::CopyDestination,
+        .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
+        .InitialState = Lumen::RHI::ERHIResourceState::Common,
+    };
+    const Lumen::RHI::FRHIBufferDesc IndexDesc = {
+        .Size         = InIndexBytes,
+        .Usage        = Lumen::RHI::ERHIResourceUsage::IndexBuffer | Lumen::RHI::ERHIResourceUsage::CopySource |
+                        Lumen::RHI::ERHIResourceUsage::CopyDestination,
+        .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
+        .InitialState = Lumen::RHI::ERHIResourceState::Common,
+    };
 
     LUMEN_EXPECT( VertexBuffer, InDevice.CreateBuffer( VertexDesc ) );
     LUMEN_EXPECT( IndexBuffer, InDevice.CreateBuffer( IndexDesc ) );
@@ -124,12 +132,14 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     LUMEN_TRY( CommandAllocator->Reset( InQueue.GetCompletedValue() ) );
     UploadRange.Free();
 
-    Lumen::FRenderGeometryAsset Asset{ .Id           = InDesc.Id,
-                                       .VertexBuffer = VertexBuffer,
-                                       .IndexBuffer  = IndexBuffer,
-                                       .VertexCount  = InVertexCount,
-                                       .IndexCount   = InIndexCount,
-                                       .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32 };
+    Lumen::FRenderGeometryAsset Asset = {
+        .Id           = InDesc.Id,
+        .VertexBuffer = VertexBuffer,
+        .IndexBuffer  = IndexBuffer,
+        .VertexCount  = InVertexCount,
+        .IndexCount   = InIndexCount,
+        .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32,
+    };
 
     /**
      * INFO: Retain CPU copies only for path tracing sessions so raster sessions carry zero
@@ -182,7 +192,7 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
     LUMEN_OPTIONAL_AS( IndexBytes,
                        RHI::RHICheckedMultiply( static_cast<UInt64>( IndexCount ), static_cast<UInt64>( sizeof( UInt32 ) ) ),
                        RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
-    LUMEN_OPTIONAL_AS( TotalBytes, RHI::RHICheckedAdd( *VertexBytes, *IndexBytes ),
+    LUMEN_OPTIONAL_AS( TotalBytes, RHI::RHICheckedAdd( VertexBytes, IndexBytes ),
                        RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
 
     const USize DuplicateIndex =
