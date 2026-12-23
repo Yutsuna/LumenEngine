@@ -32,10 +32,14 @@ inline Lumen::UPtr LoadEglSymbol ( void *InLibrary, const Lumen::AnsiChar *InNam
     return reinterpret_cast<Lumen::UPtr>( ::dlsym( InLibrary, InName ) );
 }
 
+/* */
+
 template <typename TProcedureType> [[nodiscard]] TProcedureType CastEglProcedure ( const Lumen::UPtr InAddress ) noexcept
 {
     return reinterpret_cast<TProcedureType>( InAddress );
 }
+
+/* */
 
 inline Lumen::TExpected<void, Lumen::RHI::FRHIError> EglFailure ( Lumen::FStringView InMessage ) noexcept
 {
@@ -52,6 +56,8 @@ Lumen::TMap<Lumen::UPtr, Lumen::RHIOpenGL::EGLDisplay> GCachedNativeEglDisplays;
 
 /** @brief Live FEGLPlatformContext users per cached display; the last one must eglTerminate it. */
 Lumen::TMap<Lumen::RHIOpenGL::EGLDisplay, Lumen::UInt32> GCachedDisplayUsers;
+
+/* */
 
 /** @brief Opens libEGL once; the caller must hold GEglCacheMutex. */
 inline void *OpenEglLocked () noexcept
@@ -76,16 +82,22 @@ inline void *OpenEglLocked () noexcept
  * Public
  */
 
+/* */
+
 Lumen::RHIOpenGL::FEGLPlatformContext::~FEGLPlatformContext () noexcept
 {
     Shutdown();
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FEGLPlatformContext::Initialize ( const Bool bEnableDebug ) noexcept
 {
     return Initialize( bEnableDebug, nullptr );
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FEGLPlatformContext::Initialize ( const Bool bEnableDebug,
@@ -225,6 +237,8 @@ Lumen::RHIOpenGL::FEGLPlatformContext::Initialize ( const Bool bEnableDebug,
     return {};
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FEGLPlatformContext::ReleaseEglObjects () noexcept
 {
     if ( Display != 0U and MakeCurrentProc != nullptr )
@@ -244,6 +258,8 @@ void Lumen::RHIOpenGL::FEGLPlatformContext::ReleaseEglObjects () noexcept
     Config  = 0U;
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FEGLPlatformContext::AbortInitialize () noexcept
 {
     /* Initialize() holds GEglCacheMutex: no cached reference can be taken on this path. */
@@ -259,6 +275,8 @@ void Lumen::RHIOpenGL::FEGLPlatformContext::AbortInitialize () noexcept
     GetProc                 = nullptr;
     NativeWindow.Reset();
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FEGLPlatformContext::Shutdown () noexcept
 {
@@ -314,6 +332,8 @@ void Lumen::RHIOpenGL::FEGLPlatformContext::Shutdown () noexcept
     NativeWindow.Reset();
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FEGLPlatformContext::MakeCurrent () noexcept
 {
     if ( Display == 0U or Context == 0U or MakeCurrentProc == nullptr )
@@ -326,6 +346,8 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FEGLPlatformCont
     }
     return {};
 }
+
+/* */
 
 Lumen::TExpected<Lumen::UPtr, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FEGLPlatformContext::CreateWindowSurface () noexcept
 {
@@ -346,6 +368,8 @@ Lumen::TExpected<Lumen::UPtr, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FEGLPlatf
     return WindowSurface;
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FEGLPlatformContext::DestroyWindowSurface ( const UPtr InSurface ) noexcept
 {
     if ( Display != 0U and InSurface != 0U and DestroySurfaceProc != nullptr )
@@ -353,6 +377,8 @@ void Lumen::RHIOpenGL::FEGLPlatformContext::DestroyWindowSurface ( const UPtr In
         ( void )DestroySurfaceProc( Display, InSurface );
     }
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FEGLPlatformContext::MakeSurfaceCurrent ( const UPtr InSurface ) noexcept
@@ -367,6 +393,8 @@ Lumen::RHIOpenGL::FEGLPlatformContext::MakeSurfaceCurrent ( const UPtr InSurface
     }
     return {};
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FEGLPlatformContext::SwapBuffers ( const UPtr InSurface, const Int32 InSwapInterval ) noexcept
@@ -388,6 +416,8 @@ Lumen::RHIOpenGL::FEGLPlatformContext::SwapBuffers ( const UPtr InSurface, const
     }
     return Restored;
 }
+
+/* */
 
 Lumen::TOptional<Lumen::UPtr> Lumen::RHIOpenGL::FEGLPlatformContext::ResolveProcedure ( const FStringView InName ) const noexcept
 {
@@ -428,6 +458,8 @@ void Lumen::RHIOpenGL::FEGLPlatformContext::InitializeEglProcedure () noexcept
     QueryStringProc    = CastEglProcedure<TEGLQueryString>( LoadEglSymbol( Library, "eglQueryString" ) );
     GetErrorProc       = CastEglProcedure<TEGLGetError>( LoadEglSymbol( Library, "eglGetError" ) );
 }
+
+/* */
 
 Lumen::Bool Lumen::RHIOpenGL::FEGLPlatformContext::AreEglProcedureInvalid () const noexcept
 {

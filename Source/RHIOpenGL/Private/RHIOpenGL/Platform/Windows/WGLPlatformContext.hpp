@@ -79,6 +79,13 @@ namespace RHIOpenGL
         [[nodiscard]] TExpected<void, RHI::FRHIError> SwapBuffers ( WGLSurface InSurface,
                                                                     Int32 InSwapInterval ) noexcept override;
 
+        [[nodiscard]] TExpected<UPtr, RHI::FRHIError> CreatePresentContext () noexcept override;
+        void DestroyPresentContext ( UPtr InContext ) noexcept override;
+        [[nodiscard]] TExpected<void, RHI::FRHIError> MakePresentContextCurrent ( UPtr InContext,
+                                                                                  UPtr InSurface ) noexcept override;
+        [[nodiscard]] TExpected<void, RHI::FRHIError> SwapPresentSurface ( UPtr InSurface,
+                                                                           Int32 InSwapInterval ) noexcept override;
+
         void Shutdown () noexcept override;
 
     private:
@@ -91,6 +98,9 @@ namespace RHIOpenGL
 
         /** @brief Bootstraps a legacy context, then creates the final 4.6 core context and makes it current. */
         [[nodiscard]] TExpected<void, RHI::FRHIError> CreateOpenGLContext ( Bool bEnableDebug ) noexcept;
+
+        /** @brief Creates a 4.6 core context, sharing the objects of InShared unless it is zero; zero when WGL refuses. */
+        [[nodiscard]] WGLRenderContext CreateCoreContext ( WGLRenderContext InShared, Bool bInEnableDebug ) const noexcept;
 
         void InitializeWglProcedure () noexcept;
         [[nodiscard]] Bool AreWglProcedureInvalid () const noexcept;
