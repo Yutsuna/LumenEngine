@@ -47,10 +47,23 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::Create ( TSharedRef<FOpenGLDeviceContext> In
         }
         LUMEN_EXPECT( Surface, InDesc.Surface.Bridge->CreateNativeSurface( InDesc.Surface.NativeWindow ) );
         Swapchain->NativeSurface = TOptional<RHI::FRHINativeSurface>( Surface );
+        if ( dynamic_cast<FOpenGLSurfaceBridge *>( InDesc.Surface.Bridge.Get() ) != nullptr )
+        {
+            /**
+             * INFO: Without a present thread the swapchain still works, only slower: a failure is not one of creation.
+             */
+            TExpected<TSharedPtr<FOpenGLPresentThread>, RHI::FRHIError> Thread =
+                FOpenGLPresentThread::Create( Swapchain->Context->GetExecutor(), Surface.SurfaceHandle );
+            if ( Thread )
+            {
+                Swapchain->PresentThread = static_cast<TSharedPtr<FOpenGLPresentThread> &&>( *Thread );
+            }
+        }
     }
     LUMEN_TRY( Swapchain->RebuildImages() );
     return Swapchain;
 }
+/* */
 
 Lumen::RHIOpenGL::FOpenGLSwapchain::FOpenGLSwapchain ( TSharedRef<FOpenGLDeviceContext> InContext,
                                                        const RHI::FRHISwapchainDesc &InDesc,
@@ -61,9 +74,11 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::FOpenGLSwapchain ( TSharedRef<FOpenGLDeviceC
 {
     /* */
 }
+/* */
 
 Lumen::RHIOpenGL::FOpenGLSwapchain::~FOpenGLSwapchain () noexcept
 {
+    PresentThread.Reset();
     if ( PresentationFramebuffer != 0U )
     {
         const GLuint Framebuffer = PresentationFramebuffer;
@@ -80,21 +95,28 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::~FOpenGLSwapchain () noexcept
 
 LUMEN_RHI_OBJECT_FORWARDERS( RHIOpenGL, FOpenGLSwapchain )
 
+/* */
+
 const Lumen::RHI::FRHISwapchainDesc &Lumen::RHIOpenGL::FOpenGLSwapchain::GetDesc () const noexcept
 {
     return Desc;
 }
 
+/* */
+
 const Lumen::RHI::FRHISwapchainCapabilities &Lumen::RHIOpenGL::FOpenGLSwapchain::GetCapabilities () const noexcept
 {
     return Capabilities;
 }
+/* */
 
 Lumen::UInt32 Lumen::RHIOpenGL::FOpenGLSwapchain::GetImageCount () const noexcept
 {
     HAL::TLockGuard<HAL::FPlatformRecursiveSharedMutex> Lock( Mutex );
     return static_cast<UInt32>( Slots.size() );
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLSwapchain::GetImage ( const UInt32 InIndex ) const noexcept
@@ -106,6 +128,8 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::GetImage ( const UInt32 InIndex ) const noex
     }
     return Slots[InIndex].Image;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::RHI::FRHIAcquiredImage, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLSwapchain::AcquireNextImage () noexcept
@@ -122,15 +146,18 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::AcquireNextImage () noexcept
         return TUnexpected(
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Presentation, "OpenGL swapchain has no images." ) );
     }
-    USize Selected = Count;
-    for ( USize Offset = 0U; Offset < Count; ++Offset )
+    USize Selected            = FindFreeSlot();
+    const Bool bSomePresented = Algo::AnyOf( Slots, [] ( const FSlot &InSlot ) noexcept -> Bool
     {
-        const USize Candidate = ( Cursor + Offset ) % Count;
-        if ( not Slots[Candidate].bAcquired )
-        {
-            Selected = Candidate;
-            break;
-        }
+        return not InSlot.bAcquired;
+    } );
+    while ( Selected == Count and bSomePresented )
+    {
+        /**
+         * INFO: Every image not acquired is on its way to the display: this wait is what paces the caller to it.
+         */
+        LUMEN_TRY( PresentThread->WaitForRelease() );
+        Selected = FindFreeSlot();
     }
     if ( Selected == Count )
     {
@@ -158,6 +185,8 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::AcquireNextImage () noexcept
     bSuboptimal                                     = false;
     return Result;
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::Present ( RHI::IRHIQueue &InQueue,
                                                                        const RHI::FRHIAcquiredImage &InImage,
@@ -232,6 +261,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::Present ( RHI::IRHI
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::Resize ( const RHI::FRHIExtent3D &InExtent ) noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "Swapchain::Resize" ) );
@@ -245,13 +276,18 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::Resize ( const RHI:
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Presentation, "Cannot resize while an image is acquired." ) );
     }
 
+    if ( PresentThread )
+    {
+        LUMEN_TRY( PresentThread->WaitIdle() );
+    }
+
     RHI::FRHISwapchainDesc NewDesc = Desc;
     NewDesc.Extent                 = InExtent;
     NewDesc.Surface.InitialExtent  = InExtent;
     LUMEN_EXPECT( Validated, NewDesc.Validate( Capabilities ) );
 
     const RHI::FRHISwapchainDesc Previous = Desc;
-    Desc                                  = NewDesc;
+    Desc                                  = std::move( NewDesc );
     const RHI::FRHIExpected Rebuilt       = RebuildImages();
     if ( not Rebuilt )
     {
@@ -268,6 +304,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::Resize ( const RHI:
     }
     return Rebuilt;
 }
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLSwapchain::MarkOutOfDate () noexcept
 {
@@ -288,6 +325,7 @@ Lumen::RHIOpenGL::FOpenGLSwapchain::FSlot::FSlot ( TSharedRef<RHI::IRHITexture> 
 {
     /* */
 }
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::RebuildImages () noexcept
 {
@@ -320,12 +358,20 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::RebuildImages () no
     Cursor = 0U;
     return {};
 }
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( RHI::IRHITexture &InImage ) noexcept
 {
     if ( Desc.Surface.Type != RHI::ERHISurfaceType::Window or not Desc.Surface.Bridge or not NativeSurface )
     {
         return {};
+    }
+
+    if ( PresentThread )
+    {
+        LUMEN_OPTIONAL_AS( NativeImage, RHI::TryRHIBackendCast<FOpenGLTexture>( InImage ),
+                           RHI::MakeRHIInvalidPresentation( "The acquired image is not an OpenGL texture." ) );
+        return PostToPresentThread( NativeImage->GetTexture() );
     }
 
     LUMEN_TRY( Desc.Surface.Bridge->MakeCurrent( *NativeSurface ) );
@@ -336,16 +382,14 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( R
      */
     if ( dynamic_cast<FOpenGLSurfaceBridge *>( Desc.Surface.Bridge.Get() ) != nullptr )
     {
-        const TOptional<FOpenGLTexture *> NativeImage = RHI::TryRHIBackendCast<FOpenGLTexture>( InImage );
-        if ( not NativeImage )
-        {
-            return TUnexpected( RHI::MakeRHIInvalidPresentation( "The acquired image is not an OpenGL texture." ) );
-        }
+        LUMEN_OPTIONAL_AS( NativeImage, RHI::TryRHIBackendCast<FOpenGLTexture>( InImage ),
+                           RHI::MakeRHIInvalidPresentation( "The acquired image is not an OpenGL texture." ) );
 
         const FGLDispatchTable &Dispatch = Context->GetDispatch();
-        const GLuint Texture             = ( *NativeImage )->GetTexture();
+        const GLuint Texture             = NativeImage->GetTexture();
         const GLint Width                = static_cast<GLint>( Desc.Extent.Width );
         const GLint Height               = static_cast<GLint>( Desc.Extent.Height );
+
         RHI::FRHIExpected Result{};
         LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( [this, &Dispatch, Texture, Width, Height, &Result] () noexcept
         {
@@ -373,7 +417,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( R
             Dispatch.Disable( GlFramebufferSrgb );
             Dispatch.BindFramebuffer( GlReadFramebuffer, PresentationFramebuffer );
             Dispatch.BindFramebuffer( GlDrawFramebuffer, 0U );
-            Dispatch.DrawBuffer( GlBack ); // Native WGL presentation targets the back buffer of the window.
+            Dispatch.DrawBuffer( GlBack ); /**< Native WGL presentation targets the back buffer of the window. */
             Dispatch.BlitFramebuffer( 0, 0, Width, Height, 0, 0, Width, Height, GlColorBufferBit, GlNearest );
             Dispatch.BindFramebuffer( GlReadFramebuffer, 0U );
             Dispatch.BindFramebuffer( GlDrawFramebuffer, 0U );
@@ -396,4 +440,47 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PresentToBridge ( R
 
     const Int32 SwapInterval = Desc.PresentMode == RHI::ERHIPresentMode::Immediate ? 0 : 1;
     return Desc.Surface.Bridge->Present( *NativeSurface, SwapInterval );
+}
+
+/* */
+
+Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLSwapchain::PostToPresentThread ( const GLuint InTexture ) noexcept
+{
+    FOpenGLPresentRequest Request = {
+        .Texture      = InTexture,
+        .Extent       = Desc.Extent,
+        .SwapInterval = Desc.PresentMode == RHI::ERHIPresentMode::Immediate ? 0 : 1,
+        .Drawn        = nullptr,
+    };
+    LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( [this, &Request] () noexcept
+    {
+        const FGLDispatchTable &Dispatch = Context->GetDispatch();
+        Request.Drawn                    = Dispatch.FenceSync( GlSyncGpuCommandsComplete, 0U );
+        Dispatch.Flush();
+    } ) );
+    return PresentThread->Post( Request );
+}
+
+/* */
+
+Lumen::USize Lumen::RHIOpenGL::FOpenGLSwapchain::FindFreeSlot () const noexcept
+{
+    const USize Count = Slots.size();
+    for ( USize Offset = 0U; Offset < Count; ++Offset )
+    {
+        const USize Candidate = ( Cursor + Offset ) % Count;
+        const FSlot &Slot     = Slots[Candidate];
+
+        if ( Slot.bAcquired )
+        {
+            continue;
+        }
+
+        const TOptional<FOpenGLTexture *> Image = RHI::TryRHIBackendCast<FOpenGLTexture>( *Slot.Image );
+        if ( not PresentThread or not Image or not PresentThread->IsQueued( ( *Image )->GetTexture() ) )
+        {
+            return Candidate;
+        }
+    }
+    return Count;
 }
