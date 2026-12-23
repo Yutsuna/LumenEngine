@@ -1,0 +1,462 @@
+/**
+ * @file Reproject.comp
+ * @brief Carries the history of the pixels about to be traced to the current camera and lighting.
+ */
+
+#version 460 core
+
+#pragma lumen_kernel Reproject
+
+#include <Lumen/PathTracing/Layout/FrameParams.glsl>
+#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
+
+#include <Lumen/Color/Luminance.glsl>
+#include <Lumen/Core/Math.glsl>
+#include <Lumen/Random/Pcg.glsl>
+
+#include <Lumen/PathTracing/Denoise/SurfaceWeight.glsl>
+#include <Lumen/PathTracing/Integrator/Camera.glsl>
+#include <Lumen/PathTracing/Integrator/PrimarySurface.glsl>
+#include <Lumen/PathTracing/Integrator/SurfaceMatch.glsl>
+#include <Lumen/PathTracing/Storage/HistoryRecord.glsl>
+#include <Lumen/PathTracing/Storage/ShownLighting.glsl>
+#include <Lumen/PathTracing/Storage/SlotLayout.glsl>
+#include <Lumen/PathTracing/Storage/SurfaceGuide.glsl>
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( binding = LUMEN_PT_BINDING_LIGHTING_TEXTURE ) uniform sampler2D PreviousLighting;
+
+layout( binding = LUMEN_PT_BINDING_HISTORY_IMAGE, rgba32ui ) uniform uimage2D History;
+layout( binding = LUMEN_PT_BINDING_HISTORY_GUIDE_IMAGE, r32ui ) uniform uimage2D HistoryGuide;
+layout( binding = LUMEN_PT_BINDING_ALBEDO_IMAGE, rgba8 ) writeonly uniform image2D OutputAlbedo;
+layout( binding = LUMEN_PT_BINDING_OUTPUT_IMAGE, rgba16f ) writeonly uniform image2D OutputLighting;
+
+/** Fewest samples a moving camera keeps on a surface whose look follows the view (polished metal, glass). */
+const float MotionMinHistory = 3.0;
+/** Largest turn of the view (radians), relative to the alpha of a surface's sharpest reflection, its history may span. */
+const float MotionMaxGlossTurn = 0.5;
+/** Smallest turn of the view that is counted, so that a still direction never divides by zero. */
+const float MotionMinViewTurn = 1.0e-4;
+/** Most samples a moving camera keeps from history that blends several surfaces (pixels on a silhouette). */
+const float MixedHistoryMax = 1.0;
+/** Most samples a pixel showing a sharp reflection keeps while the light moves: enough to smooth edges. */
+const float SharpLightingHistory = 3.0;
+/** Below this total bilinear weight of the accepted pixels, every accepted pixel around the projection counts. */
+const float HistoryMinWeight = 0.05;
+/** Purity from which a short average is trusted to bound its neighbours: below, it blends another surface. */
+const float PureHistoryMin = 0.9;
+/** Half-width of the clamping range, in standard deviations of the neighbouring short averages. */
+const float RectifySigmaScale = 1.5;
+/** Smallest half-width of the clamping range, relative to the mean: keeps a noiseless region from being pinched. */
+const float RectifyMinRelativeSigma = 0.02;
+/** Clamping shift, relative to the half-width of the range, beyond which the long average restarts short. */
+const float RectifyRestartShift = 0.25;
+/** Tolerance on the luminance of the previous image when smoothing, relative to it and absolute. */
+const float SmoothRelativeTolerance = 0.02;
+const float SmoothMinTolerance      = 1.0e-4;
+/** Smallest total weight a smoothed lighting is trusted with. */
+const float SmoothMinWeight = 1.0e-4;
+/** Added before rounding an averaged sample count down, so that an exact count is not lost to rounding errors. */
+const float CountRoundingMargin = 0.01;
+
+/**
+ * @struct FHistorySum
+ * @brief Weighted sum of the records of several pixels.
+ */
+struct FHistorySum
+{
+    vec3 Color;
+    float Moment; /**< Second moment of the luminance of the lighting. */
+    vec3 Fast;
+    float Count;
+    float Purity;
+    float Weight;
+};
+
+/**
+ * @struct FReprojection
+ * @brief What the pixels around the reprojected position hold of the surface looked for.
+ */
+struct FReprojection
+{
+    FHistorySum Tent; /**< Bilinear blend. */
+    FHistorySum Box;  /**< Plain sum, for a pixel whose bilinear footprint holds nothing. */
+    vec3 FastSum;     /**< Sum of the short averages, of their squares, and their number. */
+    vec3 FastSquareSum;
+    float FastCount;
+    vec3 SmoothSum; /**< Lighting blended over a wider footprint, its variance and its weight. */
+    float SmoothVariance;
+    float SmoothWeight;
+};
+
+/* */
+
+FHistorySum MakeHistorySum ()
+{
+    FHistorySum Sum;
+    Sum.Color  = vec3( 0.0 );
+    Sum.Moment = 0.0;
+    Sum.Fast   = vec3( 0.0 );
+    Sum.Count  = 0.0;
+    Sum.Purity = 0.0;
+    Sum.Weight = 0.0;
+    return Sum;
+}
+
+/* */
+
+FReprojection MakeReprojection ()
+{
+    FReprojection Reprojection;
+    Reprojection.Tent           = MakeHistorySum();
+    Reprojection.Box            = MakeHistorySum();
+    Reprojection.FastSum        = vec3( 0.0 );
+    Reprojection.FastSquareSum  = vec3( 0.0 );
+    Reprojection.FastCount      = 0.0;
+    Reprojection.SmoothSum      = vec3( 0.0 );
+    Reprojection.SmoothVariance = 0.0;
+    Reprojection.SmoothWeight   = 0.0;
+    return Reprojection;
+}
+
+/* */
+
+void AddRecord ( inout FHistorySum InOutSum, const FHistoryRecord InRecord, const float InMoment, const float InWeight )
+{
+    InOutSum.Color += InRecord.Color * InWeight;
+    InOutSum.Moment += InMoment * InWeight;
+    InOutSum.Fast += InRecord.Fast * InWeight;
+    InOutSum.Count += InRecord.Count * InWeight;
+    InOutSum.Purity += InRecord.Purity * InWeight;
+    InOutSum.Weight += InWeight;
+}
+
+/* */
+
+/**
+ * @brief Luminance the previous image showed where the pixel's surface was, or -1 when it is not known.
+ */
+float PreviousImageLuminance ( const FSurfaceMatch InMatch, const vec2 InJitter )
+{
+    const vec3 Offset = InMatch.Point - Frame.History.PreviousPosition;
+    vec2 Position;
+    if ( !ProjectOffsetToCamera( Offset, Frame.History.PreviousForward, Frame.History.PreviousRight, Position ) )
+    {
+        return -1.0;
+    }
+    const ivec2 Pixel = ivec2( floor( Position - ( InJitter - 0.5 ) ) );
+    if ( !IsInsideImage( Pixel ) )
+    {
+        return -1.0;
+    }
+    const vec4 Lighting = texelFetch( PreviousLighting, PixelToTexel( Pixel ), 0 );
+    return HasLighting( Lighting ) ? Luminance( Lighting.rgb ) : -1.0;
+}
+
+/* */
+
+/**
+ * @brief Adds one pixel of the past, already known to show the surface.
+ * @param InOffset Distance in pixels, along each axis, from the reprojected position to the centre of that pixel.
+ */
+void AddPixel ( inout FReprojection InOutReprojection,
+                const FHistoryRecord InRecord,
+                const vec3 InNormal,
+                const FPrimarySurface InPrimary,
+                const vec2 InOffset,
+                const float InExpectedLuminance )
+{
+    if ( InRecord.Purity >= PureHistoryMin )
+    {
+        InOutReprojection.FastSum += InRecord.Fast;
+        InOutReprojection.FastSquareSum += InRecord.Fast * InRecord.Fast;
+        InOutReprojection.FastCount += 1.0;
+    }
+
+    const vec3 Lighting  = InRecord.Color;
+    const float Luma     = Luminance( Lighting );
+    const float Variance = Square( InRecord.Deviation );
+    const float Moment   = Variance + Luma * Luma;
+    const vec2 Tent      = max( 1.0 - InOffset, vec2( 0.0 ) );
+    AddRecord( InOutReprojection.Tent, InRecord, Moment, Tent.x * Tent.y );
+    AddRecord( InOutReprojection.Box, InRecord, Moment, 1.0 );
+
+    /**
+     * INFO: First smoothing of the lighting shown, twice as wide as the bilinear footprint. It blends pixels of the
+     *       four slots, which the wide passes of a moving view never do: they stay inside the slot being traced.
+     */
+    const float MeanVariance = Variance / InRecord.Count;
+    const vec2 Kernel        = max( 0.5 - 0.25 * InOffset, vec2( 0.0 ) );
+    float Weight             = Kernel.x * Kernel.y * NormalWeight( InNormal, InPrimary.Normal );
+    if ( InExpectedLuminance >= 0.0 && InRecord.Count >= LightingKnownNoiseCount )
+    {
+        const float Tolerance = Frame.Denoise.LuminanceSigma * sqrt( MeanVariance ) +
+                                SmoothRelativeTolerance * InExpectedLuminance + SmoothMinTolerance;
+        Weight *= exp( -abs( Luma - InExpectedLuminance ) / Tolerance );
+    }
+    InOutReprojection.SmoothSum += Lighting * Weight;
+    InOutReprojection.SmoothVariance += MeanVariance * Weight * Weight;
+    InOutReprojection.SmoothWeight += Weight;
+}
+
+/* */
+
+/**
+ * @brief Adds the pixels of one slot, among the 3x3 around the reprojected position, that showed the surface.
+ * @details The four slots were traced from four different cameras while the view moves, so each is reprojected on
+ *          its own. Together they cover the 3x3 pixels around the position, each slot holding one, two or four.
+ */
+void GatherSlot ( const int InSlot,
+                  const FSurfaceMatch InMatch,
+                  const FPrimarySurface InPrimary,
+                  const vec2 InJitter,
+                  const float InExpectedLuminance,
+                  inout FReprojection InOutReprojection )
+{
+    const FSlotView View = Frame.Slots.Views[InSlot];
+    vec2 Position;
+    if ( !ProjectOffsetToCamera( InMatch.Point - View.Position, View.Forward, View.Right, Position ) )
+    {
+        return;
+    }
+
+    /**
+     * INFO: The jitter moved the ray, not the pixel: what a pixel averages moves like its centre. Reprojecting the
+     *       jittered position instead would shift the image a little at random every frame and blur it.
+     */
+    Position -= InJitter - 0.5;
+
+    const ivec2 Nearest               = ivec2( floor( Position ) );
+    const FPixelDirections Directions = MakePixelDirections( Nearest, View.Forward, View.Right );
+    const ivec2 Origin                = HistoryOrigin( InSlot, Frame.Slots.Copies[InSlot] );
+    const ivec2 Parity                = ( SlotOffset( InSlot ) - Nearest ) & 1;
+    const ivec2 TapCount              = Parity + 1;
+    for ( int Tap = 0; Tap < TapCount.x * TapCount.y; Tap++ )
+    {
+        const ivec2 Offset = ( ivec2( Tap % TapCount.x, Tap / TapCount.x ) * 2 - 1 ) * Parity;
+        const ivec2 Pixel  = Nearest + Offset;
+        if ( !IsInsideImage( Pixel ) )
+        {
+            continue;
+        }
+
+        const ivec2 Texel = Origin + ( Pixel >> 1 );
+        const uint Guide  = imageLoad( HistoryGuide, Texel ).x;
+        if ( !MatchesSurface( InMatch, Guide, View.Position, NeighbourDirection( Directions, vec2( Offset ) ) ) )
+        {
+            continue;
+        }
+
+        const FHistoryRecord Record = UnpackHistory( imageLoad( History, Texel ) );
+        if ( Record.Count > 0.0 )
+        {
+            const vec2 Distance = abs( vec2( Pixel ) + 0.5 - Position );
+            AddPixel( InOutReprojection, Record, SurfaceGuideNormal( Guide ), InPrimary, Distance, InExpectedLuminance );
+        }
+    }
+}
+
+/* */
+
+/**
+ * @brief Holds the reprojected history within what the neighbourhood showed over the last few frames.
+ * @param InOutMaxCount Most samples the history may keep.
+ */
+void RectifyHistory ( inout FReprojection InOutReprojection,
+                      inout FHistoryRecord InOutRecord,
+                      inout float InOutMoment,
+                      inout float InOutMaxCount )
+{
+    const vec3 Mean     = InOutReprojection.FastSum / InOutReprojection.FastCount;
+    const vec3 Variance = max( InOutReprojection.FastSquareSum / InOutReprojection.FastCount - Mean * Mean, vec3( 0.0 ) );
+    const vec3 Sigma    = max( sqrt( Variance ), RectifyMinRelativeSigma * Mean + vec3( LUMEN_MIN_DIVISOR ) );
+    const vec3 RangeMin = max( Mean - RectifySigmaScale * Sigma, vec3( 0.0 ) );
+    const vec3 RangeMax = Mean + RectifySigmaScale * Sigma;
+
+    const vec3 Rectified  = clamp( InOutRecord.Color, RangeMin, RangeMax );
+    const float Shift     = Luminance( abs( Rectified - InOutRecord.Color ) );
+    const float HalfWidth = 0.5 * Luminance( RangeMax - RangeMin );
+    if ( Shift > RectifyRestartShift * HalfWidth )
+    {
+        InOutMaxCount = min( InOutMaxCount, FastHistoryMax );
+    }
+    InOutRecord.Color = Rectified;
+    InOutMoment       = max( InOutMoment, Square( Luminance( Rectified ) ) );
+
+    if ( InOutReprojection.SmoothWeight > 0.0 )
+    {
+        const vec3 Smooth           = InOutReprojection.SmoothSum / InOutReprojection.SmoothWeight;
+        InOutReprojection.SmoothSum = clamp( Smooth, RangeMin, RangeMax ) * InOutReprojection.SmoothWeight;
+    }
+}
+
+/* */
+
+/**
+ * @brief Most samples a pixel keeps while the camera moves.
+ */
+float LimitMovingHistory ( const FSurfaceMatch InMatch,
+                           const FPrimarySurface InPrimary,
+                           const vec3 InDirection,
+                           const float InPurity,
+                           const float InMaxCount )
+{
+    /**
+     * INFO: A reflection slides over its surface when the camera moves: reprojected like the surface, its history
+     *       trails behind. The sharper the reflection, the shorter the history it keeps while the camera moves.
+     */
+    float MaxCount = min( InMaxCount, max( MotionMinHistory, InMaxCount * Square( 1.0 - InPrimary.ViewDependence ) ) );
+
+    /**
+     * INFO: A still camera keeps averaging the pixels on a silhouette, whose jittered rays fall on either side:
+     *       their average blends both surfaces (an emitter and the floor behind it) while their guide only
+     *       stores one. Once the camera moves, a pixel of the floor reprojected there would inherit the emitter at
+     *       the weight of a full history and stamp its rim on the floor, where it then fades over seconds. A
+     *       blended history is kept only in proportion to its purity: enough to smooth the silhouette, too little
+     *       to leave anything behind.
+     */
+    MaxCount = min( MaxCount, floor( mix( MixedHistoryMax, MaxCount, InPurity ) ) );
+
+    /**
+     * INFO: Every surface also reflects through a glossy lobe (even a rough floor shows a highlight under an
+     *       emitter, and a sheen of the sky at grazing angles): that part of its look slides as the direction
+     *       from which the point is seen turns. A bound in frames alone lets a fast camera turn that direction
+     *       by tens of degrees within the history, which then holds highlights and sheen seen from far away
+     *       views: they are left behind as marks, and fade only over seconds once the camera stops. The
+     *       history keeps instead as many samples as fit in a turn proportional to the lobe width.
+     */
+    const vec3 PreviousView = normalize( InMatch.Point - Frame.Slots.Views[Frame.Slots.Slot].Position );
+    const float ViewTurn    = max( length( PreviousView - InDirection ), MotionMinViewTurn );
+    const float GlossCount  = floor( MotionMaxGlossTurn * InPrimary.GlossAlpha / ViewTurn );
+    return min( MaxCount, max( 1.0, GlossCount ) );
+}
+
+/* */
+
+/**
+ * @brief Most samples a pixel keeps while the light moves.
+ * @details A sharp reflection is nearly noiseless: its history keeps a few samples to smooth edges (Trace.comp drops it
+ *          when the sun left it). A glossy surface keeps as little history as its
+ *          look depends on the direction of the light.
+ */
+float LimitRelitHistory ( const FPrimarySurface InPrimary, const float InMaxCount )
+{
+    if ( ShowsSharpLights( InPrimary ) )
+    {
+        return min( InMaxCount, SharpLightingHistory );
+    }
+    return min( InMaxCount, floor( InMaxCount * Square( 1.0 - InPrimary.LightDependence ) ) );
+}
+
+/* */
+
+/**
+ * @brief History of the pixel, ready for its new sample.
+ * @details The sky has none: it is analytic, and every image of a moving view evaluates it over the whole pixel.
+ */
+FHistoryRecord
+ReprojectHistory ( const FRay InRay, const FPrimarySurface InPrimary, const vec2 InJitter, out FReprojection OutReprojection )
+{
+    OutReprojection = MakeReprojection();
+    if ( Frame.History.HistoryCount == 0u || InPrimary.Distance <= 0.0 )
+    {
+        return MakeEmptyHistory();
+    }
+
+    const FSurfaceMatch Match     = MakeSurfaceMatch( InRay, InPrimary );
+    const float ExpectedLuminance = PreviousImageLuminance( Match, InJitter );
+    for ( int Slot = 0; Slot < LUMEN_PT_SLOT_COUNT; Slot++ )
+    {
+        GatherSlot( Slot, Match, InPrimary, InJitter, ExpectedLuminance, OutReprojection );
+    }
+
+    /**
+     * INFO: The bilinear footprint may straddle a silhouette that moved: a pixel just outside it still finds its
+     *       surface a pixel further. Without the wider sum every silhouette pixel restarts from one sample on
+     *       every frame of a camera move and shows as a speckled outline.
+     */
+    const bool bTent      = OutReprojection.Tent.Weight >= HistoryMinWeight;
+    const FHistorySum Sum = bTent ? OutReprojection.Tent : OutReprojection.Box;
+    if ( Sum.Weight <= 0.0 )
+    {
+        return MakeEmptyHistory();
+    }
+
+    FHistoryRecord Record;
+    Record.Color   = Sum.Color / Sum.Weight;
+    Record.Fast    = Sum.Fast / Sum.Weight;
+    Record.Purity  = Sum.Purity / Sum.Weight;
+    float Moment   = Sum.Moment / Sum.Weight;
+    float MaxCount = float( Frame.History.HistoryCount );
+    if ( OutReprojection.FastCount > 0.0 )
+    {
+        RectifyHistory( OutReprojection, Record, Moment, MaxCount );
+    }
+    if ( ( Frame.History.Flags & LUMEN_PT_HISTORY_CAMERA_MOVED ) != 0u )
+    {
+        MaxCount = LimitMovingHistory( Match, InPrimary, InRay.Direction, Record.Purity, MaxCount );
+    }
+    if ( ( Frame.History.Flags & LUMEN_PT_HISTORY_LIGHTING_CHANGED ) != 0u )
+    {
+        MaxCount = LimitRelitHistory( InPrimary, MaxCount );
+    }
+
+    Record.Count = min( floor( Sum.Count / Sum.Weight + CountRoundingMargin ), MaxCount );
+    if ( Record.Count <= 0.0 )
+    {
+        return MakeEmptyHistory();
+    }
+    Record.Deviation = sqrt( max( Moment - Square( Luminance( Record.Color ) ), 0.0 ) );
+    return Record;
+}
+
+/* */
+
+/**
+ * @brief First estimate of the lighting to show: the smoothed history when there is one.
+ */
+vec4 MakeSmoothedLighting ( const FHistoryRecord InRecord, const FReprojection InReprojection )
+{
+    if ( InRecord.Count <= 0.0 )
+    {
+        return MakeEmptyLighting();
+    }
+    if ( InReprojection.SmoothWeight > SmoothMinWeight )
+    {
+        const float Deviation = sqrt( InReprojection.SmoothVariance ) / InReprojection.SmoothWeight;
+        return vec4( min( InReprojection.SmoothSum / InReprojection.SmoothWeight, vec3( LightingMaxStored ) ), Deviation );
+    }
+    return vec4( min( InRecord.Color, vec3( LightingMaxStored ) ), InRecord.Deviation / sqrt( InRecord.Count ) );
+}
+
+/* */
+
+void main ()
+{
+    const ivec2 Cell  = ivec2( gl_GlobalInvocationID.xy );
+    const ivec2 Pixel = Cell * LUMEN_PT_SLOT_SIDE + SlotOffset( Frame.Slots.Slot );
+    if ( !IsInsideImage( Pixel ) )
+    {
+        return;
+    }
+
+    /**
+     * INFO: Same random stream as Trace.comp: both follow the same camera ray.
+     */
+    FRng Rng          = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
+    const vec2 Jitter = PrimaryRayOffset( Rng );
+    const FRay Ray    = GeneratePrimaryRay( vec2( Pixel ) + Jitter );
+    vec3 UnusedSky;
+    const FPrimarySurface Primary = TracePrimarySurface( Ray, UnusedSky );
+
+    FReprojection Reprojection;
+    const FHistoryRecord Record = ReprojectHistory( Ray, Primary, Jitter, Reprojection );
+
+    const ivec2 HistoryTexel = HistoryOrigin( Frame.Slots.Slot, Frame.Slots.NextCopy ) + Cell;
+    const ivec2 Texel        = PixelToTexel( Pixel );
+    imageStore( History, HistoryTexel, PackHistory( Record ) );
+    imageStore( HistoryGuide, HistoryTexel, uvec4( MakePrimaryGuide( Primary, Pixel ) ) );
+    imageStore( OutputAlbedo, Texel, MakeAlbedoTexel( Primary ) );
+    imageStore( OutputLighting, Texel, MakeSmoothedLighting( Record, Reprojection ) );
+}

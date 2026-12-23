@@ -1,0 +1,62 @@
+/**
+ * @file CoarseWavelet.comp
+ * @brief Wider passes of the denoiser, whose taps are 2, 4, 8 then 16 pixels apart.
+ */
+
+#version 460 core
+
+#pragma lumen_kernel CoarseWavelet
+
+/** Block of 16 texels, and the 8 texels the widest step spans on either side. */
+#define LUMEN_PT_WAVELET_MAX_WINDOW_SIDE 32
+
+#include <Lumen/PathTracing/Layout/FrameParams.glsl>
+
+#include <Lumen/PathTracing/Denoise/Wavelet.glsl>
+#include <Lumen/PathTracing/Storage/SlotLayout.glsl>
+
+layout( local_size_x = 16, local_size_y = 16 ) in;
+
+layout( binding = LUMEN_PT_BINDING_LIGHTING_TEXTURE ) uniform sampler2D InputLighting;
+
+layout( binding = LUMEN_PT_BINDING_HISTORY_GUIDE_IMAGE, r32ui ) readonly uniform uimage2D HistoryGuide;
+layout( binding = LUMEN_PT_BINDING_OUTPUT_IMAGE, rgba16f ) writeonly uniform image2D OutputLighting;
+
+/** Radius in texels of the noise measure when this is the first pass: 5x5 taps over 9x9 pixels. */
+const int FirstPassVarianceRadius = 2;
+const int LaneCount               = 256;
+
+void main ()
+{
+    const bool bFirstPass = Frame.Denoise.bFirstPass != 0u;
+
+    FWaveletPass Pass;
+    Pass.Pitch          = LUMEN_PT_SLOT_SIDE;
+    Pass.Spacing        = Frame.Denoise.Step / LUMEN_PT_SLOT_SIDE;
+    Pass.VarianceRadius = bFirstPass ? FirstPassVarianceRadius : 0;
+    const int Margin    = max( Pass.Spacing, Pass.VarianceRadius );
+    Pass.WindowSide     = WaveletBlockSide + 2 * Margin;
+
+    const ivec2 SlotPixel    = SlotOffset( Frame.Slots.Slot );
+    const ivec2 BlockOrigin  = ivec2( gl_WorkGroupID.xy ) * WaveletBlockSide;
+    const ivec2 LastCell     = ( ivec2( Frame.Resolve.InternalExtent ) - 1 - SlotPixel ) / LUMEN_PT_SLOT_SIDE;
+    const ivec2 TextureShift = SlotPixel * SlotExtent();
+    const ivec2 HistoryShift = HistoryOrigin( Frame.Slots.Slot, Frame.Slots.Copies[Frame.Slots.Slot] );
+    for ( int Index = int( gl_LocalInvocationIndex ); Index < Pass.WindowSide * Pass.WindowSide; Index += LaneCount )
+    {
+        const ivec2 Offset = ivec2( Index % Pass.WindowSide, Index / Pass.WindowSide ) - Margin;
+        const ivec2 Cell   = clamp( BlockOrigin + Offset, ivec2( 0 ), LastCell );
+        StoreWindowTexel( Index, texelFetch( InputLighting, TextureShift + Cell, 0 ),
+                          imageLoad( HistoryGuide, HistoryShift + Cell ).x );
+    }
+    barrier();
+
+    const ivec2 Cell  = ivec2( gl_GlobalInvocationID.xy );
+    const ivec2 Pixel = Cell * LUMEN_PT_SLOT_SIDE + SlotPixel;
+    if ( !IsInsideImage( Pixel ) )
+    {
+        return;
+    }
+    const ivec2 Local = ivec2( gl_LocalInvocationID.xy ) + Margin;
+    imageStore( OutputLighting, TextureShift + Cell, FilterWavelet( Pass, Pixel, Local.y * Pass.WindowSide + Local.x ) );
+}
