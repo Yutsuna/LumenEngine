@@ -86,7 +86,8 @@ it cannot close the world.
 A mod is `<exe>/Mods/<Name>/` with `mod.toml` and `Main.lua`. `Lumen.Mod.New { Name = "Rainbow" }` creates one
 from the template, and saving a file reloads it. To ship one with a game, put its directory under the game's
 `Private/Mods/` (packaged beside the executable, reconfigure after adding files);
-`Examples/PathTracingGame/Private/Mods/RainbowSpheres` is the complete example.
+`Examples/PathTracingGame/Private/Mods/PathTracingProps` is the complete example;
+`skills/lua-modding.md` is the mod-author guide (Std API walkthrough and dev-console playground).
 
 ```toml
 Name = "Rainbow"
