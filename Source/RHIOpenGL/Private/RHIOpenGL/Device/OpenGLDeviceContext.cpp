@@ -56,6 +56,8 @@ Lumen::RHIOpenGL::FOpenGLDeviceContext::Create ( const RHI::FRHIAdapterInfo &InA
     return MakeShared<FOpenGLDeviceContext>( static_cast<TSharedRef<FOpenGLContext> &&>( Context ), InAdapter.Capabilities,
                                              InAdapter.Limits, NativeLimits );
 }
+/* */
+
 
 Lumen::RHIOpenGL::FOpenGLDeviceContext::FOpenGLDeviceContext ( TSharedRef<FOpenGLContext> InContext,
                                                                RHI::FRHICapabilities InCapabilities,
@@ -66,41 +68,57 @@ Lumen::RHIOpenGL::FOpenGLDeviceContext::FOpenGLDeviceContext ( TSharedRef<FOpenG
 {
     /* */
 }
+/* */
+
 
 const Lumen::RHIOpenGL::FGLDispatchTable &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetDispatch () const noexcept
 {
     return Context->GetDispatch();
 }
+/* */
+
 
 Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLContext> Lumen::RHIOpenGL::FOpenGLDeviceContext::GetExecutor () const noexcept
 {
     return Context;
 }
+/* */
+
 
 Lumen::RHIOpenGL::FOpenGLWaitState *Lumen::RHIOpenGL::FOpenGLDeviceContext::GetWaitState () const noexcept
 {
     return Context->GetWaitState();
 }
+/* */
+
 
 Lumen::Bool Lumen::RHIOpenGL::FOpenGLDeviceContext::IsUnavailable () const noexcept
 {
     return Status.load() != RHI::ERHIDeviceStatus::Ready or Context->IsDeviceLost();
 }
+/* */
+
 
 const Lumen::RHI::FRHICapabilities &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetCapabilities () const noexcept
 {
     return Capabilities;
 }
+/* */
+
 
 const Lumen::RHI::FRHILimits &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetLimits () const noexcept
 {
     return Limits;
 }
+/* */
+
 
 const Lumen::RHIOpenGL::FOpenGLNativeLimits &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetNativeLimits () const noexcept
 {
     return NativeLimits;
 }
+
+/* */
 
 Lumen::TOptional<Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDeviceContext::GetUnavailableError ( const FStringView InOperation ) const noexcept
@@ -121,29 +139,39 @@ Lumen::RHIOpenGL::FOpenGLDeviceContext::GetUnavailableError ( const FStringView 
 
     return TOptional<RHI::FRHIError>( InOperation.empty() ? Error : Error.WithContext( InOperation ) );
 }
+/* */
+
 
 void Lumen::RHIOpenGL::FOpenGLDeviceContext::MarkLost () noexcept
 {
     RaiseStatusToLost( Status );
     Context->MarkDeviceLost();
 }
+/* */
+
 
 void Lumen::RHIOpenGL::FOpenGLDeviceContext::MarkClosed () noexcept
 {
     RHI::ERHIDeviceStatus Expected = RHI::ERHIDeviceStatus::Ready;
     if ( Status.compare_exchange_strong( Expected, RHI::ERHIDeviceStatus::Closed ) )
     {
-        /* Retire in-flight work before waking host waiters: OnFailure marks the command
-         * lists complete and publishes queue completions (D7 ordering). This is a blocking
-         * round-trip to the executor and must never be called under a ranked lock. */
+        /**
+         * NOTE: Retire in-flight work before waking host waiters: OnFailure marks the command
+         *       lists complete and publishes queue completions (D7 ordering). This is a blocking
+         *       round-trip to the executor and must never be called under a ranked lock.
+         */
         Context->MarkDeviceClosed();
     }
 }
+/* */
+
 
 Lumen::Bool Lumen::RHIOpenGL::FOpenGLDeviceContext::IsDeviceLost () const noexcept
 {
     return Context->IsDeviceLost();
 }
+/* */
+
 
 void Lumen::RHIOpenGL::FOpenGLDeviceContext::DetachDebugSink () noexcept
 {

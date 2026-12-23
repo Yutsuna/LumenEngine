@@ -59,7 +59,7 @@ namespace
 {
 
 /** @return The presentation contract actually delivered by an OpenGL 4.6 context. */
-[[nodiscard]] Lumen::RHI::FRHISwapchainCapabilities MakeSwapchainCapabilities () noexcept
+Lumen::RHI::FRHISwapchainCapabilities MakeSwapchainCapabilities () noexcept
 {
     using Lumen::RHI::ERHIFormat;
     using Lumen::RHI::ERHIPresentMode;
@@ -98,14 +98,19 @@ Lumen::RHIOpenGL::FOpenGLDevice::Create ( const RHI::FRHIAdapterInfo &InAdapter,
     return Device;
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLDevice::AddQueue ( const RHI::ERHIQueueType InType, const UInt32 InIndex ) noexcept
 {
     TSharedRef<FOpenGLQueue> Queue = FOpenGLQueue::Create( NextObjectId(), Context, InType, InIndex );
+
     TrackObject( *Queue );
 
     FQueueEntry QueueEntry = { .Type = InType, .Index = InIndex, .Queue = static_cast<TSharedRef<RHI::IRHIQueue> &&>( Queue ) };
     Queues.push_back( QueueEntry );
 }
+
+/* */
 
 Lumen::RHIOpenGL::FOpenGLDevice::FOpenGLDevice ( TSharedRef<FOpenGLDeviceContext> InContext ) noexcept
     : RHI::FRHIDeviceBase( InContext->GetCapabilities(), InContext->GetLimits(), GetOpenGLBackendTypeTag<FOpenGLDevice>() ),
@@ -114,6 +119,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::FOpenGLDevice ( TSharedRef<FOpenGLDeviceContext
     /* */
 }
 
+/* */
+
 Lumen::RHIOpenGL::FOpenGLDevice::~FOpenGLDevice () noexcept
 {
     Context->DetachDebugSink();
@@ -121,11 +128,17 @@ Lumen::RHIOpenGL::FOpenGLDevice::~FOpenGLDevice () noexcept
     {
         Context->MarkClosed();
     }
-    /* Stop and join while this device still owns the context: otherwise the final
-     * reference can be released on the executor itself and destroy it mid-replay. */
+
+    /**
+     * INFO: Stop and join while this device still owns the context: otherwise the final
+     *       reference can be released on the executor itself and destroy it mid-replay.
+     */
+
     Context->GetExecutor()->Shutdown();
     SetStatus( RHI::ERHIDeviceStatus::Closed );
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLDevice::InjectDeviceLost () noexcept
 {
@@ -135,16 +148,22 @@ void Lumen::RHIOpenGL::FOpenGLDevice::InjectDeviceLost () noexcept
         RHI::ERHIDebugSeverity::Error, RHI::ERHIDebugCategory::General, 0U, "OpenGL device loss was injected." ) );
 }
 
+/* */
+
 Lumen::RHI::ERHIDeviceStatus Lumen::RHIOpenGL::FOpenGLDevice::GetStatus () const noexcept
 {
     return Context->IsDeviceLost() ? RHI::ERHIDeviceStatus::Lost : RHI::FRHIDeviceBase::GetStatus();
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLDevice::WaitIdle () noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "WaitIdle" ) );
     return {};
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIQueue>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::GetQueue ( const RHI::ERHIQueueType InType, const UInt32 InIndex ) noexcept
@@ -167,6 +186,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::GetQueue ( const RHI::ERHIQueueType InType, con
         RHI::MakeRHINotFound( RHI::ERHIErrorCondition::Queue, "Requested OpenGL queue was not created on this device." ) );
 }
 
+/* */
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateBuffer ( const RHI::FRHIBufferDesc &InDesc ) noexcept
 {
@@ -177,6 +198,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateBuffer ( const RHI::FRHIBufferDesc &InDes
     TrackObject( *Buffer );
     return Buffer;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreatePlacedBuffer ( const RHI::FRHIBufferDesc &InDesc,
@@ -192,6 +215,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreatePlacedBuffer ( const RHI::FRHIBufferDesc 
     return Buffer;
 }
 
+/* */
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateTexture ( const RHI::FRHITextureDesc &InDesc ) noexcept
 {
@@ -202,6 +227,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateTexture ( const RHI::FRHITextureDesc &InD
     TrackObject( *Texture );
     return Texture;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreatePlacedTexture ( const RHI::FRHITextureDesc &InDesc,
@@ -217,6 +244,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreatePlacedTexture ( const RHI::FRHITextureDes
     return Texture;
 }
 
+/* */
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITextureView>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateTextureView ( const RHI::FRHITextureViewDesc &InDesc ) noexcept
 {
@@ -227,6 +256,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateTextureView ( const RHI::FRHITextureViewD
     TrackObject( *View );
     return View;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISampler>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateSampler ( const RHI::FRHISamplerDesc &InDesc ) noexcept
@@ -239,6 +270,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateSampler ( const RHI::FRHISamplerDesc &InD
     return Sampler;
 }
 
+/* */
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIHeap>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateHeap ( const RHI::FRHIHeapDesc &InDesc ) noexcept
 {
@@ -249,6 +282,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateHeap ( const RHI::FRHIHeapDesc &InDesc ) 
     TrackObject( *Heap );
     return Heap;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBufferPool>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateBufferPool () noexcept
@@ -267,9 +302,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateBufferPool () noexcept
 
     TSharedRef<FOpenGLBufferPool> Pool =
         MakeShared<FOpenGLBufferPool>( static_cast<decltype( Creator ) &&>( Creator ), NextObjectId() );
+
     TrackObject( *Pool );
     return Pool;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIUploadAllocator>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateUploadAllocator ( const UInt64 InCapacity ) noexcept
@@ -282,9 +320,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateUploadAllocator ( const UInt64 InCapacity
     }
 
     LUMEN_EXPECT( Allocator, FOpenGLUploadAllocator::Create( Context, InCapacity, NextObjectId(), NextObjectId() ) );
+
     TrackObject( *Allocator );
     return Allocator;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIReadbackAllocator>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateReadbackAllocator ( const UInt64 InCapacity ) noexcept
@@ -297,9 +338,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateReadbackAllocator ( const UInt64 InCapaci
     }
 
     LUMEN_EXPECT( Allocator, FOpenGLReadbackAllocator::Create( Context, InCapacity, NextObjectId(), NextObjectId() ) );
+
     TrackObject( *Allocator );
     return Allocator;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITransientResourceAllocator>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateTransientResourceAllocator () noexcept
@@ -307,18 +351,24 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateTransientResourceAllocator () noexcept
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateTransientResourceAllocator" ) );
     TSharedRef<FOpenGLTransientResourceAllocator> Allocator =
         MakeShared<FOpenGLTransientResourceAllocator>( NextObjectId(), Context->GetLimits().MinBufferAlignment );
+
     TrackObject( *Allocator );
     return Allocator;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIDefragmenter>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateDefragmenter () noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateDefragmenter" ) );
     TSharedRef<FOpenGLDefragmenter> Defragmenter = MakeShared<FOpenGLDefragmenter>( Context, NextObjectId() );
+
     TrackObject( *Defragmenter );
     return Defragmenter;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateBindingLayout ( const RHI::FRHIBindingLayoutDesc &InDesc ) noexcept
@@ -326,18 +376,24 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateBindingLayout ( const RHI::FRHIBindingLay
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateBindingLayout" ) );
     LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Layout, FOpenGLBindingLayout::Create( Context, InDesc, NextObjectId() ) );
+
     TrackObject( *Layout );
     return Layout;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateBindingSet ( const TSharedRef<RHI::IRHIBindingLayout> &InLayout ) noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateBindingSet" ) );
     LUMEN_EXPECT( Set, FOpenGLBindingSet::Create( Context, InLayout, NextObjectId() ) );
+
     TrackObject( *Set );
     return Set;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIDescriptorAllocator>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateDescriptorAllocator ( const RHI::FRHIDescriptorAllocatorDesc &InDesc ) noexcept
@@ -345,9 +401,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateDescriptorAllocator ( const RHI::FRHIDesc
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateDescriptorAllocator" ) );
     LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Allocator, FOpenGLDescriptorAllocator::Create( InDesc, NextObjectId() ) );
+
     TrackObject( *Allocator );
     return Allocator;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIShader>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateShader ( const RHI::FRHIShaderDesc &InDesc ) noexcept
@@ -355,9 +414,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateShader ( const RHI::FRHIShaderDesc &InDes
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateShader" ) );
     LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Shader, FOpenGLShader::Create( Context, InDesc, NextObjectId() ) );
+
     TrackObject( *Shader );
     return Shader;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreatePipelineLayout ( const RHI::FRHIPipelineLayoutDesc &InDesc ) noexcept
@@ -365,9 +427,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreatePipelineLayout ( const RHI::FRHIPipelineL
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreatePipelineLayout" ) );
     LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Layout, FOpenGLPipelineLayout::Create( Context, InDesc, NextObjectId() ) );
+
     TrackObject( *Layout );
     return Layout;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipeline>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateGraphicsPipeline ( const RHI::FRHIGraphicsPipelineDesc &InDesc ) noexcept
@@ -375,9 +440,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateGraphicsPipeline ( const RHI::FRHIGraphic
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateGraphicsPipeline" ) );
     LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Pipeline, FOpenGLGraphicsPipeline::Create( Context, InDesc, NextObjectId() ) );
+
     TrackObject( *Pipeline );
     return Pipeline;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipeline>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateComputePipeline ( const RHI::FRHIComputePipelineDesc &InDesc ) noexcept
@@ -385,9 +453,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateComputePipeline ( const RHI::FRHIComputeP
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateComputePipeline" ) );
     LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Pipeline, FOpenGLComputePipeline::Create( Context, InDesc, NextObjectId() ) );
+
     TrackObject( *Pipeline );
     return Pipeline;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipelineCache>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreatePipelineCache ( const RHI::FRHIPipelineCacheDesc &InDesc ) noexcept
@@ -400,6 +471,8 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreatePipelineCache ( const RHI::FRHIPipelineCa
     return Cache;
 }
 
+/* */
+
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHICommandAllocator>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateCommandAllocator ( const RHI::ERHIQueueType InQueueType ) noexcept
 {
@@ -410,9 +483,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateCommandAllocator ( const RHI::ERHIQueueTy
             RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Invalid queue type for a command allocator." ) );
     }
     TSharedRef<FOpenGLCommandAllocator> Allocator = MakeShared<FOpenGLCommandAllocator>( InQueueType, NextObjectId() );
+
     TrackObject( *Allocator );
     return Allocator;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHICommandList>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateCommandList ( const TSharedRef<RHI::IRHICommandAllocator> &InAllocator ) noexcept
@@ -427,9 +503,12 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateCommandList ( const TSharedRef<RHI::IRHIC
 
     LUMEN_EXPECT( List, FOpenGLCommandList::Create( static_cast<TSharedRef<FOpenGLCommandAllocator> &&>( NativeAllocator ),
                                                     Context, NextObjectId() ) );
+
     TrackObject( *List );
     return List;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISemaphore>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateSemaphore ( const RHI::FRHISemaphoreDesc &InDesc ) noexcept
@@ -437,14 +516,18 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateSemaphore ( const RHI::FRHISemaphoreDesc 
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateSemaphore" ) );
     LUMEN_EXPECT( Validation, InDesc.Validate() );
     LUMEN_EXPECT( Semaphore, FOpenGLSemaphore::Create( Context, InDesc, NextObjectId() ) );
+
     TrackObject( *Semaphore );
     return Semaphore;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISwapchain>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateSwapchain ( const RHI::FRHISwapchainDesc &InDesc ) noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateSwapchain" ) );
+
     if ( not Context->GetCapabilities().Supports( RHI::ERHICapabilityFlags::Presentation ) )
     {
         return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Presentation,
@@ -452,16 +535,21 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateSwapchain ( const RHI::FRHISwapchainDesc 
     }
     const RHI::FRHISwapchainCapabilities Negotiated = MakeSwapchainCapabilities();
     LUMEN_EXPECT( Swapchain, FOpenGLSwapchain::Create( Context, InDesc, Negotiated, NextObjectId() ) );
+
     TrackObject( *Swapchain );
     return Swapchain;
 }
+
+/* */
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIQueryPool>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLDevice::CreateQueryPool ( const RHI::FRHIQueryPoolDesc &InDesc ) noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "CreateQueryPool" ) );
     LUMEN_EXPECT( Validation, InDesc.Validate() );
+
     RHI::ERHICapabilityFlags Required = RHI::ERHICapabilityFlags::OcclusionQueries;
+
     if ( InDesc.Type == RHI::ERHIQueryType::Timestamp )
     {
         Required = RHI::ERHICapabilityFlags::TimestampQueries;
@@ -475,7 +563,9 @@ Lumen::RHIOpenGL::FOpenGLDevice::CreateQueryPool ( const RHI::FRHIQueryPoolDesc 
         return TUnexpected(
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Query, "The requested query type was not negotiated." ) );
     }
+
     LUMEN_EXPECT( Pool, FOpenGLQueryPool::Create( Context, InDesc, NextObjectId() ) );
+
     TrackObject( *Pool );
     return Pool;
 }

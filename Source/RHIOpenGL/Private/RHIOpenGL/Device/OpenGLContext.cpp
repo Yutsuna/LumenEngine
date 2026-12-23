@@ -28,6 +28,13 @@
 namespace
 {
 
+/** @brief Pause between two polls of the active fences while they are not expected to signal yet. */
+constexpr Lumen::Float64 FencePollSeconds = 0.0005;
+/** @brief Share of the duration of the last submissions the worker sleeps through before it polls closely. */
+constexpr Lumen::Float64 FenceSleepShare = 0.75;
+
+/* */
+
 struct FTaskLatch
 {
     Lumen::HAL::FPlatformMutex Mutex;
@@ -862,6 +869,9 @@ void Lumen::RHIOpenGL::FOpenGLContext::Worker ( const FStopToken InStopToken ) n
         return;
     }
 
+    UInt64 AwaitedValue         = 0ULL;
+    Float64 AwaitStartSeconds   = 0.0;
+    Float64 TypicalFenceSeconds = 0.0;
     for ( ;; )
     {
         TFunction<void()> Task;
@@ -870,9 +880,8 @@ void Lumen::RHIOpenGL::FOpenGLContext::Worker ( const FStopToken InStopToken ) n
          *       wait predicate: Submit() notifies Wake, but the predicate used to ignore Pending, so a
          *       submission arriving while the worker slept in the timed wait was only picked up at the
          *       10 ms timeout (quantized up to a full Windows timer tick), taxing every frame with up
-         *       to ~15 ms of pure wake latency. While fences are active the wait drops to a poll so
-         *       completion is detected on the next scheduler pass instead of the next timeout; the
-         *       yield below keeps the spin schedulable. Idle (no fences) keeps the timed wait.
+         *       to ~15 ms of pure wake latency. While fences are active this wait only checks for work, and
+         *       the worker pauses below instead. Idle (no fences) keeps the timed wait.
          */
         const Float64 WaitSeconds = ActiveFences.empty() ? 0.01 : 0.0;
         {
@@ -894,15 +903,49 @@ void Lumen::RHIOpenGL::FOpenGLContext::Worker ( const FStopToken InStopToken ) n
         }
         if ( Task )
         {
+            /**
+             * INFO: Submissions accepted before the task was posted are replayed before it runs: a presentation posted
+             *       behind the frame that draws its image must reach GL behind it.
+             */
+            if ( PendingSubmissionCount.load( std::memory_order_acquire ) > 0ULL )
+            {
+                StepScheduler();
+            }
             Task();
         }
 
         StepScheduler();
         PollResetStatus();
 
-        if ( not Task and not ActiveFences.empty() )
+        /**
+         * INFO: Spinning on the fences takes from the GPU the power they share on an integrated chip, but a sleep wakes
+         *       late and leaves the GPU without work. So sleep while another submission is queued behind the oldest one,
+         *       or for most of the time the last one took, and poll closely only after that. A wait in the driver
+         *       (glClientWaitSync with a timeout) is no way out: the AMD Windows driver spins in it, and keeps a thread
+         *       of its own spinning beside.
+         */
+        const UInt64 OldestValue = ActiveFences.empty() ? 0ULL : ActiveFences.front().Submission.Completion.Value;
+        if ( OldestValue != AwaitedValue )
         {
-            FThread::Yield();
+            const Float64 NowSeconds = HAL::FPlatformTime::Seconds();
+            if ( AwaitedValue != 0ULL )
+            {
+                TypicalFenceSeconds = NowSeconds - AwaitStartSeconds;
+            }
+            AwaitStartSeconds = NowSeconds;
+            AwaitedValue      = OldestValue;
+        }
+        else if ( OldestValue != 0ULL and not Task )
+        {
+            const Float64 ElapsedSeconds = HAL::FPlatformTime::Seconds() - AwaitStartSeconds;
+            if ( ActiveFences.size() > 1ULL or ElapsedSeconds < TypicalFenceSeconds * FenceSleepShare - FencePollSeconds )
+            {
+                HAL::FPlatformTime::Sleep( FencePollSeconds );
+            }
+            else
+            {
+                FThread::Yield();
+            }
         }
 
         /**
