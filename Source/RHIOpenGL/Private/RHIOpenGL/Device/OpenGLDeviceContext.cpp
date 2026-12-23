@@ -58,7 +58,6 @@ Lumen::RHIOpenGL::FOpenGLDeviceContext::Create ( const RHI::FRHIAdapterInfo &InA
 }
 /* */
 
-
 Lumen::RHIOpenGL::FOpenGLDeviceContext::FOpenGLDeviceContext ( TSharedRef<FOpenGLContext> InContext,
                                                                RHI::FRHICapabilities InCapabilities,
                                                                RHI::FRHILimits InLimits,
@@ -70,13 +69,11 @@ Lumen::RHIOpenGL::FOpenGLDeviceContext::FOpenGLDeviceContext ( TSharedRef<FOpenG
 }
 /* */
 
-
 const Lumen::RHIOpenGL::FGLDispatchTable &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetDispatch () const noexcept
 {
     return Context->GetDispatch();
 }
 /* */
-
 
 Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLContext> Lumen::RHIOpenGL::FOpenGLDeviceContext::GetExecutor () const noexcept
 {
@@ -84,13 +81,11 @@ Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLContext> Lumen::RHIOpenGL::FOpenGLDev
 }
 /* */
 
-
 Lumen::RHIOpenGL::FOpenGLWaitState *Lumen::RHIOpenGL::FOpenGLDeviceContext::GetWaitState () const noexcept
 {
     return Context->GetWaitState();
 }
 /* */
-
 
 Lumen::Bool Lumen::RHIOpenGL::FOpenGLDeviceContext::IsUnavailable () const noexcept
 {
@@ -98,20 +93,17 @@ Lumen::Bool Lumen::RHIOpenGL::FOpenGLDeviceContext::IsUnavailable () const noexc
 }
 /* */
 
-
 const Lumen::RHI::FRHICapabilities &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetCapabilities () const noexcept
 {
     return Capabilities;
 }
 /* */
 
-
 const Lumen::RHI::FRHILimits &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetLimits () const noexcept
 {
     return Limits;
 }
 /* */
-
 
 const Lumen::RHIOpenGL::FOpenGLNativeLimits &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetNativeLimits () const noexcept
 {
@@ -141,14 +133,12 @@ Lumen::RHIOpenGL::FOpenGLDeviceContext::GetUnavailableError ( const FStringView 
 }
 /* */
 
-
 void Lumen::RHIOpenGL::FOpenGLDeviceContext::MarkLost () noexcept
 {
     RaiseStatusToLost( Status );
     Context->MarkDeviceLost();
 }
 /* */
-
 
 void Lumen::RHIOpenGL::FOpenGLDeviceContext::MarkClosed () noexcept
 {
@@ -165,13 +155,11 @@ void Lumen::RHIOpenGL::FOpenGLDeviceContext::MarkClosed () noexcept
 }
 /* */
 
-
 Lumen::Bool Lumen::RHIOpenGL::FOpenGLDeviceContext::IsDeviceLost () const noexcept
 {
     return Context->IsDeviceLost();
 }
 /* */
-
 
 void Lumen::RHIOpenGL::FOpenGLDeviceContext::DetachDebugSink () noexcept
 {
