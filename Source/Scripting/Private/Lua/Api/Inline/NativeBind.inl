@@ -62,12 +62,12 @@ template <auto InFunction>
 Lumen::Script::TScriptResult<Lumen::Script::FValue>
 Lumen::Lua::TNativeFunction<InFunction>::CallBody ( lua_State *const InState ) noexcept
 {
-    using FArguments =  TNativeFunctionTraits<decltype( InFunction )>::FArguments;
-    using FResult    =  TNativeFunctionTraits<decltype( InFunction )>::FResult;
+    using FArguments = TNativeFunctionTraits<decltype( InFunction )>::FArguments;
+    using FResult    = TNativeFunctionTraits<decltype( InFunction )>::FResult;
 
     constexpr USize Arity = std::tuple_size_v<FArguments>;
     const Int32 Count     = lua_gettop( InState );
-    if ( std::cmp_not_equal(Count , Arity) )
+    if ( std::cmp_not_equal( Count, Arity ) )
     {
         return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments,
                                           std::format( "expected {} argument(s), got {}", Arity, Count ) );
