@@ -60,27 +60,21 @@ assembler consumes `IRenderFeatureHost`.
   generic program. The scan, the per-stage compile (`CompileStages`), the graphics-set registration
   (`RegisterGraphicsSet`, shared with `LoadProgram`) and the inline-block check
   (`DescribeInlineBlockViolation`, shared with `ValidatePathTracingShaderProgram`) are the single
-  implementation the path tracing loader also uses; only its three-stage split (the accumulation
-  pixel stage is the one reading storage buffers) and sampler/scene-buffer contract stay specific.
+  implementation the path tracing loader also uses; only its kernels and its sampler/image/scene-buffer contract stay
+  specific.
   Directory enumeration and existence checks go through the injected `IFileSystem`, so tests run on
   `FMemoryFileSystem`.
-- `LoadPathTracingShaderSet` compiles the engine's three-stage path tracing
-  program (fullscreen vertex, trace pixel with six scene SSBOs + three history
-  samplers, post pixel with three samplers) from a
-  declarative `FPathTracingProgramDesc`: stages come from `StageFiles` or are
-  scanned under `ProgramsDirectory` and classified strictly by compiled stage and
-  reflected storage-buffer bindings — zero shader filenames in consumer C++.
-  Each stage is compiled through `FShaderCompiler` (include expansion, define
-  prelude, reflection), then `ValidatePathTracingShaderProgram` pins the contract
-  against Renderer's public constants (`FRenderPathTracingShaderSet`:
-  entry points, one shared inline block named `LumenPathTracingFrame` instanced
-  `Frame` at binding 0 sized at least `ExpectedInlineConstantBytes`, exactly
-  `ExpectedSceneBufferCount` storage buffers with unique slots on the accumulate
-  stage, none on resolve, exactly `AccumulateTextureCount` (3) and
-  `ResolveTextureCount` (3) samplers with distinct units per pixel stage
-  (`ValidateStageSamplers`)). The result is a compiled `FRenderPathTracingShaderSet`
-  (bytecode, format, inline size, sorted scene-buffer slots, sorted
-  `AccumulateTextureSlots`/`ResolveTextureSlots`); Renderer consumes it as data
+- `LoadPathTracingShaderSet` compiles the engine's path tracing program (fullscreen vertex, present pixel and one
+  compute stage per `EPathTracingKernel`) from a declarative `FPathTracingProgramDesc`: stages come from `StageFiles`
+  or are scanned under `ProgramsDirectory`, and are classified by compiled stage and, for compute, by the kernel they
+  declare with `#pragma lumen_kernel <Name>` — zero shader filenames in consumer C++. An unknown, missing or repeated
+  kernel is an error that names it. Each stage is compiled through `FShaderCompiler` (include expansion, define
+  prelude, reflection), then `ValidatePathTracingShaderProgram` pins the contract against Renderer's public constants
+  (`FRenderPathTracingShaderSet`: entry points, one shared inline block named `LumenPathTracingFrame` instanced
+  `Frame` at binding 0 sized at least `ExpectedInlineConstantBytes`, `ExpectedSceneBufferCount` storage buffers in the
+  kernels that trace rays and none in the others, samplers and storage images inside the units of the target layout).
+  The result is a compiled `FRenderPathTracingShaderSet` (bytecode, format, inline size, sorted scene-buffer slots);
+  Renderer consumes it as data
   and never loads GLSL itself. Registered under `FindPathTracingShaderSet` with
   merged `FindDependencies`.
 - The engine forward header `<Lumen/Forward.glsl>` belongs to the `Shaders`
@@ -95,7 +89,8 @@ assembler consumes `IRenderFeatureHost`.
 - `#line` uses core GLSL syntax `#line <n> <source-string-id>`;
   `FShaderPreprocessOutput::SourceStringTable` decodes ids back to virtual
   paths when an info-log is parsed.
-- Reflection recognises `layout(binding = N) uniform [precision] sampler2D Name;`
+- Reflection recognises `layout(binding = N) uniform [precision] sampler2D Name;`, storage images
+  (`layout(binding = N, format) [access] uniform image2D Name;`)
   and the block named `LumenForward` (named constant in `ShaderUniformBlock.cpp`). Its
   std140 size (aligned to 16) becomes `FShaderResourceTable::InlineConstantBytes`, and
   its instance identifier and layout binding are recorded next to the size
