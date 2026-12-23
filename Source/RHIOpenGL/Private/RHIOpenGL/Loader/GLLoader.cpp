@@ -48,7 +48,7 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
            GetProgramInfoLog != nullptr and UseProgram != nullptr and UniformBlockBinding != nullptr and
            ShaderStorageBlockBinding != nullptr and GetProgramResourceIndex != nullptr and ProgramUniform1i != nullptr and
            GetUniformLocation != nullptr and BindBufferBase != nullptr and BindBufferRange != nullptr and
-           BindTextureUnit != nullptr and BindSampler != nullptr and MemoryBarrier != nullptr and
+           BindTextureUnit != nullptr and BindSampler != nullptr and BindImageTexture != nullptr and MemoryBarrier != nullptr and
            CreateVertexArrays != nullptr and DeleteVertexArrays != nullptr and BindVertexArray != nullptr and
            VertexArrayAttribFormat != nullptr and VertexArrayAttribBinding != nullptr and EnableVertexArrayAttrib != nullptr and
            VertexArrayBindingDivisor != nullptr and VertexArrayVertexBuffer != nullptr and VertexArrayElementBuffer != nullptr and
@@ -64,10 +64,11 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
            CopyImageSubData != nullptr and CreateQueries != nullptr and DeleteQueries != nullptr and BeginQuery != nullptr and
            EndQuery != nullptr and QueryCounter != nullptr and GetQueryObjectuiv != nullptr and GetQueryObjectui64v != nullptr and
            GetQueryiv != nullptr and FenceSync != nullptr and DeleteSync != nullptr and ClientWaitSync != nullptr and
-           Flush != nullptr and NamedBufferSubData != nullptr and BlendColor != nullptr and BlendEquationSeparatei != nullptr and
-           BlendFuncSeparatei != nullptr and ColorMaski != nullptr and Enablei != nullptr and Disablei != nullptr and
-           PolygonOffset != nullptr and CullFace != nullptr and FrontFace != nullptr and StencilFunc != nullptr and
-           BindBuffer != nullptr and GetBufferSubData != nullptr and GetTextureImage != nullptr and BlitFramebuffer != nullptr;
+           WaitSync != nullptr and Flush != nullptr and NamedBufferSubData != nullptr and BlendColor != nullptr and
+           BlendEquationSeparatei != nullptr and BlendFuncSeparatei != nullptr and ColorMaski != nullptr and
+           Enablei != nullptr and Disablei != nullptr and PolygonOffset != nullptr and CullFace != nullptr and
+           FrontFace != nullptr and StencilFunc != nullptr and BindBuffer != nullptr and GetBufferSubData != nullptr and
+           GetTextureImage != nullptr and BlitFramebuffer != nullptr;
 }
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
@@ -83,6 +84,7 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
     ResolveProcedure( OutDispatch.FenceSync, InContext, "glFenceSync" );
     ResolveProcedure( OutDispatch.DeleteSync, InContext, "glDeleteSync" );
     ResolveProcedure( OutDispatch.ClientWaitSync, InContext, "glClientWaitSync" );
+    ResolveProcedure( OutDispatch.WaitSync, InContext, "glWaitSync" );
     ResolveProcedure( OutDispatch.Flush, InContext, "glFlush" );
     ResolveProcedure( OutDispatch.DebugMessageCallback, InContext, "glDebugMessageCallback" );
     ResolveProcedure( OutDispatch.DebugMessageControl, InContext, "glDebugMessageControl" );
@@ -128,6 +130,7 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
     ResolveProcedure( OutDispatch.BindBufferRange, InContext, "glBindBufferRange" );
     ResolveProcedure( OutDispatch.BindTextureUnit, InContext, "glBindTextureUnit" );
     ResolveProcedure( OutDispatch.BindSampler, InContext, "glBindSampler" );
+    ResolveProcedure( OutDispatch.BindImageTexture, InContext, "glBindImageTexture" );
     ResolveProcedure( OutDispatch.MemoryBarrier, InContext, "glMemoryBarrier" );
 
     ResolveProcedure( OutDispatch.CreateVertexArrays, InContext, "glCreateVertexArrays" );

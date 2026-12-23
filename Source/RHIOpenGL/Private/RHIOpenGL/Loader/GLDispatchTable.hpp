@@ -31,6 +31,7 @@ namespace RHIOpenGL
         TGLFenceSync FenceSync                           = nullptr;
         TGLDeleteSync DeleteSync                         = nullptr;
         TGLClientWaitSync ClientWaitSync                 = nullptr;
+        TGLWaitSync WaitSync                             = nullptr;
         TGLFlush Flush                                   = nullptr;
         TGLDebugMessageCallback DebugMessageCallback     = nullptr;
         TGLDebugMessageControl DebugMessageControl       = nullptr;
@@ -77,6 +78,7 @@ namespace RHIOpenGL
         TGLBindBufferRange BindBufferRange                     = nullptr;
         TGLBindTextureUnit BindTextureUnit                     = nullptr;
         TGLBindSampler BindSampler                             = nullptr;
+        TGLBindImageTexture BindImageTexture                   = nullptr;
         TGLMemoryBarrier MemoryBarrier                         = nullptr;
 
         /* Vertex array objects. */

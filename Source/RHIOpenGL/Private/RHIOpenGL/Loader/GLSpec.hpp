@@ -172,10 +172,14 @@ namespace RHIOpenGL
     inline constexpr GLbitfield GlTextureFetchBarrierBit       = 0x00000008U;
     inline constexpr GLbitfield GlShaderImageAccessBarrierBit  = 0x00000020U;
     inline constexpr GLbitfield GlCommandBarrierBit            = 0x00000040U;
+    inline constexpr GLbitfield GlTextureUpdateBarrierBit      = 0x00000100U;
     inline constexpr GLbitfield GlBufferUpdateBarrierBit       = 0x00000200U;
     inline constexpr GLbitfield GlFramebufferBarrierBit        = 0x00000400U;
     inline constexpr GLbitfield GlShaderStorageBarrierBit      = 0x00002000U;
     inline constexpr GLbitfield GlClientMappedBufferBarrierBit = 0x00004000U;
+
+    /* Image units (core 4.6). */
+    inline constexpr GLenum GlReadWrite = 0x88BAU;
 
     /* Framebuffer, clearing, drawing and fixed-function state (core 4.6). */
     inline constexpr GLenum GlDrawFramebuffer        = 0x8CA9U;
@@ -214,6 +218,7 @@ namespace RHIOpenGL
     inline constexpr GLenum GlSyncTimeoutExpired       = 0x911BU;
     inline constexpr GLenum GlSyncWaitFailed           = 0x911DU;
     inline constexpr GLbitfield GlSyncFlushCommandsBit = 0x00000001U;
+    inline constexpr GLuint64 GlTimeoutIgnored         = 0xFFFFFFFFFFFFFFFFULL;
 
     /** INFO: KHR_debug message routing (core 4.6). */
     inline constexpr GLenum GlDebugOutput         = 0x92E0U;
@@ -260,6 +265,7 @@ namespace RHIOpenGL
     using TGLFenceSync              = GLsync ( * )( GLenum, GLbitfield );
     using TGLDeleteSync             = void ( * )( GLsync );
     using TGLClientWaitSync         = GLenum ( * )( GLsync, GLbitfield, GLuint64 );
+    using TGLWaitSync               = void ( * )( GLsync, GLbitfield, GLuint64 );
     using TGLFlush                  = void ( * )();
     using TGLDebugProc              = void ( * )( GLenum, GLenum, GLuint, GLenum, GLsizei, const AnsiChar *, const void * );
     using TGLDebugMessageCallback   = void ( * )( TGLDebugProc, const void * );
@@ -308,6 +314,7 @@ namespace RHIOpenGL
     using TGLBindBufferRange           = void ( * )( GLenum, GLuint, GLuint, GLintptr, GLsizeiptr );
     using TGLBindTextureUnit           = void ( * )( GLuint, GLuint );
     using TGLBindSampler               = void ( * )( GLuint, GLuint );
+    using TGLBindImageTexture          = void ( * )( GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum );
     using TGLMemoryBarrier             = void ( * )( GLbitfield );
 
     /* Vertex array objects (core 4.6 DSA). */
