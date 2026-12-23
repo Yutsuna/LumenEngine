@@ -193,8 +193,12 @@ still the seam its tests drive with a fake language, but nothing else is promise
   - `Lumen.<Namespace>.<Event>:Subscribe( function )` observes an event and returns a subscription with
     `Unsubscribe()` and `IsActive()` (a script object like any other: `FLuaSubscription`); it ends with the context.
   - `Lumen.List( [Namespace] )` and `Lumen.Describe( "Namespace.Function" )` explore what the script may use.
-  - Any other `Lumen.<Name>` is loaded as a script of the search roots: the standard library
-    (`Content/Lumen/Scripts/Std`, for example `Lumen.Maths`).
+  - `Lumen.Maths` is a **native C++ table** installed directly on `Lumen` by `InstallApi`
+    (`Lua/Api/NativeMaths.cpp` over `Lua/Api/NativeBind.*`): it is a raw field of `Lumen`, so it never hits
+    `__index` or `require`. It binds `Lumen::Maths` functions by pointer via `Bind<&Fn>( "Name" )` (free functions,
+    static methods and member functions invoked through `Lumen::Invoke` with `FromValue`/`ToValue`).
+  - Any other `Lumen.<Name>` (not a bus namespace and not already a raw field) is loaded via `require` from the
+    search roots (`StdLibraryDirectory` plus the context's roots).
   - Permissions are the ones of the mod (`Capabilities`, session grants), checked at the single point in
     `FScriptApi`. A refusal, an unknown name or a bad payload is a Lua error whose value is a table
     `{ Code = "PermissionDenied", Message = "...", [1] = code, [2] = message }` with a `__tostring`.
@@ -269,9 +273,12 @@ folder never includes a higher one). One file holds one responsibility; none exc
 `LuaContextTests` (values, `Evaluate` (expression first, statements otherwise, a call that fails runs once), errors with traceback, `print`, hooks, instruction and memory budgets including the
 `pcall`/coroutine escapes, sandbox, `load`, `require`), `LuaApiTests` (request, command, event, `Unsubscribe`,
 release with the context, a failing callback, payload errors with their path, permissions and the error object a
-script catches, grants, `List`/`Describe`, the standard library, objects and their release, **10 000 errors raised
-from thunks**), `LuaStdTests` (the matrices of `Lumen.Maths` are those of the engine). `ScriptingModuleTests` checks that
-the provider registers Lua and that its contexts run. `LuaTestSupport.hpp` is the engine side (one topic per contract, a
+script catches, grants, `List`/`Describe`, script modules through `require`, objects and their release, **10 000 errors raised
+from thunks**), `LuaStdTests` (native `Lumen.Maths` matrices/vectors/scalars equal `Maths::` with no Lua file loaded, and
+`Std/Maths.lua` declares exactly the native table's keys). `ScriptingModuleTests` checks that
+the provider registers Lua and that its contexts run. `Integration/Scripting/LuaStdApiTests.cpp` checks that every
+namespace `Std/*.lua` declares exactly the live bus topics and reflected payload fields of that namespace on a real
+headless `FEngineRuntime`. `LuaTestSupport.hpp` is the engine side (one topic per contract, a
 lease object) and the fixture.
 
 ## Lua known limits
@@ -284,7 +291,9 @@ lease object) and the fixture.
   `BudgetExceeded`, and the console's context goes on.
 - A mod exposes functions in its own Lua context; it cannot inject globals into the console context. Attach
   the mod or target it explicitly with `Scripting.Execute`.
-- The Std library has `Maths` only.
+- LSP `---@meta` files in `Scripts/Std` are human-maintained and CI-checked against live namespaces (`Maths`, `World`,
+  `Mod`, `Scripting`, `Renderer`, `Input`, `Environment`, `Orbit`, `Runtime`, `Frame`, `Shader`). Optional-plugin topics
+  (`Overlay`, `Console`) are still reachable at runtime through the bus but have no `Std` file yet.
 
 ## Known limits
 

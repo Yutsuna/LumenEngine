@@ -102,7 +102,7 @@ function OnLoad ()
         Geometry = Lumen.Renderer.CreatePrimitive { Shape = "Sphere", Size = { 1, 1, 1 } },
         Material = Lumen.Renderer.CreateMaterial { Surface = { BaseColor = { 1, 0.2, 0.2 } } },
     }
-    Ball = World:Spawn("StaticActor", { Transform = Lumen.Maths.Translate(0, 1, 0), Mesh = Mesh })
+    Ball = World:Spawn("StaticActor", { Transform = Lumen.Maths.Translate { 0, 1, 0 }, Mesh = Mesh })
 end
 
 function Pop ()
