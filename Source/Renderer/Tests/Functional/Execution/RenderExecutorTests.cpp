@@ -89,6 +89,34 @@ namespace
         }
     };
 
+    /** @brief Handler whose first command leaves work that takes several idle calls to end. */
+    class FInFlightHandler final : public IRenderCommandHandler
+    {
+    public:
+
+        static constexpr UInt32 IdleCallCount = 5U;
+
+        void HandleRenderCommand ( const FRenderCommand &, FRenderFrameStatus & ) noexcept override
+        {
+            RemainingCalls = IdleCallCount;
+        }
+
+        [[nodiscard]] Bool HandleIdle ( FRenderFrameStatus &InOutStatus ) noexcept override
+        {
+            if ( RemainingCalls == 0U )
+            {
+                return false;
+            }
+            --RemainingCalls;
+            ++InOutStatus.PresentCount;
+            return RemainingCalls > 0U;
+        }
+
+    private:
+
+        UInt32 RemainingCalls = 0U;
+    };
+
     [[nodiscard]] FRenderCommand MakeFrame ( const UInt64 InFrameIndex ) noexcept
     {
         return FRenderCommand::MakeRender( FRenderFrameRequest{ .FrameIndex = InFrameIndex, .SnapshotSequence = InFrameIndex } );
@@ -134,6 +162,24 @@ LUMEN_TEST( FRenderExecutor, DrainsQueuedCommandsBeforeStop )
     {
         LUMEN_CHECK_EQ( Handler.HandledFrames[Index], static_cast<UInt64>( Index + 1ULL ) );
     }
+}
+
+LUMEN_TEST( FRenderExecutor, FollowsWorkInFlightWithoutAnotherCommand )
+{
+    FRenderExecutor Executor;
+    FInFlightHandler Handler;
+    LUMEN_CHECK_HAS_VALUE( Executor.Start( FRenderExecutorDesc{ .CommandCapacity = 4ULL }, Handler ) );
+    LUMEN_CHECK_HAS_VALUE( Executor.Enqueue( MakeFrame( 1ULL ) ) );
+
+    for ( USize Spins = 0ULL; Spins < 20000000ULL and Executor.GetStatus().PresentCount < FInFlightHandler::IdleCallCount;
+          ++Spins )
+    {
+        FThread::Yield();
+        Executor.SwapStatusBuffers();
+    }
+    LUMEN_CHECK_EQ( Executor.GetStatus().PresentCount, static_cast<UInt64>( FInFlightHandler::IdleCallCount ) );
+    Executor.RequestStop();
+    Executor.Join();
 }
 
 LUMEN_TEST( FRenderExecutor, OneThreadConsumesEveryCommand )

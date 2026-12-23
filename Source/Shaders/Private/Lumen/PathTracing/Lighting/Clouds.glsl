@@ -11,13 +11,11 @@
 
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/Noise/GradientNoise.glsl>
+#include <Lumen/PathTracing/Integrator/Camera.glsl>
+#include <Lumen/PathTracing/Lighting/CloudNoise.glsl>
 
 /** Metres covered by one cell of the base noise octave. */
 const float CloudsMetresPerCell = 500.0;
-
-/** Cells after which the base octave repeats. */
-const float CloudsBasePeriodCells = 8.0;
 
 /**
  * Metres after which the whole pattern repeats. The CPU must wrap FCloudParams.WindOffset by a multiple
@@ -25,11 +23,10 @@ const float CloudsBasePeriodCells = 8.0;
  */
 const float CloudsTileMetres = CloudsBasePeriodCells * CloudsMetresPerCell;
 
-const float CloudsMinElevation       = 0.02;  /**< Rays flatter than this never reach the layer. */
-const float CloudsHorizonFadeEnd     = 0.15;  /**< Elevation (sine) above which the layer is fully visible. */
-const float CloudsMaxSlantFactor     = 8.0;   /**< Bound on the slab path length, in slab thicknesses. */
-const float CloudsLogisticSlope      = 1.702; /**< Logistic approximation of the standard normal CDF. */
-const float CloudsEdgeSoftness       = 0.2;   /**< Width of the cloud edge, in covered-fraction units. */
+const float CloudsMinElevation       = 0.02; /**< Rays flatter than this never reach the layer. */
+const float CloudsHorizonFadeEnd     = 0.15; /**< Elevation (sine) above which the layer is fully visible. */
+const float CloudsMaxSlantFactor     = 8.0;  /**< Bound on the slab path length, in slab thicknesses. */
+const float CloudsEdgeSoftness       = 0.2;  /**< Width of the cloud edge, in covered-fraction units. */
 const float CloudsExtinctionPerMetre = 2.5e-3;
 const float CloudsAlbedo             = 0.9;
 const float CloudsSunWrap            = 0.2; /**< Keeps the layer lit while the sun nears the horizon. */
@@ -37,55 +34,69 @@ const float CloudsPhaseBase          = 1.2;
 const float CloudsPhaseGlow          = 1.6; /**< Forward-scattering lining around the sun. */
 const float CloudsPhaseExponent      = 8.0;
 const float CloudsDenseShadowing     = 0.65; /**< Sunlight kept by the shaded core of an opaque cloud. */
+const int CloudsFootprintReads       = 4;    /**< Places read across a pixel that one ray stands for. */
+const int CloudsWideReads            = 16;   /**< Places read across a wider cone, such as that of a mirror. */
+const float CloudsGoldenRatio        = 0.618034;
+const float CloudsWideFootprints     = 1.5; /**< Cones wider than this many pixels are wide. */
 
 /* */
 
 /**
- * @brief Covered share of the layer seen along InDirection from InOrigin, in [0, 1], before extinction.
- * @details The warped noise is standardised and mapped through the normal CDF, so the fraction of the sky
- *          that is covered matches Frame.Clouds.Coverage whatever the noise statistics.
+ * @brief Opacity of the layer at one place, in [0, 1]: Beer-Lambert over the slanted slab path.
+ * @param InTilePosition Place on the layer, in tiles.
+ * @param InSlantFactor Length of the path through the slab, in slab thicknesses.
  */
-float CloudsCoverageMask ( const vec3 InOrigin, const vec3 InDirection )
+float CloudsOpacityAt ( const vec2 InTilePosition, const float InSlantFactor )
 {
-    const float DistanceToBase = ( Frame.Clouds.Altitude - InOrigin.y ) / InDirection.y;
-    const float DistanceToTop  = ( Frame.Clouds.Altitude + Frame.Clouds.Thickness - InOrigin.y ) / InDirection.y;
-    const float DistanceToMid  = max( 0.5 * ( DistanceToBase + DistanceToTop ), 0.0 );
-    const vec3 MidPoint        = InOrigin + InDirection * DistanceToMid;
-
-    const vec2 NoiseCoordinate =
-        ( MidPoint.xz + vec2( Frame.Clouds.WindOffset ) ) / CloudsMetresPerCell + vec2( Frame.Clouds.SeedOffset );
-    const float Standardised = WarpedGradientNoiseTiled( NoiseCoordinate, CloudsBasePeriodCells ) / WarpedGradientNoiseDeviation;
-    const float CoveredRank  = 1.0 / ( 1.0 + exp( -CloudsLogisticSlope * Standardised ) );
-    const float Threshold    = 1.0 - Frame.Clouds.Coverage;
-    return smoothstep( Threshold - 0.5 * CloudsEdgeSoftness, Threshold + 0.5 * CloudsEdgeSoftness, CoveredRank );
+    const float Rank      = textureLod( CloudNoise, InTilePosition, 0.0 ).r;
+    const float Threshold = 1.0 - Frame.Clouds.Coverage;
+    const float Mask      = smoothstep( Threshold - 0.5 * CloudsEdgeSoftness, Threshold + 0.5 * CloudsEdgeSoftness, Rank );
+    return 1.0 - exp( -CloudsExtinctionPerMetre * Frame.Clouds.Density * Mask * Frame.Clouds.Thickness * InSlantFactor );
 }
 
 /* */
 
 /**
  * @brief Opacity of the layer seen along InDirection from InOrigin, in [0, 1].
- * @details Beer-Lambert over the slanted slab path, faded out near the horizon where the noise would alias.
+ * @details Faded out near the horizon, where the noise would alias.
+ * @param InConeAngle Width of what the ray stands for, at a distance of one: the layer is averaged over it. 0 for one ray
+ *        among many, whose average does the same.
  */
-float CloudsOpacity ( const vec3 InOrigin, const vec3 InDirection )
+float CloudsOpacity ( const vec3 InOrigin, const vec3 InDirection, const float InConeAngle )
 {
-    if ( Frame.Clouds.Coverage <= 0.0 || Frame.Clouds.Density <= 0.0 )
-    {
-        return 0.0;
-    }
-    if ( InDirection.y < CloudsMinElevation )
+    if ( Frame.Clouds.Coverage <= 0.0 || Frame.Clouds.Density <= 0.0 || InDirection.y < CloudsMinElevation )
     {
         return 0.0;
     }
 
-    const float Mask = CloudsCoverageMask( InOrigin, InDirection );
-    if ( Mask <= 0.0 )
-    {
-        return 0.0;
-    }
+    const float MiddleHeight = Frame.Clouds.Altitude + 0.5 * Frame.Clouds.Thickness;
+    const float Distance     = max( ( MiddleHeight - InOrigin.y ) / InDirection.y, 0.0 );
+    const vec2 Metres        = InOrigin.xz + InDirection.xz * Distance + vec2( Frame.Clouds.WindOffset );
+    const vec2 Middle        = Metres / CloudsTileMetres + vec2( Frame.Clouds.SeedOffset ) / CloudsBasePeriodCells;
     const float SlantFactor  = min( 1.0 / InDirection.y, CloudsMaxSlantFactor );
-    const float OpticalDepth = CloudsExtinctionPerMetre * Frame.Clouds.Density * Mask * Frame.Clouds.Thickness * SlantFactor;
     const float HorizonFade  = smoothstep( CloudsMinElevation, CloudsHorizonFadeEnd, InDirection.y );
-    return ( 1.0 - exp( -OpticalDepth ) ) * HorizonFade;
+    if ( InConeAngle <= 0.0 )
+    {
+        return CloudsOpacityAt( Middle, SlantFactor ) * HorizonFade;
+    }
+
+    /**
+     * INFO: Near the horizon a pixel covers a strip of the layer, many times longer than wide. The average is taken over
+     *       opacities: averaging the noise first would erase the clouds smaller than the strip.
+     */
+    const float Width = Distance * InConeAngle / CloudsTileMetres;
+    const vec2 Away   = InDirection.xz * inversesqrt( max( dot( InDirection.xz, InDirection.xz ), LUMEN_NEARLY_ZERO ) );
+    const vec2 StepX  = vec2( -Away.y, Away.x ) * Width;
+    const vec2 StepY  = Away * ( Width / InDirection.y );
+    const int Reads   = InConeAngle > CloudsWideFootprints * PixelFootprint() ? CloudsWideReads : CloudsFootprintReads;
+    float Opacity     = 0.0;
+    for ( int Read = 0; Read < Reads; Read++ )
+    {
+        const float Order = float( Read ) + 0.5;
+        const vec2 Place  = vec2( fract( Order * CloudsGoldenRatio ), Order / float( Reads ) ) - 0.5;
+        Opacity += CloudsOpacityAt( Middle + StepX * Place.x + StepY * Place.y, SlantFactor );
+    }
+    return Opacity * HorizonFade / float( Reads );
 }
 
 /* */

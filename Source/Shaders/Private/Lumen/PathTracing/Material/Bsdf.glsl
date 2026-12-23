@@ -32,6 +32,8 @@ const float BsdfMinLightSamplingAlpha = 4.0e-3;
 
 /** Smallest albedo used to demodulate radiance, so that dark surfaces do not amplify their noise without bound. */
 const float BsdfMinDemodulationAlbedo = 0.02;
+/** Light a dielectric reflects at grazing angles, relative to what lights its diffuse base: a sky beside a sun. */
+const float BsdfSheenShare = 0.15;
 
 /**
  * @brief Whether next-event estimation can contribute at this surface: it has a lobe broad enough to be
@@ -158,14 +160,20 @@ FBsdfSample BsdfSample (
 /**
  * @brief Colour that multiplies the incoming light at this surface: what the denoiser divides radiance by
  *        so that it filters illumination only and never blurs the surface colour itself.
+ * @details It follows the angle the surface is seen at: a floor loses most of its diffuse light at grazing angles, where
+ *          it reflects instead. Lighting kept from another view would otherwise show the brightness of that view.
  */
-vec3 BsdfDemodulationAlbedo ( const FSurface InSurface )
+vec3 BsdfDemodulationAlbedo ( const FSurface InSurface, const float InCosView )
 {
     if ( MaxComponent( InSurface.EmittedRadiance ) > 0.0 )
     {
         return vec3( 1.0 );
     }
-    return max( InSurface.BaseColor, vec3( BsdfMinDemodulationAlbedo ) );
+    const FBsdfLobes Lobes = BsdfMakeLobes( InSurface, InCosView, 0.0 );
+    const vec3 Albedo      = InSurface.BaseColor * ( Lobes.Diffuse + Lobes.Glass ) +
+                             FresnelSchlick( InCosView, InSurface.BaseColor ) * Lobes.Metal +
+                             vec3( BsdfSheenShare * ( Lobes.Specular + Lobes.Coat ) );
+    return max( Albedo, vec3( BsdfMinDemodulationAlbedo ) );
 }
 
 #endif // LUMEN_PT_MATERIAL_BSDF_GLSL

@@ -1,6 +1,9 @@
 /**
  * @file Bvh.glsl
- * @brief Bounding volume hierarchy traversal: closest hit, any hit and transmittance share one implementation.
+ * @brief Bounding volume hierarchy traversal, one node at a time: closest hits and transmittance share it.
+ * @details The walk is a state the caller advances instead of a function that returns once the ray is done. The
+ *          invocations of a group run in step: a path that finished its ray can then start the next one while its
+ *          neighbours are still walking, where a function would make it wait for the longest ray of the group.
  */
 
 #ifndef LUMEN_PT_SCENE_BVH_GLSL
@@ -14,12 +17,29 @@
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
 
-/** Closest hit: the interval shrinks to each intersection found. */
-const uint BvhQueryClosest = 0u;
-/** Any hit: the walk stops at the first intersection. */
-const uint BvhQueryAny = 1u;
-/** Transmittance: transmissive surfaces attenuate the ray, the first opaque one stops it. */
-const uint BvhQueryTransmittance = 2u;
+/**
+ * INFO: The stacks live in memory shared by the group: indexing an array private to an invocation with a value known
+ *       only at run time sends it to scratch memory, which is several times slower.
+ */
+shared uint BvhStacks[LUMEN_PT_TRACE_GROUP_SIZE * LUMEN_PT_BVH_STACK_SIZE];
+
+/**
+ * @struct FBvhWalk
+ * @brief State of one ray walking the hierarchy.
+ */
+struct FBvhWalk
+{
+    FRay Ray;
+    vec3 InverseDirection;
+    FHit Hit;           /**< Closest intersection so far (closest-hit query only). */
+    vec3 Transmittance; /**< Fraction of the light the surfaces crossed let through (transmittance query only). */
+    uint Reference;     /**< Child to visit next: an inner node or a leaf. */
+    uint StackSize;
+    bool bTransmittance; /**< Transmissive surfaces attenuate the ray and the first opaque one stops it. */
+    bool bDone;
+};
+
+/* */
 
 /**
  * @brief Fraction of the light a transmissive surface lets through one of its interfaces, without the
@@ -37,170 +57,165 @@ vec3 BvhInterfaceTransmittance ( const FSurface InSurface )
 /* */
 
 /**
- * @brief Walks the hierarchy once for one of the BvhQuery* kinds.
- * @details InQuery is a constant at every call site, so the compiler folds the branches away: there is a
- *          single traversal loop to read and to fix, not one per query kind. A transmittance query never
- *          shrinks the interval, which visits every triangle along the segment exactly once.
- *          A subtree that would overflow the stack is skipped instead of written out of bounds.
- * @param InOutTransmittance Multiplied by each transmissive interface crossed (transmittance query only).
- * @return Whether an intersection was found; for a transmittance query, whether an opaque one blocks the ray.
+ * @brief Starts walking the hierarchy along a ray.
+ * @param InbTransmittance Whether to measure the light that travels along the ray instead of the closest hit.
  */
-bool BvhTraverse ( const FRay InRay, const uint InQuery, out FHit OutHit, inout vec3 InOutTransmittance )
+FBvhWalk BvhBeginWalk ( const FRay InRay, const bool InbTransmittance )
 {
-    OutHit = MakeNoHit( InRay.TMax );
-    if ( Frame.Integrator.NodeCount == 0u )
-    {
-        return false;
-    }
-
-    const vec3 InverseDirection = SafeInverse( InRay.Direction );
-
-    uint Stack[LUMEN_PT_BVH_STACK_SIZE];
-    uint StackSize   = 0u;
-    Stack[StackSize] = 0u;
-    StackSize += 1u;
-
-    while ( StackSize > 0u )
-    {
-        StackSize -= 1u;
-        const FBvhNode Node = LoadBvhNode( Stack[StackSize] );
-        float NodeEntry;
-        if ( !RayAabbIntersectsEntry( InRay.Origin, InverseDirection, InRay.TMin, OutHit.Distance, Node.BoundsMin, Node.BoundsMax,
-                                      NodeEntry ) )
-        {
-            continue;
-        }
-
-        if ( Node.TriangleCount == 0u )
-        {
-            if ( StackSize + 2u > uint( LUMEN_PT_BVH_STACK_SIZE ) )
-            {
-                continue;
-            }
-
-            /**
-             * INFO: Visit the nearer child first (stack pops the last pushed): finding a close hit
-             *       early shrinks OutHit.Distance and prunes the far subtree on its own entry test.
-             *       Children the ray misses entirely are not pushed at all.
-             */
-            const uint LeftChild     = Node.FirstChildOrTriangle;
-            const uint RightChild    = LeftChild + 1u;
-            const FBvhNode LeftNode  = LoadBvhNode( LeftChild );
-            const FBvhNode RightNode = LoadBvhNode( RightChild );
-            float LeftEntry;
-            float RightEntry;
-            const bool bLeftHit  = RayAabbIntersectsEntry( InRay.Origin, InverseDirection, InRay.TMin, OutHit.Distance,
-                                                           LeftNode.BoundsMin, LeftNode.BoundsMax, LeftEntry );
-            const bool bRightHit = RayAabbIntersectsEntry( InRay.Origin, InverseDirection, InRay.TMin, OutHit.Distance,
-                                                           RightNode.BoundsMin, RightNode.BoundsMax, RightEntry );
-            uint PushCount       = 0u;
-            if ( bLeftHit && bRightHit )
-            {
-                if ( LeftEntry <= RightEntry )
-                {
-                    Stack[StackSize]      = RightChild;
-                    Stack[StackSize + 1u] = LeftChild;
-                }
-                else
-                {
-                    Stack[StackSize]      = LeftChild;
-                    Stack[StackSize + 1u] = RightChild;
-                }
-                PushCount = 2u;
-            }
-            else if ( bLeftHit )
-            {
-                Stack[StackSize] = LeftChild;
-                PushCount        = 1u;
-            }
-            else if ( bRightHit )
-            {
-                Stack[StackSize] = RightChild;
-                PushCount        = 1u;
-            }
-            StackSize += PushCount;
-            continue;
-        }
-
-        for ( uint Offset = 0u; Offset < Node.TriangleCount; Offset++ )
-        {
-            const uint TriangleIndex       = Node.FirstChildOrTriangle + Offset;
-            const FPackedTriangle Triangle = LoadTriangle( TriangleIndex );
-
-            FRay Candidate = InRay;
-            Candidate.TMax = OutHit.Distance;
-
-            float Distance;
-            vec2 Barycentric;
-            if ( !RayIntersectsTriangle( Candidate, Triangle.Vertex0, Triangle.Vertex1, Triangle.Vertex2, Distance,
-                                         Barycentric ) )
-            {
-                continue;
-            }
-
-            if ( InQuery == BvhQueryTransmittance )
-            {
-                const FSurface Surface = LoadSurface( Triangle.SurfaceIndex );
-                if ( Surface.Transmission <= 0.0 )
-                {
-                    return true;
-                }
-                InOutTransmittance *= BvhInterfaceTransmittance( Surface );
-                continue;
-            }
-
-            OutHit.Distance      = Distance;
-            OutHit.TriangleIndex = TriangleIndex;
-            OutHit.Barycentric   = Barycentric;
-            OutHit.bFound        = true;
-            if ( InQuery == BvhQueryAny )
-            {
-                return true;
-            }
-        }
-    }
-
-    return OutHit.bFound;
+    FBvhWalk Walk;
+    Walk.Ray              = InRay;
+    Walk.InverseDirection = SafeInverse( InRay.Direction );
+    Walk.Hit              = MakeNoHit( InRay.TMax );
+    Walk.Transmittance    = vec3( 1.0 );
+    Walk.Reference        = 0u;
+    Walk.StackSize        = 0u;
+    Walk.bTransmittance   = InbTransmittance;
+    Walk.bDone            = Frame.Integrator.NodeCount == 0u;
+    return Walk;
 }
 
 /* */
 
 /**
- * @brief Closest intersection of a ray with the BVH.
+ * @brief Whether the ray crosses a child's bounds before the closest intersection found so far.
+ */
+bool BvhEntersBounds ( const FBvhWalk InWalk, const vec3 InBoundsMin, const vec3 InBoundsMax, out float OutEntry )
+{
+    return RayAabbIntersectsEntry( InWalk.Ray.Origin, InWalk.InverseDirection, InWalk.Ray.TMin, InWalk.Hit.Distance, InBoundsMin,
+                                   InBoundsMax, OutEntry );
+}
+
+/* */
+
+/**
+ * @brief Keeps the closest intersection with the triangles of a leaf.
+ * @details The two queries do not share this loop: with the kind of query tested inside it, the AMD OpenGL compiler
+ *          loses the distance of the hit wherever that kind is a constant.
+ */
+void BvhVisitLeafForHit ( inout FBvhWalk InOutWalk )
+{
+    const uint FirstTriangle = InOutWalk.Reference & LUMEN_PT_BVH_LEAF_FIRST_MASK;
+    const uint TriangleCount = ( InOutWalk.Reference >> LUMEN_PT_BVH_LEAF_COUNT_SHIFT ) & LUMEN_PT_BVH_LEAF_COUNT_MASK;
+    for ( uint Offset = 0u; Offset < TriangleCount; Offset++ )
+    {
+        const uint TriangleIndex       = FirstTriangle + Offset;
+        const FPackedTriangle Triangle = LoadTriangle( TriangleIndex );
+
+        FRay Candidate = InOutWalk.Ray;
+        Candidate.TMax = InOutWalk.Hit.Distance;
+
+        float Distance;
+        vec2 Barycentric;
+        if ( RayIntersectsTriangle( Candidate, Triangle.Vertex0, Triangle.Vertex1, Triangle.Vertex2, Distance, Barycentric ) )
+        {
+            InOutWalk.Hit.Distance      = Distance;
+            InOutWalk.Hit.TriangleIndex = TriangleIndex;
+            InOutWalk.Hit.Barycentric   = Barycentric;
+            InOutWalk.Hit.bFound        = true;
+        }
+    }
+}
+
+/* */
+
+/**
+ * @brief Attenuates the light by the triangles of a leaf the ray crosses; an opaque one stops the walk.
+ * @details The interval never shrinks, so every triangle along the segment is visited exactly once.
+ */
+void BvhVisitLeafForTransmittance ( inout FBvhWalk InOutWalk )
+{
+    const uint FirstTriangle = InOutWalk.Reference & LUMEN_PT_BVH_LEAF_FIRST_MASK;
+    const uint TriangleCount = ( InOutWalk.Reference >> LUMEN_PT_BVH_LEAF_COUNT_SHIFT ) & LUMEN_PT_BVH_LEAF_COUNT_MASK;
+    for ( uint Offset = 0u; Offset < TriangleCount; Offset++ )
+    {
+        const FPackedTriangle Triangle = LoadTriangle( FirstTriangle + Offset );
+
+        float UnusedDistance;
+        vec2 UnusedBarycentric;
+        if ( !RayIntersectsTriangle( InOutWalk.Ray, Triangle.Vertex0, Triangle.Vertex1, Triangle.Vertex2, UnusedDistance,
+                                     UnusedBarycentric ) )
+        {
+            continue;
+        }
+
+        const FSurface Surface = LoadSurface( Triangle.SurfaceIndex );
+        if ( Surface.Transmission <= 0.0 )
+        {
+            InOutWalk.Transmittance = vec3( 0.0 );
+            InOutWalk.bDone         = true;
+            return;
+        }
+        InOutWalk.Transmittance *= BvhInterfaceTransmittance( Surface );
+    }
+}
+
+/* */
+
+/**
+ * @brief Visits one node or leaf and moves on to the next; the walk is done when nothing is left to visit.
+ */
+void BvhAdvanceWalk ( inout FBvhWalk InOutWalk )
+{
+    if ( ( InOutWalk.Reference & LUMEN_PT_BVH_LEAF_BIT ) == 0u )
+    {
+        const FBvhNode Node = LoadBvhNode( InOutWalk.Reference );
+        float LeftEntry;
+        float RightEntry;
+        const bool bLeft  = BvhEntersBounds( InOutWalk, Node.LeftMin, Node.LeftMax, LeftEntry );
+        const bool bRight = BvhEntersBounds( InOutWalk, Node.RightMin, Node.RightMax, RightEntry );
+        if ( bLeft || bRight )
+        {
+            /**
+             * INFO: Visit the nearer child first: finding a close hit early shrinks the interval and prunes the far
+             *       subtree on its own entry test. A child the ray misses is not visited at all. The builder bounds the
+             *       depth of the tree, so the stack cannot overflow; a deeper tree would lose a subtree, not write
+             *       out of bounds.
+             */
+            const bool bLeftFirst = bLeft && ( !bRight || LeftEntry <= RightEntry );
+            if ( bLeft && bRight && InOutWalk.StackSize < LUMEN_PT_BVH_STACK_SIZE )
+            {
+                BvhStacks[InOutWalk.StackSize * uint( LUMEN_PT_TRACE_GROUP_SIZE ) + gl_LocalInvocationIndex] =
+                    bLeftFirst ? Node.RightChild : Node.LeftChild;
+                InOutWalk.StackSize += 1u;
+            }
+            InOutWalk.Reference = bLeftFirst ? Node.LeftChild : Node.RightChild;
+            return;
+        }
+    }
+    else if ( InOutWalk.bTransmittance )
+    {
+        BvhVisitLeafForTransmittance( InOutWalk );
+    }
+    else
+    {
+        BvhVisitLeafForHit( InOutWalk );
+    }
+
+    if ( InOutWalk.StackSize == 0u )
+    {
+        InOutWalk.bDone = true;
+    }
+    if ( !InOutWalk.bDone )
+    {
+        InOutWalk.StackSize -= 1u;
+        InOutWalk.Reference = BvhStacks[InOutWalk.StackSize * uint( LUMEN_PT_TRACE_GROUP_SIZE ) + gl_LocalInvocationIndex];
+    }
+}
+
+/* */
+
+/**
+ * @brief Closest intersection of a ray with the scene.
  */
 bool BvhTraceClosest ( const FRay InRay, out FHit OutHit )
 {
-    vec3 Unused = vec3( 1.0 );
-    return BvhTraverse( InRay, BvhQueryClosest, OutHit, Unused );
-}
-
-/* */
-
-/**
- * @brief Whether anything intersects the ray.
- */
-bool BvhIsOccluded ( const FRay InRay )
-{
-    FHit Unused;
-    vec3 UnusedTransmittance = vec3( 1.0 );
-    return BvhTraverse( InRay, BvhQueryAny, Unused, UnusedTransmittance );
-}
-
-/* */
-
-/**
- * @brief Fraction of the light that travels along the ray: zero behind an opaque surface, the product of
- *        the interface transmittances of the transmissive surfaces crossed otherwise.
- */
-vec3 BvhTransmittance ( const FRay InRay )
-{
-    FHit Unused;
-    vec3 Transmittance = vec3( 1.0 );
-    if ( BvhTraverse( InRay, BvhQueryTransmittance, Unused, Transmittance ) )
+    FBvhWalk Walk = BvhBeginWalk( InRay, false );
+    while ( !Walk.bDone )
     {
-        return vec3( 0.0 );
+        BvhAdvanceWalk( Walk );
     }
-    return Transmittance;
+    OutHit = Walk.Hit;
+    return OutHit.bFound;
 }
 
 #endif // LUMEN_PT_SCENE_BVH_GLSL

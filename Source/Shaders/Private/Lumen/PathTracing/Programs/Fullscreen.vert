@@ -1,6 +1,6 @@
 /**
  * @file Fullscreen.vert
- * @brief Fullscreen triangle for the accumulation and resolve stages.
+ * @brief Fullscreen triangle the image is presented with.
  * @details Positions come from gl_VertexID: draw 3 vertices, bind no vertex buffer.
  */
 

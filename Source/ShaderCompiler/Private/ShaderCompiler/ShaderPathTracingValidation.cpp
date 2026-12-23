@@ -17,7 +17,7 @@ namespace
 {
 
 inline Lumen::FShaderCompileError MakePathTracingError ( const Lumen::FStringView InProgramName,
-                                                                       const Lumen::FStringView InMessage ) noexcept
+                                                         const Lumen::FStringView InMessage ) noexcept
 {
     Lumen::FString Message = "Path tracing shader program '";
     Message += InProgramName;
@@ -29,9 +29,9 @@ inline Lumen::FShaderCompileError MakePathTracingError ( const Lumen::FStringVie
 /* */
 
 Lumen::FShaderCompileStatus ValidateStageFrameBlock ( const Lumen::FStringView InProgramName,
-                                                                    const Lumen::FStringView InStageLabel,
-                                                                    const Lumen::FPathTracingProgramDesc &InDesc,
-                                                                    const Lumen::FShaderCompileOutput &InOutput ) noexcept
+                                                      const Lumen::FStringView InStageLabel,
+                                                      const Lumen::FPathTracingProgramDesc &InDesc,
+                                                      const Lumen::FShaderCompileOutput &InOutput ) noexcept
 {
     const Lumen::FInlineBlockContract Contract{ .Name     = InDesc.InlineBlockName,
                                                 .Instance = InDesc.InlineBlockInstance,
@@ -50,10 +50,10 @@ Lumen::FShaderCompileStatus ValidateStageFrameBlock ( const Lumen::FStringView I
 /** @brief Checks that every binding uses a distinct slot below InSlotCount. */
 template <typename BindingType>
 Lumen::FShaderCompileStatus ValidateStageSlots ( const Lumen::FStringView InProgramName,
-                                                               const Lumen::FStringView InStageLabel,
-                                                               const Lumen::FStringView InResourceLabel,
-                                                               const Lumen::TVector<BindingType> &InBindings,
-                                                               const Lumen::UInt32 InSlotCount ) noexcept
+                                                 const Lumen::FStringView InStageLabel,
+                                                 const Lumen::FStringView InResourceLabel,
+                                                 const Lumen::TVector<BindingType> &InBindings,
+                                                 const Lumen::UInt32 InSlotCount ) noexcept
 {
     for ( Lumen::USize Index = 0ULL; Index < InBindings.size(); ++Index )
     {
@@ -88,10 +88,10 @@ Lumen::FShaderCompileStatus ValidateStageSlots ( const Lumen::FStringView InProg
 
 /** @brief Checks what every stage shares: entry point, format and texture and image units. */
 Lumen::FShaderCompileStatus ValidateStage ( const Lumen::FStringView InProgramName,
-                                                          const Lumen::FStringView InStageLabel,
-                                                          const Lumen::FPathTracingProgramDesc &InDesc,
-                                                          const Lumen::ERenderShaderFormat InFormat,
-                                                          const Lumen::FShaderCompileOutput &InOutput ) noexcept
+                                            const Lumen::FStringView InStageLabel,
+                                            const Lumen::FPathTracingProgramDesc &InDesc,
+                                            const Lumen::ERenderShaderFormat InFormat,
+                                            const Lumen::FShaderCompileOutput &InOutput ) noexcept
 {
     if ( InOutput.EntryPoint != InDesc.EntryPoint or not InOutput.bHasEntryPoint ) [[unlikely]]
     {
@@ -114,9 +114,9 @@ Lumen::FShaderCompileStatus ValidateStage ( const Lumen::FStringView InProgramNa
 
 /** @brief Checks that a stage declares the scene storage buffers, all of them, or none when it must not read the scene. */
 Lumen::FShaderCompileStatus ValidateStageSceneBuffers ( const Lumen::FStringView InProgramName,
-                                                                      const Lumen::FStringView InStageLabel,
-                                                                      const Lumen::FShaderCompileOutput &InOutput,
-                                                                      const Lumen::UInt32 InExpectedCount ) noexcept
+                                                        const Lumen::FStringView InStageLabel,
+                                                        const Lumen::FShaderCompileOutput &InOutput,
+                                                        const Lumen::UInt32 InExpectedCount ) noexcept
 {
     const Lumen::TVector<Lumen::FShaderStorageBufferBinding> &Buffers = InOutput.ResourceTable.StorageBuffers;
     if ( Buffers.size() != static_cast<Lumen::USize>( InExpectedCount ) ) [[unlikely]]

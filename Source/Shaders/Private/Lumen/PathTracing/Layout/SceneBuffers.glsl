@@ -1,6 +1,6 @@
 /**
  * @file SceneBuffers.glsl
- * @brief Scene storage buffers (std430) and their bounds-aware accessors.
+ * @brief What rays meet: scene storage buffers (std430), their bounds-aware accessors and the baked cloud noise.
  */
 
 #ifndef LUMEN_PT_LAYOUT_SCENE_BUFFERS_GLSL
@@ -10,14 +10,20 @@
 
 /**
  * @struct FBvhNode
- * @brief BVH node, 32 bytes. Leaf when TriangleCount > 0, otherwise the right child is FirstChildOrTriangle + 1.
+ * @brief Inner BVH node, 64 bytes: the bounds of both children and what they refer to.
+ * @details One fetch decides which child a ray visits first. A child is another inner node, or a leaf
+ *          (LUMEN_PT_BVH_LEAF_BIT) naming its triangles directly: leaves have no node of their own.
  */
 struct FBvhNode
 {
-    vec3 BoundsMin;
-    uint FirstChildOrTriangle;
-    vec3 BoundsMax;
-    uint TriangleCount;
+    vec3 LeftMin;
+    uint LeftChild;
+    vec3 LeftMax;
+    uint RightChild;
+    vec3 RightMin;
+    float PaddingRightMin;
+    vec3 RightMax;
+    float PaddingRightMax;
 };
 
 /**
@@ -127,6 +133,12 @@ layout( std430, binding = LUMEN_PT_BINDING_EMISSIVES ) readonly buffer LumenPath
 {
     FPackedEmissive SceneEmissives[];
 };
+
+/**
+ * @layout( binding = LUMEN_PT_BINDING_CLOUD_NOISE_TEXTURE )
+ * @brief One period of the cloud layer's ranks (CloudNoise.comp), sampled with filtering and repetition.
+ */
+layout( binding = LUMEN_PT_BINDING_CLOUD_NOISE_TEXTURE ) uniform sampler2D CloudNoise;
 
 #ifdef LUMEN_PT_VALIDATE_ACCESS
     #define LUMEN_PT_INDEX( InBuffer, InIndex ) min( ( InIndex ), uint( InBuffer.length() ) - 1u )

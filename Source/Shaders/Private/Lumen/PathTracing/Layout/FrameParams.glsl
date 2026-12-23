@@ -1,6 +1,6 @@
 /**
  * @file FrameParams.glsl
- * @brief Per-frame parameter block (std140, 256 bytes), grouped by concern.
+ * @brief Per-frame parameter block (std140, 480 bytes), grouped by concern.
  */
 
 #ifndef LUMEN_PT_LAYOUT_FRAME_PARAMS_GLSL
@@ -25,16 +25,16 @@ struct FCameraParams
 
 /**
  * @struct FHistoryParams
- * @brief What the trace stage needs to reuse the previous frame: the camera that rendered it (same field
- *        of view and aspect ratio as the current one, a change of either discards the history) and how many
- *        of its samples a pixel may keep.
+ * @brief What the image needs to reuse the past: the camera of the previous image (same field of view and
+ *        aspect ratio as the current one, a change of either discards the history) and how many samples a
+ *        pixel may keep when its history is carried to a new view.
  */
 struct FHistoryParams
 {
     vec3 PreviousPosition;
-    uint HistoryCount; /**< Most samples a pixel may keep from the previous frame; 0 discards the history. */
+    uint HistoryCount; /**< Most samples a pixel may keep when it is reprojected; 0 discards the history. */
     vec3 PreviousForward;
-    uint Flags; /**< LUMEN_PT_HISTORY_* bits. */
+    uint Flags; /**< LUMEN_PT_HISTORY_* bits: what changed since the traced slot was last updated. */
     vec3 PreviousRight;
     float PaddingRight;
 };
@@ -100,7 +100,7 @@ struct FIntegratorParams
 
 /**
  * @struct FResolveParams
- * @brief Accumulation resolution, scale to the output target, and exposure applied by the resolve stage.
+ * @brief Resolution of the image traced, its scale to the output target, and exposure applied when presenting it.
  */
 struct FResolveParams
 {
@@ -111,14 +111,42 @@ struct FResolveParams
 
 /**
  * @struct FDenoiseParams
- * @brief Settings of the post-stage pass being drawn: the C++ pass rewrites them before each draw.
+ * @brief Settings of the wavelet pass being dispatched: the C++ pass rewrites them before each one.
  */
 struct FDenoiseParams
 {
-    uint Pass;            /**< LUMEN_PT_PASS_* value. */
-    float StepWidth;      /**< Spacing in texels between the taps of a wavelet pass. */
+    int Step;             /**< Spacing in pixels between the taps: a multiple of LUMEN_PT_SLOT_SIDE after the first pass. */
+    uint bFirstPass;      /**< Whether the input is unfiltered: noise not known yet is then measured across neighbours. */
     float LuminanceSigma; /**< Edge-stopping strength on illumination, in standard deviations of the estimate. */
     float PaddingA;
+};
+
+/**
+ * @struct FSlotView
+ * @brief Camera a slot was last traced from.
+ */
+struct FSlotView
+{
+    vec3 Position;
+    float PaddingPosition;
+    vec3 Forward;
+    float PaddingForward;
+    vec3 Right;
+    float PaddingRight;
+};
+
+/**
+ * @struct FSlotParams
+ * @brief State of the four slots, and the one being traced or filtered.
+ */
+struct FSlotParams
+{
+    FSlotView Views[4];
+    ivec4 Copies; /**< Which of its two copies holds the current history of each slot. */
+    int Slot;     /**< Slot the dispatch works on. */
+    int NextCopy; /**< Copy a reprojection of that slot writes. */
+    uint Round;   /**< Number of times the four slots were visited: alternates choices from one visit to the next. */
+    uint Flags;   /**< LUMEN_PT_SLOTS_* bits. */
 };
 
 /**
@@ -135,6 +163,7 @@ layout( std140, binding = LUMEN_PT_BINDING_FRAME_PARAMS ) uniform LumenPathTraci
     FIntegratorParams Integrator;
     FResolveParams Resolve;
     FDenoiseParams Denoise;
+    FSlotParams Slots;
 }
 Frame;
 
