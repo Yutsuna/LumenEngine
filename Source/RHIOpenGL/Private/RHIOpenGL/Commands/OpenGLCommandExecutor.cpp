@@ -36,10 +36,26 @@ constexpr Lumen::RHIOpenGL::GLenum GlUnpackRowLength    = 0x0CF2U;
 constexpr Lumen::RHIOpenGL::GLenum GlUnpackAlignment    = 0x0CF5U;
 constexpr Lumen::RHIOpenGL::GLenum GlPackAlignment      = 0x0D05U;
 
-/** INFO: GL's initial row alignment, restored after a transfer that needed byte-packed rows. */
+/**
+ * INFO: GL's initial row alignment, restored after a transfer that needed byte-packed rows.
+ */
 constexpr Lumen::RHIOpenGL::GLint GlDefaultAlignment = 4;
 
-/** @brief Replay-local state that changes only while walking one stream. */
+/**
+ * @struct FImageUnit
+ * @brief One texture an image unit exposes to the shaders.
+ */
+struct FImageUnit
+{
+    Lumen::RHIOpenGL::GLuint Texture = 0U;
+    Lumen::RHIOpenGL::GLenum Format  = 0U;
+    Lumen::Bool bLayered             = false;
+};
+
+/**
+ * @struct FReplayState
+ * @brief Replay-local state that changes only while walking one stream.
+ */
 struct FReplayState
 {
     const Lumen::RHIOpenGL::FGLDispatchTable &Dispatch;
@@ -59,11 +75,39 @@ struct FReplayState
     Lumen::UInt32 TextureUnitHighWater             = 0U;
     Lumen::UInt32 DebugGroupDepth                  = 0U;
     Lumen::Bool bRendering                         = false;
+
+    /** Images of the bound sets, and whether they must be bound again before the next draw or dispatch. */
+    Lumen::TArray<FImageUnit, Lumen::RHIOpenGL::GOpenGLMaxDescriptorsPerSet> ImageUnits{};
+    Lumen::Bool bImageUnitsStale = false;
 };
+
+/**
+ * @brief Binds the images of the bound sets when a pipeline, a set or a barrier came since they were last bound.
+ */
+void BindStaleImageUnits ( FReplayState &InOutState ) noexcept
+{
+    if ( not InOutState.bImageUnitsStale )
+    {
+        return;
+    }
+    for ( Lumen::UInt32 Unit = 0U; Unit < InOutState.ImageUnits.size(); ++Unit )
+    {
+        const FImageUnit &Image = InOutState.ImageUnits[Unit];
+        if ( Image.Texture != 0U )
+        {
+            InOutState.Dispatch.BindImageTexture(
+                Unit, Image.Texture, 0, Image.bLayered ? Lumen::RHIOpenGL::GLboolean{ 1U } : Lumen::RHIOpenGL::GLboolean{ 0U }, 0,
+                Lumen::RHIOpenGL::GlReadWrite, Image.Format );
+        }
+    }
+    InOutState.bImageUnitsStale = false;
+}
+
+/* */
 
 /** @brief Reads one typed payload and forwards it to a no-throw handler. */
 template <typename PayloadType, typename HandlerType>
-[[nodiscard]] Lumen::RHI::FRHIExpected WithPayload ( const Lumen::RHI::FRHICommandStream &InStream,
+inline Lumen::RHI::FRHIExpected WithPayload ( const Lumen::RHI::FRHICommandStream &InStream,
                                                      const Lumen::USize InIndex,
                                                      const Lumen::UInt32 InOpcode,
                                                      HandlerType &&InHandler ) noexcept
@@ -72,19 +116,28 @@ template <typename PayloadType, typename HandlerType>
     return InHandler( Payload );
 }
 
-[[nodiscard]] Lumen::UInt32 EffectiveColorCount ( const Lumen::RHIOpenGL::FOpenGLRenderingPayload &InDesc ) noexcept
+/* */
+
+
+inline Lumen::UInt32 EffectiveColorCount ( const Lumen::RHIOpenGL::FOpenGLRenderingPayload &InDesc ) noexcept
 {
     const Lumen::UInt32 Declared = InDesc.ColorAttachmentCount != 0U ? InDesc.ColorAttachmentCount : InDesc.Count;
     return Declared < Lumen::RHIOpenGL::MaxOpenGLCommandColorAttachments ? Declared
                                                                          : Lumen::RHIOpenGL::MaxOpenGLCommandColorAttachments;
 }
 
-[[nodiscard]] Lumen::Bool IsSrgbFormat ( const Lumen::RHIOpenGL::GLenum InFormat ) noexcept
+/* */
+
+
+inline Lumen::Bool IsSrgbFormat ( const Lumen::RHIOpenGL::GLenum InFormat ) noexcept
 {
     return InFormat == Lumen::RHIOpenGL::GlSrgb8Alpha8;
 }
 
-[[nodiscard]] Lumen::Int32
+/* */
+
+
+inline Lumen::Int32
 ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, const Lumen::UInt32 InHeight ) noexcept
 {
     const Lumen::Int64 Bottom = static_cast<Lumen::Int64>( InFramebufferHeight ) -
@@ -95,7 +148,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
 /**
  * @brief Accepts both the compact attachment record and the extended cache descriptor.
  */
-[[nodiscard]] Lumen::TExpected<Lumen::RHIOpenGL::FOpenGLRenderingPayload, Lumen::RHI::FRHIError> DecodeRendering (
+inline Lumen::TExpected<Lumen::RHIOpenGL::FOpenGLRenderingPayload, Lumen::RHI::FRHIError> DecodeRendering (
     const Lumen::RHI::FRHICommandStream &InStream, const Lumen::USize InIndex, const Lumen::UInt32 InOpcode ) noexcept
 {
     const auto Full = InStream.ReadPayload<Lumen::RHIOpenGL::FOpenGLRenderingPayload>( InIndex, InOpcode );
@@ -110,18 +163,23 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
     Result.Area                 = Core.Area;
     Result.ColorAttachmentCount = Core.ColorAttachmentCount;
     Result.bHasDepthStencil     = Core.bHasDepthStencil;
+
     for ( Lumen::UInt32 Index = 0U; Index < Lumen::RHIOpenGL::MaxOpenGLCommandColorAttachments; ++Index )
     {
         Result.ColorViews[Index]   = Core.ColorViews[Index];
         Result.ColorFormats[Index] = Core.ColorFormats[Index];
     }
+
     Result.DepthView   = Core.DepthView;
     Result.DepthFormat = Core.DepthFormat;
     Result.Count       = Core.ColorAttachmentCount;
     return Result;
 }
 
-[[nodiscard]] Lumen::RHI::FRHIExpected ReplayBeginRendering ( const Lumen::RHI::FRHICommandStream &InStream,
+/* */
+
+
+inline Lumen::RHI::FRHIExpected ReplayBeginRendering ( const Lumen::RHI::FRHICommandStream &InStream,
                                                               const Lumen::USize InIndex,
                                                               const Lumen::UInt32 InOpcode,
                                                               FReplayState &InState ) noexcept
@@ -155,6 +213,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
 
     InState.State.SetViewport( AreaX, AreaY, AreaWidth, AreaHeight );
     InState.State.SetScissor( false, AreaX, AreaY, AreaWidth, AreaHeight );
+
     if ( Payload.bClearColor or Payload.bClearDepthStencil )
     {
         InState.State.SetScissor( true, AreaX, AreaY, AreaWidth, AreaHeight );
@@ -186,7 +245,10 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
     return {};
 }
 
-[[nodiscard]] Lumen::RHI::FRHIExpected ReplayEndRendering ( const Lumen::RHI::FRHICommandStream &InStream,
+/* */
+
+
+inline Lumen::RHI::FRHIExpected ReplayEndRendering ( const Lumen::RHI::FRHICommandStream &InStream,
                                                             const Lumen::USize InIndex,
                                                             const Lumen::UInt32 InOpcode,
                                                             FReplayState &InState ) noexcept
@@ -220,7 +282,9 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
     } );
 }
 
-[[nodiscard]] Lumen::RHI::FRHIExpected ReplayCommand ( const Lumen::RHI::FRHICommandView &InView,
+/* */
+
+Lumen::RHI::FRHIExpected ReplayCommand ( const Lumen::RHI::FRHICommandView &InView,
                                                        const Lumen::RHI::FRHICommandStream &InStream,
                                                        const Lumen::USize InIndex,
                                                        FReplayState &InState ) noexcept
@@ -237,6 +301,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
             if ( InPayload.BarrierBits != 0U )
             {
                 InState.Dispatch.MemoryBarrier( InPayload.BarrierBits );
+                InState.bImageUnitsStale = true;
             }
             return {};
         } );
@@ -346,6 +411,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
             InStream, InIndex, Opcode, [&InState] ( const auto &InPayload ) noexcept -> Lumen::RHI::FRHIExpected
         {
             InState.State.UseProgram( InPayload.Program );
+            InState.bImageUnitsStale = true;
 
             /**
              * INFO: Graphics pipelines carry their authored rasterization into the replay:
@@ -394,9 +460,9 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
         return WithPayload<Lumen::RHIOpenGL::FOpenGLBindingSetPayload>(
             InStream, InIndex, Opcode, [&InState] ( const auto &InPayload ) noexcept -> Lumen::RHI::FRHIExpected
         {
-            const Lumen::UInt32 UniformEnd = InPayload.UniformBufferBase + InPayload.UniformBufferCount;
-            const Lumen::UInt32 StorageEnd = InPayload.StorageBufferBase + InPayload.StorageBufferCount;
-            const Lumen::UInt32 TextureEnd = InPayload.TextureBase + InPayload.TextureCount;
+            const Lumen::UInt32 UniformEnd = InPayload.UniformBufferEnd;
+            const Lumen::UInt32 StorageEnd = InPayload.StorageBufferEnd;
+            const Lumen::UInt32 TextureEnd = InPayload.TextureEnd;
             for ( Lumen::UInt32 Index = UniformEnd; Index < InState.UniformUnitHighWater; ++Index )
             {
                 InState.State.BindBufferBase( Lumen::RHIOpenGL::GlUniformBuffer, Index, 0U );
@@ -439,6 +505,21 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
                 if ( InPayload.Samplers[Index] != 0U )
                 {
                     InState.State.BindSampler( InPayload.TextureBase + Index, InPayload.Samplers[Index] );
+                }
+            }
+            if ( InPayload.ImageBase + InPayload.ImageCount > InState.ImageUnits.size() )
+            {
+                return Lumen::MakeUnexpected(
+                    Lumen::RHI::MakeRHIInvalidLimit( "Bound sets use more image units than supported." ) );
+            }
+            for ( Lumen::UInt32 Index = 0U; Index < InPayload.ImageCount; ++Index )
+            {
+                if ( InPayload.Images[Index] != 0U )
+                {
+                    InState.ImageUnits[InPayload.ImageBase + Index] = FImageUnit{ .Texture  = InPayload.Images[Index],
+                                                                                  .Format   = InPayload.ImageFormats[Index],
+                                                                                  .bLayered = InPayload.ImageLayered[Index] };
+                    InState.bImageUnitsStale                        = true;
                 }
             }
             return {};
@@ -491,6 +572,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
         return WithPayload<Lumen::RHIOpenGL::FOpenGLDrawPayload>(
             InStream, InIndex, Opcode, [&InState] ( const auto &InPayload ) noexcept -> Lumen::RHI::FRHIExpected
         {
+            BindStaleImageUnits( InState );
             InState.Dispatch.DrawArrays( Lumen::RHIOpenGL::GlTriangles,
                                          static_cast<Lumen::RHIOpenGL::GLint>( InPayload.FirstVertex ),
                                          static_cast<Lumen::RHIOpenGL::GLsizei>( InPayload.VertexCount ) );
@@ -501,6 +583,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
         return WithPayload<Lumen::RHIOpenGL::FOpenGLDrawIndexedPayload>(
             InStream, InIndex, Opcode, [&InState] ( const auto &InPayload ) noexcept -> Lumen::RHI::FRHIExpected
         {
+            BindStaleImageUnits( InState );
             const Lumen::UInt32 ElementSize = InPayload.IndexType == Lumen::RHIOpenGL::GlUnsignedShort ? 2U : 4U;
             const Lumen::UInt64 ByteOffset =
                 InState.IndexBufferOffset + ( static_cast<Lumen::UInt64>( InPayload.FirstIndex ) * ElementSize );
@@ -514,6 +597,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
         return WithPayload<Lumen::RHIOpenGL::FOpenGLIndirectPayload>(
             InStream, InIndex, Opcode, [&InState] ( const auto &InPayload ) noexcept -> Lumen::RHI::FRHIExpected
         {
+            BindStaleImageUnits( InState );
             const void *Indirect = reinterpret_cast<const void *>( static_cast<Lumen::UPtr>( InPayload.Offset ) );
             if ( InPayload.bIndexed )
             {
@@ -530,6 +614,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
         return WithPayload<Lumen::RHIOpenGL::FOpenGLDispatchPayload>(
             InStream, InIndex, Opcode, [&InState] ( const auto &InPayload ) noexcept -> Lumen::RHI::FRHIExpected
         {
+            BindStaleImageUnits( InState );
             InState.Dispatch.DispatchCompute( InPayload.X, InPayload.Y, InPayload.Z );
             return {};
         } );
@@ -538,6 +623,7 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
         return WithPayload<Lumen::RHIOpenGL::FOpenGLIndirectPayload>(
             InStream, InIndex, Opcode, [&InState] ( const auto &InPayload ) noexcept -> Lumen::RHI::FRHIExpected
         {
+            BindStaleImageUnits( InState );
             InState.Dispatch.DispatchComputeIndirect( static_cast<Lumen::RHIOpenGL::GLintptr>( InPayload.Offset ) );
             return {};
         } );
@@ -724,6 +810,8 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
  * Public
  */
 
+
+/* */
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLCommandExecutor>, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FOpenGLCommandExecutor::Create ( TSharedRef<FOpenGLDeviceContext> InContext ) noexcept
 {
@@ -781,6 +869,8 @@ Lumen::RHIOpenGL::FOpenGLCommandExecutor::Create ( TSharedRef<FOpenGLDeviceConte
     return Executor;
 }
 
+/* */
+
 Lumen::RHIOpenGL::FOpenGLCommandExecutor::FOpenGLCommandExecutor ( TSharedRef<FOpenGLDeviceContext> InContext ) noexcept
     : Context( static_cast<TSharedRef<FOpenGLDeviceContext> &&>( InContext ) ),
       StateCache( MakeShared<FOpenGLStateCache>( Context->GetDispatch() ) ),
@@ -789,17 +879,21 @@ Lumen::RHIOpenGL::FOpenGLCommandExecutor::FOpenGLCommandExecutor ( TSharedRef<FO
     /* */
 }
 
+/* */
+
 Lumen::RHIOpenGL::FOpenGLCommandExecutor::~FOpenGLCommandExecutor () noexcept
 {
     if ( VertexArray == 0U and InlineConstantsBuffer == 0U )
     {
         return;
     }
+
     const RHI::FRHITimelineValue Required     = Context->GetExecutor()->GetCompletedTimeline();
     const TSharedRef<FOpenGLContext> Executor = Context->GetExecutor();
     const FGLDispatchTable *Dispatch          = &Context->GetDispatch();
     const GLuint NativeBuffer                 = InlineConstantsBuffer;
     const GLuint NativeVertexArray            = VertexArray;
+
     ( void )Context->GetExecutor()->DeferRelease( Required, [Executor, Dispatch, NativeBuffer, NativeVertexArray] () noexcept
     {
         ( void )Executor->ExecuteOnGLThread( [Dispatch, NativeBuffer, NativeVertexArray] () noexcept
@@ -816,12 +910,15 @@ Lumen::RHIOpenGL::FOpenGLCommandExecutor::~FOpenGLCommandExecutor () noexcept
     } );
 }
 
+
+/* */
+
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandExecutor::Execute ( const RHI::FRHICommandStream &InStream,
                                                     const TVector<TSharedPtr<RHI::IRHIQueryPool>> &InQueryPools,
                                                     RHI::FRHITimelineValue InCompletion ) noexcept
 {
-    FReplayState Replay{ .Dispatch              = Context->GetDispatch(),
+    FReplayState Replay = { .Dispatch              = Context->GetDispatch(),
                          .Context               = *Context,
                          .State                 = *StateCache,
                          .Framebuffers          = *FramebufferCache,

@@ -135,6 +135,29 @@ ResolveBindingClass ( const Lumen::RHIOpenGL::FOpenGLBindingLayout &InLayout,
     return {};
 }
 
+/**
+ * @brief Records a view as image unit InImageIndex of the set: name, internal format and layered access.
+ * @details The view already selects the mip and the layers, so the replay always binds its level 0.
+ */
+[[nodiscard]] Lumen::RHI::FRHIExpected WriteImageBinding ( const Lumen::RHIOpenGL::FOpenGLTextureView &InView,
+                                                           const Lumen::UInt32 InImageIndex,
+                                                           Lumen::RHIOpenGL::FOpenGLBindingSetPayload &OutPayload ) noexcept
+{
+    const Lumen::RHI::FRHITextureViewDesc &Desc = InView.GetDesc();
+    const Lumen::RHI::ERHIFormat Format =
+        Desc.Format == Lumen::RHI::ERHIFormat::Unknown ? Desc.Texture->GetDesc().Format : Desc.Format;
+    LUMEN_OPTIONAL_AS(
+        Mapping, Lumen::RHIOpenGL::MapOpenGLFormat( Format ),
+        Lumen::RHI::MakeRHIUnsupported( Lumen::RHI::ERHIErrorCondition::Command, "Storage texture format has no GL mapping." ) );
+    OutPayload.Images[InImageIndex]       = InView.GetView();
+    OutPayload.ImageFormats[InImageIndex] = Mapping.InternalFormat;
+    OutPayload.ImageLayered[InImageIndex] =
+        Desc.Type != Lumen::RHI::ERHITextureViewType::Texture1D and Desc.Type != Lumen::RHI::ERHITextureViewType::Texture2D;
+    return {};
+}
+
+/* */
+
 Lumen::RHIOpenGL::GLbitfield BarrierBitsForState ( const Lumen::RHI::ERHIResourceState InState ) noexcept
 {
     switch ( InState )
@@ -322,7 +345,8 @@ Lumen::RHIOpenGL::FOpenGLCommandList::Transition ( const TSpan<const RHI::FRHITr
             if ( TextureTransition.Before == RHI::ERHIResourceState::UnorderedAccess or
                  TextureTransition.After == RHI::ERHIResourceState::UnorderedAccess )
             {
-                BarrierBits |= GlTextureFetchBarrierBit | GlShaderImageAccessBarrierBit | GlFramebufferBarrierBit;
+                BarrierBits |= GlTextureFetchBarrierBit | GlShaderImageAccessBarrierBit | GlTextureUpdateBarrierBit |
+                               GlFramebufferBarrierBit;
             }
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( TextureTransition.Texture ) );
         }
@@ -615,6 +639,17 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( U
     Payload.TextureCount       = Units->Textures.Count;
     Payload.ImageCount         = Units->Images.Count;
 
+    /**
+     * INFO: The sets of a layout take their units one after the other: those of the last one end the layout.
+     */
+
+    const TOptional<FOpenGLBindingSetUnits> LastUnits =
+        BoundLayout->GetBindingSetUnits( static_cast<UInt32>( BoundLayout->GetDesc().BindingLayouts.size() ) - 1U );
+    LUMEN_ASSERT( LastUnits );
+    Payload.UniformBufferEnd = LastUnits->UniformBuffers.Base + LastUnits->UniformBuffers.Count;
+    Payload.StorageBufferEnd = LastUnits->StorageBuffers.Base + LastUnits->StorageBuffers.Count;
+    Payload.TextureEnd       = LastUnits->Textures.Base + LastUnits->Textures.Count;
+
     for ( const RHI::FRHIBindingWrite &Write : ( *Set )->GetWrites() )
     {
         const TOptional<TPair<RHI::ERHIBindingType, UInt32>> Resolved =
@@ -651,7 +686,6 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( U
         {
             return TUnexpected( RHI::MakeRHIInvalidLimit( "Binding write does not fit its resolved unit range." ) );
         }
-        const UInt32 Unit = Range->Base + ClassIndex;
         if ( const auto *BufferWrite = std::get_if<RHI::FRHIBufferBinding>( &Write.Resource ) )
         {
             const TOptional<FOpenGLBuffer *> Buffer = RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( BufferWrite->Buffer.Get() );
@@ -661,11 +695,11 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( U
             }
             if ( Type == RHI::ERHIBindingType::ConstantBuffer )
             {
-                Payload.UniformBuffers[Unit] = ( *Buffer )->GetGLBuffer();
+                Payload.UniformBuffers[ClassIndex] = ( *Buffer )->GetGLBuffer();
             }
             else
             {
-                Payload.ShaderStorageBuffers[Unit] = ( *Buffer )->GetGLBuffer();
+                Payload.ShaderStorageBuffers[ClassIndex] = ( *Buffer )->GetGLBuffer();
             }
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( BufferWrite->Buffer ) );
         }
@@ -677,8 +711,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( U
             {
                 return TUnexpected( RHI::MakeRHIInvalidResource( "Bound view/sampler does not belong to this backend." ) );
             }
-            Payload.Textures[Unit] = ( *View )->GetView();
-            Payload.Samplers[Unit] = ( *Sampler )->GetSampler();
+            Payload.Textures[ClassIndex] = ( *View )->GetView();
+            Payload.Samplers[ClassIndex] = ( *Sampler )->GetSampler();
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( Combined->View ) );
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( Combined->Sampler ) );
         }
@@ -689,7 +723,14 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( U
             {
                 return TUnexpected( RHI::MakeRHIInvalidResource( "Bound view does not belong to this backend." ) );
             }
-            Payload.Textures[Unit] = ( *View )->GetView();
+            if ( Type == RHI::ERHIBindingType::StorageTexture )
+            {
+                LUMEN_TRY( WriteImageBinding( **View, ClassIndex, Payload ) );
+            }
+            else
+            {
+                Payload.Textures[ClassIndex] = ( *View )->GetView();
+            }
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( TextureWrite->View ) );
         }
         else if ( const auto *SamplerWrite = std::get_if<RHI::FRHISamplerBinding>( &Write.Resource ) )
@@ -699,7 +740,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( U
             {
                 return TUnexpected( RHI::MakeRHIInvalidResource( "Bound sampler does not belong to this backend." ) );
             }
-            Payload.Samplers[Unit] = ( *Sampler )->GetSampler();
+            Payload.Samplers[ClassIndex] = ( *Sampler )->GetSampler();
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( SamplerWrite->Sampler ) );
         }
     }
@@ -719,7 +760,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetInlineConstant
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "SetInlineConstants requires a bound pipeline." ) );
     }
     LUMEN_TRY( RHI::ValidateRHIInlineConstantWrite( InStages, InOffset, InValues.size() ) );
-    if ( InOffset + InValues.size() > Context->GetLimits().MaxInlineConstantBytes or InValues.size() > 256U )
+    if ( InOffset + InValues.size() > Context->GetLimits().MaxInlineConstantBytes or
+         InValues.size() > static_cast<USize>( MaxOpenGLInlineConstantBytes ) )
     {
         return TUnexpected( RHI::MakeRHIInvalidLimit( "Inline constant write exceeds the layout range." ) );
     }
