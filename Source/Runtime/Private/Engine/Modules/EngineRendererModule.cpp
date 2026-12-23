@@ -34,7 +34,7 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
  *          the handler with its own diagnostic before any request is issued).
  */
 Lumen::TOptional<Lumen::FString> ResolveMaterialShaderName ( const Lumen::FStringView InCaller,
-                                                                           const Lumen::FStringView InName ) noexcept
+                                                             const Lumen::FStringView InName ) noexcept
 {
     if ( InName.contains( '/' ) )
     {
@@ -60,8 +60,7 @@ Lumen::TOptional<Lumen::FString> ResolveMaterialShaderName ( const Lumen::FStrin
  *          silently dropped the optional normals (smooth shading lost, faceted path tracing).
  *          Spans borrow the lease payloads, which outlive the synchronous registration call.
  */
-Lumen::FRenderGeometryAssetDesc
-MakeRendererGeometryDesc ( const Lumen::Runtime::Internal::FGeometryLeaseState &InEntry ) noexcept
+Lumen::FRenderGeometryAssetDesc MakeRendererGeometryDesc ( const Lumen::Runtime::Internal::FGeometryLeaseState &InEntry ) noexcept
 {
     return Lumen::FRenderGeometryAssetDesc{
         .Id        = InEntry.Id,
