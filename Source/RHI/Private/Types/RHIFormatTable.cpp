@@ -7,6 +7,10 @@
 
 #include <Templates/Array.hpp>
 
+/**
+ * Private
+ */
+
 namespace
 {
 
@@ -123,6 +127,10 @@ Lumen::RHI::FRHIFormatInfo DescribeFormat ( const Lumen::RHI::ERHIFormat InForma
 }
 
 } // namespace
+
+/**
+ * Public
+ */
 
 Lumen::TSpan<const Lumen::RHI::FRHIFormatInfo> Lumen::RHI::GetRHIFormatTable () noexcept
 {

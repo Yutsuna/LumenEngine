@@ -36,11 +36,15 @@ namespace RHI
         ResolveDestination = 1U << 12U,
         IndirectArgument   = 1U << 13U,
         Present            = 1U << 14U,
+        Count              = 1U << 15U,
     };
 
     LUMEN_ENUM_FLAGS( ERHIResourceState );
 
-    /** @return True when a transition between these states has defined semantics. */
+    /**
+     * @return True when a transition between these states has defined semantics.
+     * @details A state never transitions to itself, except UnorderedAccess: the pair orders two unordered accesses.
+     */
     [[nodiscard]] RHI_EXPORT Bool IsValidRHIResourceTransition ( ERHIResourceState InBefore, ERHIResourceState InAfter ) noexcept;
 
     /** @return True when a value contains no bit outside the public state mask. */
