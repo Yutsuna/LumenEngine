@@ -63,7 +63,6 @@ namespace RHI
 
         /** @brief Recreates the image ring without invalidating already acquired images. */
         [[nodiscard]] virtual FRHIExpected Resize ( const FRHIExtent3D &InExtent ) noexcept = 0;
-
     };
 
 } // namespace RHI

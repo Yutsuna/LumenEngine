@@ -10,6 +10,7 @@
 
 #include <Lua/Api/LuaApiAccess.hpp>
 #include <Lua/Api/LuaApiNamespace.hpp>
+#include <Lua/Api/NativeMaths.hpp>
 #include <Lua/Boundary/LuaErrorObject.hpp>
 #include <Lua/Boundary/LuaFailure.hpp>
 #include <Lua/Marshal/LuaValueFunction.hpp>
@@ -157,6 +158,7 @@ Lumen::Int32 Lumen::Lua::InstallApi ( lua_State *const InState ) noexcept
     lua_pushcfunction( InState, ValueFunction<DescribeFunction> );
     lua_setfield( InState, -2, "Describe" );
 
+    Lumen::Lua::InstallNativeMaths( InState, -1 );
     lua_setglobal( InState, GlobalName );
     return 0;
 }

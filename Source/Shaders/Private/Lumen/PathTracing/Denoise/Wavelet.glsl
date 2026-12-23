@@ -166,7 +166,7 @@ EstimateSpatialSpread ( const FWaveletPass InPass, const FTangentPlane InPlane, 
              *       variance of the surface without the outlier.
              */
 
-             if ( Weight > SpreadMinWeight && TapLuminance > BrightestLuminance )
+            if ( Weight > SpreadMinWeight && TapLuminance > BrightestLuminance )
             {
                 BrightestLuminance = TapLuminance;
                 BrightestWeight    = Weight;

@@ -1,0 +1,12 @@
+#{
+# @file mod.toml
+# @brief Mod configuration
+#}
+
+Name = "PathTracingProps"
+Version = "1.0.0"
+Language = "Lua"
+Entry = "Main"
+Dependencies = []
+Capabilities = [ "World.Find", "Renderer.Create*" ]
+bHotReload = true

@@ -15,10 +15,12 @@ Content under `Public/Lumen/`:
 
 - `Fonts/`: `JetBrainsMono-Regular.ttf` (monospace, SIL OFL 1.1) and its licence
   `OFL.txt`; the licence must always ship beside the font.
-- `Scripts/Std/`: language-agnostic standard script library (files for the Lua
-  backend). `Maths.lua`: vector and 4x4 matrix helpers, no engine call. A matrix
-  is an array of 4 columns of 4 numbers, the form the engine reads and writes (checked by the `LuaStdTests` of
-  `Scripting`).
+- `Scripts/Std/`: hand-written LuaLS `---@meta` type definitions for the script API
+  (`_Lumen.lua` shared types and root `Lumen`, `Maths.lua` declaration of the native `Lumen.Maths` C++ table,
+  one file per SDK bus namespace such as `World.lua`, `Mod.lua`, `Renderer.lua`). Pure declarations with empty
+  function bodies: LSP metadata only (root `.luarc.json` lists this directory in `workspace.library`), never
+  executed by the VM; `Lumen.Maths` itself is bound in C++ (`modules/Scripting.md`). Matrices remain arrays of
+  4 columns of 4 numbers and vectors arrays of components, the form `FromValue`/`ToValue` read and write.
 - `ModTemplate/`: the skeleton copied by `Mod.New`: `mod.toml` (reflected
   `FModDescriptor` schema; `@ModName@` is the placeholder to substitute) and the
   entry script `Main.lua` (`OnLoad` / `OnUpdate` / `OnUnload`).
@@ -36,8 +38,8 @@ new resource type means adding its suffix to that list. A consumer resolves
 ## Tests
 
 `Tests/Functional/Content/ContentPackagingTests.cpp`: font packaged as
-TrueType, licence shipped, `Maths.lua` packaged, `mod.toml` parses through
-`Parser::ReadTOML`, entry script has its lifecycle hook.
+TrueType, licence shipped, `Maths.lua` LSP metadata packaged, `mod.toml` parses through
+`Parser::ReadTOML`, entry script has its lifecycle hook. Adding a `Std/*.lua` file requires a reconfigure (globbed at configure time).
 
 ## Notes for agents
 

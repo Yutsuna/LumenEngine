@@ -51,12 +51,12 @@ namespace
         LUMEN_CHECK( Text->find( "SIL Open Font License" ) != FString::npos );
     }
 
-    LUMEN_TEST( Content, StandardLibraryMathsIsPackaged )
+    LUMEN_TEST( Content, MathsLspMetadataIsPackaged )
     {
         const TExpected Text = Filesystem::FFile::ReadAllText( PackagedPath( "Lumen/Scripts/Std/Maths.lua" ) );
         LUMEN_CHECK( Text );
-        LUMEN_CHECK( Text->find( "function Maths.Translate" ) != FString::npos );
-        LUMEN_CHECK( Text->find( "return Maths" ) != FString::npos );
+        LUMEN_CHECK( Text->find( "---@meta" ) != FString::npos );
+        LUMEN_CHECK( Text->find( "function Maths.Dot" ) != FString::npos );
     }
 
     LUMEN_TEST( Content, ModTemplateDescriptorParsesAndNamesItsEntry )

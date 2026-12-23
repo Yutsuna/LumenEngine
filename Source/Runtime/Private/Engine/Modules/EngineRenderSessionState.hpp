@@ -32,7 +32,6 @@ namespace Runtime
             void RequestClose () noexcept;
             [[nodiscard]] Bool IsCloseRequested () const noexcept;
 
-
             /* */
 
             FEngineRendererModule *Owner = nullptr;
