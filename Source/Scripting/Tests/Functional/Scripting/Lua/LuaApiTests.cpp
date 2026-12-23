@@ -233,10 +233,10 @@ namespace
     {
         Tests::FLuaFixture Fixture;
         LUMEN_CHECK_HAS_VALUE( Fixture.Files.AddFile(
-            "Std/Maths.lua", "local Maths = {}\nfunction Maths.Twice ( Value ) return Value * 2 end\nreturn Maths" ) );
+            "Std/Utils.lua", "local Utils = {}\nfunction Utils.Twice ( Value ) return Value * 2 end\nreturn Utils" ) );
         Fixture.Make();
 
-        const TVector<Script::FValue> Values = Fixture.Run( "return Lumen.Maths.Twice( 21 )" );
+        const TVector<Script::FValue> Values = Fixture.Run( "return Lumen.Utils.Twice( 21 )" );
         LUMEN_CHECK_TRUE( Tests::IsInteger( Values[0], 42 ) );
     }
 
