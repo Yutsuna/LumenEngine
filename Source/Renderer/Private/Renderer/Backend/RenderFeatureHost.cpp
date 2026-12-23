@@ -87,6 +87,8 @@ inline Lumen::RHI::ERHIShaderStage ToRHIShaderStage ( const Lumen::ERenderShader
         return RHI::ERHIShaderStage::Vertex;
     case ERenderShaderStage::Pixel:
         return RHI::ERHIShaderStage::Pixel;
+    case ERenderShaderStage::Compute:
+        return RHI::ERHIShaderStage::Compute;
     case ERenderShaderStage::AllGraphics:
     default:
         return RHI::ERHIShaderStage::AllGraphics;

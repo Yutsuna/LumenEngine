@@ -38,7 +38,7 @@
 | `Resources/` | Buffers, textures, texture views, samplers |
 | `Bindings/` | Binding layouts, binding sets, descriptor allocator |
 | `Shaders/`, `Pipelines/`, `Caches/` | GLSL 460 source shaders, pipeline layouts, DSA VAO cache, graphics/compute programs, LRU pipeline cache |
-| `Commands/` | Command stream and opcodes, allocator, validated command list, FBO/state caches, replay executor |
+| `Commands/` | Command stream and opcodes, allocator, validated command list, FBO/state caches, `OpenGLCommandExecutor` orchestration and per-family `OpenGLCommandReplay*.cpp` opcode handlers |
 | `Synchronization/`, `Queue/` | Timelines, semaphores, query pools, submission and condition-variable waits |
 | `Presentation/` | Bounded swapchain ring and `IRHISurfaceBridge` present path |
 
@@ -111,6 +111,33 @@ on failure.
   `glBlendFuncSeparatei`, `glBlendEquationSeparatei`, `glColorMaski`). GL applies the write mask to
   clears too, so a load clear lifts it and puts it back. Verified at pixel level by `OpenGLBlendStateTests.cpp`.
   Test blending over a **non-black** target: over black, a blended and an opaque write give the same image.
+- **Storage images:** a `StorageImage` binding is replayed with `glBindImageTexture`. As for the other classes, the
+  GLSL `binding` is the rank of the entry among the storage images of its set, in slot order. Image units are state of
+  the context for GL, but the AMD Windows driver loses them when the program changes or a barrier runs: the executor
+  keeps the units it bound (`FReplayState::ImageUnits`) and binds them again before the first draw or dispatch that
+  follows a `SetPipeline`, a `Transition` with a barrier or a `SetBindingSet`. Without it, the second kernel of a chain
+  silently reads and writes nothing. `OpenGLStorageTexture.ImagesStayBoundAcrossPipelinesAndBarriers` fails if this is
+  removed. An `UnorderedAccess -> UnorderedAccess` transition is the barrier between two dispatches that share an image.
+- **Binding sets:** GL has one numbering of units per class for the whole pipeline layout, so a set starts where the
+  previous ones end (`Base`). A `SetBindingSet` payload stores its handles from zero and carries both that base and the
+  end of the whole layout: only units past the end are unbound, never those of another set.
+  `OpenGLBindingSets.EverySetKeepsItsOwnUnits` fails if either is wrong.
+- **Half floats** transfer as `GL_HALF_FLOAT`. As `GL_FLOAT`, a readback wrote four bytes per component into a buffer sized
+  for two (`OpenGLHalfFloat.ReadsBackAsHalfFloats`).
+- **Presentation thread** (`Presentation/OpenGLPresentThread`): a window whose bridge is the backend's own is shown from a
+  thread and a context of its own, which share the textures and fences of the executor's. Swapping waits for the display:
+  on the executor, that wait kept the next frame from reaching the GPU. `Present` posts the image with a fence, the
+  thread waits on it *on the GPU* (`glWaitSync`), copies the image to the back buffer and swaps. An image is free again
+  once its copy is over: `AcquireNextImage` waits for that when every image is queued, which paces the caller to the
+  display. A failure is reported once, by the next call. Platforms opt in through `IOpenGLPlatformContext`
+  (`CreatePresentContext`, `MakePresentContextCurrent`, `SwapPresentSurface`); only WGL does today, elsewhere the
+  swapchain presents from the executor as before. Covered by `OpenGLPresentThreadTests.cpp`.
+- **AMD Windows driver, waits:** `glClientWaitSync` with a timeout spins on a core, so fences are polled with a zero timeout
+  and a sleep in between. `wglSwapIntervalEXT( -1 )` can block a swap for seconds.
+- **Inline constants** are a uniform buffer of 512 bytes at most (`Device/OpenGLCapabilityProbe.cpp`).
+- **AMD Windows GLSL compiler, known miscompile:** a value written inside a loop can be lost when the loop body also tests
+  a condition that is constant for the caller. Seen in the BVH leaf loop: with the query kind tested per triangle, the
+  closest hit distance came back unchanged. Write one function per case rather than a constant flag tested in the loop.
 - **Depth and stencil state is not applied yet:** replay never enables `GL_DEPTH_TEST` / `GL_STENCIL_TEST`, so
   `FRHIGraphicsPipelineDesc::DepthStencil` has no effect on this backend. No in-tree pipeline authors it today.
 - **Honest capabilities:** advertise only what has been functionally verified:

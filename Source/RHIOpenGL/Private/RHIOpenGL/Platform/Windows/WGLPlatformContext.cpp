@@ -39,7 +39,9 @@
 namespace
 {
 
-/* WGL_ARB_create_context / WGL_ARB_create_context_profile tokens; wglext.h is deliberately not a dependency. */
+/**
+ * WGL_ARB_create_context / WGL_ARB_create_context_profile tokens; wglext.h is deliberately not a dependency.
+ */
 constexpr Lumen::Int32 WglContextMajorVersion   = 0x2091;
 constexpr Lumen::Int32 WglContextMinorVersion   = 0x2092;
 constexpr Lumen::Int32 WglContextFlags          = 0x2094;
@@ -48,19 +50,24 @@ constexpr Lumen::Int32 WglContextDebugBit       = 0x00000001;
 constexpr Lumen::Int32 WglContextCoreProfileBit = 0x00000001;
 constexpr Lumen::Int32 WglFalse                 = 0;
 
-constexpr const wchar_t *GWglWindowClassName = L"LumenRHIOpenGLContextWindow";
+constexpr const Lumen::WideChar *GWglWindowClassName = L"LumenRHIOpenGLContextWindow";
 
 /**
  * @brief opengl32.dll and the helper window class are process-wide: loading or registering them per
- *         device is wasteful, and the class may only be unregistered once its last user is gone. */
+ *         device is wasteful, and the class may only be unregistered once its last user is gone.
+ */
 Lumen::HAL::FPlatformMutex GWglCacheMutex;
 Lumen::UPtr GCachedOpenGLLibrary = 0U;
 Lumen::UInt32 GWindowClassUsers  = 0U;
+
+/* */
 
 LRESULT CALLBACK WglHelperWindowProc ( HWND InWindow, UINT InMessage, WPARAM InWParam, LPARAM InLParam )
 {
     return ::DefWindowProcW( InWindow, InMessage, InWParam, InLParam );
 }
+
+/* */
 
 /** @brief Module that contains this code: owns the window class, whether it is the exe or a DLL. */
 inline HMODULE GetCodeModule () noexcept
@@ -71,30 +78,42 @@ inline HMODULE GetCodeModule () noexcept
     return Module;
 }
 
+/* */
+
 inline HWND ToWindow ( const Lumen::UPtr InHandle ) noexcept
 {
     return reinterpret_cast<HWND>( InHandle );
 }
+
+/* */
 
 inline HDC ToDeviceContext ( const Lumen::UPtr InHandle ) noexcept
 {
     return reinterpret_cast<HDC>( InHandle );
 }
 
+/* */
+
 template <typename THandleType> [[nodiscard]] Lumen::UPtr FromHandle ( const THandleType InHandle ) noexcept
 {
     return reinterpret_cast<Lumen::UPtr>( InHandle );
 }
+
+/* */
 
 inline Lumen::UPtr LoadWglSymbol ( const Lumen::UPtr InLibrary, const Lumen::AnsiChar *InName ) noexcept
 {
     return reinterpret_cast<Lumen::UPtr>( ::GetProcAddress( reinterpret_cast<HMODULE>( InLibrary ), InName ) );
 }
 
+/* */
+
 template <typename TProcedureType> [[nodiscard]] TProcedureType CastWglProcedure ( const Lumen::UPtr InAddress ) noexcept
 {
     return reinterpret_cast<TProcedureType>( InAddress );
 }
+
+/* */
 
 /** @brief wglGetProcAddress reports failure as 0, 1, 2, 3 or -1 depending on the driver. */
 inline Lumen::UPtr NormalizeWglAddress ( const Lumen::UPtr InAddress ) noexcept
@@ -102,10 +121,14 @@ inline Lumen::UPtr NormalizeWglAddress ( const Lumen::UPtr InAddress ) noexcept
     return ( InAddress <= 3U or InAddress == static_cast<Lumen::UPtr>( -1 ) ) ? 0U : InAddress;
 }
 
+/* */
+
 inline Lumen::TExpected<void, Lumen::RHI::FRHIError> WglFailure ( Lumen::FStringView InMessage ) noexcept
 {
     return Lumen::TUnexpected( Lumen::RHI::MakeRHIBackendFailure( Lumen::RHI::ERHIErrorCondition::Device, InMessage ) );
 }
+
+/* */
 
 /**
  * @brief Opens opengl32.dll once. The default search order is kept on purpose: a software
@@ -120,6 +143,8 @@ inline Lumen::UPtr OpenOpenGLLibrary () noexcept
     return GCachedOpenGLLibrary;
 }
 
+/* */
+
 inline Lumen::Bool AcquireHelperWindowClass () noexcept
 {
     Lumen::HAL::TLockGuard CacheLock( GWglCacheMutex );
@@ -132,7 +157,9 @@ inline Lumen::Bool AcquireHelperWindowClass () noexcept
         WindowClass.hInstance     = GetCodeModule();
         WindowClass.lpszClassName = GWglWindowClassName;
 
-        /* A previous Unregister can fail while a leaked window survives: the class is then still usable. */
+        /**
+         * NOTE: A previous Unregister can fail while a leaked window survives: the class is then still usable.
+         */
         if ( ::RegisterClassExW( &WindowClass ) == 0 and ::GetLastError() != ERROR_CLASS_ALREADY_EXISTS )
         {
             return false;
@@ -141,6 +168,8 @@ inline Lumen::Bool AcquireHelperWindowClass () noexcept
     ++GWindowClassUsers;
     return true;
 }
+
+/* */
 
 inline void ReleaseHelperWindowClass () noexcept
 {
@@ -157,8 +186,9 @@ inline void ReleaseHelperWindowClass () noexcept
 
 /**
  * @brief Picks an RGBA8 / depth24 / stencil8 double-buffered format; rendering goes through FBOs, so the
- *         default framebuffer only has to be presentable. */
-inline Lumen::Int32 ChooseLegacyPixelFormat ( const HDC InDeviceContext ) noexcept
+ *         default framebuffer only has to be presentable.
+ */
+inline Lumen::Int32 ChooseLegacyPixelFormat ( HDC InDeviceContext ) noexcept
 {
     PIXELFORMATDESCRIPTOR Descriptor = {};
     Descriptor.nSize                 = sizeof( Descriptor );
@@ -173,8 +203,10 @@ inline Lumen::Int32 ChooseLegacyPixelFormat ( const HDC InDeviceContext ) noexce
     return ::ChoosePixelFormat( InDeviceContext, &Descriptor );
 }
 
+/* */
+
 /** @brief A window accepts a pixel format exactly once. */
-inline Lumen::Bool ApplyPixelFormat ( const HDC InDeviceContext, const Lumen::Int32 InPixelFormat ) noexcept
+inline Lumen::Bool ApplyPixelFormat ( HDC InDeviceContext, const Lumen::Int32 InPixelFormat ) noexcept
 {
     PIXELFORMATDESCRIPTOR Descriptor = {};
     if ( ::DescribePixelFormat( InDeviceContext, InPixelFormat, sizeof( Descriptor ), &Descriptor ) == 0 )
@@ -195,11 +227,15 @@ Lumen::RHIOpenGL::FWGLPlatformContext::~FWGLPlatformContext () noexcept
     Shutdown();
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FWGLPlatformContext::Initialize ( const Bool bEnableDebug ) noexcept
 {
     return Initialize( bEnableDebug, nullptr );
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FWGLPlatformContext::Initialize ( const Bool bEnableDebug,
@@ -216,17 +252,23 @@ Lumen::RHIOpenGL::FWGLPlatformContext::Initialize ( const Bool bEnableDebug,
     TExpected<void, RHI::FRHIError> Result = InitializeInternal( bEnableDebug );
     if ( not Result )
     {
-        /* Every step records what it owns before it can fail, so one Shutdown unwinds any partial state. */
+        /**
+         * NOTE: Every step records what it owns before it can fail, so one Shutdown unwinds any partial state.
+         */
         Shutdown();
     }
     return Result;
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FWGLPlatformContext::Shutdown () noexcept
 {
     if ( Context != 0U and MakeCurrentProc != nullptr and DeleteContextProc != nullptr )
     {
-        /* Only unbind when this context is the one current here; never disturb another context on this thread. */
+        /**
+         * NOTE: Only unbind when this context is the one current here; never disturb another context on this thread.
+         */
         if ( GetCurrentContextProc != nullptr and GetCurrentContextProc() == Context )
         {
             ( void )MakeCurrentProc( 0U, 0U );
@@ -263,6 +305,8 @@ void Lumen::RHIOpenGL::FWGLPlatformContext::Shutdown () noexcept
     NativeWindow.Reset();
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FWGLPlatformContext::MakeCurrent () noexcept
 {
     if ( DeviceContext == 0U or Context == 0U or MakeCurrentProc == nullptr )
@@ -276,6 +320,8 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FWGLPlatformCont
     return {};
 }
 
+/* */
+
 Lumen::TExpected<Lumen::RHIOpenGL::WGLSurface, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FWGLPlatformContext::CreateWindowSurface () noexcept
 {
@@ -285,22 +331,24 @@ Lumen::RHIOpenGL::FWGLPlatformContext::CreateWindowSurface () noexcept
                                                       "WGL was not initialized with a native window descriptor." ) );
     }
 
-    const HWND WindowHandle = reinterpret_cast<HWND>( NativeWindow->NativeWindow );
+    HWND WindowHandle = reinterpret_cast<HWND>( NativeWindow->NativeWindow );
     if ( WindowHandle == nullptr or ::IsWindow( WindowHandle ) == FALSE )
     {
         return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Presentation,
                                                       "The native OpenGL window handle is not a valid window." ) );
     }
 
-    const HDC WindowDeviceContext = ::GetDC( WindowHandle );
+    HDC WindowDeviceContext = ::GetDC( WindowHandle );
     if ( WindowDeviceContext == nullptr )
     {
         return TUnexpected(
             RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Presentation, "GetDC failed for the native OpenGL window." ) );
     }
 
-    /* A pixel format already chosen by the host is kept: it can only be set once. If the driver finds it
-     * incompatible with this context, MakeSurfaceCurrent reports it on first use. */
+    /**
+     * NOTE: A pixel format already chosen by the host is kept: it can only be set once. If the driver finds it
+     *       incompatible with this context, MakeSurfaceCurrent reports it on first use.
+     */
     if ( ::GetPixelFormat( WindowDeviceContext ) == 0 and not ApplyPixelFormat( WindowDeviceContext, PixelFormat ) )
     {
         ( void )::ReleaseDC( WindowHandle, WindowDeviceContext );
@@ -310,6 +358,8 @@ Lumen::RHIOpenGL::FWGLPlatformContext::CreateWindowSurface () noexcept
     return FromHandle( WindowDeviceContext );
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FWGLPlatformContext::DestroyWindowSurface ( const WGLSurface InSurface ) noexcept
 {
     if ( InSurface == 0U or not NativeWindow )
@@ -317,7 +367,9 @@ void Lumen::RHIOpenGL::FWGLPlatformContext::DestroyWindowSurface ( const WGLSurf
         return;
     }
 
-    /* Never release a DC that is still bound on this thread: fall back to the headless DC first. */
+    /**
+     * NOTE: Never release a DC that is still bound on this thread: fall back to the headless DC first.
+     */
     if ( GetCurrentDCProc != nullptr and GetCurrentDCProc() == InSurface and DeviceContext != 0U and Context != 0U and
          MakeCurrentProc != nullptr )
     {
@@ -325,6 +377,8 @@ void Lumen::RHIOpenGL::FWGLPlatformContext::DestroyWindowSurface ( const WGLSurf
     }
     ( void )::ReleaseDC( reinterpret_cast<HWND>( NativeWindow->NativeWindow ), ToDeviceContext( InSurface ) );
 }
+
+/* */
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FWGLPlatformContext::MakeSurfaceCurrent ( const WGLSurface InSurface ) noexcept
@@ -340,40 +394,96 @@ Lumen::RHIOpenGL::FWGLPlatformContext::MakeSurfaceCurrent ( const WGLSurface InS
     return {};
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FWGLPlatformContext::SwapBuffers ( const WGLSurface InSurface, const Int32 InSwapInterval ) noexcept
+{
+    LUMEN_TRY( MakeSurfaceCurrent( InSurface ) );
+    const TExpected<void, RHI::FRHIError> Swapped = SwapPresentSurface( InSurface, InSwapInterval );
+
+    /**
+     * INFO: The headless DC is restored on every path, including failures.
+     */
+    const TExpected<void, RHI::FRHIError> Restored = MakeCurrent();
+    return Swapped ? Restored : Swapped;
+}
+
+/* */
+
+Lumen::TExpected<Lumen::UPtr, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FWGLPlatformContext::CreatePresentContext () noexcept
+{
+    if ( Context == 0U or CreateContextAttribsProc == nullptr )
+    {
+        return TUnexpected(
+            RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Presentation, "WGL context is not initialized." ) );
+    }
+    const WGLRenderContext Created = CreateCoreContext( Context, false );
+    if ( Created == 0U )
+    {
+        return TUnexpected( RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Presentation,
+                                                        "WGL refused a context sharing the objects of the device." ) );
+    }
+    return Created;
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FWGLPlatformContext::DestroyPresentContext ( const UPtr InContext ) noexcept
+{
+    if ( InContext != 0U and DeleteContextProc != nullptr )
+    {
+        ( void )DeleteContextProc( InContext );
+    }
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::RHI::FRHIError>
+Lumen::RHIOpenGL::FWGLPlatformContext::MakePresentContextCurrent ( const UPtr InContext, const UPtr InSurface ) noexcept
+{
+    if ( MakeCurrentProc == nullptr or MakeCurrentProc( InSurface, InContext ) == WglFalse )
+    {
+        return WglFailure( "Unable to make the WGL presentation context current." );
+    }
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::RHI::FRHIError>
+Lumen::RHIOpenGL::FWGLPlatformContext::SwapPresentSurface ( const UPtr InSurface, const Int32 InSwapInterval ) noexcept
 {
     if ( SwapIntervalProc == nullptr )
     {
         return WglFailure( "WGL native presentation entry points are unavailable." );
     }
-    LUMEN_TRY( MakeSurfaceCurrent( InSurface ) );
 
-    /* Adaptive vsync (negative interval) needs WGL_EXT_swap_control_tear; otherwise fall back to plain vsync. */
+    /**
+     * NOTE: Adaptive vsync (negative interval) needs WGL_EXT_swap_control_tear; otherwise fall back to plain vsync.
+     */
     const Int32 Interval = ( InSwapInterval < 0 and not bSwapControlTear ) ? -InSwapInterval : InSwapInterval;
-
-    const Bool bIntervalSet = SwapIntervalProc( Interval ) != WglFalse;
-    const Bool bSwapped     = bIntervalSet and ::SwapBuffers( ToDeviceContext( InSurface ) ) != FALSE;
-
-    /* The headless DC is restored on every path, including failures. */
-    const TExpected<void, RHI::FRHIError> Restored = MakeCurrent();
-    if ( not bIntervalSet )
+    if ( SwapIntervalProc( Interval ) == WglFalse )
     {
         return WglFailure( "wglSwapIntervalEXT rejected the requested presentation mode." );
     }
-    if ( not bSwapped )
+    if ( ::SwapBuffers( ToDeviceContext( InSurface ) ) == FALSE )
     {
         return WglFailure( "SwapBuffers failed for the native OpenGL window." );
     }
-    return Restored;
+    return {};
 }
+
+/* */
 
 Lumen::TOptional<Lumen::UPtr> Lumen::RHIOpenGL::FWGLPlatformContext::ResolveProcedure ( const FStringView InName ) const noexcept
 {
     const FString Name( InName );
 
-    /* wglGetProcAddress only knows extension and post-1.1 functions, and only with a context current;
-     * OpenGL 1.0/1.1 functions must come straight from opengl32.dll. */
+    /**
+     * NOTE: wglGetProcAddress only knows extension and post-1.1 functions, and only with a context current;
+     *       OpenGL 1.0/1.1 functions must come straight from opengl32.dll.
+     */
     UPtr Address = ( GetProc != nullptr ) ? NormalizeWglAddress( GetProc( Name.c_str() ) ) : 0U;
 
     if ( Address == 0U and Library != 0U )
@@ -411,6 +521,8 @@ Lumen::RHIOpenGL::FWGLPlatformContext::InitializeInternal ( const Bool bEnableDe
     return {};
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FWGLPlatformContext::CreateHelperWindow () noexcept
 {
     if ( not AcquireHelperWindowClass() )
@@ -420,16 +532,15 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FWGLPlatformCont
     bWindowClassReference = true;
 
     /* Never shown: the window only exists to own a device context, rendering goes through FBOs. */
-    const HWND WindowHandle =
-        ::CreateWindowExW( WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, GWglWindowClassName, L"Lumen OpenGL Context", WS_POPUP, 0, 0, 1,
-                           1, nullptr, nullptr, GetCodeModule(), nullptr );
+    HWND WindowHandle = ::CreateWindowExW( WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, GWglWindowClassName, L"Lumen OpenGL Context",
+                                           WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetCodeModule(), nullptr );
     if ( WindowHandle == nullptr )
     {
         return WglFailure( "Unable to create the hidden OpenGL helper window." );
     }
     Window = FromHandle( WindowHandle );
 
-    const HDC WindowDeviceContext = ::GetDC( WindowHandle );
+    HDC WindowDeviceContext = ::GetDC( WindowHandle );
     if ( WindowDeviceContext == nullptr )
     {
         return WglFailure( "GetDC failed for the OpenGL helper window." );
@@ -445,11 +556,15 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RHIOpenGL::FWGLPlatformCont
     return {};
 }
 
+/* */
+
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
 Lumen::RHIOpenGL::FWGLPlatformContext::CreateOpenGLContext ( const Bool bEnableDebug ) noexcept
 {
-    /* wglCreateContextAttribsARB can only be resolved while some context is current, so a throwaway
-     * legacy context comes first. */
+    /**
+     * NOTE: wglCreateContextAttribsARB can only be resolved while some context is current, so a throwaway
+     *       legacy context comes first.
+     */
     const WGLRenderContext Bootstrap = CreateContextProc( DeviceContext );
     if ( Bootstrap == 0U )
     {
@@ -466,15 +581,7 @@ Lumen::RHIOpenGL::FWGLPlatformContext::CreateOpenGLContext ( const Bool bEnableD
 
     if ( CreateContextAttribsProc != nullptr )
     {
-        /* Zero-terminated: index 6 ends the list unless the debug flag pair is appended. */
-        Int32 ContextAttributes[9] = {
-            WglContextMajorVersion, 4, WglContextMinorVersion, 6, WglContextProfileMask, WglContextCoreProfileBit, 0, 0, 0 };
-        if ( bEnableDebug )
-        {
-            ContextAttributes[6] = WglContextFlags;
-            ContextAttributes[7] = WglContextDebugBit;
-        }
-        Context = CreateContextAttribsProc( DeviceContext, 0U, ContextAttributes );
+        Context = CreateCoreContext( 0U, bEnableDebug );
     }
 
     ( void )MakeCurrentProc( 0U, 0U );
@@ -493,7 +600,9 @@ Lumen::RHIOpenGL::FWGLPlatformContext::CreateOpenGLContext ( const Bool bEnableD
         return WglFailure( "Unable to make the WGL OpenGL context current." );
     }
 
-    /* Presentation entry points are resolved against the final context, not the bootstrap one. */
+    /**
+     * NOTE: Presentation entry points are resolved against the final context, not the bootstrap one.
+     */
     SwapIntervalProc = CastWglProcedure<TWGLSwapIntervalEXT>( NormalizeWglAddress( GetProc( "wglSwapIntervalEXT" ) ) );
     GetExtensionsStringProc =
         CastWglProcedure<TWGLGetExtensionsStringARB>( NormalizeWglAddress( GetProc( "wglGetExtensionsStringARB" ) ) );
@@ -511,6 +620,27 @@ Lumen::RHIOpenGL::FWGLPlatformContext::CreateOpenGLContext ( const Bool bEnableD
     return {};
 }
 
+/* */
+
+Lumen::RHIOpenGL::WGLRenderContext
+Lumen::RHIOpenGL::FWGLPlatformContext::CreateCoreContext ( const WGLRenderContext InShared,
+                                                           const Bool bInEnableDebug ) const noexcept
+{
+    /**
+     * NOTE: Zero-terminated: index 6 ends the list unless the debug flag pair is appended.
+     */
+    Int32 ContextAttributes[9] = {
+        WglContextMajorVersion, 4, WglContextMinorVersion, 6, WglContextProfileMask, WglContextCoreProfileBit, 0, 0, 0 };
+    if ( bInEnableDebug )
+    {
+        ContextAttributes[6] = WglContextFlags;
+        ContextAttributes[7] = WglContextDebugBit;
+    }
+    return CreateContextAttribsProc( DeviceContext, InShared, ContextAttributes );
+}
+
+/* */
+
 void Lumen::RHIOpenGL::FWGLPlatformContext::InitializeWglProcedure () noexcept
 {
     GetProc               = CastWglProcedure<TWGLGetProcAddress>( LoadWglSymbol( Library, "wglGetProcAddress" ) );
@@ -520,6 +650,8 @@ void Lumen::RHIOpenGL::FWGLPlatformContext::InitializeWglProcedure () noexcept
     GetCurrentContextProc = CastWglProcedure<TWGLGetCurrentContext>( LoadWglSymbol( Library, "wglGetCurrentContext" ) );
     GetCurrentDCProc      = CastWglProcedure<TWGLGetCurrentDC>( LoadWglSymbol( Library, "wglGetCurrentDC" ) );
 }
+
+/* */
 
 Lumen::Bool Lumen::RHIOpenGL::FWGLPlatformContext::AreWglProcedureInvalid () const noexcept
 {

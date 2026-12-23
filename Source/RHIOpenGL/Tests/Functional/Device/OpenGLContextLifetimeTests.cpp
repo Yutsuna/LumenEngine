@@ -103,6 +103,32 @@ namespace
         LUMEN_CHECK_TRUE( bReleaseCalled.load() );
     }
 
+    /** Presentation is a task posted behind the submission that draws the image: it must reach GL behind it. */
+    LUMEN_TEST( OpenGLContextLifetime, TaskRunsAfterTheSubmissionsAcceptedBeforeIt )
+    {
+        TSharedRef<RHIOpenGL::FOpenGLContext> Executor = MakeExecutor();
+        TAtomic<UInt64> ReplayedValue{ 0ULL };
+        for ( UInt64 Value = 1ULL; Value <= 300ULL; ++Value )
+        {
+            RHIOpenGL::FOpenGLSubmission Submission;
+            Submission.Completion = { Value };
+            Submission.Replay     = [&ReplayedValue, Value] () noexcept -> FRHIExpected
+            {
+                ReplayedValue.store( Value );
+                return {};
+            };
+            LUMEN_CHECK_TRUE( Executor->Submit( static_cast<RHIOpenGL::FOpenGLSubmission &&>( Submission ) ).HasValue() );
+
+            UInt64 SeenByTask = 0ULL;
+            LUMEN_CHECK_TRUE( Executor
+                                  ->ExecuteOnGLThread( [&ReplayedValue, &SeenByTask] () noexcept
+            {
+                SeenByTask = ReplayedValue.load();
+            } ).HasValue() );
+            LUMEN_CHECK_EQ( SeenByTask, Value );
+        }
+    }
+
     LUMEN_TEST( OpenGLContextLifetime, DeferredReleasesDrainOnExecutorAtShutdown )
     {
         TAtomic<UInt32> ExecutionThread{ 0U };

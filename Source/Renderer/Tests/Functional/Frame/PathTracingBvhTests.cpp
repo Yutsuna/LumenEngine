@@ -5,6 +5,7 @@
 
 #include <Renderer/PathTracing/Bvh/PathTracingBvh.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvhKeys.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhPacker.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvhSah.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvhTriangle.hpp>
 
@@ -408,6 +409,76 @@ namespace
         LUMEN_CHECK_EQ( Built->Emissives.size(), 1ULL );
         LUMEN_CHECK_TRUE( Built->Emissives[0].Area > 0.0F );
         LUMEN_CHECK_EQ( Built->Emissives[0].TriangleIndex, 0U );
+    }
+
+    LUMEN_TEST( PackBvhNodes, KeepsBoundsAndLeavesOfTheTree )
+    {
+        /**
+         * INFO: Root 0 over an inner node 1 (leaves 3 and 4) and a leaf 2: once leaves are gone, node 1 stays node 1.
+         */
+        const FPTBvhNode Nodes[] = {
+            { .BoundsMin = { 0.0F, 0.0F, 0.0F }, .FirstChildOrTriangle = 1U, .BoundsMax = { 9.0F, 9.0F, 9.0F } },
+            { .BoundsMin = { 0.0F, 0.0F, 0.0F }, .FirstChildOrTriangle = 3U, .BoundsMax = { 5.0F, 5.0F, 5.0F } },
+            { .BoundsMin            = { 6.0F, 6.0F, 6.0F },
+              .FirstChildOrTriangle = 7U,
+              .BoundsMax            = { 9.0F, 9.0F, 9.0F },
+              .TriangleCount        = 2U },
+            { .BoundsMin            = { 0.0F, 0.0F, 0.0F },
+              .FirstChildOrTriangle = 0U,
+              .BoundsMax            = { 2.0F, 2.0F, 2.0F },
+              .TriangleCount        = 4U },
+            { .BoundsMin            = { 3.0F, 3.0F, 3.0F },
+              .FirstChildOrTriangle = 4U,
+              .BoundsMax            = { 5.0F, 5.0F, 5.0F },
+              .TriangleCount        = 3U },
+        };
+        const TExpected<TVector<FPTPackedBvhNode>, FRendererError> Packed = PackBvhNodes( Nodes );
+        LUMEN_CHECK_HAS_VALUE( Packed );
+        if ( not Packed or Packed->size() != 2ULL )
+        {
+            LUMEN_CHECK_MSG( false, "A tree of two inner nodes must pack into two nodes." );
+            return;
+        }
+
+        const FPTPackedBvhNode &Root = ( *Packed )[0];
+        LUMEN_CHECK_EQ( Root.LeftChild, 1U );
+        LUMEN_CHECK_EQ( Root.RightChild, BvhLeafBit | ( 2U << BvhLeafCountShift ) | 7U );
+        LUMEN_CHECK_EQ( Root.LeftMax.X, 5.0F );
+        LUMEN_CHECK_EQ( Root.RightMin.Y, 6.0F );
+        LUMEN_CHECK_EQ( Root.RightMax.Z, 9.0F );
+
+        const FPTPackedBvhNode &Inner = ( *Packed )[1];
+        LUMEN_CHECK_EQ( Inner.LeftChild, BvhLeafBit | ( 4U << BvhLeafCountShift ) );
+        LUMEN_CHECK_EQ( Inner.RightChild, BvhLeafBit | ( 3U << BvhLeafCountShift ) | 4U );
+        LUMEN_CHECK_EQ( Inner.RightMin.X, 3.0F );
+    }
+
+    LUMEN_TEST( PackBvhNodes, GivesASingleLeafAnInnerNode )
+    {
+        LUMEN_CHECK_TRUE( PackBvhNodes( {} )->empty() );
+
+        const FPTBvhNode Leaf{ .BoundsMin = { 1.0F, 1.0F, 1.0F }, .BoundsMax = { 2.0F, 2.0F, 2.0F }, .TriangleCount = 3U };
+        const TExpected<TVector<FPTPackedBvhNode>, FRendererError> Packed = PackBvhNodes( { &Leaf, 1ULL } );
+        LUMEN_CHECK_HAS_VALUE( Packed );
+        LUMEN_CHECK_EQ( Packed->size(), 1ULL );
+        LUMEN_CHECK_EQ( Packed->front().LeftChild, BvhLeafBit | ( 3U << BvhLeafCountShift ) );
+        LUMEN_CHECK_EQ( Packed->front().LeftMax.X, 2.0F );
+        LUMEN_CHECK_EQ( Packed->front().RightChild, BvhLeafBit );
+    }
+
+    LUMEN_TEST( PackBvhNodes, RejectsLeavesAReferenceCannotName )
+    {
+        FPTBvhNode TooMany;
+        TooMany.TriangleCount = BvhLeafMaxTriangleCount + 1U;
+        FPTBvhNode TooFar;
+        TooFar.FirstChildOrTriangle = BvhLeafMaxFirstTriangle + 1U;
+        TooFar.TriangleCount        = 1U;
+        for ( const FPTBvhNode &Leaf : { TooMany, TooFar } )
+        {
+            const TExpected<TVector<FPTPackedBvhNode>, FRendererError> Packed = PackBvhNodes( { &Leaf, 1ULL } );
+            LUMEN_CHECK_HAS_ERROR( Packed );
+            LUMEN_CHECK_EQ( Packed.Error().Code, ERendererError::CapacityExceeded );
+        }
     }
 
     LUMEN_TEST( FPTSceneBuilder, MultiLevelTreeMatchesBruteForce )

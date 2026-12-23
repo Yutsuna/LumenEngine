@@ -15,7 +15,7 @@ namespace
 {
 
 /** @return The GL blend factor of a portable one. */
-[[nodiscard]] constexpr Lumen::RHIOpenGL::GLenum ToGLBlendFactor ( const Lumen::RHI::ERHIBlendFactor InFactor ) noexcept
+constexpr Lumen::RHIOpenGL::GLenum ToGLBlendFactor ( const Lumen::RHI::ERHIBlendFactor InFactor ) noexcept
 {
     switch ( InFactor )
     {
@@ -38,7 +38,7 @@ namespace
 /* */
 
 /** @return The GL blend equation of a portable operation. */
-[[nodiscard]] constexpr Lumen::RHIOpenGL::GLenum ToGLBlendEquation ( const Lumen::RHI::ERHIBlendOp InOp ) noexcept
+constexpr Lumen::RHIOpenGL::GLenum ToGLBlendEquation ( const Lumen::RHI::ERHIBlendOp InOp ) noexcept
 {
     switch ( InOp )
     {
@@ -59,8 +59,7 @@ namespace
 /* */
 
 /** @return Whether InMask writes the channel of rank InChannel (red is zero). */
-[[nodiscard]] constexpr Lumen::RHIOpenGL::GLboolean WritesChannel ( const Lumen::UInt8 InMask,
-                                                                    const Lumen::UInt32 InChannel ) noexcept
+constexpr Lumen::RHIOpenGL::GLboolean WritesChannel ( const Lumen::UInt8 InMask, const Lumen::UInt32 InChannel ) noexcept
 {
     return static_cast<Lumen::RHIOpenGL::GLboolean>( ( static_cast<Lumen::UInt32>( InMask ) >> InChannel ) & 1U );
 }
@@ -76,10 +75,11 @@ Lumen::RHIOpenGL::FOpenGLStateCache::FOpenGLStateCache ( const FGLDispatchTable 
     /* */
 }
 
-Lumen::RHIOpenGL::FOpenGLStateCache::~FOpenGLStateCache () noexcept
-{
-    /* */
-}
+/* */
+
+Lumen::RHIOpenGL::FOpenGLStateCache::~FOpenGLStateCache () noexcept = default;
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLStateCache::UseProgram ( const GLuint InProgram ) noexcept
 {
@@ -94,6 +94,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::UseProgram ( const GLuint InProgram ) 
     CurrentProgram = InProgram;
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::BindVertexArray ( const GLuint InVertexArray ) noexcept
 {
     if ( CurrentVertexArray == InVertexArray )
@@ -106,6 +108,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::BindVertexArray ( const GLuint InVerte
     }
     CurrentVertexArray = InVertexArray;
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLStateCache::BindBufferBase ( const GLenum InTarget,
                                                            const GLuint InIndex,
@@ -129,6 +133,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::BindBufferBase ( const GLenum InTarget
     }
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::BindBuffer ( const GLenum InTarget, const GLuint InBuffer ) noexcept
 {
     if ( const TOptional<USize> TargetIndex = GetTargetIndex( InTarget ) )
@@ -144,6 +150,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::BindBuffer ( const GLenum InTarget, co
         Dispatch.BindBuffer( InTarget, InBuffer );
     }
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLStateCache::BindTextureUnit ( const GLuint InUnit, const GLuint InTexture ) noexcept
 {
@@ -161,6 +169,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::BindTextureUnit ( const GLuint InUnit,
     }
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::BindSampler ( const GLuint InUnit, const GLuint InSampler ) noexcept
 {
     if ( InUnit < 32U )
@@ -176,6 +186,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::BindSampler ( const GLuint InUnit, con
         Dispatch.BindSampler( InUnit, InSampler );
     }
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLStateCache::SetViewport ( const Int32 InX,
                                                         const Int32 InY,
@@ -197,6 +209,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetViewport ( const Int32 InX,
     CurrentViewport[3] = static_cast<Int32>( InHeight );
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::SetScissor (
     const Bool InbEnabled, const Int32 InX, const Int32 InY, const GLsizei InWidth, const GLsizei InHeight ) noexcept
 {
@@ -216,15 +230,21 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetScissor (
     CurrentScissor[3] = static_cast<Int32>( InHeight );
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::Enable ( const GLenum InCapability ) noexcept
 {
     SetEnabled( InCapability, true );
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::Disable ( const GLenum InCapability ) noexcept
 {
     SetEnabled( InCapability, false );
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLStateCache::SetEnabled ( const GLenum InCapability, const Bool InbEnabled ) noexcept
 {
@@ -270,6 +290,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetEnabled ( const GLenum InCapability
     }
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::SetCullFace ( const GLenum InMode ) noexcept
 {
     if ( CurrentCullMode == InMode )
@@ -283,6 +305,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetCullFace ( const GLenum InMode ) no
     CurrentCullMode = InMode;
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::SetFrontFace ( const GLenum InMode ) noexcept
 {
     if ( CurrentFrontFace == InMode )
@@ -295,6 +319,8 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetFrontFace ( const GLenum InMode ) n
     }
     CurrentFrontFace = InMode;
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLStateCache::SetBlend ( const UInt32 InIndex, const RHI::FRHIBlendAttachmentState &InBlend ) noexcept
 {
@@ -324,11 +350,15 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetBlend ( const UInt32 InIndex, const
     Current = InBlend;
 }
 
+/* */
+
 const Lumen::RHI::FRHIBlendAttachmentState &Lumen::RHIOpenGL::FOpenGLStateCache::GetBlend ( const UInt32 InIndex ) const noexcept
 {
     LUMEN_ASSERT( InIndex < MaxOpenGLCommandColorAttachments );
     return CurrentBlends[InIndex];
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLStateCache::MemoryBarrier ( const GLbitfield InBarrierBits ) noexcept
 {

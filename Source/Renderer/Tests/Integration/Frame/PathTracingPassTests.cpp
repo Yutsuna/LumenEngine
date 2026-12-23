@@ -37,17 +37,26 @@ namespace
          *       path tracing contract (ShaderCompiler's loader fills the same fields).
          */
         FRenderPathTracingShaderSet Shaders;
-        Shaders.VertexBytecode          = { Byte{ 1U } };
-        Shaders.AccumulatePixelBytecode = { Byte{ 1U } };
-        Shaders.ResolvePixelBytecode    = { Byte{ 1U } };
-        Shaders.Format                  = ERenderShaderFormat::Null;
-        Shaders.InlineConstantBytes     = FRenderPathTracingShaderSet::ExpectedInlineConstantBytes;
+        Shaders.VertexBytecode       = { Byte{ 1U } };
+        Shaders.PresentPixelBytecode = { Byte{ 1U } };
+        Shaders.KernelBytecode.fill( { Byte{ 1U } } );
+        Shaders.Format              = ERenderShaderFormat::Null;
+        Shaders.InlineConstantBytes = FRenderPathTracingShaderSet::ExpectedInlineConstantBytes;
         for ( UInt32 Slot = 0U; Slot < FRenderPathTracingShaderSet::ExpectedSceneBufferCount; ++Slot )
         {
             Shaders.SceneBufferSlots.push_back( Slot );
         }
         return Shaders;
     }
+
+    /** Draws and dispatches of each kind of frame: the last one is always the draw that shows the image. */
+    constexpr UInt64 IdleFrameDraws    = 1ULL;
+    constexpr UInt64 SettledFrameDraws = 2ULL + PathTracing::DenoiseCoarsePassCount + IdleFrameDraws;
+    constexpr UInt64 MovingFrameDraws  = 2ULL + PathTracing::DenoiseCoarsePassCount + 1ULL + IdleFrameDraws;
+    constexpr UInt64 FullFrameDraws =
+        PathTracing::SlotCount * ( 3ULL + PathTracing::DenoiseCoarsePassCount ) + 1ULL + IdleFrameDraws;
+    /** The first frame of a pass also bakes the cloud noise. */
+    constexpr UInt64 FirstFrameDraws = 1ULL + FullFrameDraws;
 
     [[nodiscard]] TArray<Maths::FVec3f, 4U> MakeFloorPositions () noexcept
     {
@@ -329,52 +338,59 @@ LUMEN_INTEGRATION_TEST( FPathTracingPass_Null, SampleCountGrowsFadesOnChangesAnd
     };
     LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
 
-    /**
-     * INFO: A traced frame draws the trace stage, every wavelet pass of the denoiser, then the resolve.
-     */
-    constexpr UInt64 TracedFrameDraws = 2ULL + static_cast<UInt64>( PathTracing::DenoiseWaveletPassCount );
+    UInt64 FrameIndex       = 0ULL;
+    UInt64 ExpectedDraws    = 0ULL;
+    const auto RenderFrames = [&Renderer, &FrameIndex, &ExpectedDraws] ( const UInt64 InCount, const UInt64 InDrawsPerFrame )
+    {
+        for ( UInt64 Frame = 0ULL; Frame < InCount; ++Frame )
+        {
+            RenderOneFrameAndWait( Renderer, ++FrameIndex );
+        }
+        Renderer.SwapStatusBuffers();
+        ExpectedDraws += InCount * InDrawsPerFrame;
+        LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, ExpectedDraws );
+    };
 
-    RenderOneFrameAndWait( Renderer, 1ULL );
-    Renderer.SwapStatusBuffers();
+    /**
+     * INFO: The first frame traces every pixel. The following ones trace one slot each: a sample takes SlotCount of them.
+     */
+    RenderFrames( 1ULL, FirstFrameDraws );
     LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 1ULL );
-    LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, TracedFrameDraws );
     LUMEN_CHECK_FALSE( Renderer.GetStatus().bHasForwardPass );
 
-    RenderOneFrameAndWait( Renderer, 2ULL );
-    Renderer.SwapStatusBuffers();
+    RenderFrames( PathTracing::SlotCount - 1ULL, SettledFrameDraws );
+    LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 1ULL );
+    RenderFrames( 1ULL, SettledFrameDraws );
     LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 2ULL );
-
-    RenderOneFrameAndWait( Renderer, 3ULL );
-    Renderer.SwapStatusBuffers();
+    RenderFrames( PathTracing::SlotCount, SettledFrameDraws );
     LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 3ULL );
 
     /**
-     * INFO: Once TargetSamples is reached, tracing stops and ExtensionFrameCount stays frozen;
-     *       only the resolve draw executes per frame.
+     * INFO: Once TargetSamples is reached, tracing stops and ExtensionFrameCount stays frozen; the last image is only
+     *       drawn again.
      */
-    RenderOneFrameAndWait( Renderer, 4ULL );
-    Renderer.SwapStatusBuffers();
+    RenderFrames( 2ULL, IdleFrameDraws );
     LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 3ULL );
-    LUMEN_CHECK_EQ( Renderer.GetStatus().DrawCallCount, 3ULL * TracedFrameDraws + 1ULL );
 
     /**
      * INFO: Bumping environment generation keeps at most half the target of the old samples (one here), so
-     *       tracing resumes on the next frame and the new lighting quickly outweighs the old.
+     *       tracing resumes on the next frame and the new lighting quickly outweighs the old. Every slot is
+     *       reprojected once to forget the old light.
      */
     FRenderEnvironment UpdatedEnv = InitialEnv;
     UpdatedEnv.Generation         = 2ULL;
     LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( UpdatedEnv ) );
-    RenderOneFrameAndWait( Renderer, 5ULL );
-    Renderer.SwapStatusBuffers();
+    RenderFrames( 1ULL, MovingFrameDraws );
+    LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 1ULL );
+    RenderFrames( PathTracing::SlotCount - 1ULL, MovingFrameDraws );
     LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 2ULL );
 
     /**
      * INFO: Moving the camera bounds the reprojected history the same way, without failing or dropping proxies.
      */
-    LUMEN_CHECK_TRUE( PublishScene( Extractor, 6ULL, Maths::FVec3f{ 1.0F, 3.0F, 4.0F } ) );
-    RenderOneFrameAndWait( Renderer, 6ULL );
-    Renderer.SwapStatusBuffers();
-    LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 2ULL );
+    LUMEN_CHECK_TRUE( PublishScene( Extractor, FrameIndex + 1ULL, Maths::FVec3f{ 1.0F, 3.0F, 4.0F } ) );
+    RenderFrames( 1ULL, MovingFrameDraws );
+    LUMEN_CHECK_EQ( Renderer.GetStatus().ExtensionFrameCount, 1ULL );
     LUMEN_CHECK_EQ( Renderer.GetStatus().ProxyCount, 1ULL );
 
     Renderer.RequestStop();
@@ -395,7 +411,6 @@ LUMEN_INTEGRATION_TEST( FTechniqueSwitch_Null, SwitchesBetweenRasterAndPathTraci
     LUMEN_CHECK_TRUE( Fixture.Start( *DeviceResult, ERenderTechnique::Raster,
                                      ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing,
                                      MakeNullPathTracingShaders() ) );
-    constexpr UInt64 TracedFrameDraws = 2ULL + static_cast<UInt64>( PathTracing::DenoiseWaveletPassCount );
     const FPathTracingDesc Budget{ .MaxBounces = 4U, .TargetSamples = 0U, .RenderScale = 1.0F, .Exposure = 1.0F };
 
     /**
@@ -410,13 +425,16 @@ LUMEN_INTEGRATION_TEST( FTechniqueSwitch_Null, SwitchesBetweenRasterAndPathTraci
      * INFO: The switch lands before the next frame: that frame is already a traced one starting at one sample.
      */
     LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, Budget ) );
-    LUMEN_CHECK_EQ( Fixture.RenderFrame(), TracedFrameDraws );
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), FirstFrameDraws );
     LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().Technique, ERenderTechnique::PathTracing );
     LUMEN_CHECK_FALSE( Fixture.Renderer.GetStatus().bHasForwardPass );
     LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 1ULL );
     LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ProxyCount, 1ULL );
 
-    static_cast<void>( Fixture.RenderFrame() );
+    for ( UInt32 Slot = 0U; Slot < PathTracing::SlotCount; ++Slot )
+    {
+        LUMEN_CHECK_EQ( Fixture.RenderFrame(), SettledFrameDraws );
+    }
     LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 2ULL );
 
     /**
@@ -435,8 +453,10 @@ LUMEN_INTEGRATION_TEST( FTechniqueSwitch_Null, SwitchesBetweenRasterAndPathTraci
     LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::Raster, Budget ) );
     LUMEN_CHECK_EQ( Fixture.RenderFrame(), 1ULL );
     LUMEN_CHECK_HAS_VALUE( Fixture.Renderer.RequestTechnique( ERenderTechnique::PathTracing, Budget ) );
-    static_cast<void>( Fixture.RenderFrame() );
-    static_cast<void>( Fixture.RenderFrame() );
+    for ( UInt32 Frame = 0U; Frame <= PathTracing::SlotCount; ++Frame )
+    {
+        static_cast<void>( Fixture.RenderFrame() );
+    }
     LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().ExtensionFrameCount, 2ULL );
     FPathTracingDesc ChangedBudget = Budget;
     ChangedBudget.MaxBounces       = 2U;
@@ -463,9 +483,8 @@ LUMEN_INTEGRATION_TEST( FTechniqueSwitch_Null, StartsOnPathTracingAndSwitchesToR
     LUMEN_CHECK_TRUE( Fixture.Start( *DeviceResult, ERenderTechnique::PathTracing,
                                      ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing,
                                      MakeNullPathTracingShaders() ) );
-    constexpr UInt64 TracedFrameDraws = 2ULL + static_cast<UInt64>( PathTracing::DenoiseWaveletPassCount );
 
-    LUMEN_CHECK_EQ( Fixture.RenderFrame(), TracedFrameDraws );
+    LUMEN_CHECK_EQ( Fixture.RenderFrame(), FirstFrameDraws );
     LUMEN_CHECK_EQ( Fixture.Renderer.GetStatus().Technique, ERenderTechnique::PathTracing );
     LUMEN_CHECK_FALSE( Fixture.Renderer.GetStatus().bHasForwardPass );
 

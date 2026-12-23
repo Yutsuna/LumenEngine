@@ -1014,4 +1014,70 @@ LUMEN_TEST( ShaderCompiler, ReflectsUnlocatedLayoutInterfaceWithoutLocation )
     LUMEN_CHECK_FALSE( ( *Result )->Outputs[0].Location.HasValue() );
 }
 
+LUMEN_TEST( ShaderCompiler, ReflectsStorageImagesAndTheDeclaredKernel )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Kernel.comp", FString( "/**\n"
+                                                 " * #pragma lumen_kernel Commented\n"
+                                                 " */\n"
+                                                 "#version 460 core\n"
+                                                 "#pragma lumen_kernel Trace\n"
+                                                 "#define TARGET_UNIT 3\n"
+                                                 "layout( local_size_x = 8, local_size_y = 8 ) in;\n"
+                                                 "layout( binding = 0, rgba32ui ) uniform uimage2D History;\n"
+                                                 "layout( binding = TARGET_UNIT, rgba8 ) readonly uniform image2D Albedo;\n"
+                                                 "layout( binding = 1 ) uniform sampler2D Noise;\n"
+                                                 "void main () {}\n" ) );
+
+    FShaderCompileInput Input = MakeInput( "Kernel.comp" );
+    Input.Stage               = ERenderShaderStage::Compute;
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    const FShaderCompileResult Result = Compiler.Compile( Input );
+    LUMEN_CHECK( Result );
+    if ( not Result ) [[unlikely]]
+    {
+        return;
+    }
+
+    /**
+     * INFO: The role comes from the directive that opens its line; the mention in the comment declares nothing. An
+     *       image is not a sampler: each keeps its own list, because the two unit spaces are separate.
+     */
+
+    const FShaderCompileOutput &Output = **Result;
+    LUMEN_CHECK_EQ( Output.Stage, ERenderShaderStage::Compute );
+    LUMEN_CHECK( Output.KernelName == "Trace" );
+    LUMEN_CHECK_EQ( Output.ResourceTable.Bindings.size(), 1U );
+    LUMEN_CHECK_EQ( Output.ResourceTable.StorageImages.size(), 2U );
+    LUMEN_CHECK( Output.ResourceTable.StorageImages[0].Name == "History" );
+    LUMEN_CHECK_EQ( Output.ResourceTable.StorageImages[0].Slot, 0U );
+    LUMEN_CHECK_FALSE( Output.ResourceTable.StorageImages[0].bReadOnly );
+    LUMEN_CHECK( Output.ResourceTable.StorageImages[1].Name == "Albedo" );
+    LUMEN_CHECK_EQ( Output.ResourceTable.StorageImages[1].Slot, 3U );
+    LUMEN_CHECK_TRUE( Output.ResourceTable.StorageImages[1].bReadOnly );
+}
+
+LUMEN_TEST( ShaderCompiler, RequiresExplicitImageBindingInStrictMode )
+{
+    auto FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
+    FileSystem->AddFile( "Unbound.comp", FString( "#version 460 core\n"
+                                                  "layout( local_size_x = 8 ) in;\n"
+                                                  "layout( rgba8 ) uniform image2D Target;\n"
+                                                  "void main () {}\n" ) );
+
+    FShaderCompileInput Input = MakeInput( "Unbound.comp" );
+    Input.Stage               = ERenderShaderStage::Compute;
+    Input.Flags               = EShaderCompileFlags::StrictMode;
+    FShaderCompiler Compiler( MakeConfig( FileSystem ) );
+    FShaderCompileResult Result = Compiler.Compile( Input );
+    LUMEN_CHECK_FALSE( Result.HasValue() );
+    if ( Result ) [[unlikely]]
+    {
+        return;
+    }
+    const FShaderCompileError Error = std::move( Result ).Error();
+    LUMEN_CHECK_EQ( Error.Code, EShaderIssueCode::MissingBindingSlot );
+    LUMEN_CHECK( Error.Message.find( "storage image" ) != FString::npos );
+}
+
 } // namespace Lumen

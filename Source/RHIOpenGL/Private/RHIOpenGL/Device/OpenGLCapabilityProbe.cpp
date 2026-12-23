@@ -3,6 +3,7 @@
  * @brief Implements adapter discovery from a live OpenGL 4.6 core context.
  */
 
+#include <RHIOpenGL/Commands/OpenGLCommandStreamOpcodes.hpp>
 #include <RHIOpenGL/Device/OpenGLCapabilityProbe.hpp>
 
 #include <HAL/PlatformTime.hpp>
@@ -25,8 +26,8 @@
 namespace
 {
 
-[[nodiscard]] Lumen::FString ReadGLString ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch,
-                                            const Lumen::RHIOpenGL::GLenum InName ) noexcept
+Lumen::FString ReadGLString ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch,
+                              const Lumen::RHIOpenGL::GLenum InName ) noexcept
 {
     if ( const Lumen::RHIOpenGL::GLubyte *Value = InDispatch.GetString( InName ) )
     {
@@ -35,24 +36,29 @@ namespace
     return {};
 }
 
-[[nodiscard]] Lumen::Int32 ReadGLInteger ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch,
-                                           const Lumen::RHIOpenGL::GLenum InName ) noexcept
+/* */
+
+Lumen::Int32 ReadGLInteger ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch,
+                             const Lumen::RHIOpenGL::GLenum InName ) noexcept
 {
     Lumen::RHIOpenGL::GLint Value = 0;
     InDispatch.GetIntegerv( InName, &Value );
     return Value;
 }
 
-[[nodiscard]] Lumen::UInt64 ReadGLInteger64 ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch,
-                                              const Lumen::RHIOpenGL::GLenum InName ) noexcept
+/* */
+
+Lumen::UInt64 ReadGLInteger64 ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch,
+                                const Lumen::RHIOpenGL::GLenum InName ) noexcept
 {
     Lumen::RHIOpenGL::GLint64 Value = 0;
     InDispatch.GetInteger64v( InName, &Value );
     return ( Value > 0 ) ? static_cast<Lumen::UInt64>( Value ) : 0ULL;
 }
 
-[[nodiscard]] Lumen::Bool HasGLExtension ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch,
-                                           const Lumen::FStringView InName ) noexcept
+/* */
+
+Lumen::Bool HasGLExtension ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch, const Lumen::FStringView InName ) noexcept
 {
     Lumen::RHIOpenGL::GLint Count = 0;
     InDispatch.GetIntegerv( Lumen::RHIOpenGL::GlNumExtensions, &Count );
@@ -68,7 +74,9 @@ namespace
     return false;
 }
 
-[[nodiscard]] Lumen::Bool HasOpenGL46 ( const Lumen::FString &InVersion ) noexcept
+/* */
+
+Lumen::Bool HasOpenGL46 ( const Lumen::FString &InVersion ) noexcept
 {
     const Lumen::USize Separator = InVersion.find( ' ' );
     const Lumen::FStringView Number( InVersion.data(), ( Separator == Lumen::FString::npos ) ? InVersion.size() : Separator );
@@ -81,7 +89,9 @@ namespace
     return Major > 4U or ( Major == 4U and Minor >= 6U );
 }
 
-[[nodiscard]] Lumen::RHI::ERHIAdapterType ClassifyAdapter ( const Lumen::FStringView InRenderer ) noexcept
+/* */
+
+Lumen::RHI::ERHIAdapterType ClassifyAdapter ( const Lumen::FStringView InRenderer ) noexcept
 {
     if ( InRenderer.contains( "llvmpipe" ) or InRenderer.contains( "softpipe" ) or InRenderer.contains( "swrast" ) or
          InRenderer.contains( "swiftshader" ) or InRenderer.contains( "microsoft basic render" ) )
@@ -101,7 +111,7 @@ namespace
  * @details M4-D3 exception: enumeration has no GL Executor yet, so this runs on
  *          the caller thread on a private context that is destroyed before return.
  */
-[[nodiscard]] Lumen::Bool ProbeTimestampQueries ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch ) noexcept
+Lumen::Bool ProbeTimestampQueries ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch ) noexcept
 {
     if ( InDispatch.CreateQueries == nullptr or InDispatch.DeleteQueries == nullptr or InDispatch.QueryCounter == nullptr or
          InDispatch.GetQueryObjectuiv == nullptr or InDispatch.GetQueryObjectui64v == nullptr or InDispatch.Flush == nullptr or
@@ -156,7 +166,9 @@ namespace
     return bSupported and NativeError == Lumen::RHIOpenGL::GlNoError;
 }
 
-[[nodiscard]] Lumen::UInt64 MakeAdapterId ( const Lumen::FStringView InVendor, const Lumen::FStringView InRenderer ) noexcept
+/* */
+
+Lumen::UInt64 MakeAdapterId ( const Lumen::FStringView InVendor, const Lumen::FStringView InRenderer ) noexcept
 {
     Lumen::FString Identity( "RHIOpenGL:" );
     Identity.append( InVendor );
@@ -228,6 +240,7 @@ Lumen::RHIOpenGL::ProbeOpenGLCapabilities ( RHI::FRHIAdapterInfo &OutInfo, const
         Limits.MaxBufferSize = MaxBlockSize;
         Limits.MaxBufferSize = Maths::Min( Limits.MaxBufferSize, MaxSupportedBufferSize );
     }
+
     Limits.MaxTextureDimension1D   = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxTextureSize ) );
     Limits.MaxTextureDimension2D   = Limits.MaxTextureDimension1D;
     Limits.MaxTextureDimension3D   = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMax3DTextureSize ) );
@@ -235,19 +248,24 @@ Lumen::RHIOpenGL::ProbeOpenGLCapabilities ( RHI::FRHIAdapterInfo &OutInfo, const
     Limits.MaxColorAttachments     = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxColorAttachments ) );
     Limits.MaxBindingSets          = 8U;
     Limits.MaxDescriptorsPerSet    = 32U;
-    Limits.MaxInlineConstantBytes  = 256U;
+    Limits.MaxInlineConstantBytes  = MaxOpenGLInlineConstantBytes;
     Limits.MaxVertexAttributes     = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxVertexAttribs ) );
     Limits.MaxVertexBuffers        = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxVertexAttribBindings ) );
     Limits.MaxComputeWorkgroupSize = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxComputeWorkGroupInvocations ) );
     Limits.MinBufferAlignment      = static_cast<UInt64>( ReadGLInteger( InDispatch, GlMaxUniformBufferOffsetAlignment ) );
-    const UInt64 StorageAlignment  = static_cast<UInt64>( ReadGLInteger( InDispatch, GlMaxShaderStorageBufferOffsetAlignment ) );
-    Limits.MinBufferAlignment      = Maths::Max( StorageAlignment, Limits.MinBufferAlignment );
+
+    const UInt64 StorageAlignment = static_cast<UInt64>( ReadGLInteger( InDispatch, GlMaxShaderStorageBufferOffsetAlignment ) );
+    Limits.MinBufferAlignment     = Maths::Max( StorageAlignment, Limits.MinBufferAlignment );
     if ( Limits.MinBufferAlignment == 0ULL or not RHI::RHIIsPowerOfTwo( Limits.MinBufferAlignment ) )
     {
         Limits.MinBufferAlignment = 256ULL;
     }
+
     Limits.MinTextureRowAlignment = 1ULL;
-    /** INFO: GL timer queries report nanoseconds; the value is honest only with TimestampQueries advertised. */
+
+    /**
+     * INFO: GL timer queries report nanoseconds; the value is honest only with TimestampQueries advertised.
+     */
     Limits.TimestampPeriod = 1ULL;
 
     LUMEN_TRY( OutInfo.Validate() );

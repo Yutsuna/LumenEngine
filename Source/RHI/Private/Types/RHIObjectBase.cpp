@@ -6,6 +6,10 @@
 #include <HAL/LockGuard.hpp>
 #include <RHI/Types/RHIObjectBase.hpp>
 
+/**
+ * Public
+ */
+
 Lumen::RHI::FRHIObjectBase::FRHIObjectBase ( const FRHIObjectId InId, const UInt64 InBackendTypeTag ) noexcept
     : Id( InId ), BackendTypeTag( InBackendTypeTag )
 {

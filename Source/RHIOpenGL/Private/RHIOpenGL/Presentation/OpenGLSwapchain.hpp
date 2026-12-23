@@ -20,6 +20,7 @@
 #include <RHI/Types/RHIError.hpp>
 
 #include <RHIOpenGL/Device/OpenGLDeviceContext.hpp>
+#include <RHIOpenGL/Presentation/OpenGLPresentThread.hpp>
 #include <RHIOpenGL/Synchronization/OpenGLSemaphore.hpp>
 #include <RHIOpenGL/Types/OpenGLObject.hpp>
 
@@ -37,6 +38,8 @@ namespace RHIOpenGL
      * @brief Windowed or Null offscreen swapchain backed by ordinary GL textures.
      * @details Slot state is guarded by a leaf mutex; native presentation is delegated
      *          to IRHISurfaceBridge. Mailbox is rejected because GL cannot promise it.
+     *          Where the platform can share a context, a native window is shown from a thread
+     *          of its own: Present only queues the image, and acquiring waits for one to be free.
      */
     class FOpenGLSwapchain final : public RHI::IRHISwapchain, public FNonCopyable, public FNonMovable
     {
@@ -89,6 +92,10 @@ namespace RHIOpenGL
 
         [[nodiscard]] RHI::FRHIExpected RebuildImages () noexcept;
         [[nodiscard]] RHI::FRHIExpected PresentToBridge ( RHI::IRHITexture &InImage ) noexcept;
+        /** @brief Hands the image to the present thread, behind everything the executor accepted so far. */
+        [[nodiscard]] RHI::FRHIExpected PostToPresentThread ( GLuint InTexture ) noexcept;
+        /** @brief Index of the next image nobody uses, or the image count when there is none. */
+        [[nodiscard]] USize FindFreeSlot () const noexcept;
 
     private:
 
@@ -96,6 +103,7 @@ namespace RHIOpenGL
         TSharedRef<FOpenGLDeviceContext> Context;
         RHI::FRHISwapchainDesc Desc;
         TOptional<RHI::FRHINativeSurface> NativeSurface;
+        TSharedPtr<FOpenGLPresentThread> PresentThread; /**< Null when images are shown from the GL executor. */
         RHI::FRHISwapchainCapabilities Capabilities;
         TVector<FSlot> Slots;
         UInt32 Cursor                  = 0U;

@@ -1,0 +1,23 @@
+/**
+ * @file CloudNoise.comp
+ * @brief Bakes one period of the cloud noise into a texture, once per session.
+ */
+
+#version 460 core
+
+#pragma lumen_kernel CloudNoise
+
+#include <Lumen/PathTracing/Layout/FrameParams.glsl>
+
+#include <Lumen/PathTracing/Lighting/CloudNoise.glsl>
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( binding = LUMEN_PT_BINDING_OUTPUT_IMAGE, r8 ) writeonly uniform image2D OutputNoise;
+
+void main ()
+{
+    const ivec2 Texel = ivec2( gl_GlobalInvocationID.xy );
+    const vec2 Period = ( vec2( Texel ) + 0.5 ) / vec2( imageSize( OutputNoise ) );
+    imageStore( OutputNoise, Texel, vec4( EvaluateCloudRank( Period * CloudsBasePeriodCells ) ) );
+}

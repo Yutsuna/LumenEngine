@@ -16,6 +16,8 @@ Lumen::Bool Lumen::RHI::FRHICapabilities::Supports ( const ERHICapabilityFlags I
     return ( Features & InRequired ) == InRequired;
 }
 
+/* */
+
 Lumen::Bool Lumen::RHI::FRHICapabilities::Supports ( const ERHIShaderFormat InFormat ) const noexcept
 {
     return Algo::AnyOf( ShaderFormats, [InFormat] ( const ERHIShaderFormat Format )
@@ -23,6 +25,8 @@ Lumen::Bool Lumen::RHI::FRHICapabilities::Supports ( const ERHIShaderFormat InFo
         return Format == InFormat;
     } );
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHICapabilities::Validate () const noexcept
 {
@@ -34,6 +38,10 @@ Lumen::RHI::FRHIExpected Lumen::RHI::FRHICapabilities::Validate () const noexcep
         return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Capability, "Unknown capability bits are set" ) );
     }
+
+    /**
+     * INFO: Shader formats must be known and unique
+     */
 
     for ( USize First = 0U; First < ShaderFormats.size(); ++First )
     {

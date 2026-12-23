@@ -12,11 +12,11 @@
  */
 
 inline Lumen::PathTracing::FPTSceneExtractor::FPTSceneExtractor (
-    const Lumen::FRenderFrameInput &InFrame,
-    const Lumen::FRendererAssets &InAssets,
-    const Lumen::UInt64 InMaxBufferBytes,
-    Lumen::TVector<Lumen::FRenderGeometryId> &OutWarnedMissingGeometries,
-    Lumen::TVector<Lumen::FRenderMaterialId> &OutWarnedFallbackMaterials ) noexcept
+    const FRenderFrameInput &InFrame,
+    const FRendererAssets &InAssets,
+    const UInt64 InMaxBufferBytes,
+    TVector<FRenderGeometryId> &OutWarnedMissingGeometries,
+    TVector<FRenderMaterialId> &OutWarnedFallbackMaterials ) noexcept
     : Frame( InFrame ), Assets( InAssets ), MaxBufferBytes( InMaxBufferBytes ),
       WarnedMissingGeometries( OutWarnedMissingGeometries ), WarnedFallbackMaterials( OutWarnedFallbackMaterials )
 {

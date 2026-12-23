@@ -149,6 +149,34 @@ namespace
         return 0.2126F * InColor.X + 0.7152F * InColor.Y + 0.0722F * InColor.Z;
     }
 
+    /** @brief Starts the renderer on the test device; a refusal fails the test with the reason the driver or the RHI gave. */
+    void StartOrReport ( FRenderer &InOutRenderer, const TSharedRef<RHI::IRHIDevice> &InDevice, const FRendererDesc &InDesc )
+    {
+        const TExpected<void, FRendererError> Started = StartWithTestDevice( InOutRenderer, InDevice, InDesc );
+        LUMEN_CHECK_MSG( Started.HasValue(), Started ? FString{} : FString( Started.Error().Message ) );
+    }
+
+    /** @brief Variance of the displayed luminance over the central quarter of the image. */
+    [[nodiscard]] Float32 ComputeCenterVariance ( const TSpan<const Byte> InReadback ) noexcept
+    {
+        constexpr UInt32 First      = TestExtentSize / 4U;
+        constexpr UInt32 Last       = First + TestExtentSize / 2U;
+        constexpr Float32 PixelArea = static_cast<Float32>( ( Last - First ) * ( Last - First ) );
+
+        Float32 Mean       = 0.0F;
+        Float32 SquareMean = 0.0F;
+        for ( UInt32 Y = First; Y < Last; ++Y )
+        {
+            for ( UInt32 X = First; X < Last; ++X )
+            {
+                const Float32 Luma = Luminance( ReadPixelRgb( InReadback, X, Y ) );
+                Mean += Luma / PixelArea;
+                SquareMean += Luma * Luma / PixelArea;
+            }
+        }
+        return Maths::Max( SquareMean - Mean * Mean, 0.0F );
+    }
+
     /**
      * INFO: Re-request the pending frame index on every poll: a still-running previous frame drops
      *       the command (backpressure), so the fresh request is what re-arms the render thread's
@@ -291,7 +319,7 @@ namespace
             .PathTracingShaders = GetPathTracingShaders(),
             .AllowedTechniques  = ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing,
         };
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+        StartOrReport( Renderer, Device, Desc );
 
         const auto PumpFrames = [&Renderer] ( const UInt64 InFirstFrame, const UInt64 InFrameCount,
                                               const ERenderTechnique InExpected ) -> UInt64
@@ -409,7 +437,7 @@ namespace
         {
             Desc.PostFeatures.push_back( { .Name = "Quad", .Order = 0, .Feature = StaticCastSharedPtr<IRenderFeature>( Quad ) } );
         }
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+        StartOrReport( Renderer, Device, Desc );
 
         RenderTargetSamples( Renderer, 64ULL );
         Renderer.SwapStatusBuffers();
@@ -515,7 +543,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, SphereCastsDarkerShadowOnSunlitFloo
         .Feature         = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+    StartOrReport( Renderer, Device, Desc );
 
     RenderTargetSamples( Renderer, 16ULL );
     Renderer.RequestStop();
@@ -593,30 +621,6 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
     Env.CloudCoverage = 0.6F;
     Env.Generation    = 1ULL;
 
-    const auto ComputeCenterVariance = [] ( TSpan<const Byte> InReadback ) noexcept -> Float32
-    {
-        Float32 Mean = 0.0F;
-        for ( UInt32 Y = 16U; Y < 48U; ++Y )
-        {
-            for ( UInt32 X = 16U; X < 48U; ++X )
-            {
-                Mean += Luminance( ReadPixelRgb( InReadback, X, Y ) );
-            }
-        }
-        Mean /= static_cast<Float32>( 32U * 32U );
-
-        Float32 Variance = 0.0F;
-        for ( UInt32 Y = 16U; Y < 48U; ++Y )
-        {
-            for ( UInt32 X = 16U; X < 48U; ++X )
-            {
-                const Float32 Diff = Luminance( ReadPixelRgb( InReadback, X, Y ) ) - Mean;
-                Variance += Diff * Diff;
-            }
-        }
-        return Variance / static_cast<Float32>( 32U * 32U );
-    };
-
     /**
      * INFO: The denoiser is off: this measures the Monte Carlo variance of the accumulated estimator itself,
      *       which a spatial filter would hide behind the image's own signal variance.
@@ -660,7 +664,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
             .Feature         = {},
             .PathTracingShaders = GetPathTracingShaders(),
         };
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+        StartOrReport( Renderer, Device, Desc );
 
         RenderTargetSamples( Renderer, InTargetSamples );
         Renderer.RequestStop();
@@ -675,6 +679,119 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
     const Float32 VarianceAtMany = MeasureCenterVarianceAtSamples( 24ULL );
     LUMEN_CHECK_TRUE( VarianceAtOne > 0.0F );
     LUMEN_CHECK_TRUE( VarianceAtMany < VarianceAtOne * 0.25F );
+}
+
+/**
+ * INFO: A floor lit by a cloudy sky, seen by a camera that glides over it. Losing the history on the way shows as the
+ *       noise of a single sample: the mean of the image, which every other test measures, would not change.
+ */
+
+LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MovingCameraKeepsTheSamplesOfWhatItSees )
+{
+    const FSimpleMeshData Floor = MakePlaneMesh( 12.0F );
+
+    constexpr FRenderGeometryId FloorGeo{ 1ULL };
+    constexpr FRenderMaterialId FloorMat{ 2ULL };
+    constexpr FRenderProxyId CameraProxy{ 1ULL };
+    constexpr FRenderProxyId FloorProxy{ 2ULL };
+    constexpr Float32 StepPerFrame = 0.003F;
+
+    const FRenderTransformRecord Transforms[] = {
+        { .ProxyId = CameraProxy, .Flags = ERenderTransformFlags::Visible },
+        { .ProxyId = FloorProxy, .Flags = ERenderTransformFlags::Visible },
+    };
+    const FRenderMeshRecord Mesh{ .ProxyId        = FloorProxy,
+                                  .GeometryId     = FloorGeo,
+                                  .MaterialId     = FloorMat,
+                                  .TransformIndex = 1ULL,
+                                  .Flags          = ERenderMeshFlags::Visible };
+
+    const auto MeasureVarianceAfter = [&] ( const UInt64 InFrameCount ) -> Float32
+    {
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 4ULL, .MeshCapacity = 4ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL } );
+        FSceneExtractor Extractor( Stream );
+        const auto PublishAt = [&] ( const UInt64 InFrame )
+        {
+            const Float32 Offset = StepPerFrame * static_cast<Float32>( InFrame );
+            const FRenderCameraRecord Camera{
+                .ProxyId    = CameraProxy,
+                .View       = Maths::FMat4x4f::LookAt( Maths::FVec3f{ Offset, 2.0F, 0.0F }, Maths::FVec3f{ Offset, 0.0F, 0.01F },
+                                                       Maths::FVec3f{ 0.0F, 1.0F, 0.0F } ),
+                .Projection = Maths::FMat4x4f::Perspective( 60.0F * Maths::DegToRad<Float32>, 1.0F, 0.1F, 100.0F ),
+                .Flags      = ERenderCameraFlags::Active,
+            };
+            LUMEN_CHECK_HAS_VALUE( Extractor.Publish( { .WorldId    = 1ULL,
+                                                        .FrameIndex = InFrame,
+                                                        .Transforms = TSpan<const FRenderTransformRecord>{ Transforms },
+                                                        .Meshes     = TSpan<const FRenderMeshRecord>{ &Mesh, 1ULL },
+                                                        .Cameras    = TSpan<const FRenderCameraRecord>{ &Camera, 1ULL } } ) );
+        };
+        PublishAt( 1ULL );
+
+        const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+        FRenderer Renderer;
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterGeometry( { .Id        = FloorGeo,
+                                                            .Positions = { Floor.Positions.data(), Floor.Positions.size() },
+                                                            .Normals   = { Floor.Normals.data(), Floor.Normals.size() },
+                                                            .Indices   = { Floor.Indices.data(), Floor.Indices.size() } } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            { .Id      = FloorMat,
+              .Shaders = {},
+              .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.85F }, .Roughness = 1.0F } } } ) );
+        FRenderEnvironment Env;
+        Env.SunColor      = Maths::FVec3f{ 0.0F };
+        Env.CloudCoverage = 0.6F;
+        Env.Generation    = 1ULL;
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
+
+        FRendererDesc Desc;
+        Desc.SnapshotStream     = &Stream;
+        Desc.Extent             = { TestExtentSize, TestExtentSize, 1U };
+        Desc.Backend            = ERendererBackend::OpenGL;
+        Desc.CommandCapacity    = 64ULL;
+        Desc.Technique          = ERenderTechnique::PathTracing;
+        Desc.PathTracing        = { .MaxBounces = 2U, .TargetSamples = 0U, .bDenoise = false };
+        Desc.ProxyCapacity      = 4ULL;
+        Desc.AssetCapacity      = 4ULL;
+        Desc.Readback           = { TestExtentSize * TestExtentSize * 4ULL };
+        Desc.PathTracingShaders = GetPathTracingShaders();
+        StartOrReport( Renderer, Device, Desc );
+
+        /**
+         * INFO: Each frame is requested once, while the GPU still draws the one before: the render thread has to keep the
+         *       request, and to end the last frame, with nothing else to wake it up. A repeated request would also
+         *       render the last view twice, and let a still camera hide what the moving one lost.
+         */
+        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 8.0;
+        UInt64 Requested       = 0ULL;
+        Bool bDone             = false;
+        while ( not bDone and HAL::FPlatformTime::Seconds() < Deadline )
+        {
+            Renderer.SwapStatusBuffers();
+            const FRenderFrameStatus &Status = Renderer.GetStatus();
+            if ( Status.LastConsumedFrame >= Requested and Requested < InFrameCount )
+            {
+                ++Requested;
+                PublishAt( Requested );
+                LUMEN_CHECK_HAS_VALUE( Renderer.RequestRender( Requested ) );
+            }
+            bDone = Status.LastConsumedFrame >= InFrameCount and Status.LastCompletedTimeline == Status.LastSubmittedTimeline;
+            HAL::FPlatformTime::Sleep( 0.0005 );
+        }
+        LUMEN_CHECK_MSG( bDone, "A frame was lost, or never ended, without a second request." );
+        Renderer.RequestStop();
+        Renderer.Join();
+
+        const auto Readback = Renderer.GetReadbackData();
+        LUMEN_CHECK_HAS_VALUE( Readback );
+        return Readback ? ComputeCenterVariance( *Readback ) : 0.0F;
+    };
+
+    const Float32 VarianceAtOne  = MeasureVarianceAfter( 1ULL );
+    const Float32 VarianceInMove = MeasureVarianceAfter( 97ULL );
+    LUMEN_CHECK_TRUE( VarianceAtOne > 0.0F );
+    LUMEN_CHECK_TRUE( VarianceInMove < VarianceAtOne * 0.25F );
 }
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, WhiteFurnaceConvergesToUniformSky )
@@ -746,7 +863,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, WhiteFurnaceConvergesToUniformSky )
         .Feature         = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+    StartOrReport( Renderer, Device, Desc );
 
     RenderTargetSamples( Renderer, 16ULL );
     Renderer.RequestStop();
@@ -834,7 +951,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, AnalyticLambertMatchesSunIrradiance
         .Feature         = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+    StartOrReport( Renderer, Device, Desc );
 
     RenderTargetSamples( Renderer, 16ULL );
     Renderer.RequestStop();
@@ -922,7 +1039,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MirrorSphereReflectsSunDisc )
         .Feature         = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+    StartOrReport( Renderer, Device, Desc );
 
     RenderTargetSamples( Renderer, 8ULL );
     Renderer.RequestStop();
@@ -1009,7 +1126,7 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, DegenerateTriangleProducesNoNaNOrCr
         .Feature         = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
+    StartOrReport( Renderer, Device, Desc );
 
     RenderTargetSamples( Renderer, 4ULL );
     Renderer.RequestStop();

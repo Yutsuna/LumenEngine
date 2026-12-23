@@ -1,25 +1,20 @@
 /**
  * @file RenderPathTracingPass.hpp
- * @brief Private path tracing pass orchestrator: trace with reprojected history, denoiser and tonemapped resolve.
+ * @brief Private path tracing pass orchestrator: accumulation, compute kernels and tonemapped present.
  */
 
 #pragma once
 
 #include <Core/CoreTypes.hpp>
 #include <Maths/Vec.hpp>
-#include <Memory/Span.hpp>
-#include <RHI/Bindings/IRHIBindingLayout.hpp>
 #include <RHI/Commands/RHIRenderingDesc.hpp>
-#include <RHI/Pipelines/IRHIPipeline.hpp>
-#include <RHI/Pipelines/IRHIPipelineLayout.hpp>
-#include <RHI/Resources/IRHISampler.hpp>
-#include <RHI/Shaders/IRHIShader.hpp>
 #include <RHI/Types/RHIExtent.hpp>
 #include <Renderer/Execution/RenderBarrierCache.hpp>
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
+#include <Renderer/PathTracing/PathTracingPipelines.hpp>
 #include <Renderer/PathTracing/PathTracingTargets.hpp>
 #include <Renderer/PathTracing/Scene/PathTracingSceneResources.hpp>
 #include <Renderer/PathTracing/TemporalAccumulation.hpp>
@@ -43,10 +38,11 @@ namespace RHI
 /**
  * @class FRenderPathTracingPass
  * @brief Orchestrates unidirectional path tracing, temporal accumulation, the wavelet denoiser and the
- *        ACES/sRGB resolve.
- * @details Each traced frame draws the trace stage once (radiance history, surface and albedo targets), then,
- *          when denoising, DenoiseWaveletPassCount post-stage passes, then the resolve into the frame target.
- *          A converged frame that traces nothing resolves the last filtered result again.
+ *        ACES/sRGB present.
+ * @details The image is split in four slots, one pixel of every 2x2 block each, and a frame traces one of them: the
+ *          image shown is at full resolution and follows the camera every frame, while the bounced light of a pixel is
+ *          refreshed every fourth one. The first frame, and any frame without a usable history, traces all four. A
+ *          frame that has nothing left to trace only shows the last image again.
  */
 class FRenderPathTracingPass final
 {
@@ -71,6 +67,7 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> Resize ( RHI::IRHIDevice &InDevice,
                                                            const RHI::FRHIExtent3D &InOutputExtent ) noexcept;
 
+    /** @brief Records one frame and returns the draws and dispatches it issues. */
     [[nodiscard]] TExpected<UInt32, FRendererError> Record ( RHI::IRHICommandList &InCommandList,
                                                              RHI::IRHIDevice &InDevice,
                                                              RHI::IRHIQueue &InQueue,
@@ -78,76 +75,45 @@ public:
                                                              const FRendererAssets &InAssets,
                                                              const FRenderEnvironment &InEnvironment ) noexcept;
 
+    /** @brief Keeps what the recorded frame accumulated: call it once the frame is submitted. */
     void Commit ( FRenderFrameStatus &InOutStatus ) noexcept;
     void SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
     [[nodiscard]] UInt32 GetSampleCount () const noexcept;
 
 private:
 
-    struct FPipelineState final
-    {
-        TSharedRef<RHI::IRHIShader> FullscreenVertexShader;
-        TSharedRef<RHI::IRHIShader> AccumulatePixelShader;
-        TSharedRef<RHI::IRHIShader> ResolvePixelShader;
-        TSharedRef<RHI::IRHIBindingLayout> SceneBindingLayout;
-        TSharedRef<RHI::IRHIBindingLayout> HistoryBindingLayout;
-        TSharedRef<RHI::IRHIBindingLayout> PostBindingLayout;
-        TSharedRef<RHI::IRHISampler> NearestSampler;
-        TSharedRef<RHI::IRHIPipelineLayout> AccumulatePipelineLayout;
-        TSharedRef<RHI::IRHIPipelineLayout> PostPipelineLayout;
-        TSharedRef<RHI::IRHIPipeline> AccumulatePipeline;
-        TSharedRef<RHI::IRHIPipeline> FilterPipeline;
-        TSharedRef<RHI::IRHIPipeline> ResolvePipeline;
-    };
-
     FRenderPathTracingPass ( const FPathTracingDesc &InDesc,
                              const TOptional<Maths::FVec3f> &InInitialSkyOverride,
-                             FPipelineState InPipelines,
+                             PathTracing::FPTPipelines InPipelines,
                              PathTracing::FPTAccumulationTargets InTargets,
                              PathTracing::FPTSceneGpuResources InSceneResources ) noexcept;
 
-    [[nodiscard]] static TExpected<FPipelineState, FRendererError> CreatePipelines ( RHI::IRHIDevice &InDevice,
-                                                                                     const FRenderPathTracingShaderSet &InShaders,
-                                                                                     TSpan<const UInt32> InSceneSlots ) noexcept;
+    [[nodiscard]] PathTracing::FPTFramePlan
+    PlanFrame ( const FRenderFrameInput &InFrame, const FRenderEnvironment &InEnvironment, Bool bInSceneChanged ) noexcept;
 
     [[nodiscard]] PathTracing::FPTFrameParams BuildFrameParams ( const FRenderFrameInput &InFrame,
                                                                  const FRenderEnvironment &InEnvironment,
-                                                                 const PathTracing::FPTCameraParams &InCamera,
-                                                                 UInt32 InCurrentSamples ) const noexcept;
+                                                                 const PathTracing::FPTFramePlan &InPlan ) const noexcept;
 
-    [[nodiscard]] TExpected<void, FRendererError> RecordAccumulatePass ( RHI::IRHICommandList &InCommandList,
-                                                                         const PathTracing::FPTFrameParams &InFrameParams,
-                                                                         UInt32 InWriteIndex,
-                                                                         UInt32 InReadIndex ) noexcept;
-
-    /** @brief Draws the wavelet passes over the history written at InHistoryIndex; returns the draw count. */
-    [[nodiscard]] TExpected<UInt32, FRendererError> RecordWaveletPasses ( RHI::IRHICommandList &InCommandList,
-                                                                          const PathTracing::FPTFrameParams &InFrameParams,
-                                                                          UInt32 InHistoryIndex ) noexcept;
-
-    [[nodiscard]] TExpected<void, FRendererError> RecordResolvePass ( RHI::IRHICommandList &InCommandList,
-                                                                      const FRenderFrameInput &InFrame,
-                                                                      const PathTracing::FPTFrameParams &InFrameParams,
-                                                                      UInt32 InHistoryIndex ) noexcept;
+    /** @brief Draws the image of InImageIndex, tone mapped, into the frame target. */
+    [[nodiscard]] TExpected<void, FRendererError> RecordPresent ( RHI::IRHICommandList &InCommandList,
+                                                                  const FRenderFrameInput &InFrame,
+                                                                  const PathTracing::FPTFrameParams &InFrameParams,
+                                                                  UInt32 InImageIndex ) noexcept;
 
 private:
 
     FPathTracingDesc Desc{};
     TOptional<Maths::FVec3f> UniformSkyOverride;
 
-    FPipelineState Pipelines;
+    PathTracing::FPTPipelines Pipelines;
     PathTracing::FPTAccumulationTargets Targets;
     PathTracing::FPTSceneGpuResources SceneResources;
     PathTracing::FTemporalAccumulationState Accumulation;
-    Bool bTracedPendingSample = false;
 
-    /** Camera of the frame being recorded, and of the frame whose result the history holds. */
-    PathTracing::FPTCameraParams PendingCamera{};
-    TOptional<PathTracing::FPTCameraParams> HistoryCamera;
-    /** Filter target holding the last denoised result, valid once a denoised frame was committed. */
-    UInt32 LastFilterIndex  = 0U;
-    Bool bHasFilteredResult = false;
-    Bool bFilteredPending   = false;
+    /** Plan of the frame recorded and not committed yet. */
+    TOptional<PathTracing::FPTFramePlan> PendingPlan;
+    Bool bCloudNoiseBaked = false;
 
     FRenderBarrierCache BarrierCache;
     RHI::FRHIRenderingDesc RenderingDesc{};

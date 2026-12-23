@@ -202,7 +202,9 @@ and `Pending` (`ERHICommandListState`). Illegal nesting, draw outside rendering,
 reset while pending or submission in a non-executable state is an error. Copy
 descriptors validate format aspects, footprints, extents, pitches and
 overlapping ranges; transitions validate resource states, subresources and
-queue transfers.
+queue transfers. A transition must change the state, except
+`UnorderedAccess -> UnorderedAccess`: it is the memory barrier between two
+dispatches that write, then read, the same storage resource.
 
 Semaphores are binary or timeline (`ERHISemaphoreType`); timeline signals never
 regress and binary signals do not form monotonic timelines. They connect queue
@@ -220,7 +222,9 @@ backend-neutral and no backend depends on AppCore.
 
 Swapchains expose capabilities and a bounded image ring. Acquire returns an
 image index, texture, synchronization primitive and status; present validates
-the acquired frame and queue synchronization. Out-of-date and suboptimal are
+the acquired frame and queue synchronization. The present semaphore is optional:
+without it, the image is shown once every submission the queue accepted before
+the call has executed, and the call does not wait for them. Out-of-date and suboptimal are
 explicit results. Resize/recreate may reference an old swapchain but never
 invalidates an image still in flight. Query pools support reset, recording,
 resolution and readback after timeline completion; optional timestamp,

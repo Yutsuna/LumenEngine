@@ -70,9 +70,9 @@ ResolveSlotOrder ( const Lumen::TSpan<const Lumen::UInt32> InBufferSlots,
  */
 
 Lumen::TExpected<Lumen::PathTracing::FPTSceneGpuResources, Lumen::FRendererError>
-Lumen::PathTracing::FPTSceneGpuResources::Create ( Lumen::RHI::IRHIDevice &InDevice,
-                                                   Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout> InSceneLayout,
-                                                   const Lumen::TSpan<const Lumen::UInt32> InBufferSlots ) noexcept
+Lumen::PathTracing::FPTSceneGpuResources::Create ( RHI::IRHIDevice &InDevice,
+                                                   TSharedRef<RHI::IRHIBindingLayout> InSceneLayout,
+                                                   const TSpan<const UInt32> InBufferSlots ) noexcept
 {
     TArray<UInt32, SceneBufferSlotCount> ResolvedSlots{};
     LUMEN_TRY( ResolveSlotOrder( InBufferSlots, ResolvedSlots ) );
@@ -84,10 +84,10 @@ Lumen::PathTracing::FPTSceneGpuResources::Create ( Lumen::RHI::IRHIDevice &InDev
 /* */
 
 Lumen::TExpected<Lumen::Bool, Lumen::FRendererError>
-Lumen::PathTracing::FPTSceneGpuResources::SyncAndUploadIfNeeded ( Lumen::RHI::IRHIDevice &InDevice,
-                                                                  Lumen::RHI::IRHIQueue &InQueue,
-                                                                  const Lumen::FRenderFrameInput &InFrame,
-                                                                  const Lumen::FRendererAssets &InAssets ) noexcept
+Lumen::PathTracing::FPTSceneGpuResources::SyncAndUploadIfNeeded ( RHI::IRHIDevice &InDevice,
+                                                                  RHI::IRHIQueue &InQueue,
+                                                                  const FRenderFrameInput &InFrame,
+                                                                  const FRendererAssets &InAssets ) noexcept
 {
     const Bool bSceneChanged =
         ChangeTracker.Update( InFrame.Snapshot.Meshes, InFrame.Snapshot.Transforms, InAssets.GetRevision() );
@@ -103,7 +103,7 @@ Lumen::PathTracing::FPTSceneGpuResources::SyncAndUploadIfNeeded ( Lumen::RHI::IR
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::PathTracing::FPTSceneGpuResources::RecordBarriersIfNeeded ( Lumen::RHI::IRHICommandList &InCommandList ) noexcept
+Lumen::PathTracing::FPTSceneGpuResources::RecordBarriersIfNeeded ( RHI::IRHICommandList &InCommandList ) noexcept
 {
     if ( not bNeedsBarrier )
     {
@@ -131,9 +131,9 @@ Lumen::PathTracing::FPTSceneGpuResources::RecordBarriersIfNeeded ( Lumen::RHI::I
  */
 
 Lumen::PathTracing::FPTSceneGpuResources::FPTSceneGpuResources (
-    Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout> InSceneLayout,
-    Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet> InEmptyBindingSet,
-    const Lumen::TArray<Lumen::UInt32, Lumen::PathTracing::SceneBufferSlotCount> &InSlotOrder ) noexcept
+    TSharedRef<RHI::IRHIBindingLayout> InSceneLayout,
+    TSharedRef<RHI::IRHIBindingSet> InEmptyBindingSet,
+    const TArray<UInt32, PathTracing::SceneBufferSlotCount> &InSlotOrder ) noexcept
     : SceneBindingLayout( std::move( InSceneLayout ) ), BindingSet( std::move( InEmptyBindingSet ) ), SlotOrder( InSlotOrder )
 {
     /* */
@@ -142,10 +142,10 @@ Lumen::PathTracing::FPTSceneGpuResources::FPTSceneGpuResources (
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::PathTracing::FPTSceneGpuResources::RebuildAndUpload ( Lumen::RHI::IRHIDevice &InDevice,
-                                                             Lumen::RHI::IRHIQueue &InQueue,
-                                                             const Lumen::FRenderFrameInput &InFrame,
-                                                             const Lumen::FRendererAssets &InAssets ) noexcept
+Lumen::PathTracing::FPTSceneGpuResources::RebuildAndUpload ( RHI::IRHIDevice &InDevice,
+                                                             RHI::IRHIQueue &InQueue,
+                                                             const FRenderFrameInput &InFrame,
+                                                             const FRendererAssets &InAssets ) noexcept
 {
     /**
      * INFO: The device buffer limit is resolved once per rebuild: the extractor derives its triangle cap

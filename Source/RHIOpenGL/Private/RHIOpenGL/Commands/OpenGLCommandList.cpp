@@ -53,21 +53,29 @@
 namespace
 {
 
-[[nodiscard]] Lumen::RHI::FRHIExpected InvalidCommand ( const Lumen::FStringView InMessage ) noexcept
+/* */
+
+inline Lumen::RHI::FRHIExpected InvalidCommand ( const Lumen::FStringView InMessage ) noexcept
 {
-    return Lumen::TUnexpected<Lumen::RHI::FRHIError>(
+    return Lumen::MakeUnexpected<Lumen::RHI::FRHIError>(
         Lumen::RHI::MakeRHIInvalidArgument( Lumen::RHI::ERHIErrorCondition::Command, InMessage ) );
 }
 
-[[nodiscard]] Lumen::Bool SupportsRendering ( const Lumen::RHI::ERHIQueueType InQueueType ) noexcept
+/* */
+
+Lumen::Bool SupportsRendering ( const Lumen::RHI::ERHIQueueType InQueueType ) noexcept
 {
     return InQueueType == Lumen::RHI::ERHIQueueType::Graphics;
 }
+
+/* */
 
 Lumen::Bool SupportsCompute ( const Lumen::RHI::ERHIQueueType InQueueType ) noexcept
 {
     return InQueueType == Lumen::RHI::ERHIQueueType::Graphics or InQueueType == Lumen::RHI::ERHIQueueType::Compute;
 }
+
+/* */
 
 Lumen::UInt32 RegisterQueryPool ( Lumen::TVector<Lumen::TSharedPtr<Lumen::RHI::IRHIQueryPool>> &InPools,
                                   const Lumen::TSharedRef<Lumen::RHI::IRHIQueryPool> &InPool ) noexcept
@@ -84,6 +92,8 @@ Lumen::UInt32 RegisterQueryPool ( Lumen::TVector<Lumen::TSharedPtr<Lumen::RHI::I
     InPools.emplace_back( InPool );
     return static_cast<Lumen::UInt32>( InPools.size() - 1U );
 }
+
+/* */
 
 /** @brief Resolves a descriptor slot into a deterministic per-class array index. */
 Lumen::TOptional<Lumen::TPair<Lumen::RHI::ERHIBindingType, Lumen::UInt32>>
@@ -135,6 +145,31 @@ ResolveBindingClass ( const Lumen::RHIOpenGL::FOpenGLBindingLayout &InLayout,
     return {};
 }
 
+/* */
+
+/**
+ * @brief Records a view as image unit InImageIndex of the set: name, internal format and layered access.
+ * @details The view already selects the mip and the layers, so the replay always binds its level 0.
+ */
+Lumen::RHI::FRHIExpected WriteImageBinding ( const Lumen::RHIOpenGL::FOpenGLTextureView &InView,
+                                             const Lumen::UInt32 InImageIndex,
+                                             Lumen::RHIOpenGL::FOpenGLBindingSetPayload &OutPayload ) noexcept
+{
+    const Lumen::RHI::FRHITextureViewDesc &Desc = InView.GetDesc();
+    const Lumen::RHI::ERHIFormat Format =
+        Desc.Format == Lumen::RHI::ERHIFormat::Unknown ? Desc.Texture->GetDesc().Format : Desc.Format;
+    LUMEN_OPTIONAL_AS(
+        Mapping, Lumen::RHIOpenGL::MapOpenGLFormat( Format ),
+        Lumen::RHI::MakeRHIUnsupported( Lumen::RHI::ERHIErrorCondition::Command, "Storage texture format has no GL mapping." ) );
+    OutPayload.Images[InImageIndex]       = InView.GetView();
+    OutPayload.ImageFormats[InImageIndex] = Mapping.InternalFormat;
+    OutPayload.ImageLayered[InImageIndex] =
+        Desc.Type != Lumen::RHI::ERHITextureViewType::Texture1D and Desc.Type != Lumen::RHI::ERHITextureViewType::Texture2D;
+    return {};
+}
+
+/* */
+
 Lumen::RHIOpenGL::GLbitfield BarrierBitsForState ( const Lumen::RHI::ERHIResourceState InState ) noexcept
 {
     switch ( InState )
@@ -179,6 +214,8 @@ Lumen::RHIOpenGL::FOpenGLCommandList::Create ( TSharedRef<FOpenGLCommandAllocato
     return List;
 }
 
+/* */
+
 Lumen::RHIOpenGL::FOpenGLCommandList::FOpenGLCommandList ( TSharedRef<FOpenGLCommandAllocator> InAllocator,
                                                            TSharedRef<FOpenGLDeviceContext> InContext,
                                                            const RHI::FRHIObjectId InId ) noexcept
@@ -189,17 +226,25 @@ Lumen::RHIOpenGL::FOpenGLCommandList::FOpenGLCommandList ( TSharedRef<FOpenGLCom
     /* */
 }
 
+/* */
+
 Lumen::RHIOpenGL::FOpenGLCommandList::~FOpenGLCommandList () noexcept
 {
     Allocator->UntrackList( *this );
 }
 
+/* */
+
 LUMEN_RHI_OBJECT_FORWARDERS( RHIOpenGL, FOpenGLCommandList );
+
+/* */
 
 Lumen::RHI::ERHIQueueType Lumen::RHIOpenGL::FOpenGLCommandList::GetQueueType () const noexcept
 {
     return Allocator->GetQueueType();
 }
+
+/* */
 
 Lumen::RHI::ERHICommandListState Lumen::RHIOpenGL::FOpenGLCommandList::GetState () const noexcept
 {
@@ -207,22 +252,30 @@ Lumen::RHI::ERHICommandListState Lumen::RHIOpenGL::FOpenGLCommandList::GetState 
     return State;
 }
 
+/* */
+
 Lumen::RHI::FRHITimelineValue Lumen::RHIOpenGL::FOpenGLCommandList::GetCompletion () const noexcept
 {
     HAL::TLockGuard Lock( Mutex );
     return Completion;
 }
 
+/* */
+
 const Lumen::RHI::FRHICommandStream &Lumen::RHIOpenGL::FOpenGLCommandList::GetStream () const noexcept
 {
     return Stream;
 }
+
+/* */
 
 const Lumen::TVector<Lumen::TSharedPtr<Lumen::RHI::IRHIQueryPool>> &
 Lumen::RHIOpenGL::FOpenGLCommandList::GetQueryPools () const noexcept
 {
     return QueryPools;
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Begin () noexcept
 {
@@ -242,23 +295,27 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Begin () noexcept
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::End () noexcept
 {
     if ( ActiveQueryPool != nullptr or DebugDepth != 0U )
     {
-        return TUnexpected(
+        return MakeUnexpected(
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "A query or debug region is still open." ) );
     }
     LUMEN_TRY( RHI::RHITransitionCommandList( State, RHI::ERHICommandListState::Executable ) );
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Reset () noexcept
 {
     HAL::TLockGuard Lock( Mutex );
     if ( State == RHI::ERHICommandListState::Pending or ActiveQueryPool != nullptr or DebugDepth != 0U )
     {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "Command list cannot be reset." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "Command list cannot be reset." ) );
     }
     Stream.Clear();
     QueryPools.clear();
@@ -276,29 +333,35 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Reset () noexcept
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::MarkPending ( const RHI::FRHITimelineValue InCompletion ) noexcept
 {
     HAL::TLockGuard Lock( Mutex );
     if ( not InCompletion.IsValid() or State != RHI::ERHICommandListState::Executable )
     {
-        return TUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Invalid pending completion." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Invalid pending completion." ) );
     }
     Completion = InCompletion;
     State      = RHI::ERHICommandListState::Pending;
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::MarkCompleted ( const RHI::FRHITimelineValue InCompleted ) noexcept
 {
     HAL::TLockGuard Lock( Mutex );
     if ( State != RHI::ERHICommandListState::Pending or not RHI::IsRHICompletionReached( InCompleted, Completion ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "Completion was not reached." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "Completion was not reached." ) );
     }
     State      = RHI::ERHICommandListState::Executable;
     Completion = {};
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::Transition ( const TSpan<const RHI::FRHITransition> InTransitions ) noexcept
@@ -309,8 +372,11 @@ Lumen::RHIOpenGL::FOpenGLCommandList::Transition ( const TSpan<const RHI::FRHITr
     {
         LUMEN_TRY( RHI::ValidateRHITransition( Transition ) );
         const auto *BufferTransition = std::get_if<RHI::FRHIBufferTransition>( &Transition );
-        /** INFO: Framebuffer writes and subsequent texture reads are already ordered by OpenGL; only incoherent image writes
-         *        need a real barrier. Unconditional framebuffer barriers drain llvmpipe after every graphics pass. */
+
+        /**
+         * INFO: Framebuffer writes and subsequent texture reads are already ordered by OpenGL; only incoherent image writes
+         *        need a real barrier. Unconditional framebuffer barriers drain llvmpipe after every graphics pass.
+         */
         if ( BufferTransition != nullptr )
         {
             BarrierBits |= BarrierBitsForState( BufferTransition->After );
@@ -322,7 +388,8 @@ Lumen::RHIOpenGL::FOpenGLCommandList::Transition ( const TSpan<const RHI::FRHITr
             if ( TextureTransition.Before == RHI::ERHIResourceState::UnorderedAccess or
                  TextureTransition.After == RHI::ERHIResourceState::UnorderedAccess )
             {
-                BarrierBits |= GlTextureFetchBarrierBit | GlShaderImageAccessBarrierBit | GlFramebufferBarrierBit;
+                BarrierBits |= GlTextureFetchBarrierBit | GlShaderImageAccessBarrierBit | GlTextureUpdateBarrierBit |
+                               GlFramebufferBarrierBit;
             }
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( TextureTransition.Texture ) );
         }
@@ -331,6 +398,8 @@ Lumen::RHIOpenGL::FOpenGLCommandList::Transition ( const TSpan<const RHI::FRHITr
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::Transition ), Payload ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyBuffer ( TSharedRef<RHI::IRHIBuffer> InSource,
                                                                             TSharedRef<RHI::IRHIBuffer> InDestination,
@@ -342,7 +411,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyBuffer ( TSha
     if ( not HasAnyFlags( InSource->GetDesc().Usage, RHI::ERHIResourceUsage::CopySource ) or
          not HasAnyFlags( InDestination->GetDesc().Usage, RHI::ERHIResourceUsage::CopyDestination ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "CopyBuffer source/destination usage is incompatible." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "CopyBuffer source/destination usage is incompatible." ) );
     }
     const TOptional<FOpenGLBuffer *> Source =
         RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InSource ).Get() );
@@ -350,7 +419,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyBuffer ( TSha
         RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InDestination ).Get() );
     if ( not Source or not Destination )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "CopyBuffer requires OpenGL buffers on this device." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "CopyBuffer requires OpenGL buffers on this device." ) );
     }
     const FOpenGLBufferCopyPayload Record{ .Source            = ( *Source )->GetGLBuffer(),
                                            .Destination       = ( *Destination )->GetGLBuffer(),
@@ -363,6 +432,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyBuffer ( TSha
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyTexture ( TSharedRef<RHI::IRHITexture> InSource,
                                                                              TSharedRef<RHI::IRHITexture> InDestination,
                                                                              const RHI::FRHITextureCopy &InCopy ) noexcept
@@ -374,7 +445,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyTexture ( TSh
     if ( not HasAnyFlags( InSource->GetDesc().Usage, RHI::ERHIResourceUsage::CopySource ) or
          not HasAnyFlags( InDestination->GetDesc().Usage, RHI::ERHIResourceUsage::CopyDestination ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "CopyTexture source/destination usage is incompatible." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "CopyTexture source/destination usage is incompatible." ) );
     }
     const TOptional<FOpenGLTexture *> Source =
         RHI::TryUnwrapRHIBackend<FOpenGLTexture>( StaticCastSharedRef<RHI::IRHIObject>( InSource ).Get() );
@@ -382,7 +453,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyTexture ( TSh
         RHI::TryUnwrapRHIBackend<FOpenGLTexture>( StaticCastSharedRef<RHI::IRHIObject>( InDestination ).Get() );
     if ( not Source or not Destination )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "CopyTexture requires OpenGL textures on this device." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "CopyTexture requires OpenGL textures on this device." ) );
     }
     const FOpenGLCopyTexturePayload Payload{
         .Source            = ( *Source )->GetTexture(),
@@ -407,6 +478,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::CopyTexture ( TSh
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::CopyBufferToTexture ( TSharedRef<RHI::IRHIBuffer> InSource,
                                                             TSharedRef<RHI::IRHITexture> InDestination,
@@ -415,6 +488,8 @@ Lumen::RHIOpenGL::FOpenGLCommandList::CopyBufferToTexture ( TSharedRef<RHI::IRHI
     return RecordBufferTextureTransfer( InSource.Get(), InDestination.Get(), StaticCastSharedRef<RHI::IRHIObject>( InSource ),
                                         StaticCastSharedRef<RHI::IRHIObject>( InDestination ), InCopy, true );
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::CopyTextureToBuffer ( TSharedRef<RHI::IRHITexture> InSource,
@@ -426,18 +501,20 @@ Lumen::RHIOpenGL::FOpenGLCommandList::CopyTextureToBuffer ( TSharedRef<RHI::IRHI
                                         StaticCastSharedRef<RHI::IRHIObject>( InSource ), InCopy, false );
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( const RHI::FRHIRenderingDesc &InDesc ) noexcept
 {
     if ( not SupportsRendering( GetQueueType() ) )
     {
-        return TUnexpected(
+        return MakeUnexpected(
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Rendering is not available on this queue." ) );
     }
     LUMEN_TRY( RequireRecording( false ) );
     LUMEN_TRY( InDesc.Validate() );
     if ( InDesc.ColorAttachments.size() > 8U )
     {
-        return TUnexpected( RHI::MakeRHIInvalidLimit( "Rendering attachment count exceeds the OpenGL FBO cache capacity." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidLimit( "Rendering attachment count exceeds the OpenGL FBO cache capacity." ) );
     }
 
     FOpenGLRenderingPayload Payload;
@@ -450,7 +527,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
         const TOptional<FOpenGLTextureView *> View     = RHI::TryUnwrapRHIBackend<FOpenGLTextureView>( Attachment.View.Get() );
         if ( not View )
         {
-            return TUnexpected( RHI::MakeRHIInvalidResource( "Rendering attachment is not an OpenGL texture view." ) );
+            return MakeUnexpected( RHI::MakeRHIInvalidResource( "Rendering attachment is not an OpenGL texture view." ) );
         }
         RHI::ERHIFormat AttachmentFormat = Attachment.View->GetDesc().Format;
         if ( AttachmentFormat == RHI::ERHIFormat::Unknown and Attachment.View->GetTexture() )
@@ -460,7 +537,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
         const TOptional<FOpenGLFormatMapping> Mapping = MapOpenGLFormat( AttachmentFormat );
         if ( not Mapping )
         {
-            return TUnexpected(
+            return MakeUnexpected(
                 RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Resource, "Attachment format has no OpenGL mapping." ) );
         }
         Payload.ColorViews[Index]   = ( *View )->GetView();
@@ -487,20 +564,13 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
     }
     if ( Payload.bHasDepthStencil )
     {
-        const TOptional<FOpenGLTextureView *> View =
-            RHI::TryUnwrapRHIBackend<FOpenGLTextureView>( InDesc.DepthStencilAttachment.View.Get() );
-        if ( not View )
-        {
-            return TUnexpected( RHI::MakeRHIInvalidResource( "Depth-stencil attachment is not an OpenGL texture view." ) );
-        }
-        const TOptional<FOpenGLFormatMapping> Mapping = MapOpenGLFormat( InDesc.DepthStencilAttachment.View->GetDesc().Format );
-        if ( not Mapping )
-        {
-            return TUnexpected(
-                RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Resource, "Depth-stencil format has no OpenGL mapping." ) );
-        }
-        Payload.DepthView   = ( *View )->GetView();
-        Payload.DepthFormat = Mapping->InternalFormat;
+        LUMEN_OPTIONAL_AS( View, RHI::TryUnwrapRHIBackend<FOpenGLTextureView>( InDesc.DepthStencilAttachment.View.Get() ),
+                           RHI::MakeRHIInvalidResource( "Depth-stencil attachment is not an OpenGL texture view." ) );
+        LUMEN_OPTIONAL_AS(
+            Mapping, MapOpenGLFormat( InDesc.DepthStencilAttachment.View->GetDesc().Format ),
+            RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Resource, "Depth-stencil format has no OpenGL mapping." ) );
+        Payload.DepthView   = View->GetView();
+        Payload.DepthFormat = Mapping.InternalFormat;
         Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( InDesc.DepthStencilAttachment.View ) );
     }
     if ( InDesc.DepthStencilAttachment.LoadOp == RHI::ERHIRenderingLoadOp::Clear )
@@ -518,6 +588,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndRendering () noexcept
 {
     LUMEN_TRY( RequireRendering() );
@@ -525,6 +597,8 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndRendering () n
     State = RHI::ERHICommandListState::Recording;
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSharedRef<RHI::IRHIPipeline> InPipeline ) noexcept
 {
@@ -560,11 +634,11 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSh
     }
     else
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Pipeline does not belong to the OpenGL backend." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Pipeline does not belong to the OpenGL backend." ) );
     }
     if ( Payload.bIsCompute and not SupportsCompute( GetQueueType() ) )
     {
-        return TUnexpected(
+        return MakeUnexpected(
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Pipeline, "Compute pipelines are not available on this queue." ) );
     }
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetPipeline ), Payload ) );
@@ -574,139 +648,144 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSh
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBindingSet ( UInt32 InIndex,
                                                                                TSharedRef<RHI::IRHIBindingSet> InSet ) noexcept
 {
     LUMEN_TRY( RequireRecording( true ) );
     if ( not bHasPipeline or BoundLayout == nullptr )
     {
-        return TUnexpected(
+        return MakeUnexpected(
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "SetBindingSet requires a bound pipeline layout." ) );
     }
-    const TOptional<FOpenGLBindingSet *> Set = RHI::TryUnwrapRHIBackend<FOpenGLBindingSet>( InSet.Get() );
-    if ( not Set )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Binding set does not belong to the OpenGL backend." ) );
-    }
+
+    LUMEN_OPTIONAL_AS( Set, RHI::TryUnwrapRHIBackend<FOpenGLBindingSet>( InSet.Get() ),
+                       RHI::MakeRHIInvalidResource( "Binding set does not belong to the OpenGL backend." ) );
     if ( InIndex >= Context->GetLimits().MaxBindingSets )
     {
-        return TUnexpected( RHI::MakeRHIInvalidLimit( "Binding set index exceeds the device limit." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidLimit( "Binding set index exceeds the device limit." ) );
     }
-    const TOptional<FOpenGLBindingSetUnits> Units = BoundLayout->GetBindingSetUnits( InIndex );
-    if ( not Units )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidLimit( "Pipeline layout has no units for this binding set." ) );
-    }
-    const TOptional<FOpenGLBindingLayout *> SetLayout =
-        RHI::TryUnwrapRHIBackend<FOpenGLBindingLayout>( ( *Set )->GetLayout().Get() );
-    if ( not SetLayout )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Binding layout does not belong to the OpenGL backend." ) );
-    }
+
+    LUMEN_OPTIONAL_AS( Units, BoundLayout->GetBindingSetUnits( InIndex ),
+                       RHI::MakeRHIInvalidLimit( "Pipeline layout has no units for this binding set." ) );
+    LUMEN_OPTIONAL_AS( SetLayout, RHI::TryUnwrapRHIBackend<FOpenGLBindingLayout>( Set->GetLayout().Get() ),
+                       RHI::MakeRHIInvalidResource( "Binding layout does not belong to the OpenGL backend." ) );
 
     FOpenGLBindingSetPayload Payload;
     Payload.SetIndex           = InIndex;
-    Payload.UniformBufferBase  = Units->UniformBuffers.Base;
-    Payload.StorageBufferBase  = Units->StorageBuffers.Base;
-    Payload.TextureBase        = Units->Textures.Base;
-    Payload.ImageBase          = Units->Images.Base;
-    Payload.UniformBufferCount = Units->UniformBuffers.Count;
-    Payload.StorageBufferCount = Units->StorageBuffers.Count;
-    Payload.TextureCount       = Units->Textures.Count;
-    Payload.ImageCount         = Units->Images.Count;
+    Payload.UniformBufferBase  = Units.UniformBuffers.Base;
+    Payload.StorageBufferBase  = Units.StorageBuffers.Base;
+    Payload.TextureBase        = Units.Textures.Base;
+    Payload.ImageBase          = Units.Images.Base;
+    Payload.UniformBufferCount = Units.UniformBuffers.Count;
+    Payload.StorageBufferCount = Units.StorageBuffers.Count;
+    Payload.TextureCount       = Units.Textures.Count;
+    Payload.ImageCount         = Units.Images.Count;
 
-    for ( const RHI::FRHIBindingWrite &Write : ( *Set )->GetWrites() )
+    /**
+     * INFO: The sets of a layout take their units one after the other: those of the last one end the layout.
+     */
+
+    const TOptional<FOpenGLBindingSetUnits> LastUnits =
+        BoundLayout->GetBindingSetUnits( static_cast<UInt32>( BoundLayout->GetDesc().BindingLayouts.size() ) - 1U );
+    LUMEN_ASSERT( LastUnits );
+    Payload.UniformBufferEnd = LastUnits->UniformBuffers.Base + LastUnits->UniformBuffers.Count;
+    Payload.StorageBufferEnd = LastUnits->StorageBuffers.Base + LastUnits->StorageBuffers.Count;
+    Payload.TextureEnd       = LastUnits->Textures.Base + LastUnits->Textures.Count;
+
+    for ( const RHI::FRHIBindingWrite &Write : Set->GetWrites() )
     {
-        const TOptional<TPair<RHI::ERHIBindingType, UInt32>> Resolved =
-            ResolveBindingClass( **SetLayout, Write.Slot, Write.ArrayElement );
-        if ( not Resolved )
-        {
-            return TUnexpected( RHI::MakeRHIInvalidLimit( "Binding write does not fit its resolved unit range." ) );
-        }
-        const RHI::ERHIBindingType Type = Resolved->first;
-        const UInt32 ClassIndex         = Resolved->second;
+        LUMEN_OPTIONAL_AS( Resolved, ResolveBindingClass( *SetLayout, Write.Slot, Write.ArrayElement ),
+                           RHI::MakeRHIInvalidLimit( "Binding write does not fit its resolved unit range." ) );
+
+        const RHI::ERHIBindingType Type = Resolved.first;
+        const UInt32 ClassIndex         = Resolved.second;
         const FOpenGLUnitRange *Range   = nullptr;
         UInt32 MaxClassIndex            = GOpenGLMaxDescriptorsPerSet;
+
         switch ( Type )
         {
         case RHI::ERHIBindingType::ConstantBuffer:
-            Range = &Units->UniformBuffers;
+            Range = &Units.UniformBuffers;
             break;
         case RHI::ERHIBindingType::ReadOnlyBuffer:
         case RHI::ERHIBindingType::ReadWriteBuffer:
-            Range = &Units->StorageBuffers;
+            Range = &Units.StorageBuffers;
             break;
         case RHI::ERHIBindingType::Texture:
         case RHI::ERHIBindingType::Sampler:
         case RHI::ERHIBindingType::CombinedTextureSampler:
-            Range = &Units->Textures;
+            Range = &Units.Textures;
             break;
         case RHI::ERHIBindingType::StorageTexture:
-            Range = &Units->Images;
+            Range = &Units.Images;
             break;
         default:
             break;
         }
+
         if ( Range == nullptr or ClassIndex >= Range->Count or ClassIndex >= MaxClassIndex )
         {
-            return TUnexpected( RHI::MakeRHIInvalidLimit( "Binding write does not fit its resolved unit range." ) );
+            return MakeUnexpected( RHI::MakeRHIInvalidLimit( "Binding write does not fit its resolved unit range." ) );
         }
-        const UInt32 Unit = Range->Base + ClassIndex;
+
         if ( const auto *BufferWrite = std::get_if<RHI::FRHIBufferBinding>( &Write.Resource ) )
         {
-            const TOptional<FOpenGLBuffer *> Buffer = RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( BufferWrite->Buffer.Get() );
-            if ( not Buffer )
-            {
-                return TUnexpected( RHI::MakeRHIInvalidResource( "Bound buffer does not belong to this backend." ) );
-            }
+
+            LUMEN_OPTIONAL_AS( Buffer, RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( BufferWrite->Buffer.Get() ),
+                               RHI::MakeRHIInvalidResource( "Bound buffer does not belong to this backend." ) );
             if ( Type == RHI::ERHIBindingType::ConstantBuffer )
             {
-                Payload.UniformBuffers[Unit] = ( *Buffer )->GetGLBuffer();
+                Payload.UniformBuffers[ClassIndex] = Buffer->GetGLBuffer();
             }
             else
             {
-                Payload.ShaderStorageBuffers[Unit] = ( *Buffer )->GetGLBuffer();
+                Payload.ShaderStorageBuffers[ClassIndex] = Buffer->GetGLBuffer();
             }
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( BufferWrite->Buffer ) );
         }
+
         else if ( const auto *Combined = std::get_if<RHI::FRHICombinedTextureSamplerBinding>( &Write.Resource ) )
         {
-            const TOptional<FOpenGLTextureView *> View = RHI::TryUnwrapRHIBackend<FOpenGLTextureView>( Combined->View.Get() );
-            const TOptional<FOpenGLSampler *> Sampler  = RHI::TryUnwrapRHIBackend<FOpenGLSampler>( Combined->Sampler.Get() );
-            if ( not View or not Sampler )
-            {
-                return TUnexpected( RHI::MakeRHIInvalidResource( "Bound view/sampler does not belong to this backend." ) );
-            }
-            Payload.Textures[Unit] = ( *View )->GetView();
-            Payload.Samplers[Unit] = ( *Sampler )->GetSampler();
+            LUMEN_OPTIONAL_AS( View, RHI::TryUnwrapRHIBackend<FOpenGLTextureView>( Combined->View.Get() ),
+                               RHI::MakeRHIInvalidResource( "Bound view does not belong to this backend." ) );
+            LUMEN_OPTIONAL_AS( Sampler, RHI::TryUnwrapRHIBackend<FOpenGLSampler>( Combined->Sampler.Get() ),
+                               RHI::MakeRHIInvalidResource( "Bound sampler does not belong to this backend." ) );
+            Payload.Textures[ClassIndex] = View->GetView();
+            Payload.Samplers[ClassIndex] = Sampler->GetSampler();
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( Combined->View ) );
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( Combined->Sampler ) );
         }
         else if ( const auto *TextureWrite = std::get_if<RHI::FRHITextureBinding>( &Write.Resource ) )
         {
-            const TOptional<FOpenGLTextureView *> View = RHI::TryUnwrapRHIBackend<FOpenGLTextureView>( TextureWrite->View.Get() );
-            if ( not View )
+            LUMEN_OPTIONAL_AS( View, RHI::TryUnwrapRHIBackend<FOpenGLTextureView>( TextureWrite->View.Get() ),
+                               RHI::MakeRHIInvalidResource( "Bound view does not belong to this backend." ) );
+            if ( Type == RHI::ERHIBindingType::StorageTexture )
             {
-                return TUnexpected( RHI::MakeRHIInvalidResource( "Bound view does not belong to this backend." ) );
+                LUMEN_TRY( WriteImageBinding( *View, ClassIndex, Payload ) );
             }
-            Payload.Textures[Unit] = ( *View )->GetView();
+            else
+            {
+                Payload.Textures[ClassIndex] = View->GetView();
+            }
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( TextureWrite->View ) );
         }
         else if ( const auto *SamplerWrite = std::get_if<RHI::FRHISamplerBinding>( &Write.Resource ) )
         {
-            const TOptional<FOpenGLSampler *> Sampler = RHI::TryUnwrapRHIBackend<FOpenGLSampler>( SamplerWrite->Sampler.Get() );
-            if ( not Sampler )
-            {
-                return TUnexpected( RHI::MakeRHIInvalidResource( "Bound sampler does not belong to this backend." ) );
-            }
-            Payload.Samplers[Unit] = ( *Sampler )->GetSampler();
+            LUMEN_OPTIONAL_AS( Sampler, RHI::TryUnwrapRHIBackend<FOpenGLSampler>( SamplerWrite->Sampler.Get() ),
+                               RHI::MakeRHIInvalidResource( "Bound sampler does not belong to this backend." ) );
+            Payload.Samplers[ClassIndex] = Sampler->GetSampler();
             Stream.Retain( StaticCastSharedPtr<RHI::IRHIObject>( SamplerWrite->Sampler ) );
         }
     }
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetBindingSet ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InSet ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetInlineConstants ( const RHI::ERHIShaderStage InStages,
                                                                                     const UInt32 InOffset,
@@ -715,14 +794,17 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetInlineConstant
     LUMEN_TRY( RequireRecording( true ) );
     if ( not bHasPipeline )
     {
-        return TUnexpected(
+        return MakeUnexpected(
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "SetInlineConstants requires a bound pipeline." ) );
     }
+
     LUMEN_TRY( RHI::ValidateRHIInlineConstantWrite( InStages, InOffset, InValues.size() ) );
-    if ( InOffset + InValues.size() > Context->GetLimits().MaxInlineConstantBytes or InValues.size() > 256U )
+    if ( InOffset + InValues.size() > Context->GetLimits().MaxInlineConstantBytes or
+         InValues.size() > static_cast<USize>( MaxOpenGLInlineConstantBytes ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidLimit( "Inline constant write exceeds the layout range." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidLimit( "Inline constant write exceeds the layout range." ) );
     }
+
     FOpenGLInlineConstantPayload Payload;
     Payload.Offset = InOffset;
     Payload.Size   = static_cast<UInt32>( InValues.size() );
@@ -741,32 +823,34 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetVertexBuffer (
     LUMEN_TRY( RequireRecording( true ) );
     if ( InSlot >= Context->GetLimits().MaxVertexBuffers )
     {
-        return TUnexpected( RHI::MakeRHIInvalidLimit( "Vertex buffer slot exceeds the device limit." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidLimit( "Vertex buffer slot exceeds the device limit." ) );
     }
-    const TOptional<UInt32> Stride = GetVertexBufferStride( InSlot );
-    if ( not Stride )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command,
-                                                      "The bound vertex layout has no buffer for this slot." ) );
-    }
+
+    LUMEN_OPTIONAL_AS(
+        Stride, GetVertexBufferStride( InSlot ),
+        RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "The bound vertex layout has no buffer for this slot." ) );
+
     if ( not HasAnyFlags( InBuffer->GetDesc().Usage, RHI::ERHIResourceUsage::VertexBuffer ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Vertex buffer has incompatible usage." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Vertex buffer has incompatible usage." ) );
     }
-    const TOptional<FOpenGLBuffer *> Native =
-        RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InBuffer ).Get() );
-    if ( not Native )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Vertex buffer does not belong to this backend." ) );
-    }
-    const FOpenGLVertexBufferPayload Payload{ .Buffer = ( *Native )->GetGLBuffer(),
-                                              .Offset = InOffset + ( *Native )->GetGLBufferOffset(),
-                                              .Slot   = InSlot,
-                                              .Stride = *Stride };
+
+    LUMEN_OPTIONAL_AS( Native, RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InBuffer ).Get() ),
+                       RHI::MakeRHIInvalidResource( "Vertex buffer does not belong to this backend." ) );
+
+    const FOpenGLVertexBufferPayload Payload = {
+        .Buffer = Native->GetGLBuffer(),
+        .Offset = InOffset + Native->GetGLBufferOffset(),
+        .Slot   = InSlot,
+        .Stride = Stride,
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetVertexBuffer ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InBuffer ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetIndexBuffer ( TSharedRef<RHI::IRHIBuffer> InBuffer,
                                                                                 const UInt64 InOffset,
@@ -775,17 +859,19 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetIndexBuffer ( 
     LUMEN_TRY( RequireRecording( true ) );
     if ( not HasAnyFlags( InBuffer->GetDesc().Usage, RHI::ERHIResourceUsage::IndexBuffer ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Index buffer has incompatible usage." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Index buffer has incompatible usage." ) );
     }
-    const TOptional<FOpenGLBuffer *> Native =
-        RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InBuffer ).Get() );
-    if ( not Native )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Index buffer does not belong to this backend." ) );
-    }
+
+    LUMEN_OPTIONAL_AS( Native, RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InBuffer ).Get() ),
+                       RHI::MakeRHIInvalidResource( "Index buffer does not belong to this backend." ) );
+
     const GLenum IndexType = InFormat == RHI::ERHIIndexFormat::Index16 ? GlUnsignedShort : GlUnsignedInt;
     const FOpenGLIndexBufferPayload Payload{
-        .Buffer = ( *Native )->GetGLBuffer(), .Offset = InOffset + ( *Native )->GetGLBufferOffset(), .IndexType = IndexType };
+        .Buffer    = Native->GetGLBuffer(),
+        .Offset    = InOffset + Native->GetGLBufferOffset(),
+        .IndexType = IndexType,
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetIndexBuffer ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InBuffer ) );
     bHasIndexBuffer = true;
@@ -793,15 +879,20 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetIndexBuffer ( 
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Draw ( const RHI::FRHIDrawArguments &InArguments ) noexcept
 {
     if ( not SupportsRendering( GetQueueType() ) )
     {
-        return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Draw is not available on this queue." ) );
+        return MakeUnexpected(
+            RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Draw is not available on this queue." ) );
     }
+
     LUMEN_TRY( RequireRendering() );
     LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
     LUMEN_TRY( InArguments.Validate() );
+
     const FOpenGLDrawPayload Payload{ .VertexCount   = InArguments.VertexCount,
                                       .InstanceCount = InArguments.InstanceCount,
                                       .FirstVertex   = InArguments.FirstVertex,
@@ -810,68 +901,89 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Draw ( const RHI:
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::DrawIndexed ( const RHI::FRHIDrawIndexedArguments &InArguments ) noexcept
 {
     LUMEN_TRY( RequireRendering() );
     LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
     LUMEN_TRY( InArguments.Validate() );
+
     if ( not bHasIndexBuffer )
     {
-        return TUnexpected(
+        return MakeUnexpected(
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "DrawIndexed requires an index buffer." ) );
     }
-    const FOpenGLDrawIndexedPayload Payload{ .IndexCount    = InArguments.IndexCount,
-                                             .InstanceCount = InArguments.InstanceCount,
-                                             .FirstIndex    = InArguments.FirstIndex,
-                                             .VertexOffset  = InArguments.VertexOffset,
-                                             .FirstInstance = InArguments.FirstInstance,
-                                             .IndexType     = BoundIndexType };
+
+    const FOpenGLDrawIndexedPayload Payload = {
+        .IndexCount    = InArguments.IndexCount,
+        .InstanceCount = InArguments.InstanceCount,
+        .FirstIndex    = InArguments.FirstIndex,
+        .VertexOffset  = InArguments.VertexOffset,
+        .FirstInstance = InArguments.FirstInstance,
+        .IndexType     = BoundIndexType,
+    };
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DrawIndexed ), Payload ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::DrawIndirect ( TSharedRef<RHI::IRHIBuffer> InArguments,
                                                                               const RHI::FRHIIndirectArguments &InDesc ) noexcept
 {
     if ( not Context->GetCapabilities().Supports( RHI::ERHICapabilityFlags::IndirectDraw ) )
     {
-        return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Indirect draws are unavailable." ) );
+        return MakeUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Indirect draws are unavailable." ) );
     }
+
     LUMEN_TRY( RequireRecording( true ) );
     LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
+
     if ( not HasAnyFlags( InArguments->GetDesc().Usage, RHI::ERHIResourceUsage::IndirectArgument ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Indirect arguments buffer has the wrong usage." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Indirect arguments buffer has the wrong usage." ) );
     }
+
     LUMEN_TRY( InDesc.Validate( InArguments->GetDesc().Size, 16U ) );
-    const TOptional<FOpenGLBuffer *> Native =
-        RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InArguments ).Get() );
-    if ( not Native )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Indirect arguments buffer is not an OpenGL buffer." ) );
-    }
-    const FOpenGLIndirectPayload Payload{ .Buffer    = ( *Native )->GetGLBuffer(),
-                                          .Offset    = InDesc.Offset + ( *Native )->GetGLBufferOffset(),
-                                          .Count     = InDesc.Count,
-                                          .Stride    = InDesc.Stride,
-                                          .bIndexed  = false,
-                                          .IndexType = GlUnsignedInt };
+    LUMEN_OPTIONAL_AS( Native,
+                       RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InArguments ).Get() ),
+                       RHI::MakeRHIInvalidResource( "Indirect arguments buffer is not an OpenGL buffer." ) );
+
+    const FOpenGLIndirectPayload Payload = {
+        .Buffer    = Native->GetGLBuffer(),
+        .Offset    = InDesc.Offset + Native->GetGLBufferOffset(),
+        .Count     = InDesc.Count,
+        .Stride    = InDesc.Stride,
+        .bIndexed  = false,
+        .IndexType = GlUnsignedInt,
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DrawIndirect ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InArguments ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::Dispatch ( const RHI::FRHIDispatchArguments &InArguments ) noexcept
 {
     LUMEN_TRY( RequireRecording( false ) );
     LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Compute ) );
     LUMEN_TRY( InArguments.Validate( Context->GetLimits().MaxComputeWorkgroupSize ) );
-    const FOpenGLDispatchPayload Payload{
-        .X = InArguments.GroupCountX, .Y = InArguments.GroupCountY, .Z = InArguments.GroupCountZ };
+
+    const FOpenGLDispatchPayload Payload = {
+        .X = InArguments.GroupCountX,
+        .Y = InArguments.GroupCountY,
+        .Z = InArguments.GroupCountZ,
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::Dispatch ), Payload ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::DispatchIndirect ( TSharedRef<RHI::IRHIBuffer> InArguments,
@@ -879,79 +991,108 @@ Lumen::RHIOpenGL::FOpenGLCommandList::DispatchIndirect ( TSharedRef<RHI::IRHIBuf
 {
     if ( not Context->GetCapabilities().Supports( RHI::ERHICapabilityFlags::IndirectDraw ) )
     {
-        return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Indirect dispatch is unavailable." ) );
+        return MakeUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Indirect dispatch is unavailable." ) );
     }
+
     LUMEN_TRY( RequireRecording( false ) );
     LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Compute ) );
+
     if ( not HasAnyFlags( InArguments->GetDesc().Usage, RHI::ERHIResourceUsage::IndirectArgument ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Indirect arguments buffer has the wrong usage." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Indirect arguments buffer has the wrong usage." ) );
     }
+
     LUMEN_TRY( InDesc.Validate( InArguments->GetDesc().Size, sizeof( RHI::FRHIDispatchArguments ) ) );
-    const TOptional<FOpenGLBuffer *> Buffer =
-        RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InArguments ).Get() );
-    if ( not Buffer )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Indirect arguments buffer is not an OpenGL buffer." ) );
-    }
-    const FOpenGLIndirectPayload Payload{ .Buffer   = ( *Buffer )->GetGLBuffer(),
-                                          .Offset   = InDesc.Offset + ( *Buffer )->GetGLBufferOffset(),
-                                          .Count    = InDesc.Count,
-                                          .Stride   = InDesc.Stride,
-                                          .bIndexed = false };
+    LUMEN_OPTIONAL_AS( Buffer,
+                       RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( StaticCastSharedRef<RHI::IRHIObject>( InArguments ).Get() ),
+                       RHI::MakeRHIInvalidResource( "Indirect arguments buffer is not an OpenGL buffer." ) );
+
+    const FOpenGLIndirectPayload Payload = {
+        .Buffer   = Buffer->GetGLBuffer(),
+        .Offset   = InDesc.Offset + Buffer->GetGLBufferOffset(),
+        .Count    = InDesc.Count,
+        .Stride   = InDesc.Stride,
+        .bIndexed = false,
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DispatchIndirect ), Payload ) );
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InArguments ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetViewport ( const RHI::FRHIViewport &InViewport ) noexcept
 {
     LUMEN_TRY( RequireRecording( true ) );
     if ( not InViewport.IsValid() )
     {
-        return TUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Viewport is invalid." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Viewport is invalid." ) );
     }
-    const FOpenGLViewportPayload Payload{ .X        = InViewport.X,
-                                          .Y        = InViewport.Y,
-                                          .Width    = InViewport.Width,
-                                          .Height   = InViewport.Height,
-                                          .MinDepth = InViewport.MinDepth,
-                                          .MaxDepth = InViewport.MaxDepth };
+
+    const FOpenGLViewportPayload Payload = {
+        .X        = InViewport.X,
+        .Y        = InViewport.Y,
+        .Width    = InViewport.Width,
+        .Height   = InViewport.Height,
+        .MinDepth = InViewport.MinDepth,
+        .MaxDepth = InViewport.MaxDepth,
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetViewport ), Payload ) );
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetScissor ( const RHI::FRHIRect2D &InScissor ) noexcept
 {
     LUMEN_TRY( RequireRecording( true ) );
+
     if ( not InScissor.IsValid() )
     {
-        return TUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Scissor extent is empty." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Scissor extent is empty." ) );
     }
-    const FOpenGLScissorPayload Payload{
-        .X = InScissor.Position.X, .Y = InScissor.Position.Y, .Width = InScissor.Size.Width, .Height = InScissor.Size.Height };
+
+    const FOpenGLScissorPayload Payload = {
+        .X      = InScissor.Position.X,
+        .Y      = InScissor.Position.Y,
+        .Width  = InScissor.Size.Width,
+        .Height = InScissor.Size.Height,
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetScissor ), Payload ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetBlendConstants ( const Float32 ( &InConstants )[4] ) noexcept
 {
     LUMEN_TRY( RequireRecording( true ) );
     LUMEN_TRY( RequireDynamicState( RHI::ERHIDynamicState::BlendConstants ) );
-    const FOpenGLFloat4Payload Payload{ .Values = { InConstants[0], InConstants[1], InConstants[2], InConstants[3] } };
+
+    const FOpenGLFloat4Payload Payload = { .Values = { InConstants[0], InConstants[1], InConstants[2], InConstants[3] } };
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetBlendConstants ), Payload ) );
+
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetDepthBias ( const Float32 InConstant,
                                                                               const Float32 InSlope ) noexcept
 {
     LUMEN_TRY( RequireRecording( true ) );
     LUMEN_TRY( RequireDynamicState( RHI::ERHIDynamicState::DepthBias ) );
-    const FOpenGLDepthBiasPayload Payload{ .Constant = InConstant, .Slope = InSlope };
+
+    const FOpenGLDepthBiasPayload Payload = { .Constant = InConstant, .Slope = InSlope };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::SetDepthBias ), Payload ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetStencilReference ( const UInt32 InReference ) noexcept
 {
@@ -962,32 +1103,42 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetStencilReferen
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginQuery ( TSharedRef<RHI::IRHIQueryPool> InPool,
                                                                             const UInt32 InIndex ) noexcept
 {
     LUMEN_TRY( RequireRecording( true ) );
     if ( ActiveQueryPool != nullptr )
     {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Query, "A query is already active." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Query, "A query is already active." ) );
     }
+
     const TOptional<FOpenGLQueryPool *> Pool = RHI::TryUnwrapRHIBackend<FOpenGLQueryPool>( InPool.Get() );
     if ( not Pool or ( *Pool )->GetDesc().QueueType != GetQueueType() )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Query pool is not owned by this queue." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Query pool is not owned by this queue." ) );
     }
+
     LUMEN_TRY( ( *Pool )->Begin( InIndex ) );
-    const FOpenGLQueryPayload Payload{ .Pool       = *Pool,
-                                       .Query      = ( *Pool )->GetQuery( InIndex ),
-                                       .Index      = InIndex,
-                                       .PoolIndex  = RegisterQueryPool( QueryPools, InPool ),
-                                       .Generation = ( *Pool )->GetGeneration( InIndex ),
-                                       .Target     = ( *Pool )->GetNativeTarget() };
+    const FOpenGLQueryPayload Payload = {
+        .Pool       = *Pool,
+        .Query      = ( *Pool )->GetQuery( InIndex ),
+        .Index      = InIndex,
+        .PoolIndex  = RegisterQueryPool( QueryPools, InPool ),
+        .Generation = ( *Pool )->GetGeneration( InIndex ),
+        .Target     = ( *Pool )->GetNativeTarget(),
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::BeginQuery ), Payload ) );
+
     ActiveQueryPool  = InPool.Get();
     ActiveQueryIndex = InIndex;
     Stream.Retain( StaticCastSharedRef<RHI::IRHIObject>( InPool ) );
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndQuery ( TSharedRef<RHI::IRHIQueryPool> InPool,
                                                                           const UInt32 InIndex ) noexcept
@@ -995,38 +1146,45 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndQuery ( TShare
     LUMEN_TRY( RequireRecording( true ) );
     if ( ActiveQueryPool != InPool.Get() or ActiveQueryIndex != InIndex )
     {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Query, "No matching query is active." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Query, "No matching query is active." ) );
     }
-    const TOptional<FOpenGLQueryPool *> Pool = RHI::TryUnwrapRHIBackend<FOpenGLQueryPool>( InPool.Get() );
-    if ( not Pool )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Query pool is not an OpenGL pool." ) );
-    }
-    LUMEN_TRY( ( *Pool )->End( InIndex ) );
-    const FOpenGLQueryPayload Payload{ .Pool       = *Pool,
-                                       .Query      = ( *Pool )->GetQuery( InIndex ),
-                                       .Index      = InIndex,
-                                       .PoolIndex  = RegisterQueryPool( QueryPools, InPool ),
-                                       .Generation = ( *Pool )->GetGeneration( InIndex ),
-                                       .Target     = ( *Pool )->GetNativeTarget() };
+
+    LUMEN_OPTIONAL_AS( Pool, RHI::TryUnwrapRHIBackend<FOpenGLQueryPool>( InPool.Get() ),
+                       RHI::MakeRHIInvalidResource( "Query pool is not an OpenGL pool." ) );
+    LUMEN_TRY( Pool->End( InIndex ) );
+
+    const FOpenGLQueryPayload Payload = {
+        .Pool       = Pool,
+        .Query      = Pool->GetQuery( InIndex ),
+        .Index      = InIndex,
+        .PoolIndex  = RegisterQueryPool( QueryPools, InPool ),
+        .Generation = Pool->GetGeneration( InIndex ),
+        .Target     = Pool->GetNativeTarget(),
+    };
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::EndQuery ), Payload ) );
     ActiveQueryPool  = nullptr;
     ActiveQueryIndex = 0U;
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginDebugRegion ( const FStringView InName ) noexcept
 {
     LUMEN_TRY( RequireRecording( true ) );
+
     if ( InName.empty() )
     {
         return InvalidCommand( "Debug region name is empty." );
     }
+
     ++DebugDepth;
     FOpenGLDebugRegionPayload Payload;
     Payload.Length = static_cast<UInt32>( InName.size() );
     TVector<Byte> Record( sizeof( FOpenGLDebugRegionPayload ) + InName.size() );
     const Byte *PayloadBytes = reinterpret_cast<const Byte *>( &Payload );
+
     for ( USize Index = 0U; Index < sizeof( FOpenGLDebugRegionPayload ); ++Index )
     {
         Record[Index] = PayloadBytes[Index];
@@ -1038,12 +1196,14 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginDebugRegion 
     return Stream.WritePayload( static_cast<UInt32>( EOpenGLCommandOpcode::BeginDebugRegion ), Record );
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::EndDebugRegion () noexcept
 {
     LUMEN_TRY( RequireRecording( true ) );
     if ( DebugDepth == 0U )
     {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "No debug region is open." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "No debug region is open." ) );
     }
     --DebugDepth;
     return Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::EndDebugRegion ), FOpenGLUIntPayload{} );
@@ -1059,48 +1219,58 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::RequireRecording 
         State == RHI::ERHICommandListState::Recording or ( bAllowRendering and State == RHI::ERHICommandListState::Rendering );
     if ( not bValid )
     {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "Command list is not recording." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "Command list is not recording." ) );
     }
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::RequireRendering () const noexcept
 {
     if ( State != RHI::ERHICommandListState::Rendering )
     {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "No rendering scope is open." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command, "No rendering scope is open." ) );
     }
     return {};
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::RequirePipeline ( const RHI::ERHIPipelineType InType ) const noexcept
 {
     if ( not bHasPipeline or BoundPipelineType != InType )
     {
-        return TUnexpected(
+        return MakeUnexpected(
             RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Pipeline, "The bound pipeline does not match the command." ) );
     }
     return {};
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::UnsupportedCommand ( const FStringView InOperation,
                                                            const RHI::ERHIErrorCondition InCondition ) noexcept
 {
-    return TUnexpected( RHI::MakeRHIUnsupported( InCondition, InOperation ) );
+    return MakeUnexpected( RHI::MakeRHIUnsupported( InCondition, InOperation ) );
 }
+
+/* */
 
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::RequireDynamicState ( const RHI::ERHIDynamicState InState ) const noexcept
 {
     if ( not HasAnyFlags( BoundDynamicStates, InState ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command,
-                                                      "The bound graphics pipeline does not declare this dynamic state." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidState( RHI::ERHIErrorCondition::Command,
+                                                         "The bound graphics pipeline does not declare this dynamic state." ) );
     }
     return {};
 }
+
+/* */
 
 Lumen::TOptional<Lumen::UInt32> Lumen::RHIOpenGL::FOpenGLCommandList::GetVertexBufferStride ( const UInt32 InSlot ) const noexcept
 {
@@ -1120,6 +1290,8 @@ Lumen::TOptional<Lumen::UInt32> Lumen::RHIOpenGL::FOpenGLCommandList::GetVertexB
     return Lumen::TOptional<Lumen::UInt32>( Found->Stride );
 }
 
+/* */
+
 Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::FOpenGLCommandList::RecordBufferTextureTransfer ( RHI::IRHIBuffer *InBuffer,
                                                                     RHI::IRHITexture *InTexture,
@@ -1131,56 +1303,63 @@ Lumen::RHIOpenGL::FOpenGLCommandList::RecordBufferTextureTransfer ( RHI::IRHIBuf
     LUMEN_TRY( RequireRecording( true ) );
     if ( InBuffer == nullptr or InTexture == nullptr )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Buffer/texture copy requires valid resources." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Buffer/texture copy requires valid resources." ) );
     }
+
     const RHI::ERHIFormat Format = InTexture->GetDesc().Format;
     LUMEN_TRY( InCopy.Validate( Format ) );
     const RHI::FRHIFormatInfo &FormatInfo = RHI::GetRHIFormatInfo( Format );
+
     if ( FormatInfo.bIsCompressed or FormatInfo.BlockWidth == 0U or FormatInfo.BytesPerBlock == 0U )
     {
-        return TUnexpected(
+        return MakeUnexpected(
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Compressed buffer/texture transfers are unavailable." ) );
     }
+
     const UInt32 BytesPerPixel = static_cast<UInt32>( FormatInfo.BytesPerBlock ) / static_cast<UInt32>( FormatInfo.BlockWidth );
     if ( BytesPerPixel == 0U or ( InCopy.RowPitch != 0ULL and ( InCopy.RowPitch % BytesPerPixel ) != 0ULL ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Invalid transfer row pitch." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Command, "Invalid transfer row pitch." ) );
     }
+
     const UInt64 RowLength64 = InCopy.RowPitch != 0ULL ? InCopy.RowPitch / BytesPerPixel : 0ULL;
-    if ( RowLength64 > 0xFFFFFFFFULL )
+    if ( RowLength64 > 0XFFFFFFFFULL )
     {
-        return TUnexpected( RHI::MakeRHIInvalidLimit( "Transfer row length exceeds the OpenGL limit." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidLimit( "Transfer row length exceeds the OpenGL limit." ) );
     }
+
     if ( bFromBuffer and not HasAnyFlags( InBuffer->GetDesc().Usage, RHI::ERHIResourceUsage::CopySource ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Transfer buffer is not a copy source." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Transfer buffer is not a copy source." ) );
     }
+
     if ( ( not bFromBuffer ) and not HasAnyFlags( InBuffer->GetDesc().Usage, RHI::ERHIResourceUsage::CopyDestination ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Transfer buffer is not a copy destination." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Transfer buffer is not a copy destination." ) );
     }
+
     if ( bFromBuffer and not HasAnyFlags( InTexture->GetDesc().Usage, RHI::ERHIResourceUsage::CopyDestination ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Transfer texture is not a copy destination." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Transfer texture is not a copy destination." ) );
     }
+
     if ( ( not bFromBuffer ) and not HasAnyFlags( InTexture->GetDesc().Usage, RHI::ERHIResourceUsage::CopySource ) )
     {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Transfer texture is not a copy source." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidResource( "Transfer texture is not a copy source." ) );
     }
-    const TOptional<FOpenGLBuffer *> NativeBuffer =
-        RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( static_cast<RHI::IRHIObject *>( InBuffer ) );
-    const TOptional<FOpenGLTexture *> NativeTexture =
-        RHI::TryUnwrapRHIBackend<FOpenGLTexture>( static_cast<RHI::IRHIObject *>( InTexture ) );
-    const TOptional<FOpenGLFormatMapping> Mapping = MapOpenGLFormat( Format );
-    if ( not NativeBuffer or not NativeTexture or not Mapping )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidResource( "Transfer resources require an OpenGL mapping." ) );
-    }
-    const FOpenGLBufferTextureCopyPayload Payload{
-        .Buffer        = ( *NativeBuffer )->GetGLBuffer(),
-        .BufferOffset  = InCopy.BufferOffset + ( *NativeBuffer )->GetGLBufferOffset(),
-        .Texture       = ( *NativeTexture )->GetTexture(),
-        .TextureTarget = ( *NativeTexture )->GetTarget(),
+
+    LUMEN_OPTIONAL_AS( NativeBuffer, RHI::TryUnwrapRHIBackend<FOpenGLBuffer>( static_cast<RHI::IRHIObject *>( InBuffer ) ),
+                       RHI::MakeRHIInvalidResource( "Transfer buffer is not a copy source." ) );
+    LUMEN_OPTIONAL_AS( NativeTexture, RHI::TryUnwrapRHIBackend<FOpenGLTexture>( static_cast<RHI::IRHIObject *>( InTexture ) ),
+                       RHI::MakeRHIInvalidResource( "Transfer texture is not a copy source." ) );
+    LUMEN_OPTIONAL_AS( Mapping, MapOpenGLFormat( Format ),
+                       RHI::MakeRHIInvalidResource( "Transfer resources require an OpenGL mapping." ) );
+
+    const FOpenGLBufferTextureCopyPayload Payload = {
+        .Buffer        = NativeBuffer->GetGLBuffer(),
+        .BufferOffset  = InCopy.BufferOffset + NativeBuffer->GetGLBufferOffset(),
+        .Texture       = NativeTexture->GetTexture(),
+        .TextureTarget = NativeTexture->GetTarget(),
         .Level         = static_cast<Int32>( InCopy.Mip ),
         .X             = InCopy.TextureOffset.X,
         .Y             = InCopy.TextureOffset.Y,
@@ -1190,12 +1369,14 @@ Lumen::RHIOpenGL::FOpenGLCommandList::RecordBufferTextureTransfer ( RHI::IRHIBuf
         .Depth         = InCopy.Extent.Depth,
         .RowLength     = static_cast<UInt32>( RowLength64 ),
         .BytesPerPixel = BytesPerPixel,
-        .Format        = Mapping->ExternalFormat,
-        .Type          = Mapping->Type,
+        .Format        = Mapping.ExternalFormat,
+        .Type          = Mapping.Type,
         .bFromBuffer   = bFromBuffer,
     };
+
     const EOpenGLCommandOpcode Opcode =
         bFromBuffer ? EOpenGLCommandOpcode::CopyBufferToTexture : EOpenGLCommandOpcode::CopyTextureToBuffer;
+
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( Opcode ), Payload ) );
     Stream.Retain( static_cast<TSharedPtr<RHI::IRHIObject> &&>( InBufferRef ) );
     Stream.Retain( static_cast<TSharedPtr<RHI::IRHIObject> &&>( InTextureRef ) );

@@ -16,11 +16,14 @@ template <class TObject> using FShaderReflectionExpected = TExpected<TObject, FS
 
 /**
  * @class FShaderReflectionParser
- * @brief GLSL binding, storage-buffer, stage-interface and std140 uniform-block reflection parser.
+ * @brief GLSL binding, storage buffer and image, stage-interface and std140 uniform-block reflection parser.
  */
 class FShaderReflectionParser final
 {
 public:
+
+    /** @brief Name given by the `#pragma lumen_kernel <Name>` line of a source, empty without one. */
+    [[nodiscard]] static FStringView FindKernelName ( FStringView InSource ) noexcept;
 
     [[nodiscard]] static FShaderCompileStatus Parse ( FStringView InSource,
                                                       const FShaderPreprocessOutput &InPreprocessed,
@@ -86,6 +89,15 @@ private:
                                                                      FScanState &InOutState,
                                                                      FShaderResourceTable &OutResources,
                                                                      TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept;
+
+    [[nodiscard]] static FShaderCompileStatus ReflectStorageImage ( FStringView InName,
+                                                                    const FLayoutDeclaration &InDeclaration,
+                                                                    FStringView InSource,
+                                                                    const FShaderLineMap &InLineMap,
+                                                                    EShaderCompileFlags InFlags,
+                                                                    FScanState &InOutState,
+                                                                    FShaderResourceTable &OutResources,
+                                                                    TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept;
 
     [[nodiscard]] static FShaderCompileStatus ReflectSampler ( FStringView InName,
                                                                const FLayoutDeclaration &InDeclaration,

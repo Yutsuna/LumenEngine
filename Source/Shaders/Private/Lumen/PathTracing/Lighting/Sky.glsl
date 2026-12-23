@@ -30,13 +30,14 @@ vec3 SkyGradient ( const vec3 InDirection )
 
 /**
  * @brief Sky radiance along a ray: gradient, clouds over it, then the sun disc behind the clouds.
+ * @param InConeAngle Width of what the ray stands for (CloudsOpacity).
  * @param InSunDiscWeight Share of the disc that this ray accounts for: 1 when nothing else samples the sun,
  *        the multiple importance sampling weight when next-event estimation also did, 0 when the sun is
  *        accounted for in another way. Every caller passes it explicitly so the sun is never counted twice.
  */
-vec3 SkyRadiance ( const vec3 InOrigin, const vec3 InDirection, const float InSunDiscWeight )
+vec3 SkyRadiance ( const vec3 InOrigin, const vec3 InDirection, const float InConeAngle, const float InSunDiscWeight )
 {
-    const float Opacity = CloudsOpacity( InOrigin, InDirection );
+    const float Opacity = CloudsOpacity( InOrigin, InDirection, InConeAngle );
     vec3 Radiance       = mix( SkyGradient( InDirection ), CloudsRadiance( InDirection, Opacity ), Opacity );
     if ( InSunDiscWeight > 0.0 && SunContainsDirection( InDirection ) )
     {

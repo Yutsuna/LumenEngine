@@ -12,7 +12,7 @@
 namespace
 {
 
-[[nodiscard]] const Lumen::RHI::FRHIFormatInfo *FindRHIFormatInfo ( const Lumen::RHI::ERHIFormat InFormat ) noexcept
+inline const Lumen::RHI::FRHIFormatInfo *FindRHIFormatInfo ( const Lumen::RHI::ERHIFormat InFormat ) noexcept
 {
     const Lumen::TSpan<const Lumen::RHI::FRHIFormatInfo> Table = Lumen::RHI::GetRHIFormatTable();
     const Lumen::USize Index                                   = static_cast<Lumen::USize>( InFormat );
@@ -28,7 +28,7 @@ namespace
 const Lumen::RHI::FRHIFormatInfo &Lumen::RHI::GetRHIFormatInfo ( const ERHIFormat InFormat ) noexcept
 {
     const FRHIFormatInfo *Info = FindRHIFormatInfo( InFormat );
-    return Info ? *Info : GetRHIFormatTable()[0];
+    return ( Info != nullptr ) ? *Info : GetRHIFormatTable()[0];
 }
 
 /* */
@@ -36,5 +36,5 @@ const Lumen::RHI::FRHIFormatInfo &Lumen::RHI::GetRHIFormatInfo ( const ERHIForma
 Lumen::TOptional<Lumen::RHI::FRHIFormatInfo> Lumen::RHI::TryGetRHIFormatInfo ( const ERHIFormat InFormat ) noexcept
 {
     const FRHIFormatInfo *Info = FindRHIFormatInfo( InFormat );
-    return Info ? TOptional<FRHIFormatInfo>( *Info ) : TOptional<FRHIFormatInfo>{};
+    return ( Info != nullptr ) ? TOptional<FRHIFormatInfo>( *Info ) : TOptional<FRHIFormatInfo>{};
 }

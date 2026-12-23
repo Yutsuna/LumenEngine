@@ -28,7 +28,8 @@ Lumen::Bool Lumen::FShaderSourceBackend::Supports ( const ERenderShaderStage InS
                                                     const EShaderLanguage InLanguage ) const noexcept
 {
     return InLanguage == EShaderLanguage::GLSL and
-           ( InStage == ERenderShaderStage::Vertex or InStage == ERenderShaderStage::Pixel );
+           ( InStage == ERenderShaderStage::Vertex or InStage == ERenderShaderStage::Pixel or
+             InStage == ERenderShaderStage::Compute );
 }
 
 /* */

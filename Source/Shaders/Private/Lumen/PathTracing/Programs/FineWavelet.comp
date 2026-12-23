@@ -1,0 +1,57 @@
+/**
+ * @file FineWavelet.comp
+ * @brief First pass of the denoiser on a still view: blends each pixel of a slot with its immediate neighbours.
+ * @details The neighbours belong to the other slots, which hold the lighting of this same view.
+ */
+
+#version 460 core
+
+#pragma lumen_kernel FineWavelet
+
+/** Block of 16 texels, and the radius of the noise measure on either side. */
+#define LUMEN_PT_WAVELET_MAX_WINDOW_SIDE 22
+
+#include <Lumen/PathTracing/Layout/FrameParams.glsl>
+
+#include <Lumen/PathTracing/Denoise/Wavelet.glsl>
+#include <Lumen/PathTracing/Storage/SlotLayout.glsl>
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( binding = LUMEN_PT_BINDING_LIGHTING_TEXTURE ) uniform sampler2D InputLighting;
+
+layout( binding = LUMEN_PT_BINDING_HISTORY_GUIDE_IMAGE, r32ui ) readonly uniform uimage2D HistoryGuide;
+layout( binding = LUMEN_PT_BINDING_OUTPUT_IMAGE, rgba16f ) writeonly uniform image2D OutputLighting;
+
+const int VarianceRadius = 3;
+const int WindowSide     = LUMEN_PT_WAVELET_MAX_WINDOW_SIDE;
+const int LaneCount      = 64;
+
+void main ()
+{
+    const ivec2 BlockOrigin = ivec2( gl_WorkGroupID.xy ) * WaveletBlockSide;
+    const ivec2 LastPixel   = ivec2( Frame.Resolve.InternalExtent ) - 1;
+    for ( int Index = int( gl_LocalInvocationIndex ); Index < WindowSide * WindowSide; Index += LaneCount )
+    {
+        const ivec2 Offset = ivec2( Index % WindowSide, Index / WindowSide ) - VarianceRadius;
+        const ivec2 Pixel  = clamp( BlockOrigin + Offset, ivec2( 0 ), LastPixel );
+        StoreWindowTexel( Index, texelFetch( InputLighting, PixelToTexel( Pixel ), 0 ),
+                          imageLoad( HistoryGuide, PixelToHistoryTexel( Pixel ) ).x );
+    }
+    barrier();
+
+    const ivec2 Local = ivec2( gl_LocalInvocationID.xy ) * LUMEN_PT_SLOT_SIDE + SlotOffset( Frame.Slots.Slot );
+    const ivec2 Pixel = BlockOrigin + Local;
+    if ( !IsInsideImage( Pixel ) )
+    {
+        return;
+    }
+
+    FWaveletPass Pass;
+    Pass.WindowSide     = WindowSide;
+    Pass.Spacing        = 1;
+    Pass.Pitch          = 1;
+    Pass.VarianceRadius = VarianceRadius;
+    const int Center    = ( Local.y + VarianceRadius ) * WindowSide + Local.x + VarianceRadius;
+    imageStore( OutputLighting, PixelToTexel( Pixel ), FilterWavelet( Pass, Pixel, Center ) );
+}

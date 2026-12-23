@@ -32,16 +32,17 @@ namespace
 
 /**
  * @return True when the descriptor carries a valid id and the shared span validation passes.
- * @details Second (render-thread) barrier: the shared core ValidateRenderGeometry is the first
- *          barrier at the provider boundary; this check additionally requires a valid identity
- *          (duplicates and capacity are enforced by Register itself).
  */
 Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
 {
-    return InDesc.Id.IsValid() and
-           Lumen::ValidateRenderGeometry(
-               { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } )
-               .HasValue();
+    const Lumen::FRenderGeometrySpans Spans = {
+        .Positions = InDesc.Positions,
+        .Colors    = InDesc.Colors,
+        .Normals   = InDesc.Normals,
+        .Indices   = InDesc.Indices,
+    };
+
+    return InDesc.Id.IsValid() and Lumen::ValidateRenderGeometry( Spans ).HasValue();
 }
 
 /* */
@@ -61,8 +62,10 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
 
     const Lumen::UInt64 TotalBytes = InVertexBytes + InIndexBytes;
     LUMEN_EXPECT( UploadAllocator, InDevice.CreateUploadAllocator( TotalBytes ) );
-    LUMEN_EXPECT( Staging, UploadAllocator->Allocate( Lumen::RHI::FRHIAllocationDesc{
-                               .Size = TotalBytes, .Alignment = 16ULL, .MemoryClass = Lumen::RHI::ERHIMemoryClass::Upload } ) );
+
+    const Lumen::RHI::FRHIAllocationDesc AllocationDesc{
+        .Size = TotalBytes, .Alignment = 16ULL, .MemoryClass = Lumen::RHI::ERHIMemoryClass::Upload };
+    LUMEN_EXPECT( Staging, UploadAllocator->Allocate( AllocationDesc ) );
 
     Lumen::FScopedUploadRange UploadRange( UploadAllocator, std::move( Staging ) );
     const Lumen::RHI::FRHIUploadAllocation &Allocation = UploadRange.GetAllocation();
@@ -83,18 +86,20 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     std::memcpy( Allocation.MappedData.data() + static_cast<Lumen::USize>( InVertexBytes ), InDesc.Indices.data(),
                  static_cast<Lumen::USize>( InIndexBytes ) );
 
-    const Lumen::RHI::FRHIBufferDesc VertexDesc{ .Size         = InVertexBytes,
-                                                 .Usage        = Lumen::RHI::ERHIResourceUsage::VertexBuffer |
-                                                                 Lumen::RHI::ERHIResourceUsage::CopySource |
-                                                                 Lumen::RHI::ERHIResourceUsage::CopyDestination,
-                                                 .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
-                                                 .InitialState = Lumen::RHI::ERHIResourceState::Common };
-    const Lumen::RHI::FRHIBufferDesc IndexDesc{ .Size         = InIndexBytes,
-                                                .Usage        = Lumen::RHI::ERHIResourceUsage::IndexBuffer |
-                                                                Lumen::RHI::ERHIResourceUsage::CopySource |
-                                                                Lumen::RHI::ERHIResourceUsage::CopyDestination,
-                                                .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
-                                                .InitialState = Lumen::RHI::ERHIResourceState::Common };
+    const Lumen::RHI::FRHIBufferDesc VertexDesc = {
+        .Size         = InVertexBytes,
+        .Usage        = Lumen::RHI::ERHIResourceUsage::VertexBuffer | Lumen::RHI::ERHIResourceUsage::CopySource |
+                        Lumen::RHI::ERHIResourceUsage::CopyDestination,
+        .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
+        .InitialState = Lumen::RHI::ERHIResourceState::Common,
+    };
+    const Lumen::RHI::FRHIBufferDesc IndexDesc = {
+        .Size         = InIndexBytes,
+        .Usage        = Lumen::RHI::ERHIResourceUsage::IndexBuffer | Lumen::RHI::ERHIResourceUsage::CopySource |
+                        Lumen::RHI::ERHIResourceUsage::CopyDestination,
+        .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
+        .InitialState = Lumen::RHI::ERHIResourceState::Common,
+    };
 
     LUMEN_EXPECT( VertexBuffer, InDevice.CreateBuffer( VertexDesc ) );
     LUMEN_EXPECT( IndexBuffer, InDevice.CreateBuffer( IndexDesc ) );
@@ -107,6 +112,11 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
                                         Lumen::RHI::FRHIBufferCopy{ .SourceOffset = InVertexBytes, .Size = InIndexBytes } ) );
     LUMEN_TRY( CommandList->End() );
 
+    /**
+     * INFO: A geometry can be created while a frame is in flight; that frame already holds the next timeline value.
+     */
+
+    LUMEN_TRY( InQueue.WaitIdle() );
     const Lumen::UInt64 LastCompletedValue = InQueue.GetCompletedValue().Value;
     if ( LastCompletedValue == ~0ULL )
     {
@@ -122,12 +132,14 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     LUMEN_TRY( CommandAllocator->Reset( InQueue.GetCompletedValue() ) );
     UploadRange.Free();
 
-    Lumen::FRenderGeometryAsset Asset{ .Id           = InDesc.Id,
-                                       .VertexBuffer = VertexBuffer,
-                                       .IndexBuffer  = IndexBuffer,
-                                       .VertexCount  = InVertexCount,
-                                       .IndexCount   = InIndexCount,
-                                       .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32 };
+    Lumen::FRenderGeometryAsset Asset = {
+        .Id           = InDesc.Id,
+        .VertexBuffer = VertexBuffer,
+        .IndexBuffer  = IndexBuffer,
+        .VertexCount  = InVertexCount,
+        .IndexCount   = InIndexCount,
+        .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32,
+    };
 
     /**
      * INFO: Retain CPU copies only for path tracing sessions so raster sessions carry zero
@@ -159,33 +171,29 @@ Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity, cons
 Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Register (
     RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue, const FRenderGeometryAssetDesc &InDesc ) noexcept
 {
-    const TOptional<UInt32> VertexCount = RHI::RHICheckedCast<UInt32>( InDesc.Positions.size() );
-    const TOptional<UInt32> IndexCount  = RHI::RHICheckedCast<UInt32>( InDesc.Indices.size() );
-    if ( not VertexCount or not IndexCount )
-    {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource,
-                                                            "Geometry position/index count exceeds the UInt32 range." ) );
-    }
+    LUMEN_OPTIONAL_AS(
+        VertexCount, RHI::RHICheckedCast<UInt32>( InDesc.Positions.size() ),
+        RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry position count exceeds the UInt32 range." ) );
+    LUMEN_OPTIONAL_AS(
+        IndexCount, RHI::RHICheckedCast<UInt32>( InDesc.Indices.size() ),
+        RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry index count exceeds the UInt32 range." ) );
+
     if ( not IsValidGeometry( InDesc ) )
     {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument(
-            RHI::ERHIErrorCondition::Resource,
-            "Geometry must be non-empty triangles referencing existing positions, with a valid asset id and "
-            "matching optional colors." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource,
+                                                            "Geometry must be non-empty triangles referencing existing "
+                                                            "positions, with a valid asset id and matching optional colors." ) );
     }
 
-    const TOptional<UInt64> VertexBytes =
-        RHI::RHICheckedMultiply( static_cast<UInt64>( *VertexCount ), static_cast<UInt64>( sizeof( FRenderGeometryVertex ) ) );
-    const TOptional<UInt64> IndexBytes =
-        RHI::RHICheckedMultiply( static_cast<UInt64>( *IndexCount ), static_cast<UInt64>( sizeof( UInt32 ) ) );
-    if ( not VertexBytes or not IndexBytes )
-    {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
-    }
-    if ( not RHI::RHICheckedAdd( *VertexBytes, *IndexBytes ) )
-    {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
-    }
+    LUMEN_OPTIONAL_AS(
+        VertexBytes,
+        RHI::RHICheckedMultiply( static_cast<UInt64>( VertexCount ), static_cast<UInt64>( sizeof( FRenderGeometryVertex ) ) ),
+        RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
+    LUMEN_OPTIONAL_AS( IndexBytes,
+                       RHI::RHICheckedMultiply( static_cast<UInt64>( IndexCount ), static_cast<UInt64>( sizeof( UInt32 ) ) ),
+                       RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
+    LUMEN_OPTIONAL_AS( TotalBytes, RHI::RHICheckedAdd( VertexBytes, IndexBytes ),
+                       RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
 
     const USize DuplicateIndex =
         static_cast<USize>( Algo::LowerBound( Assets, InDesc.Id, {}, &FRenderGeometryAsset::Id ) - Assets.begin() );
@@ -193,15 +201,15 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
     {
         return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Duplicate geometry asset id." ) );
     }
+
     if ( Assets.size() >= Capacity )
     {
         return MakeUnexpected(
             RHI::MakeRHIOutOfMemory( RHI::ERHIErrorCondition::Resource, "Geometry asset capacity exceeded." ) );
     }
 
-    TExpected<FRenderGeometryAsset, RHI::FRHIError> Created =
-        CreateGeometryAsset( InDevice, InQueue, InDesc, *VertexBytes, *IndexBytes, *VertexCount, *IndexCount, bRetainCpuData );
-    LUMEN_EXPECT( Asset, std::move( Created ) );
+    LUMEN_EXPECT( Asset, CreateGeometryAsset( InDevice, InQueue, InDesc, VertexBytes, IndexBytes, VertexCount, IndexCount,
+                                              bRetainCpuData ) );
 
     Assets.insert( Assets.begin() + static_cast<ISize>( DuplicateIndex ), std::move( Asset ) );
     return {};

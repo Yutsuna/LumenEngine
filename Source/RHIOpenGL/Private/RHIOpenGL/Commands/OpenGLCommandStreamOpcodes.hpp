@@ -60,8 +60,11 @@ namespace RHIOpenGL
     /** @brief Maximum number of descriptors carried per class by one binding-set payload. */
     inline constexpr UInt32 GOpenGLMaxDescriptorsPerSet = 32U;
 
-    /** @brief Maximum number of bytes carried by one inline constant payload. */
-    inline constexpr UInt32 MaxOpenGLInlineConstantBytes = 256U;
+    /**
+     * @brief Maximum number of bytes carried by one inline constant payload; also the advertised device limit.
+     * @details The constants live in a uniform buffer, so the only cost of the bound is the size of the payload.
+     */
+    inline constexpr UInt32 MaxOpenGLInlineConstantBytes = 512U;
 
     /** @brief Global memory barrier mask for a Transition command. */
     struct FOpenGLTransitionPayload
@@ -117,6 +120,12 @@ namespace RHIOpenGL
         Bool bClearColor            = false;
         Bool bClearDepthStencil     = false;
     };
+
+    /** @return The color attachment count the payload declares, clamped to the stream capacity. */
+    [[nodiscard]] UInt32 GetOpenGLRenderingColorCount ( const FOpenGLRenderingPayload &InDesc ) noexcept;
+
+    /** @return Whether InFormat is an sRGB color attachment format. */
+    [[nodiscard]] Bool IsOpenGLSrgbFormat ( GLenum InFormat ) noexcept;
 
     /** @brief Ends a rendering scope and selects attachment invalidation. */
     struct FOpenGLEndRenderingPayload
@@ -188,7 +197,11 @@ namespace RHIOpenGL
         RHI::FRHIBlendAttachmentState Blend[MaxOpenGLCommandColorAttachments] = {};
     };
 
-    /** @brief Absolute flat unit bases and handles for one binding set. */
+    /**
+     * @brief Absolute flat unit bases and handles for one binding set.
+     * @details Handles are indexed from the base of the set. The ends are those of the whole pipeline layout: the replay
+     *          frees the units another layout left past them, and leaves the other sets of this one alone.
+     */
     struct FOpenGLBindingSetPayload
     {
         UInt32 SetIndex                                          = 0U;
@@ -200,19 +213,24 @@ namespace RHIOpenGL
         UInt32 StorageBufferCount                                = 0U;
         UInt32 TextureCount                                      = 0U;
         UInt32 ImageCount                                        = 0U;
+        UInt32 UniformBufferEnd                                  = 0U;
+        UInt32 StorageBufferEnd                                  = 0U;
+        UInt32 TextureEnd                                        = 0U;
         GLuint UniformBuffers[GOpenGLMaxDescriptorsPerSet]       = {};
         GLuint ShaderStorageBuffers[GOpenGLMaxDescriptorsPerSet] = {};
         GLuint Textures[GOpenGLMaxDescriptorsPerSet]             = {};
         GLuint Samplers[GOpenGLMaxDescriptorsPerSet]             = {};
         GLuint Images[GOpenGLMaxDescriptorsPerSet]               = {};
+        GLenum ImageFormats[GOpenGLMaxDescriptorsPerSet]         = {};
+        Bool ImageLayered[GOpenGLMaxDescriptorsPerSet]           = {};
     };
 
     /** @brief Fixed-size inline constant record; stream may carry variable bytes. */
     struct FOpenGLInlineConstantPayload
     {
-        UInt32 Offset    = 0U;
-        UInt32 Size      = 0U;
-        Byte Values[256] = {};
+        UInt32 Offset                             = 0U;
+        UInt32 Size                               = 0U;
+        Byte Values[MaxOpenGLInlineConstantBytes] = {};
     };
 
     /** @brief A native buffer handle plus its resolved sub-allocation offset. */
@@ -345,3 +363,5 @@ namespace RHIOpenGL
 } // namespace RHIOpenGL
 
 } // namespace Lumen
+
+#include "Inline/OpenGLCommandStreamOpcodes.inl"

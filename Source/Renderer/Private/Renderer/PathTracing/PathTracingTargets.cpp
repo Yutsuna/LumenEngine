@@ -1,6 +1,6 @@
 /**
  * @file PathTracingTargets.cpp
- * @brief Implements allocation, resize, binding sets and barrier transitions of the path tracing targets.
+ * @brief Implements allocation, resize, binding sets and barriers of the path tracing textures.
  */
 
 #include <Renderer/PathTracing/PathTracingTargets.hpp>
@@ -9,11 +9,11 @@
 #include <Maths/Scalar.hpp>
 #include <RHI/Bindings/RHIBindingWrite.hpp>
 #include <RHI/Commands/IRHICommandList.hpp>
-#include <RHI/Commands/RHITransition.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/RHITextureDesc.hpp>
 #include <RHI/Resources/RHITextureViewDesc.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
+#include <Renderer/PathTracing/PathTracingConstants.hpp>
 
 #include <utility>
 
@@ -24,27 +24,47 @@
 namespace
 {
 
-/** @brief Writes one binding set from views given in increasing texture-unit order. */
-template <Lumen::USize Count>
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet>, Lumen::FRendererError>
-CreateSampleBindingSet ( Lumen::RHI::IRHIDevice &InDevice,
-                         const Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout> &InLayout,
-                         const Lumen::TSharedRef<Lumen::RHI::IRHISampler> &InSampler,
-                         const Lumen::TArray<Lumen::UInt32, Count> &InSlots,
-                         const Lumen::TArray<Lumen::TSharedRef<Lumen::RHI::IRHITextureView>, Count> &InViews ) noexcept
+using Lumen::PathTracing::EPTTarget;
+
+/** Copies of each slot the history holds: one is read while the other is written. */
+constexpr Lumen::UInt32 HistoryCopyCount = 2U;
+
+/**
+ * @struct FSetTargets
+ * @brief The targets that differ from one binding set to the next.
+ */
+struct FSetTargets
 {
-    LUMEN_EXPECT( BindingSet, InDevice.CreateBindingSet( InLayout ) );
-    Lumen::TVector<Lumen::RHI::FRHIBindingWrite> Writes;
-    Writes.reserve( Count );
-    for ( Lumen::USize Index = 0ULL; Index < Count; ++Index )
-    {
-        Writes.push_back( Lumen::RHI::FRHIBindingWrite{
-            .Slot     = InSlots[Index],
-            .Resource = Lumen::RHI::FRHICombinedTextureSamplerBinding{ .View = InViews[Index], .Sampler = InSampler },
-        } );
-    }
-    LUMEN_TRY( BindingSet->Write( { Writes.data(), Writes.size() } ) );
-    return BindingSet;
+    EPTTarget Lighting; /**< Sampled lighting: of the previous image, or the input of a wavelet pass. */
+    EPTTarget PreviousGuide;
+    EPTTarget NextGuide;
+    EPTTarget Output;
+};
+
+/** The binding sets, in EPTBindingSet order. A kernel that reads no guide is given the ones of the first image. */
+constexpr Lumen::TArray<FSetTargets, Lumen::PathTracing::PTBindingSetCount> SetTargets = { {
+    { EPTTarget::Lighting0, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::FilterInput },
+    { EPTTarget::Lighting1, EPTTarget::Guide1, EPTTarget::Guide0, EPTTarget::FilterInput },
+    { EPTTarget::Lighting0, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::Lighting1 },
+    { EPTTarget::Lighting1, EPTTarget::Guide1, EPTTarget::Guide0, EPTTarget::Lighting0 },
+    { EPTTarget::FilterInput, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::Filter0 },
+    { EPTTarget::FilterInput, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::Filter1 },
+    { EPTTarget::Filter0, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::Filter1 },
+    { EPTTarget::Filter1, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::Filter0 },
+    { EPTTarget::Filter0, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::Lighting0 },
+    { EPTTarget::Filter0, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::Lighting1 },
+    { EPTTarget::Lighting0, EPTTarget::Guide0, EPTTarget::Guide1, EPTTarget::CloudNoise },
+} };
+
+/* */
+
+/** @brief Size in texels of a per-pixel target. */
+[[nodiscard]] Lumen::RHI::FRHIExtent3D ComputeTargetExtent ( const EPTTarget InTarget,
+                                                             const Lumen::RHI::FRHIExtent3D &InSlotExtent ) noexcept
+{
+    const Lumen::Bool bHistory = InTarget == EPTTarget::History or InTarget == EPTTarget::HistoryGuide;
+    return { InSlotExtent.Width * Lumen::PathTracing::SlotSide,
+             InSlotExtent.Height * Lumen::PathTracing::SlotSide * ( bHistory ? HistoryCopyCount : 1U ), 1U };
 }
 
 } // namespace
@@ -56,29 +76,32 @@ CreateSampleBindingSet ( Lumen::RHI::IRHIDevice &InDevice,
 Lumen::RHI::ERHIFormat Lumen::PathTracing::GetTargetFormat ( const EPTTarget InTarget ) noexcept
 {
     /**
-     * INFO: The albedo is a colour in [0, 1] and the filter targets hold demodulated lighting with its
-     *       standard deviation (not its variance, whose square would overflow or underflow a half float):
-     *       half floats hold both closely enough and halve the bandwidth of the wavelet passes, which read
-     *       nine taps each. The short history averages a few samples of bounded radiance and serves only as
-     *       a clamping reference, which half floats hold as well. The long history keeps single precision:
-     *       its averages blend tiny 1 / Count weights, and the second moment is a square of the lighting.
+     * INFO: Images are read and written in the format their shaders declare: these are fixed by the kernels. The history
+     *       packs its averages into four integers and the guides a surface into one, which divides by three the memory a
+     *       frame moves. The lighting keeps its standard deviation rather than its variance, whose square would
+     *       overflow or underflow a half float.
      */
     switch ( InTarget )
     {
-    case EPTTarget::Fast0:
-    case EPTTarget::Fast1:
+    case EPTTarget::History:
+        return RHI::ERHIFormat::RGBA32Uint;
+    case EPTTarget::HistoryGuide:
+    case EPTTarget::Guide0:
+    case EPTTarget::Guide1:
+        return RHI::ERHIFormat::R32Uint;
     case EPTTarget::Albedo:
+        return RHI::ERHIFormat::RGBA8Unorm;
+    case EPTTarget::CloudNoise:
+        return RHI::ERHIFormat::R8Unorm;
+    case EPTTarget::FilterInput:
     case EPTTarget::Filter0:
     case EPTTarget::Filter1:
-        return RHI::ERHIFormat::RGBA16Float;
-    case EPTTarget::Color0:
-    case EPTTarget::Color1:
-    case EPTTarget::Geometry0:
-    case EPTTarget::Geometry1:
+    case EPTTarget::Lighting0:
+    case EPTTarget::Lighting1:
     case EPTTarget::Count:
         break;
     }
-    return RHI::ERHIFormat::RGBA32Float;
+    return RHI::ERHIFormat::RGBA16Float;
 }
 
 /* */
@@ -87,12 +110,13 @@ Lumen::TExpected<Lumen::PathTracing::FPTAccumulationTargets, Lumen::FRendererErr
 Lumen::PathTracing::FPTAccumulationTargets::Create ( RHI::IRHIDevice &InDevice,
                                                      const RHI::FRHIExtent3D &InOutputExtent,
                                                      const Float32 InRenderScale,
-                                                     FPTTargetLayouts InLayouts ) noexcept
+                                                     FPTTargetLayout InLayout ) noexcept
 {
     const RHI::FRHIExtent3D Internal = ComputeInternalExtent( InOutputExtent, InRenderScale );
-    LUMEN_EXPECT( Allocated, Allocate( InDevice, Internal, InLayouts ) );
+    LUMEN_EXPECT( CloudNoise, CreateTarget( InDevice, EPTTarget::CloudNoise, { CloudNoiseSide, CloudNoiseSide, 1U } ) );
+    LUMEN_EXPECT( Allocated, Allocate( InDevice, Internal, InLayout, std::move( CloudNoise ) ) );
 
-    FPTAccumulationTargets Targets( std::move( InLayouts ), InRenderScale, Internal );
+    FPTAccumulationTargets Targets( std::move( InLayout ), InRenderScale, Internal );
     Targets.Storage = std::move( Allocated );
     return Targets;
 }
@@ -109,7 +133,8 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTAccumulatio
         return {};
     }
 
-    LUMEN_EXPECT( Replacement, Allocate( InDevice, NewInternal, Layouts ) );
+    LUMEN_EXPECT( Replacement,
+                  Allocate( InDevice, NewInternal, Layout, Storage.Textures[static_cast<USize>( EPTTarget::CloudNoise )] ) );
     Storage        = std::move( Replacement );
     InternalExtent = NewInternal;
     OutbResized    = true;
@@ -118,25 +143,24 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTAccumulatio
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTAccumulationTargets::TransitionTo (
-    RHI::IRHICommandList &InCommandList, const EPTTarget InTarget, const RHI::ERHIResourceState InAfter ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::PathTracing::FPTAccumulationTargets::PrepareFor ( RHI::IRHICommandList &InCommandList,
+                                                         const TSpan<const EPTTarget> InSampled,
+                                                         const TSpan<const EPTTarget> InAccessed ) noexcept
 {
-    FTargetTexture &Target = Storage.Textures[static_cast<USize>( InTarget )];
-    if ( Target.State == InAfter )
+    QueuedTransitions.clear();
+    for ( const EPTTarget Target : InSampled )
     {
-        return {};
+        QueueTransition( Target, RHI::ERHIResourceState::ShaderResource );
     }
-
-    const RHI::FRHITransition Transition = RHI::FRHITextureTransition{
-        .Texture          = *Target.Texture,
-        .Range            = RHI::FRHISubresourceRange{},
-        .Before           = Target.State,
-        .After            = InAfter,
-        .SourceQueue      = RHI::ERHIQueueType::Graphics,
-        .DestinationQueue = RHI::ERHIQueueType::Graphics,
-    };
-    LUMEN_TRY( InCommandList.Transition( { &Transition, 1ULL } ) );
-    Target.State = InAfter;
+    for ( const EPTTarget Target : InAccessed )
+    {
+        QueueTransition( Target, RHI::ERHIResourceState::UnorderedAccess );
+    }
+    if ( not QueuedTransitions.empty() )
+    {
+        LUMEN_TRY( InCommandList.Transition( { QueuedTransitions.data(), QueuedTransitions.size() } ) );
+    }
     return {};
 }
 
@@ -144,10 +168,10 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTAccumulatio
  * Private
  */
 
-Lumen::PathTracing::FPTAccumulationTargets::FPTAccumulationTargets ( FPTTargetLayouts InLayouts,
+Lumen::PathTracing::FPTAccumulationTargets::FPTAccumulationTargets ( FPTTargetLayout InLayout,
                                                                      const Float32 InRenderScale,
                                                                      const RHI::FRHIExtent3D &InInternalExtent ) noexcept
-    : Layouts( std::move( InLayouts ) ), RenderScale( InRenderScale ), InternalExtent( InInternalExtent )
+    : Layout( std::move( InLayout ) ), RenderScale( InRenderScale ), InternalExtent( InInternalExtent )
 {
     /* */
 }
@@ -165,62 +189,122 @@ Lumen::PathTracing::FPTAccumulationTargets::ComputeInternalExtent ( const RHI::F
 
 /* */
 
+Lumen::RHI::FRHIExtent3D
+Lumen::PathTracing::FPTAccumulationTargets::ComputeSlotExtent ( const RHI::FRHIExtent3D &InInternalExtent ) noexcept
+{
+    return { ( InInternalExtent.Width + SlotSide - 1U ) / SlotSide, ( InInternalExtent.Height + SlotSide - 1U ) / SlotSide, 1U };
+}
+
+/* */
+
+Lumen::TExpected<Lumen::PathTracing::FPTAccumulationTargets::FTargetTexture, Lumen::FRendererError>
+Lumen::PathTracing::FPTAccumulationTargets::CreateTarget ( RHI::IRHIDevice &InDevice,
+                                                           const EPTTarget InTarget,
+                                                           const RHI::FRHIExtent3D &InExtent ) noexcept
+{
+    RHI::FRHITextureDesc TextureDesc;
+    TextureDesc.Extent = InExtent;
+    TextureDesc.Format = GetTargetFormat( InTarget );
+    TextureDesc.Usage  = RHI::ERHIResourceUsage::UnorderedAccess | RHI::ERHIResourceUsage::ShaderResource;
+    LUMEN_EXPECT( Texture, InDevice.CreateTexture( TextureDesc ) );
+
+    RHI::FRHITextureViewDesc ViewDesc;
+    ViewDesc.Texture = Texture;
+    LUMEN_EXPECT( View, InDevice.CreateTextureView( ViewDesc ) );
+
+    FTargetTexture Target;
+    Target.Texture.Emplace( std::move( Texture ) );
+    Target.View.Emplace( std::move( View ) );
+    return Target;
+}
+
+/* */
+
 Lumen::TExpected<Lumen::PathTracing::FPTAccumulationTargets::FTargetStorage, Lumen::FRendererError>
 Lumen::PathTracing::FPTAccumulationTargets::Allocate ( RHI::IRHIDevice &InDevice,
                                                        const RHI::FRHIExtent3D &InInternalExtent,
-                                                       const FPTTargetLayouts &InLayouts ) noexcept
+                                                       const FPTTargetLayout &InLayout,
+                                                       FTargetTexture InCloudNoise ) noexcept
 {
+    const RHI::FRHIExtent3D SlotExtent = ComputeSlotExtent( InInternalExtent );
+
     FTargetStorage Allocated{};
-    for ( USize Index = 0ULL; Index < PTTargetCount; ++Index )
+    Allocated.Textures[static_cast<USize>( EPTTarget::CloudNoise )] = std::move( InCloudNoise );
+    for ( USize Index = 0ULL; Index < static_cast<USize>( EPTTarget::CloudNoise ); ++Index )
     {
-        const RHI::FRHITextureDesc TextureDesc{
-            .Extent         = InInternalExtent,
-            .Format         = GetTargetFormat( static_cast<EPTTarget>( Index ) ),
-            .Usage          = RHI::ERHIResourceUsage::RenderTarget | RHI::ERHIResourceUsage::ShaderResource,
-            .InitialState   = RHI::ERHIResourceState::Common,
-            .OptimizedClear = RHI::FRHIColorClearValue{},
-        };
-        LUMEN_EXPECT( Texture, InDevice.CreateTexture( TextureDesc ) );
-
-        RHI::FRHITextureViewDesc ViewDesc;
-        ViewDesc.Texture = Texture;
-        LUMEN_EXPECT( View, InDevice.CreateTextureView( ViewDesc ) );
-
-        Allocated.Textures[Index].Texture.Emplace( std::move( Texture ) );
-        Allocated.Textures[Index].View.Emplace( std::move( View ) );
-        Allocated.Textures[Index].State = RHI::ERHIResourceState::Common;
+        const EPTTarget Target = static_cast<EPTTarget>( Index );
+        LUMEN_EXPECT( Created, CreateTarget( InDevice, Target, ComputeTargetExtent( Target, SlotExtent ) ) );
+        Allocated.Textures[Index] = std::move( Created );
     }
+    LUMEN_TRY( CreateBindingSets( InDevice, InLayout, Allocated ) );
+    return Allocated;
+}
 
-    const auto ViewOf = [&Allocated] ( const EPTTarget InTarget ) noexcept -> const TSharedRef<RHI::IRHITextureView> &
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTAccumulationTargets::CreateBindingSets (
+    RHI::IRHIDevice &InDevice, const FPTTargetLayout &InLayout, FTargetStorage &InOutStorage ) noexcept
+{
+    const auto ViewOf = [&InOutStorage] ( const EPTTarget InTarget ) noexcept -> const TSharedRef<RHI::IRHITextureView> &
     {
-        return *Allocated.Textures[static_cast<USize>( InTarget )].View;
+        return *InOutStorage.Textures[static_cast<USize>( InTarget )].View;
     };
 
-    for ( UInt32 HistoryIndex = 0U; HistoryIndex < 2U; ++HistoryIndex )
+    for ( USize SetIndex = 0ULL; SetIndex < PTBindingSetCount; ++SetIndex )
     {
-        const TSharedRef<RHI::IRHITextureView> &Color    = ViewOf( PingPongTarget( EPTTarget::Color0, HistoryIndex ) );
-        const TSharedRef<RHI::IRHITextureView> &Geometry = ViewOf( PingPongTarget( EPTTarget::Geometry0, HistoryIndex ) );
-        const TSharedRef<RHI::IRHITextureView> &Fast     = ViewOf( PingPongTarget( EPTTarget::Fast0, HistoryIndex ) );
-        const TSharedRef<RHI::IRHITextureView> &Albedo   = ViewOf( EPTTarget::Albedo );
+        /**
+         * INFO: Textures then images, each in the order of the LUMEN_PT_BINDING_* units.
+         */
+        const FSetTargets &Set                                                             = SetTargets[SetIndex];
+        const TArray<EPTTarget, FRenderPathTracingShaderSet::SampledTextureCount> Textures = {
+            Set.Lighting, Set.PreviousGuide, EPTTarget::Albedo, EPTTarget::CloudNoise };
+        const TArray<EPTTarget, FRenderPathTracingShaderSet::StorageImageCount> Images = {
+            EPTTarget::History, EPTTarget::HistoryGuide, EPTTarget::Albedo, Set.NextGuide, Set.Output };
 
-        LUMEN_EXPECT( HistorySet, CreateSampleBindingSet<FRenderPathTracingShaderSet::AccumulateTextureCount>(
-                                      InDevice, InLayouts.HistoryLayout, InLayouts.Sampler, InLayouts.HistorySlots,
-                                      { Color, Geometry, Fast } ) );
-        Allocated.BindingSets[HistoryIndex].Emplace( std::move( HistorySet ) );
-
-        LUMEN_EXPECT( AccumulatedSet,
-                      CreateSampleBindingSet<FRenderPathTracingShaderSet::ResolveTextureCount>(
-                          InDevice, InLayouts.PostLayout, InLayouts.Sampler, InLayouts.PostSlots, { Color, Geometry, Albedo } ) );
-        Allocated.BindingSets[2ULL + HistoryIndex].Emplace( std::move( AccumulatedSet ) );
-
-        for ( UInt32 FilterIndex = 0U; FilterIndex < 2U; ++FilterIndex )
+        TVector<RHI::FRHIBindingWrite> Writes;
+        Writes.reserve( Textures.size() + Images.size() );
+        for ( USize Unit = 0ULL; Unit < Textures.size(); ++Unit )
         {
-            const TSharedRef<RHI::IRHITextureView> &Filter = ViewOf( PingPongTarget( EPTTarget::Filter0, FilterIndex ) );
-            LUMEN_EXPECT( FilteredSet, CreateSampleBindingSet<FRenderPathTracingShaderSet::ResolveTextureCount>(
-                                           InDevice, InLayouts.PostLayout, InLayouts.Sampler, InLayouts.PostSlots,
-                                           { Filter, Geometry, Albedo } ) );
-            Allocated.BindingSets[4ULL + 2ULL * FilterIndex + HistoryIndex].Emplace( std::move( FilteredSet ) );
+            const Bool bRepeats = Textures[Unit] == EPTTarget::CloudNoise;
+            Writes.push_back( RHI::FRHIBindingWrite{
+                .Slot     = FirstTextureSlot + static_cast<UInt32>( Unit ),
+                .Resource = RHI::FRHICombinedTextureSamplerBinding{ .View    = ViewOf( Textures[Unit] ),
+                                                                    .Sampler = bRepeats ? InLayout.RepeatSampler
+                                                                                        : InLayout.NearestSampler },
+            } );
         }
+        for ( USize Unit = 0ULL; Unit < Images.size(); ++Unit )
+        {
+            Writes.push_back( RHI::FRHIBindingWrite{
+                .Slot     = FirstImageSlot + static_cast<UInt32>( Unit ),
+                .Resource = RHI::FRHITextureBinding{ .View = ViewOf( Images[Unit] ) },
+            } );
+        }
+
+        LUMEN_EXPECT( BindingSet, InDevice.CreateBindingSet( InLayout.BindingLayout ) );
+        LUMEN_TRY( BindingSet->Write( { Writes.data(), Writes.size() } ) );
+        InOutStorage.BindingSets[SetIndex].Emplace( std::move( BindingSet ) );
     }
-    return Allocated;
+    return {};
+}
+
+/* */
+
+void Lumen::PathTracing::FPTAccumulationTargets::QueueTransition ( const EPTTarget InTarget,
+                                                                   const RHI::ERHIResourceState InAfter ) noexcept
+{
+    FTargetTexture &Target = Storage.Textures[static_cast<USize>( InTarget )];
+    if ( Target.State == InAfter and InAfter != RHI::ERHIResourceState::UnorderedAccess )
+    {
+        return;
+    }
+    QueuedTransitions.emplace_back( RHI::FRHITextureTransition{
+        .Texture          = *Target.Texture,
+        .Range            = RHI::FRHISubresourceRange{},
+        .Before           = Target.State,
+        .After            = InAfter,
+        .SourceQueue      = RHI::ERHIQueueType::Graphics,
+        .DestinationQueue = RHI::ERHIQueueType::Graphics,
+    } );
+    Target.State = InAfter;
 }

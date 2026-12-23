@@ -251,7 +251,7 @@ struct FRenderFrameStatus
     UInt64 DroppedSnapshotCount  = 0ULL;
     UInt64 RejectedCommandCount  = 0ULL;
     UInt64 PresentCount          = 0ULL;
-    UInt64 DrawCallCount         = 0ULL;
+    UInt64 DrawCallCount         = 0ULL; /**< Draws, and dispatches of the path tracer. */
     UInt64 ProxyCount            = 0ULL;
     UInt64 SnapshotMeshCount     = 0ULL;
     UInt64 RejectedProxyCount    = 0ULL;

@@ -48,16 +48,15 @@ under `Public/Lumen/` (`Color/` with `Luminance.glsl`, `Core/`, `Geometry/` with
 (gradient noise, fractal sum, domain-warped variant with a documented zero mean and
 deviation), `Random/`, `Sampling/`) and the complete engine-internal stages under
 `Private/Lumen/PathTracing/` (`Layout/`, `Scene/`, `Material/`, `Lighting/`,
-`Integrator/`, `Programs/` — `Fullscreen`, `Accumulate` and `Resolve` roots
-including their `#include <Lumen/...>` closure). `Accumulate` is the trace stage
-(four MRT outputs, history reprojection and rectification against a short history); `Resolve` is the post stage, whose
-mode (`Frame.Denoise.Pass`: first wavelet, wavelet, resolve filtered, resolve
-accumulated) is chosen per draw by the renderer. Binding and output numbers live
+`Integrator/`, `Storage/` (what each texture holds and where a pixel lives in it), `Denoise/`, `Programs/`,
+including their `#include <Lumen/...>` closure). `Programs/` holds the fullscreen vertex stage, the present pixel stage
+and one compute stage per kernel, which declares what it is with `#pragma lumen_kernel <Name>` (the names of
+`EPathTracingKernel`; what each does is in `modules/Renderer.md`). Binding numbers live
 in `Layout/Contract.glsl`. Unlike `Forward.glsl` the PT
 roots are complete programs, and the delivery rule is the same: consumers compile
 the files owned here through ShaderCompiler's loader (`LoadPathTracingShaderSet`
-scans `Programs/` and classifies stages by reflected bindings — zero shader
-filenames in consumer C++), never embedding their contents in C++. The
+scans `Programs/` and classifies stages by compiled stage and declared kernel —
+zero shader filenames in consumer C++), never embedding their contents in C++. The
 include-once-per-stage contract applies verbatim here: each stage root includes
 the interface layout headers (`Layout/FrameParams.glsl`, `Layout/SceneBuffers.glsl`)
 exactly once, before any PT library, and the libraries must never include those

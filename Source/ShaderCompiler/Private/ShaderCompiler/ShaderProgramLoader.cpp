@@ -111,6 +111,10 @@ void AppendDependencies ( Lumen::TVector<Lumen::FString> &InOutDependencies,
     {
         return Lumen::TOptional<Lumen::ERenderShaderStage>( Lumen::ERenderShaderStage::Pixel );
     }
+    if ( InPath.ends_with( ".comp" ) )
+    {
+        return Lumen::TOptional<Lumen::ERenderShaderStage>( Lumen::ERenderShaderStage::Compute );
+    }
     return {};
 }
 
@@ -164,16 +168,17 @@ CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState,
 
 /**
  * @struct FCompiledStages
- * @brief Compiled graphics stages of one directory scan, in discovery order.
+ * @brief Compiled stages of one directory scan, in discovery order.
  */
 struct FCompiledStages final
 {
     Lumen::TVector<Lumen::FShaderCompileOutputRef> Vertex;
     Lumen::TVector<Lumen::FShaderCompileOutputRef> Pixel;
+    Lumen::TVector<Lumen::FShaderCompileOutputRef> Compute;
 };
 
 /**
- * @brief Compiles every vertex/pixel stage file of a program; other stages are ignored.
+ * @brief Compiles every vertex, pixel and compute stage file of a program; other files are ignored.
  */
 [[nodiscard]] Lumen::TExpected<FCompiledStages, Lumen::FShaderCompileError>
 CompileStages ( Lumen::FShaderProgramLoaderState &InOutState,
@@ -200,6 +205,10 @@ CompileStages ( Lumen::FShaderProgramLoaderState &InOutState,
         else if ( Compiled->Stage == Lumen::ERenderShaderStage::Pixel )
         {
             Stages.Pixel.push_back( Compiled );
+        }
+        else if ( Compiled->Stage == Lumen::ERenderShaderStage::Compute )
+        {
+            Stages.Compute.push_back( Compiled );
         }
     }
     return Stages;
@@ -302,21 +311,64 @@ CompileStages ( Lumen::FShaderProgramLoaderState &InOutState,
 
 /* */
 
-/** @brief Reflected sampler units of one stage in increasing order; the caller validated their count. */
-template <Lumen::USize Count>
-[[nodiscard]] Lumen::TArray<Lumen::UInt32, Count>
-ExtractSortedTextureSlots ( const Lumen::FShaderCompileOutput &InOutput ) noexcept
+/** @brief Kernel a compute stage declares by name; empty when the path tracer has no such kernel. */
+[[nodiscard]] Lumen::TOptional<Lumen::USize> FindPathTracingKernel ( const Lumen::FStringView InKernelName ) noexcept
 {
-    Lumen::TArray<Lumen::UInt32, Count> Slots{};
-    for ( Lumen::USize Index = 0ULL; Index < Count; ++Index )
+    constexpr Lumen::TArray<Lumen::FStringView, Lumen::FRenderPathTracingShaderSet::KernelCount> KernelNames = {
+        "CloudNoise", "Reproject", "Trace", "FineWavelet", "CoarseWavelet", "Compose",
+    };
+    for ( Lumen::USize Index = 0ULL; Index < KernelNames.size(); ++Index )
     {
-        Slots[Index] = InOutput.ResourceTable.Bindings[Index].Slot;
+        if ( KernelNames[Index] == InKernelName )
+        {
+            return Lumen::TOptional<Lumen::USize>( Index );
+        }
     }
-    Lumen::Algo::Sort( Slots, [] ( const Lumen::UInt32 InLeft, const Lumen::UInt32 InRight ) noexcept -> Lumen::Bool
+    return {};
+}
+
+/* */
+
+/**
+ * @brief Gives each compiled stage its role in the path tracing program.
+ * @details A compute stage names its kernel itself; its file name means nothing here.
+ */
+[[nodiscard]] Lumen::TExpected<Lumen::FPathTracingStages, Lumen::FShaderCompileError>
+AssignPathTracingStages ( const FCompiledStages &InStages ) noexcept
+{
+    if ( InStages.Vertex.size() != 1ULL or InStages.Pixel.size() != 1ULL or
+         InStages.Compute.size() != Lumen::FRenderPathTracingShaderSet::KernelCount ) [[unlikely]]
     {
-        return InLeft < InRight;
-    } );
-    return Slots;
+        Lumen::FString Message = "Path tracing shader set requires exactly one vertex stage, one pixel stage and ";
+        Message += Lumen::ToString( static_cast<Lumen::UInt64>( Lumen::FRenderPathTracingShaderSet::KernelCount ) );
+        Message += " compute kernels; found ";
+        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InStages.Vertex.size() ) );
+        Message += " vertex, ";
+        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InStages.Pixel.size() ) );
+        Message += " pixel and ";
+        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InStages.Compute.size() ) );
+        Message += " compute. Files an older build left in the program directory count too.";
+        return Lumen::MakeUnexpected( Lumen::MakeShaderError( Lumen::EShaderIssueCode::InvalidInput, Message ) );
+    }
+
+    Lumen::FPathTracingStages Assigned;
+    Assigned.Vertex       = InStages.Vertex.front();
+    Assigned.PresentPixel = InStages.Pixel.front();
+    for ( const Lumen::FShaderCompileOutputRef &Compute : InStages.Compute )
+    {
+        LUMEN_OPTIONAL_AS(
+            Kernel, FindPathTracingKernel( Compute->KernelName ),
+            Lumen::MakeShaderError( Lumen::EShaderIssueCode::InvalidInput,
+                                    "A path tracing compute stage declares no known kernel: ", Compute->KernelName ) );
+        if ( Assigned.Kernels[Kernel] ) [[unlikely]]
+        {
+            return Lumen::MakeUnexpected(
+                Lumen::MakeShaderError( Lumen::EShaderIssueCode::InvalidInput,
+                                        "Two path tracing compute stages declare the kernel: ", Compute->KernelName ) );
+        }
+        Assigned.Kernels[Kernel] = Compute;
+    }
+    return Assigned;
 }
 
 } // namespace
@@ -435,61 +487,27 @@ Lumen::FShaderProgramLoader::LoadPathTracingShaderSet ( const FPathTracingProgra
     LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, InProgram.StageFiles, InProgram.ProgramsDirectory ) );
     LUMEN_EXPECT( Stages, CompileStages( *State, MakeProgramDesc( *State, InProgram ), InProgram.InlineBlockName, StageFiles ) );
 
-    /**
-     * INFO: The accumulation pixel stage is the one that reads the scene storage buffers; the resolve
-     *       stage reads none. This reflected property, not a file name, tells them apart.
-     */
+    LUMEN_EXPECT( Assigned, AssignPathTracingStages( Stages ) );
+    LUMEN_TRY( ValidatePathTracingShaderProgram( InProgram.Name, InProgram, Assigned ) );
 
-    FShaderCompileOutputRef VertexOutput;
-    FShaderCompileOutputRef AccumulateOutput;
-    FShaderCompileOutputRef ResolveOutput;
-    UInt32 AccumulateCount = 0U;
-    UInt32 ResolveCount    = 0U;
-    for ( const FShaderCompileOutputRef &Pixel : Stages.Pixel )
-    {
-        if ( not Pixel->ResourceTable.StorageBuffers.empty() )
-        {
-            AccumulateOutput = Pixel;
-            ++AccumulateCount;
-        }
-        else
-        {
-            ResolveOutput = Pixel;
-            ++ResolveCount;
-        }
-    }
-    if ( not Stages.Vertex.empty() )
-    {
-        VertexOutput = Stages.Vertex.front();
-    }
-
-    if ( Stages.Vertex.size() != 1ULL or AccumulateCount != 1U or ResolveCount != 1U ) [[unlikely]]
-    {
-        return MakeUnexpected( MakeShaderError(
-            EShaderIssueCode::InvalidInput,
-            "Path tracing shader set requires exactly one vertex, accumulation pixel and resolve pixel stage." ) );
-    }
-
-    LUMEN_TRY( ValidatePathTracingShaderProgram( InProgram.Name, InProgram, *VertexOutput, *AccumulateOutput, *ResolveOutput ) );
+    const FShaderCompileOutput &Trace = *Assigned.Kernels[static_cast<USize>( EPathTracingKernel::Trace )];
 
     FRenderPathTracingShaderSet ShaderSet;
-    ShaderSet.VertexBytecode          = VertexOutput->Code;
-    ShaderSet.AccumulatePixelBytecode = AccumulateOutput->Code;
-    ShaderSet.ResolvePixelBytecode    = ResolveOutput->Code;
-    ShaderSet.VertexEntryPoint        = InProgram.EntryPoint;
-    ShaderSet.AccumulateEntryPoint    = InProgram.EntryPoint;
-    ShaderSet.ResolveEntryPoint       = InProgram.EntryPoint;
-    ShaderSet.Format                  = VertexOutput->Format;
-    ShaderSet.InlineConstantBytes     = AccumulateOutput->ResourceTable.InlineConstantBytes;
-    ShaderSet.SceneBufferSlots        = ExtractSortedStorageSlots( *AccumulateOutput );
-    ShaderSet.AccumulateTextureSlots =
-        ExtractSortedTextureSlots<FRenderPathTracingShaderSet::AccumulateTextureCount>( *AccumulateOutput );
-    ShaderSet.ResolveTextureSlots = ExtractSortedTextureSlots<FRenderPathTracingShaderSet::ResolveTextureCount>( *ResolveOutput );
+    ShaderSet.VertexBytecode       = Assigned.Vertex->Code;
+    ShaderSet.PresentPixelBytecode = Assigned.PresentPixel->Code;
+    ShaderSet.EntryPoint           = InProgram.EntryPoint;
+    ShaderSet.Format               = Assigned.Vertex->Format;
+    ShaderSet.InlineConstantBytes  = Trace.ResourceTable.InlineConstantBytes;
+    ShaderSet.SceneBufferSlots     = ExtractSortedStorageSlots( Trace );
 
     TVector<FString> Dependencies;
-    AppendDependencies( Dependencies, VertexOutput->Dependencies );
-    AppendDependencies( Dependencies, AccumulateOutput->Dependencies );
-    AppendDependencies( Dependencies, ResolveOutput->Dependencies );
+    AppendDependencies( Dependencies, Assigned.Vertex->Dependencies );
+    AppendDependencies( Dependencies, Assigned.PresentPixel->Dependencies );
+    for ( USize Index = 0ULL; Index < Assigned.Kernels.size(); ++Index )
+    {
+        ShaderSet.KernelBytecode[Index] = Assigned.Kernels[Index]->Code;
+        AppendDependencies( Dependencies, Assigned.Kernels[Index]->Dependencies );
+    }
 
     const TSharedRef<const FRenderPathTracingShaderSet> SharedSet =
         MakeShared<const FRenderPathTracingShaderSet>( std::move( ShaderSet ) );

@@ -1,6 +1,6 @@
 /**
  * @file PathIntegrator.glsl
- * @brief Unidirectional path tracer: one radiance sample per call, plus the surface the denoiser filters it on.
+ * @brief Unidirectional path tracer: one radiance sample per call.
  */
 
 #ifndef LUMEN_PT_INTEGRATOR_PATH_INTEGRATOR_GLSL
@@ -11,7 +11,9 @@
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
 
+#include <Lumen/PathTracing/Integrator/Camera.glsl>
 #include <Lumen/PathTracing/Integrator/DirectLighting.glsl>
+#include <Lumen/PathTracing/Integrator/PrimarySurface.glsl>
 #include <Lumen/PathTracing/Lighting/EmissiveLights.glsl>
 #include <Lumen/PathTracing/Lighting/LightSample.glsl>
 #include <Lumen/PathTracing/Lighting/Sky.glsl>
@@ -35,49 +37,36 @@ const float RussianRouletteMaxSurvival = 1.0;
  */
 const float PathRegularizationAlpha = 0.1;
 
-/** Primary conductors at most this rough (alpha) are mirrors for the denoiser: it filters what they reflect. */
-const float PrimaryMirrorAlpha = 0.01;
-
-/** Most mirror or glass interfaces the denoiser looks through to find the surface a pixel shows. */
-const uint PrimaryMaxSpecularHops = 3u;
-
-/** Conductor lobes at least this rough (alpha) blur their reflection enough to look the same from nearby views. */
-const float PrimaryGlossyAlpha = 0.25;
-
-/** How much of a clear coat's look follows the view: its reflection is sharp but weak away from grazing angles. */
-const float PrimaryCoatViewDependence = 0.5;
-
 /**
- * @struct FPrimarySurface
- * @brief Surface whose lighting a pixel shows: the first hit, or what a mirror or clear glass shows of the scene.
- * @details The denoiser filters lighting between pixels showing the same surface, and reprojects history
- *          through the position at Distance along the camera ray (behind the mirror for a reflection).
+ * @struct FFirstHit
+ * @brief What the camera ray of a path met.
  */
-struct FPrimarySurface
+struct FFirstHit
 {
-    vec3 Normal;           /**< Shading normal of that surface, facing the ray that reached it. */
-    float Distance;        /**< Length of the camera ray unfolded through mirrors and glass; 0 for the sky. */
-    vec3 Albedo;           /**< Colour the lighting is divided by before filtering and multiplied by afterwards. */
-    float ViewDependence;  /**< 0 when the lighting looks the same from any view, 1 when it moves with the view. */
-    float LightDependence; /**< 0 when the surface scatters light evenly, 1 when it mirrors the lights' shape. */
-    float GlossAlpha;      /**< GGX alpha of its sharpest reflection: the narrower, the faster it slides as the view turns. */
-    bool bShowsSky;        /**< The camera ray reaches the sky, directly or through mirrors and glass. */
+    vec3 Normal;    /**< Shading normal. */
+    float Distance; /**< Distance from the camera; 0 for the sky. */
+    bool bThrough;  /**< Whether the denoiser looks through that surface, to what it reflects or refracts. */
 };
 
-/* */
-
 /**
- * @brief Replaces a non-finite sample by black and caps the others: one NaN or one firefly must not be able
- *        to poison the running average of a pixel for good.
+ * @struct FPath
+ * @brief State of one path between two of its rays.
  */
-vec3 SanitizeRadiance ( const vec3 InRadiance )
+struct FPath
 {
-    if ( !IsFinite( InRadiance ) )
-    {
-        return vec3( 0.0 );
-    }
-    return clamp( InRadiance, vec3( 0.0 ), vec3( Frame.Integrator.MaxRadiance ) );
-}
+    vec3 Radiance;     /**< Light gathered so far. */
+    vec3 Throughput;   /**< Share of the light arriving at the current vertex that reaches the camera. */
+    vec3 PendingLight; /**< Light added if the shadow ray being walked finds nothing in its way. */
+    vec3 NextOrigin;   /**< Ray to walk after that shadow ray, when bContinues is set. */
+    vec3 NextDirection;
+    float ScatterPdf;    /**< Density of the direction the current ray was sampled with. */
+    int LightCandidates; /**< Emitter points the vertex the current ray left compared (EmitterCandidateCount). */
+    float AlphaFloor;    /**< PathRegularizationAlpha once the path has scattered off a rough lobe. */
+    uint Bounce;
+    bool bContinues;
+    bool bScatterLightSampled; /**< The vertex the current ray left also sampled the lights (LightHitWeight). */
+    bool bAnyLightSampled;     /**< An earlier vertex did. */
+};
 
 /* */
 
@@ -124,205 +113,169 @@ float LightHitWeight ( const bool InbScatterLightSampled,
 /* */
 
 /**
- * @brief Whether the denoiser looks through this surface: a mirror-like conductor or clear glass.
+ * @brief Walk along the ray that leaves the last vertex.
  */
-bool IsPrimarySpecular ( const FSurface InSurface )
+FBvhWalk BeginNextRay ( const FPath InPath )
 {
-    const bool bMirror = InSurface.Metallic >= 0.5 && GgxAlphaFromRoughness( InSurface.Roughness ) <= PrimaryMirrorAlpha;
-    return bMirror || InSurface.Transmission >= 0.5;
+    return BvhBeginWalk( MakeRay( InPath.NextOrigin, InPath.NextDirection, Frame.Integrator.RayEpsilon, LUMEN_FAR_DISTANCE ),
+                         false );
 }
 
 /* */
 
 /**
- * @brief How much the light a surface sends toward the camera changes when the camera moves: sharp reflections
- *        slide over the surface, so their history must not be reprojected as if they were painted on it.
+ * @brief Shades the vertex the walked ray reached and prepares the rays that leave it.
+ * @details Every vertex with a lobe broad enough runs next-event estimation toward the sun and the emitters,
+ *          and the path it then samples may reach the same lights: both are weighted by multiple importance
+ *          sampling (LightHitWeight). MaxBounces bounds the number of surface interactions evaluated, the
+ *          primary hit included. The ray leaving the last of them is still traced, so the sky or the emitter
+ *          it reaches is counted; it scatters no further.
+ * @return Whether InOutWalk holds another ray to walk.
  */
-float SurfaceViewDependence ( const FSurface InSurface )
+bool ShadeVertex ( inout FPath InOutPath,
+                   inout FBvhWalk InOutWalk,
+                   const bool InbFirstLightIsSun,
+                   inout FRng InOutRng,
+                   inout FFirstHit InOutFirstHit )
 {
-    const float Sharpness =
-        1.0 - smoothstep( PrimaryMirrorAlpha, PrimaryGlossyAlpha, GgxAlphaFromRoughness( InSurface.Roughness ) );
-    const float Reflection = max( InSurface.Metallic * Sharpness, InSurface.Clearcoat * PrimaryCoatViewDependence );
-    return Saturate( max( Reflection, InSurface.Transmission ) );
-}
-
-/* */
-
-/**
- * @brief GGX alpha of the sharpest reflection a surface shows: conductors and opaque dielectrics alike reflect
- *        through a lobe of the surface roughness (a rough floor still shows a highlight under a bright light, and
- *        a strong sheen at grazing angles), a clear coat adds a sharper one.
- */
-float SurfaceGlossAlpha ( const FSurface InSurface )
-{
-    const float Alpha = GgxAlphaFromRoughness( InSurface.Roughness );
-    return InSurface.Clearcoat > 0.0 ? min( Alpha, GgxAlphaFromRoughness( BsdfCoatRoughness ) ) : Alpha;
-}
-
-/* */
-
-/**
- * @brief Follows the camera ray through mirrors and clear glass, deterministically (refraction is preferred over
- *        reflection in glass), to the surface the pixel shows. Extra rays are only traced for those surfaces.
- */
-FPrimarySurface ResolvePrimarySurface ( const FRay InRay, const FHit InHit, const FHitPoint InPoint, const FSurface InSurface )
-{
-    FHitPoint Point  = InPoint;
-    FSurface Surface = InSurface;
-    vec3 Direction   = InRay.Direction;
-    float Distance   = InHit.Distance;
-    vec3 Tint        = vec3( 1.0 );
-    bool bRefracted  = false;
-    bool bShowsSky   = false;
-
-    for ( uint Hop = 0u; Hop < PrimaryMaxSpecularHops; Hop++ )
+    const FRay Ray = InOutWalk.Ray;
+    if ( !InOutWalk.Hit.bFound )
     {
-        if ( !IsPrimarySpecular( Surface ) )
-        {
-            break;
-        }
-
-        vec3 Next = reflect( Direction, Point.ShadingNormal );
-        if ( Surface.Transmission >= 0.5 )
-        {
-            const float RelativeIor = Point.bFrontFace ? Surface.Ior : 1.0 / Surface.Ior;
-            const vec3 Refracted    = refract( Direction, Point.ShadingNormal, 1.0 / RelativeIor );
-            if ( dot( Refracted, Refracted ) > LUMEN_NEARLY_ZERO )
-            {
-                Next       = normalize( Refracted );
-                bRefracted = true;
-            }
-        }
-
-        const FRay Ray = MakeRay( OffsetRayOrigin( Point, Next ), Next, Frame.Integrator.RayEpsilon, LUMEN_FAR_DISTANCE );
-        FHit Hit;
-        if ( !BvhTraceClosest( Ray, Hit ) )
-        {
-            bShowsSky = true;
-            break;
-        }
-
-        Tint *= Surface.BaseColor;
-        Distance += Hit.Distance;
-        Direction = Next;
-        Point     = ResolveHitPoint( Ray, Hit );
-        Surface   = LoadSurface( Point.SurfaceIndex );
+        const float SunWeight =
+            LightHitWeight( InOutPath.bScatterLightSampled, InOutPath.ScatterPdf, SunSamplingPdf(), InOutPath.bAnyLightSampled );
+        const float ConeAngle = InOutPath.Bounce == 0u ? PrimaryConeAngle() : 0.0;
+        const vec3 Sky        = SkyRadiance( Ray.Origin, Ray.Direction, ConeAngle, SunWeight );
+        InOutPath.Radiance += ClampIndirectContribution( InOutPath.Throughput * Sky, InOutPath.Bounce );
+        return false;
     }
 
-    FPrimarySurface Primary;
-    Primary.Normal   = Point.ShadingNormal;
-    Primary.Distance = Distance;
-    Primary.Albedo   = max( Tint * BsdfDemodulationAlbedo( Surface ), vec3( BsdfMinDemodulationAlbedo ) );
+    const FHitPoint Point  = ResolveHitPoint( Ray, InOutWalk.Hit );
+    const FSurface Surface = LoadSurface( Point.SurfaceIndex );
+    if ( InOutPath.Bounce == 0u )
+    {
+        InOutFirstHit.Normal   = Point.ShadingNormal;
+        InOutFirstHit.Distance = InOutWalk.Hit.Distance;
+        InOutFirstHit.bThrough = IsPrimarySpecular( Surface );
+    }
 
-    /**
-     * INFO: A mirror is unfolded exactly (the point behind it moves like a real one), a refraction is not: what a
-     *       pixel sees through glass moves with the view whatever the surface behind it.
-     */
-    Primary.LightDependence = SurfaceViewDependence( Surface );
-    Primary.ViewDependence  = bRefracted ? 1.0 : Primary.LightDependence;
-    Primary.GlossAlpha      = SurfaceGlossAlpha( Surface );
-    Primary.bShowsSky       = bShowsSky;
-    return Primary;
+    if ( Point.bFrontFace && MaxComponent( Surface.EmittedRadiance ) > 0.0 )
+    {
+        const float CosLight = dot( Point.GeometricNormal, -Ray.Direction );
+        const float LightPdf =
+            InOutPath.bScatterLightSampled
+                ? EmitterSamplingPdf( Surface.EmittedRadiance, InOutWalk.Hit.Distance, CosLight, InOutPath.LightCandidates )
+                : 0.0;
+        const float Weight =
+            LightHitWeight( InOutPath.bScatterLightSampled, InOutPath.ScatterPdf, LightPdf, InOutPath.bAnyLightSampled );
+        InOutPath.Radiance +=
+            ClampIndirectContribution( InOutPath.Throughput * Surface.EmittedRadiance * Weight, InOutPath.Bounce );
+    }
+    if ( InOutPath.Bounce >= min( Frame.Integrator.MaxBounces, LUMEN_PT_MAX_BOUNCES_LIMIT ) )
+    {
+        return false;
+    }
+
+    const vec3 View          = -Ray.Direction;
+    const FBsdfLobes Lobes   = BsdfMakeLobes( Surface, max( dot( Point.ShadingNormal, View ), 0.0 ), InOutPath.AlphaFloor );
+    const bool bLightSampled = BsdfAcceptsLightSamples( Lobes );
+    const bool bFirstVertex  = !InOutPath.bAnyLightSampled;
+    FShadowedLight Light;
+    Light.Contribution = vec3( 0.0 );
+    if ( bLightSampled )
+    {
+        Light = SampleDirectLighting( Point, Surface, Lobes, View, bFirstVertex, InbFirstLightIsSun, InOutRng );
+    }
+    InOutPath.PendingLight = InOutPath.Throughput * Light.Contribution;
+
+    const FBsdfSample Bsdf = BsdfSample( Point, Surface, Lobes, Ray.Direction, InOutRng );
+    InOutPath.bContinues   = Bsdf.bValid;
+    if ( Bsdf.bValid )
+    {
+        InOutPath.Throughput *= Bsdf.Weight;
+        InOutPath.ScatterPdf           = Bsdf.Pdf;
+        InOutPath.LightCandidates      = EmitterCandidateCount( bFirstVertex );
+        InOutPath.bScatterLightSampled = bLightSampled && !Bsdf.bDelta;
+        InOutPath.bAnyLightSampled     = InOutPath.bAnyLightSampled || bLightSampled;
+        if ( InOutPath.bScatterLightSampled )
+        {
+            InOutPath.AlphaFloor = max( InOutPath.AlphaFloor, PathRegularizationAlpha );
+        }
+        InOutPath.NextOrigin    = OffsetRayOrigin( Point, Bsdf.Direction );
+        InOutPath.NextDirection = Bsdf.Direction;
+
+        if ( InOutPath.Bounce >= Frame.Integrator.RussianRouletteDepth )
+        {
+            const float Survival =
+                clamp( MaxComponent( InOutPath.Throughput ), RussianRouletteMinSurvival, RussianRouletteMaxSurvival );
+            InOutPath.bContinues = RngNextFloat( InOutRng ) <= Survival;
+            InOutPath.Throughput /= Survival;
+        }
+    }
+
+    if ( MaxComponent( InOutPath.PendingLight ) > 0.0 )
+    {
+        InOutWalk = BvhBeginWalk( Light.Ray, true );
+        return true;
+    }
+    InOutPath.Bounce++;
+    if ( InOutPath.bContinues )
+    {
+        InOutWalk = BeginNextRay( InOutPath );
+        return true;
+    }
+    return false;
 }
 
 /* */
 
 /**
  * @brief Radiance carried back along InPrimaryRay by one random path.
- * @details Every vertex with a lobe broad enough runs next-event estimation toward the sun and the emitters,
- *          and the path it then samples may reach the same lights: both are weighted by multiple importance
- *          sampling (LightHitWeight). MaxBounces bounds the number of surface interactions evaluated, the
- *          primary hit included. The ray leaving the last of them is still traced, so the sky or the emitter
- *          it reaches is counted; it scatters no further.
- * @param OutPrimary Surface the pixel shows, for the denoiser.
+ * @param InbFirstLightIsSun Kind of light the first vertex samples when the scene has both (SampleDirectLighting).
  */
-vec3 PathTraceRadiance ( const FRay InPrimaryRay, inout FRng InOutRng, out FPrimarySurface OutPrimary )
+vec3 PathTraceRadiance ( const FRay InPrimaryRay, const bool InbFirstLightIsSun, inout FRng InOutRng, out FFirstHit OutFirstHit )
 {
-    OutPrimary.Normal          = -InPrimaryRay.Direction;
-    OutPrimary.Distance        = 0.0;
-    OutPrimary.Albedo          = vec3( 1.0 );
-    OutPrimary.ViewDependence  = 0.0;
-    OutPrimary.LightDependence = 0.0;
-    OutPrimary.GlossAlpha      = 1.0;
-    OutPrimary.bShowsSky       = true;
+    OutFirstHit.Normal   = -InPrimaryRay.Direction;
+    OutFirstHit.Distance = 0.0;
+    OutFirstHit.bThrough = false;
 
-    vec3 Radiance             = vec3( 0.0 );
-    vec3 Throughput           = vec3( 1.0 );
-    FRay Ray                  = InPrimaryRay;
-    float ScatterPdf          = 0.0;
-    bool bScatterLightSampled = false;
-    bool bAnyLightSampled     = false;
-    float AlphaFloor          = 0.0;
+    FPath Path;
+    Path.Radiance             = vec3( 0.0 );
+    Path.Throughput           = vec3( 1.0 );
+    Path.PendingLight         = vec3( 0.0 );
+    Path.NextOrigin           = InPrimaryRay.Origin;
+    Path.NextDirection        = InPrimaryRay.Direction;
+    Path.ScatterPdf           = 0.0;
+    Path.LightCandidates      = 1;
+    Path.AlphaFloor           = 0.0;
+    Path.Bounce               = 0u;
+    Path.bContinues           = true;
+    Path.bScatterLightSampled = false;
+    Path.bAnyLightSampled     = false;
 
-    const uint BounceLimit = min( Frame.Integrator.MaxBounces, LUMEN_PT_MAX_BOUNCES_LIMIT );
-    for ( uint Bounce = 0u; Bounce <= BounceLimit; Bounce++ )
+    FBvhWalk Walk = BvhBeginWalk( InPrimaryRay, false );
+    bool bWalking = true;
+    while ( bWalking )
     {
-        FHit Hit;
-        if ( !BvhTraceClosest( Ray, Hit ) )
+        /**
+         * INFO: A finished shadow ray hands over to the next ray of its path inside this loop: the invocations of a
+         *       group leave it together, so shading, the expensive part, runs for all of them at once.
+         */
+        while ( !Walk.bDone )
         {
-            const float SunWeight = LightHitWeight( bScatterLightSampled, ScatterPdf, SunSamplingPdf(), bAnyLightSampled );
-            Radiance += ClampIndirectContribution( Throughput * SkyRadiance( Ray.Origin, Ray.Direction, SunWeight ), Bounce );
-            break;
-        }
-
-        const FHitPoint Point  = ResolveHitPoint( Ray, Hit );
-        const FSurface Surface = LoadSurface( Point.SurfaceIndex );
-        if ( Bounce == 0u )
-        {
-            OutPrimary = ResolvePrimarySurface( Ray, Hit, Point, Surface );
-        }
-
-        if ( Point.bFrontFace && MaxComponent( Surface.EmittedRadiance ) > 0.0 )
-        {
-            const float CosLight = dot( Point.GeometricNormal, -Ray.Direction );
-            const float LightPdf =
-                bScatterLightSampled ? EmitterSamplingPdf( Surface.EmittedRadiance, Hit.Distance, CosLight ) : 0.0;
-            const float Weight = LightHitWeight( bScatterLightSampled, ScatterPdf, LightPdf, bAnyLightSampled );
-            Radiance += ClampIndirectContribution( Throughput * Surface.EmittedRadiance * Weight, Bounce );
-        }
-        if ( Bounce == BounceLimit )
-        {
-            break;
-        }
-
-        const vec3 View          = -Ray.Direction;
-        const FBsdfLobes Lobes   = BsdfMakeLobes( Surface, max( dot( Point.ShadingNormal, View ), 0.0 ), AlphaFloor );
-        const bool bLightSampled = BsdfAcceptsLightSamples( Lobes );
-        if ( bLightSampled )
-        {
-            Radiance +=
-                ClampIndirectContribution( Throughput * EstimateDirectLighting( Point, Surface, Lobes, View, InOutRng ), Bounce );
-        }
-
-        const FBsdfSample Bsdf = BsdfSample( Point, Surface, Lobes, Ray.Direction, InOutRng );
-        if ( !Bsdf.bValid )
-        {
-            break;
-        }
-
-        Throughput *= Bsdf.Weight;
-        ScatterPdf           = Bsdf.Pdf;
-        bScatterLightSampled = bLightSampled && !Bsdf.bDelta;
-        bAnyLightSampled     = bAnyLightSampled || bLightSampled;
-        if ( bScatterLightSampled )
-        {
-            AlphaFloor = max( AlphaFloor, PathRegularizationAlpha );
-        }
-        Ray =
-            MakeRay( OffsetRayOrigin( Point, Bsdf.Direction ), Bsdf.Direction, Frame.Integrator.RayEpsilon, LUMEN_FAR_DISTANCE );
-
-        if ( Bounce >= Frame.Integrator.RussianRouletteDepth )
-        {
-            const float Survival = clamp( MaxComponent( Throughput ), RussianRouletteMinSurvival, RussianRouletteMaxSurvival );
-            if ( RngNextFloat( InOutRng ) > Survival )
+            BvhAdvanceWalk( Walk );
+            if ( Walk.bDone && Walk.bTransmittance )
             {
-                break;
+                Path.Radiance += ClampIndirectContribution( Path.PendingLight * Walk.Transmittance, Path.Bounce );
+                Path.Bounce++;
+                if ( Path.bContinues )
+                {
+                    Walk = BeginNextRay( Path );
+                }
             }
-            Throughput /= Survival;
         }
+        bWalking = Path.bContinues && ShadeVertex( Path, Walk, InbFirstLightIsSun, InOutRng, OutFirstHit );
     }
-
-    return SanitizeRadiance( Radiance );
+    return SanitizeRadiance( Path.Radiance );
 }
 
 #endif // LUMEN_PT_INTEGRATOR_PATH_INTEGRATOR_GLSL

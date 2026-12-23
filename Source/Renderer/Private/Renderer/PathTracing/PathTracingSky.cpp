@@ -55,7 +55,7 @@ constexpr Lumen::Float32 SkyZenithAverageWeight = 0.5F;
 
 /* */
 
-[[nodiscard]] inline Lumen::Float32
+inline Lumen::Float32
 SmoothStep ( const Lumen::Float32 InEdge0, const Lumen::Float32 InEdge1, const Lumen::Float32 InValue ) noexcept
 {
     if ( InEdge1 <= InEdge0 ) [[unlikely]]
@@ -68,7 +68,7 @@ SmoothStep ( const Lumen::Float32 InEdge0, const Lumen::Float32 InEdge1, const L
 
 /* */
 
-[[nodiscard]] inline Lumen::Maths::FVec3f
+inline Lumen::Maths::FVec3f
 LerpVec ( const Lumen::Maths::FVec3f &InA, const Lumen::Maths::FVec3f &InB, const Lumen::Float32 InT ) noexcept
 {
     return InA + ( InB - InA ) * InT;
@@ -76,8 +76,8 @@ LerpVec ( const Lumen::Maths::FVec3f &InA, const Lumen::Maths::FVec3f &InB, cons
 
 /* */
 
-[[nodiscard]] Lumen::PathTracing::FPTSunParams BuildSunParams ( const Lumen::FRenderEnvironment &InEnvironment,
-                                                                const Lumen::Maths::FVec3f &InSunDirection ) noexcept
+Lumen::PathTracing::FPTSunParams BuildSunParams ( const Lumen::FRenderEnvironment &InEnvironment,
+                                                  const Lumen::Maths::FVec3f &InSunDirection ) noexcept
 {
     const Lumen::Float64 OneMinusCos = 1.0 - static_cast<Lumen::Float64>( InEnvironment.SunCosAngularRadius );
     const Lumen::Float32 SolidAngle =
@@ -93,8 +93,8 @@ LerpVec ( const Lumen::Maths::FVec3f &InA, const Lumen::Maths::FVec3f &InB, cons
 
 /* */
 
-[[nodiscard]] Lumen::PathTracing::FPTSkyParams BuildAnalyticSkyParams ( const Lumen::FRenderEnvironment &InEnvironment,
-                                                                        const Lumen::Maths::FVec3f &InSunDirection ) noexcept
+Lumen::PathTracing::FPTSkyParams BuildAnalyticSkyParams ( const Lumen::FRenderEnvironment &InEnvironment,
+                                                          const Lumen::Maths::FVec3f &InSunDirection ) noexcept
 {
     const Lumen::Float32 Elevation = InSunDirection.Y;
     const Lumen::Float32 DayFactor = SmoothStep( FPTSkyPalette::DayTransitionStart, FPTSkyPalette::DayTransitionEnd, Elevation );
@@ -112,7 +112,7 @@ LerpVec ( const Lumen::Maths::FVec3f &InA, const Lumen::Maths::FVec3f &InB, cons
     const Lumen::Maths::FVec3f Horizon =
         LerpVec( LerpVec( FPTSkyPalette::NightHorizon, DayHorizon, DayFactor ), FPTSkyPalette::TwilightHorizon,
                  Twilight * FPTSkyPalette::TwilightHorizonBlend );
-    return Lumen::PathTracing::FPTSkyParams{
+    return {
         .ZenithRadiance  = Zenith * FPTSkyPalette::RadianceScale,
         .PaddingZenith   = 0.0F,
         .HorizonRadiance = Horizon * FPTSkyPalette::RadianceScale,
@@ -122,9 +122,9 @@ LerpVec ( const Lumen::Maths::FVec3f &InA, const Lumen::Maths::FVec3f &InB, cons
 
 /* */
 
-[[nodiscard]] Lumen::PathTracing::FPTCloudParams BuildCloudParams ( const Lumen::FRenderEnvironment &InEnvironment ) noexcept
+Lumen::PathTracing::FPTCloudParams BuildCloudParams ( const Lumen::FRenderEnvironment &InEnvironment ) noexcept
 {
-    return Lumen::PathTracing::FPTCloudParams{
+    return {
         .Altitude   = InEnvironment.CloudAltitude,
         .Thickness  = InEnvironment.CloudThickness,
         .Density    = InEnvironment.CloudDensity,
@@ -164,7 +164,7 @@ Lumen::PathTracing::BuildEnvironmentParams ( const FRenderEnvironment &InEnviron
         };
     }
 
-    return FPTEnvironmentParams{
+    return {
         .Sun    = Sun,
         .Sky    = BuildAnalyticSkyParams( InEnvironment, SunDirection ),
         .Clouds = BuildCloudParams( InEnvironment ),

@@ -1,75 +1,43 @@
 /**
  * @file TemporalAccumulation.inl
- * @brief Small O(1) inline state accessors and counters for temporal accumulation.
+ * @brief Small O(1) inline accessors of the planning of path traced frames.
  */
 
 #pragma once
 
+#include <Maths/Scalar.hpp>
 #include <Renderer/PathTracing/TemporalAccumulation.hpp>
 
 /**
  * Public
  */
 
-inline void Lumen::PathTracing::FTemporalAccumulationState::Commit ( const Bool bInAccumulate,
-                                                                     const Bool bInTracedSample ) noexcept
+inline Lumen::UInt32 Lumen::PathTracing::FPTFramePlan::GetShownImageIndex () const noexcept
 {
-    if ( not bInTracedSample )
-    {
-        return;
-    }
-    LastWrittenIndex = WriteIndex;
-    WriteIndex       = 1U - WriteIndex;
-    ++RngSeedCounter;
-    SampleCount = bInAccumulate ? ( SampleCount + 1U ) : 1U;
+    const Bool bNewImage = Mode == EPTFrameMode::Moving or Mode == EPTFrameMode::Full;
+    return bNewImage ? 1U - ImageIndex : ImageIndex;
 }
 
 /* */
 
 inline void Lumen::PathTracing::FTemporalAccumulationState::ForceReset () noexcept
 {
-    bForceReset = true;
-    SampleCount = 0U;
+    bHistoryValid = false;
+    SlotSamples   = 0U;
 }
 
 /* */
 
 inline Lumen::UInt32 Lumen::PathTracing::FTemporalAccumulationState::GetSampleCount () const noexcept
 {
-    return SampleCount;
+    return SlotSamples / SlotCount;
 }
 
-/* */
+/**
+ * Private
+ */
 
-inline Lumen::UInt32 Lumen::PathTracing::FTemporalAccumulationState::GetWriteIndex () const noexcept
+inline void Lumen::PathTracing::FTemporalAccumulationState::BoundSamples ( const UInt32 InSampleLimit ) noexcept
 {
-    return WriteIndex;
-}
-
-/* */
-
-inline Lumen::UInt32 Lumen::PathTracing::FTemporalAccumulationState::GetReadIndex () const noexcept
-{
-    return 1U - WriteIndex;
-}
-
-/* */
-
-inline Lumen::Bool Lumen::PathTracing::FTemporalAccumulationState::HasLightingChanged () const noexcept
-{
-    return bLightingChanged;
-}
-
-/* */
-
-inline Lumen::UInt32 Lumen::PathTracing::FTemporalAccumulationState::GetLastWrittenIndex () const noexcept
-{
-    return LastWrittenIndex;
-}
-
-/* */
-
-inline Lumen::UInt32 Lumen::PathTracing::FTemporalAccumulationState::GetRngSeedCounter () const noexcept
-{
-    return RngSeedCounter;
+    SlotSamples = Maths::Min( SlotSamples, InSampleLimit * SlotCount );
 }

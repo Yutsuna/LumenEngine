@@ -33,7 +33,7 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
  *          prefixes it. Empty means an unqualified name without a caller scope (rejected by
  *          the handler with its own diagnostic before any request is issued).
  */
-[[nodiscard]] Lumen::TOptional<Lumen::FString> ResolveMaterialShaderName ( const Lumen::FStringView InCaller,
+Lumen::TOptional<Lumen::FString> ResolveMaterialShaderName ( const Lumen::FStringView InCaller,
                                                                            const Lumen::FStringView InName ) noexcept
 {
     if ( InName.contains( '/' ) )
@@ -60,7 +60,7 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRuntimeRenderer, "RuntimeRenderer" );
  *          silently dropped the optional normals (smooth shading lost, faceted path tracing).
  *          Spans borrow the lease payloads, which outlive the synchronous registration call.
  */
-[[nodiscard]] Lumen::FRenderGeometryAssetDesc
+Lumen::FRenderGeometryAssetDesc
 MakeRendererGeometryDesc ( const Lumen::Runtime::Internal::FGeometryLeaseState &InEntry ) noexcept
 {
     return Lumen::FRenderGeometryAssetDesc{
@@ -818,12 +818,23 @@ void Lumen::Runtime::FEngineRendererModule::FlushPendingFrame /**<NOLINT(readabi
     }
 
     /**
+     * INFO: One request waits behind the one the render thread handles, no more: a frame shows the newest snapshot, so
+     *       a longer queue would only repeat images, and a resize or a stop would wait behind it.
+     */
+
+    if ( InState.Renderer.GetStatus().LastRequestedFrame < InState.EarlierRequestedFrame )
+    {
+        return;
+    }
+
+    /**
      * INFO: Queue the pending frame; keep it for retry only on QueueFull.
      */
 
     const TExpected<void, FRendererError> Queued = InState.Renderer.RequestRender( *InState.PendingFrame );
     if ( Queued )
     {
+        InState.EarlierRequestedFrame = InState.LastRequestedFrame.HasValue() ? *InState.LastRequestedFrame : 0ULL;
         InState.LastRequestedFrame.Emplace( *InState.PendingFrame );
         InState.PendingFrame.Reset();
     }
@@ -882,7 +893,9 @@ void Lumen::Runtime::FEngineRendererModule::PublishStatusIfChanged ( Internal::F
 
     if ( not InState.bFirstFrameLogged and Current.PresentCount > 0ULL )
     {
-        InState.bFirstFrameLogged = true;
+        InState.bFirstFrameLogged   = true;
+        InState.FirstPresentSeconds = HAL::FPlatformTime::Seconds();
+        InState.FirstPresentCount   = Current.PresentCount;
         LUMEN_LOG_DISPLAY( LogRuntimeRenderer,
                            "First frame presented at {}x{} (draws={}, proxies={}, meshes={}, camera={}, forward={}).",
                            Current.Extent.Width, Current.Extent.Height, Current.DrawCallCount, Current.ProxyCount,
@@ -1113,9 +1126,24 @@ void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSess
      *       resources must die while the native window and display are still alive.
      */
 
-    const Float64 StartedSeconds = HAL::FPlatformTime::Seconds();
+    InState.Renderer.SwapStatusBuffers();
+    const UInt64 LastPresentCount = InState.Renderer.GetStatus().PresentCount;
+    const Float64 StartedSeconds  = HAL::FPlatformTime::Seconds();
     InState.Renderer.Shutdown();
     const Float64 JoinSeconds = HAL::FPlatformTime::Seconds() - StartedSeconds;
+
+    /**
+     * INFO: The rate of the game loop says nothing of what reached the screen: a slow GPU skips images while the
+     *       loop keeps its pace. Report the images themselves, from the first one to the end of the session.
+     */
+
+    const Float64 PresentingSeconds = StartedSeconds - InState.FirstPresentSeconds;
+    if ( InState.bFirstFrameLogged and PresentingSeconds > 0.0 )
+    {
+        const UInt64 PresentedCount = LastPresentCount - InState.FirstPresentCount;
+        LUMEN_LOG_DISPLAY( LogRuntimeRenderer, "Render session finished: presented={}, elapsed={:.2f}s, presented/s={:.1f}",
+                           PresentedCount, PresentingSeconds, static_cast<Float64>( PresentedCount ) / PresentingSeconds );
+    }
 
     /**
      * INFO: Warn when the join exceeds the shutdown budget.

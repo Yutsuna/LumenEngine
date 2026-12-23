@@ -8,6 +8,7 @@
 #include <Core/CoreTypes.hpp>
 #include <Maths/Vec.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
+#include <Templates/Array.hpp>
 
 #include <cstddef>
 
@@ -39,27 +40,39 @@ namespace PathTracing
     inline constexpr Float32 DefaultMaxRadiance         = 32.0F;
     inline constexpr UInt32 DefaultRussianRouletteDepth = 3U;
 
-    /** Wavelet passes of the denoiser: tap spacing doubles each pass, 1 to 16 texels. */
-    inline constexpr UInt32 DenoiseWaveletPassCount = 5U;
+    /** Mirror of LUMEN_PT_SLOT_SIDE: a slot is one pixel of every block of this side; a frame traces one slot. */
+    inline constexpr UInt32 SlotSide = 2U;
+    /** Mirror of LUMEN_PT_SLOT_COUNT: after this many frames every pixel was traced once. */
+    inline constexpr UInt32 SlotCount = SlotSide * SlotSide;
+
+    /** Wavelet passes over the pixels of one slot; their taps are 2, 4, 8 then 16 pixels apart. */
+    inline constexpr UInt32 DenoiseCoarsePassCount = 4U;
     /** Edge-stopping strength on illumination, in standard deviations of the per-pixel estimate. */
     inline constexpr Float32 DenoiseLuminanceSigma = 4.0F;
 
     /**
-     * @enum EPTPostPass
-     * @brief Mirror of the LUMEN_PT_PASS_* values selecting what the post stage draws.
+     * Side in texels of the baked cloud noise: about 8 metres of the layer each. Reads are scattered, so what counts is
+     * that the texture stays within the caches of the GPU.
      */
-    enum class EPTPostPass : UInt32
-    {
-        FirstWavelet       = 0U,
-        Wavelet            = 1U,
-        ResolveFiltered    = 2U,
-        ResolveAccumulated = 3U,
-    };
+    inline constexpr UInt32 CloudNoiseSide = 512U;
 
-    /** Mirror of LUMEN_PT_HISTORY_CAMERA_MOVED: the camera that rendered the history differs from this frame's. */
+    /** Mirror of LUMEN_PT_HISTORY_CAMERA_MOVED: the camera moved since the traced slot was last updated. */
     inline constexpr UInt32 HistoryFlagCameraMoved = 1U;
-    /** Mirror of LUMEN_PT_HISTORY_LIGHTING_CHANGED: the sun, sky or clouds changed since the history was rendered. */
+    /** Mirror of LUMEN_PT_HISTORY_LIGHTING_CHANGED: the sun, sky or clouds changed since that update. */
     inline constexpr UInt32 HistoryFlagLightingChanged = 2U;
+
+    /** Mirror of LUMEN_PT_SLOTS_SETTLED: every slot was traced from the current camera, under the current light. */
+    inline constexpr UInt32 SlotsFlagSettled = 1U;
+    /** Mirror of LUMEN_PT_SLOTS_SMOOTH: the image shown blends the new sample with a smoothed history. */
+    inline constexpr UInt32 SlotsFlagSmooth = 2U;
+    /** Mirror of LUMEN_PT_SLOTS_COMPLETE: this frame traced every slot. */
+    inline constexpr UInt32 SlotsFlagComplete = 4U;
+
+    /** Mirror of the LUMEN_PT_BVH_LEAF_* encoding of a child reference. */
+    inline constexpr UInt32 BvhLeafBit              = 0x80000000U;
+    inline constexpr UInt32 BvhLeafCountShift       = 24U;
+    inline constexpr UInt32 BvhLeafMaxTriangleCount = 0x7FU;
+    inline constexpr UInt32 BvhLeafMaxFirstTriangle = 0xFFFFFFU;
 
     static_assert( SceneBufferSlotCount == static_cast<USize>( FRenderPathTracingShaderSet::ExpectedSceneBufferCount ),
                    "Scene buffer count must match the public shader contract." );
@@ -82,7 +95,7 @@ namespace PathTracing
 
     /**
      * @struct FPTHistoryParams
-     * @brief Previous camera and history budget used by the trace stage to reproject last frame's result.
+     * @brief Camera of the previous image, and what the traced slot may keep of its history.
      */
     struct FPTHistoryParams final
     {
@@ -177,19 +190,47 @@ namespace PathTracing
 
     /**
      * @struct FPTDenoiseParams
-     * @brief Post-stage pass selector and wavelet settings, rewritten before each post-stage draw.
+     * @brief Settings of one wavelet pass, rewritten before each dispatch.
      */
     struct FPTDenoiseParams final
     {
-        UInt32 Pass            = static_cast<UInt32>( EPTPostPass::ResolveAccumulated );
-        Float32 StepWidth      = 1.0F;
+        Int32 Step             = 1;
+        UInt32 bFirstPass      = 0U;
         Float32 LuminanceSigma = DenoiseLuminanceSigma;
         Float32 PaddingA       = 0.0F;
     };
 
     /**
+     * @struct FPTSlotView
+     * @brief Camera a slot was last traced from.
+     */
+    struct FPTSlotView final
+    {
+        Maths::FVec3f Position;
+        Float32 PaddingPosition = 0.0F;
+        Maths::FVec3f Forward;
+        Float32 PaddingForward = 0.0F;
+        Maths::FVec3f Right;
+        Float32 PaddingRight = 0.0F;
+    };
+
+    /**
+     * @struct FPTSlotParams
+     * @brief State of every slot, and the one a dispatch works on; rewritten before each change of slot.
+     */
+    struct FPTSlotParams final
+    {
+        TArray<FPTSlotView, SlotCount> Views{};
+        TArray<Int32, SlotCount> Copies{}; /**< Which of its two copies holds the current history of each slot. */
+        Int32 Slot     = 0;
+        Int32 NextCopy = 0; /**< Copy a reprojection of the slot writes. */
+        UInt32 Round   = 0U;
+        UInt32 Flags   = 0U;
+    };
+
+    /**
      * @struct FPTFrameParams
-     * @brief Frame parameters for the path tracer (std140, 256 bytes).
+     * @brief Frame parameters for the path tracer (std140, 480 bytes).
      */
     struct FPTFrameParams final
     {
@@ -201,6 +242,7 @@ namespace PathTracing
         FPTIntegratorParams Integrator;
         FPTResolveParams Resolve;
         FPTDenoiseParams Denoise;
+        FPTSlotParams Slots;
     };
 
     static_assert( offsetof( FPTCameraParams, Position ) == 0ULL );
@@ -251,10 +293,23 @@ namespace PathTracing
     static_assert( offsetof( FPTResolveParams, Exposure ) == 12ULL );
     static_assert( sizeof( FPTResolveParams ) == 16ULL );
 
-    static_assert( offsetof( FPTDenoiseParams, Pass ) == 0ULL );
-    static_assert( offsetof( FPTDenoiseParams, StepWidth ) == 4ULL );
+    static_assert( offsetof( FPTDenoiseParams, Step ) == 0ULL );
+    static_assert( offsetof( FPTDenoiseParams, bFirstPass ) == 4ULL );
     static_assert( offsetof( FPTDenoiseParams, LuminanceSigma ) == 8ULL );
     static_assert( sizeof( FPTDenoiseParams ) == 16ULL );
+
+    static_assert( offsetof( FPTSlotView, Position ) == 0ULL );
+    static_assert( offsetof( FPTSlotView, Forward ) == 16ULL );
+    static_assert( offsetof( FPTSlotView, Right ) == 32ULL );
+    static_assert( sizeof( FPTSlotView ) == 48ULL );
+
+    static_assert( offsetof( FPTSlotParams, Views ) == 0ULL );
+    static_assert( offsetof( FPTSlotParams, Copies ) == 192ULL );
+    static_assert( offsetof( FPTSlotParams, Slot ) == 208ULL );
+    static_assert( offsetof( FPTSlotParams, NextCopy ) == 212ULL );
+    static_assert( offsetof( FPTSlotParams, Round ) == 216ULL );
+    static_assert( offsetof( FPTSlotParams, Flags ) == 220ULL );
+    static_assert( sizeof( FPTSlotParams ) == 224ULL );
 
     static_assert( offsetof( FPTFrameParams, Camera ) == 0ULL );
     static_assert( offsetof( FPTFrameParams, History ) == 48ULL );
@@ -264,12 +319,12 @@ namespace PathTracing
     static_assert( offsetof( FPTFrameParams, Integrator ) == 192ULL );
     static_assert( offsetof( FPTFrameParams, Resolve ) == 224ULL );
     static_assert( offsetof( FPTFrameParams, Denoise ) == 240ULL );
-    static_assert( sizeof( FPTFrameParams ) == 256ULL );
+    static_assert( offsetof( FPTFrameParams, Slots ) == 256ULL );
     static_assert( sizeof( FPTFrameParams ) == FRenderPathTracingShaderSet::ExpectedInlineConstantBytes );
 
     /**
      * @struct FPTBvhNode
-     * @brief BVH node for the path tracer.
+     * @brief BVH node as the CPU builds and queries it; the shaders read FPTPackedBvhNode instead.
      */
     struct FPTBvhNode final
     {
@@ -277,6 +332,23 @@ namespace PathTracing
         UInt32 FirstChildOrTriangle = 0U;
         Maths::FVec3f BoundsMax;
         UInt32 TriangleCount = 0U;
+    };
+
+    /**
+     * @struct FPTPackedBvhNode
+     * @brief Inner BVH node as the shaders read it: the bounds of both children and what they refer to.
+     * @details A child is another inner node, or a leaf (BvhLeafBit) naming its triangles directly.
+     */
+    struct FPTPackedBvhNode final
+    {
+        Maths::FVec3f LeftMin;
+        UInt32 LeftChild = 0U;
+        Maths::FVec3f LeftMax;
+        UInt32 RightChild = 0U;
+        Maths::FVec3f RightMin;
+        Float32 PaddingRightMin = 0.0F;
+        Maths::FVec3f RightMax;
+        Float32 PaddingRightMax = 0.0F;
     };
 
     /**
@@ -337,6 +409,14 @@ namespace PathTracing
     static_assert( offsetof( FPTBvhNode, BoundsMax ) == 16ULL );
     static_assert( offsetof( FPTBvhNode, TriangleCount ) == 28ULL );
     static_assert( sizeof( FPTBvhNode ) == 32ULL );
+
+    static_assert( offsetof( FPTPackedBvhNode, LeftMin ) == 0ULL );
+    static_assert( offsetof( FPTPackedBvhNode, LeftChild ) == 12ULL );
+    static_assert( offsetof( FPTPackedBvhNode, LeftMax ) == 16ULL );
+    static_assert( offsetof( FPTPackedBvhNode, RightChild ) == 28ULL );
+    static_assert( offsetof( FPTPackedBvhNode, RightMin ) == 32ULL );
+    static_assert( offsetof( FPTPackedBvhNode, RightMax ) == 48ULL );
+    static_assert( sizeof( FPTPackedBvhNode ) == 64ULL );
 
     static_assert( offsetof( FPTPackedTriangle, Vertex0 ) == 0ULL );
     static_assert( offsetof( FPTPackedTriangle, SurfaceIndex ) == 12ULL );

@@ -84,7 +84,7 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
          *       an FBO still incomplete afterwards is evicted and recreated below.
          */
         const GLuint HitFramebuffer         = Found->Framebuffer;
-        const UInt32 HitColorCount          = GetColorCount( InDesc );
+        const UInt32 HitColorCount          = GetOpenGLRenderingColorCount( InDesc );
         GLuint AttachedFramebuffer          = 0U;
         const FGLDispatchTable &HitDispatch = Context->GetDispatch();
         LUMEN_TRY( Context->GetExecutor()->ExecuteOnGLThread( [&] () noexcept
@@ -115,7 +115,7 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
         } ) );
     }
 
-    const UInt32 ColorCount                            = GetColorCount( InDesc );
+    const UInt32 ColorCount                            = GetOpenGLRenderingColorCount( InDesc );
     const Lumen::RHIOpenGL::FGLDispatchTable &Dispatch = Context->GetDispatch();
     Lumen::RHIOpenGL::GLuint NativeFramebuffer         = 0U;
     Lumen::RHIOpenGL::GLenum NativeStatus              = GlNone;
@@ -163,7 +163,7 @@ Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetOrCreate ( const FOpenGLRenderingP
     const Lumen::TSpan<const Lumen::RHIOpenGL::GLenum> FormatSpan( InDesc.ColorFormats, ColorCount );
     Entry.bSrgb = Algo::AnyOf( FormatSpan, [] ( const Lumen::RHIOpenGL::GLenum InFormat ) noexcept -> Bool
     {
-        return IsSrgbFormat( InFormat );
+        return IsOpenGLSrgbFormat( InFormat );
     } );
     if ( Entries.size() >= MaxFramebufferCacheEntries )
     {
@@ -190,7 +190,7 @@ void Lumen::RHIOpenGL::FOpenGLFramebufferCache::NotifyEndRendering ( const GLuin
             {
                 continue;
             }
-            const UInt32 ColorCount = GetColorCount( Entry.Desc );
+            const UInt32 ColorCount = GetOpenGLRenderingColorCount( Entry.Desc );
             for ( UInt32 Index = 0U; Index < ColorCount and AttachmentCount < MaxOpenGLCommandColorAttachments; ++Index )
             {
                 Attachments[AttachmentCount++] = static_cast<GLenum>( GlColorAttachment0 + Index );
@@ -219,12 +219,6 @@ void Lumen::RHIOpenGL::FOpenGLFramebufferCache::NotifyEndRendering ( const GLuin
  * Private
  */
 
-Lumen::UInt32 Lumen::RHIOpenGL::FOpenGLFramebufferCache::GetColorCount ( const FOpenGLRenderingPayload &InDesc ) noexcept
-{
-    const UInt32 Declared = InDesc.ColorAttachmentCount != 0U ? InDesc.ColorAttachmentCount : InDesc.Count;
-    return Declared < MaxOpenGLCommandColorAttachments ? Declared : MaxOpenGLCommandColorAttachments;
-}
-
 Lumen::RHIOpenGL::GLenum Lumen::RHIOpenGL::FOpenGLFramebufferCache::SelectDepthAttachment ( const GLenum InFormat ) noexcept
 {
     switch ( InFormat )
@@ -240,18 +234,14 @@ Lumen::RHIOpenGL::GLenum Lumen::RHIOpenGL::FOpenGLFramebufferCache::SelectDepthA
     }
 }
 
-Lumen::Bool Lumen::RHIOpenGL::FOpenGLFramebufferCache::IsSrgbFormat ( const GLenum InFormat ) noexcept
-{
-    return InFormat == GlSrgb8Alpha8;
-}
-
 Lumen::Bool Lumen::RHIOpenGL::FOpenGLFramebufferCache::Matches ( const FCacheEntry &InEntry,
                                                                  const FOpenGLRenderingPayload &InDesc ) noexcept
 {
-    if ( GetColorCount( InEntry.Desc ) != GetColorCount( InDesc ) or InEntry.Desc.DepthView != InDesc.DepthView or
-         InEntry.Desc.DepthFormat != InDesc.DepthFormat or InEntry.Desc.bHasDepthStencil != InDesc.bHasDepthStencil or
-         InEntry.Desc.Area.Position.X != InDesc.Area.Position.X or InEntry.Desc.Area.Position.Y != InDesc.Area.Position.Y or
-         InEntry.Desc.Area.Size.Width != InDesc.Area.Size.Width or InEntry.Desc.Area.Size.Height != InDesc.Area.Size.Height )
+    if ( GetOpenGLRenderingColorCount( InEntry.Desc ) != GetOpenGLRenderingColorCount( InDesc ) or
+         InEntry.Desc.DepthView != InDesc.DepthView or InEntry.Desc.DepthFormat != InDesc.DepthFormat or
+         InEntry.Desc.bHasDepthStencil != InDesc.bHasDepthStencil or InEntry.Desc.Area.Position.X != InDesc.Area.Position.X or
+         InEntry.Desc.Area.Position.Y != InDesc.Area.Position.Y or InEntry.Desc.Area.Size.Width != InDesc.Area.Size.Width or
+         InEntry.Desc.Area.Size.Height != InDesc.Area.Size.Height )
     {
         return false;
     }
@@ -263,7 +253,7 @@ Lumen::Bool Lumen::RHIOpenGL::FOpenGLFramebufferCache::Matches ( const FCacheEnt
         {
             return false;
         }
-        bSrgb = bSrgb or IsSrgbFormat( InDesc.ColorFormats[Index] );
+        bSrgb = bSrgb or IsOpenGLSrgbFormat( InDesc.ColorFormats[Index] );
     }
     return InEntry.bSrgb == bSrgb;
 }

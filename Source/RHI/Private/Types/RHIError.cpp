@@ -18,13 +18,15 @@ Lumen::RHI::FRHIError::FRHIError ( const ERHIErrorCode InCode,
     /* */
 }
 
+/* */
+
 Lumen::RHI::FRHIError Lumen::RHI::FRHIError::WithContext ( const FStringView InOperation ) const noexcept
 {
     FString Context( InOperation );
     Context += ": ";
     Context += Message;
 
-    FRHIError Result{ Code, Condition, FStringView{}, NativeCode };
-    Result.Message = std::move( Context );
+    FRHIError Result = { Code, Condition, FStringView{}, NativeCode };
+    Result.Message   = std::move( Context );
     return Result;
 }

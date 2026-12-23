@@ -1,11 +1,11 @@
 /**
  * @file Contract.glsl
- * @brief Constants shared with the C++ pass: binding points and traversal limits.
- * @details Mirrored by Renderer/PathTracing/PathTracingConstants.hpp. Uniform buffers, storage buffers and
- *          texture units are separate binding spaces, so the same index may appear in several groups.
+ * @brief Constants shared with the C++ pass: binding points, slot flags and traversal limits.
+ * @details Mirrored by Renderer/PathTracing/PathTracingConstants.hpp. Uniform buffers, storage buffers, texture
+ *          units and image units are separate binding spaces, so the same index may appear in several groups.
  *          Stage roots include FrameParams.glsl/SceneBuffers.glsl exactly once before any path tracing
  *          library: libraries must never include those interface headers themselves (the expander is
- *          verbatim and reflection does not evaluate include guards; see Accumulate.frag).
+ *          verbatim and reflection does not evaluate include guards; see Trace.comp).
  */
 
 #ifndef LUMEN_PT_LAYOUT_CONTRACT_GLSL
@@ -22,45 +22,46 @@
 #define LUMEN_PT_BINDING_SURFACES 4
 #define LUMEN_PT_BINDING_EMISSIVES 5
 
-/**
- * Texture unit bindings of the trace stage (Accumulate.frag): the previous frame's history (long average,
- * surface, short average). The C++ pass binds them in increasing unit order, colour first.
- */
-#define LUMEN_PT_BINDING_HISTORY_COLOR_TEXTURE 0
-#define LUMEN_PT_BINDING_HISTORY_GEOMETRY_TEXTURE 1
-#define LUMEN_PT_BINDING_HISTORY_FAST_TEXTURE 2
-
-/**
- * Texture unit bindings of the post stage (Resolve.frag): the illumination being filtered, the current
- * geometry and the albedo. Bound in increasing unit order as well.
- */
-#define LUMEN_PT_BINDING_FILTER_INPUT_TEXTURE 0
-#define LUMEN_PT_BINDING_GEOMETRY_TEXTURE 1
+/** Texture units. Every stage draws from this one set and declares only what it reads. */
+#define LUMEN_PT_BINDING_LIGHTING_TEXTURE 0
+#define LUMEN_PT_BINDING_GUIDE_TEXTURE 1
 #define LUMEN_PT_BINDING_ALBEDO_TEXTURE 2
+#define LUMEN_PT_BINDING_CLOUD_NOISE_TEXTURE 3
 
-/** Colour attachments of the trace stage. */
-#define LUMEN_PT_OUTPUT_COLOR 0
-#define LUMEN_PT_OUTPUT_GEOMETRY 1
-#define LUMEN_PT_OUTPUT_ALBEDO 2
-#define LUMEN_PT_OUTPUT_FAST 3
+/** Image units, drawn from in the same way. */
+#define LUMEN_PT_BINDING_HISTORY_IMAGE 0
+#define LUMEN_PT_BINDING_HISTORY_GUIDE_IMAGE 1
+#define LUMEN_PT_BINDING_ALBEDO_IMAGE 2
+#define LUMEN_PT_BINDING_GUIDE_IMAGE 3
+#define LUMEN_PT_BINDING_OUTPUT_IMAGE 4
 
 /**
- * Passes of the post stage, selected by Frame.Denoise.Pass. The first wavelet pass reads the temporal
- * accumulation (alpha holds the history length); later ones read the previous pass (alpha holds the
- * variance). The resolve passes write the displayable image.
+ * A slot is one pixel of every 2x2 block: a frame traces one slot, four frames trace every pixel once.
  */
-#define LUMEN_PT_PASS_FIRST_WAVELET 0u
-#define LUMEN_PT_PASS_WAVELET 1u
-#define LUMEN_PT_PASS_RESOLVE_FILTERED 2u
-#define LUMEN_PT_PASS_RESOLVE_ACCUMULATED 3u
+#define LUMEN_PT_SLOT_SIDE 2
+#define LUMEN_PT_SLOT_COUNT 4
+
+/** Bits of Frame.Slots.Flags. */
+#define LUMEN_PT_SLOTS_SETTLED 1u
+#define LUMEN_PT_SLOTS_SMOOTH 2u
+#define LUMEN_PT_SLOTS_COMPLETE 4u
 
 /** Bits of Frame.History.Flags. */
 #define LUMEN_PT_HISTORY_CAMERA_MOVED 1u
 #define LUMEN_PT_HISTORY_LIGHTING_CHANGED 2u
 
+/** A child reference of a BVH node: an inner node index, or a leaf (this bit, a triangle count, a first triangle). */
+#define LUMEN_PT_BVH_LEAF_BIT 0x80000000u
+#define LUMEN_PT_BVH_LEAF_COUNT_SHIFT 24u
+#define LUMEN_PT_BVH_LEAF_COUNT_MASK 0x7Fu
+#define LUMEN_PT_BVH_LEAF_FIRST_MASK 0xFFFFFFu
+
 /** Deepest BVH the builder may emit; the C++ builder rejects deeper trees by name. */
 #define LUMEN_PT_BVH_MAX_DEPTH 32
-#define LUMEN_PT_BVH_STACK_SIZE ( LUMEN_PT_BVH_MAX_DEPTH + 2 )
+#define LUMEN_PT_BVH_STACK_SIZE 32u
+
+/** Invocations of every kernel that traces rays: the traversal stacks live in memory shared by the group. */
+#define LUMEN_PT_TRACE_GROUP_SIZE 64
 
 /** Hard cap on path length, whatever the frame parameters ask for (a GPU hang is not a valid input). */
 #define LUMEN_PT_MAX_BOUNCES_LIMIT 32u

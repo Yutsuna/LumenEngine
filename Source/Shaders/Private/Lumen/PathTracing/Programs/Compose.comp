@@ -1,0 +1,272 @@
+/**
+ * @file Compose.comp
+ * @brief Completes the image of a moving view: brings the pixels that were not traced this frame to the new camera.
+ */
+
+#version 460 core
+
+#pragma lumen_kernel Compose
+
+#include <Lumen/PathTracing/Layout/FrameParams.glsl>
+#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
+
+#include <Lumen/Random/Pcg.glsl>
+
+#include <Lumen/PathTracing/Integrator/Camera.glsl>
+#include <Lumen/PathTracing/Integrator/PrimarySurface.glsl>
+#include <Lumen/PathTracing/Integrator/SurfaceMatch.glsl>
+#include <Lumen/PathTracing/Storage/ShownLighting.glsl>
+#include <Lumen/PathTracing/Storage/SlotLayout.glsl>
+#include <Lumen/PathTracing/Storage/SurfaceGuide.glsl>
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( binding = LUMEN_PT_BINDING_LIGHTING_TEXTURE ) uniform sampler2D PreviousLighting;
+layout( binding = LUMEN_PT_BINDING_GUIDE_TEXTURE ) uniform usampler2D PreviousGuide;
+
+layout( binding = LUMEN_PT_BINDING_HISTORY_GUIDE_IMAGE, r32ui ) readonly uniform uimage2D HistoryGuide;
+layout( binding = LUMEN_PT_BINDING_ALBEDO_IMAGE, rgba8 ) uniform image2D Albedo;
+layout( binding = LUMEN_PT_BINDING_GUIDE_IMAGE, r32ui ) writeonly uniform uimage2D OutputGuide;
+layout( binding = LUMEN_PT_BINDING_OUTPUT_IMAGE, rgba16f ) uniform image2D OutputLighting;
+
+/** Smallest bilinear weight of a pixel the footprint touches. */
+const float PreviousMinTapWeight = 1.0e-4;
+/** Smallest total weight the previous image is trusted with. */
+const float PreviousMinWeight = 0.01;
+/** Exposed lighting under which a lone sample counts as black: a white surface shows it at a tenth of full brightness. */
+const float DarkestShownLighting = 0.02;
+/** Dependence on the light or the view above which the previous image is late: what it showed slid over the surface. */
+const float LateReflectionDependence = 0.05;
+
+/**
+ * @struct FLightingSum
+ * @brief Weighted sum of stored lighting.
+ */
+struct FLightingSum
+{
+    vec4 Lighting;
+    float Weight;
+};
+
+/* */
+
+/**
+ * @brief Lighting the previous image showed at the pixel's surface.
+ */
+FLightingSum GatherPreviousImage ( const FSurfaceMatch InMatch, const vec2 InJitter )
+{
+    FLightingSum Sum;
+    Sum.Lighting = vec4( 0.0 );
+    Sum.Weight   = 0.0;
+
+    vec2 Position;
+    const vec3 Offset = InMatch.Point - Frame.History.PreviousPosition;
+    if ( Frame.History.HistoryCount == 0u ||
+         !ProjectOffsetToCamera( Offset, Frame.History.PreviousForward, Frame.History.PreviousRight, Position ) )
+    {
+        return Sum;
+    }
+    Position -= InJitter - 0.5;
+
+    const ivec2 Base                  = ivec2( floor( Position - 0.5 ) );
+    const FPixelDirections Directions = MakePixelDirections( Base, Frame.History.PreviousForward, Frame.History.PreviousRight );
+    for ( int Tap = 0; Tap < 4; Tap++ )
+    {
+        const ivec2 TapOffset = ivec2( Tap & 1, Tap >> 1 );
+        const ivec2 Pixel     = Base + TapOffset;
+        if ( !IsInsideImage( Pixel ) )
+        {
+            continue;
+        }
+        const ivec2 Texel = PixelToTexel( Pixel );
+        const uint Guide  = texelFetch( PreviousGuide, Texel, 0 ).x;
+        if ( !MatchesSurface( InMatch, Guide, Frame.History.PreviousPosition,
+                              NeighbourDirection( Directions, vec2( TapOffset ) ) ) )
+        {
+            continue;
+        }
+        const vec4 Lighting = texelFetch( PreviousLighting, Texel, 0 );
+        if ( HasLighting( Lighting ) )
+        {
+            const vec2 Tent    = 1.0 - abs( vec2( Pixel ) + 0.5 - Position );
+            const float Weight = max( Tent.x * Tent.y, PreviousMinTapWeight );
+            Sum.Lighting += Lighting * Weight;
+            Sum.Weight += Weight;
+        }
+    }
+    return Sum;
+}
+
+/* */
+
+/**
+ * @brief Whether a lighting is bright enough not to look like a black dot (DarkestShownLighting).
+ */
+bool ShowsLight ( const vec3 InLighting )
+{
+    return MaxComponent( InLighting ) * Frame.Resolve.Exposure > DarkestShownLighting;
+}
+
+/* */
+
+/**
+ * @brief Nearest pixel traced this frame that shows light, in the block of a pixel or around it; the nearest of all where
+ *        everything is black.
+ */
+ivec2 NearestLitPixel ( const ivec2 InPixel )
+{
+    const ivec2 SlotPixel = SlotOffset( Frame.Slots.Slot );
+    const ivec2 LastCell  = ( ivec2( Frame.Resolve.InternalExtent ) - 1 - SlotPixel ) / LUMEN_PT_SLOT_SIDE;
+    const ivec2 Cell      = ( InPixel - SlotPixel ) >> 1;
+
+    ivec2 Nearest         = clamp( Cell, ivec2( 0 ), LastCell ) * LUMEN_PT_SLOT_SIDE + SlotPixel;
+    float NearestDistance = LUMEN_FAR_DISTANCE;
+    for ( int OffsetY = -1; OffsetY <= 2; OffsetY++ )
+    {
+        for ( int OffsetX = -1; OffsetX <= 2; OffsetX++ )
+        {
+            const ivec2 TapCell = clamp( Cell + ivec2( OffsetX, OffsetY ), ivec2( 0 ), LastCell );
+            const ivec2 Pixel   = TapCell * LUMEN_PT_SLOT_SIDE + SlotPixel;
+            const vec2 Offset   = vec2( Pixel - InPixel );
+            const float Squared = dot( Offset, Offset );
+            if ( Squared < NearestDistance && ShowsLight( imageLoad( OutputLighting, PixelToTexel( Pixel ) ).rgb ) )
+            {
+                Nearest         = Pixel;
+                NearestDistance = Squared;
+            }
+        }
+    }
+    return Nearest;
+}
+
+/* */
+
+/**
+ * @brief Lighting of the nearest pixels traced this frame that show the pixel's surface; no weight when none does.
+ */
+FLightingSum GatherTracedPixels ( const FSurfaceMatch InMatch, const FPrimarySurface InPrimary, const ivec2 InPixel )
+{
+    FLightingSum Sum;
+    Sum.Lighting = vec4( 0.0 );
+    Sum.Weight   = 0.0;
+
+    FSurfaceMatch PlaneMatch = InMatch;
+    PlaneMatch.PointLimit    = 0.0;
+
+    const ivec2 SlotPixel             = SlotOffset( Frame.Slots.Slot );
+    const ivec2 LastCell              = SlotExtent() - 1;
+    const ivec2 Cell                  = ( InPixel - SlotPixel ) >> 1;
+    const FPixelDirections Directions = MakePixelDirections( InPixel, Frame.Camera.Forward, Frame.Camera.Right );
+    for ( int OffsetY = -1; OffsetY <= 2; OffsetY++ )
+    {
+        for ( int OffsetX = -1; OffsetX <= 2; OffsetX++ )
+        {
+            const ivec2 TapCell = clamp( Cell + ivec2( OffsetX, OffsetY ), ivec2( 0 ), LastCell );
+            const ivec2 Pixel   = TapCell * LUMEN_PT_SLOT_SIDE + SlotPixel;
+            const ivec2 Texel   = PixelToTexel( Pixel );
+            vec4 Lighting       = imageLoad( OutputLighting, Texel );
+            if ( !IsInsideImage( Pixel ) || !HasLighting( Lighting ) )
+            {
+                continue;
+            }
+            const vec2 Offset = vec2( Pixel - InPixel );
+            const uint Guide  = imageLoad( HistoryGuide, PixelToHistoryTexel( Pixel ) ).x;
+            if ( MatchesSurface( PlaneMatch, Guide, Frame.Camera.Position, NeighbourDirection( Directions, Offset ) ) )
+            {
+                if ( InPrimary.bThrough )
+                {
+                    Lighting.rgb *= UnpackAlbedo( imageLoad( Albedo, Texel ) ) / InPrimary.Albedo;
+                }
+                const float Weight = exp( -0.5 * dot( Offset, Offset ) );
+                Sum.Lighting += Lighting * Weight;
+                Sum.Weight += Weight;
+            }
+        }
+    }
+    return Sum;
+}
+
+/* */
+
+void main ()
+{
+    const ivec2 Texel = ivec2( gl_GlobalInvocationID.xy );
+    if ( any( greaterThanEqual( Texel, SlotExtent() * LUMEN_PT_SLOT_SIDE ) ) )
+    {
+        return;
+    }
+    const ivec2 Pixel = TexelToPixel( Texel );
+    if ( !IsInsideImage( Pixel ) )
+    {
+        return;
+    }
+
+    /**
+     * INFO: A pixel traced this frame already has its lighting, albedo and surface. A mirror is the exception: the sky it
+     *       shows went through the denoiser, and is evaluated again as sharp as it is. So is a pixel whose paths found no
+     *       light: it is completed like one that was not traced.
+     */
+    const bool bComplete = ( Frame.Slots.Flags & LUMEN_PT_SLOTS_COMPLETE ) != 0u;
+    const bool bLit      = ShowsLight( imageLoad( OutputLighting, Texel ).rgb );
+    const bool bTraced   = bComplete || ( PixelSlot( Pixel ) == Frame.Slots.Slot && bLit );
+    if ( bTraced )
+    {
+        const uint TracedGuide = imageLoad( HistoryGuide, PixelToHistoryTexel( Pixel ) ).x;
+        imageStore( OutputGuide, Texel, uvec4( TracedGuide ) );
+        const uint Flags = UnpackAlbedoFlags( imageLoad( Albedo, Texel ) );
+        if ( bComplete || Flags != ( PrimaryFlagSharpLights | PrimaryFlagThrough ) )
+        {
+            return;
+        }
+    }
+
+    FRng Rng          = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
+    const vec2 Jitter = PrimaryRayOffset( Rng );
+    const FRay Ray    = GeneratePrimaryRay( vec2( Pixel ) + Jitter );
+    vec3 Sky;
+    const FPrimarySurface Primary = TracePrimarySurface( Ray, Sky );
+    if ( bTraced && !Primary.bMirrorsSky )
+    {
+        return;
+    }
+    imageStore( OutputGuide, Texel, uvec4( MakePrimaryGuide( Primary, Pixel ) ) );
+    imageStore( Albedo, Texel, MakeAlbedoTexel( Primary ) );
+
+    if ( Primary.bMirrorsSky || Primary.Distance <= 0.0 )
+    {
+        imageStore( OutputLighting, Texel, vec4( Sky, 0.0 ) );
+        return;
+    }
+
+    const FSurfaceMatch Match = MakeSurfaceMatch( Ray, Primary );
+    FLightingSum Sum          = GatherPreviousImage( Match, Jitter );
+
+    /**
+     * INFO: Reflections and refractions slide over the surface when the view turns: what the previous image showed there
+     *       is late.
+     */
+    if ( Sum.Weight < PreviousMinWeight || !ShowsLight( Sum.Lighting.rgb / Sum.Weight ) || Primary.bThrough ||
+         Primary.LightDependence > LateReflectionDependence )
+    {
+        const FLightingSum Traced = GatherTracedPixels( Match, Primary, Pixel );
+        if ( Traced.Weight > 0.0 && ShowsLight( Traced.Lighting.rgb / Traced.Weight ) )
+        {
+            Sum = Traced;
+        }
+    }
+
+    /**
+     * INFO: Nothing knows the lighting of this surface: a detail thinner than a block, or the rim of a glass. The pixel
+     *       then looks like its neighbour, albedo included. The lighting of a dark red ball on a white table is cyan.
+     */
+    if ( Sum.Weight <= 0.0 || !ShowsLight( Sum.Lighting.rgb / Sum.Weight ) )
+    {
+        const ivec2 Neighbour      = NearestLitPixel( Pixel );
+        const ivec2 NeighbourTexel = PixelToTexel( Neighbour );
+        imageStore( OutputGuide, Texel, imageLoad( HistoryGuide, PixelToHistoryTexel( Neighbour ) ) );
+        imageStore( Albedo, Texel, imageLoad( Albedo, NeighbourTexel ) );
+        imageStore( OutputLighting, Texel, imageLoad( OutputLighting, NeighbourTexel ) );
+        return;
+    }
+    imageStore( OutputLighting, Texel, Sum.Lighting / Sum.Weight );
+}

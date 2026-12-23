@@ -73,9 +73,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
                                 "Allowed techniques contain a bit that is not a defined technique." );
     }
     const ERenderTechniqueMask Allowed = ResolveAllowedTechniques( InDesc.AllowedTechniques, InDesc.Technique );
-    if ( Contains( Allowed, ERenderTechnique::PathTracing ) and
-         ( InDesc.PathTracingShaders.VertexBytecode.empty() or InDesc.PathTracingShaders.AccumulatePixelBytecode.empty() or
-           InDesc.PathTracingShaders.ResolvePixelBytecode.empty() ) ) [[unlikely]]
+    if ( Contains( Allowed, ERenderTechnique::PathTracing ) and not InDesc.PathTracingShaders.IsComplete() ) [[unlikely]]
     {
         return RendererFailure( ERendererError::InvalidDesc,
                                 "Allowing the path tracing technique requires its compiled shader set (PathTracingShaders)." );
@@ -403,6 +401,42 @@ void Lumen::FRendererSession::HandleRenderCommand ( const FRenderCommand &InComm
     {
         Executor.SetLastError( Loop->TakeLastError() );
     }
+}
+
+/* */
+
+Lumen::Bool Lumen::FRendererSession::HandleIdle ( FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( not Loop )
+    {
+        return false;
+    }
+    if ( Loop->AwaitInFlightFrame( InOutStatus ) )
+    {
+        return true;
+    }
+
+    /**
+     * INFO: An empty result here must not hide the failure the last command reported.
+     */
+
+    if ( TOptional<FRendererError> Error = Loop->TakeLastError() ) [[unlikely]]
+    {
+        Executor.SetLastError( std::move( Error ) );
+    }
+
+    /**
+     * INFO: The frame that was asked for while the GPU was busy goes through the command path: assets created before it
+     *       are uploaded first.
+     */
+
+    const TOptional<FRenderFrameRequest> Waiting = Loop->TakeWaitingFrame();
+    if ( not Waiting )
+    {
+        return false;
+    }
+    HandleRenderCommand( FRenderCommand::MakeRender( *Waiting ), InOutStatus );
+    return true;
 }
 
 /* */

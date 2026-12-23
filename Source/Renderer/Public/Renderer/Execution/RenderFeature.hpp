@@ -52,6 +52,7 @@ enum class ERenderShaderStage : UInt8
     Vertex,
     Pixel,
     AllGraphics,
+    Compute,
 };
 
 /**

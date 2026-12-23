@@ -5,6 +5,10 @@
 
 #include <RHI/Types/RHITimeline.hpp>
 
+/**
+ * Public
+ */
+
 Lumen::Bool Lumen::RHI::IsRHICompletionReached ( const FRHITimelineValue InCompleted,
                                                  const FRHITimelineValue InRequired ) noexcept
 {

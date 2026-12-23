@@ -15,6 +15,7 @@
 #include <Templates/Array.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -45,7 +46,8 @@ namespace PathTracing
     /**
      * @class FPTSceneGpuUploader
      * @brief Stages the packed scene through one upload allocation and publishes it as bound SSBOs.
-     * @details Borrows the device, queue, scene binding layout, slot order and packed scene (no copies).
+     * @details Borrows the device, queue, scene binding layout, slot order and packed scene; only the BVH is
+     *          copied, into the node layout the shaders read.
      *          Every slot gets a real device buffer; an empty scene buffer is staged from zeroed dummy
      *          bytes. The staged copies run on the queue and are waited on before returning, so the
      *          published binding set is safe to record in the same frame.
@@ -111,6 +113,7 @@ namespace PathTracing
         const TArray<UInt32, SceneBufferSlotCount> &SlotOrder;
         UInt64 MaxBufferBytes;
         const FPTScene &Scene;
+        TVector<FPTPackedBvhNode> PackedNodes;
     };
 
 } // namespace PathTracing

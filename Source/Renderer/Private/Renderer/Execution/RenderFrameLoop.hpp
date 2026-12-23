@@ -54,6 +54,15 @@ public:
     void Shutdown ( FRenderFrameStatus &InOutStatus ) noexcept;
 
     /**
+     * @brief Waits a short time for what holds back the waiting frame, or else for the frame in flight to map its readback.
+     * @return True while that work still runs; false once it is over, or when nothing waits for it.
+     */
+    [[nodiscard]] Bool AwaitInFlightFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Returns (and clears) the newest frame that was asked for while the previous one was still running. */
+    [[nodiscard]] TOptional<FRenderFrameRequest> TakeWaitingFrame () noexcept;
+
+    /**
      * @brief Switches the technique in effect: completes the in-flight frame, then swaps the passes.
      * @details Render thread only. A path tracing switch builds the new pass first, so a failure leaves
      *          the previous technique untouched; Raster to Raster is a no-op and PathTracing to
@@ -98,8 +107,16 @@ private:
     /** @brief Captures the full diagnostic of the failing phase for the promoted error channel. */
     void SetError ( FRendererError InError ) noexcept;
 
-    /** @brief Waits without blocking for the previous submission; false when this frame enqueues, drops or fails. */
-    [[nodiscard]] Bool WaitForPreviousFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
+    /**
+     * @brief Timeline value the next frame has to wait for before it is recorded.
+     * @details A path traced session on the screen lets the GPU keep one frame ahead: what it draws from is written by the
+     *          command stream alone. Everything else (forward pass, features, readback) may write from the CPU what the
+     *          previous frame still reads, and waits for that frame.
+     */
+    [[nodiscard]] UInt64 GetBlockingValue () const noexcept;
+
+    /** @brief Checks without blocking that the next frame can be recorded; false when it has to wait, or fails. */
+    [[nodiscard]] Bool WaitForPreviousFrame ( const FRenderFrameRequest &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
 
     /** @brief Swaps and consumes the latest snapshot into OutView; false when nothing was published yet. */
     [[nodiscard]] Bool ConsumeSnapshot ( const FRenderFrameRequest &InFrame,
@@ -119,6 +136,17 @@ private:
     [[nodiscard]] FRenderFrameInput MakeFrameInput ( const FRenderSnapshotView &InView ) noexcept;
 
     [[nodiscard]] Bool CompletePrevious ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /**
+     * @brief Longest time AwaitInFlightFrame blocks. The end of the frame ends the wait: this only bounds how long a
+     *        command that arrives meanwhile is left waiting.
+     */
+    static constexpr Float32 IdleWaitSeconds = 0.01F;
+    /**
+     * @brief Longest time Shutdown waits for the last frame, whose readback is lost past it. A driver that compiles its
+     *        shaders on their first use can hold that frame back for seconds.
+     */
+    static constexpr Float32 ShutdownWaitSeconds = 5.0F;
 
     /** @brief Wait budget of a resize for the in-flight frame. */
     static constexpr Float32 InFlightWaitSeconds = 1.0F;
@@ -161,6 +189,11 @@ private:
 
     /** @brief Reused clear-only rendering description when no pass exists. */
     RHI::FRHIRenderingDesc ClearDesc{};
+
+    /** @brief True from a submission the GPU did not finish at once until its end was seen. */
+    Bool bFrameInFlight = false;
+    /** @brief Newest frame asked for while the GPU was busy; rendered as soon as it is free. */
+    TOptional<FRenderFrameRequest> WaitingFrame;
 
     /** @brief Diagnostic of the last failed phase; the status enum alone cannot carry it. */
     TOptional<FRendererError> LastError;

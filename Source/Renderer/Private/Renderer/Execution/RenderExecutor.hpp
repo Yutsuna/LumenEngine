@@ -62,6 +62,13 @@ public:
 
     /** @brief Executes one command on the render thread and updates its working status. */
     virtual void HandleRenderCommand ( const FRenderCommand &InCommand, FRenderFrameStatus &InOutStatus ) noexcept = 0;
+
+    /**
+     * @brief Called on the render thread when no command is left to handle.
+     * @details Lets the handler follow work still in flight. It may block for a short, bounded time.
+     * @return True to be called again before the thread sleeps until the next command.
+     */
+    [[nodiscard]] virtual Bool HandleIdle ( FRenderFrameStatus &InOutStatus ) noexcept;
 };
 
 /**
@@ -113,6 +120,8 @@ private:
     void SignalWork () noexcept;
     void PublishStatus () noexcept;
     void PublishStatusLocked () noexcept;
+    /** @brief Copies the status of the worker into the shared one and publishes it. */
+    void PublishWorkerStatus ( const FRenderFrameStatus &InStatus ) noexcept;
 
 private:
 

@@ -1,0 +1,212 @@
+/**
+ * @file Trace.comp
+ * @brief Traces one path for every pixel of a slot and adds it to the history of the pixel.
+ */
+
+#version 460 core
+
+#pragma lumen_kernel Trace
+
+/**
+ * INFO: Interface layout headers are included exactly once, here, before every path tracing
+ *       library: the expander emits inclusions verbatim and ShaderCompiler reflection does not
+ *       evaluate include guards, so a library must never include them itself (the driver still
+ *       honours the guards, which is why function-level deduplication needs nothing else).
+ */
+
+#include <Lumen/PathTracing/Layout/FrameParams.glsl>
+#include <Lumen/PathTracing/Layout/SceneBuffers.glsl>
+
+#include <Lumen/Color/Luminance.glsl>
+#include <Lumen/Core/Math.glsl>
+#include <Lumen/Random/Pcg.glsl>
+
+#include <Lumen/PathTracing/Integrator/Camera.glsl>
+#include <Lumen/PathTracing/Integrator/PathIntegrator.glsl>
+#include <Lumen/PathTracing/Integrator/PrimarySurface.glsl>
+#include <Lumen/PathTracing/Integrator/SurfaceMatch.glsl>
+#include <Lumen/PathTracing/Storage/HistoryRecord.glsl>
+#include <Lumen/PathTracing/Storage/ShownLighting.glsl>
+#include <Lumen/PathTracing/Storage/SlotLayout.glsl>
+#include <Lumen/PathTracing/Storage/SurfaceGuide.glsl>
+
+layout( local_size_x = 64 ) in;
+
+layout( binding = LUMEN_PT_BINDING_HISTORY_IMAGE, rgba32ui ) uniform uimage2D History;
+layout( binding = LUMEN_PT_BINDING_HISTORY_GUIDE_IMAGE, r32ui ) readonly uniform uimage2D HistoryGuide;
+layout( binding = LUMEN_PT_BINDING_ALBEDO_IMAGE, rgba8 ) readonly uniform image2D Albedo;
+layout( binding = LUMEN_PT_BINDING_OUTPUT_IMAGE, rgba16f ) uniform image2D OutputLighting;
+
+/** Side in pixels of the block of the slot a group traces. */
+const int BlockSide = 8;
+/** Brightest the history of a pixel that shows sharp lights may be, relative to its new sample, while the light moves. */
+const float SharpHistoryMaxRatio = 1.5;
+/** Brightest a new sample may be while the view moves, relative to the lighting expected there. */
+const float MovingSampleMaxRatio = 8.0;
+/** Largest relative gap between two distances of the same surface seen through one pixel. */
+const float SameSurfaceDistanceTolerance = 0.05;
+
+/**
+ * @brief Pixel traced by an invocation, and the colour of its square on the chessboard of its block.
+ */
+ivec2 TracedPixel ( out int OutColour )
+{
+    const int Lane    = int( gl_LocalInvocationIndex );
+    const int HalfRow = BlockSide / 2;
+    const int Row     = ( Lane / HalfRow ) % BlockSide;
+    OutColour         = Lane / ( HalfRow * BlockSide );
+
+    const ivec2 CellInBlock = ivec2( 2 * ( Lane % HalfRow ) + ( ( Row + OutColour ) & 1 ), Row );
+    const ivec2 Cell        = ivec2( gl_WorkGroupID.xy ) * BlockSide + CellInBlock;
+    return Cell * LUMEN_PT_SLOT_SIDE + SlotOffset( Frame.Slots.Slot );
+}
+
+/* */
+
+/**
+ * @brief Whether the first vertex of the path samples the sun rather than an emitter.
+ */
+bool PicksSunFirst ( const int InColour )
+{
+    const bool bSettled = ( Frame.Slots.Flags & LUMEN_PT_SLOTS_SETTLED ) != 0u;
+    const uint Phase    = bSettled ? Frame.Slots.Round + uint( Frame.Slots.Slot )
+                                   : PcgHash3( uvec3( gl_WorkGroupID.xy, Frame.Integrator.SampleIndex ) ).x >> 16u;
+    return ( ( uint( InColour ) + Phase ) & 1u ) == 0u;
+}
+
+/* */
+
+/**
+ * @brief Whether the camera ray of the new sample met the surface the pixel is stored with.
+ */
+bool ShowsStoredSurface ( const FFirstHit InFirstHit, const uint InGuide, const bool InbStoredThrough, const ivec2 InPixel )
+{
+    const float Depth = SurfaceGuideDepth( InGuide );
+    if ( Depth <= 0.0 || InFirstHit.Distance <= 0.0 )
+    {
+        return Depth <= 0.0 && InFirstHit.Distance <= 0.0;
+    }
+    if ( InbStoredThrough || InFirstHit.bThrough )
+    {
+        return InbStoredThrough == InFirstHit.bThrough;
+    }
+    const vec3 Direction       = CameraDepthDirection( vec2( InPixel ) + 0.5, Frame.Camera.Forward, Frame.Camera.Right );
+    const float StoredDistance = Depth * length( Direction );
+    return dot( SurfaceGuideNormal( InGuide ), InFirstHit.Normal ) >= MatchMinNormalCosine &&
+           abs( StoredDistance - InFirstHit.Distance ) <= SameSurfaceDistanceTolerance * InFirstHit.Distance;
+}
+
+/* */
+
+/**
+ * @brief History of a pixel with one more sample.
+ */
+FHistoryRecord AddSample ( const FHistoryRecord InRecord, const vec3 InSample )
+{
+    /**
+     * INFO: Incremental mean: stays accurate over thousands of samples unlike ( sum + x ) / ( n + 1 ). The deviation
+     *       follows the same recurrence applied to the variance.
+     */
+    const float Count   = InRecord.Count + 1.0;
+    const float Blend   = 1.0 / Count;
+    const float Offset  = Luminance( InSample ) - Luminance( InRecord.Color );
+    const bool bHasPast = InRecord.Count > 0.0;
+
+    FHistoryRecord Record;
+    Record.Color     = mix( InRecord.Color, InSample, Blend );
+    Record.Count     = Count;
+    Record.Fast      = mix( InRecord.Fast, InSample, 1.0 / min( Count, FastHistoryMax ) );
+    Record.Deviation = bHasPast ? sqrt( ( 1.0 - Blend ) * ( Square( InRecord.Deviation ) + Blend * Square( Offset ) ) ) : 0.0;
+
+    /**
+     * INFO: The new sample is of this pixel's surface: it dilutes whatever share of the history came from another.
+     */
+    Record.Purity = bHasPast ? mix( InRecord.Purity, 1.0, Blend ) : 1.0;
+    return Record;
+}
+
+/* */
+
+/**
+ * @brief Holds a sample of a moving view within reach of the lighting expected there.
+ */
+vec3 LimitMovingSample ( const vec3 InSample, const vec4 InSmoothed )
+{
+    const float Limit      = MovingSampleMaxRatio * ( Luminance( InSmoothed.rgb ) + abs( InSmoothed.a ) );
+    const float Brightness = Luminance( InSample );
+    return Brightness > Limit && Limit > 0.0 ? InSample * ( Limit / Brightness ) : InSample;
+}
+
+/* */
+
+/**
+ * @brief Lighting to show while the view moves: the smoothed history (Reproject.comp) and the new sample.
+ */
+vec4 BlendSmoothedLighting ( const vec4 InSmoothed, const FHistoryRecord InRecord, const vec3 InSample )
+{
+    const float SampleShare = 1.0 / InRecord.Count;
+    const float Variance    = Square( ( 1.0 - SampleShare ) * InSmoothed.a ) + Square( SampleShare * InRecord.Deviation );
+    return MakeLighting( mix( InSmoothed.rgb, InSample, SampleShare ), sqrt( Variance ), InRecord.Count );
+}
+
+/* */
+
+void main ()
+{
+    int Colour;
+    const ivec2 Pixel = TracedPixel( Colour );
+    if ( !IsInsideImage( Pixel ) )
+    {
+        return;
+    }
+
+    FRng Rng       = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
+    const FRay Ray = GeneratePrimaryRay( vec2( Pixel ) + PrimaryRayOffset( Rng ) );
+    FFirstHit FirstHit;
+    const vec3 Radiance = PathTraceRadiance( Ray, PicksSunFirst( Colour ), Rng, FirstHit );
+
+    const ivec2 HistoryTexel = PixelToHistoryTexel( Pixel );
+    const ivec2 Texel        = PixelToTexel( Pixel );
+    const vec4 AlbedoTexel   = imageLoad( Albedo, Texel );
+    const uint AlbedoFlags   = UnpackAlbedoFlags( AlbedoTexel );
+    vec3 Sample              = Radiance / UnpackAlbedo( AlbedoTexel );
+    FHistoryRecord Record    = UnpackHistory( imageLoad( History, HistoryTexel ) );
+
+    /**
+     * INFO: The sun is thousands of times brighter than white: kept at even a tenth of its weight, its previous
+     *       position still saturates the display and the sun leaves a trail of discs, in the sky and in what
+     *       reflects it. The history of a pixel showing it is dropped when it is much brighter than the new sample.
+     */
+    if ( ( Frame.History.Flags & LUMEN_PT_HISTORY_LIGHTING_CHANGED ) != 0u && ( AlbedoFlags & PrimaryFlagSharpLights ) != 0u &&
+         Luminance( Record.Color ) > SharpHistoryMaxRatio * Luminance( Sample ) )
+    {
+        Record = MakeEmptyHistory();
+    }
+
+    /**
+     * INFO: After a change the slot was just reprojected, with the very surface this ray met.
+     */
+    if ( Frame.History.Flags == 0u )
+    {
+        const uint Guide          = imageLoad( HistoryGuide, HistoryTexel ).x;
+        const bool bStoredThrough = ( AlbedoFlags & PrimaryFlagThrough ) != 0u;
+        Record.Purity             = ShowsStoredSurface( FirstHit, Guide, bStoredThrough, Pixel ) ? Record.Purity : 0.0;
+    }
+
+    const bool bSmooth  = ( Frame.Slots.Flags & LUMEN_PT_SLOTS_SMOOTH ) != 0u && Record.Count > 0.0;
+    const vec4 Smoothed = bSmooth ? imageLoad( OutputLighting, Texel ) : MakeEmptyLighting();
+    if ( bSmooth && HasLighting( Smoothed ) && ( AlbedoFlags & PrimaryFlagSharpLights ) == 0u )
+    {
+        Sample = LimitMovingSample( Sample, Smoothed );
+    }
+
+    Record = AddSample( Record, Sample );
+    imageStore( History, HistoryTexel, PackHistory( Record ) );
+
+    vec4 Lighting = MakeLighting( Record.Color, Record.Deviation / sqrt( Record.Count ), Record.Count );
+    if ( bSmooth && HasLighting( Smoothed ) )
+    {
+        Lighting = BlendSmoothedLighting( Smoothed, Record, Sample );
+    }
+    imageStore( OutputLighting, Texel, Lighting );
+}

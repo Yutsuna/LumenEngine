@@ -6,6 +6,10 @@
 #include <RHI/Types/RHILimits.hpp>
 #include <RHI/Utilities/RHIAlignment.hpp>
 
+/**
+ * Public
+ */
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHILimits::Validate () const noexcept
 {
     const Bool bValid = MaxBufferSize > 0ULL and MaxTextureDimension1D > 0U and MaxTextureDimension2D > 0U and

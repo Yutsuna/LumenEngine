@@ -81,7 +81,7 @@ Lumen::RHI::FRHILimits Lumen::RHI::Tests::MakeDefaultNullLimits () noexcept
         .MaxColorAttachments     = 8U,
         .MaxBindingSets          = 8U,
         .MaxDescriptorsPerSet    = 4096U,
-        .MaxInlineConstantBytes  = 256U,
+        .MaxInlineConstantBytes  = 512U,
         .MaxVertexAttributes     = 32U,
         .MaxVertexBuffers        = 16U,
         .MaxComputeWorkgroupSize = 1024U,

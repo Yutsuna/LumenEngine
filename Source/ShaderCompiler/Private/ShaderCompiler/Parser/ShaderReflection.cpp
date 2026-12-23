@@ -36,6 +36,14 @@ inline Lumen::Bool IsSamplerType ( const Lumen::FStringView InType ) noexcept
 
 /* */
 
+/** @brief Whether InType is an image type: image2D, uimage2D, iimage3D... */
+inline Lumen::Bool IsImageType ( const Lumen::FStringView InType ) noexcept
+{
+    return InType.starts_with( "image" ) or InType.starts_with( "uimage" ) or InType.starts_with( "iimage" );
+}
+
+/* */
+
 inline Lumen::Bool IsIdentifierContinuation ( const Lumen::AnsiChar InCharacter ) noexcept
 {
     return Lumen::IsAsciiIdentifierChar( InCharacter ) or Lumen::IsDecimalDigit( InCharacter );
@@ -253,6 +261,31 @@ void SkipBufferAccessQualifiers ( const Lumen::FStringView InSource,
  * Public
  */
 
+Lumen::FStringView Lumen::FShaderReflectionParser::FindKernelName ( const FStringView InSource ) noexcept
+{
+    /**
+     * INFO: The driver ignores a pragma it does not know, so the declaration costs nothing in the compiled
+     *       program. The directive must open its line: a mention inside a comment does not declare anything.
+     */
+
+    constexpr FStringView Directive{ "#pragma lumen_kernel" };
+    USize Cursor = InSource.find( Directive );
+    while ( Cursor != FStringView::npos )
+    {
+        const Bool bOpensLine = Cursor == 0U or InSource[Cursor - 1U] == '\n';
+        USize Offset          = Cursor + Directive.size();
+        if ( bOpensLine and Offset < InSource.size() and ( InSource[Offset] == ' ' or InSource[Offset] == '\t' ) )
+        {
+            Offset = SkipWhitespace( InSource, Offset );
+            return ReadIdentifier( InSource, Offset );
+        }
+        Cursor = InSource.find( Directive, Offset );
+    }
+    return {};
+}
+
+/* */
+
 Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStringView InSource,
                                                                     const FShaderPreprocessOutput &InPreprocessed,
                                                                     const ERenderShaderStage InStage LUMEN_MAYBE_UNUSED,
@@ -334,6 +367,10 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::Parse ( const FStrin
         if ( IsSamplerType( Declaration->Type ) )
         {
             LUMEN_TRY( ReflectSampler( Name, *Declaration, Source, LineMap, InFlags, State, OutResources, OutDiagnostics ) );
+        }
+        else if ( IsImageType( Declaration->Type ) )
+        {
+            LUMEN_TRY( ReflectStorageImage( Name, *Declaration, Source, LineMap, InFlags, State, OutResources, OutDiagnostics ) );
         }
 
         const USize Semicolon = Source.find( ';', Declaration->Offset );
@@ -497,6 +534,26 @@ Lumen::FShaderReflectionParser::ReflectStorageBuffer ( const FStringView InSourc
 
     const USize Semicolon = InSource.find( ';', BlockEnd + 1U );
     InOutState.Cursor     = ( Semicolon == FStringView::npos ) ? BlockEnd + 1U : Semicolon + 1U;
+    return {};
+}
+
+/* */
+
+Lumen::FShaderCompileStatus
+Lumen::FShaderReflectionParser::ReflectStorageImage ( const FStringView InName,
+                                                      const FLayoutDeclaration &InDeclaration,
+                                                      const FStringView InSource,
+                                                      const FShaderLineMap &InLineMap,
+                                                      const EShaderCompileFlags InFlags,
+                                                      FScanState &InOutState,
+                                                      FShaderResourceTable &OutResources,
+                                                      TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept
+{
+    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
+    const FShaderSourceLocation Location = InLineMap.Resolve( InOutState.OutputLine );
+
+    LUMEN_TRY( RecordShaderStorageImageBinding( InName, InDeclaration.Slot, InDeclaration.bReadOnly, Location, InFlags,
+                                                OutResources, OutDiagnostics ) );
     return {};
 }
 
