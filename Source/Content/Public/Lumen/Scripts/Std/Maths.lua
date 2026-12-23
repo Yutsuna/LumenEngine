@@ -1,83 +1,75 @@
 --[[
 -- @file Maths.lua
--- @brief Lumen standard Maths standard library.
-]]
+-- @brief Lumen.Maths namespace and native binding of Lumen::Maths. This file is LSP metadata only; the functions run in C++.
+--]]
+
+---@meta
+-- Lumen.Maths: native binding of Lumen::Maths. This file is LSP metadata only; the functions run in C++.
+
+---@class LumenMaths
+---@field Vec2 fun(X: number, Y: number): number[]
+---@field Vec3 fun(X: number, Y: number, Z: number): LumenVec3
+---@field Vec4 fun(X: number, Y: number, Z: number, W: number): number[]
+---@field Add fun(Left: LumenVec3, Right: LumenVec3): LumenVec3
+---@field Sub fun(Left: LumenVec3, Right: LumenVec3): LumenVec3
+---@field ScaleVector fun(Vector: LumenVec3, Factor: number): LumenVec3
+---@field Length fun(Vector: LumenVec3): number
+---@field LengthSquared fun(Vector: LumenVec3): number
+---@field Normalize fun(Vector: LumenVec3): LumenVec3
+---@field IsFinite fun(Vector: LumenVec3): boolean
+---@field Identity fun(): LumenMat4
+---@field Translate fun(Translation: LumenVec3): LumenMat4
+---@field Scale fun(Scale: LumenVec3): LumenMat4
+---@field Multiply fun(Left: LumenMat4, Right: LumenMat4): LumenMat4
+---@field RotateX fun(AngleRadians: number): LumenMat4
+---@field RotateY fun(AngleRadians: number): LumenMat4
+---@field RotateZ fun(AngleRadians: number): LumenMat4
+---@field Perspective fun(FieldOfViewRadians: number, AspectRatio: number, NearPlane: number, FarPlane: number): LumenMat4
+---@field Orthographic fun(Width: number, Height: number, NearPlane: number, FarPlane: number): LumenMat4
+---@field LookAt fun(Eye: LumenVec3, Target: LumenVec3, Up: LumenVec3): LumenMat4
+---@field TransformPoint fun(Matrix: LumenMat4, Point: LumenVec3): LumenVec3
+---@field TransformDirection fun(Matrix: LumenMat4, Direction: LumenVec3): LumenVec3
+---@field TransformNormal fun(Matrix: LumenMat4, Normal: LumenVec3): LumenVec3
+---@field Determinant3 fun(Matrix: LumenMat4): number
+---@field Clamp fun(Value: number, Min: number, Max: number): number
+---@field Min fun(A: number, B: number): number
+---@field Max fun(A: number, B: number): number
+---@field Abs fun(Value: number): number
+---@field Floor fun(Value: number): number
+---@field Ceil fun(Value: number): number
+---@field Sqrt fun(Value: number): number
+---@field Sin fun(Value: number): number
+---@field Cos fun(Value: number): number
+---@field Tan fun(Value: number): number
+---@field Atan2 fun(Y: number, X: number): number
+---@field Exp fun(Value: number): number
+---@field WrapAngle fun(Value: number): number
+---@field Pi number
+---@field TwoPi number
+---@field HalfPi number
+---@field DegToRad number
+---@field RadToDeg number
 
 local Maths = {}
 
-function Maths.Vec3 (X, Y, Z)
-    return { X or 0.0, Y or 0.0, Z or 0.0 }
-end
+---@param Left LumenVec3
+---@param Right LumenVec3
+---@return number
+function Maths.Dot( Left, Right ) end
 
-function Maths.Add (Left, Right)
-    return { Left[1] + Right[1], Left[2] + Right[2], Left[3] + Right[3] }
-end
+---@param Left LumenVec3
+---@param Right LumenVec3
+---@return LumenVec3
+function Maths.Cross( Left, Right ) end
 
-function Maths.Sub (Left, Right)
-    return { Left[1] - Right[1], Left[2] - Right[2], Left[3] - Right[3] }
-end
+---@param Vector LumenVec3
+---@param Fallback LumenVec3
+---@return LumenVec3
+function Maths.NormalizeOr( Vector, Fallback ) end
 
-function Maths.Scale (Vector, Factor)
-    return { Vector[1] * Factor, Vector[2] * Factor, Vector[3] * Factor }
-end
+---@param A number
+---@param B number
+---@return boolean
+function Maths.IsEqual( A, B ) end
 
-function Maths.Dot (Left, Right)
-    return Left[1] * Right[1] + Left[2] * Right[2] + Left[3] * Right[3]
-end
-
-function Maths.Cross (Left, Right)
-    return {
-        Left[2] * Right[3] - Left[3] * Right[2],
-        Left[3] * Right[1] - Left[1] * Right[3],
-        Left[1] * Right[2] - Left[2] * Right[1],
-    }
-end
-
-function Maths.Length (Vector)
-    return math.sqrt(Maths.Dot(Vector, Vector))
-end
-
-function Maths.Normalize (Vector)
-    local VectorLength = Maths.Length(Vector)
-    if VectorLength == 0.0 then
-        return { 0.0, 0.0, 0.0 }
-    end
-    return Maths.Scale(Vector, 1.0 / VectorLength)
-end
-
-function Maths.Lerp (From, To, Alpha)
-    return From + (To - From) * Alpha
-end
-
-function Maths.Clamp (Value, Minimum, Maximum)
-    return math.max(Minimum, math.min(Maximum, Value))
-end
-
-function Maths.Identity ()
-    return { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } }
-end
-
-function Maths.Translate (X, Y, Z)
-    return { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { X, Y, Z, 1 } }
-end
-
-function Maths.ScaleMatrix (X, Y, Z)
-    return { { X, 0, 0, 0 }, { 0, Y, 0, 0 }, { 0, 0, Z, 0 }, { 0, 0, 0, 1 } }
-end
-
-function Maths.Multiply (Left, Right)
-    local Result = {}
-    for Column = 1, 4 do
-        Result[Column] = {}
-        for Row = 1, 4 do
-            local Sum = 0.0
-            for Inner = 1, 4 do
-                Sum = Sum + Left[Inner][Row] * Right[Column][Inner]
-            end
-            Result[Column][Row] = Sum
-        end
-    end
-    return Result
-end
-
-return Maths
+Lumen.Maths = Maths
