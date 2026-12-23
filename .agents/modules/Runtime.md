@@ -26,7 +26,10 @@
   frame. It honors `RenderingConfig.MaxFrameRate`, `RuntimeConfig.MaxFrames`,
   exit topics and OS signals; shutdown runs in reverse provider order. World
   fixed stepping remains inside `FWorld::Tick`, not in a second Runtime
-  scheduler.
+  scheduler. The rate of this loop is not the rate of the screen: the renderer module asks for a frame only once the
+  render thread took the one before the last, and logs what was shown when the session closes
+  (`Render session finished: presented=…, presented/s=…`). Judge performance on that line, not on
+  `Runtime finished: … fps=`.
 - `Services/EngineModuleService.hpp`: live composition. `Engine.AttachModule` (request,
   `FEngineModuleFactory`; success means queued), `Engine.DetachModule` (command,
   `FEngineModuleRef`) and the `Engine.ModuleAttached`/`ModuleDetached`/`ModuleAttachFailed`
