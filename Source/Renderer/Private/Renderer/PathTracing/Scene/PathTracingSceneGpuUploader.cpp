@@ -17,6 +17,7 @@
 #include <RHI/Utilities/RHICheckedMath.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Frame/RenderScopedUploadRange.hpp>
+#include <Renderer/PathTracing/Bvh/PathTracingBvhPacker.hpp>
 #include <String/StringUtils.hpp>
 
 #include <cstring>
@@ -35,10 +36,11 @@ constexpr Lumen::Float64 SceneUploadTimeoutSeconds = 1.0;
 
 /* */
 
-Lumen::PathTracing::FPTSceneCounts MakeSceneCounts ( const Lumen::PathTracing::FPTScene &InScene ) noexcept
+Lumen::PathTracing::FPTSceneCounts MakeSceneCounts ( const Lumen::PathTracing::FPTScene &InScene,
+                                                     const Lumen::USize InPackedNodeCount ) noexcept
 {
     return Lumen::PathTracing::FPTSceneCounts{
-        .NodeCount     = static_cast<Lumen::UInt32>( InScene.Nodes.size() ),
+        .NodeCount     = static_cast<Lumen::UInt32>( InPackedNodeCount ),
         .TriangleCount = static_cast<Lumen::UInt32>( InScene.Triangles.size() ),
         .SurfaceCount  = static_cast<Lumen::UInt32>( InScene.Surfaces.size() ),
         .EmissiveCount = static_cast<Lumen::UInt32>( InScene.Emissives.size() ),
@@ -60,6 +62,9 @@ Lumen::PathTracing::FPTSceneGpuUploader::Upload () noexcept
      *       the device limit before any buffer is created: an oversized scene fails with no partial buffers.
      */
 
+    LUMEN_EXPECT( Packed, PackBvhNodes( { Scene.Nodes.data(), Scene.Nodes.size() } ) );
+    PackedNodes = std::move( Packed );
+
     const TArray<FStorageBufferSpec, SceneBufferSlotCount> Specs = BuildBufferSpecs();
 
     TArray<UInt64, SceneBufferSlotCount> UploadSizes{};
@@ -74,8 +79,8 @@ Lumen::PathTracing::FPTSceneGpuUploader::Upload () noexcept
                                .MemoryClass = Lumen::RHI::ERHIMemoryClass::Upload,
                            } ) );
 
-    Lumen::FScopedUploadRange UploadRange( UploadAllocator, std::move( Staging ) );
-    const Lumen::RHI::FRHIUploadAllocation &Allocation = UploadRange.GetAllocation();
+    FScopedUploadRange UploadRange( UploadAllocator, std::move( Staging ) );
+    const RHI::FRHIUploadAllocation &Allocation = UploadRange.GetAllocation();
 
     TArray<TOptional<TSharedRef<RHI::IRHIBuffer>>, SceneBufferSlotCount> NewBuffers{};
     LUMEN_TRY( FillStagingAndCreateBuffers( Specs, UploadSizes, StagingOffsets, Allocation, NewBuffers ) );
@@ -86,7 +91,7 @@ Lumen::PathTracing::FPTSceneGpuUploader::Upload () noexcept
     return FPTSceneGpuUpload{
         .Buffers    = std::move( NewBuffers ),
         .BindingSet = std::move( CreatedBindingSet ),
-        .Counts     = MakeSceneCounts( Scene ),
+        .Counts     = MakeSceneCounts( Scene, PackedNodes.size() ),
     };
 }
 
@@ -98,72 +103,75 @@ Lumen::TArray<Lumen::PathTracing::FPTSceneGpuUploader::FStorageBufferSpec, Lumen
 Lumen::PathTracing::FPTSceneGpuUploader::BuildBufferSpecs () const noexcept
 {
     using ESlot = Lumen::PathTracing::EPTSceneBufferSlot;
-    return { {
+    return {
         {
-            .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Nodes )],
-            .Data     = Scene.Nodes.data(),
-            .ByteSize = static_cast<Lumen::UInt64>( Scene.Nodes.size() ) * sizeof( Lumen::PathTracing::FPTBvhNode ),
-            .Name     = "Nodes",
+            {
+                .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Nodes )],
+                .Data     = PackedNodes.data(),
+                .ByteSize = static_cast<Lumen::UInt64>( PackedNodes.size() ) * sizeof( Lumen::PathTracing::FPTPackedBvhNode ),
+                .Name     = "Nodes",
+            },
+            {
+                .Slot = SlotOrder[static_cast<Lumen::USize>( ESlot::Triangles )],
+                .Data = Scene.Triangles.data(),
+                .ByteSize =
+                    static_cast<Lumen::UInt64>( Scene.Triangles.size() ) * sizeof( Lumen::PathTracing::FPTPackedTriangle ),
+                .Name = "Triangles",
+            },
+            {
+                .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Normals )],
+                .Data     = Scene.Normals.data(),
+                .ByteSize = static_cast<Lumen::UInt64>( Scene.Normals.size() ) * sizeof( Lumen::PathTracing::FPTPackedNormal ),
+                .Name     = "Normals",
+            },
+            {
+                .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::NormalIndices )],
+                .Data     = Scene.NormalIndices.data(),
+                .ByteSize = static_cast<Lumen::UInt64>( Scene.NormalIndices.size() ) * sizeof( Lumen::UInt32 ),
+                .Name     = "NormalIndices",
+            },
+            {
+                .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Surfaces )],
+                .Data     = Scene.Surfaces.data(),
+                .ByteSize = static_cast<Lumen::UInt64>( Scene.Surfaces.size() ) * sizeof( Lumen::PathTracing::FPTPackedSurface ),
+                .Name     = "Surfaces",
+            },
+            {
+                .Slot = SlotOrder[static_cast<Lumen::USize>( ESlot::Emissives )],
+                .Data = Scene.Emissives.data(),
+                .ByteSize =
+                    static_cast<Lumen::UInt64>( Scene.Emissives.size() ) * sizeof( Lumen::PathTracing::FPTPackedEmissive ),
+                .Name = "Emissives",
+            },
         },
-        {
-            .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Triangles )],
-            .Data     = Scene.Triangles.data(),
-            .ByteSize = static_cast<Lumen::UInt64>( Scene.Triangles.size() ) * sizeof( Lumen::PathTracing::FPTPackedTriangle ),
-            .Name     = "Triangles",
-        },
-        {
-            .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Normals )],
-            .Data     = Scene.Normals.data(),
-            .ByteSize = static_cast<Lumen::UInt64>( Scene.Normals.size() ) * sizeof( Lumen::PathTracing::FPTPackedNormal ),
-            .Name     = "Normals",
-        },
-        {
-            .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::NormalIndices )],
-            .Data     = Scene.NormalIndices.data(),
-            .ByteSize = static_cast<Lumen::UInt64>( Scene.NormalIndices.size() ) * sizeof( Lumen::UInt32 ),
-            .Name     = "NormalIndices",
-        },
-        {
-            .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Surfaces )],
-            .Data     = Scene.Surfaces.data(),
-            .ByteSize = static_cast<Lumen::UInt64>( Scene.Surfaces.size() ) * sizeof( Lumen::PathTracing::FPTPackedSurface ),
-            .Name     = "Surfaces",
-        },
-        {
-            .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Emissives )],
-            .Data     = Scene.Emissives.data(),
-            .ByteSize = static_cast<Lumen::UInt64>( Scene.Emissives.size() ) * sizeof( Lumen::PathTracing::FPTPackedEmissive ),
-            .Name     = "Emissives",
-        },
-    } };
+    };
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTSceneGpuUploader::ComputeStagingLayout (
-    const Lumen::TArray<FStorageBufferSpec, Lumen::PathTracing::SceneBufferSlotCount> &InSpecs,
-    Lumen::TArray<Lumen::UInt64, Lumen::PathTracing::SceneBufferSlotCount> &OutUploadSizes,
-    Lumen::TArray<Lumen::UInt64, Lumen::PathTracing::SceneBufferSlotCount> &OutStagingOffsets,
-    Lumen::UInt64 &OutTotalStagingBytes ) const noexcept
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::PathTracing::FPTSceneGpuUploader::ComputeStagingLayout ( const TArray<FStorageBufferSpec, SceneBufferSlotCount> &InSpecs,
+                                                                TArray<UInt64, SceneBufferSlotCount> &OutUploadSizes,
+                                                                TArray<UInt64, SceneBufferSlotCount> &OutStagingOffsets,
+                                                                UInt64 &OutTotalStagingBytes ) const noexcept
 {
     OutTotalStagingBytes = 0ULL;
-    for ( Lumen::USize Index = 0ULL; Index < Lumen::PathTracing::SceneBufferSlotCount; ++Index )
+    for ( USize Index = 0ULL; Index < SceneBufferSlotCount; ++Index )
     {
-        const Lumen::UInt64 UploadBytes = InSpecs[Index].ByteSize > 0ULL ? InSpecs[Index].ByteSize : MinimumDummyBufferBytes;
+        const UInt64 UploadBytes = InSpecs[Index].ByteSize > 0ULL ? InSpecs[Index].ByteSize : MinimumDummyBufferBytes;
         if ( UploadBytes > MaxBufferBytes ) [[unlikely]]
         {
-            Lumen::FString Message =
-                std::format( "Path tracing storage buffer '{}' requires {} bytes, exceeding device limit {}", InSpecs[Index].Name,
-                             Lumen::ToString( UploadBytes ), Lumen::ToString( MaxBufferBytes ) );
-            return Lumen::RendererFailure( Lumen::ERendererError::CapacityExceeded, std::move( Message ) );
+            FString Message = std::format( "Path tracing storage buffer '{}' requires {} bytes, exceeding device limit {}",
+                                           InSpecs[Index].Name, ToString( UploadBytes ), ToString( MaxBufferBytes ) );
+            return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
         }
 
-        const Lumen::TOptional<Lumen::UInt64> NextTotal = Lumen::RHI::RHICheckedAdd( OutTotalStagingBytes, UploadBytes );
+        const TOptional<UInt64> NextTotal = RHI::RHICheckedAdd( OutTotalStagingBytes, UploadBytes );
         if ( not NextTotal or *NextTotal > MaxBufferBytes ) [[unlikely]]
         {
-            Lumen::FString Message = std::format( "Path tracing scene staging upload exceeds device buffer limit of {}",
-                                                  Lumen::ToString( MaxBufferBytes ) );
-            return Lumen::RendererFailure( Lumen::ERendererError::CapacityExceeded, std::move( Message ) );
+            FString Message =
+                std::format( "Path tracing scene staging upload exceeds device buffer limit of {}", ToString( MaxBufferBytes ) );
+            return RendererFailure( ERendererError::CapacityExceeded, std::move( Message ) );
         }
 
         OutUploadSizes[Index]    = UploadBytes;
@@ -176,31 +184,30 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTSceneGpuUpl
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTSceneGpuUploader::FillStagingAndCreateBuffers (
-    const Lumen::TArray<FStorageBufferSpec, Lumen::PathTracing::SceneBufferSlotCount> &InSpecs,
-    const Lumen::TArray<Lumen::UInt64, Lumen::PathTracing::SceneBufferSlotCount> &InUploadSizes,
-    const Lumen::TArray<Lumen::UInt64, Lumen::PathTracing::SceneBufferSlotCount> &InStagingOffsets,
-    const Lumen::RHI::FRHIUploadAllocation &InAllocation,
-    Lumen::TArray<Lumen::TOptional<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>>, Lumen::PathTracing::SceneBufferSlotCount>
-        &OutBuffers ) noexcept
+    const TArray<FStorageBufferSpec, SceneBufferSlotCount> &InSpecs,
+    const TArray<UInt64, SceneBufferSlotCount> &InUploadSizes,
+    const TArray<UInt64, SceneBufferSlotCount> &InStagingOffsets,
+    const RHI::FRHIUploadAllocation &InAllocation,
+    TArray<TOptional<TSharedRef<RHI::IRHIBuffer>>, SceneBufferSlotCount> &OutBuffers ) noexcept
 {
     /**
      * INFO: An empty scene buffer still gets a real device buffer staged from zeroed dummy bytes, because
      *       the binding set writes all six slots unconditionally.
      */
 
-    static constexpr Lumen::Byte DummyZero[MinimumDummyBufferBytes]{};
+    static constexpr Byte DummyZero[MinimumDummyBufferBytes]{};
 
-    for ( Lumen::USize Index = 0ULL; Index < Lumen::PathTracing::SceneBufferSlotCount; ++Index )
+    for ( USize Index = 0ULL; Index < SceneBufferSlotCount; ++Index )
     {
         const void *SourceBytes = InSpecs[Index].ByteSize > 0ULL ? InSpecs[Index].Data : static_cast<const void *>( DummyZero );
         std::memcpy( InAllocation.MappedData.data() + static_cast<Lumen::USize>( InStagingOffsets[Index] ), SourceBytes,
                      static_cast<Lumen::USize>( InUploadSizes[Index] ) );
 
-        const Lumen::RHI::FRHIBufferDesc BufferDesc{
+        const RHI::FRHIBufferDesc BufferDesc = {
             .Size         = InUploadSizes[Index],
-            .Usage        = Lumen::RHI::ERHIResourceUsage::ShaderResource | Lumen::RHI::ERHIResourceUsage::CopyDestination,
-            .MemoryClass  = Lumen::RHI::ERHIMemoryClass::DeviceLocal,
-            .InitialState = Lumen::RHI::ERHIResourceState::Common,
+            .Usage        = RHI::ERHIResourceUsage::ShaderResource | RHI::ERHIResourceUsage::CopyDestination,
+            .MemoryClass  = RHI::ERHIMemoryClass::DeviceLocal,
+            .InitialState = RHI::ERHIResourceState::Common,
         };
         LUMEN_EXPECT( CreatedBuffer, Device.CreateBuffer( BufferDesc ) );
         OutBuffers[Index].Emplace( std::move( CreatedBuffer ) );
@@ -211,42 +218,46 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTSceneGpuUpl
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTSceneGpuUploader::CopyStagedBuffers (
-    const Lumen::RHI::FRHIUploadAllocation &InAllocation,
-    const Lumen::TArray<Lumen::TOptional<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>>, Lumen::PathTracing::SceneBufferSlotCount>
-        &InBuffers,
-    const Lumen::TArray<Lumen::UInt64, Lumen::PathTracing::SceneBufferSlotCount> &InUploadSizes,
-    const Lumen::TArray<Lumen::UInt64, Lumen::PathTracing::SceneBufferSlotCount> &InStagingOffsets ) noexcept
+    const RHI::FRHIUploadAllocation &InAllocation,
+    const TArray<TOptional<TSharedRef<RHI::IRHIBuffer>>, SceneBufferSlotCount> &InBuffers,
+    const TArray<UInt64, SceneBufferSlotCount> &InUploadSizes,
+    const TArray<UInt64, SceneBufferSlotCount> &InStagingOffsets ) noexcept
 {
     /**
      * INFO: The copies are submitted at the queue's next timeline value and waited on, so the staged upload
-     *       buffer is only reset (and later freed by the caller) once every copy has completed.
+     *       buffer is only reset (and later freed by the caller) once every copy has completed. The frames in flight
+     *       end first: they still read the buffers replaced here, and hold the timeline values in between.
      */
 
     LUMEN_EXPECT( CommandAllocator, Device.CreateCommandAllocator( Queue.GetType() ) );
     LUMEN_EXPECT( CommandList, Device.CreateCommandList( CommandAllocator ) );
     LUMEN_TRY( CommandList->Begin() );
-    for ( Lumen::USize Index = 0ULL; Index < Lumen::PathTracing::SceneBufferSlotCount; ++Index )
+
+    for ( USize Index = 0ULL; Index < SceneBufferSlotCount; ++Index )
     {
         LUMEN_TRY( CommandList->CopyBuffer( InAllocation.Buffer, *InBuffers[Index],
-                                            Lumen::RHI::FRHIBufferCopy{ .SourceOffset      = InStagingOffsets[Index],
-                                                                        .DestinationOffset = 0ULL,
-                                                                        .Size              = InUploadSizes[Index] } ) );
+                                            RHI::FRHIBufferCopy{ .SourceOffset      = InStagingOffsets[Index],
+                                                                 .DestinationOffset = 0ULL,
+                                                                 .Size              = InUploadSizes[Index] } ) );
     }
-    LUMEN_TRY( CommandList->End() );
 
-    const Lumen::UInt64 LastCompleted = Queue.GetCompletedValue().Value;
+    LUMEN_TRY( CommandList->End() );
+    LUMEN_TRY( Queue.WaitIdle() );
+
+    const UInt64 LastCompleted = Queue.GetCompletedValue().Value;
     if ( LastCompleted == ~0ULL ) [[unlikely]]
     {
-        return Lumen::RendererFailure( Lumen::ERendererError::RHIError,
-                                       "Queue completion timeline saturated during scene upload." );
+        return RendererFailure( ERendererError::RHIError, "Queue completion timeline saturated during scene upload." );
     }
 
-    Lumen::RHI::FRHISubmitDesc Submit;
+    RHI::FRHISubmitDesc Submit;
     Submit.CommandLists.push_back( CommandList );
     Submit.Completion = { LastCompleted + 1ULL };
+
     LUMEN_TRY( Queue.Submit( Submit ) );
     LUMEN_TRY( Queue.Wait( Submit.Completion, SceneUploadTimeoutSeconds ) );
     LUMEN_TRY( CommandAllocator->Reset( Queue.GetCompletedValue() ) );
+
     return {};
 }
 
@@ -254,21 +265,21 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTSceneGpuUpl
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet>, Lumen::FRendererError>
 Lumen::PathTracing::FPTSceneGpuUploader::WriteBindingSet (
-    const Lumen::TArray<FStorageBufferSpec, Lumen::PathTracing::SceneBufferSlotCount> &InSpecs,
-    const Lumen::TArray<Lumen::UInt64, Lumen::PathTracing::SceneBufferSlotCount> &InUploadSizes,
-    const Lumen::TArray<Lumen::TOptional<Lumen::TSharedRef<Lumen::RHI::IRHIBuffer>>, Lumen::PathTracing::SceneBufferSlotCount>
-        &InBuffers ) noexcept
+    const TArray<FStorageBufferSpec, SceneBufferSlotCount> &InSpecs,
+    const TArray<UInt64, SceneBufferSlotCount> &InUploadSizes,
+    const TArray<TOptional<TSharedRef<RHI::IRHIBuffer>>, SceneBufferSlotCount> &InBuffers ) noexcept
 {
     LUMEN_EXPECT( CreatedBindingSet, Device.CreateBindingSet( SceneBindingLayout ) );
-    Lumen::TArray<Lumen::RHI::FRHIBindingWrite, Lumen::PathTracing::SceneBufferSlotCount> Writes{};
-    for ( Lumen::USize Index = 0ULL; Index < Lumen::PathTracing::SceneBufferSlotCount; ++Index )
+    TArray<Lumen::RHI::FRHIBindingWrite, SceneBufferSlotCount> Writes{};
+
+    for ( USize Index = 0ULL; Index < SceneBufferSlotCount; ++Index )
     {
-        Writes[Index] = Lumen::RHI::FRHIBindingWrite{
-            .Slot = InSpecs[Index].Slot,
-            .Resource =
-                Lumen::RHI::FRHIBufferBinding{ .Buffer = *InBuffers[Index], .Offset = 0ULL, .Size = InUploadSizes[Index] },
+        Writes[Index] = RHI::FRHIBindingWrite{
+            .Slot     = InSpecs[Index].Slot,
+            .Resource = RHI::FRHIBufferBinding{ .Buffer = *InBuffers[Index], .Offset = 0ULL, .Size = InUploadSizes[Index] },
         };
     }
+
     LUMEN_TRY( CreatedBindingSet->Write( { Writes.data(), Writes.size() } ) );
     return CreatedBindingSet;
 }

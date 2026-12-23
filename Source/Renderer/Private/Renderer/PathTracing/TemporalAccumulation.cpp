@@ -1,12 +1,24 @@
 /**
  * @file TemporalAccumulation.cpp
- * @brief Non-trivial comparison and view-state reset logic for temporal accumulation.
+ * @brief Implements the planning of path traced frames.
  */
 
 #include <Renderer/PathTracing/TemporalAccumulation.hpp>
 #include <Templates/Bit.hpp>
 
 #include <Maths/Scalar.hpp>
+
+/**
+ * Private
+ */
+
+namespace
+{
+
+/** Order the slots are visited in: the diagonal first, so that two frames already sample every row and column. */
+constexpr Lumen::TArray<Lumen::UInt32, Lumen::PathTracing::SlotCount> SlotVisitOrder = { 0U, 3U, 1U, 2U };
+
+} // namespace
 
 /**
  * Public
@@ -36,36 +48,129 @@ Lumen::Bool Lumen::PathTracing::FPTViewKey::HasSameView ( const FPTViewKey &InOt
 
 /* */
 
-Lumen::Bool Lumen::PathTracing::FTemporalAccumulationState::Apply ( const FPTViewKey &InViewKey,
-                                                                    const Bool bInSceneChanged,
-                                                                    const Bool bInAccumulate,
-                                                                    const UInt32 InTargetSamples ) noexcept
+void Lumen::PathTracing::MarkSlotReprojected ( FPTSlotParams &InOutSlots,
+                                               const UInt32 InSlot,
+                                               const FPTCameraParams &InCamera ) noexcept
 {
-    const Bool bDiscard = bForceReset or bInSceneChanged or not bHasView or not CachedView.IsHistoryCompatible( InViewKey );
-    bLightingChanged    = not bDiscard and CachedView.EnvironmentGeneration != InViewKey.EnvironmentGeneration;
-    if ( bDiscard )
+    InOutSlots.Copies[InSlot] ^= 1;
+    InOutSlots.Views[InSlot] = FPTSlotView{
+        .Position = InCamera.Position,
+        .Forward  = InCamera.Forward,
+        .Right    = InCamera.Right,
+    };
+}
+
+/* */
+
+Lumen::PathTracing::FPTFramePlan Lumen::PathTracing::FTemporalAccumulationState::Plan ( const FPTViewKey &InViewKey,
+                                                                                        const FPTCameraParams &InCamera,
+                                                                                        const Bool bInSceneChanged,
+                                                                                        const UInt32 InTargetSamples ) noexcept
+{
+    const UInt32 HistoryBound = InTargetSamples == 0U ? CameraHistoryLimit : InTargetSamples / 2U;
+    const Bool bViewChanged   = not CachedView.HasSameView( InViewKey );
+    const Bool bLightChanged  = CachedView.EnvironmentGeneration != InViewKey.EnvironmentGeneration;
+    if ( bInSceneChanged or not CachedView.IsHistoryCompatible( InViewKey ) or
+         ( HistoryBound == 0U and ( bViewChanged or bLightChanged ) ) )
     {
-        SampleCount = 0U;
+        ForceReset();
     }
-    else
+    if ( bViewChanged )
     {
-        const UInt32 TargetBound = InTargetSamples == 0U ? CameraHistoryLimit : Maths::Max( InTargetSamples / 2U, 1U );
-        if ( not CachedView.HasSameView( InViewKey ) )
+        BoundSamples( Maths::Min( CameraHistoryLimit, HistoryBound ) );
+    }
+    if ( bLightChanged )
+    {
+        BoundSamples( Maths::Min( LightingHistoryLimit, HistoryBound ) );
+    }
+    CachedView = InViewKey;
+
+    FPTFramePlan Planned{
+        .SampleIndex    = TraceCount,
+        .ImageIndex     = ImageIndex,
+        .Camera         = InCamera,
+        .PreviousCamera = bHistoryValid ? ImageCamera : InCamera,
+        .Slots          = Slots,
+    };
+    Planned.Slots.Round = SlotVisitCount / SlotCount;
+    if ( not InViewKey.bAccumulate or not bHistoryValid )
+    {
+        Planned.Mode = EPTFrameMode::Full;
+        return Planned;
+    }
+    if ( InTargetSamples != 0U and GetSampleCount() >= InTargetSamples )
+    {
+        Planned.Mode = EPTFrameMode::Idle;
+        return Planned;
+    }
+    PlanSlot( Planned, HistoryBound );
+    return Planned;
+}
+
+/* */
+
+void Lumen::PathTracing::FTemporalAccumulationState::Commit ( const FPTFramePlan &InPlan ) noexcept
+{
+    if ( InPlan.Mode == EPTFrameMode::Idle )
+    {
+        return;
+    }
+    ++TraceCount;
+    ImageIndex  = InPlan.GetShownImageIndex();
+    ImageCamera = InPlan.Camera;
+
+    if ( InPlan.Mode == EPTFrameMode::Full )
+    {
+        for ( UInt32 Slot = 0U; Slot < SlotCount; ++Slot )
         {
-            SampleCount = Maths::Min( SampleCount, Maths::Min( CameraHistoryLimit, TargetBound ) );
+            MarkSlotReprojected( Slots, Slot, InPlan.Camera );
+            SlotGenerations[Slot] = CachedView.EnvironmentGeneration;
         }
-        if ( bLightingChanged )
-        {
-            SampleCount = Maths::Min( SampleCount, Maths::Min( LightingHistoryLimit, TargetBound ) );
-        }
+        bHistoryValid = true;
+        SlotSamples   = SlotCount;
+        return;
     }
 
-    CachedView  = InViewKey;
-    bHasView    = true;
-    bForceReset = false;
-    if ( not bInAccumulate )
+    if ( InPlan.Mode == EPTFrameMode::Moving )
     {
-        SampleCount = 0U;
+        MarkSlotReprojected( Slots, InPlan.Slot, InPlan.Camera );
+        SlotGenerations[InPlan.Slot] = CachedView.EnvironmentGeneration;
     }
-    return bDiscard;
+    ++SlotVisitCount;
+    ++SlotSamples;
+}
+
+/**
+ * Private
+ */
+
+void Lumen::PathTracing::FTemporalAccumulationState::PlanSlot ( FPTFramePlan &InOutPlan,
+                                                                const UInt32 InHistoryBound ) const noexcept
+{
+    Bool bSettled = true;
+    for ( UInt32 Slot = 0U; Slot < SlotCount; ++Slot )
+    {
+        bSettled =
+            bSettled and IsSlotSeenFrom( Slot, InOutPlan.Camera ) and SlotGenerations[Slot] == CachedView.EnvironmentGeneration;
+    }
+
+    const UInt32 Slot        = SlotVisitOrder[SlotVisitCount % SlotCount];
+    const Bool bCameraMoved  = not IsSlotSeenFrom( Slot, InOutPlan.Camera );
+    const Bool bLightChanged = SlotGenerations[Slot] != CachedView.EnvironmentGeneration;
+
+    InOutPlan.Mode         = bSettled ? EPTFrameMode::Settled : EPTFrameMode::Moving;
+    InOutPlan.Slot         = Slot;
+    InOutPlan.HistoryCount = Maths::Min( bLightChanged ? LightingHistoryLimit : CameraHistoryLimit, InHistoryBound );
+    InOutPlan.HistoryFlags = ( bCameraMoved ? HistoryFlagCameraMoved : 0U ) | ( bLightChanged ? HistoryFlagLightingChanged : 0U );
+}
+
+/* */
+
+Lumen::Bool Lumen::PathTracing::FTemporalAccumulationState::IsSlotSeenFrom ( const UInt32 InSlot,
+                                                                             const FPTCameraParams &InCamera ) const noexcept
+{
+    const FPTSlotView &View = Slots.Views[InSlot];
+
+    return BitwiseEqual( View.Position, InCamera.Position ) and BitwiseEqual( View.Forward, InCamera.Forward ) and
+           BitwiseEqual( View.Right, InCamera.Right );
 }

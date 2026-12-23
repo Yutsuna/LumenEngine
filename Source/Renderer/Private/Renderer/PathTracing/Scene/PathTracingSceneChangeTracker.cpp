@@ -9,18 +9,17 @@
  * Public
  */
 
-Lumen::Bool
-Lumen::PathTracing::FPTSceneChangeTracker::Update ( const Lumen::TSpan<const Lumen::FRenderMeshRecord> InMeshes,
-                                                    const Lumen::TSpan<const Lumen::FRenderTransformRecord> InTransforms,
-                                                    const Lumen::UInt64 InAssetRevision ) noexcept
+Lumen::Bool Lumen::PathTracing::FPTSceneChangeTracker::Update ( const TSpan<const FRenderMeshRecord> InMeshes,
+                                                                const TSpan<const FRenderTransformRecord> InTransforms,
+                                                                const UInt64 InAssetRevision ) noexcept
 {
-    Lumen::Bool bChanged = not bHasScene or CachedAssetRevision != InAssetRevision or CachedMeshes.size() != InMeshes.size();
+    Bool bChanged = not bHasScene or CachedAssetRevision != InAssetRevision or CachedMeshes.size() != InMeshes.size();
 
-    for ( Lumen::USize Index = 0ULL; not bChanged and Index < InMeshes.size(); ++Index )
+    for ( USize Index = 0ULL; not bChanged and Index < InMeshes.size(); ++Index )
     {
-        const Lumen::USize TransformIndex = InMeshes[Index].TransformIndex;
-        const Lumen::Bool bMeshEq         = CachedMeshes[Index].Equals( InMeshes[Index] );
-        const Lumen::Bool bTransformEq =
+        const USize TransformIndex = InMeshes[Index].TransformIndex;
+        const Bool bMeshEq         = CachedMeshes[Index].Equals( InMeshes[Index] );
+        const Bool bTransformEq =
             TransformIndex < InTransforms.size() and CachedMeshTransforms[Index].Equals( InTransforms[TransformIndex] );
 
         bChanged = not bMeshEq or not bTransformEq;
@@ -35,7 +34,7 @@ Lumen::PathTracing::FPTSceneChangeTracker::Update ( const Lumen::TSpan<const Lum
     CachedMeshTransforms.clear();
     CachedMeshTransforms.reserve( InMeshes.size() );
 
-    for ( const Lumen::FRenderMeshRecord &Mesh : InMeshes )
+    for ( const FRenderMeshRecord &Mesh : InMeshes )
     {
 
         /**
@@ -43,7 +42,7 @@ Lumen::PathTracing::FPTSceneChangeTracker::Update ( const Lumen::TSpan<const Lum
          *       next call compares it as changed until the snapshot is repaired.
          */
         CachedMeshTransforms.push_back( Mesh.TransformIndex < InTransforms.size() ? InTransforms[Mesh.TransformIndex]
-                                                                                  : Lumen::FRenderTransformRecord{} );
+                                                                                  : FRenderTransformRecord{} );
     }
     CachedAssetRevision = InAssetRevision;
     bHasScene           = true;

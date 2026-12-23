@@ -1,6 +1,6 @@
 /**
  * @file PathTracingTargets.inl
- * @brief Small O(1) inline accessors for path tracing render targets.
+ * @brief Small O(1) inline accessors for the path tracing textures.
  */
 
 #pragma once
@@ -11,9 +11,9 @@
  * Public
  */
 
-inline Lumen::PathTracing::EPTTarget Lumen::PathTracing::PingPongTarget ( const EPTTarget InFirst, const UInt32 InIndex ) noexcept
+template <typename EPair> constexpr EPair Lumen::PathTracing::SelectOfPair ( const EPair InFirst, const UInt32 InIndex ) noexcept
 {
-    return static_cast<EPTTarget>( static_cast<USize>( InFirst ) + static_cast<USize>( InIndex & 1U ) );
+    return static_cast<EPair>( static_cast<USize>( InFirst ) + static_cast<USize>( InIndex & 1U ) );
 }
 
 /* */
@@ -25,34 +25,15 @@ inline const Lumen::RHI::FRHIExtent3D &Lumen::PathTracing::FPTAccumulationTarget
 
 /* */
 
-inline const Lumen::TSharedRef<Lumen::RHI::IRHITextureView> &
-Lumen::PathTracing::FPTAccumulationTargets::GetView ( const EPTTarget InTarget ) const noexcept
+inline Lumen::RHI::FRHIExtent3D Lumen::PathTracing::FPTAccumulationTargets::GetSlotExtent () const noexcept
 {
-    return *Storage.Textures[static_cast<USize>( InTarget )].View;
+    return ComputeSlotExtent( InternalExtent );
 }
 
 /* */
 
 inline const Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet> &
-Lumen::PathTracing::FPTAccumulationTargets::GetHistoryBindingSet ( const UInt32 InHistoryIndex ) const noexcept
+Lumen::PathTracing::FPTAccumulationTargets::GetBindingSet ( const EPTBindingSet InSet ) const noexcept
 {
-    return *Storage.BindingSets[static_cast<USize>( InHistoryIndex & 1U )];
-}
-
-/* */
-
-inline const Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet> &
-Lumen::PathTracing::FPTAccumulationTargets::GetAccumulatedBindingSet ( const UInt32 InHistoryIndex ) const noexcept
-{
-    return *Storage.BindingSets[2ULL + static_cast<USize>( InHistoryIndex & 1U )];
-}
-
-/* */
-
-inline const Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet> &
-Lumen::PathTracing::FPTAccumulationTargets::GetFilteredBindingSet ( const UInt32 InFilterIndex,
-                                                                    const UInt32 InHistoryIndex ) const noexcept
-{
-    return *Storage
-                .BindingSets[4ULL + 2ULL * static_cast<USize>( InFilterIndex & 1U ) + static_cast<USize>( InHistoryIndex & 1U )];
+    return *Storage.BindingSets[static_cast<USize>( InSet )];
 }
