@@ -35,7 +35,7 @@ Lumen::FRendererError Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::FR
     case Lumen::ERenderAssetError::InvalidDesc:
         return { .Code    = Lumen::ERendererError::InvalidDesc,
                  .Message = "Geometry must be nonempty triangles referencing existing positions, with matching "
-                            "optional colors and normals (finite, non-degenerate), and UInt32-fitting counts." };
+                            "optional colors and normals (finite, non-degenerate), and UInt32-fitting counts.", };
     case Lumen::ERenderAssetError::CapacityExceeded:
         return { .Code = Lumen::ERendererError::CapacityExceeded, .Message = "Geometry asset capacity exceeded." };
     case Lumen::ERenderAssetError::RHIError:

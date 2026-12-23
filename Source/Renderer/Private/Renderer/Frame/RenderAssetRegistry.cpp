@@ -32,9 +32,6 @@ namespace
 
 /**
  * @return True when the descriptor carries a valid id and the shared span validation passes.
- * @details Second (render-thread) barrier: the shared core ValidateRenderGeometry is the first
- *          barrier at the provider boundary; this check additionally requires a valid identity
- *          (duplicates and capacity are enforced by Register itself).
  */
 Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
 {
@@ -107,6 +104,11 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
                                         Lumen::RHI::FRHIBufferCopy{ .SourceOffset = InVertexBytes, .Size = InIndexBytes } ) );
     LUMEN_TRY( CommandList->End() );
 
+    /**
+     * INFO: A geometry can be created while a frame is in flight; that frame already holds the next timeline value.
+     */
+
+    LUMEN_TRY( InQueue.WaitIdle() );
     const Lumen::UInt64 LastCompletedValue = InQueue.GetCompletedValue().Value;
     if ( LastCompletedValue == ~0ULL )
     {
@@ -159,33 +161,29 @@ Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity, cons
 Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Register (
     RHI::IRHIDevice &InDevice, RHI::IRHIQueue &InQueue, const FRenderGeometryAssetDesc &InDesc ) noexcept
 {
-    const TOptional<UInt32> VertexCount = RHI::RHICheckedCast<UInt32>( InDesc.Positions.size() );
-    const TOptional<UInt32> IndexCount  = RHI::RHICheckedCast<UInt32>( InDesc.Indices.size() );
-    if ( not VertexCount or not IndexCount )
-    {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource,
-                                                            "Geometry position/index count exceeds the UInt32 range." ) );
-    }
+    LUMEN_OPTIONAL_AS(
+        VertexCount, RHI::RHICheckedCast<UInt32>( InDesc.Positions.size() ),
+        RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry position count exceeds the UInt32 range." ) );
+    LUMEN_OPTIONAL_AS(
+        IndexCount, RHI::RHICheckedCast<UInt32>( InDesc.Indices.size() ),
+        RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry index count exceeds the UInt32 range." ) );
+
     if ( not IsValidGeometry( InDesc ) )
     {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument(
-            RHI::ERHIErrorCondition::Resource,
-            "Geometry must be non-empty triangles referencing existing positions, with a valid asset id and "
-            "matching optional colors." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource,
+                                                            "Geometry must be non-empty triangles referencing existing "
+                                                            "positions, with a valid asset id and matching optional colors." ) );
     }
 
-    const TOptional<UInt64> VertexBytes =
-        RHI::RHICheckedMultiply( static_cast<UInt64>( *VertexCount ), static_cast<UInt64>( sizeof( FRenderGeometryVertex ) ) );
-    const TOptional<UInt64> IndexBytes =
-        RHI::RHICheckedMultiply( static_cast<UInt64>( *IndexCount ), static_cast<UInt64>( sizeof( UInt32 ) ) );
-    if ( not VertexBytes or not IndexBytes )
-    {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
-    }
-    if ( not RHI::RHICheckedAdd( *VertexBytes, *IndexBytes ) )
-    {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
-    }
+    LUMEN_OPTIONAL_AS(
+        VertexBytes,
+        RHI::RHICheckedMultiply( static_cast<UInt64>( VertexCount ), static_cast<UInt64>( sizeof( FRenderGeometryVertex ) ) ),
+        RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
+    LUMEN_OPTIONAL_AS( IndexBytes,
+                       RHI::RHICheckedMultiply( static_cast<UInt64>( IndexCount ), static_cast<UInt64>( sizeof( UInt32 ) ) ),
+                       RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
+    LUMEN_OPTIONAL_AS( TotalBytes, RHI::RHICheckedAdd( *VertexBytes, *IndexBytes ),
+                       RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry byte size overflow." ) );
 
     const USize DuplicateIndex =
         static_cast<USize>( Algo::LowerBound( Assets, InDesc.Id, {}, &FRenderGeometryAsset::Id ) - Assets.begin() );
@@ -193,15 +191,15 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
     {
         return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Duplicate geometry asset id." ) );
     }
+
     if ( Assets.size() >= Capacity )
     {
         return MakeUnexpected(
             RHI::MakeRHIOutOfMemory( RHI::ERHIErrorCondition::Resource, "Geometry asset capacity exceeded." ) );
     }
 
-    TExpected<FRenderGeometryAsset, RHI::FRHIError> Created =
-        CreateGeometryAsset( InDevice, InQueue, InDesc, *VertexBytes, *IndexBytes, *VertexCount, *IndexCount, bRetainCpuData );
-    LUMEN_EXPECT( Asset, std::move( Created ) );
+    LUMEN_EXPECT( Asset, CreateGeometryAsset( InDevice, InQueue, InDesc, VertexBytes, IndexBytes, VertexCount, IndexCount,
+                                              bRetainCpuData ) );
 
     Assets.insert( Assets.begin() + static_cast<ISize>( DuplicateIndex ), std::move( Asset ) );
     return {};
