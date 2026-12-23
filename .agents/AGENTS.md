@@ -22,7 +22,7 @@ to `.agents/`; an explicit `.agents/` prefix is equally valid.
 | `modules/<Module>.md` | working in `Source/<Module>/` (status, links, inventory) |
 | `agents/` | agent definitions: `reviewer` orchestrator + `reviewer-safety`/`reviewer-norme` subagents, `documentation` auditor of the `.agents/` corpus, `test-writer` for unit-test authoring, and `perf-auditor` for measured performance audits (definitions in `agents/*.md`) |
 | `commands/` | ready-made recipes: `build-debug`, `build-release`, `test`, `review`, `new-module` |
-| `skills/` | procedural guides: `core-abstractions`, `scripting-and-console` (expose a service, an object or an actor type; write a mod; use the Lua console), `debug-sanitizer`, `write-benchmarks`, `nix-workflow`, `windows-workflow`, `meson-build-customization` (declarative Meson mechanics: `ModuleDefinition` keys, target types) |
+| `skills/` | procedural guides: `core-abstractions`, `scripting-and-console` (expose a service, an object or an actor type; write a mod; use the Lua console), `lua-modding` (learn Lua modding: `mod.toml`, capabilities, hooks, hot reload, Std API namespace guide, dev-console playground script), `debug-sanitizer`, `write-benchmarks`, `nix-workflow`, `windows-workflow`, `meson-build-customization` (declarative Meson mechanics: `ModuleDefinition` keys, target types) |
 
 `opencode.json` is harness-internal agent configuration (subagent depth),
 not a rule file; `agents/README.md` is an internal index.
