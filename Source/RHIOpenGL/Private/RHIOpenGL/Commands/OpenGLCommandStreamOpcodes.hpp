@@ -121,6 +121,12 @@ namespace RHIOpenGL
         Bool bClearDepthStencil     = false;
     };
 
+    /** @return The color attachment count the payload declares, clamped to the stream capacity. */
+    [[nodiscard]] UInt32 GetOpenGLRenderingColorCount ( const FOpenGLRenderingPayload &InDesc ) noexcept;
+
+    /** @return Whether InFormat is an sRGB color attachment format. */
+    [[nodiscard]] Bool IsOpenGLSrgbFormat ( GLenum InFormat ) noexcept;
+
     /** @brief Ends a rendering scope and selects attachment invalidation. */
     struct FOpenGLEndRenderingPayload
     {
@@ -357,3 +363,5 @@ namespace RHIOpenGL
 } // namespace RHIOpenGL
 
 } // namespace Lumen
+
+#include "Inline/OpenGLCommandStreamOpcodes.inl"

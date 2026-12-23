@@ -21,12 +21,15 @@ Lumen::RHIOpenGL::FOpenGLCommandAllocator::FOpenGLCommandAllocator ( const RHI::
     /* */
 }
 
-Lumen::RHIOpenGL::FOpenGLCommandAllocator::~FOpenGLCommandAllocator () noexcept
-{
-    /* */
-}
+/* */
+
+Lumen::RHIOpenGL::FOpenGLCommandAllocator::~FOpenGLCommandAllocator () noexcept = default;
+
+/* */
 
 LUMEN_RHI_OBJECT_FORWARDERS( RHIOpenGL, FOpenGLCommandAllocator );
+
+/* */
 
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandAllocator::Reset ( const RHI::FRHITimelineValue InCompleted ) noexcept
 {
@@ -38,11 +41,15 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandAllocator::Reset ( cons
     return {};
 }
 
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLCommandAllocator::TrackList ( FOpenGLCommandList &InList ) noexcept
 {
     RegisterList( InList );
     Lists.push_back( &InList );
 }
+
+/* */
 
 void Lumen::RHIOpenGL::FOpenGLCommandAllocator::UntrackList ( FOpenGLCommandList &InList ) noexcept
 {

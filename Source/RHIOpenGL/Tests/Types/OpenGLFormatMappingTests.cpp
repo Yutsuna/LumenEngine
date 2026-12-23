@@ -41,6 +41,42 @@ namespace RHIOpenGL
             LUMEN_CHECK_EQ( Bgra->Type, GlUnsignedByte );
         }
 
+        LUMEN_TEST( OpenGLFormatMapping, TransfersIntegerFormatsAsIntegers )
+        {
+            const TOptional<FOpenGLFormatMapping> Rgba32 = MapOpenGLFormat( RHI::ERHIFormat::RGBA32Uint );
+            LUMEN_CHECK( Rgba32 );
+            LUMEN_CHECK_EQ( Rgba32->InternalFormat, 0x8D70U );
+            LUMEN_CHECK_EQ( Rgba32->ExternalFormat, 0x8D99U );
+            LUMEN_CHECK_EQ( Rgba32->Type, 0x1405U );
+
+            const TOptional<FOpenGLFormatMapping> Rg8 = MapOpenGLFormat( RHI::ERHIFormat::RG8Sint );
+            LUMEN_CHECK( Rg8 );
+            LUMEN_CHECK_EQ( Rg8->InternalFormat, 0x8237U );
+            LUMEN_CHECK_EQ( Rg8->ExternalFormat, 0x8228U );
+            LUMEN_CHECK_EQ( Rg8->Type, 0x1400U );
+        }
+
+        LUMEN_TEST( OpenGLFormatMapping, TransfersHalfFloatsAsHalfFloats )
+        {
+            for ( const RHI::ERHIFormat Format :
+                  { RHI::ERHIFormat::R16Float, RHI::ERHIFormat::RG16Float, RHI::ERHIFormat::RGBA16Float } )
+            {
+                const TOptional<FOpenGLFormatMapping> Mapping = MapOpenGLFormat( Format );
+                LUMEN_CHECK( Mapping );
+                LUMEN_CHECK_EQ( Mapping->Type, 0x140BU );
+            }
+        }
+
+        LUMEN_TEST( OpenGLFormatMapping, GivesSrgbBlocksTheirOwnFormats )
+        {
+            const TOptional<FOpenGLFormatMapping> Bc1 = MapOpenGLFormat( RHI::ERHIFormat::BC1RGBASrgb );
+            const TOptional<FOpenGLFormatMapping> Bc3 = MapOpenGLFormat( RHI::ERHIFormat::BC3RGBASrgb );
+            LUMEN_CHECK( Bc1 );
+            LUMEN_CHECK( Bc3 );
+            LUMEN_CHECK_EQ( Bc1->InternalFormat, 0x8C4DU );
+            LUMEN_CHECK_EQ( Bc3->InternalFormat, 0x8C4FU );
+        }
+
         LUMEN_TEST( OpenGLFormatMapping, RejectsUnmappedFormatsAndGivesDistinctCompressedFormats )
         {
             LUMEN_CHECK( not MapOpenGLFormat( RHI::ERHIFormat::Unknown ) );

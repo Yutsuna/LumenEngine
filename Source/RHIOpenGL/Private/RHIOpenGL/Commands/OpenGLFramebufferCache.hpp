@@ -56,10 +56,8 @@ namespace RHIOpenGL
 
     private:
 
-        [[nodiscard]] static UInt32 GetColorCount ( const FOpenGLRenderingPayload &InDesc ) noexcept;
         [[nodiscard]] static GLenum SelectDepthAttachment ( GLenum InFormat ) noexcept;
         [[nodiscard]] static Bool Matches ( const FCacheEntry &InEntry, const FOpenGLRenderingPayload &InDesc ) noexcept;
-        [[nodiscard]] static Bool IsSrgbFormat ( GLenum InFormat ) noexcept;
 
     private:
 
