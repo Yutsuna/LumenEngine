@@ -156,7 +156,7 @@ namespace
 /**
  * INFO: The third plugin of this module, started after the provider whose theme it follows and the overlay it draws in.
  */
-const Lumen::Runtime::FEnginePluginRegistrar DebugDisplayRegistrar={
+const Lumen::Runtime::FEnginePluginRegistrar DebugDisplayRegistrar = {
     { .Name         = Lumen::DevConsole::DebugDisplayName,
       .Dependencies = LUMEN_MODULE_NAME "," LUMEN_PLUGIN_DEPENDENCIES,
       .Create       = &Lumen::Runtime::CreateEnginePlugin<Lumen::DevConsole::FDebugDisplayModule> } };
