@@ -1,6 +1,7 @@
 /**
  * @file DebugService.hpp
- * @brief Debug statistics contract: what the engine measures of itself, and the level a view displays.
+ * @brief Debug statistics contract: what the engine measures of itself, what modules add to it, the level a view
+ *        displays, and captures to a file.
  * @details A value with no source is empty (nil in Lua), never a false zero. Averages cover the last
  *          DebugConfig.SamplePeriod and are empty until a first one is over.
  */
@@ -16,6 +17,8 @@
 #include <Script/ScriptError.hpp>
 #include <Script/ScriptValue.hpp>
 
+#include <Services/ServiceOwner.hpp>
+
 #include <String/String.hpp>
 
 #include <Templates/Optional.hpp>
@@ -26,6 +29,13 @@ namespace Lumen
 
 /** @brief Last level of Debug.DisplayInfo; each one adds to the previous, 0 hides the display. */
 inline constexpr UInt32 MaxDebugDisplayLevel = 4U;
+
+/** @brief Statistics Debug.SetStat holds at most, for every module together. */
+inline constexpr USize MaxDebugCustomStats = 256ULL;
+
+/** @brief Longest capture, and most samples it keeps. */
+inline constexpr Float64 MaxDebugCaptureSeconds = 600.0;
+inline constexpr USize MaxDebugCaptureSamples   = 6000ULL;
 
 /**
  * @enum EDebugBottleneck
@@ -123,6 +133,9 @@ struct FDebugStats final
     FDebugMemoryStats Memory;
     FDebugContentStats Content;
     FDebugHealthStats Health;
+
+    /** What Debug.SetStat publishes: "Custom.<Module>.<Name>", so "Custom.Mod.<Mod>.<Name>" for a mod. */
+    Script::FValue Custom = Script::FValue::MakeObject();
 };
 
 /**
@@ -153,6 +166,49 @@ struct FDebugDisplay final
     TVector<FString> Names; /**< Same patterns as FDebugStatsFilter. */
 };
 
+/**
+ * @struct FDebugCustomStat
+ * @brief Payload of Debug.SetStat.
+ */
+struct FDebugCustomStat final
+{
+    FString Name;         /**< Letters, digits, '_' and '-'. Ending with a unit ("LoadMilliseconds"), it is displayed with it. */
+    Script::FValue Value; /**< A finite number; Null when there is none now. */
+};
+
+/**
+ * @struct FDebugCaptureRequest
+ * @brief Payload of Debug.StartCapture.
+ */
+struct FDebugCaptureRequest final
+{
+    FString Name;                             /**< Letters, digits, '_' and '-': the name of the file. */
+    Float64 Seconds = MaxDebugCaptureSeconds; /**< The capture ends by itself with the first sample after that. */
+    TOptional<Float64> Period{};              /**< Seconds each sample covers; DebugConfig.SamplePeriod by default. */
+    TVector<FString> Names{ "*" };            /**< Same patterns as FDebugStatsFilter. */
+};
+
+/**
+ * @struct FDebugCaptureStop
+ * @brief Payload of Debug.StopCapture.
+ */
+struct FDebugCaptureStop final
+{
+    /* */
+};
+
+/**
+ * @struct FDebugCaptureResult
+ * @brief A finished capture.
+ */
+struct FDebugCaptureResult final
+{
+    FString Name;
+    TOptional<FString> File; /**< Empty when it could not be written: the log tells why. */
+    UInt64 SampleCount = 0ULL;
+    Script::FValue Summary; /**< From each statistic with numbers to their Maths::FSampleStatistics. */
+};
+
 namespace Topics
 {
 
@@ -163,7 +219,7 @@ namespace Topics
     namespace Debug
     {
 
-        /** @brief The last sample, by section. */
+        /** @brief The last sample, by section. Custom is as modules last set it. */
         inline constexpr Runtime::TBusRequestTopic<FDebugStatsQuery, FDebugStats> GetStats = {
             .Name = "Debug.GetStats",
         };
@@ -195,6 +251,38 @@ namespace Topics
         inline constexpr Runtime::TBusEventTopic<FDebugDisplay> DisplayChanged = {
             .Name      = "Debug.DisplayChanged",
             .Retention = Runtime::EBusTopicRetention::Latest,
+        };
+
+        /**
+         * @brief Publishes a number of the calling module, read like any statistic ("Custom.<Module>.<Name>").
+         * @details It leaves with its module: from C++, through RegisterWithProvider with Debug.UnregisterOwner.
+         */
+        inline constexpr Runtime::TBusRequestTopic<FDebugCustomStat, Runtime::TRuntimeResult<void>> SetStat = {
+            .Name = "Debug.SetStat",
+        };
+
+        /** @brief Forgets every number of a module. */
+        inline constexpr Runtime::TBusCommandTopic<FServiceOwnerRelease> UnregisterOwner = {
+            .Name = "Debug.UnregisterOwner",
+        };
+
+        /**
+         * @brief Records statistics into <directory of the executable>/Captures/<Name>.json, replacing that file.
+         * @details One at a time. The engine stopping, or Debug.StopCapture, ends it early.
+         * @return The file.
+         */
+        inline constexpr Runtime::TBusRequestTopic<FDebugCaptureRequest, Script::TScriptResult<FString>> StartCapture = {
+            .Name = "Debug.StartCapture",
+        };
+
+        /** @brief Ends the running capture now; an error when there is none. */
+        inline constexpr Runtime::TBusRequestTopic<FDebugCaptureStop, Script::TScriptResult<FDebugCaptureResult>> StopCapture = {
+            .Name = "Debug.StopCapture",
+        };
+
+        /** @brief A capture ended, whatever ended it. */
+        inline constexpr Runtime::TBusEventTopic<FDebugCaptureResult> CaptureFinished = {
+            .Name = "Debug.CaptureFinished",
         };
 
     } // namespace Debug

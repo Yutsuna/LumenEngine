@@ -47,6 +47,24 @@ namespace Runtime
         };
 
         /**
+         * @struct FDebugReader
+         * @brief What a reader of the counters keeps between two samples. Each has its own, so that a capture does not
+         *        shorten the averages of the service.
+         */
+        struct FDebugReader final
+        {
+            TOptional<FDebugSample> LastSample;
+            Float64 WorstTickSeconds       = 0.0;  /**< Since LastSample. */
+            UInt64 WorstPresentNanoseconds = 0ULL; /**< Since LastSample. */
+
+            /** @brief Whether InPeriod seconds went by, or no sample was taken yet. */
+            [[nodiscard]] Bool IsDue ( Float64 InSeconds, Float64 InPeriod ) const noexcept;
+
+            /** @brief Keeps the longest of each; 0 for what did not happen. */
+            void KeepWorst ( Float64 InTickSeconds, UInt64 InPresentNanoseconds ) noexcept;
+        };
+
+        /**
          * @brief Totals of InCurrent, and averages over the time that separates it from InPrevious.
          * @param InPrevious Empty for a first sample: averages stay empty.
          * @details A counter that went back to 0 between the two gives no average, never a negative one.

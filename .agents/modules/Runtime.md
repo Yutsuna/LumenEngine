@@ -63,7 +63,7 @@
   settings carry `MaxFrameRate` and `MaxFrameTime`; the setter validates both and returns the applied struct.
   These services need no console.
 - `Services/DebugService.hpp`: what the engine measures of itself, as the reflected `FDebugStats`
-  (`Frame`, `Load`, `Memory`, `Content`, `Health`). `Debug.GetStats` answers everything, `Debug.GetStat` one value by
+  (`Frame`, `Load`, `Memory`, `Content`, `Health`, and `Custom` for modules). `Debug.GetStats` answers everything, `Debug.GetStat` one value by
   its dotted name (`"Frame.FrameRate"`; null when it has no value now, `UnknownName` when there is no such name),
   `Debug.FindStats` a flat table of the names matching wildcards. `Debug.Sampled` is published every
   `DebugConfig.SamplePeriod` (0.25 s). **Names are the fields**: adding a statistic is adding a `TOptional` field, there
@@ -76,6 +76,14 @@
   `Debug.DisplayInfo` validates a level (0 hides, up to `MaxDebugDisplayLevel`) and returns what is applied; the view
   of `DevConsole` follows the retained `Debug.DisplayChanged`. The start level is `DebugConfig.DisplayLevel`
   (`--DebugConfig.DisplayLevel=4`).
+  - `Debug.SetStat` publishes a finite number of the calling module, or Null when it has none now. It is then read like
+    any statistic, as `Custom.<Module>.<Name>`: `Custom.Mod.<Mod>.<Name>` for a mod. The name is one segment
+    (`IsPlainName`), there are `MaxDebugCustomStats` of them for all modules, and a name can never hide the statistics of
+    another module. They leave with their module: a mod has nothing to do, a C++ module goes through
+    `RegisterWithProvider` with `Debug.UnregisterOwner`.
+  - `Debug.StartCapture` records the statistics matching `Names` and returns the file, `<exe>/Captures/<Name>.json`. One
+    capture at a time, `MaxDebugCaptureSeconds` and `MaxDebugCaptureSamples` at most. A script chooses a name, never a
+    path. `Debug.CaptureFinished` follows every end: the time asked, `Debug.StopCapture`, or the engine stopping.
 - `Errors/RuntimeError.hpp`: structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
 - `Errors/RuntimeErrorConversion.hpp`: exhaustive `ConvertError` overloads into `FRuntimeError`
@@ -376,7 +384,15 @@
   has the last two.
 - `FRuntimeLoopCounters` (`FEngineRuntime`) is written by the loop and read by that module by reference. A tick is counted
   when the next one starts, with its real duration: `MaxFrameTime` caps the delta of `Frame.Update`, not the counters.
-  `BusySeconds` excludes the wait of the frame limiter. The debug module restarts `WorstTickSeconds` at each sample.
+  `BusySeconds` excludes the wait of the frame limiter. The debug module takes `WorstTickSeconds` at each frame and
+  puts it back to 0.
+- **Readers.** An average covers the time between two samples **of the same reader** (`Internal::FDebugReader`: last
+  sample, worst tick, worst image). The service is one, a running capture is another with its own period, so that a fine
+  capture does not shorten the averages everyone else reads.
+- `Internal::FDebugCustomStats` holds what `SetStat` publishes, in a `TOwnedRegistry`. `Internal::FDebugCapture` holds one
+  capture without a clock: series, a Null for each sample without a value, and at the end the
+  `Maths::ComputeSampleStatistics` of each series with numbers. It writes the file (`FDebugCaptureReport`) twice: empty at
+  the start, so that a file nobody can write is refused at once, then complete. Samples stay in memory meanwhile.
 - `Internal::FEngineRuntimeLoop` owns the ordered frame publication, fixed-step
   alpha accumulation, frame-rate pacing and OS exit-signal polling. It reads
   `RenderingConfig.MaxFrameRate` and `RuntimeConfig.MaxFrameTime` by reference every frame, so a live
@@ -401,8 +417,13 @@ backend objects remain behind Renderer.
 - `Tests/Functional/Debug/DebugSamplerTests.cpp`: exact statistics from two known samples, first sample, absent sources,
   counters that restart, frozen image, each outcome of the bottleneck and its threshold.
 - `Tests/Functional/Debug/DebugServiceTests.cpp`: the `Debug` requests alone on a bus (known, absent and unknown names,
-  wildcards, levels, retention, render session closing, worst image, live frame cap), wrong configurations, and a blocked
-  tick in a headless engine.
+  wildcards, levels, retention, render session closing, worst image, live frame cap), numbers of a module until it leaves,
+  captures (own end, second one refused, engine stopping, own pace), wrong configurations, and a blocked tick in a
+  headless engine.
+- `Tests/Functional/Debug/DebugCustomStatsTests.cpp`: accepted numbers and names, owners that cannot hide each other,
+  release, full table.
+- `Tests/Functional/Debug/DebugCaptureTests.cpp`: refused names, durations and periods; the file read back with its gaps
+  and its summary; a file nobody can write.
 - `Tests/Functional/World/WorldServiceTests.cpp`: stable world scheduling, journal clearing,
   owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain; sharing
   by name, guests and the release of their actors.

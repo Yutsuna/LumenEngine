@@ -230,6 +230,21 @@ Lumen::EDebugBottleneck FindBottleneck ( const Lumen::FDebugStats &InStats, cons
  * Public
  */
 
+Lumen::Bool Lumen::Runtime::Internal::FDebugReader::IsDue ( const Float64 InSeconds, const Float64 InPeriod ) const noexcept
+{
+    return not LastSample or InSeconds - LastSample->Seconds >= InPeriod;
+}
+
+/* */
+
+void Lumen::Runtime::Internal::FDebugReader::KeepWorst ( const Float64 InTickSeconds, const UInt64 InPresentNanoseconds ) noexcept
+{
+    WorstTickSeconds        = Maths::Max( WorstTickSeconds, InTickSeconds );
+    WorstPresentNanoseconds = Maths::Max( WorstPresentNanoseconds, InPresentNanoseconds );
+}
+
+/* */
+
 Lumen::FDebugStats Lumen::Runtime::Internal::MakeDebugStats ( const TOptional<FDebugSample> &InPrevious,
                                                               const FDebugSample &InCurrent ) noexcept
 {

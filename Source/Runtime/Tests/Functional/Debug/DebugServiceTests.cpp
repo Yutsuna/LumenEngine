@@ -6,7 +6,10 @@
 #include <Engine/EngineModule.hpp>
 #include <Engine/EngineRuntime.hpp>
 #include <Engine/Modules/EngineDebugModule.hpp>
+#include <Filesystem/File.hpp>
 #include <HAL/PlatformTime.hpp>
+#include <Parser/Parser.hpp>
+#include <Script/ScriptMarshal.hpp>
 #include <Services/DebugService.hpp>
 #include <Tests/UnitTest.hpp>
 
@@ -42,6 +45,18 @@ namespace
 
     /* */
 
+    struct FCaptureRecorder final
+    {
+        TVector<FDebugCaptureResult> Results;
+
+        void Receive ( const FDebugCaptureResult &InResult ) noexcept
+        {
+            Results.push_back( InResult );
+        }
+    };
+
+    /* */
+
     /** @brief The provider alone: each Tick is a sample, and no other service answers. */
     struct FDebugFixture final
     {
@@ -52,6 +67,16 @@ namespace
             Bus.Advertise( Topics::Renderer::FrameCompleted, "Test" );
             Bus.Advertise( Topics::Renderer::TechniqueChanged, "Test" );
             LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+        }
+
+        /** NOTE: A capture is written next to this test; nothing of it stays. */
+        ~FDebugFixture () noexcept
+        {
+            Module.OnStop();
+            for ( const FString &File : CaptureFiles )
+            {
+                static_cast<void>( Filesystem::FFile::Delete( Filesystem::FPath( File ) ) );
+            }
         }
 
         void Tick () noexcept
@@ -88,9 +113,44 @@ namespace
             return std::move( *Reply );
         }
 
+        [[nodiscard]] Runtime::TRuntimeResult<void>
+        SetStat ( const FStringView InCaller, const FStringView InName, const Script::FValue &InValue )
+        {
+            auto Reply = Bus.Request( Topics::Debug::SetStat, FDebugCustomStat{ .Name = FString( InName ), .Value = InValue },
+                                      Runtime::FBusRequestContext{ .Caller = InCaller } );
+            LUMEN_CHECK_HAS_VALUE( Reply );
+            return std::move( *Reply );
+        }
+
+        [[nodiscard]] Script::TScriptResult<FString> StartCapture ( const FDebugCaptureRequest &InRequest )
+        {
+            auto Reply = Bus.Request( Topics::Debug::StartCapture, InRequest );
+            LUMEN_CHECK_HAS_VALUE( Reply );
+            if ( *Reply )
+            {
+                CaptureFiles.push_back( **Reply );
+            }
+            return std::move( *Reply );
+        }
+
+        [[nodiscard]] Script::TScriptResult<FDebugCaptureResult> StopCapture ()
+        {
+            auto Reply = Bus.Request( Topics::Debug::StopCapture, FDebugCaptureStop{} );
+            LUMEN_CHECK_HAS_VALUE( Reply );
+            return std::move( *Reply );
+        }
+
+        [[nodiscard]] Runtime::Internal::FDebugCaptureReport ReadReport ( const FString &InFile )
+        {
+            Runtime::Internal::FDebugCaptureReport Report;
+            LUMEN_CHECK_HAS_VALUE( Parser::FromFile( Filesystem::FPath( InFile ), Report ) );
+            return Report;
+        }
+
         Runtime::FEngineBus Bus;
         Runtime::FEngineConfig Config;
         Runtime::FRuntimeLoopCounters Counters;
+        TVector<FString> CaptureFiles;
         Runtime::FEngineDebugModule Module{ Bus, Config, Counters };
     };
 
@@ -375,6 +435,131 @@ LUMEN_TEST( DebugService, DisplayInfoAppliesAndRetainsAValidLevel )
     LUMEN_CHECK_EQ( Late.Displays.size(), 1ULL );
     LUMEN_CHECK_EQ( Late.Displays.front().Level, MaxDebugDisplayLevel );
     LUMEN_CHECK_EQ( Late.Displays.front().Names.size(), 1ULL );
+}
+
+LUMEN_TEST( DebugService, AModulePublishesANumberUntilItLeaves )
+{
+    FDebugFixture Fixture;
+    FSampleRecorder Recorder;
+    const FSubscription Subscription =
+        Fixture.Bus.Subscribe<&FSampleRecorder::Receive>( Topics::Debug::Sampled, &Recorder, "Test" );
+    Fixture.Tick();
+
+    /** Read at once by name, by pattern and by section, and part of the next sample. */
+    LUMEN_CHECK_HAS_VALUE( Fixture.SetStat( "Mod.Boss", "Enemies", Script::ToValue( 12 ) ) );
+    LUMEN_CHECK_EQ( Fixture.GetStat( "Custom.Mod.Boss.Enemies" )->Magnitude, 12ULL );
+    LUMEN_CHECK_EQ( Fixture.FindStats( { .Names = { "Custom.*" } } ).Keys,
+                    ( TVector<FString>{ FString( "Custom.Mod.Boss.Enemies" ) } ) );
+    LUMEN_CHECK_TRUE( Fixture.GetStats().Custom.HasKey( "Mod" ) );
+    Fixture.Tick();
+    LUMEN_CHECK_TRUE( Recorder.Samples.back().Custom.HasKey( "Mod" ) );
+
+    /** Nobody could release a number without an owner. */
+    LUMEN_CHECK_HAS_ERROR( Fixture.SetStat( {}, "Enemies", Script::ToValue( 1 ) ) );
+
+    Fixture.Bus.Send( Topics::Debug::UnregisterOwner, FServiceOwnerRelease{ .Owner = "Mod.Boss" } );
+    const auto Gone = Fixture.GetStat( "Custom.Mod.Boss.Enemies" );
+    LUMEN_CHECK_HAS_ERROR( Gone );
+    LUMEN_CHECK_EQ( Gone.Error().Code, Script::EScriptErrorCode::UnknownName );
+    Fixture.Tick();
+    LUMEN_CHECK_TRUE( Recorder.Samples.back().Custom.Keys.empty() );
+}
+
+LUMEN_TEST( DebugService, ACaptureEndsByItselfAndAnotherCanFollow )
+{
+    FDebugFixture Fixture;
+    FCaptureRecorder Recorder;
+    const FSubscription Subscription =
+        Fixture.Bus.Subscribe<&FCaptureRecorder::Receive>( Topics::Debug::CaptureFinished, &Recorder, "Test" );
+    LUMEN_CHECK_HAS_VALUE( Fixture.SetStat( "Game", "Enemies", Script::ToValue( 12 ) ) );
+
+    const FDebugCaptureRequest Request{ .Name    = "Boss",
+                                        .Seconds = 0.02,
+                                        .Period  = TOptional<Float64>( 0.002 ),
+                                        .Names   = { "Custom.*", "Frame.FrameRate", "Memory.ProcessBytes" } };
+    const auto File = Fixture.StartCapture( Request );
+    LUMEN_CHECK_HAS_VALUE( File );
+    LUMEN_CHECK_TRUE( File->ends_with( "Captures/Boss.json" ) );
+
+    const auto Second = Fixture.StartCapture( { .Name = "Other" } );
+    LUMEN_CHECK_HAS_ERROR( Second );
+    LUMEN_CHECK_EQ( Second.Error().Code, Script::EScriptErrorCode::Rejected );
+    LUMEN_CHECK_TRUE( Second.Error().Message.find( "Boss" ) != FString::npos );
+
+    for ( UInt32 TickIndex = 0U; TickIndex < 200U and Recorder.Results.empty(); ++TickIndex )
+    {
+        Fixture.Tick();
+    }
+    LUMEN_CHECK_EQ( Recorder.Results.size(), 1ULL );
+    const FDebugCaptureResult &Result = Recorder.Results.front();
+    LUMEN_CHECK_EQ( *Result.File, *File );
+    LUMEN_CHECK_TRUE( Result.SampleCount >= 1ULL and Result.SampleCount <= 11ULL );
+
+    const Runtime::Internal::FDebugCaptureReport Report = Fixture.ReadReport( *File );
+    LUMEN_CHECK_EQ( Report.Seconds.size(), Result.SampleCount );
+    LUMEN_CHECK_TRUE( Report.Seconds.front() >= 0.002 and Report.Seconds.back() >= 0.02 );
+    LUMEN_CHECK_EQ( Report.Series.Keys.size(), 3ULL );
+    LUMEN_CHECK_EQ( Report.Series.Find( "Custom.Game.Enemies" )->Items.size(), Result.SampleCount );
+    LUMEN_CHECK_EQ( Report.Series.Find( "Frame.FrameRate" )->Items.front().Kind, Parser::EValueKind::Null );
+    LUMEN_CHECK_EQ( Report.Summary.Keys,
+                    ( TVector<FString>{ FString( "Memory.ProcessBytes" ), FString( "Custom.Game.Enemies" ) } ) );
+
+    LUMEN_CHECK_HAS_ERROR( Fixture.StopCapture() );
+    LUMEN_CHECK_HAS_VALUE( Fixture.StartCapture( Request ) );
+}
+
+LUMEN_TEST( DebugService, ACaptureThatWouldRecordNothingIsRefused )
+{
+    FDebugFixture Fixture;
+    const auto Refused =
+        Fixture.StartCapture( { .Name = "Boss", .Seconds = 1.0, .Period = TOptional<Float64>( 0.1 ), .Names = { "Fram.*" } } );
+    LUMEN_CHECK_HAS_ERROR( Refused );
+    LUMEN_CHECK_EQ( Refused.Error().Code, Script::EScriptErrorCode::UnknownName );
+    LUMEN_CHECK_TRUE( Refused.Error().Message.find( "Fram.*" ) != FString::npos );
+    LUMEN_CHECK_HAS_ERROR( Fixture.StopCapture() );
+}
+
+LUMEN_TEST( DebugService, TheEngineStoppingEndsTheCapture )
+{
+    FDebugFixture Fixture;
+    const auto File = Fixture.StartCapture(
+        { .Name = "Session", .Seconds = 600.0, .Period = TOptional<Float64>( 0.1 ), .Names = { "Content.Topics" } } );
+    LUMEN_CHECK_HAS_VALUE( File );
+    Fixture.Tick();
+    HAL::FPlatformTime::Sleep( 0.1 );
+    Fixture.Tick();
+
+    Fixture.Module.OnStop();
+    LUMEN_CHECK_EQ( Fixture.ReadReport( *File ).Seconds.size(), 1ULL );
+}
+
+LUMEN_TEST( DebugService, ACaptureHasItsOwnPaceAndItsOwnWorstTick )
+{
+    FDebugFixture Fixture;
+    Fixture.Tick();
+    LUMEN_CHECK_HAS_VALUE( Fixture.StartCapture(
+        { .Name = "Slow", .Seconds = 600.0, .Period = TOptional<Float64>( 0.1 ), .Names = { "Frame.WorstTickMilliseconds" } } ) );
+    Fixture.Tick();
+
+    /** The service takes a sample at each tick, the capture only one at the end: both see the worst tick of theirs. */
+    const auto TickAfter = [&Fixture] ( const Float64 InSeconds )
+    {
+        ++Fixture.Counters.TickCount;
+        Fixture.Counters.ElapsedSeconds += InSeconds;
+        Fixture.Counters.WorstTickSeconds = InSeconds;
+        Fixture.Tick();
+        return *Fixture.GetStats().Frame.WorstTickMilliseconds;
+    };
+    LUMEN_CHECK_EQ( TickAfter( 0.5 ), 500.0 );
+    LUMEN_CHECK_EQ( TickAfter( 0.25 ), 250.0 );
+    HAL::FPlatformTime::Sleep( 0.1 );
+    LUMEN_CHECK_EQ( TickAfter( 0.125 ), 125.0 );
+
+    const auto Result = Fixture.StopCapture();
+    LUMEN_CHECK_HAS_VALUE( Result );
+    LUMEN_CHECK_EQ( Result->SampleCount, 1ULL );
+    LUMEN_CHECK_EQ( Parser::WriteJSON( Fixture.ReadReport( *Result->File ).Series, { .bPretty = false } ),
+                    FString( R"({"Frame.WorstTickMilliseconds":[500]})" ) );
 }
 
 LUMEN_TEST( DebugService, AWrongConfigurationStopsTheStart )
