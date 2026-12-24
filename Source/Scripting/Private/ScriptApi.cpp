@@ -5,6 +5,7 @@
 
 #include <Scripting/ScriptApi.hpp>
 
+#include <Algo/Any.hpp>
 #include <Algo/ForEach.hpp>
 #include <Algo/Sort.hpp>
 
@@ -82,6 +83,17 @@ Lumen::TVector<Lumen::FString> Lumen::Scripting::FScriptApi::ListNamespaces () c
         }
     }
     return Namespaces; /** NOTE: List is sorted by name, so the namespaces come out grouped and in order. */
+}
+
+/* */
+
+Lumen::Bool Lumen::Scripting::FScriptApi::HasNamespace ( const FStringView InNamespace ) const noexcept
+{
+    return not InNamespace.empty() and
+           Algo::AnyOf( Bus->ListScriptTopics(), [InNamespace] ( const Runtime::FBusScriptTopic &InTopic ) noexcept -> Bool
+    {
+        return MakeEntry( InTopic.Name, InTopic.Codec ).Namespace == InNamespace;
+    } );
 }
 
 /* */
