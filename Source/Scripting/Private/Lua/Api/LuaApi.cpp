@@ -5,7 +5,6 @@
 
 #include <Lua/Api/LuaApi.hpp>
 
-#include <Algo/Any.hpp>
 #include <Algo/ForEach.hpp>
 
 #include <Lua/Api/LuaApiAccess.hpp>
@@ -66,16 +65,15 @@ Lumen::FString DescribeNamespaces ( const Lumen::Scripting::FScriptApi &InApi ) 
 
 /* */
 
-/** @brief Whether the context may use a namespace called InName. */
+/**
+ * @brief Whether the engine has a namespace called InName.
+ * @details One the context may not use is still a namespace: its members refuse the call and name the missing
+ *          permission, and the declarations of the standard library are never loaded in its place.
+ */
 Lumen::Script::TScriptResult<Lumen::Bool> IsNamespace ( lua_State *const InState, const Lumen::FStringView InName ) noexcept
 {
     LUMEN_EXPECT( Api, Lumen::Lua::RequireApi( InState ) );
-
-    const Lumen::TVector<Lumen::FString> Namespaces = Api->ListNamespaces();
-    return Lumen::Algo::AnyOf( Namespaces, [InName] ( const Lumen::FString &InNamespace ) noexcept -> Lumen::Bool
-    {
-        return InNamespace == InName;
-    } );
+    return Api->HasNamespace( InName );
 }
 
 /* */

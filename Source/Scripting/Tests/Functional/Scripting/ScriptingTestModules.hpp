@@ -21,24 +21,17 @@ namespace Tests
 {
 
     /**
-     * @brief An engine composes the linked plugins but 'Scripting', which the tests add themselves on the disk they choose.
+     * @brief An engine composes no linked plugin: the tests add 'Scripting' themselves, on the disk they choose.
      * @details The registry is process-wide: what it held comes back with the scope.
      */
     class FPluginScope final : public FNonCopyable
     {
     public:
 
-        explicit FPluginScope ( const Bool bInKeepOthers )
+        FPluginScope () noexcept
         {
             Linked.assign( Runtime::GetEnginePlugins().begin(), Runtime::GetEnginePlugins().end() );
             Runtime::ClearEnginePlugins();
-            for ( const Runtime::FEnginePluginDesc &Plugin : Linked )
-            {
-                if ( bInKeepOthers and Plugin.Name != "Scripting" )
-                {
-                    Runtime::RegisterEnginePlugin( Plugin );
-                }
-            }
         }
 
         ~FPluginScope () noexcept

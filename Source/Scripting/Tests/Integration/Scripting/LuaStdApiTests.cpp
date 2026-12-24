@@ -308,7 +308,7 @@ namespace
 
 LUMEN_INTEGRATION_TEST( LuaStdApi, LspNamespaceFilesMatchLiveBusTopicsAndPayloadFields )
 {
-    const Tests::FPluginScope Plugins{ false };
+    const Tests::FPluginScope Plugins;
 
     Runtime::FEngineConfig Config;
     Config.RuntimeConfig.bHeadless      = true;

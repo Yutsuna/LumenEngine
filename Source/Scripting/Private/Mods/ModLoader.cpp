@@ -208,6 +208,9 @@ Lumen::Script::TScriptResult<void> Lumen::Scripting::FModLoader::Attach ( FModEn
     FScriptPermissions Permissions{ .Allow = Descriptor.Capabilities };
     Permissions.Allow.insert( Permissions.Allow.end(), InOutMod.SessionGrants.begin(), InOutMod.SessionGrants.end() );
 
+    /** NOTE: The lines typed in an attached mod have its permissions, and must always be able to leave it. */
+    Permissions.Allow.emplace_back( Topics::Mod::Detach.Name );
+
     const FString ModuleName = MakeModModuleName( Descriptor.Name );
     LUMEN_EXPECT( Plan, Contexts.Plan( Descriptor.Language, Descriptor.Name, { InOutMod.Directory.ToString() },
                                        MakeShared<FScriptApi>( Bus, ModuleName, std::move( Permissions ) ) ) );

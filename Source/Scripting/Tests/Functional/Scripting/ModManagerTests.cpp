@@ -250,7 +250,7 @@ namespace
             Failures.push_back( InFailure.Name + ": " + InFailure.Error.Message );
         }
 
-        Tests::FPluginScope Plugins{ false };
+        Tests::FPluginScope Plugins;
         Filesystem::FMemoryFileSystem Files;
         Runtime::FEngineRuntime Engine;
         Tests::FFakeLanguage Language{ "Fake", ".fake" };
@@ -493,6 +493,12 @@ LUMEN_TEST( ModManager, TheReplRunsChunksInTheAttachedModWithItsPermissions )
             LUMEN_CHECK_HAS_VALUE( World.Grant( "Scripty", "Other.*" ) );
             LUMEN_CHECK_HAS_VALUE( World.Evaluate( "Other.Double {\"Value\":1}" ) );
             LUMEN_CHECK_HAS_ERROR( World.Evaluate( "Other.Double {\"Value\":1}", "Other" ) );
+
+            /** NOTE: Leaving needs no capability, unlike the rest of the namespace. */
+            LUMEN_CHECK_HAS_ERROR( World.Evaluate( "Mod.List {}" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Evaluate( "Mod.Detach {}" ) );
+            LUMEN_CHECK_EQ( World.Prompt(), FString( "lua>" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Attach( "Scripty" ) );
         }
         if ( InFrame == 6U )
         {
