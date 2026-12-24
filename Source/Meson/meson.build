@@ -75,7 +75,7 @@ KnownModuleKeys = [
     'Depends', 'PrivateDepends', 'ExternalDeps', 'ExtraCppArgs', 'Plugins',
     'ResourceFiles', 'TestResourceFiles', 'ShaderFiles',
     'ExtraTestSources', 'ExtraTestIncludeDirectories', 'ExtraTestDependencies', 'TestBuildDepends',
-    'ExtraTestDepends', 'TestEnvironment', 'TestWorkdir', 'TestsExcludeFiles',
+    'ExtraTestDepends', 'TestEnvironment', 'TestWorkdir', 'TestTimeout', 'TestsExcludeFiles',
     'ExtraBenchmarkSources', 'ExtraBenchmarkIncludeDirectories', 'ExtraBenchmarkDependencies', 'BenchmarkTestDependency',
     'ExtraBenchmarkDepends', 'BenchmarkPackagedShaders',
 ]

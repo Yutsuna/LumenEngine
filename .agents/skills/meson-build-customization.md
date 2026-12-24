@@ -102,6 +102,7 @@ supported declaration mechanism rather than a callable helper.
 | `TestResourceFiles` | `Tests:84` | Additional files staged only beside the test binary, with the same collision checks. `LumenGameDefinition` uses it for `Forward.glsl`. | `[]` | `Scripts/Meson/meson.build:13` |
 | `ShaderFiles` | `Private:134-224` (after `ResourceFiles` handling) | `files()` objects forming `.vert`/`.frag` pairs by stem (orphans, duplicates and foreign extensions are configure errors; a file also listed in `ResourceFiles` is an error). Copies are staged module-scoped as `<Module>.resources/<file>` (suffix `ModuleResourceDirSuffix` in `Source/Meson/meson.build`; a bare `<Module>` directory collides with the `<Module>` executable on hosts without an executable suffix) beside the module target (one `custom_target` per module via `Scripts/Meson/CopyFile.py`), every program is cooked by the `ShadersTests` executable target (`custom_target` per program, fails the build on a broken forward interface), and a generated manifest unit (`GenerateShaderManifest.py`) registers the module's shader manifest at static-init. Requires `ShadersTests` earlier in `ModuleNames` so `GlobalModuleTargets` holds it; `StaticLibrary` modules are rejected at configure time (the linker would drop the registrar) | `[]` | `Examples/TriangleGame/meson.build` (`ShaderFiles : files('Shaders/Triangle.vert', 'Shaders/Triangle.frag')`) |
 | `TestWorkdir` | `Tests:123` → `workdir:` at `:144` | `test()` working directory override; default is the project source root for every suite (binaries locate `ResourceFiles` copies from their own directory, never from the cwd) | source root | none in-tree: extension point |
+| `TestTimeout` | `Tests:208` → `timeout:` at `:216` | `test()` timeout in seconds, for suites whose software-OpenGL or sanitizer runs exceed the default | `120` | `Renderer` `600` |
 | `ExtraBenchmarkSources` | `Benchmarks:41` | Adds sources to discovered benchmark sources | `[]` | `Renderer:18` |
 | `ExtraBenchmarkIncludeDirectories` | `Benchmarks:63` | Adds include dirs to the benchmark target | `[]` | `Renderer:20` |
 | `ExtraBenchmarkDependencies` | `Benchmarks:70` | Appends deps after the chosen module/test dep | `[]` | none in-tree: extension point |
@@ -307,7 +308,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | `executable()` | `Private:263,278,309`; `Tests:131-139`; `Benchmarks:79-87` | `link_with`, `link_whole`, `install`, `build_by_default : false` for tests/benchmarks |
 | `configuration_data()` + `.set()` | `Private:332-333` | `MODULE` → uppercase name |
 | `configure_file()` | `Private:293-297,335-339` | copies `GameMain.cpp.inl` or renders `ExportTemplate.hpp.inl` |
-| `test()` | `Tests:141-148` | `workdir : TestWorkdir`, `suite : ModuleName`, `env : TestEnvironment`, `depends : TestBuildDepends`; default 30 s timeout |
+| `test()` | `Tests:210-218` | `workdir : TestWorkdir`, `suite : ModuleName`, `env : TestEnvironment`, `depends : TestBuildDepends`, `timeout : TestTimeout` (120 s default) |
 | `benchmark()` | `Benchmarks:89-95` | same kwargs plus `timeout : 0` (`:94`): long benchmarks otherwise kill whole suites |
 | `meson.current_source_dir()` | module files, e.g. `Core:24`, `Examples:8`; `RHIVulkan:23`; `RHIOpenGL:54` | module paths and LSAN suppression paths |
 | `meson.project_source_root()` | `Meson:45-47,60`; `Private:205,294`; `Tests:50,91,108,123`; `Benchmarks:48,92` | shared tools/headers, shader paths and test workdir |
@@ -399,7 +400,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
   `SharedLibrary` (`NewModule.py:24`). Always set it explicitly.
 - Shared-module tests need `ModuleTestDependency` / `link_whole`; benchmarks
   need `BenchmarkTestDependency : true` if they link implementation objects.
-- Benchmarks use `timeout : 0`; do not "fix" it to 30 s. Tests keep the default.
+- Benchmarks use `timeout : 0`; do not "fix" it to 30 s. Tests default to `TestTimeout` (120 s).
 - `-Og` at `optimization : 0` and `b_ndebug=if-release` are deliberate: do
   not remove them as "debug leftovers".
 - `enable_lto` is declared but unwired; do not treat it as a working knob.
