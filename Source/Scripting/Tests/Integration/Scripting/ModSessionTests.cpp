@@ -34,7 +34,7 @@ namespace
 
     constexpr FStringView ModToml = R"(
 Name = "Spheres"
-Capabilities = ["World.Find", "Input.RegisterButton", "Spheres.*"]
+Capabilities = ["World.Find", "Input.RegisterButton", "Spheres.*", "Debug.SetStat"]
 )";
 
     constexpr FStringView ModScript = R"(
@@ -46,6 +46,7 @@ function Spheres (Count)
         World:Spawn("Sphere")
     end
     Total = Total + (Count or 1)
+    Lumen.Debug.SetStat { Name = "Total", Value = Total }
     return Total
 end
 
@@ -188,11 +189,14 @@ LUMEN_INTEGRATION_TEST( ModSession, AModPlaysInTheGameAndLeavesNothingBehind )
             LUMEN_CHECK_EQ( AliveSpheres, 6 );
             LUMEN_CHECK_TRUE( InGame.Type( "Spheres('many')" ).starts_with( "ERROR: " ) );
             LUMEN_CHECK_EQ( InGame.Type( "Spheres()" ), FString( "7" ) );
+            LUMEN_CHECK_FALSE( InGame.Type( "Lumen.Mod.Detach {}" ).starts_with( "ERROR: " ) );
+            LUMEN_CHECK_EQ( InGame.Type( "Lumen.Debug.GetStat( 'Custom.Mod.Spheres.Total' )" ), FString( "7" ) );
             LUMEN_CHECK_FALSE( InGame.Type( "Lumen.Mod.Unload { Name = 'Spheres' }" ).starts_with( "ERROR: " ) );
             break;
         case 6U:
             LUMEN_CHECK_EQ( AliveSpheres, 0 );
             LUMEN_CHECK_TRUE( InGame.Type( "Spheres()" ).starts_with( "ERROR: " ) );
+            LUMEN_CHECK_TRUE( InGame.Type( "Lumen.Debug.GetStat( 'Custom.Mod.Spheres.Total' )" ).starts_with( "ERROR: " ) );
             InGame.Press( EKeys::C );
             LUMEN_CHECK_EQ( AliveSpheres, 0 );
             LUMEN_CHECK_FALSE( InGame.Type( "Lumen.Mod.Load { Name = 'Spheres' }" ).starts_with( "ERROR: " ) );

@@ -56,7 +56,7 @@
   ordered); a reader compares two statuses, as the `Debug` service of Runtime does.
   - `RenderGpuTimer` writes one timestamp before and one after the commands of a frame, in a pair of queries per
     `FRenderFrameChannel` slot, and reads them in `CompletePrevious` without ever waiting. A frame whose timestamps are
-    late, refused or unsupported is not measured, and is rendered all the same. After a frame that was not submitted,
+    late, refused, unsupported or 0 (the backend gave up on it) is not measured, and is rendered all the same. After a frame that was not submitted,
     `Discard` resets the pool: a query the GPU will never write would otherwise stay reserved.
   - `RenderBusyNanoseconds` covers snapshot, recording and submission. The waits for the GPU, `Acquire` and `Present`
     are left out. Resource creation on the GL thread is a synchronous call and is counted.

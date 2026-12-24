@@ -175,7 +175,7 @@ Call convention:
 | `Input.lua` | `Lumen.Input` | `Capture`, `RegisterAxis`, `RegisterButton`, `UnregisterOwner`, `ReleaseCapture`; events `KeyDown`, `KeyUp`, `Text`, `MouseDown`, `MouseUp`, `MouseDoubleClick`, `MouseMove`, `MouseWheel`, `FocusChanged`, `CaptureChanged` |
 | `Frame.lua` | `Lumen.Frame` | events `Input`, `Update`, `PreRender` (payload `DeltaSeconds`, `Alpha`) |
 | `Runtime.lua` | `Lumen.Runtime` | `GetLoopSettings`, `SetLoopSettings` |
-| `Debug.lua` | `Lumen.Debug` | `GetStats`, `GetStat( "Frame.FrameRate" )`, `FindStats { Names = { "Memory.*" } }`, `DisplayInfo { Level = 0..4, Names = { "Load.*" } }` (on screen: `modules/DevConsole.md`); events `Sampled` (every 0.25 s), `DisplayChanged`. A value with no source is `nil`, never 0 |
+| `Debug.lua` | `Lumen.Debug` | `GetStats`, `GetStat( "Frame.FrameRate" )`, `FindStats { Names = { "Memory.*" } }`, `DisplayInfo { Level = 0..4, Names = { "Load.*" } }` (on screen: `modules/DevConsole.md`), `SetStat`, `StartCapture`, `StopCapture` (see "Measure a mod" below), `UnregisterOwner`; events `Sampled` (every 0.25 s), `DisplayChanged`, `CaptureFinished`. A value with no source is `nil`, never 0 |
 | `Scripting.lua` | `Lumen.Scripting` | `Execute`, `RunFile`, `Complete`, `GetPrompt`, `ListLanguages`, `UnregisterOwner`; events `ModFailed`, `AttachedModChanged` |
 | `Mod.lua` | `Lumen.Mod` | `List`, `New`, `Load`, `Unload`, `Reload`, `GetDirectory`, `Attach`, `Detach`, `Grant` |
 
@@ -215,6 +215,65 @@ Larger mods split code across files in the mod directory and `require` them
 (`Examples/PathTracingGame/Private/Mods/PathTracingProps/` has `Main.lua`,
 `Scene.lua`, `Props.lua`, `Console.lua`). `PathTracingProps/Console.lua` is a
 plain Lua module exposing scene functions; it is not a console command registry.
+
+### Measure a mod
+
+A mod publishes its own numbers with `Debug.SetStat`, and records them with those of the engine:
+
+```lua
+-- mod.toml
+-- Name = "Boss"
+-- Capabilities = ["Debug.SetStat", "Debug.StartCapture", "Debug.CaptureFinished"]
+
+local Enemies = 12
+
+local function ShowEnemies ()
+    Lumen.Debug.SetStat { Name = "Enemies", Value = Enemies }
+end
+
+function OnLoad ()
+    ShowEnemies()
+    Lumen.Debug.CaptureFinished:Subscribe( function( Result )
+        local FrameRate = Result.Summary["Frame.FrameRate"]
+        if FrameRate then
+            print( string.format( "%.0f images/s on average, %.0f at worst", FrameRate.Mean, FrameRate.Min ) )
+        end
+        print( Result.File or "The capture was not written" )
+    end )
+    Lumen.Debug.StartCapture { Name = "Boss", Seconds = 30, Names = { "Frame.*", "Load.*", "Custom.*" } }
+end
+
+-- Call it when the number changes, not at every frame.
+function OnEnemyKilled ()
+    Enemies = Enemies - 1
+    ShowEnemies()
+end
+```
+
+From the console, the number is a statistic like any other:
+
+```lua
+Lumen.Debug.GetStat( "Custom.Mod.Boss.Enemies" )               -- 12
+Lumen.Debug.DisplayInfo { Level = 1, Names = { "Custom.*" } }  -- on screen, under the frame rate
+Lumen.Debug.StopCapture {}                                     -- before the 30 seconds are over
+```
+
+- A name is one word: letters, digits, `_`, `-`. Ending with `Milliseconds`, `Percent` or `Bytes`, it is displayed with that
+  unit. `Value = nil` keeps the name without a value. The numbers of a mod go away when it is unloaded.
+- The capture is `Captures/Boss.json`, next to the executable. A capture replaces the file of the same name, and only one
+  runs at a time. It holds one value per sample in `Series`, `null` where there was none:
+
+```json
+{
+  "Name": "Boss",
+  "Period": 0.25,
+  "Seconds": [ 0.25, 0.5 ],
+  "Series": { "Frame.FrameRate": [ 143.8, 141.2 ], "Load.Bottleneck": [ "Gpu", "Gpu" ], "Custom.Mod.Boss.Enemies": [ 12, 11 ] },
+  "Summary": { "Frame.FrameRate": { "Min": 141.2, "Max": 143.8, "Mean": 142.5, "Median": 142.5, "P95": 143.8 } }
+}
+```
+
+  `Summary` also has `P99`, `StdDev` and `CoefficientOfVariation`. It covers numbers only, and ignores the gaps.
 
 ## 5. Using the in-game developer console (`Source/DevConsole/`)
 

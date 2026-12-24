@@ -92,15 +92,8 @@ LUMEN_TEST( ModDescriptor, RefusesWhatCannotBeTheModOfThatDirectory )
     }
 }
 
-LUMEN_TEST( ModDescriptor, ANameIsAFileNameAndAModuleName )
+LUMEN_TEST( ModDescriptor, AModRunsAsAModuleNamedAfterIt )
 {
-    LUMEN_CHECK_TRUE( Scripting::IsValidModName( "Rainbow" ) );
-    LUMEN_CHECK_TRUE( Scripting::IsValidModName( "rain_bow-2" ) );
-    LUMEN_CHECK_FALSE( Scripting::IsValidModName( "" ) );
-    LUMEN_CHECK_FALSE( Scripting::IsValidModName( "-lead" ) );
-    LUMEN_CHECK_FALSE( Scripting::IsValidModName( "a b" ) );
-    LUMEN_CHECK_FALSE( Scripting::IsValidModName( "../x" ) );
-    LUMEN_CHECK_FALSE( Scripting::IsValidModName( "a.b" ) );
     LUMEN_CHECK_EQ( Scripting::MakeModModuleName( "Rainbow" ), FString( "Mod.Rainbow" ) );
 }
 

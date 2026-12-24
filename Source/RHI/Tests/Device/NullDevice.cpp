@@ -679,6 +679,7 @@ Lumen::RHI::Tests::FNullDevice::CreateQueryPool ( const FRHIQueryPoolDesc &InDes
         return MakeUnexpected<FRHIError>( MakeRHIUnsupported( ERHIErrorCondition::Query, "Query type was not negotiated" ) );
     }
     TSharedRef<FNullQueryPool> Result = MakeShared<FNullQueryPool>( InDesc, Desc.FaultPlan, NextObjectId() );
+    Result->SetNextValue( Desc.FirstQueryValue );
     TrackObject( *Result );
     return Result;
 }

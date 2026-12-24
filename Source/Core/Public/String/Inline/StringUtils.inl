@@ -99,6 +99,20 @@ constexpr Lumen::Bool Lumen::IsAsciiIdentifierChar ( const AnsiChar InCharacter 
 
 /* */
 
+constexpr Lumen::Bool Lumen::IsPlainName ( const FStringView InName ) noexcept
+{
+    for ( const AnsiChar Character : InName )
+    {
+        if ( not IsAlphaNumeric( Character ) and Character != '_' and Character != '-' )
+        {
+            return false;
+        }
+    }
+    return not InName.empty() and InName.front() != '-';
+}
+
+/* */
+
 constexpr Lumen::USize Lumen::SkipWhitespace ( const FStringView InSource, USize InOffset ) noexcept
 {
     while ( InOffset < InSource.size() and IsSpace( InSource[InOffset] ) ) /** NOLINT */

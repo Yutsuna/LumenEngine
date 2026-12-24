@@ -106,6 +106,20 @@ LUMEN_TEST( FRenderGpuTimer, LateTimestampsAreReadTheNextTime )
     LUMEN_CHECK_EQ( Fixture.Collect( 1ULL ), 1ULL );
 }
 
+LUMEN_TEST( FRenderGpuTimer, ATimestampTheBackendGaveUpOnIsNotATime )
+{
+    RHI::Tests::FNullDeviceDesc Desc;
+    Desc.FirstQueryValue = 0ULL;
+    FTimerFixture Fixture( Desc );
+    Fixture.Submit( 1ULL );
+    LUMEN_CHECK_EQ( Fixture.Collect( 1ULL ), 0ULL );
+    LUMEN_CHECK_EQ( Fixture.Status.GpuBusyNanoseconds, 0ULL );
+
+    Fixture.Submit( 2ULL );
+    LUMEN_CHECK_EQ( Fixture.Collect( 2ULL ), 1ULL );
+    LUMEN_CHECK_EQ( Fixture.Status.GpuBusyNanoseconds, 1ULL );
+}
+
 LUMEN_TEST( FRenderGpuTimer, AFrameThatWasNotSubmittedLeavesNothingBehind )
 {
     FTimerFixture Fixture;
