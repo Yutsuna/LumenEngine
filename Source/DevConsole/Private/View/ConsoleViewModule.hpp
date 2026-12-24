@@ -15,8 +15,6 @@
 
 #include <Errors/RuntimeError.hpp>
 
-#include <Renderer/Execution/RenderFrameTypes.hpp>
-
 #include <Services/ConsoleService.hpp>
 #include <Services/InputService.hpp>
 
@@ -32,6 +30,7 @@
 #include <View/ConsoleLineEditor.hpp>
 #include <View/ConsolePainter.hpp>
 #include <View/ConsoleScrollback.hpp>
+#include <View/ViewCanvas.hpp>
 
 namespace Lumen
 {
@@ -75,9 +74,11 @@ namespace DevConsole
         void Open () noexcept;
         void Close () noexcept;
 
-        /** @brief Acquires the font and builds the painter when absent or at another content scale. */
+        /**
+         * @brief Builds the painter when it is absent or the content scale changed.
+         * @return Whether there is one to draw with.
+         */
         [[nodiscard]] Bool EnsurePainter () noexcept;
-        [[nodiscard]] TOptional<FConsolePainter> BuildPainter () noexcept;
 
         /** @brief One key of the open console. */
         void HandleKey ( const FInputKeyDown &InKey ) noexcept;
@@ -106,15 +107,12 @@ namespace DevConsole
         FConsoleLineEditor Editor;
         FConsoleHistoryBrowser History;
         FConsoleCurtain Curtain;
+        FViewCanvas Canvas;
         TOptional<FConsolePainter> Painter;
         FConsoleCompletionBrowser Completion;
-        FString Prompt = FConsolePrompt{}.Text;
-        FRenderExtent3D Extent{};
+        FString Prompt           = FConsolePrompt{}.Text;
         Float64 BlinkSeconds     = 0.0;
-        Float32 ContentScale     = 1.0F;
-        Float32 PainterScale     = 1.0F;
         UInt32 SwallowTextFrames = 0U; /**< How long the text of the key that toggled the console may still come. */
-        Bool bPainterFailed      = false;
         Bool bChanged            = false;
         Bool bCaretVisible       = true;
     };

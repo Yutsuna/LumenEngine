@@ -2,17 +2,19 @@
 
 - **Type:** `Plugin` (static library linked whole into the games listing it in `Plugins`;
   `Source/DevConsole/meson.build`). No `Public/` directory: nothing links against it.
-- **Depends:** Core, Runtime, `UI` (the view) and `Scripting` (the REPL). `enable_console` requires
+- **Depends:** Core, Runtime, `UI` (the views) and `Scripting` (the REPL). `enable_console` requires
   `enable_script_bridge`; the incompatible combination is a configure error.
 - **Status:** built. Option `enable_console` (`meson.options`, default true) adds the module to
   `ModuleNames` after `Scripting` and to `LumenGameDefinition`'s `Plugins`.
-- **Role:** the developer console, as two engine modules that share the topics of
-  `Runtime/Public/Services/ConsoleService.hpp`:
+- **Role:** the developer console and the debug display, as three engine modules that only talk through the topics
+  of `Runtime/Public/Services/{ConsoleService,DebugService}.hpp`:
   - the **provider** (`FDevConsoleModule`, plugin `DevConsole`) answers `Console.Execute`, `Complete`,
     `History` and `SetTheme`, publishes `Console.Output`, and advertises the retained `PromptChanged` and
     `ThemeChanged` state. It owns no command or variable registry;
   - the **view** (`FConsoleViewModule`, plugin `DevConsoleView`) is the drop-down curtain: it edits Lua,
-    sends it to `Execute`, follows `ThemeChanged` and draws what `Output` says.
+    sends it to `Execute`, follows `ThemeChanged` and draws what `Output` says;
+  - the **debug display** (`FDebugDisplayModule`, plugin `DebugDisplay`) shows the statistics `Debug.DisplayInfo` asks
+    for, in the top right corner. It is a client of the `Debug` service like any script.
 
   `Scripting` starts before `DevConsole` through their plugin dependency. The provider also works headless.
 
@@ -49,11 +51,11 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `bEnabled` | `true` | `false`: the provider answers nothing. |
+| `bEnabled` | `true` | `false`: the provider answers nothing and the curtain never opens. The debug display stays: its level belongs to `Debug.DisplayInfo`. |
 | `HistoryLines` | `256` | Executed lines kept for `Console.History`; `0` keeps none. |
 | `LogQueueCapacity` | `1024` | Log messages waiting for the next frame; the excess is dropped and counted. |
 | `HistoryFile` | empty | Where the history is kept between runs (loaded at start, saved at stop); empty keeps it in memory. |
-| `Theme` | `Latte` | Initial Catppuccin flavor of the view: `Latte`, `Frappe`, `Macchiato` or `Mocha` (case-insensitive; an unknown name fails the start). `Console.SetTheme` changes it live. |
+| `Theme` | `Latte` | Initial Catppuccin flavor of the console and of the debug display: `Latte`, `Frappe`, `Macchiato` or `Mocha` (case-insensitive; an unknown name fails the start). `Console.SetTheme` changes it live. |
 | `ToggleKeys` | `["GraveAccent"]` | Keys that open and close the view, by **physical** position: the key above Tab on any layout (`²` in AZERTY, `` ` `` in QWERTY). |
 | `ScrollbackLines` | `2048` | Output lines the view keeps; the oldest go first. |
 
@@ -74,7 +76,34 @@ Nested executions are bounded. The view and the log sink are unchanged by script
   bytes, truncated on a UTF-8 boundary, no allocation); `TakeDroppedCount` reports overflow.
 - `Console/ConsoleFormat`: `FormatConsoleValue` (strings raw, containers as indented JSON).
 
-## The view (`Source/DevConsole/Private/View/`)
+## The debug display (`Source/DevConsole/Private/View/`)
+
+`Lumen.Debug.DisplayInfo { Level = 1 }`, or `--DebugConfig.DisplayLevel=1` at start. Each level answers one question
+and keeps the lines of the previous ones; 0 hides the display. `Names` adds statistics to the level, with the same
+patterns as `Debug.FindStats`.
+
+| Level | Question | Lines |
+| --- | --- | --- |
+| 1 | Is it smooth? | `2560x1440 \| PathTracing`, `FPS 143.8 \| 6.95 ms`, `Tick 412 Hz \| 2.43 ms` |
+| 2 | What limits it? | `Main 2.4 ms`, `CPU 23 %` |
+| 3 | What fills up? | `RAM 0.8 / 32.0 GB` |
+| 4 | What does the engine hold, and lose? | `Worlds 1 \| Actors 87 \| Entities 64 \| Meshes 61`, `Draws 63/frame \| Proxies 61`, `Services 14 \| Topics 61 \| Modules 17`, `Lost: commands 0 \| proxies 0 \| render requests 0` |
+
+A statistic without a value is left out, never written 0. Memory is in the theme's `Warning` color from 85 % of its
+capacity and in `Error` from 95 %; any loss is in `Error`.
+
+- `DebugDisplayText`: `MakeDebugDisplayLines`, from statistics, a level and named values to lines and their severity.
+  Pure, and the only place that writes units: a named statistic gets the one its name ends with (`Milliseconds`,
+  `Percent`, `Bytes`). **Adding a line is adding it here, to one level.**
+- `DebugDisplayPainter`: the box and its text, aligned on the right edge so that it does not move with the figures.
+- `DebugDisplayModule`: draws on `Debug.Sampled`, `Debug.DisplayChanged`, `Window.Metrics` and `Console.ThemeChanged`,
+  never per frame. Its layer (`DebugDisplay`, order 900) is under the console's (1000). Hidden or headless, it asks for
+  no statistic, no font and has no layer.
+- **Cost when shown:** any overlay layer registers the UI post feature, and `FRenderFrameLoop` then stops giving the
+  GPU a frame ahead (`GetBlockingValue`). The figures of the display include that cost, under 1 % on a path traced
+  scene limited by the GPU (Release, 2560x1440, level 4 against hidden).
+
+## The console view (`Source/DevConsole/Private/View/`)
 
 `FConsoleViewModule` only wires the pieces below; each of them is pure and tested alone.
 
@@ -93,9 +122,11 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 - `ConsoleTextLayout`: counting cells and wrapping UTF-8 text.
 - `ConsoleStyle`: maps a `UI::FColorTheme` to the console's color roles (`FConsoleTheme`) and groups the layout
   metrics (`FConsoleMetrics`: curtain share, margins, caret and scroll-bar widths, suggestion box);
-  `MakeConsoleStyle` defaults to `UI::Themes::CatppuccinMocha`. `ConsoleViewModule` resolves the current
-  `Theme` flavor to a built-in theme: the configured initial value, updated live by `ThemeChanged` (the
+  `MakeConsoleStyle` defaults to `UI::Themes::CatppuccinMocha`. `ResolveConsoleTheme` gives the built-in theme of a
+  flavor to both views: the configured initial value, updated live by `ThemeChanged` (the
   painter swaps its style without refetching the font; a closed view uses the new flavor at its next opening).
+- `ViewCanvas`: what both views lay out on. It follows `Window.Metrics` (logical size, content scale) and acquires the
+  overlay font again only when the scale changed; a refused font is logged once and asked again when the window changes.
 - `ConsolePainter`: lays the scene out with `UI::FOverlayBuilder` (output, scroll bar, input line, caret,
   suggestions) over 40 % of the logical window, using the logical metrics of its `FConsoleStyle` (vertical
   curtain and input gradients as single quads, accent-to-secondary edge). The suggestion box shows the candidate
@@ -117,7 +148,10 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 
 `View/`: one suite per piece of the view (including `ConsoleCompletionBrowserTests.cpp`), `ConsoleStyleTests.cpp`
 (theme role mapping, default style, every flavor), and `ConsoleViewModuleTests.cpp`, the view on a headless bus
-against a played console, overlay and input.
+against a played console, overlay and input. The debug display: `DebugDisplayTextTests.cpp` (the exact lines of each
+level, missing values, thresholds, units), `DebugDisplayPainterTests.cpp` (fixed right edge, box, colors) and
+`DebugDisplayModuleTests.cpp` (hidden costs nothing, one draw per sample, resize, content scale, theme, refused font,
+then a real headless run). `ViewTestFont.hpp` bakes the packaged font for them.
 
 `Console/`: history, log sink and completion unit tests; `RuntimeSettingsTests.cpp` drives the loop settings and
 the `Lumen.Debug` requests of the real Runtime through Lua and checks the services remain available without a

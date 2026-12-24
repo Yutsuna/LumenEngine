@@ -69,8 +69,8 @@
   `DebugConfig.SamplePeriod` (0.25 s). **Names are the fields**: adding a statistic is adding a `TOptional` field, there
   is no metric registry. **A value with no source is empty, never 0**: no frame rate headless, no average before the
   first period is over. `FrameRate` counts the images presented, `TickRate` the turns of the loop.
-  `Debug.DisplayInfo` validates a level (0 hides, up to `MaxDebugDisplayLevel`) and returns what is applied; a view
-  follows the retained `Debug.DisplayChanged`. The start level is `DebugConfig.DisplayLevel`
+  `Debug.DisplayInfo` validates a level (0 hides, up to `MaxDebugDisplayLevel`) and returns what is applied; the view
+  of `DevConsole` follows the retained `Debug.DisplayChanged`. The start level is `DebugConfig.DisplayLevel`
   (`--DebugConfig.DisplayLevel=4`).
 - `Errors/RuntimeError.hpp`: structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).

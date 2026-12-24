@@ -53,9 +53,11 @@
 ---@class LumenDebugStatsFilter
 ---@field Names? string[] # "Frame.FrameRate", "Memory.*"; everything by default
 
+-- Each level keeps the lines of the previous ones: 1 is it smooth, 2 what limits it, 3 what fills up,
+-- 4 what the engine holds and loses.
 ---@class LumenDebugDisplay
 ---@field Level? number # 0 hides the display, up to 4
----@field Names? string[] # Statistics to add to the level
+---@field Names? string[] # Statistics to add to the level: "Frame.WorstTickMilliseconds", "Load.*"
 
 local Ns = {}
 

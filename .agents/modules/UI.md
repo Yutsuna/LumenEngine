@@ -1,7 +1,7 @@
 # Module: UI
 
 - **Type:** `Plugin` (static library linked whole into the games listing it in `Plugins`;
-  `Source/UI/meson.build`). It has a `Public/` directory: another plugin (the view of `DevConsole`)
+  `Source/UI/meson.build`). It has a `Public/` directory: another plugin (the views of `DevConsole`)
   builds frames with it and lists `UI` in its `Depends`.
 - **Depends:** Core, Renderer, Runtime, ShaderCompiler, Shaders (the overlay program) and Content
   (the font). External dependency: FreeType (`freetype2` through pkg-config; `mingw-w64-ucrt-x86_64-freetype`
@@ -93,18 +93,9 @@ accumulation history.
   `Reset`.
 - `OverlayLayerStackTests`: order, ties, replacement, index and draw rebasing, removal.
 - `OverlayRenderFeatureTests`: a real renderer on the headless OpenGL device, read back pixel by pixel:
-<<<<<<< Updated upstream
-  rectangles, premultiplied blending, scissor, gradient interpolation, text confined to its cells, a live atlas
-  generation replacement and an empty frame. OpenGL reads the target back bottom row first: the tests flip it.
-=======
-<<<<<<< Updated upstream
-  rectangles, premultiplied blending, scissor, text confined to its cells, an empty frame. OpenGL reads the
-  target back bottom row first: the tests flip it.
-=======
-  rectangles, premultiplied blending over what lies behind, text leaving its background intact, scissor, gradient interpolation, text confined to its cells, a live atlas
-  generation replacement and an empty frame. OpenGL reads the target back bottom row first: the tests flip it.
->>>>>>> Stashed changes
->>>>>>> Stashed changes
+  rectangles, premultiplied blending over what lies behind, text leaving its background intact, scissor, gradient
+  interpolation, text confined to its cells, a live atlas generation replacement and an empty frame. OpenGL reads
+  the target back bottom row first: the tests flip it.
 - `OverlayModuleTests`: a real headless run: the post feature is registered with the first layer and released
   with the last (probed through the renderer's unique post-feature names), font acquisition, a disabled
   config.
@@ -118,3 +109,5 @@ accumulation history.
   that very atlas and generation. Do not bake a second one for the same font.
 - Overlay inputs are logical UI units and frames are physical. A producer reacts to `Window.Metrics` changes by
   submitting a new frame; the feature never stretches an old logical layout.
+- A producer that skipped a scale change while hidden must still reacquire the font, even when the scale came back:
+  another producer may have had the atlas baked again, and a layer of an older generation is not drawn.
