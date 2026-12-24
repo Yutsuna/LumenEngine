@@ -99,6 +99,7 @@ condition variables, locks, the HAL and the algorithms).
 | Replace every occurrence in a text | hand-rolled `find`/`replace` loop | `ReplaceAll( Text, Pattern, Replacement )` (`String/StringUtils.hpp`) |
 | Case-insensitive compare / prefix | hand-rolled `tolower` loop | `EqualsIgnoreCase` / `StartsWithIgnoreCase` (`String/StringUtils.hpp`) |
 | Build a list or lines of text | hand-rolled separator flag | `JoinStrings` / `AppendSeparated` / `AppendLine` (`String/StringUtils.hpp`) |
+| Name from a script used as a file or a path segment | hand-rolled character check | `IsPlainName` (`String/StringUtils.hpp`) |
 | Decode UTF-8 / UTF-16 | hand-rolled decoder | `DecodeUTF8` / `DecodeUTF16`, `AppendUTF8` to encode (`String/StringUtils.hpp`) |
 | Dotted path or `Name=Value` tokens | hand-rolled split | `Parser::FindPath` / `AssignPath` / `ReadAssignments` (`Parser/ParserPath.hpp`) |
 | Dependency order | hand-rolled Kahn or DFS | `Algo::TopologicalSort` (`Algo/TopologicalSort.hpp`) |
