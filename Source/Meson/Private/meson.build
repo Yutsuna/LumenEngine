@@ -257,15 +257,15 @@ foreach ModuleDefinition : ModuleDefinitions
 
             ShaderPairParts += '{"name":"@0@","vertex":"@1@/@2@","pixel":"@1@/@3@"}'.format(
                 ShaderStem,
-                ModuleName + ShaderCopyDirSuffix,
+                ModuleName + ModuleResourceDirSuffix,
                 FileSystem.name(ShaderProgram.get('Vertex').full_path()),
                 FileSystem.name(ShaderProgram.get('Pixel').full_path()),
             )
             ShaderCopyCommand += [
                 ShaderProgram.get('Vertex'),
-                meson.current_build_dir() / (ModuleName + ShaderCopyDirSuffix) / FileSystem.name(ShaderProgram.get('Vertex').full_path()),
+                meson.current_build_dir() / (ModuleName + ModuleResourceDirSuffix) / FileSystem.name(ShaderProgram.get('Vertex').full_path()),
                 ShaderProgram.get('Pixel'),
-                meson.current_build_dir() / (ModuleName + ShaderCopyDirSuffix) / FileSystem.name(ShaderProgram.get('Pixel').full_path()),
+                meson.current_build_dir() / (ModuleName + ModuleResourceDirSuffix) / FileSystem.name(ShaderProgram.get('Pixel').full_path()),
             ]
         endforeach
 
