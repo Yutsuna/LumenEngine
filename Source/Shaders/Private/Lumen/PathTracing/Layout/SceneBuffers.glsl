@@ -6,6 +6,7 @@
 #ifndef LUMEN_PT_LAYOUT_SCENE_BUFFERS_GLSL
 #define LUMEN_PT_LAYOUT_SCENE_BUFFERS_GLSL
 
+#include <Lumen/Material/Surface.glsl>
 #include <Lumen/PathTracing/Layout/Contract.glsl>
 
 /**
@@ -48,22 +49,6 @@ struct FPackedNormal
 {
     vec3 Normal;
     float Padding;
-};
-
-/**
- * @struct FPackedSurface
- * @brief Principled surface, 48 bytes.
- */
-struct FPackedSurface
-{
-    vec3 BaseColor;
-    float Metallic;
-    vec3 Emission;
-    float EmissionStrength;
-    float Roughness;
-    float Transmission;
-    float Ior;
-    float Clearcoat;
 };
 
 /**

@@ -9,20 +9,20 @@
  *          through sampling and carries no pdf.
  */
 
-#ifndef LUMEN_PT_MATERIAL_BSDF_GLSL
-#define LUMEN_PT_MATERIAL_BSDF_GLSL
+#ifndef LUMEN_MATERIAL_BSDF_GLSL
+#define LUMEN_MATERIAL_BSDF_GLSL
 
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Random/Pcg.glsl>
 #include <Lumen/Sampling/Hemisphere.glsl>
 
-#include <Lumen/PathTracing/Material/BsdfSample.glsl>
-#include <Lumen/PathTracing/Material/Fresnel.glsl>
-#include <Lumen/PathTracing/Material/Ggx.glsl>
-#include <Lumen/PathTracing/Material/Lobes.glsl>
-#include <Lumen/PathTracing/Scene/Hit.glsl>
-#include <Lumen/PathTracing/Scene/Surface.glsl>
+#include <Lumen/Geometry/HitPoint.glsl>
+#include <Lumen/Material/BsdfSample.glsl>
+#include <Lumen/Material/Fresnel.glsl>
+#include <Lumen/Material/Ggx.glsl>
+#include <Lumen/Material/Lobes.glsl>
+#include <Lumen/Material/Surface.glsl>
 
 /**
  * Glossy lobes sharper than this alpha are treated like mirrors by next-event estimation: a light sample
@@ -176,4 +176,4 @@ vec3 BsdfDemodulationAlbedo ( const FSurface InSurface, const float InCosView )
     return max( Albedo, vec3( BsdfMinDemodulationAlbedo ) );
 }
 
-#endif // LUMEN_PT_MATERIAL_BSDF_GLSL
+#endif // LUMEN_MATERIAL_BSDF_GLSL

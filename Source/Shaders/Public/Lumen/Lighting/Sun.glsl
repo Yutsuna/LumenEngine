@@ -3,12 +3,12 @@
  * @brief The sun as a uniformly emitting disc at infinity.
  */
 
-#ifndef LUMEN_PT_LIGHTING_SUN_GLSL
-#define LUMEN_PT_LIGHTING_SUN_GLSL
+#ifndef LUMEN_LIGHTING_SUN_GLSL
+#define LUMEN_LIGHTING_SUN_GLSL
 
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/PathTracing/Lighting/LightSample.glsl>
+#include <Lumen/Lighting/LightSample.glsl>
 #include <Lumen/Random/Pcg.glsl>
 #include <Lumen/Sampling/Cone.glsl>
 
@@ -73,4 +73,4 @@ bool SampleSun ( inout FRng InOutRng, out FLightSample OutSample )
     return true;
 }
 
-#endif // LUMEN_PT_LIGHTING_SUN_GLSL
+#endif // LUMEN_LIGHTING_SUN_GLSL

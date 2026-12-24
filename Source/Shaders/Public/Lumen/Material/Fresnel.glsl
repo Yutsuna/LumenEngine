@@ -3,8 +3,8 @@
  * @brief Fresnel reflectance for conductors and dielectrics.
  */
 
-#ifndef LUMEN_PT_MATERIAL_FRESNEL_GLSL
-#define LUMEN_PT_MATERIAL_FRESNEL_GLSL
+#ifndef LUMEN_MATERIAL_FRESNEL_GLSL
+#define LUMEN_MATERIAL_FRESNEL_GLSL
 
 #include <Lumen/Core/Math.glsl>
 
@@ -43,4 +43,4 @@ float FresnelDielectric ( const float InCosIncident, const float InRelativeIor )
     return 0.5 * ( Square( Parallel ) + Square( Perpendicular ) );
 }
 
-#endif // LUMEN_PT_MATERIAL_FRESNEL_GLSL
+#endif // LUMEN_MATERIAL_FRESNEL_GLSL

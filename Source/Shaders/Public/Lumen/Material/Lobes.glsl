@@ -12,18 +12,18 @@
  *          anisotropy, no multiple-scattering compensation of the GGX lobes.
  */
 
-#ifndef LUMEN_PT_MATERIAL_LOBES_GLSL
-#define LUMEN_PT_MATERIAL_LOBES_GLSL
+#ifndef LUMEN_MATERIAL_LOBES_GLSL
+#define LUMEN_MATERIAL_LOBES_GLSL
 
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Random/Pcg.glsl>
 
-#include <Lumen/PathTracing/Material/BsdfSample.glsl>
-#include <Lumen/PathTracing/Material/Fresnel.glsl>
-#include <Lumen/PathTracing/Material/Ggx.glsl>
-#include <Lumen/PathTracing/Scene/Hit.glsl>
-#include <Lumen/PathTracing/Scene/Surface.glsl>
+#include <Lumen/Geometry/HitPoint.glsl>
+#include <Lumen/Material/BsdfSample.glsl>
+#include <Lumen/Material/Fresnel.glsl>
+#include <Lumen/Material/Ggx.glsl>
+#include <Lumen/Material/Surface.glsl>
 
 const float BsdfCoatIor       = 1.5;
 const float BsdfCoatRoughness = 0.05;
@@ -119,4 +119,4 @@ FBsdfSample BsdfSampleGlass ( const FHitPoint InPoint, const FSurface InSurface,
     return Sample;
 }
 
-#endif // LUMEN_PT_MATERIAL_LOBES_GLSL
+#endif // LUMEN_MATERIAL_LOBES_GLSL

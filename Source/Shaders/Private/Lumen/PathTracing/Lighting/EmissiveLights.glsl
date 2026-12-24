@@ -11,7 +11,7 @@
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Random/Pcg.glsl>
 
-#include <Lumen/PathTracing/Lighting/LightSample.glsl>
+#include <Lumen/Lighting/LightSample.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
 
 /**

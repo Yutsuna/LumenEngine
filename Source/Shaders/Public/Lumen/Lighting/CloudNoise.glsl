@@ -4,8 +4,8 @@
  *        because a ray toward the sky or the sun would otherwise spend more on the clouds than on the scene.
  */
 
-#ifndef LUMEN_PT_LIGHTING_CLOUD_NOISE_GLSL
-#define LUMEN_PT_LIGHTING_CLOUD_NOISE_GLSL
+#ifndef LUMEN_LIGHTING_CLOUD_NOISE_GLSL
+#define LUMEN_LIGHTING_CLOUD_NOISE_GLSL
 
 #include <Lumen/Noise/GradientNoise.glsl>
 
@@ -24,4 +24,4 @@ float EvaluateCloudRank ( const vec2 InCells )
     return 1.0 / ( 1.0 + exp( -CloudsLogisticSlope * Standardised ) );
 }
 
-#endif // LUMEN_PT_LIGHTING_CLOUD_NOISE_GLSL
+#endif // LUMEN_LIGHTING_CLOUD_NOISE_GLSL

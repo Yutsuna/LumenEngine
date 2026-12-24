@@ -6,13 +6,13 @@
  *          shadow the sun (through next-event estimation) but do not scatter light inside themselves.
  */
 
-#ifndef LUMEN_PT_LIGHTING_CLOUDS_GLSL
-#define LUMEN_PT_LIGHTING_CLOUDS_GLSL
+#ifndef LUMEN_LIGHTING_CLOUDS_GLSL
+#define LUMEN_LIGHTING_CLOUDS_GLSL
 
+#include <Lumen/Camera/Footprint.glsl>
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/PathTracing/Integrator/Camera.glsl>
-#include <Lumen/PathTracing/Lighting/CloudNoise.glsl>
+#include <Lumen/Lighting/CloudNoise.glsl>
 
 /** Metres covered by one cell of the base noise octave. */
 const float CloudsMetresPerCell = 500.0;
@@ -117,4 +117,4 @@ vec3 CloudsRadiance ( const vec3 InDirection, const float InOpacity )
     return CloudsAlbedo * ( SunLight + Frame.Sky.ZenithRadiance );
 }
 
-#endif // LUMEN_PT_LIGHTING_CLOUDS_GLSL
+#endif // LUMEN_LIGHTING_CLOUDS_GLSL

@@ -12,12 +12,12 @@
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
 
-#include <Lumen/PathTracing/Lighting/Clouds.glsl>
+#include <Lumen/Lighting/Clouds.glsl>
+#include <Lumen/Lighting/LightSample.glsl>
+#include <Lumen/Lighting/Sun.glsl>
+#include <Lumen/Material/Bsdf.glsl>
+#include <Lumen/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Lighting/EmissiveLights.glsl>
-#include <Lumen/PathTracing/Lighting/LightSample.glsl>
-#include <Lumen/PathTracing/Lighting/Sun.glsl>
-#include <Lumen/PathTracing/Material/Bsdf.glsl>
-#include <Lumen/PathTracing/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Scene/Bvh.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>

@@ -8,8 +8,8 @@
  *          and the estimator f cos / pdf reduces to F G2 / G1( V ).
  */
 
-#ifndef LUMEN_PT_MATERIAL_GGX_GLSL
-#define LUMEN_PT_MATERIAL_GGX_GLSL
+#ifndef LUMEN_MATERIAL_GGX_GLSL
+#define LUMEN_MATERIAL_GGX_GLSL
 
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Core/Math.glsl>
@@ -148,4 +148,4 @@ vec3 GgxSampleReflection ( const vec3 InNormal, const vec3 InView, const float I
     return reflect( -InView, GgxSampleVisibleNormal( InNormal, InView, InAlpha, InOutRng ) );
 }
 
-#endif // LUMEN_PT_MATERIAL_GGX_GLSL
+#endif // LUMEN_MATERIAL_GGX_GLSL
