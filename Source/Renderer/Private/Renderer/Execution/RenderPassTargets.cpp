@@ -1,0 +1,97 @@
+/**
+ * @file RenderPassTargets.cpp
+ * @brief Implements creation of the pass textures and their barriers.
+ */
+
+#include <Renderer/Execution/RenderPassTargets.hpp>
+
+#include <RHI/Commands/IRHICommandList.hpp>
+#include <RHI/Device/IRHIDevice.hpp>
+#include <RHI/Resources/RHIResourceUsage.hpp>
+#include <RHI/Resources/RHITextureViewDesc.hpp>
+#include <RHI/Types/RHIClearValue.hpp>
+#include <RHI/Types/RHIFormatInfo.hpp>
+#include <Renderer/Execution/RenderErrorConversion.hpp>
+#include <Renderer/Frame/RenderSceneDepth.hpp>
+
+#include <utility>
+
+/**
+ * Public
+ */
+
+Lumen::RHI::FRHITextureDesc Lumen::MakeAttachmentDesc ( const RHI::FRHIExtent3D &InExtent,
+                                                        const RHI::ERHIFormat InFormat,
+                                                        const RHI::ERHISampleCount InSampleCount ) noexcept
+{
+    const TOptional<RHI::FRHIFormatInfo> Info = RHI::TryGetRHIFormatInfo( InFormat );
+    const Bool bDepth                         = Info and Info->HasDepth();
+
+    RHI::FRHITextureDesc Desc;
+    Desc.Extent      = InExtent;
+    Desc.Format      = InFormat;
+    Desc.SampleCount = InSampleCount;
+    Desc.Usage       = RHI::ERHIResourceUsage::ShaderResource;
+    if ( bDepth )
+    {
+        Desc.Usage |= RHI::ERHIResourceUsage::DepthStencil;
+        Desc.OptimizedClear = RHI::FRHIDepthStencilClearValue{ .Depth = SceneDepthClear };
+    }
+    else
+    {
+        Desc.Usage |= RHI::ERHIResourceUsage::RenderTarget;
+    }
+    return Desc;
+}
+
+/* */
+
+Lumen::TExpected<Lumen::FRenderPassTarget, Lumen::FRendererError>
+Lumen::FRenderPassTarget::Create ( RHI::IRHIDevice &InDevice, const RHI::FRHITextureDesc &InDesc ) noexcept
+{
+    LUMEN_EXPECT( CreatedTexture, InDevice.CreateTexture( InDesc ) );
+
+    RHI::FRHITextureViewDesc ViewDesc;
+    ViewDesc.Texture = CreatedTexture;
+    LUMEN_EXPECT( CreatedView, InDevice.CreateTextureView( ViewDesc ) );
+
+    FRenderPassTarget Target;
+    Target.Texture.Emplace( std::move( CreatedTexture ) );
+    Target.View.Emplace( std::move( CreatedView ) );
+    Target.State = InDesc.InitialState;
+    return Target;
+}
+
+/* */
+
+void Lumen::FRenderPassTransitions::Queue ( FRenderPassTarget &InOutTarget, const RHI::ERHIResourceState InAfter ) noexcept
+{
+    if ( InOutTarget.State == InAfter and InAfter != RHI::ERHIResourceState::UnorderedAccess )
+    {
+        return;
+    }
+    Queued.emplace_back( RHI::FRHITextureTransition{
+        .Texture          = *InOutTarget.Texture,
+        .Range            = RHI::FRHISubresourceRange{},
+        .Before           = InOutTarget.State,
+        .After            = InAfter,
+        .SourceQueue      = RHI::ERHIQueueType::Graphics,
+        .DestinationQueue = RHI::ERHIQueueType::Graphics,
+    } );
+    InOutTarget.State = InAfter;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderPassTransitions::Record ( RHI::IRHICommandList &InCommandList ) noexcept
+{
+    if ( Queued.empty() )
+    {
+        return {};
+    }
+    const RHI::FRHIExpected Recorded = InCommandList.Transition( { Queued.data(), Queued.size() } );
+    Queued.clear();
+    LUMEN_TRY( Recorded );
+    return {};
+}

@@ -40,7 +40,7 @@
   state under `Private/Renderer/Execution/`: `RendererSession` (composition and
   control plane), `RenderFrameLoop` (one frame: the only writer of
   `FRenderFrameStatus`), `RenderFrameChannel`, `RenderGpuTimer`, `RenderTarget`, `RenderPresenter`,
-  `RenderReadback`, `RenderForwardPass`, `RenderBarrierCache` and
+  `RenderReadback`, `RenderForwardPass`, `RenderBarrierCache`, `RenderPassTargets` and
   `RenderFrameResources`, each constructed through a static `Create` with a
   paired `.cpp`.
   **Frame pacing.** `RenderFrameChannel` records in two command lists that take turns. A path traced session on the
@@ -72,11 +72,41 @@
   (`FRenderBufferDesc{Size, Usage}`; `ERenderBufferUsage` Vertex/Index; CPU-writable upload memory),
   `WriteBuffer` (bounds-checked) and `WriteTexture` (one control-time staging submit; the texture ends in
   `ShaderResource`, so call it from `Initialize`/`Record` only after the in-flight frame completed, which the
-  loop guarantees). `FRenderGraphicsPipelineDesc` gained `VertexAttributes`/`VertexStride` (slot 0; empty =
-  vertex pulling as before), `Blend` (`ERenderBlendMode` Opaque/PremultipliedAlpha/Additive) and
-  `bDynamicScissor`; `ERenderFormat` gained `R8Unorm`/`RG32Float`, `ERenderLoadOp` gained `Load`.
-  `IRenderPassEncoder` gained `SetVertexBuffer`, `SetIndexBuffer` (UInt32), `SetScissor` and `DrawIndexed`.
-  `IRenderCompiledFrame::RecordPassScope` runs a caller body inside one render pass (`RecordPass` delegates to it).
+  loop guarantees). `IRenderPassEncoder` binds vertex and index buffers (UInt32 indices), sets the scissor and draws,
+  indexed or not, one or more instances. `IRenderCompiledFrame::RecordPassScope` runs a caller body inside one render pass
+  (`RecordPass` delegates to it).
+- **Pipeline state** (`Execution/RenderPipelineState.hpp`, fields of `FRenderGraphicsPipelineDesc`). The defaults draw
+  filled triangles from both sides, without depth, over what the target holds.
+
+  | Field | Default | Values and limits |
+  | --- | --- | --- |
+  | `Topology` | `TriangleList` | `PointList`, `LineList`, `LineStrip`, `TriangleList`, `TriangleStrip`. No patches: the OpenGL backend refuses them. |
+  | `VertexAttributes`, `VertexStride`, `InstanceStride` | empty, 0, 0 | Strides are in bytes. An attribute whose `Rate` is `Instance` reads the buffer bound with that rate. The stride of every rate in use must be nonzero. No attributes means vertex pulling. |
+  | `Rasterizer.Fill` | `Solid` | `Solid`, `Wireframe`, `Point`. |
+  | `Rasterizer.Cull` | `None` | `None`, `Front`, `Back`. |
+  | `Rasterizer.FrontFace` | `CounterClockwise` | Winding on the screen: `CounterClockwise`, `Clockwise`. |
+  | `Rasterizer.bDepthClip` | true | False flattens the geometry outside the near and far planes onto them. |
+  | `Rasterizer.DepthBiasConstant`, `DepthBiasSlope` | 0, 0 | In smallest steps of the depth format, and per unit of depth slope. Positive moves a reversed depth nearer. |
+  | `Depth.Format` | `Unknown` | `Unknown` for a pass without depth, else `D16Unorm` or `D32Float`. |
+  | `Depth.bTest`, `Depth.bWrite` | false, false | The test needs a format, and the write needs the test: any other combination is refused. |
+  | `Depth.Compare` | `GreaterEqual` | The eight usual functions, from `Never` to `Always`. |
+  | `Blend` | replaces the target | Factors and operation of the color and of the alpha, and the channels written. Presets: `FRenderBlendState::PremultipliedAlpha()`, `Additive()`. Applies to every color format. |
+
+  A pass declares its depth texture as `DepthWrite` (`Write`) or `DepthRead` (`Read`), and gives it to `RecordPassScope` as
+  an `FRenderDepthAttachment{View, LoadOp = Clear, StoreOp = Store, ClearDepth = 0}`. The texture must be at least as large
+  as the target. A later pass samples it as `ShaderResource`, compared by the sampler when `FRenderSamplerDesc::Compare`
+  is set. `SetVertexBuffer` takes an offset in bytes, which is also how a draw starts from a later instance.
+  Not exposed: stencil, so no combined depth and stencil format, and multisampling, which a feature could not resolve.
+- **One translation to the RHI** (`Private/Renderer/Backend/RenderRHIConversion`). `ToRHI` has one overload per public type.
+  A value the RHI does not know is an `InvalidArgument` error that names the type and the number, never a default. The feature
+  host, the forward pass and the path tracer share it, along with `CreateRHIShader`. A new public value goes there,
+  and `RenderRHIConversionTests.cpp` checks every enumerator by name.
+- **Depth convention** (`Frame/RenderSceneDepth.hpp`, the only place that states it). Depth is reversed: 1 on the near plane,
+  0 on the far plane, stored in `D32Float`, cleared to `SceneDepthClear` and tested with `SceneDepthState`. A floating point
+  depth is precise near 0, where a perspective puts everything that is far. Cameras keep the classic clip depth, in
+  [-w, w]: `ToDeviceProjection` converts it when the renderer writes the constants, so a shader applies `Projection` as is.
+  Without the conversion, a device whose clip depth is [0, w] drops everything nearer than about twice the near distance.
+  The path tracer casts rays and does not use it.
 - **Post-features:** `FRendererDesc::PostFeatures` / `FRenderer::RequestAddPostFeature` /
   `RequestRemovePostFeature` (`FRenderPostFeature{Name, Order, Feature}`). They are recorded after the main
   content (default pass, path tracing or the custom `Feature`) and before the readback, stably ordered by `Order`
@@ -88,7 +118,7 @@
 - `IRenderFeature::Resize`/`Commit` have default no-op bodies (`Inline/RenderFeature.inl`);
   features owning extent-sized resources must override `Resize` (documented on the hook).
 - `FForwardInlineConstants` (Public `RenderFrameContracts.hpp`) is the single C++
-  source of the forward inline layout (View/Projection/World, 192 bytes);
+  source of the forward inline layout (View/Projection/World, 192 bytes; `Projection` is the device one);
   `static_assert`s pin every offset and `RenderForwardPass` writes through
   `offsetof` instead of restating magic numbers. ShaderCompiler's
   `ValidateForwardShaderProgram` checks the GLSL side against the same layout.
@@ -116,7 +146,7 @@
   this also covers materials created after `Start`. Frame status exposes mesh/proxy/draw counts,
   proxy rejections and camera/forward/custom-feature availability for observable blank-frame
   diagnostics.
-- `Frame/RenderAssetTypes.hpp` (public) keeps `ERenderAssetError`, `ERenderCullMode`,
+- `Frame/RenderAssetTypes.hpp` (public) keeps `ERenderAssetError`,
   `FRenderGeometryAssetDesc`, `FRenderMaterialAssetDesc`, `FRenderAssetFailure`/
   `ERenderAssetKind` and the shared `ValidateRenderGeometry` span validator (first barrier;
   the device registry re-validates as second barrier); `FRenderGeometryAsset` and
@@ -337,7 +367,11 @@
   on a cycle it reports the first blocked pass and its first dependency.
 - Barrier state (Committed/Pending) is owned and committed in
   `Private/Renderer/Backend/RenderFeatureHost.cpp`; features declare intent only and
-  never carry transition arrays.
+  never carry transition arrays. An imported texture starts the next frame in the state its graph left it in: `Present`
+  for the target when `SetTarget` came before its `Import`, `ShaderResource` otherwise.
+- `Execution/RenderPassTargets` holds the textures of the built-in passes. `FRenderPassTarget` is a texture, its view and
+  the state it was left in; `MakeAttachmentDesc` describes a color or a depth attachment, with one or more samples; and
+  `FRenderPassTransitions` groups the state changes one command needs into a single barrier. The path tracer uses it.
 - `IRenderFeatureHost::GetCapabilities().bSoftwareAdapter` is a neutral `Bool`
   letting clients detect software adapters (e.g. to lower render resolution).
 
@@ -350,6 +384,11 @@
   `Private/Renderer/Backend/StartWithTestDevice.hpp` (`StartWithTestDevice`), which also
   accepts an optional swapchain for presentation tests. No device type appears
   in `Public/`.
+- Feature pipeline coverage: `Tests/Functional/Execution/RenderRHIConversionTests.cpp` (every public value, unknown ones
+  refused, defaults), `RenderPassTargetsTests.cpp`, `Tests/Functional/Frame/RenderSceneDepthTests.cpp` (near plane at 1, far
+  plane at 0), `Tests/Integration/Frame/FeaturePipelineTests.cpp` (pixels drawn through `FInstancedPassesFeature`: depth in
+  any order, depth shared by passes, comparison sampler, culling, blending) and `ForwardOpenGLTests.cpp` (geometry just
+  beyond the near plane). `PostFeatureHarness.hpp` returns the image a post feature draws in one call.
 - PT coverage: `Tests/Functional/Frame/PathTracingBvhTests.cpp` (builder vs brute force,
   filtering, capacity, mirror/skew normal transforms, exact normal-index mapping after dedup, packed nodes),
   `Tests/Functional/Frame/PathTracingSceneChangeTrackerTests.cpp` (transforms no mesh addresses, such

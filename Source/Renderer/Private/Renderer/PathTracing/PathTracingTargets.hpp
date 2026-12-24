@@ -9,19 +9,15 @@
 #include <Memory/Span.hpp>
 #include <RHI/Bindings/IRHIBindingLayout.hpp>
 #include <RHI/Bindings/IRHIBindingSet.hpp>
-#include <RHI/Commands/RHITransition.hpp>
 #include <RHI/Resources/IRHISampler.hpp>
-#include <RHI/Resources/IRHITexture.hpp>
-#include <RHI/Resources/IRHITextureView.hpp>
 #include <RHI/Types/RHIExtent.hpp>
 #include <RHI/Types/RHIFormat.hpp>
-#include <RHI/Types/RHIResourceState.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderPassTargets.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Templates/Array.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
-#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
@@ -151,16 +147,9 @@ namespace PathTracing
 
     private:
 
-        struct FTargetTexture final
-        {
-            TOptional<TSharedRef<RHI::IRHITexture>> Texture;
-            TOptional<TSharedRef<RHI::IRHITextureView>> View;
-            RHI::ERHIResourceState State = RHI::ERHIResourceState::Common;
-        };
-
         struct FTargetStorage final
         {
-            TArray<FTargetTexture, PTTargetCount> Textures{};
+            TArray<FRenderPassTarget, PTTargetCount> Textures{};
             TArray<TOptional<TSharedRef<RHI::IRHIBindingSet>>, PTBindingSetCount> BindingSets{};
         };
 
@@ -171,25 +160,22 @@ namespace PathTracing
 
         [[nodiscard]] static RHI::FRHIExtent3D ComputeSlotExtent ( const RHI::FRHIExtent3D &InInternalExtent ) noexcept;
 
-        [[nodiscard]] static TExpected<FTargetTexture, FRendererError>
+        [[nodiscard]] static TExpected<FRenderPassTarget, FRendererError>
         CreateTarget ( RHI::IRHIDevice &InDevice, EPTTarget InTarget, const RHI::FRHIExtent3D &InExtent ) noexcept;
 
         /** @brief Creates every per-pixel target, then the binding sets around them and InCloudNoise. */
         [[nodiscard]] static TExpected<FTargetStorage, FRendererError> Allocate ( RHI::IRHIDevice &InDevice,
                                                                                   const RHI::FRHIExtent3D &InInternalExtent,
                                                                                   const FPTTargetLayout &InLayout,
-                                                                                  FTargetTexture InCloudNoise ) noexcept;
+                                                                                  FRenderPassTarget InCloudNoise ) noexcept;
 
         [[nodiscard]] static TExpected<void, FRendererError>
         CreateBindingSets ( RHI::IRHIDevice &InDevice, const FPTTargetLayout &InLayout, FTargetStorage &InOutStorage ) noexcept;
 
-        /** @brief Queues the transition of one target for the barrier being built. */
-        void QueueTransition ( EPTTarget InTarget, RHI::ERHIResourceState InAfter ) noexcept;
-
         FPTTargetLayout Layout;
         RHI::FRHIExtent3D InternalExtent{ 1U, 1U, 1U };
         FTargetStorage Storage{};
-        TVector<RHI::FRHITransition> QueuedTransitions;
+        FRenderPassTransitions Transitions;
     };
 
 } // namespace PathTracing

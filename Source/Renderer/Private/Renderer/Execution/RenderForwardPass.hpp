@@ -12,10 +12,7 @@
 #include <RHI/Commands/RHIRenderingDesc.hpp>
 #include <RHI/Pipelines/IRHIPipeline.hpp>
 #include <RHI/Pipelines/IRHIPipelineLayout.hpp>
-#include <RHI/Pipelines/RHIRasterizerState.hpp>
 #include <RHI/Shaders/IRHIShader.hpp>
-#include <RHI/Types/RHIShaderFormat.hpp>
-#include <RHI/Types/RHIShaderStage.hpp>
 #include <Renderer/Execution/RenderBarrierCache.hpp>
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
@@ -112,20 +109,6 @@ private:
 
     explicit FRenderForwardPass ( TSharedPtr<const FRenderShaderSet> InDefaultShaderSet ) noexcept;
 
-    /** @brief Maps a neutral shader format to the private RHI format. */
-    [[nodiscard]] static RHI::ERHIShaderFormat ToRHIShaderFormat ( ERenderShaderFormat InFormat ) noexcept;
-
-    /** @brief Maps authored neutral culling to the private RHI rasterizer culling (exhaustive). */
-    [[nodiscard]] static RHI::ERHICullMode ToRHICullMode ( ERenderCullMode InCull ) noexcept;
-
-    /** @brief Creates one shader stage from the shader set bytecode and entry point. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIShader>, FRendererError>
-    CreateShader ( RHI::IRHIDevice &InDevice,
-                   RHI::ERHIShaderStage InStage,
-                   const FString &InEntryPoint,
-                   const TSpan<const Byte> InBytecode,
-                   const FRenderShaderSet &InShaders ) noexcept;
-
     /** @brief Creates the pipeline layout exposing the shared inline-constant range. */
     [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipelineLayout>, FRendererError>
     CreatePipelineLayout ( RHI::IRHIDevice &InDevice, UInt32 InInlineConstantBytes ) noexcept;
@@ -145,7 +128,7 @@ private:
                           ERenderCullMode InCull,
                           Bool bPinned ) noexcept;
 
-    /** @brief Writes the active camera view/projection matrices as inline constants. */
+    /** @brief Writes the view of the active camera and its device projection as inline constants. */
     [[nodiscard]] static RHI::FRHIExpected WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
                                                                         RHI::IRHICommandList &InCommandList ) noexcept;
 

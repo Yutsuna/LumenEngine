@@ -3,17 +3,10 @@
  * @brief Integration coverage for ordered post features and the extended extension API.
  */
 
+#include <Integration/Frame/PostFeatureHarness.hpp>
 #include <Integration/Frame/PostFeatureProbes.hpp>
-#include <Renderer/Backend/StartWithTestDevice.hpp>
-#include <Renderer/Execution/Renderer.hpp>
-
-#include <HAL/PlatformTime.hpp>
-#include <RHIOpenGL/RHIOpenGLModule.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
-#include <RHI/Device/IRHIDevice.hpp>
-#include <Rendering/RenderSnapshotStream.hpp>
-#include <Rendering/SceneExtractor.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
@@ -21,39 +14,6 @@ namespace Lumen
 
 namespace
 {
-
-    [[nodiscard]] FRendererDesc
-    MakeDesc ( FRenderSnapshotStream &InStream, const ERendererBackend InBackend, const UInt32 InSize )
-    {
-        FRendererDesc Desc;
-        Desc.SnapshotStream  = &InStream;
-        Desc.Extent          = { InSize, InSize, 1U };
-        Desc.Backend         = InBackend;
-        Desc.CommandCapacity = 16ULL;
-        Desc.ProxyCapacity   = 1ULL;
-        Desc.AssetCapacity   = 1ULL;
-        return Desc;
-    }
-
-    void RequestFrame ( FRenderer &InRenderer )
-    {
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 2.0;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            if ( InRenderer.RequestRender( 1ULL ) )
-            {
-                return;
-            }
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        LUMEN_CHECK_MSG( false, "The post feature frame was never accepted" );
-    }
-
-    [[nodiscard]] FRenderPostFeature
-    MakePost ( const FStringView InName, const Int32 InOrder, const TSharedPtr<IRenderFeature> &InFeature )
-    {
-        return { .Name = FString( InName ), .Order = InOrder, .Feature = InFeature };
-    }
 
     LUMEN_INTEGRATION_TEST( FPostFeature_Null, StartFeaturesRecordInOrderAfterEveryFrame )
     {
@@ -275,60 +235,14 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FPostFeature_OpenGL, PremultipliedQuadIsBlendedAndScissoredOverTheClearedTarget )
     {
-        const auto Module = RHIOpenGL::CreateRHIOpenGLModule();
-        LUMEN_CHECK_HAS_VALUE( Module );
-        const auto Device = ( *Module )->CreateDevice( RHI::FRHIDeviceDesc{} );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
-
-        FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
-        FSceneExtractor Extractor( Stream );
-        LUMEN_CHECK_HAS_VALUE( Extractor.Publish( { .WorldId = 92006ULL, .FrameIndex = 1ULL } ) );
-
         const TSharedPtr<FQuadPostFeature> Quad = MakeShared<FQuadPostFeature>( ERenderShaderFormat::Source );
-        FRendererDesc Desc                      = MakeDesc( Stream, ERendererBackend::OpenGL, 64U );
-        Desc.Readback                           = { 64ULL * 64ULL * 4ULL };
-        Desc.PostFeatures.push_back( MakePost( "Quad", 0, StaticCastSharedPtr<IRenderFeature>( Quad ) ) );
-
-        FRenderer Renderer;
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
-        RequestFrame( Renderer );
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 3.0;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            Renderer.SwapStatusBuffers();
-            if ( Renderer.GetStatus().ReadbackByteCount > 0ULL or Renderer.GetStatus().Result == ERenderFrameResult::RHIError )
-            {
-                break;
-            }
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        Renderer.RequestStop();
-        Renderer.Join();
-        if ( const TOptional<FRendererError> &Error = Renderer.GetLastError() )
-        {
-            LUMEN_CHECK_MSG( false, Error->Message.c_str() );
-        }
-
-        const auto Readback = Renderer.GetReadbackData();
-        LUMEN_CHECK_HAS_VALUE( Readback );
-        if ( not Readback )
-        {
-            return;
-        }
-        const auto Pixel = [&Readback] ( const USize InX, const USize InY, const USize InChannel ) -> UInt32
-        {
-            return static_cast<UInt32>( ( *Readback )[( InY * 64ULL + InX ) * 4ULL + InChannel] );
-        };
+        const FFeatureImage Image               = RenderWithPostFeature( StaticCastSharedPtr<IRenderFeature>( Quad ) );
 
         /** NOTE: Left half: two layers of half-covered red over black leave 0.75; right half stays at the clear colour. */
-        LUMEN_CHECK_TRUE( Pixel( 16ULL, 32ULL, 0ULL ) >= 186U and Pixel( 16ULL, 32ULL, 0ULL ) <= 196U );
-        LUMEN_CHECK_EQ( Pixel( 16ULL, 32ULL, 1ULL ), 0U );
-        LUMEN_CHECK_EQ( Pixel( 48ULL, 32ULL, 0ULL ), 0U );
-        LUMEN_CHECK_EQ( Pixel( 48ULL, 32ULL, 1ULL ), 0U );
+        LUMEN_CHECK_TRUE( Image.At( 16ULL, 32ULL, 0ULL ) >= 186U and Image.At( 16ULL, 32ULL, 0ULL ) <= 196U );
+        LUMEN_CHECK_EQ( Image.At( 16ULL, 32ULL, 1ULL ), 0U );
+        LUMEN_CHECK_EQ( Image.At( 48ULL, 32ULL, 0ULL ), 0U );
+        LUMEN_CHECK_EQ( Image.At( 48ULL, 32ULL, 1ULL ), 0U );
     }
 
 } // namespace

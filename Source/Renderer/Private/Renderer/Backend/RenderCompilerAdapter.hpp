@@ -15,7 +15,7 @@ namespace Lumen
 {
 
 class FRenderFeatureHost;
-struct FRenderTextureObject;
+struct FRenderPendingState;
 struct FRenderTransition;
 
 /**
@@ -27,7 +27,7 @@ class FRenderCompiledFrameAdapter final : public IRenderCompiledFrame
 public:
 
     FRenderCompiledFrameAdapter ( FRenderFeatureHost &InHost,
-                                  TVector<TSharedPtr<FRenderTextureObject>> InImports,
+                                  TVector<FRenderPendingState> InImports,
                                   TSpan<const FRenderTransition> InTransitions,
                                   FRenderGraphContext &&InContext ) noexcept;
 
@@ -48,7 +48,8 @@ public:
                                                              const FRenderTextureViewRef &InTargetView,
                                                              const FRenderExtent3D &InTargetExtent,
                                                              ERenderLoadOp InLoadOp,
-                                                             const FRenderPassBody &InBody ) noexcept override;
+                                                             const FRenderPassBody &InBody,
+                                                             const TOptional<FRenderDepthAttachment> &InDepth ) noexcept override;
 
 private:
 
@@ -60,7 +61,7 @@ private:
 private:
 
     FRenderFeatureHost &Host;
-    TVector<TSharedPtr<FRenderTextureObject>> Imports;
+    TVector<FRenderPendingState> Imports;
     TVector<FRenderTransition> Transitions;
     FRenderGraphContext Context;
 };

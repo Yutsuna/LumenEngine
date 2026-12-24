@@ -16,16 +16,16 @@
 #include <RHI/Pipelines/RHIPipelineLayoutDesc.hpp>
 #include <RHI/Pipelines/RHIPrimitiveTopology.hpp>
 #include <RHI/Pipelines/RHIVertexLayout.hpp>
-#include <RHI/Shaders/RHIShaderDesc.hpp>
-#include <RHI/Types/RHIShaderFormat.hpp>
 #include <RHI/Types/RHIShaderStage.hpp>
 
 #include <Logging/Logger.hpp>
 
+#include <Renderer/Backend/RenderRHIConversion.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderForwardPass.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
 #include <Renderer/Frame/RenderAssetRegistry.hpp>
+#include <Renderer/Frame/RenderSceneDepth.hpp>
 
 /**
  * Private
@@ -140,72 +140,6 @@ Lumen::FRenderForwardPass::FRenderForwardPass ( TSharedPtr<const FRenderShaderSe
 
 /* */
 
-Lumen::RHI::ERHIShaderFormat Lumen::FRenderForwardPass::ToRHIShaderFormat ( const ERenderShaderFormat InFormat ) noexcept
-{
-    switch ( InFormat )
-    {
-    case ERenderShaderFormat::Source:
-        return RHI::ERHIShaderFormat::Source;
-    case ERenderShaderFormat::Bytecode:
-        return RHI::ERHIShaderFormat::PortableBytecode;
-    case ERenderShaderFormat::Null:
-    default:
-        return RHI::ERHIShaderFormat::Null;
-    }
-}
-
-/* */
-
-Lumen::RHI::ERHICullMode Lumen::FRenderForwardPass::ToRHICullMode ( const ERenderCullMode InCull ) noexcept
-{
-    switch ( InCull )
-    {
-    case ERenderCullMode::None:
-        return RHI::ERHICullMode::None;
-    case ERenderCullMode::Front:
-        return RHI::ERHICullMode::Front;
-    case ERenderCullMode::Back:
-        return RHI::ERHICullMode::Back;
-    default:
-        return RHI::ERHICullMode::Back;
-    }
-}
-
-/* */
-
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIShader>, Lumen::FRendererError>
-Lumen::FRenderForwardPass::CreateShader ( RHI::IRHIDevice &InDevice,
-                                          const RHI::ERHIShaderStage InStage,
-                                          const FString &InEntryPoint,
-                                          const TSpan<const Byte> InBytecode,
-                                          const FRenderShaderSet &InShaders ) noexcept
-{
-    /**
-     * INFO: Seed the reflection with the inline-constant size declared by the shader set.
-     */
-
-    RHI::FRHIShaderReflection Reflection = {};
-    Reflection.InlineConstantBytes       = InShaders.InlineConstantBytes;
-
-    RHI::FRHIShaderDesc Desc = {
-        .Bytecode = InBytecode,
-
-        .Stage      = InStage,
-        .EntryPoint = InEntryPoint,
-        .Format     = ToRHIShaderFormat( InShaders.Format ),
-        .Reflection = std::move( Reflection ),
-    };
-
-    /**
-     * INFO: Ask the device to create the stage shader from the assembled description.
-     */
-
-    LUMEN_EXPECT( Shader, InDevice.CreateShader( Desc ) );
-    return Shader;
-}
-
-/* */
-
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout>, Lumen::FRendererError>
 Lumen::FRenderForwardPass::CreatePipelineLayout ( RHI::IRHIDevice &InDevice, const UInt32 InInlineConstantBytes ) noexcept
 {
@@ -253,8 +187,8 @@ Lumen::FRenderForwardPass::CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
           .Format     = RHI::ERHIFormat::RGB32Float,
           .Offset     = static_cast<UInt32>( offsetof( FRenderGeometryVertex, Color ) ) } );
     PipelineDesc.Topology             = RHI::ERHIPrimitiveTopology::TriangleList;
-    PipelineDesc.Rasterizer.Cull      = ToRHICullMode( InCull );
     PipelineDesc.Rasterizer.FrontFace = RHI::ERHIFrontFace::CounterClockwise;
+    LUMEN_EXPECT_INTO( PipelineDesc.Rasterizer.Cull, ToRHI( InCull ) );
     PipelineDesc.ColorFormats.push_back( RHI::ERHIFormat::RGBA8Unorm );
 
     LUMEN_EXPECT( CreatedPipeline, InDevice.CreateGraphicsPipeline( PipelineDesc ) );
@@ -296,13 +230,16 @@ Lumen::FRenderForwardPass::GetOrCreatePipeline ( RHI::IRHIDevice &InDevice,
         return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
     }
 
-    const TSpan<const Byte> VertexBytecode = { InShaderSet->VertexBytecode.data(), InShaderSet->VertexBytecode.size() };
-    const TSpan<const Byte> PixelBytecode  = { InShaderSet->PixelBytecode.data(), InShaderSet->PixelBytecode.size() };
-
-    LUMEN_EXPECT( VertexShader, CreateShader( InDevice, RHI::ERHIShaderStage::Vertex, InShaderSet->VertexEntryPoint,
-                                              VertexBytecode, *InShaderSet ) );
-    LUMEN_EXPECT( PixelShader, CreateShader( InDevice, RHI::ERHIShaderStage::Pixel, InShaderSet->PixelEntryPoint, PixelBytecode,
-                                             *InShaderSet ) );
+    LUMEN_EXPECT( VertexShader, CreateRHIShader( InDevice, { .Stage               = ERenderShaderStage::Vertex,
+                                                             .Format              = InShaderSet->Format,
+                                                             .EntryPoint          = InShaderSet->VertexEntryPoint,
+                                                             .Bytecode            = InShaderSet->VertexBytecode,
+                                                             .InlineConstantBytes = InShaderSet->InlineConstantBytes } ) );
+    LUMEN_EXPECT( PixelShader, CreateRHIShader( InDevice, { .Stage               = ERenderShaderStage::Pixel,
+                                                            .Format              = InShaderSet->Format,
+                                                            .EntryPoint          = InShaderSet->PixelEntryPoint,
+                                                            .Bytecode            = InShaderSet->PixelBytecode,
+                                                            .InlineConstantBytes = InShaderSet->InlineConstantBytes } ) );
     LUMEN_EXPECT( Layout, CreatePipelineLayout( InDevice, InShaderSet->InlineConstantBytes ) );
     LUMEN_EXPECT( CreatedPipeline, CreateGraphicsPipeline( InDevice, VertexShader, PixelShader, Layout, InCull ) );
 
@@ -324,11 +261,13 @@ Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteCameraInlineConstants (
     namespace Maths = Lumen::Maths;
 
     /**
-     * INFO: Fall back to identity matrices when no camera is active.
+     * INFO: Fall back to identity matrices when no camera is active. Either way the shaders receive the device projection:
+     *       applied as is, the one of a camera would lose the near half of its clip space.
      */
 
     const Maths::FMat4x4f ViewMatrix = InCamera != nullptr ? InCamera->View : Maths::FMat4x4f::Identity();
-    const Maths::FMat4x4f Projection = InCamera != nullptr ? InCamera->Projection : Maths::FMat4x4f::Identity();
+    const Maths::FMat4x4f Projection =
+        ToDeviceProjection( InCamera != nullptr ? InCamera->Projection : Maths::FMat4x4f::Identity() );
 
     /**
      * INFO: Pack view then projection into the bytes preceding World; the layout offsets are

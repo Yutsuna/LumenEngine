@@ -133,7 +133,7 @@ void main ()
         PipelineDesc.VertexAttributes = { { .Location = 0U, .Format = ERenderFormat::RG32Float, .Offset = 0U },
                                           { .Location = 1U, .Format = ERenderFormat::RGBA32Float, .Offset = 8U } };
         PipelineDesc.VertexStride     = sizeof( FVertex );
-        PipelineDesc.Blend            = ERenderBlendMode::PremultipliedAlpha;
+        PipelineDesc.Blend            = FRenderBlendState::PremultipliedAlpha();
         PipelineDesc.bDynamicScissor  = true;
         LUMEN_EXPECT_INTO( Pipeline, InHost.CreateGraphicsPipeline( PipelineDesc ) );
 

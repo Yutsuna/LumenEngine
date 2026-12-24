@@ -13,6 +13,7 @@
 #include <Memory/SharedPtr.hpp>
 #include <Memory/Span.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderPipelineState.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Rendering/RenderIds.hpp>
 #include <String/String.hpp>
@@ -40,19 +41,6 @@ enum class ERenderAssetError : UInt8
  */
 [[nodiscard]] RENDERER_EXPORT FRendererError ConvertError ( Internal::TErrorTag<FRendererError> InTag,
                                                             ERenderAssetError InError ) noexcept;
-
-/**
- * @enum ERenderCullMode
- * @brief Backend-neutral face culling authored by a material.
- * @details Mapped explicitly to the private RHI rasterizer state by the forward pass;
- *          never cast across the boundary.
- */
-enum class ERenderCullMode : UInt8
-{
-    None,
-    Front,
-    Back,
-};
 
 /**
  * @struct FRenderGeometrySpans
