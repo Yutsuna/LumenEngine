@@ -568,7 +568,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::ComposePlug
         Modules.begin() + static_cast<ISize>( InsertAt ),
         MakeUnique<FEngineRuntimeSettingsModule>( Bus, Config.RenderingConfig.MaxFrameRate, Config.RuntimeConfig.MaxFrameTime ) );
     Modules.insert( Modules.begin() + static_cast<ISize>( InsertAt + 1ULL ),
-                    MakeUnique<FEngineDebugModule>( Bus, Config.DebugConfig, LoopCounters ) );
+                    MakeUnique<FEngineDebugModule>( Bus, Config, LoopCounters ) );
 
     /**
      * INFO: A section nobody reads is most likely a misspelled plugin name.

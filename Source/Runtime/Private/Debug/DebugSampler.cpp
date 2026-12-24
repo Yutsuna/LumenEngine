@@ -5,6 +5,10 @@
 
 #include <Debug/DebugSampler.hpp>
 
+#include <Maths/Scalar.hpp>
+#include <Templates/Array.hpp>
+#include <Templates/Pair.hpp>
+
 /**
  * Private
  */
@@ -12,7 +16,11 @@
 namespace
 {
 
-constexpr Lumen::Float64 MillisecondsPerSecond = 1000.0;
+constexpr Lumen::Float64 MillisecondsPerSecond     = 1000.0;
+constexpr Lumen::Float64 NanosecondsPerMillisecond = 1.0e6;
+
+/** @brief Part of the time of an image from which a thread or the GPU counts as full. */
+constexpr Lumen::Float64 FullLoad = 0.85;
 
 /* */
 
@@ -48,6 +56,17 @@ Lumen::TOptional<Lumen::Float64> MeasureFrameSeconds ( const Lumen::Runtime::Int
 
 /* */
 
+/** @brief A frame status writes 0 for what it does not know. */
+void WriteKnownBytes ( const Lumen::UInt64 InBytes, Lumen::TOptional<Lumen::UInt64> &OutBytes ) noexcept
+{
+    if ( InBytes > 0ULL )
+    {
+        OutBytes.Emplace( InBytes );
+    }
+}
+
+/* */
+
 /** @brief What one reading is enough to know. */
 void WriteTotals ( const Lumen::Runtime::Internal::FDebugSample &InSample, Lumen::FDebugStats &OutStats ) noexcept
 {
@@ -77,6 +96,8 @@ void WriteTotals ( const Lumen::Runtime::Internal::FDebugSample &InSample, Lumen
         OutStats.Health.RejectedProxies.Emplace( InSample.Render->RejectedProxyCount );
         OutStats.Health.RejectedRenderCommands.Emplace( InSample.Render->RejectedCommandCount );
         OutStats.Health.DroppedSnapshots.Emplace( InSample.Render->DroppedSnapshotCount );
+        WriteKnownBytes( InSample.Render->VideoMemoryBytes, OutStats.Memory.VideoBytes );
+        WriteKnownBytes( InSample.Render->VideoMemoryTotalBytes, OutStats.Memory.VideoTotalBytes );
     }
 }
 
@@ -117,6 +138,20 @@ void WriteProcessorAverage ( const Lumen::Runtime::Internal::FDebugSample &InPre
 
 /* */
 
+/** @brief The work of one image; nothing when none was measured. */
+void WriteWorkAverage ( const Lumen::UInt64 InNanoseconds,
+                        const Lumen::UInt64 InImageCount,
+                        Lumen::TOptional<Lumen::Float64> &OutMilliseconds ) noexcept
+{
+    if ( InImageCount > 0ULL )
+    {
+        OutMilliseconds.Emplace( static_cast<Lumen::Float64>( InNanoseconds ) / static_cast<Lumen::Float64>( InImageCount ) /
+                                 NanosecondsPerMillisecond );
+    }
+}
+
+/* */
+
 void WriteRenderAverages ( const Lumen::Runtime::Internal::FDebugSample &InPrevious,
                            const Lumen::Runtime::Internal::FDebugSample &InCurrent,
                            Lumen::FDebugStats &OutStats ) noexcept
@@ -125,6 +160,8 @@ void WriteRenderAverages ( const Lumen::Runtime::Internal::FDebugSample &InPrevi
     {
         OutStats.Frame.FrameRate.Emplace( 1.0 / *FrameSeconds );
         OutStats.Frame.FrameMilliseconds.Emplace( *FrameSeconds * MillisecondsPerSecond );
+        OutStats.Frame.WorstFrameMilliseconds.Emplace( Lumen::Maths::Max( InCurrent.WorstPresentSeconds, *FrameSeconds ) *
+                                                       MillisecondsPerSecond );
     }
 
     if ( not InPrevious.Render or not InCurrent.Render )
@@ -132,16 +169,59 @@ void WriteRenderAverages ( const Lumen::Runtime::Internal::FDebugSample &InPrevi
         return;
     }
 
-    /**
-     * INFO: The timeline advances once per image the render thread submits, presented or not.
-     */
-    const Lumen::UInt64 ImageCount =
-        GetGrowth( InPrevious.Render->LastSubmittedTimeline, InCurrent.Render->LastSubmittedTimeline );
+    const Lumen::UInt64 ImageCount = GetGrowth( InPrevious.Render->RenderedFrameCount, InCurrent.Render->RenderedFrameCount );
     if ( ImageCount > 0ULL )
     {
         const Lumen::UInt64 DrawCount = GetGrowth( InPrevious.Render->DrawCallCount, InCurrent.Render->DrawCallCount );
         OutStats.Content.DrawCalls.Emplace( ( DrawCount + ImageCount / 2ULL ) / ImageCount );
     }
+    WriteWorkAverage( GetGrowth( InPrevious.Render->RenderBusyNanoseconds, InCurrent.Render->RenderBusyNanoseconds ), ImageCount,
+                      OutStats.Load.RenderThreadMilliseconds );
+    WriteWorkAverage( GetGrowth( InPrevious.Render->GpuBusyNanoseconds, InCurrent.Render->GpuBusyNanoseconds ),
+                      GetGrowth( InPrevious.Render->GpuTimedFrameCount, InCurrent.Render->GpuTimedFrameCount ),
+                      OutStats.Load.GpuMilliseconds );
+
+    /**
+     * INFO: A share of the time of one image, not of the sample: a sample holds too few slow images to be exact.
+     */
+    if ( OutStats.Load.GpuMilliseconds and OutStats.Frame.FrameMilliseconds )
+    {
+        const Lumen::Float64 Share = *OutStats.Load.GpuMilliseconds / *OutStats.Frame.FrameMilliseconds;
+        OutStats.Load.GpuPercent.Emplace( Lumen::Maths::Min( Share, 1.0 ) * 100.0 );
+    }
+}
+
+/* */
+
+/**
+ * @brief The longest work of an image, when it fills the time of that image. When none does, images wait for a cap.
+ * @return Unknown as well when one of the three works was not measured: it could be the longest.
+ */
+Lumen::EDebugBottleneck FindBottleneck ( const Lumen::FDebugStats &InStats, const Lumen::Bool bInFrameCapped ) noexcept
+{
+    const Lumen::FDebugLoadStats &Load = InStats.Load;
+    if ( not InStats.Frame.FrameMilliseconds or not Load.MainThreadMilliseconds or not Load.RenderThreadMilliseconds or
+         not Load.GpuMilliseconds )
+    {
+        return Lumen::EDebugBottleneck::Unknown;
+    }
+
+    const Lumen::TArray<Lumen::TPair<Lumen::EDebugBottleneck, Lumen::Float64>, 3> Works = { {
+        { Lumen::EDebugBottleneck::MainThread, *Load.MainThreadMilliseconds },
+        { Lumen::EDebugBottleneck::RenderThread, *Load.RenderThreadMilliseconds },
+        { Lumen::EDebugBottleneck::Gpu, *Load.GpuMilliseconds },
+    } };
+    Lumen::EDebugBottleneck Bottleneck = bInFrameCapped ? Lumen::EDebugBottleneck::FrameCap : Lumen::EDebugBottleneck::Unknown;
+    Lumen::Float64 LongestWork         = *InStats.Frame.FrameMilliseconds * FullLoad;
+    for ( const auto &[Kind, Milliseconds] : Works )
+    {
+        if ( Milliseconds >= LongestWork )
+        {
+            Bottleneck  = Kind;
+            LongestWork = Milliseconds;
+        }
+    }
+    return Bottleneck;
 }
 
 } // namespace
@@ -160,6 +240,7 @@ Lumen::FDebugStats Lumen::Runtime::Internal::MakeDebugStats ( const TOptional<FD
         WriteLoopAverages( InPrevious->Loop, InCurrent.Loop, Stats );
         WriteProcessorAverage( *InPrevious, InCurrent, Stats );
         WriteRenderAverages( *InPrevious, InCurrent, Stats );
+        Stats.Load.Bottleneck = FindBottleneck( Stats, InCurrent.bFrameCapped );
     }
     return Stats;
 }

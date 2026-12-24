@@ -28,6 +28,19 @@ namespace Lumen
 inline constexpr UInt32 MaxDebugDisplayLevel = 4U;
 
 /**
+ * @enum EDebugBottleneck
+ * @brief What keeps images from coming faster.
+ */
+enum class EDebugBottleneck : UInt8
+{
+    Unknown,  /**< Nothing measured fills the time of an image, or something could not be measured. */
+    FrameCap, /**< Everything has time left: RenderingConfig.MaxFrameRate or the screen sets the pace. */
+    MainThread,
+    RenderThread,
+    Gpu,
+};
+
+/**
  * @struct FDebugFrameStats
  * @brief Is it smooth? What reaches the screen (Frame…), and how fast the engine loop turns (Tick…).
  */
@@ -36,9 +49,10 @@ struct FDebugFrameStats final
     TOptional<UInt32> Width;
     TOptional<UInt32> Height;
     TOptional<ERenderTechnique> Technique;
-    TOptional<Float64> FrameRate;         /**< Presented images per second. */
-    TOptional<Float64> FrameMilliseconds; /**< Between two images; grows while none arrives. */
-    TOptional<Float64> TickRate;          /**< Loop ticks per second. */
+    TOptional<Float64> FrameRate;              /**< Presented images per second. */
+    TOptional<Float64> FrameMilliseconds;      /**< Between two images; grows while none arrives. */
+    TOptional<Float64> WorstFrameMilliseconds; /**< The longest of them. */
+    TOptional<Float64> TickRate;               /**< Loop ticks per second. */
     TOptional<Float64> TickMilliseconds;
     TOptional<Float64> WorstTickMilliseconds;
 };
@@ -49,8 +63,12 @@ struct FDebugFrameStats final
  */
 struct FDebugLoadStats final
 {
-    TOptional<Float64> MainThreadMilliseconds; /**< One tick, without the wait of the frame limiter. */
-    TOptional<Float64> CpuPercent;             /**< This process, 100 being every logical core. */
+    TOptional<Float64> MainThreadMilliseconds;   /**< One tick, without the wait of the frame limiter. */
+    TOptional<Float64> RenderThreadMilliseconds; /**< One image, without the waits for the GPU and the screen. */
+    TOptional<Float64> GpuMilliseconds;          /**< One image; empty on a GPU without timestamps. */
+    TOptional<Float64> CpuPercent;               /**< This process, 100 being every logical core. */
+    TOptional<Float64> GpuPercent;               /**< This renderer: GpuMilliseconds in FrameMilliseconds. */
+    EDebugBottleneck Bottleneck = EDebugBottleneck::Unknown;
 };
 
 /**
@@ -61,6 +79,8 @@ struct FDebugMemoryStats final
 {
     TOptional<UInt64> ProcessBytes;     /**< Physical memory of this process. */
     TOptional<UInt64> SystemTotalBytes; /**< Physical memory of the machine. */
+    TOptional<UInt64> VideoBytes;       /**< Buffers and textures of the renderer on the GPU. */
+    TOptional<UInt64> VideoTotalBytes;  /**< Memory of the GPU; empty when its driver does not tell. */
 };
 
 /**
