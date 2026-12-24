@@ -84,13 +84,14 @@ patterns as `Debug.FindStats`.
 
 | Level | Question | Lines |
 | --- | --- | --- |
-| 1 | Is it smooth? | `2560x1440 \| PathTracing`, `FPS 143.8 \| 6.95 ms`, `Tick 412 Hz \| 2.43 ms` |
-| 2 | What limits it? | `Main 2.4 ms`, `CPU 23 %` |
-| 3 | What fills up? | `RAM 0.8 / 32.0 GB` |
+| 1 | Is it smooth? | `2560x1440 \| PathTracing`, `FPS 143.8 \| 6.95 ms \| worst 9.10 ms`, `Tick 412 Hz \| 2.43 ms` |
+| 2 | What limits it? | `Main 2.4 ms \| Render 1.4 ms \| GPU 6.3 ms`, `CPU 23 % \| GPU 91 %`, `Limited by GPU` |
+| 3 | What fills up? | `RAM 0.8 / 32.0 GB`, `VRAM 1.4 / 12.0 GB` |
 | 4 | What does the engine hold, and lose? | `Worlds 1 \| Actors 87 \| Entities 64 \| Meshes 61`, `Draws 63/frame \| Proxies 61`, `Services 14 \| Topics 61 \| Modules 17`, `Lost: commands 0 \| proxies 0 \| render requests 0` |
 
-A statistic without a value is left out, never written 0. Memory is in the theme's `Warning` color from 85 % of its
-capacity and in `Error` from 95 %; any loss is in `Error`.
+A statistic without a value is left out, never written 0. The images are in the theme's `Warning` color when the worst
+one lasted more than twice the average; memory is in `Warning` from 85 % of its capacity and in `Error` from 95 %; any
+loss is in `Error`.
 
 - `DebugDisplayText`: `MakeDebugDisplayLines`, from statistics, a level and named values to lines and their severity.
   Pure, and the only place that writes units: a named statistic gets the one its name ends with (`Milliseconds`,
