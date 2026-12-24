@@ -348,9 +348,15 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLTexture::ValidateLimits ( cons
         return TUnexpected(
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Limit, "Texture exceeds a published dimension limit." ) );
     }
-    if ( RHI::ToSampleCount( InDesc.SampleCount ) == 0U )
+    const UInt32 Samples = RHI::ToSampleCount( InDesc.SampleCount );
+    if ( Samples == 0U )
     {
         return TUnexpected( RHI::MakeRHIInvalidResource( "Invalid texture sample count." ) );
+    }
+    if ( Samples > ( RHI::GetRHIFormatInfo( InDesc.Format ).HasColor() ? Limits.MaxColorSamples : Limits.MaxDepthSamples ) )
+    {
+        return TUnexpected(
+            RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Limit, "Texture exceeds a published sample limit." ) );
     }
     return {};
 }

@@ -189,6 +189,7 @@ Lumen::RHIOpenGL::FOpenGLCommandExecutor::Execute ( const RHI::FRHICommandStream
 
     const RHI::FRHIExpected Posted = Context->GetExecutor()->ExecuteOnGLThread( [&InStream, &Replay, &ReplayResult] () noexcept
     {
+        Replay.State.ForgetBindings();
         ReplayResult = ReplayCommands( InStream, Replay );
     } );
 

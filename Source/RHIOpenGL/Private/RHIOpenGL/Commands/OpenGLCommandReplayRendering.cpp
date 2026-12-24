@@ -22,9 +22,6 @@
 namespace
 {
 
-constexpr Lumen::RHIOpenGL::GLenum GlColorBuffer        = 0x1800U;
-constexpr Lumen::RHIOpenGL::GLenum GlDepthStencilBuffer = 0x1881U;
-
 /** @brief Maps RHI top-left coordinates to GL's bottom-left viewport/scissor origin. */
 [[nodiscard]] Lumen::Int32
 ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, const Lumen::UInt32 InHeight ) noexcept
@@ -32,6 +29,30 @@ ToBottomLeft ( const Lumen::UInt32 InFramebufferHeight, const Lumen::Int32 InY, 
     const Lumen::Int64 Bottom = static_cast<Lumen::Int64>( InFramebufferHeight ) -
                                 ( static_cast<Lumen::Int64>( InY ) + static_cast<Lumen::Int64>( InHeight ) );
     return static_cast<Lumen::Int32>( Bottom );
+}
+
+/**
+ * @brief Clears the depth of the bound framebuffer, and its stencil when the format has one.
+ * @details GL applies the write mask of the bound pipeline to a clear, and a load clear fills everything: the mask is
+ *          lifted, then put back. The stencil mask is never closed, because no pipeline authors one.
+ */
+void ClearDepthStencil ( const Lumen::RHIOpenGL::FOpenGLRenderingPayload &InPayload,
+                         const Lumen::RHIOpenGL::GLuint InFramebuffer,
+                         Lumen::RHIOpenGL::FReplayState &InState ) noexcept
+{
+    const Lumen::Bool bAuthored = InState.State.IsDepthWritten();
+    InState.State.SetDepthWrite( true );
+    if ( Lumen::RHIOpenGL::FOpenGLFramebufferCache::SelectDepthAttachment( InPayload.DepthFormat ) ==
+         Lumen::RHIOpenGL::GlDepthStencilAttachment )
+    {
+        InState.Dispatch.ClearNamedFramebufferfi( InFramebuffer, Lumen::RHIOpenGL::GlDepthStencil, 0, InPayload.ClearDepth,
+                                                  InPayload.ClearStencil );
+    }
+    else
+    {
+        InState.Dispatch.ClearNamedFramebufferfv( InFramebuffer, Lumen::RHIOpenGL::GlDepth, 0, &InPayload.ClearDepth );
+    }
+    InState.State.SetDepthWrite( bAuthored );
 }
 
 /**
@@ -104,6 +125,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::ReplayCommandBeginRendering ( const L
     const Lumen::RHIOpenGL::GLsizei AreaHeight = static_cast<Lumen::RHIOpenGL::GLsizei>( Payload.Area.Size.Height );
 
     InState.State.SetViewport( AreaX, AreaY, AreaWidth, AreaHeight );
+    InState.State.SetDepthRange( 0.0F, 1.0F );
     InState.State.SetScissor( false, AreaX, AreaY, AreaWidth, AreaHeight );
 
     if ( Payload.bClearColor or Payload.bClearDepthStencil )
@@ -122,15 +144,14 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::ReplayCommandBeginRendering ( const L
                 Unmasked.WriteMask                                  = Lumen::RHI::FRHIBlendAttachmentState{}.WriteMask;
 
                 InState.State.SetBlend( Index, Unmasked );
-                InState.Dispatch.ClearNamedFramebufferfv( Framebuffer, GlColorBuffer,
-                                                          static_cast<Lumen::RHIOpenGL::GLint>( Index ), Payload.ClearColor );
+                InState.Dispatch.ClearNamedFramebufferfv( Framebuffer, GlColor, static_cast<Lumen::RHIOpenGL::GLint>( Index ),
+                                                          Payload.ClearColor );
                 InState.State.SetBlend( Index, Authored );
             }
         }
         if ( Payload.bClearDepthStencil )
         {
-            InState.Dispatch.ClearNamedFramebufferfi( Framebuffer, GlDepthStencilBuffer, 0, Payload.ClearDepth,
-                                                      Payload.ClearStencil );
+            ClearDepthStencil( Payload, Framebuffer, InState );
         }
         InState.State.SetScissor( false, AreaX, AreaY, AreaWidth, AreaHeight );
     }
@@ -180,10 +201,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::ReplayCommandSetViewport ( const Lume
                                              static_cast<Lumen::UInt32>( InPayload.Height ) ),
                                static_cast<Lumen::RHIOpenGL::GLsizei>( InPayload.Width ),
                                static_cast<Lumen::RHIOpenGL::GLsizei>( InPayload.Height ) );
-    if ( InState.Dispatch.DepthRangef != nullptr )
-    {
-        InState.Dispatch.DepthRangef( InPayload.MinDepth, InPayload.MaxDepth );
-    }
+    InState.State.SetDepthRange( InPayload.MinDepth, InPayload.MaxDepth );
     return {};
 }
 
@@ -216,11 +234,7 @@ Lumen::RHIOpenGL::ReplayCommandSetBlendConstants ( const Lumen::RHIOpenGL::FOpen
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::ReplayCommandSetDepthBias ( const Lumen::RHIOpenGL::FOpenGLDepthBiasPayload &InPayload,
                                                                        Lumen::RHIOpenGL::FReplayState &InState ) noexcept
 {
-    if ( InState.Dispatch.PolygonOffset != nullptr )
-    {
-        InState.Dispatch.PolygonOffset( InPayload.Slope, InPayload.Constant );
-        InState.State.SetEnabled( Lumen::RHIOpenGL::GlPolygonOffsetFill, true );
-    }
+    InState.State.SetDepthBias( InPayload.Constant, InPayload.Slope );
     return {};
 }
 
@@ -230,11 +244,6 @@ Lumen::RHI::FRHIExpected
 Lumen::RHIOpenGL::ReplayCommandSetStencilReference ( const Lumen::RHIOpenGL::FOpenGLUIntPayload &InPayload,
                                                      Lumen::RHIOpenGL::FReplayState &InState ) noexcept
 {
-    if ( InState.Dispatch.StencilFunc != nullptr )
-    {
-        InState.Dispatch.StencilFunc( Lumen::RHIOpenGL::GlAlways, static_cast<Lumen::RHIOpenGL::GLint>( InPayload.Value ),
-                                      0xFFU );
-        InState.State.SetEnabled( Lumen::RHIOpenGL::GlStencilTest, true );
-    }
+    InState.State.SetStencilReference( InPayload.Value );
     return {};
 }

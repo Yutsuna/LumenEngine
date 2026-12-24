@@ -215,10 +215,6 @@ void Lumen::RHIOpenGL::FOpenGLFramebufferCache::NotifyEndRendering ( const GLuin
     } );
 }
 
-/**
- * Private
- */
-
 Lumen::RHIOpenGL::GLenum Lumen::RHIOpenGL::FOpenGLFramebufferCache::SelectDepthAttachment ( const GLenum InFormat ) noexcept
 {
     switch ( InFormat )
@@ -233,6 +229,10 @@ Lumen::RHIOpenGL::GLenum Lumen::RHIOpenGL::FOpenGLFramebufferCache::SelectDepthA
         return GlDepthStencilAttachment;
     }
 }
+
+/**
+ * Private
+ */
 
 Lumen::Bool Lumen::RHIOpenGL::FOpenGLFramebufferCache::Matches ( const FCacheEntry &InEntry,
                                                                  const FOpenGLRenderingPayload &InDesc ) noexcept

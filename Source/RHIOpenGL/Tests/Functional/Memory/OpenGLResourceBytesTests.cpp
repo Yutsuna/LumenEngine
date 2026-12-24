@@ -66,11 +66,15 @@ namespace RHIOpenGL
         LUMEN_CHECK_HAS_VALUE( Device );
         const UInt64 Start = ( *Device )->GetResourceBytes();
 
-        /** 64 samples are more than drivers offer, and the RHI leaves that check to them. Some accept any size of heap. */
-        const auto Texture = ( *Device )->CreateTexture( { .Extent         = { 32U, 16U, 1U },
+        /**
+         * NOTE: A volume is narrower than a flat texture at most, and only the driver checks its width. Some drivers accept
+         *       any size of heap.
+         */
+        const RHI::FRHILimits &Limits = ( *Device )->GetLimits();
+        LUMEN_CHECK( Limits.MaxTextureDimension2D > Limits.MaxTextureDimension3D );
+        const auto Texture = ( *Device )->CreateTexture( { .Extent         = { Limits.MaxTextureDimension2D, 1U, 2U },
                                                            .Format         = RHI::ERHIFormat::RGBA8Unorm,
-                                                           .SampleCount    = RHI::ERHISampleCount::Count64,
-                                                           .Usage          = RHI::ERHIResourceUsage::RenderTarget,
+                                                           .Usage          = RHI::ERHIResourceUsage::ShaderResource,
                                                            .OptimizedClear = {} } );
         LUMEN_CHECK_HAS_ERROR( Texture );
         LUMEN_CHECK_EQ( Texture.Error().Code, RHI::ERHIErrorCode::BackendFailure );

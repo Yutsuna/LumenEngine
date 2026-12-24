@@ -3,6 +3,7 @@
  * @brief Tests quantitative limit validation.
  */
 
+#include <Device/NullDeviceDesc.hpp>
 #include <RHI/Types/RHILimits.hpp>
 #include <Tests/UnitTest.hpp>
 
@@ -22,6 +23,8 @@ namespace RHI
             .MaxTextureDimension3D   = 256U,
             .MaxTextureArrayLayers   = 256U,
             .MaxColorAttachments     = 8U,
+            .MaxColorSamples         = 8U,
+            .MaxDepthSamples         = 4U,
             .MaxBindingSets          = 8U,
             .MaxDescriptorsPerSet    = 1024U,
             .MaxVertexAttributes     = 32U,
@@ -31,6 +34,17 @@ namespace RHI
 
         LUMEN_CHECK_TRUE( Limits.Validate().HasValue() );
         Limits.MinBufferAlignment = 3ULL;
+        LUMEN_CHECK_HAS_ERROR( Limits.Validate() );
+    }
+
+    LUMEN_TEST( RHILimits, RejectsAnUnknownSampleLimit )
+    {
+        FRHILimits Limits = RHI::Tests::MakeDefaultNullLimits();
+        LUMEN_CHECK_HAS_VALUE( Limits.Validate() );
+        Limits.MaxColorSamples = 0U;
+        LUMEN_CHECK_HAS_ERROR( Limits.Validate() );
+        Limits.MaxColorSamples = 1U;
+        Limits.MaxDepthSamples = 0U;
         LUMEN_CHECK_HAS_ERROR( Limits.Validate() );
     }
 

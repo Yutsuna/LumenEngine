@@ -26,6 +26,8 @@ namespace RHI
         UInt32 MaxTextureDimension3D   = 0U;
         UInt32 MaxTextureArrayLayers   = 0U;
         UInt32 MaxColorAttachments     = 0U;
+        UInt32 MaxColorSamples         = 0U; /**< Samples per pixel of a color texture, one without multisampling. */
+        UInt32 MaxDepthSamples         = 0U; /**< Samples per pixel of a depth-stencil texture. */
         UInt32 MaxBindingSets          = 0U;
         UInt32 MaxDescriptorsPerSet    = 0U;
         UInt32 MaxInlineConstantBytes  = 0U;

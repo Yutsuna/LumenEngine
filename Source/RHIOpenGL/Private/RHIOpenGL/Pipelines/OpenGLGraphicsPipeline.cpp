@@ -15,6 +15,7 @@
 
 #include <RHIOpenGL/Pipelines/OpenGLPipelineLayout.hpp>
 #include <RHIOpenGL/Shaders/OpenGLShader.hpp>
+#include <RHIOpenGL/Types/OpenGLStateMapping.hpp>
 
 /**
  * File-local helpers
@@ -108,6 +109,14 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
     {
         return TUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Capability, "Depth clamping is not available." ) );
     }
+    const UInt32 Samples = RHI::ToSampleCount( InDesc.Multisample.Count );
+    if ( ( not InDesc.ColorFormats.empty() and Samples > Limits.MaxColorSamples ) or
+         ( InDesc.DepthStencilFormat != RHI::ERHIFormat::Unknown and Samples > Limits.MaxDepthSamples ) )
+    {
+        return TUnexpected( RHI::MakeRHIInvalidLimit( "Graphics pipeline exceeds the sample count of its attachments." ) );
+    }
+    LUMEN_OPTIONAL_AS( NativeTopology, MapOpenGLTopology( InDesc.Topology ),
+                       RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Pipeline, "Patches need a tessellation stage." ) );
 
     const TOptional<FOpenGLShader *> VertexShader =
         RHI::TryUnwrapRHIBackend<FOpenGLShader>( static_cast<RHI::IRHIObject *>( InDesc.VertexShader.Get() ) );
@@ -126,18 +135,6 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
     }
 
     const FGLDispatchTable &Dispatch = InContext->GetDispatch();
-    GLint MaxGLSamples               = 0;
-
-    LUMEN_TRY( InContext->GetExecutor()->ExecuteOnGLThread( [&Dispatch, &MaxGLSamples] () noexcept
-    {
-        Dispatch.GetIntegerv( GlMaxSamples, &MaxGLSamples );
-    } ) );
-
-    const UInt32 RequestedSamples = RHI::ToSampleCount( InDesc.Multisample.Count );
-    if ( RequestedSamples == 0U or MaxGLSamples <= 0 or RequestedSamples > static_cast<UInt32>( MaxGLSamples ) )
-    {
-        return TUnexpected( RHI::MakeRHIInvalidLimit( "Requested sample count exceeds GL_MAX_SAMPLES." ) );
-    }
 
     TSharedRef<FOpenGLGraphicsPipeline> Pipeline =
         MakeShared<FOpenGLGraphicsPipeline>( static_cast<TSharedRef<FOpenGLDeviceContext> &&>( InContext ), InDesc, InId );
@@ -209,6 +206,7 @@ Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::Create ( TSharedRef<FOpenGLDeviceCont
 
     Pipeline->Program     = NativeProgram;
     Pipeline->VertexArray = *VertexArray;
+    Pipeline->Topology    = NativeTopology;
     return Pipeline;
 }
 
@@ -260,6 +258,11 @@ Lumen::RHIOpenGL::GLuint Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::GetProgram (
 Lumen::RHIOpenGL::GLuint Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::GetVertexArray () const noexcept
 {
     return VertexArray;
+}
+
+Lumen::RHIOpenGL::GLenum Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::GetTopology () const noexcept
+{
+    return Topology;
 }
 
 const Lumen::RHI::FRHIGraphicsPipelineDesc &Lumen::RHIOpenGL::FOpenGLGraphicsPipeline::GetDesc () const noexcept

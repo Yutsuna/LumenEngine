@@ -58,8 +58,8 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
            CheckNamedFramebufferStatus != nullptr and ClearNamedFramebufferfv != nullptr and
            ClearNamedFramebufferiv != nullptr and ClearNamedFramebufferuiv != nullptr and ClearNamedFramebufferfi != nullptr and
            InvalidateNamedFramebufferData != nullptr and Viewport != nullptr and DepthRangef != nullptr and Scissor != nullptr and
-           Enable != nullptr and Disable != nullptr and PixelStorei != nullptr and DrawArrays != nullptr and
-           DrawElements != nullptr and DrawArraysIndirect != nullptr and DrawElementsIndirect != nullptr and
+           Enable != nullptr and Disable != nullptr and PixelStorei != nullptr and DrawArraysInstancedBaseInstance != nullptr and
+           DrawElementsInstancedBaseVertexBaseInstance != nullptr and MultiDrawArraysIndirect != nullptr and
            DispatchCompute != nullptr and DispatchComputeIndirect != nullptr and TextureSubImage2D != nullptr and
            CopyImageSubData != nullptr and CreateQueries != nullptr and DeleteQueries != nullptr and BeginQuery != nullptr and
            EndQuery != nullptr and QueryCounter != nullptr and GetQueryObjectuiv != nullptr and GetQueryObjectui64v != nullptr and
@@ -67,8 +67,9 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
            WaitSync != nullptr and Flush != nullptr and NamedBufferSubData != nullptr and BlendColor != nullptr and
            BlendEquationSeparatei != nullptr and BlendFuncSeparatei != nullptr and ColorMaski != nullptr and
            Enablei != nullptr and Disablei != nullptr and PolygonOffset != nullptr and CullFace != nullptr and
-           FrontFace != nullptr and StencilFunc != nullptr and BindBuffer != nullptr and GetBufferSubData != nullptr and
-           GetTextureImage != nullptr and BlitFramebuffer != nullptr;
+           FrontFace != nullptr and DepthFunc != nullptr and DepthMask != nullptr and PolygonMode != nullptr and
+           StencilFuncSeparate != nullptr and StencilOpSeparate != nullptr and SampleMaski != nullptr and
+           BindBuffer != nullptr and GetBufferSubData != nullptr and GetTextureImage != nullptr and BlitFramebuffer != nullptr;
 }
 
 Lumen::TExpected<void, Lumen::RHI::FRHIError>
@@ -164,10 +165,10 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
     ResolveProcedure( OutDispatch.Disable, InContext, "glDisable" );
     ResolveProcedure( OutDispatch.PixelStorei, InContext, "glPixelStorei" );
 
-    ResolveProcedure( OutDispatch.DrawArrays, InContext, "glDrawArrays" );
-    ResolveProcedure( OutDispatch.DrawElements, InContext, "glDrawElements" );
-    ResolveProcedure( OutDispatch.DrawArraysIndirect, InContext, "glDrawArraysIndirect" );
-    ResolveProcedure( OutDispatch.DrawElementsIndirect, InContext, "glDrawElementsIndirect" );
+    ResolveProcedure( OutDispatch.DrawArraysInstancedBaseInstance, InContext, "glDrawArraysInstancedBaseInstance" );
+    ResolveProcedure( OutDispatch.DrawElementsInstancedBaseVertexBaseInstance, InContext,
+                      "glDrawElementsInstancedBaseVertexBaseInstance" );
+    ResolveProcedure( OutDispatch.MultiDrawArraysIndirect, InContext, "glMultiDrawArraysIndirect" );
     ResolveProcedure( OutDispatch.DispatchCompute, InContext, "glDispatchCompute" );
     ResolveProcedure( OutDispatch.DispatchComputeIndirect, InContext, "glDispatchComputeIndirect" );
 
@@ -192,7 +193,12 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
     ResolveProcedure( OutDispatch.PolygonOffset, InContext, "glPolygonOffset" );
     ResolveProcedure( OutDispatch.CullFace, InContext, "glCullFace" );
     ResolveProcedure( OutDispatch.FrontFace, InContext, "glFrontFace" );
-    ResolveProcedure( OutDispatch.StencilFunc, InContext, "glStencilFunc" );
+    ResolveProcedure( OutDispatch.DepthFunc, InContext, "glDepthFunc" );
+    ResolveProcedure( OutDispatch.DepthMask, InContext, "glDepthMask" );
+    ResolveProcedure( OutDispatch.PolygonMode, InContext, "glPolygonMode" );
+    ResolveProcedure( OutDispatch.StencilFuncSeparate, InContext, "glStencilFuncSeparate" );
+    ResolveProcedure( OutDispatch.StencilOpSeparate, InContext, "glStencilOpSeparate" );
+    ResolveProcedure( OutDispatch.SampleMaski, InContext, "glSampleMaski" );
     ResolveProcedure( OutDispatch.BindBuffer, InContext, "glBindBuffer" );
     ResolveProcedure( OutDispatch.GetBufferSubData, InContext, "glGetBufferSubData" );
     ResolveProcedure( OutDispatch.GetTextureImage, InContext, "glGetTextureImage" );

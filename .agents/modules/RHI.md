@@ -80,6 +80,8 @@ it breaks static downcasts with Core smart pointers. Backends also use the publi
 `IRHIModule` enumerates immutable
 `FRHIAdapterInfo` values and creates a device from `FRHIDeviceDesc`. Adapter
 information includes backend identity, queue families, capabilities and limits.
+`FRHILimits::MaxColorSamples` and `MaxDepthSamples` are the highest sample counts of a color and of a depth
+attachment: a texture or a graphics pipeline above them is refused at creation. Both are at least 1.
 Unsupported requests are rejected before native allocation. `IRHIDevice` is the
 factory for all queues, resources, memory objects, binding objects, shaders,
 pipelines, command objects, semaphores, swapchains, query pools and caches.

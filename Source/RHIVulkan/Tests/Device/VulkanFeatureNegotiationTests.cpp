@@ -38,6 +38,8 @@ namespace RHIVulkan
                 .MaxTextureDimension3D   = 256U,
                 .MaxTextureArrayLayers   = 256U,
                 .MaxColorAttachments     = 8U,
+                .MaxColorSamples         = 8U,
+                .MaxDepthSamples         = 8U,
                 .MaxBindingSets          = 4U,
                 .MaxDescriptorsPerSet    = 64U,
                 .MaxInlineConstantBytes  = 128U,
