@@ -24,6 +24,8 @@
 #include <Synchronization/NullSynchronization.hpp>
 #include <Templates/Hash.hpp>
 
+#include <limits>
+
 namespace
 {
 
@@ -114,7 +116,8 @@ Lumen::RHI::Tests::FNullDeviceDesc::FNullDeviceDesc () noexcept
 
 Lumen::RHI::Tests::FNullDevice::FNullDevice ( FNullDeviceDesc InDesc ) noexcept
     : FRHIDeviceBase( InDesc.Adapter.Capabilities, InDesc.Adapter.Limits, FHash::TypeHash<FNullDevice>() ),
-      Desc( std::move( InDesc ) ), DescriptorBackend( MakeUnique<FNullDescriptorPoolBackend>() )
+      Desc( std::move( InDesc ) ), ResourceBudget( MakeShared<FRHIMemoryBudget>( ( std::numeric_limits<UInt64>::max )() ) ),
+      DescriptorBackend( MakeUnique<FNullDescriptorPoolBackend>() )
 {
     for ( const auto &Family : Desc.Adapter.QueueFamilies )
     {
@@ -136,6 +139,11 @@ Lumen::TOptional<Lumen::RHI::FRHIError> Lumen::RHI::Tests::FNullDevice::CheckOpe
         return Error;
     }
     return Desc.FaultPlan ? Desc.FaultPlan->ShouldFail( InOperation ) : TOptional<FRHIError>{};
+}
+
+Lumen::UInt64 Lumen::RHI::Tests::FNullDevice::GetResourceBytes () const noexcept
+{
+    return ResourceBudget->GetUsed();
 }
 
 Lumen::RHI::FRHIExpected Lumen::RHI::Tests::FNullDevice::WaitIdle () noexcept
@@ -192,7 +200,8 @@ Lumen::RHI::Tests::FNullDevice::CreateBuffer ( const FRHIBufferDesc &InDesc ) no
         return MakeUnexpected<FRHIError>(
             MakeRHIUnsupported( ERHIErrorCondition::Limit, "Buffer exceeds the published size limit" ) );
     }
-    TSharedRef<FNullBuffer> Result = MakeShared<FNullBuffer>( InDesc, NextObjectId() );
+    TSharedRef<FNullBuffer> Result =
+        MakeShared<FNullBuffer>( InDesc, NextObjectId(), TSharedPtr<IRHIHeap>{}, FRHIAllocation{}, ResourceBudget );
     TrackObject( *Result );
     return Result;
 }
@@ -252,7 +261,8 @@ Lumen::RHI::Tests::FNullDevice::CreateTexture ( const FRHITextureDesc &InDesc ) 
     FRHIResourceRequirements Requirements{
         .Size = Footprint->TotalSize, .Alignment = GetLimits().MinTextureRowAlignment, .PreferredMemoryClass = {} };
     Requirements.PreferredMemoryClass.Emplace( InDesc.MemoryClass );
-    TSharedRef<FNullTexture> Result = MakeShared<FNullTexture>( InDesc, Requirements, NextObjectId() );
+    TSharedRef<FNullTexture> Result = MakeShared<FNullTexture>( InDesc, Requirements, NextObjectId(), TSharedPtr<IRHIHeap>{},
+                                                                FRHIAllocation{}, ResourceBudget );
     TrackObject( *Result );
     return Result;
 }
@@ -335,7 +345,7 @@ Lumen::RHI::Tests::FNullDevice::CreateHeap ( const FRHIHeapDesc &InDesc ) noexce
     {
         return MakeUnexpected<FRHIError>( Valid.Error() );
     }
-    TSharedRef<FNullHeap> Result = MakeShared<FNullHeap>( InDesc, NextObjectId(), GetId() );
+    TSharedRef<FNullHeap> Result = MakeShared<FNullHeap>( InDesc, NextObjectId(), GetId(), ResourceBudget );
     TrackObject( *Result );
     return Result;
 }

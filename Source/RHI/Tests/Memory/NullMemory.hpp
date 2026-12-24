@@ -6,6 +6,7 @@
 
 #include <Memory/UniquePtr.hpp>
 #include <RHI/Memory/IRHIHeap.hpp>
+#include <RHI/Memory/RHIMemoryReservation.hpp>
 #include <RHI/Types/RHIObjectForward.hpp>
 
 namespace Lumen
@@ -27,7 +28,10 @@ namespace RHI
 
             LUMEN_RHI_OBJECT_DECLARATIONS;
             /** @brief Creates a heap from a validated descriptor. */
-            FNullHeap ( const FRHIHeapDesc &InDesc, FRHIObjectId InId, FRHIObjectId InOwnerId = {} ) noexcept;
+            FNullHeap ( const FRHIHeapDesc &InDesc,
+                        FRHIObjectId InId,
+                        FRHIObjectId InOwnerId                = {},
+                        TSharedPtr<FRHIMemoryBudget> InBudget = {} ) noexcept;
             const FRHIHeapDesc &GetDesc () const noexcept override;
             [[nodiscard]] FRHIObjectId GetOwnerId () const noexcept;
 
@@ -42,6 +46,7 @@ namespace RHI
             FRHIObjectBase Identity;
             FRHIObjectId OwnerId;
             FRHIHeapDesc Desc;
+            FRHIMemoryReservation Reservation;
             TUniquePtr<Byte[]> Storage;
         };
 

@@ -136,6 +136,12 @@ containing a validated allocation, so both can be used directly by copy commands
 `FRHIMemoryAllocator` is a facade that selects heaps and allocators, enforces
 `FRHIMemoryBudget`, updates `FRHIAllocatorStats` and notifies observers.
 
+`IRHIDevice::GetResourceBytes` tells the device-local bytes of the live buffers, textures and heaps. A backend keeps one
+`FRHIMemoryBudget` per device and gives each resource an `FRHIMemoryReservation` once its native allocation succeeded:
+the bytes come back when the resource is destroyed. Upload and readback memory belongs to the system and is not counted,
+and a buffer placed in a heap adds nothing to that heap. `FRHIAdapterInfo::DedicatedMemoryBytes` is the memory of the
+adapter, empty when the driver does not tell.
+
 All size, offset, pitch and alignment arithmetic uses checked helpers.
 Alignment must be a nonzero power of two. Overflow, exhaustion, invalid free
 and incompatible placement are explicit errors.

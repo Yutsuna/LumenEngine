@@ -5,6 +5,7 @@
 #pragma once
 
 #include <RHI/Memory/RHIAllocation.hpp>
+#include <RHI/Memory/RHIMemoryReservation.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
 #include <RHI/Resources/IRHISampler.hpp>
 #include <RHI/Resources/IRHITexture.hpp>
@@ -31,8 +32,9 @@ namespace RHI
             LUMEN_RHI_OBJECT_DECLARATIONS;
             FNullBuffer ( const FRHIBufferDesc &InDesc,
                           FRHIObjectId InId,
-                          TSharedPtr<IRHIHeap> InHeap = {},
-                          FRHIAllocation InAllocation = {} ) noexcept;
+                          TSharedPtr<IRHIHeap> InHeap           = {},
+                          FRHIAllocation InAllocation           = {},
+                          TSharedPtr<FRHIMemoryBudget> InBudget = {} ) noexcept;
             const FRHIBufferDesc &GetDesc () const noexcept override;
             TExpected<TSpan<Byte>, FRHIError> Map ( UInt64 InOffset, UInt64 InSize ) noexcept override;
             void Unmap () noexcept override;
@@ -48,6 +50,7 @@ namespace RHI
             FRHIResourceRequirements Requirements;
             TSharedPtr<IRHIHeap> Heap;
             FRHIAllocation Allocation;
+            FRHIMemoryReservation Reservation;
             TUniquePtr<Byte[]> Storage;
         };
 
@@ -63,8 +66,9 @@ namespace RHI
             FNullTexture ( const FRHITextureDesc &InDesc,
                            FRHIResourceRequirements InRequirements,
                            FRHIObjectId InId,
-                           TSharedPtr<IRHIHeap> InHeap = {},
-                           FRHIAllocation InAllocation = {} ) noexcept;
+                           TSharedPtr<IRHIHeap> InHeap           = {},
+                           FRHIAllocation InAllocation           = {},
+                           TSharedPtr<FRHIMemoryBudget> InBudget = {} ) noexcept;
             const FRHITextureDesc &GetDesc () const noexcept override;
             const FRHIResourceRequirements &GetRequirements () const noexcept override;
             ERHIResourceUsage GetUsage () const noexcept override;
@@ -78,6 +82,7 @@ namespace RHI
             FRHIResourceRequirements Requirements;
             TSharedPtr<IRHIHeap> Heap;
             FRHIAllocation Allocation;
+            FRHIMemoryReservation Reservation;
         };
 
         /**

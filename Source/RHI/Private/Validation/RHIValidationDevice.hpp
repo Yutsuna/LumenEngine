@@ -39,6 +39,7 @@ namespace RHI
         [[nodiscard]] const FRHICapabilities &GetCapabilities () const noexcept override;
         [[nodiscard]] const FRHILimits &GetLimits () const noexcept override;
         [[nodiscard]] ERHIDeviceStatus GetStatus () const noexcept override;
+        [[nodiscard]] UInt64 GetResourceBytes () const noexcept override;
         [[nodiscard]] FRHIExpected WaitIdle () noexcept override;
         [[nodiscard]] TExpected<TSharedRef<IRHIQueue>, FRHIError> GetQueue ( ERHIQueueType InType,
                                                                              UInt32 InIndex ) noexcept override;

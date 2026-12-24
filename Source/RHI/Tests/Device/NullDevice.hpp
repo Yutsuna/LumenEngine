@@ -8,6 +8,7 @@
 #include <Device/NullDeviceDesc.hpp>
 #include <Memory/UniquePtr.hpp>
 #include <RHI/Device/RHIDeviceBase.hpp>
+#include <RHI/Memory/RHIMemoryBudget.hpp>
 
 namespace Lumen
 {
@@ -33,6 +34,7 @@ namespace RHI
             explicit FNullDevice ( FNullDeviceDesc InDesc = {} ) noexcept;
             ~FNullDevice () noexcept override;
 
+            [[nodiscard]] UInt64 GetResourceBytes () const noexcept override;
             FRHIExpected WaitIdle () noexcept override;
             TExpected<TSharedRef<IRHIQueue>, FRHIError> GetQueue ( ERHIQueueType InType, UInt32 InIndex ) noexcept override;
             TExpected<TSharedRef<IRHIBuffer>, FRHIError> CreateBuffer ( const FRHIBufferDesc &InDesc ) noexcept override;
@@ -91,6 +93,7 @@ namespace RHI
         private:
 
             FNullDeviceDesc Desc;
+            TSharedRef<FRHIMemoryBudget> ResourceBudget;
             TUniquePtr<FNullDescriptorPoolBackend> DescriptorBackend;
             TVector<TSharedRef<FNullQueue>> Queues;
         };
