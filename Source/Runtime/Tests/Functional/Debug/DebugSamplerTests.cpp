@@ -29,8 +29,14 @@ namespace
             HAL::FResourceUsage{ .ProcessCpuSeconds = 2.0, .ProcessBytes = 100ULL, .SystemTotalBytes = 1000ULL } );
         Sample.Worlds.Emplace(
             FWorldStatistics{ .WorldCount = 1ULL, .ActorCount = 1ULL, .EntityCount = 1ULL, .MeshCount = 1ULL } );
-        Sample.Render.Emplace(
-            FRenderFrameStatus{ .LastSubmittedTimeline = 40ULL, .PresentCount = 32ULL, .DrawCallCount = 1000ULL } );
+        Sample.Render.Emplace( FRenderFrameStatus{
+            .PresentCount          = 32ULL,
+            .DrawCallCount         = 1000ULL,
+            .RenderedFrameCount    = 40ULL,
+            .RenderBusyNanoseconds = 5'000'000ULL,
+            .GpuTimedFrameCount    = 36ULL,
+            .GpuBusyNanoseconds    = 9'000'000ULL,
+        } );
         Sample.PresentSeconds = 9.75;
         return Sample;
     }
@@ -51,16 +57,22 @@ namespace
             FWorldStatistics{ .WorldCount = 2ULL, .ActorCount = 87ULL, .EntityCount = 64ULL, .MeshCount = 61ULL } );
         Sample.Render.Emplace( FRenderFrameStatus{
             .Technique             = ERenderTechnique::PathTracing,
-            .LastSubmittedTimeline = 48ULL,
             .DroppedSnapshotCount  = 21ULL,
             .RejectedCommandCount  = 3ULL,
             .PresentCount          = 40ULL,
             .DrawCallCount         = 1504ULL,
             .ProxyCount            = 60ULL,
             .RejectedProxyCount    = 2ULL,
+            .RenderedFrameCount    = 48ULL,
+            .RenderBusyNanoseconds = 9'000'000ULL,
+            .GpuTimedFrameCount    = 40ULL,
+            .GpuBusyNanoseconds    = 34'000'000ULL,
+            .VideoMemoryBytes      = 500ULL,
+            .VideoMemoryTotalBytes = 2000ULL,
             .Extent                = { .Width = 2560U, .Height = 1440U },
         } );
-        Sample.PresentSeconds = 10.25;
+        Sample.PresentSeconds      = 10.25;
+        Sample.WorstPresentSeconds = 0.125;
         return Sample;
     }
 
@@ -69,6 +81,26 @@ namespace
     [[nodiscard]] FDebugStats MakeStats ( const FDebugSample &InPrevious, const FDebugSample &InCurrent ) noexcept
     {
         return MakeDebugStats( TOptional<FDebugSample>( InPrevious ), InCurrent );
+    }
+
+    /* */
+
+    /** @brief What limits images of 62.5 ms when each work of one image takes the given time. */
+    [[nodiscard]] EDebugBottleneck FindBottleneck ( const Float64 InMainMilliseconds,
+                                                    const UInt64 InRenderMilliseconds,
+                                                    const UInt64 InGpuMilliseconds,
+                                                    const Bool bInFrameCapped ) noexcept
+    {
+        constexpr UInt64 NanosecondsPerMillisecond = 1'000'000ULL;
+        const FDebugSample Previous                = MakePrevious();
+        FDebugSample Current                       = MakeCurrent();
+        Current.Loop.BusySeconds                   = Previous.Loop.BusySeconds + 64.0 * InMainMilliseconds / 1000.0;
+        Current.Render->RenderBusyNanoseconds =
+            Previous.Render->RenderBusyNanoseconds + 8ULL * InRenderMilliseconds * NanosecondsPerMillisecond;
+        Current.Render->GpuBusyNanoseconds =
+            Previous.Render->GpuBusyNanoseconds + 4ULL * InGpuMilliseconds * NanosecondsPerMillisecond;
+        Current.bFrameCapped = bInFrameCapped;
+        return MakeStats( Previous, Current ).Load.Bottleneck;
     }
 
 } // namespace
@@ -82,8 +114,12 @@ LUMEN_TEST( DebugSampler, AveragesCoverTheTimeBetweenTheTwoReadings )
     LUMEN_CHECK_EQ( *Stats.Frame.WorstTickMilliseconds, 250.0 );
     LUMEN_CHECK_EQ( *Stats.Frame.FrameRate, 16.0 );
     LUMEN_CHECK_EQ( *Stats.Frame.FrameMilliseconds, 62.5 );
+    LUMEN_CHECK_EQ( *Stats.Frame.WorstFrameMilliseconds, 125.0 );
     LUMEN_CHECK_EQ( *Stats.Load.MainThreadMilliseconds, 1.953125 );
+    LUMEN_CHECK_EQ( *Stats.Load.RenderThreadMilliseconds, 0.5 );
+    LUMEN_CHECK_EQ( *Stats.Load.GpuMilliseconds, 6.25 );
     LUMEN_CHECK_EQ( *Stats.Load.CpuPercent, 25.0 );
+    LUMEN_CHECK_EQ( *Stats.Load.GpuPercent, 10.0 );
     LUMEN_CHECK_EQ( *Stats.Content.DrawCalls, 63ULL );
 }
 
@@ -96,6 +132,8 @@ LUMEN_TEST( DebugSampler, TotalsComeFromTheLastReading )
     LUMEN_CHECK_EQ( *Stats.Frame.Technique, ERenderTechnique::PathTracing );
     LUMEN_CHECK_EQ( *Stats.Memory.ProcessBytes, 300ULL );
     LUMEN_CHECK_EQ( *Stats.Memory.SystemTotalBytes, 1000ULL );
+    LUMEN_CHECK_EQ( *Stats.Memory.VideoBytes, 500ULL );
+    LUMEN_CHECK_EQ( *Stats.Memory.VideoTotalBytes, 2000ULL );
     LUMEN_CHECK_EQ( *Stats.Content.Worlds, 2ULL );
     LUMEN_CHECK_EQ( *Stats.Content.Actors, 87ULL );
     LUMEN_CHECK_EQ( *Stats.Content.Entities, 64ULL );
@@ -121,9 +159,53 @@ LUMEN_TEST( DebugSampler, AFirstReadingHasTotalsButNoAverage )
     LUMEN_CHECK_FALSE( Stats.Frame.WorstTickMilliseconds.HasValue() );
     LUMEN_CHECK_FALSE( Stats.Frame.FrameRate.HasValue() );
     LUMEN_CHECK_FALSE( Stats.Frame.FrameMilliseconds.HasValue() );
+    LUMEN_CHECK_FALSE( Stats.Frame.WorstFrameMilliseconds.HasValue() );
     LUMEN_CHECK_FALSE( Stats.Load.MainThreadMilliseconds.HasValue() );
+    LUMEN_CHECK_FALSE( Stats.Load.RenderThreadMilliseconds.HasValue() );
+    LUMEN_CHECK_FALSE( Stats.Load.GpuMilliseconds.HasValue() );
     LUMEN_CHECK_FALSE( Stats.Load.CpuPercent.HasValue() );
+    LUMEN_CHECK_FALSE( Stats.Load.GpuPercent.HasValue() );
+    LUMEN_CHECK_EQ( Stats.Load.Bottleneck, EDebugBottleneck::Unknown );
     LUMEN_CHECK_FALSE( Stats.Content.DrawCalls.HasValue() );
+}
+
+LUMEN_TEST( DebugSampler, TheLongestWorkLimitsWhenItFillsTheTimeOfAnImage )
+{
+    LUMEN_CHECK_EQ( FindBottleneck( 60.0, 10ULL, 20ULL, true ), EDebugBottleneck::MainThread );
+    LUMEN_CHECK_EQ( FindBottleneck( 10.0, 60ULL, 20ULL, true ), EDebugBottleneck::RenderThread );
+    LUMEN_CHECK_EQ( FindBottleneck( 10.0, 20ULL, 60ULL, true ), EDebugBottleneck::Gpu );
+    LUMEN_CHECK_EQ( FindBottleneck( 55.0, 58ULL, 61ULL, false ), EDebugBottleneck::Gpu );
+    LUMEN_CHECK_EQ( FindBottleneck( 61.0, 58ULL, 55ULL, false ), EDebugBottleneck::MainThread );
+
+    /** 85 % of 62.5 ms is 53.125 ms. */
+    LUMEN_CHECK_EQ( FindBottleneck( 1.0, 1ULL, 54ULL, true ), EDebugBottleneck::Gpu );
+    LUMEN_CHECK_EQ( FindBottleneck( 1.0, 1ULL, 53ULL, true ), EDebugBottleneck::FrameCap );
+    LUMEN_CHECK_EQ( FindBottleneck( 1.0, 1ULL, 53ULL, false ), EDebugBottleneck::Unknown );
+}
+
+LUMEN_TEST( DebugSampler, AWorkThatWasNotMeasuredCouldBeTheLimit )
+{
+    const FDebugSample Previous        = MakePrevious();
+    FDebugSample Current               = MakeCurrent();
+    Current.bFrameCapped               = true;
+    Current.Render->GpuTimedFrameCount = Previous.Render->GpuTimedFrameCount;
+    Current.Render->GpuBusyNanoseconds = Previous.Render->GpuBusyNanoseconds;
+    const FDebugStats Stats            = MakeStats( Previous, Current );
+
+    LUMEN_CHECK_FALSE( Stats.Load.GpuMilliseconds.HasValue() );
+    LUMEN_CHECK_FALSE( Stats.Load.GpuPercent.HasValue() );
+    LUMEN_CHECK_EQ( Stats.Load.Bottleneck, EDebugBottleneck::Unknown );
+}
+
+LUMEN_TEST( DebugSampler, OverlappingFramesNeverUseMoreThanTheWholeGpu )
+{
+    const FDebugSample Previous        = MakePrevious();
+    FDebugSample Current               = MakeCurrent();
+    Current.Render->GpuBusyNanoseconds = Previous.Render->GpuBusyNanoseconds + 4ULL * 80'000'000ULL;
+    const FDebugStats Stats            = MakeStats( Previous, Current );
+
+    LUMEN_CHECK_EQ( *Stats.Load.GpuMilliseconds, 80.0 );
+    LUMEN_CHECK_EQ( *Stats.Load.GpuPercent, 100.0 );
 }
 
 LUMEN_TEST( DebugSampler, ASourceThatDidNotAnswerIsEmptyNotZero )
@@ -136,6 +218,7 @@ LUMEN_TEST( DebugSampler, ASourceThatDidNotAnswerIsEmptyNotZero )
     const FDebugStats Stats = MakeStats( Previous, Current );
 
     LUMEN_CHECK_FALSE( Stats.Memory.ProcessBytes.HasValue() );
+    LUMEN_CHECK_FALSE( Stats.Memory.VideoBytes.HasValue() );
     LUMEN_CHECK_FALSE( Stats.Load.CpuPercent.HasValue() );
     LUMEN_CHECK_FALSE( Stats.Content.Actors.HasValue() );
     LUMEN_CHECK_FALSE( Stats.Content.Proxies.HasValue() );
@@ -147,13 +230,29 @@ LUMEN_TEST( DebugSampler, ASourceThatDidNotAnswerIsEmptyNotZero )
     LUMEN_CHECK_TRUE( Stats.Frame.TickRate.HasValue() );
 }
 
+LUMEN_TEST( DebugSampler, AMemorySizeTheDriverDoesNotTellIsEmptyNotZero )
+{
+    FDebugSample Current                  = MakeCurrent();
+    Current.Render->VideoMemoryTotalBytes = 0ULL;
+    const FDebugStats Stats               = MakeStats( MakePrevious(), Current );
+
+    LUMEN_CHECK_EQ( *Stats.Memory.VideoBytes, 500ULL );
+    LUMEN_CHECK_FALSE( Stats.Memory.VideoTotalBytes.HasValue() );
+}
+
 LUMEN_TEST( DebugSampler, ANewRenderSessionRestartsTheCountersWithoutAnyWrongAverage )
 {
     FDebugSample Current                  = MakeCurrent();
     Current.Render->PresentCount          = 5ULL;
-    Current.Render->LastSubmittedTimeline = 6ULL;
+    Current.Render->RenderedFrameCount    = 6ULL;
+    Current.Render->RenderBusyNanoseconds = 7ULL;
+    Current.Render->GpuTimedFrameCount    = 5ULL;
+    Current.Render->GpuBusyNanoseconds    = 8ULL;
     Current.Render->DrawCallCount         = 10ULL;
     const FDebugStats Stats               = MakeStats( MakePrevious(), Current );
+
+    LUMEN_CHECK_FALSE( Stats.Load.RenderThreadMilliseconds.HasValue() );
+    LUMEN_CHECK_FALSE( Stats.Load.GpuMilliseconds.HasValue() );
 
     LUMEN_CHECK_FALSE( Stats.Frame.FrameRate.HasValue() );
     LUMEN_CHECK_FALSE( Stats.Frame.FrameMilliseconds.HasValue() );
@@ -170,6 +269,7 @@ LUMEN_TEST( DebugSampler, AFrozenImageKeepsGettingOlder )
     const FDebugStats Stats      = MakeStats( MakePrevious(), Current );
 
     LUMEN_CHECK_EQ( *Stats.Frame.FrameMilliseconds, 2000.0 );
+    LUMEN_CHECK_EQ( *Stats.Frame.WorstFrameMilliseconds, 2000.0 );
     LUMEN_CHECK_EQ( *Stats.Frame.FrameRate, 0.5 );
 }
 
