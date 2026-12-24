@@ -66,12 +66,18 @@ Lumen::FShaderCompileResult Lumen::FShaderCompilerState::Compile ( const FShader
     LUMEN_EXPECT( Translated, Config.Backend->Translate( InInput, Preprocessed ) );
     const Float64 TranslateSeconds = HAL::FPlatformTime::Seconds() - TranslateBegin;
 
-    Translated.ParameterMap   = std::move( Output.ParameterMap );
-    Translated.ResourceTable  = std::move( Output.ResourceTable );
-    Translated.Inputs         = std::move( Output.Inputs );
-    Translated.Outputs        = std::move( Output.Outputs );
-    Translated.bHasEntryPoint = Output.bHasEntryPoint;
-    Translated.KernelName     = FString( FShaderReflectionParser::FindKernelName( Preprocessed.Source ) );
+    Translated.ParameterMap            = std::move( Output.ParameterMap );
+    Translated.ResourceTable           = std::move( Output.ResourceTable );
+    Translated.Inputs                  = std::move( Output.Inputs );
+    Translated.Outputs                 = std::move( Output.Outputs );
+    Translated.bHasEntryPoint          = Output.bHasEntryPoint;
+    const TVector<FStringView> Kernels = FShaderReflectionParser::FindPragmaNames( Preprocessed.Source, "#pragma lumen_kernel" );
+    Translated.KernelName              = Kernels.empty() ? FString{} : FString( Kernels.front() );
+    Algo::ForEach( FShaderReflectionParser::FindPragmaNames( Preprocessed.Source, "#pragma lumen_program" ),
+                   [&Translated] ( const FStringView InName ) noexcept
+    {
+        Translated.ProgramNames.emplace_back( InName );
+    } );
     Algo::ForEach( Preprocessed.Diagnostics, [&Translated] ( const FShaderDiagnostic &InDiagnostic ) noexcept
     {
         Translated.Diagnostics.push_back( InDiagnostic );

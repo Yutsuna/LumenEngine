@@ -1022,6 +1022,8 @@ LUMEN_TEST( ShaderCompiler, ReflectsStorageImagesAndTheDeclaredKernel )
                                                  " */\n"
                                                  "#version 460 core\n"
                                                  "#pragma lumen_kernel Trace\n"
+                                                 "#pragma lumen_program Display\n"
+                                                 "#pragma lumen_program Sky\n"
                                                  "#define TARGET_UNIT 3\n"
                                                  "layout( local_size_x = 8, local_size_y = 8 ) in;\n"
                                                  "layout( binding = 0, rgba32ui ) uniform uimage2D History;\n"
@@ -1047,6 +1049,8 @@ LUMEN_TEST( ShaderCompiler, ReflectsStorageImagesAndTheDeclaredKernel )
     const FShaderCompileOutput &Output = **Result;
     LUMEN_CHECK_EQ( Output.Stage, ERenderShaderStage::Compute );
     LUMEN_CHECK( Output.KernelName == "Trace" );
+    LUMEN_CHECK_EQ( Output.ProgramNames.size(), 2U );
+    LUMEN_CHECK( Output.ProgramNames[0] == "Display" and Output.ProgramNames[1] == "Sky" );
     LUMEN_CHECK_EQ( Output.ResourceTable.Bindings.size(), 1U );
     LUMEN_CHECK_EQ( Output.ResourceTable.StorageImages.size(), 2U );
     LUMEN_CHECK( Output.ResourceTable.StorageImages[0].Name == "History" );

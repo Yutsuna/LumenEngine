@@ -1,15 +1,44 @@
 /**
- * @file ShaderInlineBlockContract.cpp
- * @brief Implements the shared inline-constants block contract check.
+ * @file ShaderStageContract.cpp
+ * @brief Implements the checks every program validator shares.
  */
 
-#include <ShaderCompiler/ShaderInlineBlockContract.hpp>
+#include <ShaderCompiler/ShaderStageContract.hpp>
 
 #include <String/StringUtils.hpp>
 
 /**
  * Public
  */
+
+Lumen::FShaderCompileError Lumen::MakeProgramError ( const FShaderProgramSubject &InProgram,
+                                                     const FStringView InMessage ) noexcept
+{
+    FString Message( InProgram.Kind );
+    Message += " '";
+    Message += InProgram.Name;
+    Message += "': ";
+    Message += InMessage;
+    return MakeShaderError( EShaderIssueCode::InvalidInput, Message );
+}
+
+/* */
+
+Lumen::FShaderCompileStatus Lumen::ValidateStageEntryPoint ( const FShaderProgramSubject &InProgram,
+                                                             const FStringView InStageLabel,
+                                                             const FShaderCompileOutput &InOutput,
+                                                             const FStringView InEntryPoint ) noexcept
+{
+    if ( InOutput.EntryPoint != InEntryPoint or not InOutput.bHasEntryPoint ) [[unlikely]]
+    {
+        FString Message( InStageLabel );
+        Message += " must declare the configured entry point.";
+        return MakeUnexpected( MakeProgramError( InProgram, Message ) );
+    }
+    return {};
+}
+
+/* */
 
 Lumen::TOptional<Lumen::FString> Lumen::DescribeInlineBlockViolation ( const FStringView InStageLabel,
                                                                        const FShaderCompileOutput &InOutput,
