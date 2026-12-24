@@ -304,7 +304,6 @@ namespace
               .Shaders = {},
               .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.85F }, .Roughness = 1.0F } } } ) );
 
-        const FPathTracingDesc Budget{ .MaxBounces = 2U, .TargetSamples = 0U, .RenderScale = 1.0F, .Exposure = 1.0F };
         const FRendererDesc Desc{
             .SnapshotStream     = &Stream,
             .Extent             = { TestExtentSize, TestExtentSize, 1U },
@@ -313,7 +312,7 @@ namespace
             .CommandCapacity    = 64ULL,
             .Shaders            = MakeTriangleShaders(),
             .Technique          = InStart,
-            .PathTracing        = Budget,
+            .Settings           = { .PathTracing = { .MaxBounces = 2U, .TargetSamples = 0U } },
             .ProxyCapacity      = 8ULL,
             .AssetCapacity      = 8ULL,
             .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
@@ -355,7 +354,7 @@ namespace
         };
 
         const UInt64 SwitchFrame = PumpFrames( 1ULL, 3ULL, InStart );
-        LUMEN_CHECK_HAS_VALUE( Renderer.RequestTechnique( InTarget, Budget ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestTechnique( InTarget ) );
         static_cast<void>( PumpFrames( SwitchFrame, 6ULL, InTarget ) );
         LUMEN_CHECK_TRUE( Renderer.DrainAssetFailures().empty() );
 
@@ -425,16 +424,16 @@ namespace
 
         const TSharedPtr<FQuadPostFeature> Quad = MakeShared<FQuadPostFeature>( ERenderShaderFormat::Source );
         FRendererDesc Desc;
-        Desc.SnapshotStream     = &Stream;
-        Desc.Extent             = { TestExtentSize, TestExtentSize, 1U };
-        Desc.Backend            = ERendererBackend::OpenGL;
-        Desc.CommandCapacity    = 64ULL;
-        Desc.Technique          = ERenderTechnique::PathTracing;
-        Desc.PathTracing        = { .MaxBounces = 2U, .TargetSamples = 64U, .RenderScale = 1.0F, .Exposure = 1.0F };
-        Desc.ProxyCapacity      = 8ULL;
-        Desc.AssetCapacity      = 8ULL;
-        Desc.Readback           = { TestExtentSize * TestExtentSize * 4ULL };
-        Desc.PathTracingShaders = GetPathTracingShaders();
+        Desc.SnapshotStream       = &Stream;
+        Desc.Extent               = { TestExtentSize, TestExtentSize, 1U };
+        Desc.Backend              = ERendererBackend::OpenGL;
+        Desc.CommandCapacity      = 64ULL;
+        Desc.Technique            = ERenderTechnique::PathTracing;
+        Desc.Settings.PathTracing = { .MaxBounces = 2U, .TargetSamples = 64U };
+        Desc.ProxyCapacity        = 8ULL;
+        Desc.AssetCapacity        = 8ULL;
+        Desc.Readback             = { TestExtentSize * TestExtentSize * 4ULL };
+        Desc.PathTracingShaders   = GetPathTracingShaders();
         if ( bInWithPostFeature )
         {
             Desc.PostFeatures.push_back( { .Name = "Quad", .Order = 0, .Feature = StaticCastSharedPtr<IRenderFeature>( Quad ) } );
@@ -531,18 +530,18 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, SphereCastsDarkerShadowOnSunlitFloo
     FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ Maths::FVec3f{ 0.02F } } );
 
     const FRendererDesc Desc{
-        .SnapshotStream  = &Stream,
-        .Extent          = { TestExtentSize, TestExtentSize, 1U },
-        .NativeWindow    = {},
-        .Backend         = ERendererBackend::OpenGL,
-        .CommandCapacity = 64ULL,
-        .Shaders         = {},
-        .Technique       = ERenderTechnique::PathTracing,
-        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 16U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
-        .ProxyCapacity   = 8ULL,
-        .AssetCapacity   = 8ULL,
-        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
-        .Feature         = {},
+        .SnapshotStream     = &Stream,
+        .Extent             = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow       = {},
+        .Backend            = ERendererBackend::OpenGL,
+        .CommandCapacity    = 64ULL,
+        .Shaders            = {},
+        .Technique          = ERenderTechnique::PathTracing,
+        .Settings           = { .PathTracing = { .MaxBounces = 4U, .TargetSamples = 16U } },
+        .ProxyCapacity      = 8ULL,
+        .AssetCapacity      = 8ULL,
+        .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature            = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
     StartOrReport( Renderer, Device, Desc );
@@ -652,18 +651,20 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, VarianceDecaysAcrossAccumulatedSamp
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
 
         const FRendererDesc Desc{
-            .SnapshotStream  = &Stream,
-            .Extent          = { TestExtentSize, TestExtentSize, 1U },
-            .NativeWindow    = {},
-            .Backend         = ERendererBackend::OpenGL,
-            .CommandCapacity = 64ULL,
-            .Shaders         = {},
-            .Technique       = ERenderTechnique::PathTracing,
-            .PathTracing     = { .MaxBounces = 2U, .TargetSamples = static_cast<UInt32>( InTargetSamples ), .bDenoise = false },
-            .ProxyCapacity   = 4ULL,
-            .AssetCapacity   = 4ULL,
-            .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
-            .Feature         = {},
+            .SnapshotStream     = &Stream,
+            .Extent             = { TestExtentSize, TestExtentSize, 1U },
+            .NativeWindow       = {},
+            .Backend            = ERendererBackend::OpenGL,
+            .CommandCapacity    = 64ULL,
+            .Shaders            = {},
+            .Technique          = ERenderTechnique::PathTracing,
+            .Settings           = { .PathTracing = { .MaxBounces    = 2U,
+                                                     .TargetSamples = static_cast<UInt32>( InTargetSamples ),
+                                                     .bDenoise      = false } },
+            .ProxyCapacity      = 4ULL,
+            .AssetCapacity      = 4ULL,
+            .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
+            .Feature            = {},
             .PathTracingShaders = GetPathTracingShaders(),
         };
         StartOrReport( Renderer, Device, Desc );
@@ -748,16 +749,16 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MovingCameraKeepsTheSamplesOfWhatIt
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
 
         FRendererDesc Desc;
-        Desc.SnapshotStream     = &Stream;
-        Desc.Extent             = { TestExtentSize, TestExtentSize, 1U };
-        Desc.Backend            = ERendererBackend::OpenGL;
-        Desc.CommandCapacity    = 64ULL;
-        Desc.Technique          = ERenderTechnique::PathTracing;
-        Desc.PathTracing        = { .MaxBounces = 2U, .TargetSamples = 0U, .bDenoise = false };
-        Desc.ProxyCapacity      = 4ULL;
-        Desc.AssetCapacity      = 4ULL;
-        Desc.Readback           = { TestExtentSize * TestExtentSize * 4ULL };
-        Desc.PathTracingShaders = GetPathTracingShaders();
+        Desc.SnapshotStream       = &Stream;
+        Desc.Extent               = { TestExtentSize, TestExtentSize, 1U };
+        Desc.Backend              = ERendererBackend::OpenGL;
+        Desc.CommandCapacity      = 64ULL;
+        Desc.Technique            = ERenderTechnique::PathTracing;
+        Desc.Settings.PathTracing = { .MaxBounces = 2U, .TargetSamples = 0U, .bDenoise = false };
+        Desc.ProxyCapacity        = 4ULL;
+        Desc.AssetCapacity        = 4ULL;
+        Desc.Readback             = { TestExtentSize * TestExtentSize * 4ULL };
+        Desc.PathTracingShaders   = GetPathTracingShaders();
         StartOrReport( Renderer, Device, Desc );
 
         /**
@@ -794,6 +795,268 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MovingCameraKeepsTheSamplesOfWhatIt
     const Float32 VarianceInMove = MeasureVarianceAfter( 97ULL );
     LUMEN_CHECK_TRUE( VarianceAtOne > 0.0F );
     LUMEN_CHECK_TRUE( VarianceInMove < VarianceAtOne * 0.25F );
+}
+
+namespace
+{
+
+    /**
+     * @struct FSettingsRun
+     * @brief One session showing a sun-lit floor with a sphere on it and a lamp above, whose settings change on the way.
+     */
+    struct FSettingsRun final
+    {
+        FRenderSettings Start;             /**< Settings the session starts with. */
+        TOptional<FRenderSettings> Live{}; /**< Settings requested once the image reached its target. */
+        Bool bMoveCamera    = false;       /**< Moves the camera a little once the target is reached, after Live. */
+        UInt64 SampleCount  = 0ULL;        /**< Samples of the image when the session ended. */
+        UInt64 TracedFrames = 0ULL;        /**< Frames rendered until the first target was reached. */
+
+        /** @brief Renders until the image reached its target again after each change, and returns the last one. */
+        [[nodiscard]] TVector<Byte> Render ();
+    };
+
+    TVector<Byte> FSettingsRun::Render ()
+    {
+        const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
+        const FSimpleMeshData Floor              = MakePlaneMesh( 10.0F );
+        const FSimpleMeshData Sphere             = MakeSphereMesh( 0.5F );
+
+        const FRenderTransformRecord Transforms[] = {
+            { .ProxyId = FRenderProxyId{ 1ULL }, .Flags = ERenderTransformFlags::Visible },
+            { .ProxyId = FRenderProxyId{ 2ULL }, .Flags = ERenderTransformFlags::Visible },
+            { .ProxyId        = FRenderProxyId{ 3ULL },
+              .WorldTransform = Maths::FMat4x4f::Translate( Maths::FVec3f{ -0.4F, 0.5F, 0.0F } ),
+              .Flags          = ERenderTransformFlags::Visible },
+            { .ProxyId        = FRenderProxyId{ 4ULL },
+              .WorldTransform = Maths::FMat4x4f::Translate( Maths::FVec3f{ 1.4F, 1.6F, 0.0F } ),
+              .Flags          = ERenderTransformFlags::Visible },
+        };
+        TVector<FRenderMeshRecord> Meshes;
+        for ( UInt64 Index = 1ULL; Index < 4ULL; ++Index )
+        {
+            Meshes.push_back( { .ProxyId        = FRenderProxyId{ Index + 1ULL },
+                                .GeometryId     = FRenderGeometryId{ Index == 1ULL ? 1ULL : 2ULL },
+                                .MaterialId     = FRenderMaterialId{ Index == 3ULL ? 2ULL : 1ULL },
+                                .TransformIndex = Index,
+                                .Flags          = ERenderMeshFlags::Visible } );
+        }
+
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL } );
+        FSceneExtractor Extractor( Stream );
+        const auto PublishFrom = [&] ( const UInt64 InFrame, const Float32 InOffset )
+        {
+            const FRenderCameraRecord Camera{
+                .ProxyId    = FRenderProxyId{ 1ULL },
+                .View       = Maths::FMat4x4f::LookAt( Maths::FVec3f{ InOffset, 2.0F, 3.6F }, Maths::FVec3f{ 0.0F, 0.3F, 0.0F },
+                                                       Maths::FVec3f{ 0.0F, 1.0F, 0.0F } ),
+                .Projection = Maths::FMat4x4f::Perspective( 45.0F * Maths::DegToRad<Float32>, 1.0F, 0.1F, 100.0F ),
+                .Flags      = ERenderCameraFlags::Active,
+            };
+            LUMEN_CHECK_HAS_VALUE( Extractor.Publish( { .WorldId    = 1ULL,
+                                                        .FrameIndex = InFrame,
+                                                        .Transforms = TSpan<const FRenderTransformRecord>{ Transforms },
+                                                        .Meshes  = TSpan<const FRenderMeshRecord>{ Meshes.data(), Meshes.size() },
+                                                        .Cameras = TSpan<const FRenderCameraRecord>{ &Camera, 1ULL } } ) );
+        };
+        PublishFrom( 1ULL, 0.0F );
+
+        FRenderer Renderer;
+        for ( const auto &[Id, Mesh] : { TPair<UInt64, const FSimpleMeshData &>{ 1ULL, Floor }, { 2ULL, Sphere } } )
+        {
+            LUMEN_CHECK_HAS_VALUE( Renderer.RegisterGeometry( { .Id        = FRenderGeometryId{ Id },
+                                                                .Positions = { Mesh.Positions.data(), Mesh.Positions.size() },
+                                                                .Normals   = { Mesh.Normals.data(), Mesh.Normals.size() },
+                                                                .Indices   = { Mesh.Indices.data(), Mesh.Indices.size() } } ) );
+        }
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            { .Id      = FRenderMaterialId{ 1ULL },
+              .Shaders = {},
+              .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.7F }, .Roughness = 1.0F } } } ) );
+        LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
+            { .Id      = FRenderMaterialId{ 2ULL },
+              .Shaders = {},
+              .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{
+                  .BaseColor = Maths::FVec3f{ 0.0F }, .Emission = Maths::FVec3f{ 1.0F }, .EmissionStrength = 2.0F } } } ) );
+
+        FRenderEnvironment Env;
+        Env.SunDirection  = Maths::FVec3f{ -0.4F, 0.8F, 0.3F };
+        Env.SunColor      = Maths::FVec3f{ 0.8F };
+        Env.CloudCoverage = 0.0F;
+        Env.Generation    = 1ULL;
+        LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Env ) );
+        FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ Maths::FVec3f{ 0.02F } } );
+
+        FRendererDesc Desc;
+        Desc.SnapshotStream     = &Stream;
+        Desc.Extent             = { TestExtentSize, TestExtentSize, 1U };
+        Desc.Backend            = ERendererBackend::OpenGL;
+        Desc.CommandCapacity    = 64ULL;
+        Desc.Technique          = ERenderTechnique::PathTracing;
+        Desc.Settings           = Start;
+        Desc.ProxyCapacity      = 8ULL;
+        Desc.AssetCapacity      = 8ULL;
+        Desc.Readback           = { TestExtentSize * TestExtentSize * 4ULL };
+        Desc.PathTracingShaders = GetPathTracingShaders();
+        StartOrReport( Renderer, Device, Desc );
+
+        /**
+         * INFO: The tracing stops at the target, so the frames rendered past it change nothing. They are what tells a change
+         *       that was taken into account from one still waiting for the next frame.
+         */
+        UInt64 Frame              = 1ULL;
+        const auto RenderToTarget = [&] ( const FPathTracingDesc &InSettings )
+        {
+            const UInt64 InTarget        = InSettings.TargetSamples;
+            const UInt64 FramesPerSample = InSettings.bInterleave ? PathTracing::SlotCount : 1ULL;
+            Renderer.SwapStatusBuffers();
+            const UInt64 LastWanted = Renderer.GetStatus().RenderedFrameCount + FramesPerSample * InTarget + 8ULL;
+            const Float64 Deadline  = HAL::FPlatformTime::Seconds() + SampleWaitTimeoutSeconds;
+            while ( HAL::FPlatformTime::Seconds() < Deadline )
+            {
+                static_cast<void>( Renderer.RequestRender( Frame ) );
+                Renderer.SwapStatusBuffers();
+                const FRenderFrameStatus &Status = Renderer.GetStatus();
+                if ( TracedFrames == 0ULL and Status.ExtensionFrameCount >= InTarget )
+                {
+                    TracedFrames = Status.RenderedFrameCount;
+                }
+                if ( Status.LastConsumedFrame >= Frame )
+                {
+                    ++Frame;
+                }
+                if ( Status.RenderedFrameCount >= LastWanted and Status.ExtensionFrameCount >= InTarget )
+                {
+                    SampleCount = Status.ExtensionFrameCount;
+                    return;
+                }
+                HAL::FPlatformTime::Sleep( 0.0005 );
+            }
+            LUMEN_CHECK_MSG( false, "The image did not reach its target in time." );
+        };
+        RenderToTarget( Start.PathTracing );
+        if ( Live )
+        {
+            LUMEN_CHECK_HAS_VALUE( Renderer.RequestSettings( *Live ) );
+            RenderToTarget( Live->PathTracing );
+        }
+        if ( bMoveCamera )
+        {
+            PublishFrom( 2ULL, 0.1F );
+            RenderToTarget( Live ? Live->PathTracing : Start.PathTracing );
+        }
+
+        LUMEN_CHECK_TRUE( Renderer.DrainAssetFailures().empty() );
+        Renderer.RequestStop();
+        Renderer.Join();
+        const auto Readback = Renderer.GetReadbackData();
+        LUMEN_CHECK_HAS_VALUE( Readback );
+        return { Readback->begin(), Readback->end() };
+    }
+
+    /** @brief Mean displayed luminance of an image. */
+    [[nodiscard]] Float32 ComputeMeanLuminance ( const TVector<Byte> &InImage ) noexcept
+    {
+        Float32 Sum = 0.0F;
+        for ( UInt32 Pixel = 0U; Pixel < TestExtentSize * TestExtentSize; ++Pixel )
+        {
+            Sum +=
+                Luminance( ReadPixelRgb( { InImage.data(), InImage.size() }, Pixel % TestExtentSize, Pixel / TestExtentSize ) );
+        }
+        return Sum / static_cast<Float32>( TestExtentSize * TestExtentSize );
+    }
+
+    /** @brief Mean difference between the displayed luminance of the same pixel in two images. */
+    [[nodiscard]] Float32 ComputeMeanDifference ( const TVector<Byte> &InImageA, const TVector<Byte> &InImageB ) noexcept
+    {
+        Float32 Sum = 0.0F;
+        for ( UInt32 Pixel = 0U; Pixel < TestExtentSize * TestExtentSize; ++Pixel )
+        {
+            const UInt32 Column = Pixel % TestExtentSize;
+            const UInt32 Row    = Pixel / TestExtentSize;
+            Sum += Maths::Abs( Luminance( ReadPixelRgb( { InImageA.data(), InImageA.size() }, Column, Row ) ) -
+                               Luminance( ReadPixelRgb( { InImageB.data(), InImageB.size() }, Column, Row ) ) );
+        }
+        return Sum / static_cast<Float32>( TestExtentSize * TestExtentSize );
+    }
+
+} // namespace
+
+LUMEN_INTEGRATION_TEST( FRenderSettings_OpenGL, LightSamplingChangesTheNoiseAndNotTheImage )
+{
+    constexpr UInt32 SampleTarget = 128U;
+    const auto RenderWith         = [] ( const FPathTracingLightSettings &InLight ) -> TVector<Byte>
+    {
+        return FSettingsRun{ .Start = { .PathTracing = { .MaxBounces    = 2U,
+                                                         .TargetSamples = SampleTarget,
+                                                         .bDenoise      = false,
+                                                         .bInterleave   = false,
+                                                         .Light         = InLight } } }
+            .Render();
+    };
+    const TVector<Byte> Reference = RenderWith( {} );
+    const Float32 Expected        = ComputeMeanLuminance( Reference );
+    LUMEN_CHECK_TRUE( Expected > 0.1F and Expected < 0.9F );
+    for ( const FPathTracingLightSettings &Light : { FPathTracingLightSettings{ .SunShare = 0.2F, .Candidates = 16U },
+                                                     FPathTracingLightSettings{ .SunShare = 0.85F, .Candidates = 1U } } )
+    {
+        const TVector<Byte> Image = RenderWith( Light );
+        LUMEN_CHECK_TRUE( Image != Reference );
+        LUMEN_CHECK_TRUE( Maths::Abs( ComputeMeanLuminance( Image ) - Expected ) < 0.005F );
+        LUMEN_CHECK_TRUE( ComputeMeanDifference( Image, Reference ) < 0.02F );
+    }
+}
+
+LUMEN_INTEGRATION_TEST( FRenderSettings_OpenGL, TracingEveryPixelEachFrameShowsTheSameImageSooner )
+{
+    for ( const Bool bDenoise : { false, true } )
+    {
+        FSettingsRun Interleaved{ .Start = { .PathTracing = { .MaxBounces = 2U, .TargetSamples = 48U, .bDenoise = bDenoise } },
+                                  .bMoveCamera = true };
+        FSettingsRun EveryPixel                  = Interleaved;
+        EveryPixel.Start.PathTracing.bInterleave = false;
+
+        const TVector<Byte> Expected = Interleaved.Render();
+        const TVector<Byte> Image    = EveryPixel.Render();
+        LUMEN_CHECK_EQ( EveryPixel.SampleCount, 48ULL );
+        LUMEN_CHECK_TRUE( EveryPixel.TracedFrames * 3ULL < Interleaved.TracedFrames );
+        LUMEN_CHECK_TRUE( Maths::Abs( ComputeMeanLuminance( Image ) - ComputeMeanLuminance( Expected ) ) < 0.005F );
+        LUMEN_CHECK_TRUE( ComputeMeanDifference( Image, Expected ) < 0.02F );
+    }
+}
+
+LUMEN_INTEGRATION_TEST( FRenderSettings_OpenGL, SettingsChangedLiveGiveTheImageOfASessionStartedWithThem )
+{
+    constexpr FRenderSettings Base{ .PathTracing = { .MaxBounces = 2U, .TargetSamples = 32U } };
+    const TVector<Byte> Before = FSettingsRun{ .Start = Base }.Render();
+
+    /**
+     * INFO: The exposure applies to the finished image: not a sample is traced again, and not a byte differs.
+     */
+    FRenderSettings Exposed  = Base;
+    Exposed.Image.Exposure   = 2.0F;
+    const TVector<Byte> Live = FSettingsRun{ .Start = Base, .Live = TOptional<FRenderSettings>{ Exposed } }.Render();
+    LUMEN_CHECK_TRUE( Live == FSettingsRun{ .Start = Exposed }.Render() );
+    LUMEN_CHECK_TRUE( ComputeMeanLuminance( Live ) > ComputeMeanLuminance( Before ) + 0.05F );
+
+    /**
+     * INFO: These trace new samples: the images agree without being the same.
+     */
+    FRenderSettings Smaller              = Base;
+    Smaller.Image.RenderScale            = 0.5F;
+    FRenderSettings Unfiltered           = Base;
+    Unfiltered.PathTracing.bDenoise      = false;
+    FRenderSettings Narrow               = Base;
+    Narrow.PathTracing.Denoise.PassCount = 2U;
+    for ( const FRenderSettings &Settings : { Smaller, Unfiltered, Narrow } )
+    {
+        const TVector<Byte> Changed = FSettingsRun{ .Start = Base, .Live = TOptional<FRenderSettings>{ Settings } }.Render();
+        const TVector<Byte> Started = FSettingsRun{ .Start = Settings }.Render();
+        LUMEN_CHECK_TRUE( Changed != Before );
+        LUMEN_CHECK_TRUE( ComputeMeanDifference( Changed, Started ) < 0.02F );
+        LUMEN_CHECK_TRUE( Maths::Abs( ComputeMeanLuminance( Changed ) - ComputeMeanLuminance( Started ) ) < 0.005F );
+    }
 }
 
 LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, WhiteFurnaceConvergesToUniformSky )
@@ -851,18 +1114,18 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, WhiteFurnaceConvergesToUniformSky )
     FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ UniformSky } );
 
     const FRendererDesc Desc{
-        .SnapshotStream  = &Stream,
-        .Extent          = { TestExtentSize, TestExtentSize, 1U },
-        .NativeWindow    = {},
-        .Backend         = ERendererBackend::OpenGL,
-        .CommandCapacity = 64ULL,
-        .Shaders         = {},
-        .Technique       = ERenderTechnique::PathTracing,
-        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 16U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
-        .ProxyCapacity   = 4ULL,
-        .AssetCapacity   = 4ULL,
-        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
-        .Feature         = {},
+        .SnapshotStream     = &Stream,
+        .Extent             = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow       = {},
+        .Backend            = ERendererBackend::OpenGL,
+        .CommandCapacity    = 64ULL,
+        .Shaders            = {},
+        .Technique          = ERenderTechnique::PathTracing,
+        .Settings           = { .PathTracing = { .MaxBounces = 4U, .TargetSamples = 16U } },
+        .ProxyCapacity      = 4ULL,
+        .AssetCapacity      = 4ULL,
+        .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature            = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
     StartOrReport( Renderer, Device, Desc );
@@ -939,18 +1202,18 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, AnalyticLambertMatchesSunIrradiance
     FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ Maths::FVec3f{ 0.0F } } );
 
     const FRendererDesc Desc{
-        .SnapshotStream  = &Stream,
-        .Extent          = { TestExtentSize, TestExtentSize, 1U },
-        .NativeWindow    = {},
-        .Backend         = ERendererBackend::OpenGL,
-        .CommandCapacity = 64ULL,
-        .Shaders         = {},
-        .Technique       = ERenderTechnique::PathTracing,
-        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 16U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
-        .ProxyCapacity   = 4ULL,
-        .AssetCapacity   = 4ULL,
-        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
-        .Feature         = {},
+        .SnapshotStream     = &Stream,
+        .Extent             = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow       = {},
+        .Backend            = ERendererBackend::OpenGL,
+        .CommandCapacity    = 64ULL,
+        .Shaders            = {},
+        .Technique          = ERenderTechnique::PathTracing,
+        .Settings           = { .PathTracing = { .MaxBounces = 4U, .TargetSamples = 16U } },
+        .ProxyCapacity      = 4ULL,
+        .AssetCapacity      = 4ULL,
+        .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature            = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
     StartOrReport( Renderer, Device, Desc );
@@ -1027,18 +1290,18 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, MirrorSphereReflectsSunDisc )
     FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, TOptional<Maths::FVec3f>{ Maths::FVec3f{ 0.0F } } );
 
     const FRendererDesc Desc{
-        .SnapshotStream  = &Stream,
-        .Extent          = { TestExtentSize, TestExtentSize, 1U },
-        .NativeWindow    = {},
-        .Backend         = ERendererBackend::OpenGL,
-        .CommandCapacity = 64ULL,
-        .Shaders         = {},
-        .Technique       = ERenderTechnique::PathTracing,
-        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 8U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
-        .ProxyCapacity   = 4ULL,
-        .AssetCapacity   = 4ULL,
-        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
-        .Feature         = {},
+        .SnapshotStream     = &Stream,
+        .Extent             = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow       = {},
+        .Backend            = ERendererBackend::OpenGL,
+        .CommandCapacity    = 64ULL,
+        .Shaders            = {},
+        .Technique          = ERenderTechnique::PathTracing,
+        .Settings           = { .PathTracing = { .MaxBounces = 4U, .TargetSamples = 8U } },
+        .ProxyCapacity      = 4ULL,
+        .AssetCapacity      = 4ULL,
+        .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature            = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
     StartOrReport( Renderer, Device, Desc );
@@ -1114,18 +1377,18 @@ LUMEN_INTEGRATION_TEST( FPathTracing_OpenGL, DegenerateTriangleProducesNoNaNOrCr
               TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.6F, 0.8F, 0.6F }, .Roughness = 0.8F } } } ) );
 
     const FRendererDesc Desc{
-        .SnapshotStream  = &Stream,
-        .Extent          = { TestExtentSize, TestExtentSize, 1U },
-        .NativeWindow    = {},
-        .Backend         = ERendererBackend::OpenGL,
-        .CommandCapacity = 64ULL,
-        .Shaders         = {},
-        .Technique       = ERenderTechnique::PathTracing,
-        .PathTracing     = { .MaxBounces = 4U, .TargetSamples = 4U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = true },
-        .ProxyCapacity   = 4ULL,
-        .AssetCapacity   = 4ULL,
-        .Readback        = { TestExtentSize * TestExtentSize * 4ULL },
-        .Feature         = {},
+        .SnapshotStream     = &Stream,
+        .Extent             = { TestExtentSize, TestExtentSize, 1U },
+        .NativeWindow       = {},
+        .Backend            = ERendererBackend::OpenGL,
+        .CommandCapacity    = 64ULL,
+        .Shaders            = {},
+        .Technique          = ERenderTechnique::PathTracing,
+        .Settings           = { .PathTracing = { .MaxBounces = 4U, .TargetSamples = 4U } },
+        .ProxyCapacity      = 4ULL,
+        .AssetCapacity      = 4ULL,
+        .Readback           = { TestExtentSize * TestExtentSize * 4ULL },
+        .Feature            = {},
         .PathTracingShaders = GetPathTracingShaders(),
     };
     StartOrReport( Renderer, Device, Desc );

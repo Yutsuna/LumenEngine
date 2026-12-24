@@ -48,7 +48,7 @@ public:
     [[nodiscard]] static TExpected<void, FRendererError>
     CreatePathTracingPassIfNeeded ( TOptional<FRenderPathTracingPass> &OutPathTracingPass,
                                     RHI::IRHIDevice &InDevice,
-                                    const FPathTracingDesc &InDesc,
+                                    const FRenderSettings &InSettings,
                                     const FRenderPathTracingShaderSet &InShaders,
                                     const RHI::FRHIExtent3D &InExtent,
                                     const TOptional<Maths::FVec3f> &InInitialSkyOverride,

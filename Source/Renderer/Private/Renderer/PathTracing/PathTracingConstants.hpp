@@ -33,22 +33,25 @@ namespace PathTracing
         Count,
     };
 
-    inline constexpr USize SceneBufferSlotCount         = static_cast<USize>( EPTSceneBufferSlot::Count );
-    inline constexpr UInt32 MaxBvhDepth                 = 32U;
-    inline constexpr UInt32 MaxBouncesLimit             = 32U;
-    inline constexpr Float32 DefaultRayEpsilon          = 1.0e-4F;
-    inline constexpr Float32 DefaultMaxRadiance         = 32.0F;
-    inline constexpr UInt32 DefaultRussianRouletteDepth = 3U;
+    inline constexpr USize SceneBufferSlotCount = static_cast<USize>( EPTSceneBufferSlot::Count );
+    inline constexpr UInt32 MaxBvhDepth         = 32U;
+    /** Mirror of LUMEN_PT_MAX_BOUNCES_LIMIT: largest FPathTracingDesc::MaxBounces. */
+    inline constexpr UInt32 MaxBouncesLimit = 32U;
+    /** Largest history limit a setting may ask for; the packed sample count of a pixel goes far beyond. */
+    inline constexpr UInt32 HistorySampleLimit = 1024U;
+    /** Largest number of emitter points a vertex may compare. */
+    inline constexpr UInt32 MaxLightCandidates = 32U;
 
     /** Mirror of LUMEN_PT_SLOT_SIDE: a slot is one pixel of every block of this side; a frame traces one slot. */
     inline constexpr UInt32 SlotSide = 2U;
     /** Mirror of LUMEN_PT_SLOT_COUNT: after this many frames every pixel was traced once. */
     inline constexpr UInt32 SlotCount = SlotSide * SlotSide;
 
-    /** Wavelet passes over the pixels of one slot; their taps are 2, 4, 8 then 16 pixels apart. */
-    inline constexpr UInt32 DenoiseCoarsePassCount = 4U;
-    /** Edge-stopping strength on illumination, in standard deviations of the per-pixel estimate. */
-    inline constexpr Float32 DenoiseLuminanceSigma = 4.0F;
+    /**
+     * Most wavelet passes over the pixels of one slot, whose taps are 2, 4, 8 then 16 pixels apart: the kernel has no room
+     * for a wider step. They alternate between two textures and end in the image, so their number is even.
+     */
+    inline constexpr UInt32 MaxCoarsePassCount = 4U;
 
     /**
      * Side in texels of the baked cloud noise: about 8 metres of the layer each. Reads are scattered, so what counts is
@@ -155,11 +158,11 @@ namespace PathTracing
     {
         UInt32 SampleIndex          = 0U;
         UInt32 MaxBounces           = 1U;
-        UInt32 RussianRouletteDepth = DefaultRussianRouletteDepth;
+        UInt32 RussianRouletteDepth = 0U;
         UInt32 NodeCount            = 0U;
         UInt32 EmissiveCount        = 0U;
-        Float32 RayEpsilon          = DefaultRayEpsilon;
-        Float32 MaxRadiance         = DefaultMaxRadiance;
+        Float32 RayEpsilon          = 0.0F;
+        Float32 MaxRadiance         = 0.0F;
         Float32 EmissivePower       = 0.0F;
     };
 
@@ -190,13 +193,13 @@ namespace PathTracing
 
     /**
      * @struct FPTDenoiseParams
-     * @brief Settings of one wavelet pass, rewritten before each dispatch.
+     * @brief Settings of the denoiser; the step and the first pass flag are rewritten before each wavelet pass.
      */
     struct FPTDenoiseParams final
     {
         Int32 Step             = 1;
         UInt32 bFirstPass      = 0U;
-        Float32 LuminanceSigma = DenoiseLuminanceSigma;
+        Float32 LuminanceSigma = 0.0F;
         Float32 PaddingA       = 0.0F;
     };
 
@@ -229,8 +232,20 @@ namespace PathTracing
     };
 
     /**
+     * @struct FPTSamplingParams
+     * @brief How the paths choose lights and widen the reflections they cannot sample well.
+     */
+    struct FPTSamplingParams final
+    {
+        Float32 SunShare       = 0.0F;
+        UInt32 LightCandidates = 1U;
+        Float32 Regularization = 0.0F;
+        Float32 PaddingA       = 0.0F;
+    };
+
+    /**
      * @struct FPTFrameParams
-     * @brief Frame parameters for the path tracer (std140, 480 bytes).
+     * @brief Frame parameters for the path tracer (std140, 496 bytes).
      */
     struct FPTFrameParams final
     {
@@ -243,6 +258,7 @@ namespace PathTracing
         FPTResolveParams Resolve;
         FPTDenoiseParams Denoise;
         FPTSlotParams Slots;
+        FPTSamplingParams Sampling;
     };
 
     static_assert( offsetof( FPTCameraParams, Position ) == 0ULL );
@@ -311,6 +327,11 @@ namespace PathTracing
     static_assert( offsetof( FPTSlotParams, Flags ) == 220ULL );
     static_assert( sizeof( FPTSlotParams ) == 224ULL );
 
+    static_assert( offsetof( FPTSamplingParams, SunShare ) == 0ULL );
+    static_assert( offsetof( FPTSamplingParams, LightCandidates ) == 4ULL );
+    static_assert( offsetof( FPTSamplingParams, Regularization ) == 8ULL );
+    static_assert( sizeof( FPTSamplingParams ) == 16ULL );
+
     static_assert( offsetof( FPTFrameParams, Camera ) == 0ULL );
     static_assert( offsetof( FPTFrameParams, History ) == 48ULL );
     static_assert( offsetof( FPTFrameParams, Sun ) == 96ULL );
@@ -320,6 +341,7 @@ namespace PathTracing
     static_assert( offsetof( FPTFrameParams, Resolve ) == 224ULL );
     static_assert( offsetof( FPTFrameParams, Denoise ) == 240ULL );
     static_assert( offsetof( FPTFrameParams, Slots ) == 256ULL );
+    static_assert( offsetof( FPTFrameParams, Sampling ) == 480ULL );
     static_assert( sizeof( FPTFrameParams ) == FRenderPathTracingShaderSet::ExpectedInlineConstantBytes );
 
     /**

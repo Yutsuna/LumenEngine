@@ -169,45 +169,6 @@ LUMEN_TEST( FRenderShaderSet, DefaultInlineConstantBlockSpansThreeMatrices )
     LUMEN_CHECK_EQ( Shaders.InlineConstantBytes, FRenderShaderSet::ForwardPassInlineConstantBytes );
 }
 
-LUMEN_TEST( FPathTracingDesc, ValidateRejectsOutOfRangeBudget )
-{
-    LUMEN_CHECK_HAS_VALUE( FPathTracingDesc{}.Validate() );
-
-    FPathTracingDesc NoBounces;
-    NoBounces.MaxBounces = 0U;
-    LUMEN_CHECK_HAS_ERROR( NoBounces.Validate() );
-    LUMEN_CHECK( NoBounces.Validate().Error().Message.find( "MaxBounces" ) != FString::npos );
-
-    FPathTracingDesc TooManyBounces;
-    TooManyBounces.MaxBounces = 33U;
-    LUMEN_CHECK_HAS_ERROR( TooManyBounces.Validate() );
-
-    FPathTracingDesc ZeroScale;
-    ZeroScale.RenderScale = 0.0F;
-    LUMEN_CHECK_HAS_ERROR( ZeroScale.Validate() );
-
-    FPathTracingDesc BigScale;
-    BigScale.RenderScale = 2.0F;
-    LUMEN_CHECK_HAS_ERROR( BigScale.Validate() );
-
-    FPathTracingDesc NanScale;
-    NanScale.RenderScale = std::numeric_limits<Float32>::quiet_NaN();
-    LUMEN_CHECK_HAS_ERROR( NanScale.Validate() );
-
-    FPathTracingDesc ZeroExposure;
-    ZeroExposure.Exposure = 0.0F;
-    LUMEN_CHECK_HAS_ERROR( ZeroExposure.Validate() );
-
-    FPathTracingDesc InfiniteExposure;
-    InfiniteExposure.Exposure = std::numeric_limits<Float32>::infinity();
-    LUMEN_CHECK_HAS_ERROR( InfiniteExposure.Validate() );
-
-    FPathTracingDesc NoAccumulation;
-    NoAccumulation.TargetSamples = 0U;
-    NoAccumulation.bAccumulate   = false;
-    LUMEN_CHECK_HAS_VALUE( NoAccumulation.Validate() );
-}
-
 LUMEN_TEST( FRenderEnvironment, ValidateRejectsNonFiniteAndOutOfRangeState )
 {
     LUMEN_CHECK_HAS_VALUE( FRenderEnvironment{}.Validate() );

@@ -46,8 +46,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     }
 
     /**
-     * INFO: The shading technique and integrator budget are session-wide and immutable. Start is
-     *       the renderer frontier: neither the technique enum nor the budget is trusted from Runtime.
+     * INFO: Start is the renderer frontier: neither the technique enum nor the settings are trusted from Runtime.
      */
 
     switch ( InDesc.Technique )
@@ -58,7 +57,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     default:
         return RendererFailure( ERendererError::InvalidDesc, "Renderer technique is not a defined ERenderTechnique value." );
     }
-    LUMEN_TRY( InDesc.PathTracing.Validate() );
+    LUMEN_TRY( InDesc.Settings.Validate() );
 
     /**
      * INFO: The allowed set always contains the starting technique. Allowing path tracing is a Start-time
@@ -117,6 +116,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
         AssetInbox.clear();
         AssetFailures.clear();
+        AcceptedSettings = InDesc.Settings;
         if ( PendingEnvironment )
         {
             LUMEN_TRY( PendingEnvironment->Validate() );
@@ -142,7 +142,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
         LUMEN_TRY( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
     }
     Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device, RenderEnvironment,
-                  PathTracingShaders, Backend.VideoMemoryTotalBytes );
+                  PathTracingShaders, InDesc.Settings, Backend.VideoMemoryTotalBytes );
 
     /**
      * INFO: Start-time post features initialize before the render thread exists: nothing is in flight yet.
@@ -239,7 +239,7 @@ Lumen::FRendererSession::RequestEnvironmentUpdate ( const FRenderEnvironment &In
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing ) noexcept
+Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique ) noexcept
 {
     switch ( InTechnique )
     {
@@ -249,7 +249,6 @@ Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique, 
     default:
         return RendererFailure( ERendererError::InvalidDesc, "Requested technique is not a defined ERenderTechnique value." );
     }
-    LUMEN_TRY( InPathTracing.Validate() );
 
     if ( not Executor.IsRunning() ) [[unlikely]]
     {
@@ -267,9 +266,25 @@ Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique, 
     }
 
     FAssetInboxItem Item;
-    Item.Kind        = EAssetInboxKind::TechniqueChange;
-    Item.Technique   = InTechnique;
-    Item.PathTracing = InPathTracing;
+    Item.Kind      = EAssetInboxKind::TechniqueChange;
+    Item.Technique = InTechnique;
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestSettings ( const FRenderSettings &InSettings ) noexcept
+{
+    LUMEN_TRY( InSettings.Validate() );
+    if ( not Executor.IsRunning() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::NotRunning, "Settings changes require a running renderer." );
+    }
+
+    FAssetInboxItem Item;
+    Item.Kind     = EAssetInboxKind::SettingsChange;
+    Item.Settings = InSettings;
     return PublishAssetItem( std::move( Item ) );
 }
 
@@ -579,6 +594,14 @@ Lumen::TVector<Lumen::FRenderAssetFailure> Lumen::FRendererSession::DrainAssetFa
 
 /* */
 
+Lumen::FRenderSettings Lumen::FRendererSession::GetSettings () noexcept
+{
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+    return AcceptedSettings;
+}
+
+/* */
+
 Lumen::TOptional<Lumen::TSpan<const Lumen::Byte>> Lumen::FRendererSession::GetReadbackData () const noexcept
 {
     return Resources and Resources->Readback ? Resources->Readback->GetData() : TOptional<TSpan<const Byte>>{};
@@ -630,6 +653,15 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::PublishAs
         AssetInbox.erase( AssetInbox.begin() + static_cast<ISize>( ItemIndex ) );
         return RendererFailure( ERendererError::ExecutorFailed,
                                 "Renderer executor stopped before the asset request was queued." );
+    }
+
+    /**
+     * INFO: Under the same lock as the item: the render thread cannot refuse settings before they are recorded here.
+     */
+
+    if ( AssetInbox[ItemIndex].Kind == EAssetInboxKind::SettingsChange )
+    {
+        AcceptedSettings = AssetInbox[ItemIndex].Settings;
     }
     return {};
 }
@@ -718,8 +750,7 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
             {
                 break;
             }
-            const TExpected<void, FRendererError> Switched =
-                Loop->SwitchTechnique( Item.Technique, Item.PathTracing, InOutStatus );
+            const TExpected<void, FRendererError> Switched = Loop->SwitchTechnique( Item.Technique, InOutStatus );
             if ( not Switched ) [[unlikely]]
             {
                 LUMEN_LOG_WARNING( LogRendererSession, "Technique switch to {} failed ({}): {}",
@@ -728,6 +759,23 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
                 RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::Technique,
                                                     .Id      = static_cast<UInt64>( Item.Technique ),
                                                     .Message = std::move( Switched ).Error().Message } );
+            }
+            break;
+        }
+        case EAssetInboxKind::SettingsChange:
+        {
+            if ( not Loop ) [[unlikely]]
+            {
+                break;
+            }
+            const TExpected<void, FRendererError> Applied = Loop->ApplySettings( Item.Settings, InOutStatus );
+            if ( not Applied ) [[unlikely]]
+            {
+                LUMEN_LOG_WARNING( LogRendererSession, "Settings change failed ({}): {}",
+                                   Lumen::Meta::EnumName( Applied.Error().Code ), Applied.Error().Message );
+                RestoreSettings( Item.Settings );
+                RecordFailure( FRenderAssetFailure{
+                    .Kind = ERenderAssetKind::Settings, .Id = 0ULL, .Message = std::move( Applied ).Error().Message } );
             }
             break;
         }
@@ -772,6 +820,17 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
     if ( Loop )
     {
         Loop->EvictUnusedPipelines();
+    }
+}
+
+/* */
+
+void Lumen::FRendererSession::RestoreSettings ( const FRenderSettings &InRefused ) noexcept
+{
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+    if ( AcceptedSettings == InRefused )
+    {
+        AcceptedSettings = Loop->GetSettings();
     }
 }
 
