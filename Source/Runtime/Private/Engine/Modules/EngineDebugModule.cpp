@@ -8,6 +8,7 @@
 #include <Algo/Any.hpp>
 #include <Errors/RuntimeErrorConversion.hpp>
 #include <HAL/PlatformTime.hpp>
+#include <Maths/Scalar.hpp>
 #include <Parser/ParserPath.hpp>
 #include <Script/ScriptMarshal.hpp>
 #include <String/StringUtils.hpp>
@@ -23,6 +24,10 @@
 
 namespace
 {
+
+constexpr Lumen::Float64 NanosecondsPerSecond = 1.0e9;
+
+/* */
 
 Lumen::Script::TScriptResult<void> ValidateDisplay ( const Lumen::FDebugDisplay &InDisplay ) noexcept
 {
@@ -72,7 +77,7 @@ void CollectStats /**< NOLINT(misc-no-recursion) */ ( const Lumen::Script::FValu
  */
 
 Lumen::Runtime::FEngineDebugModule::FEngineDebugModule ( FEngineBus &InBus,
-                                                         const FDebugConfig &InConfig,
+                                                         const FEngineConfig &InConfig,
                                                          FRuntimeLoopCounters &InOutCounters ) noexcept
     : FEngineModule( InBus, "Debug" ), Config( InConfig ), Counters( InOutCounters )
 {
@@ -83,13 +88,14 @@ Lumen::Runtime::FEngineDebugModule::FEngineDebugModule ( FEngineBus &InBus,
 
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineDebugModule::OnStartImpl () noexcept
 {
-    if ( not std::isfinite( Config.SamplePeriod ) or Config.SamplePeriod <= 0.0 ) [[unlikely]]
+    const FDebugConfig &DebugConfig = Config.DebugConfig;
+    if ( not std::isfinite( DebugConfig.SamplePeriod ) or DebugConfig.SamplePeriod <= 0.0 ) [[unlikely]]
     {
         return RuntimeFailure( ERuntimeStage::Init, ERuntimeErrorCode::InvalidDesc,
                                std::format( "DebugConfig.SamplePeriod must be a positive, finite number of seconds (got {}).",
-                                            Config.SamplePeriod ) );
+                                            DebugConfig.SamplePeriod ) );
     }
-    const FDebugDisplay Display{ .Level = Config.DisplayLevel, .Names = {} };
+    const FDebugDisplay Display{ .Level = DebugConfig.DisplayLevel, .Names = {} };
     LUMEN_TRY( ValidateDisplay( Display ) );
 
     Respond( Topics::Debug::GetStats, this, &FEngineDebugModule::OnGetStats );
@@ -155,7 +161,7 @@ Lumen::Runtime::FEngineDebugModule::OnDisplayInfo ( const FBusRequestContext & /
 void Lumen::Runtime::FEngineDebugModule::OnFrameUpdate ( const FBusFrameTick & /** InTick */ ) noexcept
 {
     const Float64 NowSeconds = HAL::FPlatformTime::Seconds();
-    if ( LastSample and NowSeconds - LastSample->Seconds < Config.SamplePeriod ) [[likely]]
+    if ( LastSample and NowSeconds - LastSample->Seconds < Config.DebugConfig.SamplePeriod ) [[likely]]
     {
         return;
     }
@@ -180,7 +186,12 @@ void Lumen::Runtime::FEngineDebugModule::OnFrameCompleted ( const FRenderFrameSt
 {
     if ( not RenderStatus or RenderStatus->PresentCount != InStatus.PresentCount )
     {
-        PresentSeconds = HAL::FPlatformTime::Seconds();
+        PresentSeconds          = HAL::FPlatformTime::Seconds();
+        WorstPresentNanoseconds = Maths::Max( WorstPresentNanoseconds, InStatus.LastPresentIntervalNanoseconds );
+    }
+    if ( RenderStatus and InStatus.PresentCount > RenderStatus->PresentCount + 1ULL )
+    {
+        WorstPresentNanoseconds = Maths::Max( WorstPresentNanoseconds, InStatus.PreviousPresentIntervalNanoseconds );
     }
     RenderStatus.Emplace( InStatus );
 }
@@ -192,6 +203,7 @@ void Lumen::Runtime::FEngineDebugModule::OnTechniqueChanged ( const FRenderTechn
     if ( not InState.bSessionOpen )
     {
         RenderStatus.Reset();
+        WorstPresentNanoseconds = 0ULL;
     }
 }
 
@@ -200,19 +212,22 @@ void Lumen::Runtime::FEngineDebugModule::OnTechniqueChanged ( const FRenderTechn
 Lumen::Runtime::Internal::FDebugSample Lumen::Runtime::FEngineDebugModule::TakeSample ( const Float64 InSeconds ) noexcept
 {
     Internal::FDebugSample Sample{
-        .Seconds          = InSeconds,
-        .LogicalCoreCount = FThread::HardwareConcurrency(),
-        .Loop             = Counters,
-        .Bus              = Bus->GetStatistics(),
-        .Resources        = HAL::FPlatformResources::Sample(),
-        .Worlds           = {},
-        .Render           = RenderStatus,
-        .PresentSeconds   = PresentSeconds,
+        .Seconds             = InSeconds,
+        .LogicalCoreCount    = FThread::HardwareConcurrency(),
+        .Loop                = Counters,
+        .Bus                 = Bus->GetStatistics(),
+        .Resources           = HAL::FPlatformResources::Sample(),
+        .Worlds              = {},
+        .Render              = RenderStatus,
+        .PresentSeconds      = PresentSeconds,
+        .WorstPresentSeconds = static_cast<Float64>( WorstPresentNanoseconds ) / NanosecondsPerSecond,
+        .bFrameCapped        = Config.RenderingConfig.bVSync or Config.RenderingConfig.MaxFrameRate > 0U,
     };
     if ( const auto Worlds = Request( Topics::World::GetStatistics, FWorldStatisticsQuery{} ) )
     {
         Sample.Worlds.Emplace( *Worlds );
     }
     Counters.WorstTickSeconds = 0.0;
+    WorstPresentNanoseconds   = 0ULL;
     return Sample;
 }

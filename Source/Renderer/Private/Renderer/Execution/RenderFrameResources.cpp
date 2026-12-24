@@ -33,6 +33,7 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
     LUMEN_EXPECT( Channel, FRenderFrameChannel::Create( InDevice ) );
     LUMEN_EXPECT( Target, FRenderTarget::Create( InDevice, InExtent, bReadback ) );
     FRenderFrameResources Resources{ .Channel         = std::move( Channel ),
+                                     .GpuTimer        = FRenderGpuTimer::Create( InDevice ),
                                      .Target          = std::move( Target ),
                                      .Presenter       = {},
                                      .Readback        = {},

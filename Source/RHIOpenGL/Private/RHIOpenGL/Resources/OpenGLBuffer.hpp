@@ -12,6 +12,7 @@
 #include <Memory/Span.hpp>
 
 #include <RHI/Memory/RHIAllocation.hpp>
+#include <RHI/Memory/RHIMemoryReservation.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
 #include <RHI/Resources/RHIBufferDesc.hpp>
 
@@ -85,6 +86,7 @@ namespace RHIOpenGL
         RHI::FRHIBufferDesc Desc;
         RHI::FRHIResourceRequirements Requirements;
         TOptional<TSharedRef<RHI::IRHIHeap>> ParentHeap;
+        TOptional<RHI::FRHIMemoryReservation> Reservation; /**< Empty when placed: the heap holds the storage. */
         UInt64 HeapOffset = 0ULL;
         GLuint Buffer     = 0U;
         Byte *Mapped      = nullptr;

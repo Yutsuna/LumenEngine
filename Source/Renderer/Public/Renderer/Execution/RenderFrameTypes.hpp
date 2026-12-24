@@ -241,25 +241,33 @@ enum class ERenderFrameResult : UInt8
  */
 struct FRenderFrameStatus
 {
-    ERenderFrameResult Result    = ERenderFrameResult::Idle;
-    ERenderTechnique Technique   = ERenderTechnique::Raster; /**< Technique in effect on the render thread. */
-    UInt64 LastRequestedFrame    = 0ULL;
-    UInt64 LastConsumedFrame     = 0ULL;
-    UInt64 LastConsumedSequence  = 0ULL;
-    UInt64 LastSubmittedTimeline = 0ULL;
-    UInt64 LastCompletedTimeline = 0ULL;
-    UInt64 DroppedSnapshotCount  = 0ULL;
-    UInt64 RejectedCommandCount  = 0ULL;
-    UInt64 PresentCount          = 0ULL;
-    UInt64 DrawCallCount         = 0ULL; /**< Draws, and dispatches of the path tracer. */
-    UInt64 ProxyCount            = 0ULL;
-    UInt64 SnapshotMeshCount     = 0ULL;
-    UInt64 RejectedProxyCount    = 0ULL;
-    Bool bHasActiveCamera        = false;
-    Bool bHasForwardPass         = false;
-    Bool bHasCustomFeature       = false;
-    UInt64 ReadbackByteCount     = 0ULL;
-    UInt64 ExtensionFrameCount   = 0ULL;
+    ERenderFrameResult Result                 = ERenderFrameResult::Idle;
+    ERenderTechnique Technique                = ERenderTechnique::Raster; /**< Technique in effect on the render thread. */
+    UInt64 LastRequestedFrame                 = 0ULL;
+    UInt64 LastConsumedFrame                  = 0ULL;
+    UInt64 LastConsumedSequence               = 0ULL;
+    UInt64 LastSubmittedTimeline              = 0ULL;
+    UInt64 LastCompletedTimeline              = 0ULL;
+    UInt64 DroppedSnapshotCount               = 0ULL;
+    UInt64 RejectedCommandCount               = 0ULL;
+    UInt64 PresentCount                       = 0ULL;
+    UInt64 DrawCallCount                      = 0ULL; /**< Draws, and dispatches of the path tracer. */
+    UInt64 ProxyCount                         = 0ULL;
+    UInt64 SnapshotMeshCount                  = 0ULL;
+    UInt64 RejectedProxyCount                 = 0ULL;
+    Bool bHasActiveCamera                     = false;
+    Bool bHasForwardPass                      = false;
+    Bool bHasCustomFeature                    = false;
+    UInt64 ReadbackByteCount                  = 0ULL;
+    UInt64 ExtensionFrameCount                = 0ULL;
+    UInt64 RenderedFrameCount                 = 0ULL; /**< Frames submitted to the GPU. */
+    UInt64 RenderBusyNanoseconds              = 0ULL; /**< Of the render thread on these frames, without its waits. */
+    UInt64 GpuTimedFrameCount                 = 0ULL; /**< Frames whose GPU time was read; stays 0 on a GPU without timestamps. */
+    UInt64 GpuBusyNanoseconds                 = 0ULL; /**< Of the GPU on these frames. */
+    UInt64 LastPresentIntervalNanoseconds     = 0ULL; /**< Between the last two presented images. */
+    UInt64 PreviousPresentIntervalNanoseconds = 0ULL; /**< The one before: up to two images come between two ticks. */
+    UInt64 VideoMemoryBytes                   = 0ULL; /**< Buffers and textures this renderer holds on the GPU. */
+    UInt64 VideoMemoryTotalBytes              = 0ULL; /**< Memory of the GPU, 0 when its driver does not tell. */
     FRenderExtent3D Extent{};
 
     friend constexpr auto operator<=>( const FRenderFrameStatus &, const FRenderFrameStatus & ) = default;

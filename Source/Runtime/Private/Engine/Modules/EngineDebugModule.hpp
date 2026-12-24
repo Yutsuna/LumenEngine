@@ -31,10 +31,10 @@ namespace Runtime
     public:
 
         /**
-         * @param InConfig Outlives the module.
+         * @param InConfig Outlives the module. Its frame cap is read at each sample: it can change while running.
          * @param InOutCounters Those of the running loop; each sample starts a new worst tick.
          */
-        FEngineDebugModule ( FEngineBus &InBus, const FDebugConfig &InConfig, FRuntimeLoopCounters &InOutCounters ) noexcept;
+        FEngineDebugModule ( FEngineBus &InBus, const FEngineConfig &InConfig, FRuntimeLoopCounters &InOutCounters ) noexcept;
 
     protected:
 
@@ -58,10 +58,11 @@ namespace Runtime
 
     private:
 
-        const FDebugConfig &Config;
+        const FEngineConfig &Config;
         FRuntimeLoopCounters &Counters;
         TOptional<FRenderFrameStatus> RenderStatus; /**< Of the open session. */
-        Float64 PresentSeconds = 0.0;
+        Float64 PresentSeconds         = 0.0;
+        UInt64 WorstPresentNanoseconds = 0ULL; /**< Since the last sample. */
         TOptional<Internal::FDebugSample> LastSample;
         FDebugStats Stats;
     };

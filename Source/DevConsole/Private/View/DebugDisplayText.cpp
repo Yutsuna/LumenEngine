@@ -31,6 +31,9 @@ inline constexpr Lumen::FStringView Separator = " | ";
 inline constexpr Lumen::Float64 BytesPerMegabyte = 1024.0 * 1024.0;
 inline constexpr Lumen::Float64 BytesPerGigabyte = 1024.0 * BytesPerMegabyte;
 
+/** @brief How many times longer than the others an image has to be to show as a stutter. */
+inline constexpr Lumen::Float64 StutterRatio = 2.0;
+
 /** @brief The part of a capacity from which its use is worth a look, then is a problem. */
 inline constexpr Lumen::Float64 WarningUse  = 0.85;
 inline constexpr Lumen::Float64 CriticalUse = 0.95;
@@ -100,7 +103,12 @@ void AppendFrameLines ( const Lumen::FDebugFrameStats &InFrame,
     Lumen::FString Images;
     AppendStat( Images, InFrame.FrameRate, "FPS {:.1f}" );
     AppendStat( Images, InFrame.FrameMilliseconds, "{:.2f} ms" );
-    AppendDisplayLine( InOutLines, std::move( Images ) );
+    AppendStat( Images, InFrame.WorstFrameMilliseconds, "worst {:.2f} ms" );
+    const Lumen::Bool bStutters = InFrame.FrameMilliseconds and InFrame.WorstFrameMilliseconds and
+                                  *InFrame.WorstFrameMilliseconds > *InFrame.FrameMilliseconds * StutterRatio;
+    AppendDisplayLine( InOutLines, std::move( Images ),
+                       bStutters ? Lumen::DevConsole::EDebugDisplaySeverity::Warning
+                                 : Lumen::DevConsole::EDebugDisplaySeverity::Normal );
 
     Lumen::FString Ticks;
     AppendStat( Ticks, InFrame.TickRate, "Tick {:.0f} Hz" );
@@ -110,16 +118,42 @@ void AppendFrameLines ( const Lumen::FDebugFrameStats &InFrame,
 
 /* */
 
+/** @return Empty when nothing is known to limit. */
+Lumen::FStringView DescribeBottleneck ( const Lumen::EDebugBottleneck InBottleneck ) noexcept
+{
+    switch ( InBottleneck )
+    {
+    case Lumen::EDebugBottleneck::FrameCap:
+        return "Limited by frame cap";
+    case Lumen::EDebugBottleneck::MainThread:
+        return "Limited by main thread";
+    case Lumen::EDebugBottleneck::RenderThread:
+        return "Limited by render thread";
+    case Lumen::EDebugBottleneck::Gpu:
+        return "Limited by GPU";
+    case Lumen::EDebugBottleneck::Unknown:
+        break;
+    }
+    return {};
+}
+
+/* */
+
 void AppendLoadLines ( const Lumen::FDebugLoadStats &InLoad,
                        Lumen::TVector<Lumen::DevConsole::FDebugDisplayLine> &InOutLines ) noexcept
 {
     Lumen::FString Threads;
     AppendStat( Threads, InLoad.MainThreadMilliseconds, "Main {:.1f} ms" );
+    AppendStat( Threads, InLoad.RenderThreadMilliseconds, "Render {:.1f} ms" );
+    AppendStat( Threads, InLoad.GpuMilliseconds, "GPU {:.1f} ms" );
     AppendDisplayLine( InOutLines, std::move( Threads ) );
 
     Lumen::FString Processors;
     AppendStat( Processors, InLoad.CpuPercent, "CPU {:.0f} %" );
+    AppendStat( Processors, InLoad.GpuPercent, "GPU {:.0f} %" );
     AppendDisplayLine( InOutLines, std::move( Processors ) );
+
+    AppendDisplayLine( InOutLines, Lumen::FString( DescribeBottleneck( InLoad.Bottleneck ) ) );
 }
 
 /* */
@@ -271,6 +305,7 @@ Lumen::TVector<Lumen::DevConsole::FDebugDisplayLine> Lumen::DevConsole::MakeDebu
     if ( InLevel >= 3U )
     {
         AppendCapacityLine( "RAM", InStats.Memory.ProcessBytes, InStats.Memory.SystemTotalBytes, Lines );
+        AppendCapacityLine( "VRAM", InStats.Memory.VideoBytes, InStats.Memory.VideoTotalBytes, Lines );
     }
     if ( InLevel >= 4U )
     {

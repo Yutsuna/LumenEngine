@@ -157,6 +157,13 @@ Lumen::RHI::ERHIDeviceStatus Lumen::RHIOpenGL::FOpenGLDevice::GetStatus () const
 
 /* */
 
+Lumen::UInt64 Lumen::RHIOpenGL::FOpenGLDevice::GetResourceBytes () const noexcept
+{
+    return Context->GetResourceBudget()->GetUsed();
+}
+
+/* */
+
 Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLDevice::WaitIdle () noexcept
 {
     LUMEN_TRY_OPTIONAL_ERROR( Context->GetUnavailableError( "WaitIdle" ) );

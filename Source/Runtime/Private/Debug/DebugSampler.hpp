@@ -41,7 +41,9 @@ namespace Runtime
             TOptional<HAL::FResourceUsage> Resources;
             TOptional<FWorldStatistics> Worlds;
             TOptional<FRenderFrameStatus> Render; /**< Empty without an open render session. */
-            Float64 PresentSeconds = 0.0;         /**< When Render->PresentCount was last seen to change. */
+            Float64 PresentSeconds      = 0.0;    /**< When Render->PresentCount was last seen to change. */
+            Float64 WorstPresentSeconds = 0.0;    /**< Longest time between two images since the previous sample. */
+            Bool bFrameCapped           = false;  /**< The screen or a maximum rate may hold images back. */
         };
 
         /**

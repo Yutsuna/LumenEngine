@@ -11,6 +11,8 @@
 
 #include <String/StringView.hpp>
 
+#include <limits>
+
 /**
  * File-local helpers
  */
@@ -63,7 +65,8 @@ Lumen::RHIOpenGL::FOpenGLDeviceContext::FOpenGLDeviceContext ( TSharedRef<FOpenG
                                                                RHI::FRHILimits InLimits,
                                                                FOpenGLNativeLimits InNativeLimits ) noexcept
     : Context( static_cast<TSharedRef<FOpenGLContext> &&>( InContext ) ),
-      Capabilities( static_cast<RHI::FRHICapabilities &&>( InCapabilities ) ), Limits( InLimits ), NativeLimits( InNativeLimits )
+      Capabilities( static_cast<RHI::FRHICapabilities &&>( InCapabilities ) ), Limits( InLimits ), NativeLimits( InNativeLimits ),
+      ResourceBudget( MakeShared<RHI::FRHIMemoryBudget>( ( std::numeric_limits<UInt64>::max )() ) )
 {
     /* */
 }
@@ -108,6 +111,13 @@ const Lumen::RHI::FRHILimits &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetLimits 
 const Lumen::RHIOpenGL::FOpenGLNativeLimits &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetNativeLimits () const noexcept
 {
     return NativeLimits;
+}
+
+/* */
+
+const Lumen::TSharedRef<Lumen::RHI::FRHIMemoryBudget> &Lumen::RHIOpenGL::FOpenGLDeviceContext::GetResourceBudget () const noexcept
+{
+    return ResourceBudget;
 }
 
 /* */

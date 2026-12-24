@@ -10,6 +10,7 @@
 
 #include <Renderer/Execution/RenderForwardPass.hpp>
 #include <Renderer/Execution/RenderFrameChannel.hpp>
+#include <Renderer/Execution/RenderGpuTimer.hpp>
 #include <Renderer/Execution/RenderPresenter.hpp>
 #include <Renderer/Execution/RenderReadback.hpp>
 #include <Renderer/Execution/RenderTarget.hpp>
@@ -31,6 +32,7 @@ struct FRenderFrameResources final
 public:
 
     FRenderFrameChannel Channel;
+    FRenderGpuTimer GpuTimer;
     FRenderTarget Target;
     TOptional<FRenderPresenter> Presenter;
     TOptional<FRenderReadback> Readback;

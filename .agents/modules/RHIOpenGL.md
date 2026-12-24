@@ -135,6 +135,11 @@ on failure.
 - **AMD Windows driver, waits:** `glClientWaitSync` with a timeout spins on a core, so fences are polled with a zero timeout
   and a sleep in between. `wglSwapIntervalEXT( -1 )` can block a swap for seconds.
 - **Inline constants** are a uniform buffer of 512 bytes at most (`Device/OpenGLCapabilityProbe.cpp`).
+- **Video memory:** `FOpenGLDeviceContext::GetResourceBudget` counts what buffers, textures and heaps allocate, swapchain
+  images included. A texture counts its texels (mips, layers, samples), not the padding of the driver; a *placed* texture
+  counts too, because GL cannot place one in a heap and gives it its own storage. The total comes from
+  `GL_NVX_gpu_memory_info` only, which the AMD Windows driver lacks: the total is empty there, because its
+  `GL_ATI_meminfo` tells what is free, not the size.
 - **AMD Windows GLSL compiler, known miscompile:** a value written inside a loop can be lost when the loop body also tests
   a condition that is constant for the caller. Seen in the BVH leaf loop: with the query kind tested per triangle, the
   closest hit distance came back unchanged. Write one function per case rather than a constant flag tested in the loop.

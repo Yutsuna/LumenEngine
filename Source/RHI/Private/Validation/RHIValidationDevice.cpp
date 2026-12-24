@@ -48,6 +48,11 @@ Lumen::RHI::ERHIDeviceStatus Lumen::RHI::FRHIValidationDevice::GetStatus () cons
     return Underlying->GetStatus();
 }
 
+Lumen::UInt64 Lumen::RHI::FRHIValidationDevice::GetResourceBytes () const noexcept
+{
+    return Underlying->GetResourceBytes();
+}
+
 Lumen::RHI::FRHIExpected Lumen::RHI::FRHIValidationDevice::WaitIdle () noexcept
 {
     return Underlying->WaitIdle();

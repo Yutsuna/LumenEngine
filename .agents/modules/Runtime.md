@@ -68,7 +68,11 @@
   `Debug.FindStats` a flat table of the names matching wildcards. `Debug.Sampled` is published every
   `DebugConfig.SamplePeriod` (0.25 s). **Names are the fields**: adding a statistic is adding a `TOptional` field, there
   is no metric registry. **A value with no source is empty, never 0**: no frame rate headless, no average before the
-  first period is over. `FrameRate` counts the images presented, `TickRate` the turns of the loop.
+  first period is over. `FrameRate` counts the images presented, `TickRate` the turns of the loop. `GpuPercent` is the
+  part of the time of an image the GPU works on it, for this renderer only.
+  `Load.Bottleneck` is the longest of the three works of an image (main thread, render thread, GPU) when it fills 85 % of
+  the time of that image. When none does, it is `FrameCap` if `bVSync` or `MaxFrameRate` is on, else `Unknown`; it is also
+  `Unknown` when one of the three was not measured. The GL thread that replays the commands is not measured.
   `Debug.DisplayInfo` validates a level (0 hides, up to `MaxDebugDisplayLevel`) and returns what is applied; the view
   of `DevConsole` follows the retained `Debug.DisplayChanged`. The start level is `DebugConfig.DisplayLevel`
   (`--DebugConfig.DisplayLevel=4`).
@@ -368,7 +372,8 @@
   loop counters, `FEngineBus::GetStatistics`, `HAL::FPlatformResources::Sample`, `World.GetStatistics` and the last
   `Renderer.FrameCompleted`, forgotten when the session closes. Producers only add up; `Internal::MakeDebugStats`
   (`Private/Debug/DebugSampler`, pure) compares two samples. A counter that went back, as after a new render session,
-  leaves its average empty.
+  leaves its average empty. The module keeps the longest time between two images itself, over a period: a status only
+  has the last two.
 - `FRuntimeLoopCounters` (`FEngineRuntime`) is written by the loop and read by that module by reference. A tick is counted
   when the next one starts, with its real duration: `MaxFrameTime` caps the delta of `Frame.Update`, not the counters.
   `BusySeconds` excludes the wait of the frame limiter. The debug module restarts `WorstTickSeconds` at each sample.
@@ -394,9 +399,10 @@ backend objects remain behind Renderer.
   `MaxFrames`, exit-topic termination and clean shutdown with external world/session leases.
 - `Tests/Functional/Engine/EngineRuntimeLoopTests.cpp`: loop counters: limiter wait not busy, blocked tick counted in full.
 - `Tests/Functional/Debug/DebugSamplerTests.cpp`: exact statistics from two known samples, first sample, absent sources,
-  counters that restart, frozen image.
+  counters that restart, frozen image, each outcome of the bottleneck and its threshold.
 - `Tests/Functional/Debug/DebugServiceTests.cpp`: the `Debug` requests alone on a bus (known, absent and unknown names,
-  wildcards, levels, retention, render session closing), wrong configurations, and a blocked tick in a headless engine.
+  wildcards, levels, retention, render session closing, worst image, live frame cap), wrong configurations, and a blocked
+  tick in a headless engine.
 - `Tests/Functional/World/WorldServiceTests.cpp`: stable world scheduling, journal clearing,
   owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain; sharing
   by name, guests and the release of their actors.

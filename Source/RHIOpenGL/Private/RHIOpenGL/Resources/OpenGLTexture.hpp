@@ -12,6 +12,7 @@
 
 #include <RHI/Memory/IRHIHeap.hpp>
 #include <RHI/Memory/RHIAllocation.hpp>
+#include <RHI/Memory/RHIMemoryReservation.hpp>
 #include <RHI/Resources/IRHITexture.hpp>
 #include <RHI/Resources/RHITextureDesc.hpp>
 
@@ -88,6 +89,7 @@ namespace RHIOpenGL
         RHI::FRHITextureDesc Desc;
         RHI::FRHIResourceRequirements Requirements;
         TOptional<TSharedRef<RHI::IRHIHeap>> ParentHeap;
+        TOptional<RHI::FRHIMemoryReservation> Reservation; /**< Placed or not, GL gives each texture its own storage. */
         GLuint Texture         = 0U;
         GLenum Target          = 0U;
         UInt64 PlacementOffset = 0ULL;

@@ -80,6 +80,7 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHIOpenGL::FOpenGLHeap>, Lumen::RHI::F
 
     Heap->Buffer = Buffer;
     Heap->Mapped = Mapped;
+    Heap->Reservation.Emplace( Heap->Context->GetResourceBudget(), InDesc.MemoryClass, InDesc.Size );
     return Heap;
 }
 

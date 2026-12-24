@@ -13,6 +13,7 @@
 
 #include <HAL/PlatformTime.hpp>
 
+#include <Device/NullDevice.hpp>
 #include <Device/NullFaultPlan.hpp>
 #include <Device/RHIConformanceDeviceFactory.hpp>
 #include <Presentation/NullPresentation.hpp>
@@ -197,6 +198,45 @@ namespace
         Renderer.Join();
     }
 
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, MeasuresFramesWithAndWithoutTimestamps )
+    {
+        for ( const Bool bHasTimestamps : { true, false } )
+        {
+            RHI::Tests::FNullDeviceDesc DeviceDesc;
+            if ( not bHasTimestamps )
+            {
+                DeviceDesc.Adapter.Capabilities.Features =
+                    RHI::ERHICapabilityFlags::DynamicRendering | RHI::ERHICapabilityFlags::TimelineSemaphores;
+            }
+            const TSharedRef<RHI::IRHIDevice> Device = MakeShared<RHI::Tests::FNullDevice>( DeviceDesc );
+
+            FRenderSnapshotStream Stream(
+                { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+            FSceneExtractor Extractor( Stream );
+            LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
+            FRenderer Renderer;
+            LUMEN_CHECK_TRUE( StartForwardRenderer( Renderer, Device, Stream ) );
+
+            /** The time of a frame is read at the latest when the next one starts. */
+            for ( const UInt64 FrameIndex : { 1ULL, 2ULL } )
+            {
+                RequestFrame( Renderer, FrameIndex );
+                WaitForFrame( Renderer, FrameIndex );
+            }
+            Renderer.SwapStatusBuffers();
+            const FRenderFrameStatus &Status = Renderer.GetStatus();
+            LUMEN_CHECK_EQ( Status.Result, ERenderFrameResult::ReadbackReady );
+            LUMEN_CHECK_EQ( Status.RenderedFrameCount, 2ULL );
+            LUMEN_CHECK_TRUE( Status.RenderBusyNanoseconds > 0ULL );
+            LUMEN_CHECK_EQ( Status.GpuTimedFrameCount > 0ULL, bHasTimestamps );
+            LUMEN_CHECK_EQ( Status.GpuBusyNanoseconds, Status.GpuTimedFrameCount );
+            LUMEN_CHECK_TRUE( Status.VideoMemoryBytes >= 64ULL * 64ULL * 4ULL );
+            LUMEN_CHECK_EQ( Status.VideoMemoryTotalBytes, 0ULL );
+            Renderer.RequestStop();
+            Renderer.Join();
+        }
+    }
+
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, PresentsAcquiredImageInAcquireSubmitOrder )
     {
         RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
@@ -229,6 +269,14 @@ namespace
         Renderer.SwapStatusBuffers();
         LUMEN_CHECK_EQ( Renderer.GetStatus().PresentCount, 1ULL );
         LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::Presented );
+        LUMEN_CHECK_EQ( Renderer.GetStatus().LastPresentIntervalNanoseconds, 0ULL );
+
+        RequestFrame( Renderer, 2ULL );
+        WaitForFrame( Renderer, 2ULL );
+        Renderer.SwapStatusBuffers();
+        LUMEN_CHECK_EQ( Renderer.GetStatus().PresentCount, 2ULL );
+        LUMEN_CHECK_TRUE( Renderer.GetStatus().LastPresentIntervalNanoseconds > 0ULL );
+        LUMEN_CHECK_EQ( Renderer.GetStatus().PreviousPresentIntervalNanoseconds, 0ULL );
 
         Renderer.RequestStop();
         Renderer.Join();

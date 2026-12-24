@@ -106,6 +106,18 @@ Lumen::RHI::ERHIAdapterType ClassifyAdapter ( const Lumen::FStringView InRendere
     return Lumen::RHI::ERHIAdapterType::Unknown;
 }
 
+/** @return Empty unless the driver has the one extension that tells the size, not only what is free. */
+Lumen::TOptional<Lumen::UInt64> ReadDedicatedMemoryBytes ( const Lumen::RHIOpenGL::FGLDispatchTable &InDispatch ) noexcept
+{
+    if ( not HasGLExtension( InDispatch, "GL_NVX_gpu_memory_info" ) )
+    {
+        return {};
+    }
+    const Lumen::Int32 Kilobytes = ReadGLInteger( InDispatch, Lumen::RHIOpenGL::GlGpuMemoryInfoDedicatedVidmemNvx );
+    return Kilobytes > 0 ? Lumen::TOptional<Lumen::UInt64>( static_cast<Lumen::UInt64>( Kilobytes ) * 1024ULL )
+                         : Lumen::TOptional<Lumen::UInt64>{};
+}
+
 /**
  * @brief Proves that timestamp queries work on the temporary probe context.
  * @details M4-D3 exception: enumeration has no GL Executor yet, so this runs on
@@ -205,6 +217,8 @@ Lumen::RHIOpenGL::ProbeOpenGLCapabilities ( RHI::FRHIAdapterInfo &OutInfo, const
     OutInfo.Name        = Renderer.empty() ? FString( "OpenGL Adapter" ) : Renderer;
     OutInfo.BackendName = "RHIOpenGL";
     OutInfo.Type        = ClassifyAdapter( Renderer );
+
+    OutInfo.DedicatedMemoryBytes = ReadDedicatedMemoryBytes( InDispatch );
 
     using EFlags                  = RHI::ERHICapabilityFlags;
     OutInfo.Capabilities.Features = EFlags::DynamicRendering | EFlags::TimelineSemaphores | EFlags::IndirectDraw |

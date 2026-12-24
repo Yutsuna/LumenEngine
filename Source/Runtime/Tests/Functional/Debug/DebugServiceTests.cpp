@@ -46,8 +46,8 @@ namespace
     struct FDebugFixture final
     {
         explicit FDebugFixture ( const UInt32 InDisplayLevel = 0U )
-            : Config{ .SamplePeriod = std::numeric_limits<Float64>::min(), .DisplayLevel = InDisplayLevel }
         {
+            Config.DebugConfig = { .SamplePeriod = std::numeric_limits<Float64>::min(), .DisplayLevel = InDisplayLevel };
             Bus.Advertise( Topics::Frame::Update, "Test" );
             Bus.Advertise( Topics::Renderer::FrameCompleted, "Test" );
             Bus.Advertise( Topics::Renderer::TechniqueChanged, "Test" );
@@ -89,7 +89,7 @@ namespace
         }
 
         Runtime::FEngineBus Bus;
-        Runtime::FDebugConfig Config;
+        Runtime::FEngineConfig Config;
         Runtime::FRuntimeLoopCounters Counters;
         Runtime::FEngineDebugModule Module{ Bus, Config, Counters };
     };
@@ -211,7 +211,8 @@ LUMEN_TEST( DebugService, FindStatsFlattensTheNamesThatMatch )
     Fixture.Tick();
 
     const Script::FValue Memory = Fixture.FindStats( { .Names = { "Memory.*" } } );
-    LUMEN_CHECK_EQ( Memory.Keys, ( TVector<FString>{ FString( "Memory.ProcessBytes" ), FString( "Memory.SystemTotalBytes" ) } ) );
+    LUMEN_CHECK_EQ( Memory.Keys, ( TVector<FString>{ FString( "Memory.ProcessBytes" ), FString( "Memory.SystemTotalBytes" ),
+                                                     FString( "Memory.VideoBytes" ), FString( "Memory.VideoTotalBytes" ) } ) );
 
     const Script::FValue Several = Fixture.FindStats( { .Names = { FString( "*Milliseconds" ), FString( "Content.Topics" ) } } );
     LUMEN_CHECK_TRUE( Several.HasKey( "Frame.TickMilliseconds" ) );
@@ -263,6 +264,61 @@ LUMEN_TEST( DebugService, FrameValuesFollowTheRenderSession )
     LUMEN_CHECK_FALSE( Closed.Frame.Width.HasValue() );
     LUMEN_CHECK_FALSE( Closed.Frame.FrameRate.HasValue() );
     LUMEN_CHECK_FALSE( Closed.Health.RejectedProxies.HasValue() );
+}
+
+LUMEN_TEST( DebugService, TheWorstImageIsKeptUntilTheNextSampleEvenBehindAFastOne )
+{
+    constexpr UInt64 Second = 1'000'000'000ULL;
+    FDebugFixture Fixture;
+    Fixture.Bus.Publish( Topics::Renderer::FrameCompleted, FRenderFrameStatus{ .PresentCount = 10ULL } );
+    Fixture.Tick();
+
+    /** Two images came since the last tick: the slow one is the one before the last. */
+    Fixture.Bus.Publish( Topics::Renderer::FrameCompleted,
+                         FRenderFrameStatus{ .PresentCount                       = 12ULL,
+                                             .LastPresentIntervalNanoseconds     = Second,
+                                             .PreviousPresentIntervalNanoseconds = 7ULL * Second } );
+    Fixture.Tick();
+    LUMEN_CHECK_EQ( *Fixture.GetStats().Frame.WorstFrameMilliseconds, 7000.0 );
+
+    /** One image: the one before it was already counted. */
+    Fixture.Bus.Publish( Topics::Renderer::FrameCompleted,
+                         FRenderFrameStatus{ .PresentCount                       = 13ULL,
+                                             .LastPresentIntervalNanoseconds     = 5ULL * Second,
+                                             .PreviousPresentIntervalNanoseconds = 7ULL * Second } );
+    Fixture.Tick();
+    LUMEN_CHECK_EQ( *Fixture.GetStats().Frame.WorstFrameMilliseconds, 5000.0 );
+}
+
+LUMEN_TEST( DebugService, AFrameCapThatIsSetWhileRunningIsSeen )
+{
+    FDebugFixture Fixture;
+    Fixture.Config.RenderingConfig.bVSync       = false;
+    Fixture.Config.RenderingConfig.MaxFrameRate = 0U;
+
+    /** Every work is measured and takes almost nothing. */
+    UInt64 FrameCount        = 0ULL;
+    const auto GetBottleneck = [&Fixture, &FrameCount]
+    {
+        ++FrameCount;
+        Fixture.Counters.TickCount      = FrameCount;
+        Fixture.Counters.ElapsedSeconds = static_cast<Float64>( FrameCount );
+        Fixture.Bus.Publish( Topics::Renderer::FrameCompleted, FRenderFrameStatus{ .PresentCount       = FrameCount,
+                                                                                   .RenderedFrameCount = FrameCount,
+                                                                                   .GpuTimedFrameCount = FrameCount } );
+        Fixture.Tick();
+        return Fixture.GetStats().Load.Bottleneck;
+    };
+    LUMEN_CHECK_EQ( GetBottleneck(), EDebugBottleneck::Unknown );
+    LUMEN_CHECK_EQ( GetBottleneck(), EDebugBottleneck::Unknown );
+
+    Fixture.Config.RenderingConfig.MaxFrameRate = 30U;
+    LUMEN_CHECK_EQ( GetBottleneck(), EDebugBottleneck::FrameCap );
+
+    Fixture.Config.RenderingConfig.MaxFrameRate = 0U;
+    LUMEN_CHECK_EQ( GetBottleneck(), EDebugBottleneck::Unknown );
+    Fixture.Config.RenderingConfig.bVSync = true;
+    LUMEN_CHECK_EQ( GetBottleneck(), EDebugBottleneck::FrameCap );
 }
 
 LUMEN_TEST( DebugService, EachSampleStartsANewWorstTick )

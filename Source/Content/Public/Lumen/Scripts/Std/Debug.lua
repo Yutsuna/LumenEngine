@@ -8,23 +8,33 @@
 -- A value with no source is nil, never a false 0. Averages cover the last DebugConfig.SamplePeriod (0.25 s)
 -- and are nil until a first one is over.
 
+-- What keeps images from coming faster: the longest work when it fills the time of an image, else the frame cap.
+---@alias LumenDebugBottleneck "Unknown"|"FrameCap"|"MainThread"|"RenderThread"|"Gpu"
+
 ---@class LumenDebugFrameStats
 ---@field Width? number
 ---@field Height? number
 ---@field Technique? LumenRenderTechnique
 ---@field FrameRate? number # Presented images per second
 ---@field FrameMilliseconds? number # Between two images; grows while none arrives
+---@field WorstFrameMilliseconds? number # The longest of them
 ---@field TickRate? number # Engine loop ticks per second
 ---@field TickMilliseconds? number
 ---@field WorstTickMilliseconds? number
 
 ---@class LumenDebugLoadStats
 ---@field MainThreadMilliseconds? number # One tick, without the wait of the frame limiter
+---@field RenderThreadMilliseconds? number # One image, without the waits for the GPU and the screen
+---@field GpuMilliseconds? number # One image; nil on a GPU without timestamps
 ---@field CpuPercent? number # This process, 100 being every logical core
+---@field GpuPercent? number # This renderer: GpuMilliseconds in FrameMilliseconds
+---@field Bottleneck LumenDebugBottleneck
 
 ---@class LumenDebugMemoryStats
 ---@field ProcessBytes? number # Physical memory of this process
 ---@field SystemTotalBytes? number # Physical memory of the machine
+---@field VideoBytes? number # Buffers and textures of the renderer on the GPU
+---@field VideoTotalBytes? number # Memory of the GPU; nil when its driver does not tell
 
 ---@class LumenDebugContentStats
 ---@field Worlds? number

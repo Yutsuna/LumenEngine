@@ -64,6 +64,14 @@
 ---@field bHasCustomFeature? boolean
 ---@field ReadbackByteCount? number
 ---@field ExtensionFrameCount? number
+---@field RenderedFrameCount? number # Frames submitted to the GPU
+---@field RenderBusyNanoseconds? number # Of the render thread on these frames, without its waits
+---@field GpuTimedFrameCount? number # Frames whose GPU time was read; stays 0 on a GPU without timestamps
+---@field GpuBusyNanoseconds? number # Of the GPU on these frames
+---@field LastPresentIntervalNanoseconds? number # Between the last two presented images
+---@field PreviousPresentIntervalNanoseconds? number # The one before
+---@field VideoMemoryBytes? number # Buffers and textures this renderer holds on the GPU
+---@field VideoMemoryTotalBytes? number # Memory of the GPU, 0 when its driver does not tell
 ---@field Extent? table
 
 ---@class LumenRenderAssetFailed
