@@ -29,6 +29,7 @@ namespace RHI
         {
             FRHIAdapterInfo Adapter;
             TSharedPtr<FNullFaultPlan> FaultPlan;
+            UInt64 FirstQueryValue = 1ULL; /**< Result of the first query of a pool; each next one adds 1. */
 
             /** @brief Creates a valid default Null adapter and an empty fault plan. */
             FNullDeviceDesc () noexcept;
