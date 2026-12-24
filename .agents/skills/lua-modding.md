@@ -22,7 +22,8 @@ are relative to the repository root.
 
 - A mod is a directory `<root>/<Name>/` containing `mod.toml` and an entry
   script (`Entry` + the language extension, so `Entry = "Main"` → `Main.lua`).
-  The default root is `<exe>/Mods/`; a game can ship mods from its
+  The default root is `<Game>.resources/Mods/`, beside the executable and read by
+  this game alone; a game can ship mods from its
   `Private/Mods/` (packaged beside the executable, reconfigure the build after
   adding files).
 - The directory name must match `Name` (any case); valid names use letters,
@@ -169,7 +170,7 @@ Call convention:
 | `_Lumen.lua` | `Lumen` root | `Lumen.List`, `Lumen.Describe`; aliases `LumenVec3` (`{X,Y,Z}`), `LumenMat4` (4 columns of 4 numbers), `LumenKey`; `LumenSubscription:Unsubscribe()/IsActive()` |
 | `Maths.lua` | `Lumen.Maths` (native C++ table, not a Lua file at runtime) | Vectors/matrices (`Vec2/3/4`, `Add`, `Sub`, `ScaleVector`, `Length`, `Normalize`, `Identity`, `Translate`, `Scale`, `Multiply`, `RotateX/Y/Z`, `Perspective`, `Orthographic`, `LookAt`, `TransformPoint/Direction/Normal`, `Determinant3`, `Dot`, `Cross`, `NormalizeOr`, `IsEqual`, scalars, constants `Pi/TwoPi/HalfPi/DegToRad/RadToDeg`) |
 | `World.lua` | `Lumen.World` + `LumenWorld`, `LumenActor` | `Create`, `Share`, `Find`, `GetStatistics`, `UnregisterOwner`, `TickFailed` event; world `Spawn(Type, Options)`, `DestroyActor`, `AttachMesh`, `DetachMesh`, `IsValid`, `GetWorldId`, `Close`; actor `Post(Message, Payload)`, `IsValid`, `GetId`, `GetWorldId` |
-| `Renderer.lua` | `Lumen.Renderer` | `OpenSession`, `CreateGeometry`, `CreatePrimitive`, `CreateMaterial`, `Resize`, `GetTechnique`, `SetTechnique`; events `FrameCompleted`, `AssetFailed`, `TechniqueChanged`; session/geometry/material objects (`IsActive`, `IsValid`, `GetId`, `Reset`) |
+| `Renderer.lua` | `Lumen.Renderer` | `OpenSession`, `CreateGeometry`, `CreatePrimitive`, `CreateMaterial`, `Resize`, `GetTechnique`, `SetTechnique`, `GetSettings`, `SetSettings` (names only what changes; meaning, range and default of each setting in the Std file); events `FrameCompleted`, `AssetFailed`, `TechniqueChanged`, `SettingsChanged`; session/geometry/material objects (`IsActive`, `IsValid`, `GetId`, `Reset`) |
 | `Environment.lua` | `Lumen.Environment` | `Create`, `Drive`, `Reset`, event `RenderStateChanged`; environment object `IsValid`, `GetId`, `Reset` |
 | `Orbit.lua` | `Lumen.Orbit` | `Create`, `Reset`; orbit object `IsValid`, `GetId`, `Reset` |
 | `Input.lua` | `Lumen.Input` | `Capture`, `RegisterAxis`, `RegisterButton`, `UnregisterOwner`, `ReleaseCapture`; events `KeyDown`, `KeyUp`, `Text`, `MouseDown`, `MouseUp`, `MouseDoubleClick`, `MouseMove`, `MouseWheel`, `FocusChanged`, `CaptureChanged` |

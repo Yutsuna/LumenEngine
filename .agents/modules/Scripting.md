@@ -63,7 +63,7 @@
   and mod topics. Config `[PluginConfigs.Scripting]`
   (`ScriptingConfig.hpp`): `bEnabled` (default true; off, nothing answers, so a language registration is
   refused), `bLoadMods` (default true: load the installed mods at the first frame), `ModRoots` (directories
-  holding one directory per mod; empty = `<exe>/Mods`), `ModTemplateDirectory` (empty =
+  holding one directory per mod; empty = `<Game>.resources/Mods` beside the executable: the games of a build tree share a directory, never their mods), `ModTemplateDirectory` (empty =
   `<exe>/Lumen/ModTemplate`), `StdLibraryDirectory` (empty = `<exe>/Lumen/Scripts/Std`), `ConsoleLanguage` (default
   `Lua`: the language of the console's own context), `ModInstructionBudget` and `ModMemoryBudgetBytes` (per call / per mod), `ModPollSeconds` (hot reload poll period). Hot reload
   itself follows `RuntimeConfig.bEnableHotReload`. A second constructor takes the `IFileSystem` the mods live
@@ -157,12 +157,13 @@ and `ScriptingModuleTests` (registration, lookup, collisions, structured languag
 provider and working Lua contexts). The mod system: `ModDescriptorTests`, then `ModManagerTests` on a real
 headless `FEngineRuntime` with the fake language: load order, failures and dependents, hot reload, recovery,
 failing `OnUpdate`, unload cascade, `Scripting.Execute` with permissions and grants, attachment and prompt,
-`Mod.New` from the template, manual load and unregistered language. All operations go through their topics.
+`Mod.New` from the template, the default root that hides the mods of other games, manual load and unregistered language. All operations go through their topics.
 `ScriptReplTests` uses real Lua through `Scripting.Execute`: expressions and statements, persistent state,
 several values, errors that run once, the whole API with caller `Console`, the prompt, `RunFile` and Tab.
 `FakeLanguage.hpp` logs what its contexts do (`FFakeLog`); `ScriptingTestModules.hpp` holds only the language
 host and `FPluginScope`. `ModSessionTests` integrates a Lua mod with the real console, input and world:
-`Mod.Attach` followed by direct calls to its global Lua function, key input, actors, unload and reload.
+`Mod.Attach` followed by direct calls to its global Lua function, key input, actors, unload and reload; and, in
+`ConsoleSession`, render settings read, changed and refused by name from console lines.
 
 ## Lua backend
 

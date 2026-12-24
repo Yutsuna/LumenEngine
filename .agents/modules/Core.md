@@ -86,7 +86,7 @@ locks, the HAL, the algorithms and the math types.
 | --- | --- | --- |
 | `HAL/PlatformDynamicLibrary.hpp` | `HAL::FPlatformDynamicLibrary`, `HAL::FDynamicLibraryError` | RAII dynamic library/symbol loading; owned errors; quiescence is the caller's responsibility before unload |
 | `HAL/PlatformSignal.hpp` | `HAL::FPlatformSignal` (alias `HAL::FSignal`), `ESystemSignal`, `Bind`/`Raise`/`Dispatch`/`Unbind`/`Reset` | OS signal trapping (never `std::signal` handling directly) |
-| `Filesystem/Path.hpp`, `File.hpp`, `FileTypes.hpp`, `IFileSystem.hpp`, `IFileHandle.hpp` | `FPath`, file/dir abstractions behind interfaces | any file/dir work |
+| `Filesystem/Path.hpp`, `File.hpp`, `FileTypes.hpp`, `IFileSystem.hpp`, `IFileHandle.hpp` | `FPath`, file/dir abstractions behind interfaces; `GetExecutableDirectory` (shared by every game of a build) and `GetExecutableResourceDirectory` (`<executable>.resources`, what this game ships for itself) | any file/dir work |
 | `Filesystem/MemoryFileSystem.hpp` | in-memory `IFileSystem` implementation (implicit directories: `DirectoryExists` is true while a file lies under the path; `LastModifiedTime` is a revision counter) | virtual files and tests |
 | `Filesystem/FileWatcher.hpp` | `FFileWatcher` (`Watch`/`Unwatch`/`Poll`), `FFileChange`, `EFileChangeKind`: polling change detection over any `IFileSystem` (enumerated through `IFileSystem::ForEachEntry`), no thread, not thread-safe | hot reload |
 | `Filesystem/FilesystemUtils.hpp` | `Filesystem::ResolveExistingPath` (parent dir + ordered search roots) | resolving a name against search paths |

@@ -41,6 +41,20 @@ For live state, use a getter request and a setter request/command with reflected
 Commands are fire-and-forget; use a request when the caller needs validation errors, as with
 `Renderer.SetTechnique`.
 
+When the state has many fields, the setter takes a `Parser::TPatch<T>`, as `Renderer.SetSettings` does: a script names
+only what it changes, a typo fails before the request leaves, and the schema shows every field of `T` as optional. The
+provider applies the patch over the current value, validates the whole result and replies with it:
+
+```cpp
+LUMEN_EXPECT( Settings, InPatch.ApplyTo( Renderer.GetSettings() ) );
+LUMEN_TRY( Renderer.RequestSettings( Settings ) );
+return Settings;
+```
+
+```lua
+Lumen.Renderer.SetSettings { PathTracing = { MaxBounces = 4, Denoise = { PassCount = 2 } } }
+```
+
 ## Expose an object
 
 Next to the type, so that every translation unit that sees it sees the traits. The type is default constructible and
@@ -84,7 +98,7 @@ it cannot close the world.
 
 ## Write a mod
 
-A mod is `<exe>/Mods/<Name>/` with `mod.toml` and `Main.lua`. `Lumen.Mod.New { Name = "Rainbow" }` creates one
+A mod is `<Game>.resources/Mods/<Name>/`, beside the executable, with `mod.toml` and `Main.lua`. `Lumen.Mod.New { Name = "Rainbow" }` creates one
 from the template, and saving a file reloads it. To ship one with a game, put its directory under the game's
 `Private/Mods/` (packaged beside the executable, reconfigure after adding files);
 `Examples/PathTracingGame/Private/Mods/PathTracingProps` is the complete example;
