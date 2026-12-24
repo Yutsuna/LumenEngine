@@ -1,9 +1,9 @@
 /**
- * @file PathTracingCamera.cpp
+ * @file CameraParams.cpp
  * @brief Implements camera basis extraction from snapshot view/projection matrices.
  */
 
-#include <Renderer/PathTracing/PathTracingCamera.hpp>
+#include <Renderer/Lighting/CameraParams.hpp>
 
 #include <Maths/Matrix.hpp>
 #include <Maths/Scalar.hpp>
@@ -133,8 +133,8 @@ FProjectionParams ExtractProjectionParams ( const Lumen::Maths::FMat4x4f &InProj
  * Public
  */
 
-Lumen::PathTracing::FPTCameraParams Lumen::PathTracing::ExtractCameraParams ( const FRenderCameraRecord *InCamera,
-                                                                              const Float32 InFallbackAspect ) noexcept
+Lumen::Lighting::FCameraParams Lumen::Lighting::ExtractCameraParams ( const FRenderCameraRecord *InCamera,
+                                                                      const Float32 InFallbackAspect ) noexcept
 {
     /**
      * INFO: A missing camera snapshot falls back to identity view/projection (default camera at the
@@ -146,7 +146,7 @@ Lumen::PathTracing::FPTCameraParams Lumen::PathTracing::ExtractCameraParams ( co
     const FCameraBasis Basis                 = ExtractCameraBasis( View );
     const FProjectionParams ProjectionParams = ExtractProjectionParams( Projection, InFallbackAspect );
 
-    return FPTCameraParams{
+    return FCameraParams{
         .Position     = ExtractCameraPosition( View, Basis.Right, Basis.Up, Basis.Forward ),
         .TanHalfFovY  = ProjectionParams.TanHalfFovY,
         .Forward      = Basis.Forward,

@@ -3,12 +3,12 @@
  * @brief Radiance seen by rays that leave the scene.
  */
 
-#ifndef LUMEN_PT_LIGHTING_SKY_GLSL
-#define LUMEN_PT_LIGHTING_SKY_GLSL
+#ifndef LUMEN_LIGHTING_SKY_GLSL
+#define LUMEN_LIGHTING_SKY_GLSL
 
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/PathTracing/Lighting/Clouds.glsl>
-#include <Lumen/PathTracing/Lighting/Sun.glsl>
+#include <Lumen/Lighting/Clouds.glsl>
+#include <Lumen/Lighting/Sun.glsl>
 
 const float SkyZenithExponent = 0.6;
 const float SkyGroundExponent = 0.5;
@@ -46,4 +46,4 @@ vec3 SkyRadiance ( const vec3 InOrigin, const vec3 InDirection, const float InCo
     return Radiance;
 }
 
-#endif // LUMEN_PT_LIGHTING_SKY_GLSL
+#endif // LUMEN_LIGHTING_SKY_GLSL

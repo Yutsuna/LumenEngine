@@ -9,7 +9,7 @@
 
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 
-#include <Lumen/PathTracing/Lighting/CloudNoise.glsl>
+#include <Lumen/Lighting/CloudNoise.glsl>
 
 layout( local_size_x = 8, local_size_y = 8 ) in;
 

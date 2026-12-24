@@ -6,22 +6,8 @@
 #ifndef LUMEN_PT_LAYOUT_FRAME_PARAMS_GLSL
 #define LUMEN_PT_LAYOUT_FRAME_PARAMS_GLSL
 
+#include <Lumen/Lighting/FrameBlocks.glsl>
 #include <Lumen/PathTracing/Layout/Contract.glsl>
-
-/**
- * @struct FCameraParams
- * @brief Pinhole camera. Forward and Right are orthonormal; Up completes the right-handed basis as
- *        cross( Right, Forward ) (Camera.glsl), which is why it is not stored.
- */
-struct FCameraParams
-{
-    vec3 Position;
-    float TanHalfFovY;
-    vec3 Forward;
-    float AspectRatio;
-    vec3 Right;
-    float PaddingRight;
-};
 
 /**
  * @struct FHistoryParams
@@ -40,49 +26,6 @@ struct FHistoryParams
 };
 
 /**
- * @struct FSunParams
- * @brief Directional sun. Irradiance is the solar irradiance measured perpendicular to the rays (units of
- * radiance times steradian); the disc radiance is Irradiance / SolidAngle. SolidAngle is computed on the
- * CPU in double precision: 1 - CosAngularRadius loses most of its digits in float.
- */
-struct FSunParams
-{
-    vec3 Direction;
-    float CosAngularRadius;
-    vec3 Irradiance;
-    float SolidAngle;
-};
-
-/**
- * @struct FSkyParams
- * @brief Sky gradient: radiance at the zenith and at the horizon. Below the horizon the gradient fades to
- *        HorizonRadiance * GroundScale, the light the ground sends back.
- */
-struct FSkyParams
-{
-    vec3 ZenithRadiance;
-    float PaddingZenith;
-    vec3 HorizonRadiance;
-    float GroundScale;
-};
-
-/**
- * @struct FCloudParams
- * @brief Single analytic cloud layer. Altitude and Thickness are metres, WindOffset is metres of drift.
- */
-struct FCloudParams
-{
-    float Altitude;
-    float Thickness;
-    float Density;
-    float Coverage;
-    float WindOffset;
-    float SeedOffset;
-    float PaddingA;
-    float PaddingB;
-};
-
-/**
  * @struct FIntegratorParams
  * @brief Integrator budget and numerical tolerances.
  */
@@ -96,17 +39,6 @@ struct FIntegratorParams
     float RayEpsilon;
     float MaxRadiance;
     float EmissivePower; /**< Sum over emissive triangles of area times emitted luminance. */
-};
-
-/**
- * @struct FResolveParams
- * @brief Resolution of the image traced, its scale to the output target, and exposure applied when presenting it.
- */
-struct FResolveParams
-{
-    vec2 InternalExtent;
-    float RenderScale;
-    float Exposure;
 };
 
 /**

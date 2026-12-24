@@ -1,5 +1,5 @@
 /**
- * @file PathTracingSky.hpp
+ * @file EnvironmentParams.hpp
  * @brief Analytic sky, sun and cloud parameter packing from FRenderEnvironment.
  */
 
@@ -7,28 +7,28 @@
 
 #include <Maths/Vec.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
-#include <Renderer/PathTracing/PathTracingConstants.hpp>
+#include <Renderer/Lighting/ShadingParams.hpp>
 #include <Templates/Optional.hpp>
 
 namespace Lumen
 {
 
-namespace PathTracing
+namespace Lighting
 {
 
     /**
-     * @struct FPTEnvironmentParams
+     * @struct FEnvironmentParams
      * @brief Packed sun, sky and cloud parameters ready for the frame uniform block.
      */
-    struct FPTEnvironmentParams final
+    struct FEnvironmentParams final
     {
-        FPTSunParams Sun;
-        FPTSkyParams Sky;
-        FPTCloudParams Clouds;
+        FSunParams Sun;
+        FSkyParams Sky;
+        FCloudParams Clouds;
     };
 
     /** @brief Packs sun, analytic sky and cloud parameters from one frame environment. */
-    [[nodiscard]] FPTEnvironmentParams
+    [[nodiscard]] FEnvironmentParams
     BuildEnvironmentParams ( const FRenderEnvironment &InEnvironment,
                              const TOptional<Maths::FVec3f> &InUniformSkyOverride = {} ) noexcept;
 
@@ -36,8 +36,8 @@ namespace PathTracing
      * @brief Exposure that maps the light level of the environment (sun on the ground plus sky) to the middle of
      *        the tone curve, bounded so that night stays darker than day.
      */
-    [[nodiscard]] Float32 EstimateEnvironmentExposure ( const FPTEnvironmentParams &InEnvironment ) noexcept;
+    [[nodiscard]] Float32 EstimateEnvironmentExposure ( const FEnvironmentParams &InEnvironment ) noexcept;
 
-} // namespace PathTracing
+} // namespace Lighting
 
 } // namespace Lumen

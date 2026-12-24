@@ -70,9 +70,9 @@ namespace PathTracing
         UInt32 HistoryCount = 0U; /**< Most samples a reprojected pixel keeps. */
         UInt32 HistoryFlags = 0U; /**< HistoryFlag* bits: what changed since the traced slots were last updated. */
         UInt32 ImageIndex   = 0U; /**< Lighting and guide textures holding the previous image. */
-        FPTCameraParams Camera{};
-        FPTCameraParams PreviousCamera{}; /**< Camera of the previous image. */
-        FPTSlotParams Slots{};            /**< Slots as they stand before the frame. */
+        Lighting::FCameraParams Camera{};
+        Lighting::FCameraParams PreviousCamera{}; /**< Camera of the previous image. */
+        FPTSlotParams Slots{};                    /**< Slots as they stand before the frame. */
 
         /** @brief Lighting and guide textures holding the image once the frame is done. */
         [[nodiscard]] UInt32 GetShownImageIndex () const noexcept;
@@ -83,7 +83,7 @@ namespace PathTracing
     };
 
     /** @brief Records that a slot was reprojected to InCamera: its other copy becomes the current one. */
-    void MarkSlotReprojected ( FPTSlotParams &InOutSlots, UInt32 InSlot, const FPTCameraParams &InCamera ) noexcept;
+    void MarkSlotReprojected ( FPTSlotParams &InOutSlots, UInt32 InSlot, const Lighting::FCameraParams &InCamera ) noexcept;
 
     /**
      * @class FTemporalAccumulationState
@@ -105,7 +105,7 @@ namespace PathTracing
          *          target resumes for that long.
          */
         [[nodiscard]] FPTFramePlan
-        Plan ( const FPTViewKey &InViewKey, const FPTCameraParams &InCamera, Bool bInSceneChanged ) noexcept;
+        Plan ( const FPTViewKey &InViewKey, const Lighting::FCameraParams &InCamera, Bool bInSceneChanged ) noexcept;
 
         /** @brief Records that the planned frame was submitted. */
         void Commit ( const FPTFramePlan &InPlan ) noexcept;
@@ -119,7 +119,7 @@ namespace PathTracing
     private:
 
         /** @brief Whether a slot was last traced from this camera. */
-        [[nodiscard]] Bool IsSlotSeenFrom ( UInt32 InSlot, const FPTCameraParams &InCamera ) const noexcept;
+        [[nodiscard]] Bool IsSlotSeenFrom ( UInt32 InSlot, const Lighting::FCameraParams &InCamera ) const noexcept;
 
         /** @brief Keeps at most InSampleLimit samples per pixel in the count. */
         void BoundSamples ( UInt32 InSampleLimit ) noexcept;
@@ -130,7 +130,7 @@ namespace PathTracing
         FPTViewKey CachedView{};
         Bool bHistoryValid = false;
 
-        FPTCameraParams ImageCamera{};
+        Lighting::FCameraParams ImageCamera{};
         UInt32 ImageIndex = 0U;
         FPTSlotParams Slots{};
         TArray<UInt64, SlotCount> SlotGenerations{}; /**< Environment generation each slot was last traced under. */

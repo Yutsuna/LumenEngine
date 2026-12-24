@@ -45,11 +45,11 @@ declares exactly two attributes and `FRenderGeometryVertex` carries only
 position and color, so extra defines would promise an unsupported layout.
 
 The module also owns the path tracing pass GLSL: reusable include libraries
-under `Public/Lumen/` (`Color/` with `Luminance.glsl`, `Core/`, `Geometry/` with
-`Octahedral.glsl` normal encoding, `Noise/` with the tileable `GradientNoise.glsl`
+under `Public/Lumen/` (`Camera/`, `Color/` with `Luminance.glsl` and `Display.glsl`, `Core/`, `Geometry/` with
+`Octahedral.glsl` normal encoding and the shading point `HitPoint.glsl`, `Lighting/`, `Material/`, `Noise/` with the tileable `GradientNoise.glsl`
 (gradient noise, fractal sum, domain-warped variant with a documented zero mean and
 deviation), `Random/`, `Sampling/`) and the complete engine-internal stages under
-`Private/Lumen/PathTracing/` (`Layout/`, `Scene/`, `Material/`, `Lighting/`,
+`Private/Lumen/PathTracing/` (`Layout/`, `Scene/`, `Lighting/` (emitter triangles of the traced scene),
 `Integrator/`, `Storage/` (what each texture holds and where a pixel lives in it), `Denoise/`, `Programs/`,
 including their `#include <Lumen/...>` closure). `Programs/` holds the fullscreen vertex stage, the present pixel stage
 and one compute stage per kernel, which declares what it is with `#pragma lumen_kernel <Name>` (the names of
@@ -67,6 +67,32 @@ not evaluate include guards (the driver does, which covers function-level
 deduplication). The std430/std140 offsets in the
 `.glsl` contracts mirror the `FPacked*`/`FFrameParams` structs of
 `Renderer/PathTracing/PathTracingConstants.hpp`.
+
+## Shading libraries
+
+`Camera/`, `Color/`, `Lighting/` and `Material/` are what a surface and the sky look like, whatever draws them. They
+never include a file of `Private/`, never read a storage buffer and never declare a uniform block. The program that
+includes them provides what they read:
+
+| Provided by the program | Read by | Holds |
+| --- | --- | --- |
+| `Frame.Camera` (`FCameraParams`) | `Camera/Footprint.glsl` | position, basis, field of view, aspect ratio |
+| `Frame.Resolve` (`FResolveParams`) | `Camera/Footprint.glsl` | shaded extent in pixels, render scale, linear exposure |
+| `Frame.Sun` (`FSunParams`) | `Lighting/Sun.glsl`, `Clouds.glsl` | direction, irradiance, disc |
+| `Frame.Sky` (`FSkyParams`) | `Lighting/Sky.glsl`, `Clouds.glsl` | zenith and horizon radiance, ground scale |
+| `Frame.Clouds` (`FCloudParams`) | `Lighting/Clouds.glsl` | altitude and thickness in metres, density, coverage |
+| `uniform sampler2D CloudNoise` | `Lighting/Clouds.glsl` | one period of the cloud noise, filtered and repeating |
+
+A program includes `Lighting/FrameBlocks.glsl` for these types, then declares a std140 block with the instance name
+`Frame` and the members it needs, then includes the libraries. The path tracer does it in `Layout/FrameParams.glsl`.
+The C++ values come from `Renderer/Lighting/` (`modules/Renderer.md`).
+
+- `Material/Surface.glsl`: `FPackedSurface`, the 48 bytes the CPU writes, `FSurface`, what the lobes read, and
+  `UnpackSurface` from one to the other. Where the packed surface comes from belongs to the program.
+- `Material/Bsdf.glsl`: `BsdfEvaluate` and `BsdfSample` for an `FHitPoint` and an `FSurface`.
+- `Lighting/Sky.glsl`: `SkyRadiance`, with clouds and the sun disc.
+- `Color/Display.glsl`: `EncodeDisplay( Radiance, Exposure, Pixel )`, exposure, ACES, sRGB and dither. Every technique
+  ends with it, so the same radiance shows as the same colour.
 
 ## Overlay program
 

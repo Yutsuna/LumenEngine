@@ -9,10 +9,10 @@
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 
+#include <Lumen/Lighting/Sky.glsl>
+#include <Lumen/Material/Bsdf.glsl>
+#include <Lumen/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Integrator/Camera.glsl>
-#include <Lumen/PathTracing/Lighting/Sky.glsl>
-#include <Lumen/PathTracing/Material/Bsdf.glsl>
-#include <Lumen/PathTracing/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Scene/Bvh.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>

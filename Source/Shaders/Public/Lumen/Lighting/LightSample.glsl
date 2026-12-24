@@ -3,8 +3,8 @@
  * @brief Result of sampling a light source from a shading point.
  */
 
-#ifndef LUMEN_PT_LIGHTING_LIGHT_SAMPLE_GLSL
-#define LUMEN_PT_LIGHTING_LIGHT_SAMPLE_GLSL
+#ifndef LUMEN_LIGHTING_LIGHT_SAMPLE_GLSL
+#define LUMEN_LIGHTING_LIGHT_SAMPLE_GLSL
 
 /**
  * @struct FLightSample
@@ -45,4 +45,4 @@ float PowerHeuristic ( const float InPdf, const float InOtherPdf )
     return Squared + OtherSquared > 0.0 ? Squared / ( Squared + OtherSquared ) : 0.0;
 }
 
-#endif // LUMEN_PT_LIGHTING_LIGHT_SAMPLE_GLSL
+#endif // LUMEN_LIGHTING_LIGHT_SAMPLE_GLSL

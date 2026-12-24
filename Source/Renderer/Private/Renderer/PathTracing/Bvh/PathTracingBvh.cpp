@@ -25,9 +25,9 @@
 namespace
 {
 
-Lumen::PathTracing::FPTPackedSurface PackSurface ( const Lumen::FSurfaceDesc &InSurface ) noexcept
+Lumen::Lighting::FPackedSurface PackSurface ( const Lumen::FSurfaceDesc &InSurface ) noexcept
 {
-    return Lumen::PathTracing::FPTPackedSurface{
+    return Lumen::Lighting::FPackedSurface{
         .BaseColor        = InSurface.BaseColor,
         .Metallic         = InSurface.Metallic,
         .Emission         = InSurface.Emission,
@@ -42,7 +42,7 @@ Lumen::PathTracing::FPTPackedSurface PackSurface ( const Lumen::FSurfaceDesc &In
 /* */
 
 void PackSurfaces ( Lumen::TSpan<const Lumen::FSurfaceDesc> InSurfaces,
-                    Lumen::TVector<Lumen::PathTracing::FPTPackedSurface> &OutSurfaces ) noexcept
+                    Lumen::TVector<Lumen::Lighting::FPackedSurface> &OutSurfaces ) noexcept
 {
     if ( InSurfaces.empty() )
     {

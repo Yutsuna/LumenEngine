@@ -3,8 +3,8 @@
  * @brief Result of importance-sampling a surface.
  */
 
-#ifndef LUMEN_PT_MATERIAL_BSDF_SAMPLE_GLSL
-#define LUMEN_PT_MATERIAL_BSDF_SAMPLE_GLSL
+#ifndef LUMEN_MATERIAL_BSDF_SAMPLE_GLSL
+#define LUMEN_MATERIAL_BSDF_SAMPLE_GLSL
 
 /**
  * @struct FBsdfSample
@@ -40,4 +40,4 @@ FBsdfSample MakeInvalidBsdfSample ()
     return Sample;
 }
 
-#endif // LUMEN_PT_MATERIAL_BSDF_SAMPLE_GLSL
+#endif // LUMEN_MATERIAL_BSDF_SAMPLE_GLSL

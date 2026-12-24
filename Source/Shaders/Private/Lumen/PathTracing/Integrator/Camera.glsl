@@ -6,6 +6,7 @@
 #ifndef LUMEN_PT_INTEGRATOR_CAMERA_GLSL
 #define LUMEN_PT_INTEGRATOR_CAMERA_GLSL
 
+#include <Lumen/Camera/Footprint.glsl>
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
@@ -55,16 +56,6 @@ vec2 PrimaryRayOffset ( inout FRng InOutRng )
         return Random;
     }
     return vec2( ( Frame.Integrator.SampleIndex * MovingOffsetStep ) >> 8u ) * ( 1.0 / 16777216.0 );
-}
-
-/* */
-
-/**
- * @brief Width of a pixel, in world units, on a plane one unit away from the camera and facing it.
- */
-float PixelFootprint ()
-{
-    return 2.0 * Frame.Camera.TanHalfFovY / Frame.Resolve.InternalExtent.y;
 }
 
 /* */

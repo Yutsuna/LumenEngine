@@ -5,10 +5,8 @@
 
 #version 460 core
 
-#include <Lumen/Color/Srgb.glsl>
-#include <Lumen/Color/Tonemap.glsl>
+#include <Lumen/Color/Display.glsl>
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/Random/Pcg.glsl>
 
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 
@@ -98,13 +96,5 @@ void main ()
         Radiance = vec3( 0.0 );
     }
 
-    /**
-     * INFO: A triangular dither of one 8-bit step hides the banding of smooth gradients (sky, soft shadows).
-     */
-    const uvec3 Hash   = PcgHash3( uvec3( uvec2( gl_FragCoord.xy ), 0u ) );
-    const vec2 Random  = vec2( Hash.xy >> 8u ) * ( 1.0 / 16777216.0 );
-    const float Dither = ( Random.x + Random.y - 1.0 ) / 255.0;
-
-    const vec3 Display = LinearToSrgb( TonemapAces( Radiance * Frame.Resolve.Exposure ) );
-    OutColor           = vec4( Saturate( Display + vec3( Dither ) ), 1.0 );
+    OutColor = vec4( EncodeDisplay( Radiance, Frame.Resolve.Exposure, uvec2( gl_FragCoord.xy ) ), 1.0 );
 }
