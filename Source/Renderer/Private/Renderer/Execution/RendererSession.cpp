@@ -806,7 +806,7 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
         case EAssetInboxKind::TestSkyOverride:
             if ( Loop )
             {
-                Loop->SetPathTracingSkyOverrideForTest( Item.SkyOverride );
+                Loop->SetSkyOverrideForTest( Item.SkyOverride );
             }
             break;
         }

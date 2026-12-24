@@ -131,8 +131,9 @@
   `DrainAssetFailures()` as `FRenderAssetFailure` values. Runtime creation topics replay the
   CPU registry into these same entry points at `OpenSession`.
 - `FRenderGeometryAssetDesc::Colors` is optional (empty = white per position, otherwise one
-  color per position); uploads interleave position+color into `FRenderGeometryVertex`, the
-  single layout shared by `RenderAssetRegistry` and the built-in forward pass. The pass
+  color per position) and so are `Normals` (empty = the registry derives area weighted vertex normals).
+  Uploads interleave position, color and normal into `FRenderGeometryVertex`, the single layout shared by
+  `RenderAssetRegistry`, the forward pass (position, color) and the raster surface pipelines (position, normal). The pass
   resolves geometry and material separately per proxy (missing geometry skips with a
   log-once diagnostic; missing material falls back to the pinned session-default pipeline),
   binds the cached pipeline per `(shared shader set identity, ERenderCullMode)` key, writes
@@ -198,7 +199,7 @@
   | `PathTracing.Light.Candidates` | 4 | [1, 32] | emitter points compared before the first shadow ray of a path |
 
   **`AntiAliasing` and `Shadows` are validated, kept and announced, but no pass reads them yet**: they are there for the
-  raster passes to come, and change nothing in the image today.
+  raster stages to come, and change nothing in the image today.
 - **Live settings.** A request is validated synchronously, crosses the ordered asset inbox
   (`EAssetInboxKind::SettingsChange`) and lands in `FRenderFrameLoop::ApplySettings` before the next frame. The loop
   owns the settings in effect: they outlive the passes, so a technique switched to later starts from them.
@@ -241,15 +242,14 @@
   `PathTracingPassTests.cpp` and `FTechniqueSwitch_OpenGL.*` (real pixels in both directions) in
   `PathTracingOpenGLTests.cpp`; the shared Source-format forward program is
   `Tests/Integration/Frame/ForwardTestShaders.hpp`.
-- Materials are strict XOR: exactly one of `Shaders` (raster) or `Surface` (`FSurfaceDesc`,
+- Materials are strict XOR: exactly one of `Shaders` or `Surface` (`FSurfaceDesc`,
   principled subset in `Frame/RenderAssetTypes.hpp`, no anisotropy without tangents). Under
-  Raster a surface material draws through the pinned session-default pipeline directly (its
-  culling is ignored until a raster constant path exists). Geometry gained optional `Normals`
-  (empty = flat face normals in PT; otherwise finite, non-degenerate, one per position) and
-  validation takes the named `FRenderGeometrySpans` bundle (Colors/Normals share a type).
-  The device registry keeps CPU copies of positions/normals/indices for PT flattening only
-  when the session technique is path tracing (raster sessions retain nothing; pending CPU
-  copies are released after upload); the forward vertex layout is unchanged.
+  Raster a surface material is lit by the raster pass (below) and a shader material is drawn by
+  the forward pass. Without a raster shader set, a surface material draws through the pinned
+  session-default pipeline, its culling ignored. Validation takes the named `FRenderGeometrySpans`
+  bundle (Colors/Normals share a type). The device registry keeps CPU copies of
+  positions/normals/indices for PT flattening only when the session allows path tracing (pending CPU
+  copies are released after upload).
 - Private PT pass (`Private/Renderer/PathTracing/`): `PathTracingBvh` is a pure-CPU builder
   over `FPTBvhTriangle` work triangles (`Bvh/PathTracingBvhTriangle.hpp`: world
   `Maths::FTriangle3f` + per-corner normals, `ExtendBounds`/`NormalKey`/`Pack` helpers) and
@@ -433,12 +433,38 @@
 - Windowed OpenGL presentation is not available in headless CI (EGL
   surfaceless); use the headless/readback path for validation.
 
-## Raster shader set
+## Raster technique
 
-`Frame/RenderFrameContracts.hpp` is the public contract of the raster programs: `ERenderRasterProgram` (today
-`Display`, which shows linear scene radiance through `Color/Display.glsl`), `FRenderRasterShaderSet` (one
-`FRenderShaderSet` per program, `IsComplete`) and `FRenderRasterShaderSet::ProgramContracts`, what each program must
-declare: exact size of its `LumenRasterFrame` block, texture units and vertex attributes. The sizes are asserted
-against the C++ types the renderer writes (`Frame/RenderFrameContracts.cpp`). A new program is a new enumerator, its
-contract and its GLSL. The set is compiled by ShaderCompiler (`LoadRasterShaderSet`); no render pass consumes it yet.
+`Frame/RenderFrameContracts.hpp` is the public contract of the raster programs: `ERenderRasterProgram`
+(`CloudNoise`, `SkyIrradiance`, `Surface`, `Sky`, `Display`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
+program, `IsComplete`) and `FRenderRasterShaderSet::ProgramContracts`, what each program must declare: exact size of
+its `LumenRasterFrame` block, texture units and vertex attributes. The size is asserted against
+`Raster::FRasterFrameParams` (`Frame/RenderFrameContracts.cpp`). A new program is a new enumerator, its contract and
+its GLSL. The set is compiled by ShaderCompiler (`LoadRasterShaderSet`) and given to the session through
+`FRendererDesc::RasterShaders`.
 
+`Private/Renderer/Raster/` owns the pass. `FRenderRasterPass` exists while the session allows raster and its set is
+complete; `FRasterPipelines` builds one layout per program from the contract, and three surface pipelines (cull none,
+front, back). One frame records:
+
+1. the cloud noise, baked once per session;
+2. the sky irradiance map (octahedral), baked once per environment generation from the same `SkyRadiance` the path
+   tracer samples, so ambient light has no second sky model in C++;
+3. the surface materials, then the sky where no surface is, into an HDR target and a D32 depth at the internal extent
+   (`RenderScale`);
+4. the display program into the frame target, which also writes the depth at the output extent;
+5. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
+   depth tested against the surfaces.
+
+Every value reaches the programs through one inline constant block, written per draw, so raster keeps the GPU one
+frame ahead without per frame buffers. `Lighting/SurfaceParams` (`PackSurface`) and `Lighting/EnvironmentParams`
+(`ResolveExposure`, `CloudNoiseSide`) are shared with the path tracer, as are `ComputeInternalExtent`,
+`CreatePassSampler` (`Execution/RenderPassTargets`) and `ResolveVisibleTransform` (`Execution/RendererAssets`).
+
+Not drawn yet: shadows, reflections of the scene, refraction and light from emitters onto other surfaces. A
+transmissive surface only reflects, so glass looks dark.
+
+Coverage: `FRasterPass_OpenGL.*` (`Tests/Integration/Frame/RasterOpenGLTests.cpp`: analytic Lambert, sky lighting,
+mirror, occlusion in both draw orders, shader material over surfaces at two render scales, sky, resize). The scene
+meshes, compiled shader sets and pixel probes shared with the path tracing tests are in
+`Tests/Integration/Frame/OpenGLSceneProbes.hpp`.

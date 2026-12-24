@@ -8,8 +8,10 @@
 #include <Core/CoreTypes.hpp>
 #include <Memory/SharedPtr.hpp>
 #include <RHI/Commands/RHITransition.hpp>
+#include <RHI/Resources/IRHISampler.hpp>
 #include <RHI/Resources/IRHITexture.hpp>
 #include <RHI/Resources/IRHITextureView.hpp>
+#include <RHI/Resources/RHISamplerDesc.hpp>
 #include <RHI/Resources/RHITextureDesc.hpp>
 #include <RHI/Types/RHIExtent.hpp>
 #include <RHI/Types/RHIFormat.hpp>
@@ -31,6 +33,9 @@ namespace RHI
 
 } // namespace RHI
 
+/** @brief Vertices of the triangle that covers a target (Lumen/Geometry/FullscreenTriangle.glsl). */
+inline constexpr UInt32 FullscreenTriangleVertexCount = 3U;
+
 /**
  * @brief Describes a texture a pass draws to and later passes may sample.
  * @details A depth format gives a depth attachment cleared to the far plane, any other format a color one.
@@ -40,6 +45,13 @@ namespace RHI
 MakeAttachmentDesc ( const RHI::FRHIExtent3D &InExtent,
                      RHI::ERHIFormat InFormat,
                      RHI::ERHISampleCount InSampleCount = RHI::ERHISampleCount::Count1 ) noexcept;
+
+/** @brief Extent an image is shaded at for a target of InOutputExtent: scaled by InRenderScale, at least one pixel. */
+[[nodiscard]] RHI::FRHIExtent3D ComputeInternalExtent ( const RHI::FRHIExtent3D &InOutputExtent, Float32 InRenderScale ) noexcept;
+
+/** @brief Creates a sampler of the first mip level, with one filter and one address mode. */
+[[nodiscard]] TExpected<TSharedRef<RHI::IRHISampler>, FRendererError> CreatePassSampler (
+    RHI::IRHIDevice &InDevice, RHI::ERHISamplerFilter InFilter, RHI::ERHISamplerAddressMode InAddressMode ) noexcept;
 
 /**
  * @struct FRenderPassTarget

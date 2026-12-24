@@ -982,8 +982,8 @@ namespace
 {
 
     /**
-     * INFO: One stage of the raster Display program: its program lines, then a LumenRasterFrame block of InVectors vec4
-     *       (none omits it). The contract of Display is one vec4 and one sampler, and no vertex attribute.
+     * INFO: One raster stage: its program lines, then a LumenRasterFrame block of InVectors vec4 (none omits it). The
+     *       contract of Display is the frame block and two samplers, and no vertex attribute.
      */
 
     [[nodiscard]] FString MakeRasterSource ( const Bool bInVertex,
@@ -1006,14 +1006,28 @@ namespace
     }
 
     constexpr FStringView DisplayProgramLine{ "#pragma lumen_program Display\n" };
+    /** Every program but Display, so that one pixel stage completes the set. */
+    constexpr FStringView OtherProgramLines{ "#pragma lumen_program CloudNoise\n#pragma lumen_program SkyIrradiance\n"
+                                             "#pragma lumen_program Surface\n#pragma lumen_program Sky\n" };
+    constexpr UInt32 RasterFrameVectors = FRenderRasterShaderSet::FrameBlockBytes / 16U;
+
+    /* */
+
+    [[nodiscard]] FString MakeRasterVertexSource ( const FStringView InExtra = {} ) noexcept
+    {
+        FString Programs( DisplayProgramLine );
+        Programs += OtherProgramLines;
+        return MakeRasterSource( true, Programs, 0U, InExtra );
+    }
 
     /* */
 
     /** @brief Adds a valid raster set under file names that say nothing of the programs. */
     void AddRasterProgram ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem ) noexcept
     {
-        InFileSystem->AddFile( "Programs/a.vert", MakeRasterSource( true, DisplayProgramLine, 0U ) );
-        InFileSystem->AddFile( "Programs/b.frag", MakeRasterSource( false, DisplayProgramLine, 1U ) );
+        InFileSystem->AddFile( "Programs/a.vert", MakeRasterVertexSource() );
+        InFileSystem->AddFile( "Programs/b.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors ) );
+        InFileSystem->AddFile( "Programs/o.frag", MakeRasterSource( false, OtherProgramLines, RasterFrameVectors ) );
     }
 
     /* */
@@ -1058,25 +1072,28 @@ LUMEN_TEST( ShaderProgramLoader, RasterSetAssignsStagesByDeclaredProgram )
     }
     LUMEN_CHECK_TRUE( ( *Loaded )->IsComplete() );
     const FRenderShaderSet &Display = ( *Loaded )->Programs[static_cast<USize>( ERenderRasterProgram::Display )];
-    LUMEN_CHECK_EQ( Display.InlineConstantBytes, 16U );
+    LUMEN_CHECK_EQ( Display.InlineConstantBytes, FRenderRasterShaderSet::FrameBlockBytes );
     LUMEN_CHECK_TRUE( Loader.FindRasterShaderSet( "Raster" ).HasValue() );
-    LUMEN_CHECK_EQ( Loader.FindDependencies( "Raster" )->size(), 2ULL );
+    LUMEN_CHECK_EQ( Loader.FindDependencies( "Raster" )->size(), 3ULL );
     LUMEN_CHECK_FALSE( Loader.LoadRasterShaderSet( MakeRasterDesc() ).HasValue() );
 }
 
 LUMEN_TEST( ShaderProgramLoader, RasterSetRejectsAbsentDuplicatedAndUnknownPrograms )
 {
-    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, {}, 1U ) ).find( "declares no program" ) !=
-                 FString::npos );
-    LUMEN_CHECK( LoadBrokenRasterProgram( "c.frag", MakeRasterSource( false, DisplayProgramLine, 1U ) )
+    LUMEN_CHECK(
+        LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, {}, RasterFrameVectors ) ).find( "declares no program" ) !=
+        FString::npos );
+    LUMEN_CHECK( LoadBrokenRasterProgram( "c.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors ) )
                      .find( "Two raster pixel stages declare the program: Display" ) != FString::npos );
-    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, "#pragma lumen_program Displai\n", 1U ) )
-                     .find( "no known program: Displai" ) != FString::npos );
-    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, "#pragma lumen_program Count\n", 1U ) )
-                     .find( "no known program: Count" ) != FString::npos );
+    LUMEN_CHECK(
+        LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, "#pragma lumen_program Displai\n", RasterFrameVectors ) )
+            .find( "no known program: Displai" ) != FString::npos );
+    LUMEN_CHECK(
+        LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, "#pragma lumen_program Count\n", RasterFrameVectors ) )
+            .find( "no known program: Count" ) != FString::npos );
 
     const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
-    FileSystem->AddFile( "Programs/a.vert", MakeRasterSource( true, DisplayProgramLine, 0U ) );
+    FileSystem->AddFile( "Programs/a.vert", MakeRasterVertexSource() );
     FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
     FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet( MakeRasterDesc() );
     LUMEN_CHECK_FALSE( Loaded.HasValue() );
@@ -1088,15 +1105,14 @@ LUMEN_TEST( ShaderProgramLoader, RasterSetRejectsAbsentDuplicatedAndUnknownProgr
 
 LUMEN_TEST( ShaderProgramLoader, RasterSetEnforcesTheProgramContract )
 {
-    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, 2U ) )
-                     .find( "larger than the 16 bytes" ) != FString::npos );
+    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors + 1U ) )
+                     .find( "larger than the 336 bytes" ) != FString::npos );
     LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, 0U ) )
                      .find( "no stage declares the `LumenRasterFrame`" ) != FString::npos );
-    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, 1U,
-                                                                      "layout( binding = 1 ) uniform sampler2D Extra;\n" ) )
+    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors,
+                                                                      "layout( binding = 2 ) uniform sampler2D Extra;\n" ) )
                      .find( "outside the units" ) != FString::npos );
-    LUMEN_CHECK( LoadBrokenRasterProgram(
-                     "a.vert", MakeRasterSource( true, DisplayProgramLine, 0U, "layout( location = 0 ) in vec3 InPosition;\n" ) )
+    LUMEN_CHECK( LoadBrokenRasterProgram( "a.vert", MakeRasterVertexSource( "layout( location = 0 ) in vec3 InPosition;\n" ) )
                      .find( "vertex attributes" ) != FString::npos );
     LUMEN_CHECK( LoadBrokenRasterProgram( "c.comp", "#version 460 core\nlayout( local_size_x = 8 ) in;\nvoid main () {}\n" )
                      .find( "no compute stage" ) != FString::npos );

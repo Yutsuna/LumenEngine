@@ -3,6 +3,7 @@
  * @brief Implements the recording of one path traced frame.
  */
 
+#include <Renderer/Lighting/EnvironmentParams.hpp>
 #include <Renderer/PathTracing/PathTracingFrameRecorder.hpp>
 
 #include <RHI/Commands/IRHICommandList.hpp>
@@ -64,8 +65,8 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTFrameRecord
     const EPTTarget Accessed[] = { EPTTarget::CloudNoise };
 
     LUMEN_TRY( Targets.PrepareFor( CommandList, {}, Accessed ) );
-    return Dispatch( EPathTracingKernel::CloudNoise, EPTBindingSet::CloudNoise, { CloudNoiseSide, CloudNoiseSide, 1U },
-                     BlockSide );
+    return Dispatch( EPathTracingKernel::CloudNoise, EPTBindingSet::CloudNoise,
+                     { Lighting::CloudNoiseSide, Lighting::CloudNoiseSide, 1U }, BlockSide );
 }
 
 /* */

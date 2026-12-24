@@ -242,9 +242,8 @@
   Live technique: `FRenderSessionDesc::AllowedTechniques` (`ERenderTechniqueMask`, default `None` = the starting
   technique only) is honored while `RenderingConfig.bAllowLiveTechniqueSwitch` is set (default true; off spares the
   CPU geometry copies path tracing needs). A mask containing path tracing makes `OpenSession` resolve the shader set
-  (`ShaderFailed` by name without a provider), whatever the starting technique. Raster draws with the shader set of a
-  `Shader` material: a session whose materials are all `Surface` has none and shows nothing in raster, which is why
-  `PathTracingGame` leaves the mask at its default. `Renderer.SetTechnique`
+  (`ShaderFailed` by name without a provider), whatever the starting technique. Raster lights `Surface`
+  materials with the engine raster set and draws `Shader` materials with their own shader set. `Renderer.SetTechnique`
   (request, `FRenderTechniqueRequest`: the technique alone) is validated synchronously by the provider
   and returns the accepted state or a structured refusal. `Renderer.GetTechnique` reads the latest published state.
   `Renderer.TechniqueChanged` (`Latest`, `FRenderTechniqueState`) carries the render thread's technique (a frame
@@ -349,8 +348,9 @@
   `GetPathTracingShaderSet` exposes the loader's cached three-stage path tracing compilation
   (directory scan, no stage file known to the provider) for the renderer provider's PT opens.
   `GetRasterShaderSet` is the same for the raster programs. A session whose allowed techniques hold `Raster` asks for
-  it at open when a shader provider is composed, and a failure fails the open (`ShaderFailed`) before any session
-  state exists; without a provider such a session keeps the forward pass of its materials.
+  it at open when a shader provider is composed and passes it as `FRendererDesc::RasterShaders`; a failure fails the
+  open (`ShaderFailed`) before any session state exists. Without a provider such a session keeps the forward pass of
+  its materials.
 - `FEngineOrbitModule` owns every orbit instance controller: optional
   `Input.*`/`FocusChanged`/`Window.Extent` subscriptions, drag deltas scaled consumer-side by
   `FInputConfig::MouseSensitivity` (wheel steps stay unscaled), aspect seeded from the latest

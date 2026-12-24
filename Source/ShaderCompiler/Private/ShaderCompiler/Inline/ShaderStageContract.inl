@@ -37,7 +37,7 @@ Lumen::FShaderCompileStatus Lumen::ValidateStageSlots ( const FShaderProgramSubj
         {
             FString Message =
                 std::format( "{} declares the {} '{}'{}", InStageLabel, InResourceLabel, InBindings[Index].Name, Violation );
-            return MakeUnexpected( MakeProgramError( InProgram, std::move(Message) ) );
+            return MakeUnexpected( MakeProgramError( InProgram, std::move( Message ) ) );
         }
     }
     return {};

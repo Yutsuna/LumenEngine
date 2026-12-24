@@ -1,0 +1,29 @@
+/**
+ * @file FrameParams.glsl
+ * @brief The constant block every raster program declares. The CPU mirror is Renderer/Raster/RasterFrameParams.hpp.
+ * @details The members up to Resolve are written once per program and frame; World and Surface once per draw.
+ */
+
+#ifndef LUMEN_RASTER_FRAME_PARAMS_GLSL
+#define LUMEN_RASTER_FRAME_PARAMS_GLSL
+
+#include <Lumen/Lighting/FrameBlocks.glsl>
+#include <Lumen/Material/Surface.glsl>
+
+layout( std140, binding = 0 ) uniform LumenRasterFrame
+{
+    mat4 ViewProjection; /**< World to clip space, reversed depth. */
+    FCameraParams Camera;
+    FSunParams Sun;
+    FSkyParams Sky;
+    FCloudParams Clouds;
+    FResolveParams Resolve; /**< Extent of the image the program draws, its scale to the target and the exposure. */
+    mat4 World;             /**< Object to world space of the draw. */
+    FPackedSurface Surface; /**< Surface of the draw. */
+}
+Frame;
+
+/** Largest radiance stored in the half-float scene image (its maximum is 65504). */
+const float RasterMaxRadiance = 65000.0;
+
+#endif // LUMEN_RASTER_FRAME_PARAMS_GLSL

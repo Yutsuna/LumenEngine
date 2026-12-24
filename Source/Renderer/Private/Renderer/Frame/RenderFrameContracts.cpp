@@ -4,7 +4,7 @@
  */
 
 #include <Renderer/Frame/RenderFrameContracts.hpp>
-#include <Renderer/Lighting/ShadingParams.hpp>
+#include <Renderer/Raster/RasterFrameParams.hpp>
 
 #include <Algo/Any.hpp>
 
@@ -15,10 +15,8 @@
 namespace
 {
 
-constexpr Lumen::USize DisplayProgram = static_cast<Lumen::USize>( Lumen::ERenderRasterProgram::Display );
-
-static_assert( sizeof( Lumen::Lighting::FResolveParams ) ==
-               Lumen::FRenderRasterShaderSet::ProgramContracts[DisplayProgram].InlineConstantBytes );
+static_assert( sizeof( Lumen::Raster::FRasterFrameParams ) == Lumen::FRenderRasterShaderSet::FrameBlockBytes,
+               "The frame block contract of the raster programs must match its CPU mirror." );
 
 } // namespace
 

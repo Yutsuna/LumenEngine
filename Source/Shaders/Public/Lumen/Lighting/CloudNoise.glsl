@@ -1,6 +1,6 @@
 /**
  * @file CloudNoise.glsl
- * @brief Noise the cloud layer is made of, evaluated exactly. One period of it is baked once (CloudNoise.comp),
+ * @brief Noise the cloud layer is made of, evaluated exactly. One period of it is baked once by each technique,
  *        because a ray toward the sky or the sun would otherwise spend more on the clouds than on the scene.
  */
 
@@ -22,6 +22,16 @@ float EvaluateCloudRank ( const vec2 InCells )
 {
     const float Standardised = WarpedGradientNoiseTiled( InCells, CloudsBasePeriodCells ) / WarpedGradientNoiseDeviation;
     return 1.0 / ( 1.0 + exp( -CloudsLogisticSlope * Standardised ) );
+}
+
+/* */
+
+/**
+ * @brief EvaluateCloudRank over one period: the texel of a baked noise texture is read at its own place in [0, 1].
+ */
+float EvaluateCloudRankInPeriod ( const vec2 InPeriod )
+{
+    return EvaluateCloudRank( InPeriod * CloudsBasePeriodCells );
 }
 
 #endif // LUMEN_LIGHTING_CLOUD_NOISE_GLSL

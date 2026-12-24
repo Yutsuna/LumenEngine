@@ -5,6 +5,7 @@
 
 #include <Renderer/Execution/RenderPassTargets.hpp>
 
+#include <Maths/Scalar.hpp>
 #include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/RHIResourceUsage.hpp>
@@ -42,6 +43,32 @@ Lumen::RHI::FRHITextureDesc Lumen::MakeAttachmentDesc ( const RHI::FRHIExtent3D 
         Desc.Usage |= RHI::ERHIResourceUsage::RenderTarget;
     }
     return Desc;
+}
+
+/* */
+
+Lumen::RHI::FRHIExtent3D Lumen::ComputeInternalExtent ( const RHI::FRHIExtent3D &InOutputExtent,
+                                                        const Float32 InRenderScale ) noexcept
+{
+    const UInt32 Width  = Maths::Max( 1U, static_cast<UInt32>( static_cast<Float32>( InOutputExtent.Width ) * InRenderScale ) );
+    const UInt32 Height = Maths::Max( 1U, static_cast<UInt32>( static_cast<Float32>( InOutputExtent.Height ) * InRenderScale ) );
+    return { Width, Height, 1U };
+}
+
+/* */
+
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISampler>, Lumen::FRendererError> Lumen::CreatePassSampler (
+    RHI::IRHIDevice &InDevice, const RHI::ERHISamplerFilter InFilter, const RHI::ERHISamplerAddressMode InAddressMode ) noexcept
+{
+    RHI::FRHISamplerDesc Desc;
+    Desc.MinFilter = InFilter;
+    Desc.MagFilter = InFilter;
+    Desc.MipFilter = RHI::ERHISamplerFilter::Nearest;
+    Desc.AddressU  = InAddressMode;
+    Desc.AddressV  = InAddressMode;
+    Desc.AddressW  = InAddressMode;
+    LUMEN_EXPECT( Sampler, InDevice.CreateSampler( Desc ) );
+    return Sampler;
 }
 
 /* */

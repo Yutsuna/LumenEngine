@@ -54,12 +54,6 @@ namespace PathTracing
      */
     inline constexpr UInt32 MaxCoarsePassCount = 4U;
 
-    /**
-     * Side in texels of the baked cloud noise: about 8 metres of the layer each. Reads are scattered, so what counts is
-     * that the texture stays within the caches of the GPU.
-     */
-    inline constexpr UInt32 CloudNoiseSide = 512U;
-
     /** Mirror of LUMEN_PT_HISTORY_CAMERA_MOVED: the camera moved since the traced slot was last updated. */
     inline constexpr UInt32 HistoryFlagCameraMoved = 1U;
     /** Mirror of LUMEN_PT_HISTORY_LIGHTING_CHANGED: the sun, sky or clouds changed since that update. */

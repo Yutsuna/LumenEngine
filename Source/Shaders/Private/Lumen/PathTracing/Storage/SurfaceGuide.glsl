@@ -46,11 +46,21 @@ float SurfaceGuideDepth ( const uint InGuide )
 /* */
 
 /**
+ * @brief Stored octahedral components of the normal, in bytes 0 and 1 of the guide (not yet centred on zero).
+ */
+ivec2 SurfaceGuideNormalBytes ( const uint InGuide )
+{
+    return ivec2( InGuide & 0xFFu, ( InGuide >> 8u ) & 0xFFu );
+}
+
+/* */
+
+/**
  * @brief Unit normal of the surface.
  */
 vec3 SurfaceGuideNormal ( const uint InGuide )
 {
-    const vec2 Encoded = vec2( InGuide & 0xFFu, ( InGuide >> 8u ) & 0xFFu ) - SurfaceGuideNormalZero;
+    const vec2 Encoded = vec2( SurfaceGuideNormalBytes( InGuide ) ) - SurfaceGuideNormalZero;
     return OctahedralDecode( Encoded / SurfaceGuideNormalScale );
 }
 

@@ -24,7 +24,7 @@ vec3 EncodeDisplay ( const vec3 InRadiance, const float InExposure, const uvec2 
      * INFO: A triangular dither of one 8-bit step hides the banding of smooth gradients (sky, soft shadows).
      */
     const uvec3 Hash   = PcgHash3( uvec3( InPixel, 0u ) );
-    const vec2 Random  = vec2( Hash.xy >> 8u ) * ( 1.0 / 16777216.0 );
+    const vec2 Random  = HashToUnitFloat2( Hash.xy );
     const float Dither = ( Random.x + Random.y - 1.0 ) / 255.0;
 
     const vec3 Radiance = IsFinite( InRadiance ) ? InRadiance : vec3( 0.0 );

@@ -65,11 +65,31 @@ uint RngNextUint ( inout FRng InOutRng )
 /* */
 
 /**
+ * @brief Uniform float in [0, 1) from the 24 high bits of InHash. They fit a float mantissa exactly, so 1.0 is never returned.
+ */
+float HashToUnitFloat ( const uint InHash )
+{
+    return float( InHash >> 8u ) * ( 1.0 / 16777216.0 );
+}
+
+/* */
+
+/**
+ * @brief Two independent-looking uniform floats in [0, 1) from the 24 high bits of each component of InHash.
+ */
+vec2 HashToUnitFloat2 ( const uvec2 InHash )
+{
+    return vec2( HashToUnitFloat( InHash.x ), HashToUnitFloat( InHash.y ) );
+}
+
+/* */
+
+/**
  * @brief Uniform float in [0, 1). The 24 high bits fit a float mantissa exactly, so 1.0 is never returned.
  */
 float RngNextFloat ( inout FRng InOutRng )
 {
-    return float( RngNextUint( InOutRng ) >> 8u ) * ( 1.0 / 16777216.0 );
+    return HashToUnitFloat( RngNextUint( InOutRng ) );
 }
 
 /* */

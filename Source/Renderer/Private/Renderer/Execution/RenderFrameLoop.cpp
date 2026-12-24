@@ -3,6 +3,7 @@
  * @brief Implements the per-frame orchestration.
  */
 
+#include <Algo/Find.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
@@ -157,6 +158,18 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
         SetError( std::move( TargetResized ).Error() );
         return;
     }
+    if ( Resources.RasterPass )
+    {
+        TExpected<void, FRendererError> PassResized = Resources.RasterPass->Resize( Device, Extent );
+        if ( not PassResized ) [[unlikely]]
+        {
+            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Raster resize to {}x{} failed ({}): {}", Extent.Width, Extent.Height,
+                               Lumen::Meta::EnumName( PassResized.Error().Code ), PassResized.Error().Message );
+            InOutStatus.Result = ToFrameResult( PassResized.Error().Code );
+            SetError( std::move( PassResized ).Error() );
+            return;
+        }
+    }
     if ( Resources.PathTracingPass )
     {
         TExpected<void, FRendererError> PassResized = Resources.PathTracingPass->Resize( Device, Extent );
@@ -292,15 +305,20 @@ Lumen::FRenderFrameLoop::SwitchTechnique ( const ERenderTechnique InTechnique, F
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::ApplySettings ( const FRenderSettings &InSettings,
                                                                                        FRenderFrameStatus &InOutStatus ) noexcept
 {
+    const Bool bNewTargets =
+        InSettings.Image.RenderScale != Settings.Image.RenderScale and ( Resources.PathTracingPass or Resources.RasterPass );
+    if ( bNewTargets and not CompleteInFlightFrame( InOutStatus, RequestedChangeWaitSeconds ) ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::RHIError,
+                                "Settings change aborted: the in-flight frame did not complete before its targets changed." );
+    }
     if ( Resources.PathTracingPass )
     {
-        const Bool bNewTargets = InSettings.Image.RenderScale != Settings.Image.RenderScale;
-        if ( bNewTargets and not CompleteInFlightFrame( InOutStatus, RequestedChangeWaitSeconds ) ) [[unlikely]]
-        {
-            return RendererFailure( ERendererError::RHIError,
-                                    "Settings change aborted: the in-flight frame did not complete before its targets changed." );
-        }
         LUMEN_TRY( Resources.PathTracingPass->ApplySettings( Device, InSettings, Resources.Target.GetExtent() ) );
+    }
+    if ( Resources.RasterPass )
+    {
+        LUMEN_TRY( Resources.RasterPass->ApplySettings( Device, InSettings, Resources.Target.GetExtent() ) );
     }
     Settings = InSettings;
     return {};
@@ -375,8 +393,12 @@ Lumen::USize Lumen::FRenderFrameLoop::GetPipelineCacheSize () const noexcept
 
 /* */
 
-void Lumen::FRenderFrameLoop::SetPathTracingSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept
+void Lumen::FRenderFrameLoop::SetSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept
 {
+    if ( Resources.RasterPass )
+    {
+        Resources.RasterPass->SetUniformSkyOverrideForTest( InRadiance );
+    }
     if ( Resources.PathTracingPass )
     {
         Resources.PathTracingPass->SetUniformSkyOverrideForTest( InRadiance );
@@ -426,8 +448,8 @@ void Lumen::FRenderFrameLoop::SetError ( FRendererError InError ) noexcept
 
 Lumen::UInt64 Lumen::FRenderFrameLoop::GetBlockingValue () const noexcept
 {
-    const Bool bGpuKeepsAhead =
-        Resources.Presenter and Resources.PathTracingPass and not Resources.Readback and not Feature and PostFeatures.IsEmpty();
+    const Bool bGpuKeepsAhead = Resources.Presenter and ( Resources.PathTracingPass or Resources.RasterPass ) and
+                                not Resources.Readback and not Feature and PostFeatures.IsEmpty();
     return bGpuKeepsAhead ? Resources.Channel.GetReusableValue() : Resources.Channel.GetPreviousValue();
 }
 
@@ -514,8 +536,8 @@ Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &In
     InOutStatus.SnapshotMeshCount  = static_cast<UInt64>( InView.Meshes.size() );
     InOutStatus.RejectedProxyCount = 0ULL;
     InOutStatus.bHasActiveCamera   = InView.FindActiveCamera() != nullptr;
-    InOutStatus.bHasForwardPass    = Resources.ForwardPass.HasValue() and not Resources.PathTracingPass;
-    if ( Resources.ForwardPass or Resources.PathTracingPass )
+    InOutStatus.bHasForwardPass    = ( Resources.ForwardPass or Resources.RasterPass ) and not Resources.PathTracingPass;
+    if ( Resources.ForwardPass or Resources.RasterPass or Resources.PathTracingPass )
     {
         UInt32 RejectedCount                   = 0U;
         TExpected<void, FRendererError> Synced = Assets.SyncProxies( InView, RejectedCount );
@@ -541,8 +563,8 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::EnsureFor
 {
     /**
      * INFO: An explicit shader set keeps its eagerly created default. Without one, the first
-     *       registered material seeds the built-in pass on the render thread; path tracing sessions
-     *       never construct a forward pass.
+     *       registered material that brings shaders seeds the built-in pass on the render thread;
+     *       path tracing sessions never construct a forward pass.
      */
 
     if ( Feature or Resources.ForwardPass or Resources.PathTracingPass )
@@ -550,12 +572,16 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::EnsureFor
         return {};
     }
     const TSpan<const FRenderMaterialAsset> Materials = Assets.GetMaterials();
-    if ( Materials.empty() or not Materials.front().Shaders.IsValid() )
+    const auto *const Material = Algo::FindIf( Materials, [] ( const FRenderMaterialAsset &InMaterial ) noexcept
+    {
+        return InMaterial.Shaders.IsValid();
+    } );
+    if ( Material == nullptr )
     {
         return {};
     }
 
-    LUMEN_EXPECT( ForwardPass, FRenderForwardPass::Create( Device, *Materials.front().Shaders ) );
+    LUMEN_EXPECT( ForwardPass, FRenderForwardPass::Create( Device, *Material->Shaders ) );
     Resources.ForwardPass.Emplace( std::move( ForwardPass ) );
     return {};
 }
@@ -711,9 +737,11 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordDefault ( const FRenderFrameInput &In
         InOutStatus.DrawCallCount += *Draws;
         return true;
     }
-    if ( Resources.ForwardPass )
+    TSharedPtr<RHI::IRHITextureView> SceneDepth;
+    if ( Resources.RasterPass )
     {
-        const TExpected<UInt32, FRendererError> Draws = Resources.ForwardPass->Record( CommandList, Device, InFrame, Assets );
+        const TExpected<UInt32, FRendererError> Draws =
+            Resources.RasterPass->Record( CommandList, Device, InFrame, Assets, Environment );
         if ( not Draws ) [[unlikely]]
         {
             InOutStatus.Result = ToFrameResult( Draws.Error().Code );
@@ -721,6 +749,23 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordDefault ( const FRenderFrameInput &In
             return false;
         }
         InOutStatus.DrawCallCount += *Draws;
+        SceneDepth = Resources.RasterPass->GetSceneDepth();
+    }
+    if ( Resources.ForwardPass )
+    {
+        const TExpected<UInt32, FRendererError> Draws =
+            Resources.ForwardPass->Record( CommandList, Device, InFrame, Assets, SceneDepth );
+        if ( not Draws ) [[unlikely]]
+        {
+            InOutStatus.Result = ToFrameResult( Draws.Error().Code );
+            SetError( std::move( Draws ).Error() );
+            return false;
+        }
+        InOutStatus.DrawCallCount += *Draws;
+        return true;
+    }
+    if ( Resources.RasterPass )
+    {
         return true;
     }
     SetRenderingTarget( ClearDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
@@ -830,6 +875,10 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
     if ( Resources.PathTracingPass and not Feature )
     {
         Resources.PathTracingPass->Commit( InOutStatus );
+    }
+    else if ( Resources.RasterPass and not Feature )
+    {
+        Resources.RasterPass->Commit();
     }
     if ( Feature )
     {

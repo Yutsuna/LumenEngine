@@ -56,8 +56,7 @@
 #define LUMEN_PT_BVH_LEAF_COUNT_MASK 0x7Fu
 #define LUMEN_PT_BVH_LEAF_FIRST_MASK 0xFFFFFFu
 
-/** Deepest BVH the builder may emit; the C++ builder rejects deeper trees by name. */
-#define LUMEN_PT_BVH_MAX_DEPTH 32
+/** Traversal stack capacity per ray: the depth the C++ BVH builder emits (PathTracing::MaxBvhDepth). */
 #define LUMEN_PT_BVH_STACK_SIZE 32u
 
 /** Invocations of every kernel that traces rays: the traversal stacks live in memory shared by the group. */

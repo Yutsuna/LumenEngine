@@ -30,6 +30,13 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
     const Bool bForwardPass =
         Contains( Allowed, ERenderTechnique::Raster ) and FRenderFrameResources::IsForwardPassEnabled( InDesc.Shaders );
 
+    /**
+     * INFO: The raster pass draws the Surface materials; it needs its programs and, like the forward pass, only exists
+     *       where raster can be in effect.
+     */
+
+    const Bool bRasterPass = Contains( Allowed, ERenderTechnique::Raster ) and InDesc.RasterShaders.IsComplete();
+
     LUMEN_EXPECT( Channel, FRenderFrameChannel::Create( InDevice ) );
     LUMEN_EXPECT( Target, FRenderTarget::Create( InDevice, InExtent, bReadback ) );
     FRenderFrameResources Resources{ .Channel         = std::move( Channel ),
@@ -38,12 +45,19 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
                                      .Presenter       = {},
                                      .Readback        = {},
                                      .ForwardPass     = {},
+                                     .RasterPass      = {},
                                      .PathTracingPass = {} };
 
     LUMEN_TRY(
         FRenderFrameResources::CreatePresenterIfNeeded( Resources.Presenter, InDevice, InSwapchain, InExtent, bPresentation ) );
     LUMEN_TRY(
         FRenderFrameResources::CreateForwardPassIfNeeded( Resources.ForwardPass, InDevice, InDesc.Shaders, bForwardPass ) );
+    if ( bRasterPass )
+    {
+        LUMEN_EXPECT( RasterPass, FRenderRasterPass::Create( InDevice, InDesc.RasterShaders, InDesc.Settings, InExtent,
+                                                             InInitialSkyOverride ) );
+        Resources.RasterPass.Emplace( std::move( RasterPass ) );
+    }
     LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( Resources.PathTracingPass, InDevice, InDesc.Settings,
                                                                      InDesc.PathTracingShaders, InExtent, InInitialSkyOverride,
                                                                      bPathTracing ) );

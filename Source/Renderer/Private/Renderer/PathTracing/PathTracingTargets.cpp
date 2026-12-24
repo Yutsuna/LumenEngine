@@ -3,6 +3,7 @@
  * @brief Implements allocation, resize, binding sets and barriers of the path tracing textures.
  */
 
+#include <Renderer/Lighting/EnvironmentParams.hpp>
 #include <Renderer/PathTracing/PathTracingTargets.hpp>
 
 #include <Core/EnumFlags.hpp>
@@ -111,7 +112,8 @@ Lumen::PathTracing::FPTAccumulationTargets::Create ( RHI::IRHIDevice &InDevice,
                                                      FPTTargetLayout InLayout ) noexcept
 {
     const RHI::FRHIExtent3D Internal = ComputeInternalExtent( InOutputExtent, InRenderScale );
-    LUMEN_EXPECT( CloudNoise, CreateTarget( InDevice, EPTTarget::CloudNoise, { CloudNoiseSide, CloudNoiseSide, 1U } ) );
+    LUMEN_EXPECT( CloudNoise,
+                  CreateTarget( InDevice, EPTTarget::CloudNoise, { Lighting::CloudNoiseSide, Lighting::CloudNoiseSide, 1U } ) );
     LUMEN_EXPECT( Allocated, Allocate( InDevice, Internal, InLayout, std::move( CloudNoise ) ) );
 
     FPTAccumulationTargets Targets( std::move( InLayout ), Internal );
@@ -166,17 +168,6 @@ Lumen::PathTracing::FPTAccumulationTargets::FPTAccumulationTargets ( FPTTargetLa
     : Layout( std::move( InLayout ) ), InternalExtent( InInternalExtent )
 {
     /* */
-}
-
-/* */
-
-Lumen::RHI::FRHIExtent3D
-Lumen::PathTracing::FPTAccumulationTargets::ComputeInternalExtent ( const RHI::FRHIExtent3D &InOutputExtent,
-                                                                    const Float32 InRenderScale ) noexcept
-{
-    const UInt32 Width  = Maths::Max( 1U, static_cast<UInt32>( static_cast<Float32>( InOutputExtent.Width ) * InRenderScale ) );
-    const UInt32 Height = Maths::Max( 1U, static_cast<UInt32>( static_cast<Float32>( InOutputExtent.Height ) * InRenderScale ) );
-    return { Width, Height, 1U };
 }
 
 /* */

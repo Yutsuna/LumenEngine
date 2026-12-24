@@ -106,8 +106,8 @@ public:
     /** @brief Cached forward-pass pipeline count, or zero when no forward pass exists. */
     [[nodiscard]] USize GetPipelineCacheSize () const noexcept;
 
-    /** @brief Arms or clears the test-only uniform sky override on the active path tracing pass. */
-    void SetPathTracingSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
+    /** @brief Arms or clears the test-only uniform sky override on the raster and path tracing passes. */
+    void SetSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
     /** @brief Returns (and clears) the diagnostic captured by the last failed phase, if any. Render-thread only. */
     [[nodiscard]] TOptional<FRendererError> TakeLastError () noexcept;
@@ -122,9 +122,9 @@ private:
 
     /**
      * @brief Timeline value the next frame has to wait for before it is recorded.
-     * @details A path traced session on the screen lets the GPU keep one frame ahead: what it draws from is written by the
-     *          command stream alone. Everything else (forward pass, features, readback) may write from the CPU what the
-     *          previous frame still reads, and waits for that frame.
+     * @details A path traced or raster session on the screen lets the GPU keep one frame ahead: what these passes draw
+     *          from is written by the command stream alone. Everything else (forward pass alone, features, readback) may
+     *          write from the CPU what the previous frame still reads, and waits for that frame.
      */
     [[nodiscard]] UInt64 GetBlockingValue () const noexcept;
 

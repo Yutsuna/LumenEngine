@@ -425,9 +425,9 @@ vec4 MakeSmoothedLighting ( const FHistoryRecord InRecord, const FReprojection I
     if ( InReprojection.SmoothWeight > SmoothMinWeight )
     {
         const float Deviation = sqrt( InReprojection.SmoothVariance ) / InReprojection.SmoothWeight;
-        return vec4( min( InReprojection.SmoothSum / InReprojection.SmoothWeight, vec3( LightingMaxStored ) ), Deviation );
+        return MakeCappedLighting( InReprojection.SmoothSum / InReprojection.SmoothWeight, Deviation );
     }
-    return vec4( min( InRecord.Color, vec3( LightingMaxStored ) ), InRecord.Deviation / sqrt( InRecord.Count ) );
+    return MakeCappedLighting( InRecord.Color, HistoryMeanDeviation( InRecord ) );
 }
 
 /* */
@@ -441,12 +441,9 @@ void main ()
         return;
     }
 
-    /**
-     * INFO: Same random stream as Trace.comp: both follow the same camera ray.
-     */
-    FRng Rng          = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
-    const vec2 Jitter = PrimaryRayOffset( Rng );
-    const FRay Ray    = GeneratePrimaryRay( vec2( Pixel ) + Jitter );
+    FRng Rng = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
+    vec2 Jitter;
+    const FRay Ray = GenerateSamplePrimaryRay( Pixel, Rng, Jitter );
     vec3 UnusedSky;
     const FPrimarySurface Primary = TracePrimarySurface( Ray, UnusedSky );
 

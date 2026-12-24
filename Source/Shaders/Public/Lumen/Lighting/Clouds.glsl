@@ -11,7 +11,6 @@
 
 #include <Lumen/Camera/Footprint.glsl>
 #include <Lumen/Core/Constants.glsl>
-#include <Lumen/Core/Math.glsl>
 #include <Lumen/Lighting/CloudNoise.glsl>
 
 /** Metres covered by one cell of the base noise octave. */

@@ -23,8 +23,6 @@
 namespace
 {
 
-constexpr Lumen::UInt32 FullscreenTriangleVertexCount = 3U;
-
 } // namespace
 
 /**
@@ -208,8 +206,7 @@ Lumen::FRenderPathTracingPass::BuildFrameParams ( const FRenderFrameInput &InFra
     const RHI::FRHIExtent3D &InternalExtent      = Targets.GetInternalExtent();
     const PathTracing::FPTSceneCounts &Counts    = SceneResources.GetCounts();
     const FPathTracingDesc &Integrator           = Settings.PathTracing;
-    const Float32 Exposure =
-        Settings.Image.Exposure * ( Settings.Image.bAutoExposure ? Lighting::EstimateEnvironmentExposure( EnvParams ) : 1.0F );
+    const Float32 Exposure                       = Lighting::ResolveExposure( Settings.Image, EnvParams );
 
     return PathTracing::FPTFrameParams{
         .Camera = InPlan.Camera,

@@ -52,6 +52,8 @@ struct RENDERER_EXPORT FRendererDesc final
     FRenderFrameReadbackDesc Readback;
     TSharedPtr<IRenderFeature> Feature;
     FRenderPathTracingShaderSet PathTracingShaders{};
+    /** Programs of the raster pass, which draws the Surface materials; empty leaves every draw to the forward pass. */
+    FRenderRasterShaderSet RasterShaders{};
 
     /** Features recorded after the main content, initialized at Start; names must be unique and non-empty. */
     TVector<FRenderPostFeature> PostFeatures{};

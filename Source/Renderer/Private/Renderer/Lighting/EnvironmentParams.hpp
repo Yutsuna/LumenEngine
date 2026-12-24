@@ -7,6 +7,7 @@
 
 #include <Maths/Vec.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Lighting/ShadingParams.hpp>
 #include <Templates/Optional.hpp>
 
@@ -15,6 +16,12 @@ namespace Lumen
 
 namespace Lighting
 {
+
+    /**
+     * Side in texels of the baked cloud noise: about 8 metres of the layer each. Reads are scattered, so what counts is
+     * that the texture stays within the caches of the GPU.
+     */
+    inline constexpr UInt32 CloudNoiseSide = 512U;
 
     /**
      * @struct FEnvironmentParams
@@ -37,6 +44,9 @@ namespace Lighting
      *        the tone curve, bounded so that night stays darker than day.
      */
     [[nodiscard]] Float32 EstimateEnvironmentExposure ( const FEnvironmentParams &InEnvironment ) noexcept;
+
+    /** @brief Exposure every technique presents with: the authored one, followed by the automatic one when asked. */
+    [[nodiscard]] Float32 ResolveExposure ( const FImageSettings &InImage, const FEnvironmentParams &InEnvironment ) noexcept;
 
 } // namespace Lighting
 

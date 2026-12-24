@@ -16,7 +16,6 @@
 #define LUMEN_MATERIAL_LOBES_GLSL
 
 #include <Lumen/Core/Constants.glsl>
-#include <Lumen/Core/Math.glsl>
 #include <Lumen/Random/Pcg.glsl>
 
 #include <Lumen/Geometry/HitPoint.glsl>

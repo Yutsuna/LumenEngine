@@ -14,6 +14,7 @@
 
 #include <Renderer/Backend/RenderRHIConversion.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
+#include <Renderer/Execution/RenderPassTargets.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
 
 #include <utility>
@@ -102,24 +103,6 @@ CreateSceneLayout ( Lumen::RHI::IRHIDevice &InDevice, const Lumen::TSpan<const L
 
 /* */
 
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISampler>, Lumen::FRendererError>
-CreateSampler ( Lumen::RHI::IRHIDevice &InDevice,
-                const Lumen::RHI::ERHISamplerFilter InFilter,
-                const Lumen::RHI::ERHISamplerAddressMode InAddressMode ) noexcept
-{
-    Lumen::RHI::FRHISamplerDesc SamplerDesc;
-    SamplerDesc.MinFilter = InFilter;
-    SamplerDesc.MagFilter = InFilter;
-    SamplerDesc.MipFilter = Lumen::RHI::ERHISamplerFilter::Nearest;
-    SamplerDesc.AddressU  = InAddressMode;
-    SamplerDesc.AddressV  = InAddressMode;
-    SamplerDesc.AddressW  = InAddressMode;
-    LUMEN_EXPECT( Sampler, InDevice.CreateSampler( SamplerDesc ) );
-    return Sampler;
-}
-
-/* */
-
 Lumen::TExpected<Lumen::PathTracing::FPTTargetLayout, Lumen::FRendererError>
 CreateTargetLayout ( Lumen::RHI::IRHIDevice &InDevice ) noexcept
 {
@@ -147,10 +130,10 @@ CreateTargetLayout ( Lumen::RHI::IRHIDevice &InDevice ) noexcept
         } );
     }
     LUMEN_EXPECT( BindingLayout, InDevice.CreateBindingLayout( LayoutDesc ) );
-    LUMEN_EXPECT( Nearest, CreateSampler( InDevice, Lumen::RHI::ERHISamplerFilter::Nearest,
-                                          Lumen::RHI::ERHISamplerAddressMode::ClampToEdge ) );
-    LUMEN_EXPECT( Repeat,
-                  CreateSampler( InDevice, Lumen::RHI::ERHISamplerFilter::Linear, Lumen::RHI::ERHISamplerAddressMode::Repeat ) );
+    LUMEN_EXPECT( Nearest, Lumen::CreatePassSampler( InDevice, Lumen::RHI::ERHISamplerFilter::Nearest,
+                                                     Lumen::RHI::ERHISamplerAddressMode::ClampToEdge ) );
+    LUMEN_EXPECT( Repeat, Lumen::CreatePassSampler( InDevice, Lumen::RHI::ERHISamplerFilter::Linear,
+                                                    Lumen::RHI::ERHISamplerAddressMode::Repeat ) );
     return Lumen::PathTracing::FPTTargetLayout{
         .BindingLayout  = std::move( BindingLayout ),
         .NearestSampler = std::move( Nearest ),

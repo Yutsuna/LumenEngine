@@ -3,6 +3,7 @@
  * @brief Implements geometry registration and proxy synchronization.
  */
 
+#include <Core/EnumFlags.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
@@ -352,4 +353,25 @@ const Lumen::FRenderMaterialAsset *Lumen::FRendererAssets::FindMaterial ( const 
 Lumen::UInt64 Lumen::FRendererAssets::GetRevision () const noexcept
 {
     return Revision;
+}
+
+/* */
+
+Lumen::TExpected<Lumen::TOptional<Lumen::FRenderTransformRecord>, Lumen::FRendererError>
+Lumen::ResolveVisibleTransform ( const FRenderSnapshotView &InSnapshot, const FRenderProxyEntry &InProxy ) noexcept
+{
+    if ( not HasAnyFlags( InProxy.Flags, ERenderMeshFlags::Visible ) )
+    {
+        return TOptional<FRenderTransformRecord>{};
+    }
+    const TOptional<FRenderTransformRecord> Transform = InSnapshot.GetTransform( InProxy.TransformIndex );
+    if ( not Transform or Transform->ProxyId != InProxy.ProxyId ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::GraphFailed, "A visible proxy has no transform in the current snapshot." );
+    }
+    if ( not HasAnyFlags( Transform->Flags, ERenderTransformFlags::Visible ) )
+    {
+        return TOptional<FRenderTransformRecord>{};
+    }
+    return Transform;
 }
