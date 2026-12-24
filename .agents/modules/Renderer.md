@@ -183,7 +183,7 @@
   | `Shadows.Distance` | 100 | > 0 | metres past which nothing is shadowed |
   | `Shadows.FilterRadius` | 1.5 | [0, 4] | softness of the edges in texels |
   | `PathTracing.MaxBounces` | 8 | [1, 32] | surfaces a path may meet |
-  | `PathTracing.TargetSamples` | 1024 | 0 = never | samples per pixel after which tracing stops |
+  | `PathTracing.TargetSamples` | 2048 | 0 = never | samples per pixel after which tracing stops |
   | `PathTracing.RussianRouletteDepth` | 3 | [0, 32] | bounces before a path may end early at random |
   | `PathTracing.MaxRadiance` | 32 | > 0 | brightest indirect light one sample may bring |
   | `PathTracing.RayEpsilon` | 0.0001 | (0, 0.1] | metres a ray starts away from the surface it leaves |

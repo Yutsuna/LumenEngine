@@ -144,7 +144,7 @@ struct FPathTracingLightSettings final
 struct FPathTracingDesc final
 {
     UInt32 MaxBounces           = 8U;      /**< Surfaces a path may meet, [1, 32]. */
-    UInt32 TargetSamples        = 1024U;   /**< Samples per pixel after which tracing stops, 0 = never. */
+    UInt32 TargetSamples        = 2048U;   /**< Samples per pixel after which tracing stops, 0 = never. */
     UInt32 RussianRouletteDepth = 3U;      /**< Bounces before a path may end early at random, [0, 32]. */
     Float32 MaxRadiance         = 32.0F;   /**< Brightest indirect light one sample may bring (cuts fireflies), finite and > 0. */
     Float32 RayEpsilon          = 1.0e-4F; /**< Metres a ray starts away from the surface it leaves, (0, 0.1]. */
