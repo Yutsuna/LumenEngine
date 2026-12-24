@@ -17,9 +17,13 @@ non-zero (84) with located diagnostics on the first failure. The Meson
 program, so a broken forward interface fails the build instead of the launch.
 Driver compilation stays authoritative at session-open time.
 
+It also cooks the engine raster shader set: with `--RasterRoot=<packaged tree> --StampPath=<stamp>` it loads the set
+as a session does (`LoadRasterShaderSet`), so a broken raster program fails the build. The `EngineRasterShaders_cook`
+target (`Source/Meson/Private/meson.build`) runs it on the packaged copies, with every packaged shader as input.
+
 ## Boundary contract
 
-- CLI: `--ForwardPath=<path> --ProgramName=<program> --VertexPath=<vert> --PixelPath=<frag> --StampPath=<stamp>`
+- CLI, forward mode: `--ForwardPath=<path> --ProgramName=<program> --VertexPath=<vert> --PixelPath=<frag> --StampPath=<stamp>`
   (all five required, bound through `Parser::FromCommandLine` like `Launch`;
   keys are case-insensitive, unknown flags fail, and `--help`/`-h` prints the
   reflection-generated schema). The header path is explicit (no
