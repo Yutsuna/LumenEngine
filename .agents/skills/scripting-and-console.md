@@ -153,4 +153,4 @@ returns the registered languages. `Lumen.Mod.List {}` returns structured mod sta
 - REPL and mod topics: follow `Source/Scripting/Tests/Functional/Scripting/ScriptReplTests.cpp` and
   `ModManagerTests.cpp`.
 - A script against the real providers and direct mod-function calls: follow
-  `Source/Scripting/Tests/Integration/Scripting/ModSessionTests.cpp`.
+  `Source/DevConsole/Tests/Integration/Console/ModSessionTests.cpp`.

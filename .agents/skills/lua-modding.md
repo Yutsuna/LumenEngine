@@ -116,8 +116,10 @@ end
   `*`, `?`, are case-sensitive and match the whole qualified name.
   `Renderer.Create*` allows `Renderer.CreatePrimitive`, `CreateGeometry` and
   `CreateMaterial`. Events need permission too (`Frame.Update`, etc.).
-- A refusal is `PermissionDenied` and names the missing pattern. For a live
-  session, grant without editing files:
+- A refusal is `PermissionDenied` and names the missing pattern. `Mod.Detach`
+  needs no capability: the console can always leave an attached mod. For a live
+  session, grant without editing files, from the console's own context (`Mod.Grant`
+  needs a capability in an attached mod):
   `Lumen.Mod.Grant { Name = "Rainbow", Pattern = "World.*" }`. Grants survive
   reloads.
 - **Lua environment:** `base`, `table`, `string`, `math`, `utf8`, `coroutine`.

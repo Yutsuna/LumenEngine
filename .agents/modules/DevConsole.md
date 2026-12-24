@@ -145,21 +145,26 @@ loss is in `Error`.
 | Ctrl+L / Ctrl+C | Clear the output / the text typed |
 | Escape | Close |
 
-## Tests (`Source/DevConsole/Tests/Functional/`)
+## Tests (`Source/DevConsole/Tests/`)
 
-`View/`: one suite per piece of the view (including `ConsoleCompletionBrowserTests.cpp`), `ConsoleStyleTests.cpp`
+`Functional/View/`: one suite per piece of the view (including `ConsoleCompletionBrowserTests.cpp`), `ConsoleStyleTests.cpp`
 (theme role mapping, default style, every flavor), and `ConsoleViewModuleTests.cpp`, the view on a headless bus
 against a played console, overlay and input. The debug display: `DebugDisplayTextTests.cpp` (the exact lines of each
 level, missing values, thresholds, units), `DebugDisplayPainterTests.cpp` (fixed right edge, box, colors) and
 `DebugDisplayModuleTests.cpp` (hidden costs nothing, one draw per sample, resize, content scale, theme, refused font,
 then a real headless run). `ViewTestFont.hpp` bakes the packaged font for them.
 
-`Console/`: history, log sink and completion unit tests; `RuntimeSettingsTests.cpp` drives the loop settings and
+`Functional/Console/`: history, log sink and completion unit tests; `RuntimeSettingsTests.cpp` drives the loop settings and
 the `Lumen.Debug` requests of the real Runtime through Lua and checks the services remain available without a
 console. `DevConsoleModuleTests.cpp` composes the real Scripting and DevConsole providers: direct expressions
 and statements, persistent state, multiple values, tables, `print`, errors that run once, generated API calls, history, prompt, completion, `Clear`,
 `SetTheme` (startup value, live switch, rejected name and out-of-range value, `ThemeChanged` retention), log
 relay, absence of legacy builtins and disabled configuration.
+
+`Integration/Console/ModSessionTests.cpp`: whole headless sessions of the engine a game gets, its linked plugins
+included. `ModSession` installs a Lua mod in `<executable>.resources/Mods`, then calls its global function from the
+console after `Mod.Attach`, presses its key, counts its actors, unloads and reloads it. `ConsoleSession` reads, changes
+and is refused render settings by name.
 
 ## Known limits
 
