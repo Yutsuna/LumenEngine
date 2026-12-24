@@ -142,7 +142,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
         LUMEN_TRY( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
     }
     Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device, RenderEnvironment,
-                  PathTracingShaders );
+                  PathTracingShaders, Backend.VideoMemoryTotalBytes );
 
     /**
      * INFO: Start-time post features initialize before the render thread exists: nothing is in flight yet.

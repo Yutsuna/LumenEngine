@@ -42,7 +42,8 @@ public:
                        FRenderSnapshotStream &InStream,
                        RHI::IRHIDevice &InDevice,
                        const FRenderEnvironment &InEnvironment,
-                       const FRenderPathTracingShaderSet &InPathTracingShaders ) noexcept;
+                       const FRenderPathTracingShaderSet &InPathTracingShaders,
+                       UInt64 InVideoMemoryTotalBytes ) noexcept;
 
     FRenderFrameLoop ( const FRenderFrameLoop & )           = delete;
     FRenderFrameLoop &operator=( const FRenderFrameLoop & ) = delete;
@@ -186,6 +187,8 @@ private:
     RHI::IRHIDevice &Device;
     const FRenderEnvironment &Environment;
     const FRenderPathTracingShaderSet &PathTracingShaders;
+    /** @brief Memory of the adapter, 0 when unknown. */
+    UInt64 VideoMemoryTotalBytes = 0ULL;
 
     /** @brief Reused clear-only rendering description when no pass exists. */
     RHI::FRHIRenderingDesc ClearDesc{};
@@ -194,6 +197,8 @@ private:
     Bool bFrameInFlight = false;
     /** @brief Newest frame asked for while the GPU was busy; rendered as soon as it is free. */
     TOptional<FRenderFrameRequest> WaitingFrame;
+    /** @brief When the last image was handed to the screen. */
+    TOptional<Float64> LastPresentSeconds;
 
     /** @brief Diagnostic of the last failed phase; the status enum alone cannot carry it. */
     TOptional<FRendererError> LastError;

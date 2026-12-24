@@ -3,6 +3,7 @@
  * @brief Implements the per-frame orchestration.
  */
 
+#include <HAL/PlatformTime.hpp>
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
@@ -19,6 +20,12 @@ namespace
 
 LUMEN_LOG_DEFINE_CATEGORY( LogRenderFrameLoop, "RenderFrameLoop" );
 
+/** @brief A frame status only holds integers: it is ordered and compared as a whole. */
+Lumen::UInt64 ToNanoseconds ( const Lumen::Float64 InSeconds ) noexcept
+{
+    return static_cast<Lumen::UInt64>( InSeconds * 1.0e9 );
+}
+
 } // namespace
 
 /**
@@ -32,9 +39,11 @@ Lumen::FRenderFrameLoop::FRenderFrameLoop ( FRenderFrameResources &InResources,
                                             FRenderSnapshotStream &InStream,
                                             RHI::IRHIDevice &InDevice,
                                             const FRenderEnvironment &InEnvironment,
-                                            const FRenderPathTracingShaderSet &InPathTracingShaders ) noexcept
+                                            const FRenderPathTracingShaderSet &InPathTracingShaders,
+                                            const UInt64 InVideoMemoryTotalBytes ) noexcept
     : Resources( InResources ), Assets( InAssets ), Host( InHost ), Feature( std::move( InFeature ) ), Stream( InStream ),
-      Device( InDevice ), Environment( InEnvironment ), PathTracingShaders( InPathTracingShaders )
+      Device( InDevice ), Environment( InEnvironment ), PathTracingShaders( InPathTracingShaders ),
+      VideoMemoryTotalBytes( InVideoMemoryTotalBytes )
 {
 }
 
@@ -62,8 +71,10 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
 
     /**
      * INFO: Run the frame phases in order; each phase stops the frame by returning false with Result set.
+     *       Acquire and Present are not work: they can wait for the screen.
      */
 
+    const Float64 StartSeconds = HAL::FPlatformTime::Seconds();
     if ( not WaitForPreviousFrame( InFrame, InOutStatus ) )
     {
         return;
@@ -71,18 +82,38 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
     WaitingFrame.Reset();
 
     FRenderSnapshotView View{};
-    if ( not ConsumeSnapshot( InFrame, InOutStatus, View ) or not SyncProxies( View, InOutStatus ) or
-         not AcquirePresenterImage( InOutStatus ) )
+    if ( not ConsumeSnapshot( InFrame, InOutStatus, View ) or not SyncProxies( View, InOutStatus ) )
     {
         return;
     }
+
+    const Float64 AcquireSeconds = HAL::FPlatformTime::Seconds();
+    if ( not AcquirePresenterImage( InOutStatus ) )
+    {
+        return;
+    }
+    const Float64 AcquiredSeconds = HAL::FPlatformTime::Seconds();
 
     const FRenderFrameInput Frame = MakeFrameInput( View );
     if ( not RecordFrame( Frame, InOutStatus ) or not SubmitFrame( InOutStatus ) )
     {
         Host.DiscardStates();
+        Resources.GpuTimer.Discard();
         return;
     }
+
+    ++InOutStatus.RenderedFrameCount;
+    InOutStatus.RenderBusyNanoseconds +=
+        ToNanoseconds( ( AcquireSeconds - StartSeconds ) + ( HAL::FPlatformTime::Seconds() - AcquiredSeconds ) );
+    InOutStatus.VideoMemoryBytes      = Device.GetResourceBytes();
+    InOutStatus.VideoMemoryTotalBytes = VideoMemoryTotalBytes;
+
+    /**
+     * INFO: The image is handed to the screen now, even behind the work that still draws it. Waiting for the end of that
+     *       work first would leave the GPU idle while this thread wakes up and asks for the presentation.
+     */
+
+    PresentAcquired( InOutStatus );
 }
 
 /* */
@@ -555,6 +586,7 @@ Lumen::FRenderFrameInput Lumen::FRenderFrameLoop::MakeFrameInput ( const FRender
 Lumen::Bool Lumen::FRenderFrameLoop::CompletePrevious ( FRenderFrameStatus &InOutStatus ) noexcept
 {
     bFrameInFlight = false;
+    Resources.GpuTimer.Collect( Resources.Channel.GetQueue().GetCompletedValue(), InOutStatus );
     MapReadback( InOutStatus );
     if ( InOutStatus.Result == ERenderFrameResult::RHIError )
     {
@@ -604,6 +636,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFr
         InOutStatus.Result = ERenderFrameResult::RHIError;
         return false;
     }
+    Resources.GpuTimer.Begin( CommandList );
     if ( Feature ? not RecordFeature( InFrame, InOutStatus ) : not RecordDefault( InFrame, InOutStatus ) )
     {
         return false;
@@ -623,6 +656,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFr
             return false;
         }
     }
+    Resources.GpuTimer.End( CommandList );
     const RHI::FRHIExpected Ended = CommandList.End();
     if ( not Ended ) [[unlikely]]
     {
@@ -766,6 +800,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
         return false;
     }
     InOutStatus.LastSubmittedTimeline = *Value;
+    Resources.GpuTimer.Commit( *Value );
     if ( Resources.PathTracingPass and not Feature )
     {
         Resources.PathTracingPass->Commit( InOutStatus );
@@ -787,14 +822,8 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
     {
         if ( Completion.Error().Code == RHI::ERHIErrorCode::Timeout )
         {
-            /**
-             * INFO: The image is handed to the screen now, behind the work that draws it. Waiting for the end of that
-             *       work first would leave the GPU idle while this thread wakes up and asks for the presentation.
-             */
-
             bFrameInFlight     = true;
             InOutStatus.Result = ERenderFrameResult::Enqueued;
-            PresentAcquired( InOutStatus );
             return true;
         }
         SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Completion.Error() ) );
@@ -807,7 +836,6 @@ Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStat
         InOutStatus.Result = ERenderFrameResult::Completed;
     }
     MapReadback( InOutStatus );
-    PresentAcquired( InOutStatus );
     return true;
 }
 
@@ -828,6 +856,14 @@ void Lumen::FRenderFrameLoop::PresentAcquired ( FRenderFrameStatus &InOutStatus 
         SetError( std::move( Presented ).Error() );
         return;
     }
+
+    const Float64 PresentSeconds = HAL::FPlatformTime::Seconds();
+    if ( LastPresentSeconds )
+    {
+        InOutStatus.PreviousPresentIntervalNanoseconds = InOutStatus.LastPresentIntervalNanoseconds;
+        InOutStatus.LastPresentIntervalNanoseconds     = ToNanoseconds( PresentSeconds - *LastPresentSeconds );
+    }
+    LastPresentSeconds.Emplace( PresentSeconds );
     ++InOutStatus.PresentCount;
     if ( InOutStatus.Result == ERenderFrameResult::SwapchainSuboptimal or InOutStatus.Result == ERenderFrameResult::Enqueued or
          InOutStatus.Result == ERenderFrameResult::Completed )

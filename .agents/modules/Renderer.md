@@ -39,7 +39,7 @@
   exposes only `RequestStop`/`Join` for shutdown. Execution is split by owned
   state under `Private/Renderer/Execution/`: `RendererSession` (composition and
   control plane), `RenderFrameLoop` (one frame: the only writer of
-  `FRenderFrameStatus`), `RenderFrameChannel`, `RenderTarget`, `RenderPresenter`,
+  `FRenderFrameStatus`), `RenderFrameChannel`, `RenderGpuTimer`, `RenderTarget`, `RenderPresenter`,
   `RenderReadback`, `RenderForwardPass`, `RenderBarrierCache` and
   `RenderFrameResources`, each constructed through a static `Create` with a
   paired `.cpp`.
@@ -52,6 +52,17 @@
   the two, so neither a semaphore nor a CPU wait stands between them. `FRendererAssets` keeps control-time registration
   (`RegisterGeometry`, `RegisterMaterial`, `UploadPending`), the live material
   registry, dynamic upload/release and proxy synchronization.
+- **Measured time and memory.** `FRenderFrameStatus` only adds up (nanoseconds and frames, integers so that it stays
+  ordered); a reader compares two statuses, as the `Debug` service of Runtime does.
+  - `RenderGpuTimer` writes one timestamp before and one after the commands of a frame, in a pair of queries per
+    `FRenderFrameChannel` slot, and reads them in `CompletePrevious` without ever waiting. A frame whose timestamps are
+    late, refused or unsupported is not measured, and is rendered all the same. After a frame that was not submitted,
+    `Discard` resets the pool: a query the GPU will never write would otherwise stay reserved.
+  - `RenderBusyNanoseconds` covers snapshot, recording and submission. The waits for the GPU, `Acquire` and `Present`
+    are left out. Resource creation on the GL thread is a synchronous call and is counted.
+  - `LastPresentIntervalNanoseconds` and `PreviousPresentIntervalNanoseconds`: two images can be presented between two
+    ticks of the engine, and a slow one must not hide behind the next.
+  - `VideoMemoryBytes` is `IRHIDevice::GetResourceBytes`; `VideoMemoryTotalBytes` comes from the adapter (0 = unknown).
 - `IRenderCompiledFrame::RecordPass` takes `const TOptional<FRenderBindingSetRef>&`: an empty
   optional binds nothing and is valid only when the pipeline layout declares no binding set. The
   compiled-frame adapter enforces this from `FRenderPipelineObject::BindingLayoutCount` (captured
