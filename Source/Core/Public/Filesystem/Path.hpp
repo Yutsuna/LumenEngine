@@ -83,6 +83,13 @@ namespace Filesystem
      */
     [[nodiscard]] CORE_EXPORT TOptional<FPath> GetExecutableDirectory () noexcept;
 
+    /**
+     * @brief Returns the directory of the resources that belong to the running executable alone.
+     * @details `<executable directory>/<executable name>.resources`, where the build packages what a game ships for
+     *          itself: several games may share the executable directory. It exists only if the game has such resources.
+     */
+    [[nodiscard]] CORE_EXPORT TOptional<FPath> GetExecutableResourceDirectory () noexcept;
+
 } // namespace Filesystem
 
 } // namespace Lumen
