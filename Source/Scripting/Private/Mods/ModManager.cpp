@@ -187,7 +187,7 @@ Lumen::Scripting::FModManager::Reload ( const FStringView InName ) noexcept
 Lumen::Script::TScriptResult<Lumen::Scripting::FModOperation>
 Lumen::Scripting::FModManager::New ( const FStringView InName, const FStringView InLanguage ) noexcept
 {
-    if ( not IsValidModName( InName ) )
+    if ( not IsPlainName( InName ) )
     {
         return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments,
                                           std::format( "'{}' is not a mod name: use letters, digits, '_' and '-'.", InName ) );

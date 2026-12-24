@@ -29,9 +29,7 @@ namespace Scripting
     /** @brief The prefix of the engine module each mod runs as: `Mod.Rainbow`. */
     inline constexpr FStringView ModModulePrefix = "Mod.";
 
-    /** @brief Letters, digits, `_` and `-`, not starting with `-`: safe as a directory name and as a module name. */
-    [[nodiscard]] Bool IsValidModName ( FStringView InName ) noexcept;
-
+    /** @brief The engine module of a mod, whose own name is an IsPlainName. */
     [[nodiscard]] FString MakeModModuleName ( FStringView InModName );
 
     /**

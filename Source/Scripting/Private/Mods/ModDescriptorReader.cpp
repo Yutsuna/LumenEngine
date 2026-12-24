@@ -5,8 +5,6 @@
 
 #include <Mods/ModDescriptorReader.hpp>
 
-#include <Algo/Any.hpp>
-
 #include <Parser/Parser.hpp>
 
 #include <String/StringUtils.hpp>
@@ -32,20 +30,6 @@ Lumen::Bool IsPlainFileName ( const Lumen::FStringView InName ) noexcept
 /**
  * Public
  */
-
-Lumen::Bool Lumen::Scripting::IsValidModName ( const FStringView InName ) noexcept
-{
-    if ( InName.empty() or InName.front() == '-' )
-    {
-        return false;
-    }
-    return not Algo::AnyOf( InName, [] ( const AnsiChar InCharacter ) noexcept
-    {
-        return not IsAlphaNumeric( InCharacter ) and InCharacter != '_' and InCharacter != '-';
-    } );
-}
-
-/* */
 
 Lumen::FString Lumen::Scripting::MakeModModuleName ( const FStringView InModName )
 {
@@ -79,7 +63,7 @@ Lumen::Scripting::ReadModDescriptor ( Filesystem::IFileSystem &InFileSystem, con
         return Script::MakeScriptFailure( Script::EScriptErrorCode::InvalidArguments, std::format( "{}: {}", File, InProblem ) );
     };
 
-    if ( not IsValidModName( Descriptor.Name ) )
+    if ( not IsPlainName( Descriptor.Name ) )
     {
         return Reject( std::format( "Name '{}' must be made of letters, digits, '_' and '-'.", Descriptor.Name ) );
     }
@@ -98,7 +82,7 @@ Lumen::Scripting::ReadModDescriptor ( Filesystem::IFileSystem &InFileSystem, con
     }
     for ( const FString &Dependency : Descriptor.Dependencies )
     {
-        if ( not IsValidModName( Dependency ) )
+        if ( not IsPlainName( Dependency ) )
         {
             return Reject( std::format( "Dependency '{}' is not a mod name.", Dependency ) );
         }
