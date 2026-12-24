@@ -75,6 +75,10 @@ namespace Runtime
                                                              const FRenderTechniqueQuery &InQuery ) noexcept;
         [[nodiscard]] FSetTechniqueResult OnSetTechnique ( const FBusRequestContext &InContext,
                                                            const FRenderTechniqueRequest &InRequest ) noexcept;
+        [[nodiscard]] FRenderSettings OnGetSettings ( const FBusRequestContext &InContext,
+                                                      const FRenderSettingsQuery &InQuery ) noexcept;
+        [[nodiscard]] FSetSettingsResult OnSetSettings ( const FBusRequestContext &InContext,
+                                                         const FRenderSettingsPatch &InPatch ) noexcept;
         void OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept;
         [[nodiscard]] FOpenSessionResult OnOpenSession ( const FBusRequestContext &, const FRenderSessionDesc &InDesc ) noexcept;
         [[nodiscard]] FCreateGeometryResult OnCreateGeometry ( const FBusRequestContext &, const FGeometryDesc &InDesc ) noexcept;
@@ -95,6 +99,8 @@ namespace Runtime
         void PublishAssetFailures ( Internal::FRenderSessionState &InState ) noexcept;
         /** @brief Publishes the session's technique state when it differs from the last one published. */
         void PublishTechniqueIfChanged ( Internal::FRenderSessionState &InState, ERenderTechnique InEffective ) noexcept;
+        /** @brief Publishes the settings when they differ from the last ones published. */
+        void PublishSettingsIfChanged ( const FRenderSettings &InSettings ) noexcept;
         void CloseSession ( Internal::FRenderSessionState &InState ) noexcept;
 
     private:
@@ -105,6 +111,9 @@ namespace Runtime
         TOptional<FNativeWindowHandles> NativeWindow;
         FRenderExtent3D Extent;
         TSharedPtr<Internal::FRenderSessionState> ActiveSession;
+
+        /** @brief Settings last published on Renderer.SettingsChanged; empty until a session opens. */
+        TOptional<FRenderSettings> PublishedSettings;
         FEngineAssetRegistry AssetRegistry;
         TVector<TPair<FPrimitiveDesc, FGeometryHandle>> PrimitiveCache;
 

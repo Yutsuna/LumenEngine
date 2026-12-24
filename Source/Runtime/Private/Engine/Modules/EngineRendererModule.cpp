@@ -109,6 +109,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
     Advertise( Topics::Renderer::FrameCompleted );
     Advertise( Topics::Renderer::AssetFailed );
     Advertise( Topics::Renderer::TechniqueChanged );
+    Advertise( Topics::Renderer::SettingsChanged );
 
     /**
      * INFO: Respond to session open, geometry registration and resize requests.
@@ -122,6 +123,8 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRendererModule::OnSt
     Respond( Topics::Renderer::Resize, this, &FEngineRendererModule::OnRequestResize );
     Respond( Topics::Renderer::GetTechnique, this, &FEngineRendererModule::OnGetTechnique );
     Respond( Topics::Renderer::SetTechnique, this, &FEngineRendererModule::OnSetTechnique );
+    Respond( Topics::Renderer::GetSettings, this, &FEngineRendererModule::OnGetSettings );
+    Respond( Topics::Renderer::SetSettings, this, &FEngineRendererModule::OnSetSettings );
 
     /**
      * INFO: Track window state (optional: absent in headless runs) and dispatch per-frame work.
@@ -289,22 +292,40 @@ Lumen::Runtime::FEngineRendererModule::OnSetTechnique ( const FBusRequestContext
     }
 
     Internal::FRenderSessionState &Session = *ActiveSession;
-    LUMEN_TRY( Session.Renderer.RequestTechnique( InRequest.Technique, InRequest.PathTracing ) );
-
-    if ( InRequest.Technique == ERenderTechnique::PathTracing )
-    {
-        Session.PathTracing = InRequest.PathTracing;
-        PublishTechniqueIfChanged( Session,
-                                   Session.PublishedTechnique ? Session.PublishedTechnique->Technique : InRequest.Technique );
-    }
+    LUMEN_TRY( Session.Renderer.RequestTechnique( InRequest.Technique ) );
 
     return FRenderTechniqueState{
         .bSessionOpen       = true,
         .Technique          = InRequest.Technique,
         .bAllowsRaster      = Contains( Session.AllowedTechniques, ERenderTechnique::Raster ),
         .bAllowsPathTracing = Contains( Session.AllowedTechniques, ERenderTechnique::PathTracing ),
-        .PathTracing        = Session.PathTracing,
     };
+}
+
+/* */
+
+Lumen::FRenderSettings
+Lumen::Runtime::FEngineRendererModule::OnGetSettings ( const FBusRequestContext & /** InContext */,
+                                                       const FRenderSettingsQuery & /** InQuery */ ) noexcept
+{
+    return ActiveSession.IsValid() ? ActiveSession->Renderer.GetSettings() : Config.RenderingConfig.Settings;
+}
+
+/* */
+
+Lumen::FSetSettingsResult Lumen::Runtime::FEngineRendererModule::OnSetSettings ( const FBusRequestContext & /** InContext */,
+                                                                                 const FRenderSettingsPatch &InPatch ) noexcept
+{
+    if ( not ActiveSession.IsValid() )
+    {
+        return RendererFailure( ERendererError::NotRunning, "No render session is open." );
+    }
+
+    FRenderer &Renderer = ActiveSession->Renderer;
+    LUMEN_EXPECT( Settings, InPatch.ApplyTo( Renderer.GetSettings() ) );
+    LUMEN_TRY( Renderer.RequestSettings( Settings ) );
+    PublishSettingsIfChanged( Settings );
+    return Settings;
 }
 
 /* */
@@ -393,7 +414,6 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     State->Owner                                    = this;
     State->World                                    = InDesc.World.GetLease();
     State->AllowedTechniques                        = Allowed;
-    State->PathTracing                              = InDesc.PathTracing;
 
     /**
      * INFO: Capacities are no longer descriptor fields: proxy capacity derives from the world's
@@ -450,7 +470,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         .CommandCapacity = 8ULL,
         .Shaders         = {},
         .Technique       = InDesc.Technique,
-        .PathTracing     = InDesc.PathTracing,
+        .Settings        = InDesc.Settings.ValueOr( Config.RenderingConfig.Settings ),
         .ProxyCapacity   = ProxyCapacity,
         .AssetCapacity   = AssetCapacity,
         .Readback =
@@ -556,6 +576,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
 
     ActiveSession = State;
     PublishTechniqueIfChanged( *State, InDesc.Technique );
+    PublishSettingsIfChanged( State->Renderer.GetSettings() );
     return FRenderSession( State );
 }
 
@@ -1072,6 +1093,14 @@ void Lumen::Runtime::FEngineRendererModule::PublishAssetFailures ( Internal::FRe
         LUMEN_LOG_WARNING( LogRuntimeRenderer, "Dynamic {} operation failed (id {}): {}", Meta::EnumName( Failure.Kind ),
                            Failure.Id, Failure.Message );
         Publish( Topics::Renderer::AssetFailed, Failure );
+
+        /**
+         * INFO: The renderer went back to the settings it could apply: those announced with the request are not in effect.
+         */
+        if ( Failure.Kind == ERenderAssetKind::Settings )
+        {
+            PublishSettingsIfChanged( InState.Renderer.GetSettings() );
+        }
     }
 }
 
@@ -1085,7 +1114,6 @@ void Lumen::Runtime::FEngineRendererModule::PublishTechniqueIfChanged ( Internal
         .Technique          = InEffective,
         .bAllowsRaster      = Contains( InState.AllowedTechniques, ERenderTechnique::Raster ),
         .bAllowsPathTracing = Contains( InState.AllowedTechniques, ERenderTechnique::PathTracing ),
-        .PathTracing        = InState.PathTracing,
     };
     if ( InState.PublishedTechnique and *InState.PublishedTechnique == State )
     {
@@ -1093,6 +1121,18 @@ void Lumen::Runtime::FEngineRendererModule::PublishTechniqueIfChanged ( Internal
     }
     InState.PublishedTechnique.Emplace( State );
     Publish( Topics::Renderer::TechniqueChanged, State );
+}
+
+/* */
+
+void Lumen::Runtime::FEngineRendererModule::PublishSettingsIfChanged ( const FRenderSettings &InSettings ) noexcept
+{
+    if ( PublishedSettings and *PublishedSettings == InSettings )
+    {
+        return;
+    }
+    PublishedSettings.Emplace( InSettings );
+    Publish( Topics::Renderer::SettingsChanged, InSettings );
 }
 
 /* */
@@ -1162,5 +1202,6 @@ void Lumen::Runtime::FEngineRendererModule::CloseSession ( Internal::FRenderSess
     if ( ActiveSession.Get() == &InState )
     {
         ActiveSession.Reset();
+        PublishSettingsIfChanged( Config.RenderingConfig.Settings );
     }
 }

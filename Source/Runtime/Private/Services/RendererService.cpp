@@ -273,8 +273,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderSessionDesc::Validat
         return RendererFailure( ERendererError::InvalidDesc,
                                 "Render session allowed techniques contain bits that are not ERenderTechniqueMask values." );
     }
-    LUMEN_TRY( PathTracing.Validate() );
-    return {};
+    return Settings ? Settings->Validate() : TExpected<void, FRendererError>{};
 }
 
 /* */
