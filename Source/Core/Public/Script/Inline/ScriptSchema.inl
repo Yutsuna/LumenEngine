@@ -7,6 +7,8 @@
 
 #include <Script/ScriptSchema.hpp>
 
+#include <Algo/ForEach.hpp>
+
 /**
  * Private
  */
@@ -27,12 +29,13 @@ namespace Script
         template <typename TValue>
         concept CShownDefault =
             Concepts::CIsArithmetic<TValue> or std::is_enum_v<TValue> or Concepts::CConvertibleTo<const TValue &, FStringView> or
-            ( Parser::CParserBound<TValue> and not CScriptObject<TValue> and not bIsSharedPtr<TValue> and
-              not requires { typename Parser::TParserBinding<TValue>::FElement; } );
+            ( Parser::CParserBound<TValue> and not CScriptObject<TValue> and not bIsSharedPtr<TValue> and not requires {
+                typename Parser::TParserBinding<TValue>::FElement;
+            } and not requires { typename Parser::TParserBinding<TValue>::FPatched; } );
 
         /* */
 
-        [[nodiscard]] inline FValue MakeSchemaNode ( const FStringView InType ) noexcept
+        inline FValue MakeSchemaNode ( const FStringView InType ) noexcept
         {
             FValue Node = FValue::MakeObject();
             Node.Append( "Type", FValue::MakeString( FString( InType ) ) );
@@ -41,7 +44,27 @@ namespace Script
 
         /* */
 
-        template <typename TValue, typename... TAncestors> [[nodiscard]] FValue DescribeValue () noexcept
+        /** @brief Marks every field InOutNode describes "Optional", down through its nested objects. */
+        inline void MarkFieldsOptional ( FValue &InOutNode ) noexcept
+        {
+            FValue *const Fields = InOutNode.Find( "Fields" );
+            if ( Fields == nullptr )
+            {
+                return;
+            }
+            Algo::ForEach( Fields->Items, [] ( FValue &InOutField )
+            {
+                if ( not InOutField.HasKey( "Optional" ) )
+                {
+                    InOutField.Append( "Optional", FValue::MakeBool( true ) );
+                }
+                MarkFieldsOptional( InOutField );
+            } );
+        }
+
+        /* */
+
+        template <typename TValue, typename... TAncestors> FValue DescribeValue () noexcept
         {
             using Bare = std::remove_cvref_t<TValue>;
 
@@ -65,6 +88,12 @@ namespace Script
             {
                 FValue Node = MakeSchemaNode( "Array" );
                 Node.Append( "Element", DescribeValue<typename Parser::TParserBinding<Bare>::FElement, TAncestors..., Bare>() );
+                return Node;
+            }
+            else if constexpr ( requires { typename Parser::TParserBinding<Bare>::FPatched; } )
+            {
+                FValue Node = DescribeValue<typename Parser::TParserBinding<Bare>::FPatched, TAncestors..., Bare>();
+                MarkFieldsOptional( Node );
                 return Node;
             }
             else if constexpr ( Parser::CParserBound<Bare> )
