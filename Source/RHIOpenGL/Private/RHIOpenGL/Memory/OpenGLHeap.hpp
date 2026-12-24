@@ -13,10 +13,13 @@
 
 #include <RHI/Memory/IRHIHeap.hpp>
 #include <RHI/Memory/RHIHeapDesc.hpp>
+#include <RHI/Memory/RHIMemoryReservation.hpp>
 
 #include <RHIOpenGL/Device/OpenGLDeviceContext.hpp>
 #include <RHIOpenGL/Loader/GLSpec.hpp>
 #include <RHIOpenGL/Types/OpenGLObject.hpp>
+
+#include <Templates/Optional.hpp>
 
 namespace Lumen
 {
@@ -60,6 +63,7 @@ namespace RHIOpenGL
         RHI::FRHIObjectBase Identity;
         TSharedRef<FOpenGLDeviceContext> Context;
         RHI::FRHIHeapDesc Desc;
+        TOptional<RHI::FRHIMemoryReservation> Reservation;
         GLuint Buffer = 0U;
         Byte *Mapped  = nullptr;
         Bool bMapped  = false;

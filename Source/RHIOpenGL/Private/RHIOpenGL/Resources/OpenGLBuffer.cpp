@@ -235,6 +235,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLBuffer::AllocateStorage () noe
 
     Buffer = NativeBuffer;
     Mapped = NativeMapped;
+    Reservation.Emplace( Context->GetResourceBudget(), Desc.MemoryClass, Desc.Size );
     return {};
 }
 

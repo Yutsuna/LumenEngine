@@ -94,6 +94,7 @@ namespace RHIOpenGL
     inline constexpr GLenum GlMaxImageUnits                         = 0x8F38U;
     inline constexpr GLenum GlMaxTextureMaxAnisotropy               = 0x84FFU;
     inline constexpr GLenum GlMaxSamples                            = 0x8D57U;
+    inline constexpr GLenum GlGpuMemoryInfoDedicatedVidmemNvx       = 0x9047U; /**< GL_NVX_gpu_memory_info, in kilobytes. */
     inline constexpr GLenum GlLowerLeft                             = 0x8CA1U;
     inline constexpr GLenum GlZeroToOne                             = 0x935FU;
     inline constexpr GLenum GlDepthClamp                            = 0x864FU;
