@@ -352,7 +352,7 @@
   The BVH reaches the GPU packed (`Bvh/PathTracingBvhPacker`): 64 bytes per inner node holding the bounds of both
   children, leaves folded into the child reference, so a visit reads one node instead of three.
   `Status.ExtensionFrameCount` mirrors the sample count; camera-basis and analytic-sky
-  extraction live in `PathTracingCamera`/`PathTracingSky`, and the packed scene is uploaded
+  extraction are shared by every technique (`Private/Renderer/Lighting/`), and the packed scene is uploaded
   verbatim through one shared `FStorageBufferSpec` table with no byte-copy layer. SSBO capacity
   is checked against `FRHILimits::MaxBufferSize` (16 MiB fallback when unreported) before
   creation; overflow is a named `CapacityExceeded`, never a fallback scene.
@@ -369,6 +369,12 @@
   `Private/Renderer/Backend/RenderFeatureHost.cpp`; features declare intent only and
   never carry transition arrays. An imported texture starts the next frame in the state its graph left it in: `Present`
   for the target when `SetTarget` came before its `Import`, `ShaderResource` otherwise.
+- `Private/Renderer/Lighting/` is what every rendering technique derives from a frame before shading it.
+  `CameraParams` turns a camera record into a position, a basis and a field of view (`ExtractCameraParams`).
+  `EnvironmentParams` turns `FRenderEnvironment` into sun, sky and cloud values (`BuildEnvironmentParams`) and into the
+  automatic exposure (`EstimateEnvironmentExposure`). `ShadingParams.hpp` holds the C++ mirror of the GLSL types of
+  `modules/Shaders.md` (camera, sun, sky, clouds, resolve, the 48 byte surface), with their offsets checked at compile
+  time. A new technique uses these; it does not pack its own.
 - `Execution/RenderPassTargets` holds the textures of the built-in passes. `FRenderPassTarget` is a texture, its view and
   the state it was left in; `MakeAttachmentDesc` describes a color or a depth attachment, with one or more samples; and
   `FRenderPassTransitions` groups the state changes one command needs into a single barrier. The path tracer uses it.

@@ -61,7 +61,7 @@ Lumen::Bool Lumen::PathTracing::FPTViewKey::HasSameView ( const FPTViewKey &InOt
 
 void Lumen::PathTracing::MarkSlotReprojected ( FPTSlotParams &InOutSlots,
                                                const UInt32 InSlot,
-                                               const FPTCameraParams &InCamera ) noexcept
+                                               const Lighting::FCameraParams &InCamera ) noexcept
 {
     InOutSlots.Copies[InSlot] ^= 1;
     InOutSlots.Views[InSlot] = FPTSlotView{
@@ -74,7 +74,7 @@ void Lumen::PathTracing::MarkSlotReprojected ( FPTSlotParams &InOutSlots,
 /* */
 
 Lumen::PathTracing::FPTFramePlan Lumen::PathTracing::FTemporalAccumulationState::Plan ( const FPTViewKey &InViewKey,
-                                                                                        const FPTCameraParams &InCamera,
+                                                                                        const Lighting::FCameraParams &InCamera,
                                                                                         const Bool bInSceneChanged ) noexcept
 {
     const FPathTracingDesc &Settings = InViewKey.Settings;
@@ -197,8 +197,9 @@ void Lumen::PathTracing::FTemporalAccumulationState::PlanSlots ( FPTFramePlan &I
 
 /* */
 
-Lumen::Bool Lumen::PathTracing::FTemporalAccumulationState::IsSlotSeenFrom ( const UInt32 InSlot,
-                                                                             const FPTCameraParams &InCamera ) const noexcept
+Lumen::Bool
+Lumen::PathTracing::FTemporalAccumulationState::IsSlotSeenFrom ( const UInt32 InSlot,
+                                                                 const Lighting::FCameraParams &InCamera ) const noexcept
 {
     const FPTSlotView &View = Slots.Views[InSlot];
 

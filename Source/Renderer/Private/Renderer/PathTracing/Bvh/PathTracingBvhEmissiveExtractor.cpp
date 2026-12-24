@@ -24,7 +24,7 @@ constexpr Lumen::Float32 LuminanceBlue  = 0.0722F;
 /* */
 
 /** @brief Luminance of the radiance a packed surface emits. */
-inline Lumen::Float32 EmittedLuminance ( const Lumen::PathTracing::FPTPackedSurface &InSurface ) noexcept
+inline Lumen::Float32 EmittedLuminance ( const Lumen::Lighting::FPackedSurface &InSurface ) noexcept
 {
     const Lumen::Maths::FVec3f &Emission = InSurface.Emission;
 

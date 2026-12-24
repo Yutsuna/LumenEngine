@@ -30,7 +30,7 @@ namespace
     {
         FTemporalAccumulationState State;
         FPTViewKey Key{ .bHasActiveCamera = true };
-        FPTCameraParams Camera{
+        Lighting::FCameraParams Camera{
             .Position = Maths::FVec3f{ 0.0F }, .Forward = { 0.0F, 0.0F, -1.0F }, .Right = { 1.0F, 0.0F, 0.0F } };
 
         void MoveCamera ( const Float32 InDistance ) noexcept

@@ -133,7 +133,7 @@ Lumen::PathTracing::FPTSceneGpuUploader::BuildBufferSpecs () const noexcept
             {
                 .Slot     = SlotOrder[static_cast<Lumen::USize>( ESlot::Surfaces )],
                 .Data     = Scene.Surfaces.data(),
-                .ByteSize = static_cast<Lumen::UInt64>( Scene.Surfaces.size() ) * sizeof( Lumen::PathTracing::FPTPackedSurface ),
+                .ByteSize = static_cast<Lumen::UInt64>( Scene.Surfaces.size() ) * sizeof( Lumen::Lighting::FPackedSurface ),
                 .Name     = "Surfaces",
             },
             {

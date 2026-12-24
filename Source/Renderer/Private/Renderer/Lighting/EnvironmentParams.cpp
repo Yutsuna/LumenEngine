@@ -1,9 +1,9 @@
 /**
- * @file PathTracingSky.cpp
+ * @file EnvironmentParams.cpp
  * @brief Implements analytic sky, sun and cloud parameter packing.
  */
 
-#include <Renderer/PathTracing/PathTracingSky.hpp>
+#include <Renderer/Lighting/EnvironmentParams.hpp>
 
 #include <Maths/Scalar.hpp>
 
@@ -14,7 +14,7 @@
 namespace
 {
 
-struct FPTSkyPalette final
+struct FSkyPalette final
 {
     static constexpr Lumen::Maths::FVec3f NightZenith     = { 0.004F, 0.006F, 0.015F };
     static constexpr Lumen::Maths::FVec3f NightHorizon    = { 0.008F, 0.012F, 0.024F };
@@ -76,14 +76,14 @@ LerpVec ( const Lumen::Maths::FVec3f &InA, const Lumen::Maths::FVec3f &InB, cons
 
 /* */
 
-Lumen::PathTracing::FPTSunParams BuildSunParams ( const Lumen::FRenderEnvironment &InEnvironment,
-                                                  const Lumen::Maths::FVec3f &InSunDirection ) noexcept
+Lumen::Lighting::FSunParams BuildSunParams ( const Lumen::FRenderEnvironment &InEnvironment,
+                                             const Lumen::Maths::FVec3f &InSunDirection ) noexcept
 {
     const Lumen::Float64 OneMinusCos = 1.0 - static_cast<Lumen::Float64>( InEnvironment.SunCosAngularRadius );
     const Lumen::Float32 SolidAngle =
         static_cast<Lumen::Float32>( 2.0 * Lumen::Maths::Pi<Lumen::Float64> * ( OneMinusCos > 0.0 ? OneMinusCos : 0.0 ) );
 
-    return Lumen::PathTracing::FPTSunParams{
+    return Lumen::Lighting::FSunParams{
         .Direction        = InSunDirection,
         .CosAngularRadius = InEnvironment.SunCosAngularRadius,
         .Irradiance       = InEnvironment.SunColor,
@@ -93,36 +93,35 @@ Lumen::PathTracing::FPTSunParams BuildSunParams ( const Lumen::FRenderEnvironmen
 
 /* */
 
-Lumen::PathTracing::FPTSkyParams BuildAnalyticSkyParams ( const Lumen::FRenderEnvironment &InEnvironment,
-                                                          const Lumen::Maths::FVec3f &InSunDirection ) noexcept
+Lumen::Lighting::FSkyParams BuildAnalyticSkyParams ( const Lumen::FRenderEnvironment &InEnvironment,
+                                                     const Lumen::Maths::FVec3f &InSunDirection ) noexcept
 {
-    const Lumen::Float32 Elevation = InSunDirection.Y;
-    const Lumen::Float32 DayFactor = SmoothStep( FPTSkyPalette::DayTransitionStart, FPTSkyPalette::DayTransitionEnd, Elevation );
-    const Lumen::Float32 TwilightTerm = ( Elevation - FPTSkyPalette::TwilightCenter ) / FPTSkyPalette::TwilightWidth;
+    const Lumen::Float32 Elevation    = InSunDirection.Y;
+    const Lumen::Float32 DayFactor    = SmoothStep( FSkyPalette::DayTransitionStart, FSkyPalette::DayTransitionEnd, Elevation );
+    const Lumen::Float32 TwilightTerm = ( Elevation - FSkyPalette::TwilightCenter ) / FSkyPalette::TwilightWidth;
     const Lumen::Float32 Twilight     = Lumen::Maths::Exp( -( TwilightTerm * TwilightTerm ) );
     const Lumen::Float32 Haze =
-        Lumen::Maths::Clamp( ( InEnvironment.Turbidity - 1.0F ) * FPTSkyPalette::HazeScale, 0.0F, FPTSkyPalette::MaxHaze );
+        Lumen::Maths::Clamp( ( InEnvironment.Turbidity - 1.0F ) * FSkyPalette::HazeScale, 0.0F, FSkyPalette::MaxHaze );
 
     const Lumen::Maths::FVec3f DayZenith =
-        LerpVec( FPTSkyPalette::ClearDayZenith, FPTSkyPalette::HazeTint, Haze * FPTSkyPalette::ZenithHazeWeight );
-    const Lumen::Maths::FVec3f DayHorizon = LerpVec( FPTSkyPalette::ClearDayHorizon, FPTSkyPalette::HazeTint, Haze );
+        LerpVec( FSkyPalette::ClearDayZenith, FSkyPalette::HazeTint, Haze * FSkyPalette::ZenithHazeWeight );
+    const Lumen::Maths::FVec3f DayHorizon = LerpVec( FSkyPalette::ClearDayHorizon, FSkyPalette::HazeTint, Haze );
 
-    const Lumen::Maths::FVec3f Zenith = LerpVec( LerpVec( FPTSkyPalette::NightZenith, DayZenith, DayFactor ),
-                                                 FPTSkyPalette::TwilightZenith, Twilight * FPTSkyPalette::TwilightZenithBlend );
-    const Lumen::Maths::FVec3f Horizon =
-        LerpVec( LerpVec( FPTSkyPalette::NightHorizon, DayHorizon, DayFactor ), FPTSkyPalette::TwilightHorizon,
-                 Twilight * FPTSkyPalette::TwilightHorizonBlend );
+    const Lumen::Maths::FVec3f Zenith  = LerpVec( LerpVec( FSkyPalette::NightZenith, DayZenith, DayFactor ),
+                                                  FSkyPalette::TwilightZenith, Twilight * FSkyPalette::TwilightZenithBlend );
+    const Lumen::Maths::FVec3f Horizon = LerpVec( LerpVec( FSkyPalette::NightHorizon, DayHorizon, DayFactor ),
+                                                  FSkyPalette::TwilightHorizon, Twilight * FSkyPalette::TwilightHorizonBlend );
     return {
-        .ZenithRadiance  = Zenith * FPTSkyPalette::RadianceScale,
+        .ZenithRadiance  = Zenith * FSkyPalette::RadianceScale,
         .PaddingZenith   = 0.0F,
-        .HorizonRadiance = Horizon * FPTSkyPalette::RadianceScale,
-        .GroundScale     = FPTSkyPalette::GroundAlbedoScale,
+        .HorizonRadiance = Horizon * FSkyPalette::RadianceScale,
+        .GroundScale     = FSkyPalette::GroundAlbedoScale,
     };
 }
 
 /* */
 
-Lumen::PathTracing::FPTCloudParams BuildCloudParams ( const Lumen::FRenderEnvironment &InEnvironment ) noexcept
+Lumen::Lighting::FCloudParams BuildCloudParams ( const Lumen::FRenderEnvironment &InEnvironment ) noexcept
 {
     return {
         .Altitude   = InEnvironment.CloudAltitude,
@@ -142,25 +141,25 @@ Lumen::PathTracing::FPTCloudParams BuildCloudParams ( const Lumen::FRenderEnviro
  * Public
  */
 
-Lumen::PathTracing::FPTEnvironmentParams
-Lumen::PathTracing::BuildEnvironmentParams ( const FRenderEnvironment &InEnvironment,
-                                             const TOptional<Maths::FVec3f> &InUniformSkyOverride ) noexcept
+Lumen::Lighting::FEnvironmentParams
+Lumen::Lighting::BuildEnvironmentParams ( const FRenderEnvironment &InEnvironment,
+                                          const TOptional<Maths::FVec3f> &InUniformSkyOverride ) noexcept
 {
     const Maths::FVec3f SunDirection = InEnvironment.SunDirection.NormalizeOr( Maths::FVec3f{ 0.0F, 1.0F, 0.0F } );
-    const FPTSunParams Sun           = BuildSunParams( InEnvironment, SunDirection );
+    const FSunParams Sun             = BuildSunParams( InEnvironment, SunDirection );
 
     if ( InUniformSkyOverride )
     {
-        return FPTEnvironmentParams{
+        return FEnvironmentParams{
             .Sun = Sun,
             .Sky =
-                FPTSkyParams{
+                FSkyParams{
                     .ZenithRadiance  = *InUniformSkyOverride,
                     .PaddingZenith   = 0.0F,
                     .HorizonRadiance = *InUniformSkyOverride,
                     .GroundScale     = 1.0F,
                 },
-            .Clouds = FPTCloudParams{},
+            .Clouds = FCloudParams{},
         };
     }
 
@@ -173,7 +172,7 @@ Lumen::PathTracing::BuildEnvironmentParams ( const FRenderEnvironment &InEnviron
 
 /* */
 
-Lumen::Float32 Lumen::PathTracing::EstimateEnvironmentExposure ( const FPTEnvironmentParams &InEnvironment ) noexcept
+Lumen::Float32 Lumen::Lighting::EstimateEnvironmentExposure ( const FEnvironmentParams &InEnvironment ) noexcept
 {
     const Maths::FVec3f &Irradiance = InEnvironment.Sun.Irradiance;
     const Float32 SunLuminance      = ( Irradiance.X + Irradiance.Y + Irradiance.Z ) / 3.0F;

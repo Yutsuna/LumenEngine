@@ -10,9 +10,9 @@
 #include <RHI/Device/IRHIDevice.hpp>
 
 #include <Renderer/Execution/RenderErrorConversion.hpp>
-#include <Renderer/PathTracing/PathTracingCamera.hpp>
+#include <Renderer/Lighting/CameraParams.hpp>
+#include <Renderer/Lighting/EnvironmentParams.hpp>
 #include <Renderer/PathTracing/PathTracingFrameRecorder.hpp>
-#include <Renderer/PathTracing/PathTracingSky.hpp>
 
 #include <utility>
 
@@ -193,7 +193,7 @@ Lumen::PathTracing::FPTFramePlan Lumen::FRenderPathTracingPass::PlanFrame ( cons
         .SkyOverride           = UniformSkyOverride,
     };
     const Float32 OutputAspect = static_cast<Float32>( InFrame.Extent.Width ) / static_cast<Float32>( InFrame.Extent.Height );
-    const PathTracing::FPTCameraParams Camera = PathTracing::ExtractCameraParams( ActiveCamera, OutputAspect );
+    const Lighting::FCameraParams Camera = Lighting::ExtractCameraParams( ActiveCamera, OutputAspect );
     return Accumulation.Plan( ViewKey, Camera, bInSceneChanged );
 }
 
@@ -204,12 +204,12 @@ Lumen::FRenderPathTracingPass::BuildFrameParams ( const FRenderFrameInput &InFra
                                                   const FRenderEnvironment &InEnvironment,
                                                   const PathTracing::FPTFramePlan &InPlan ) const noexcept
 {
-    const PathTracing::FPTEnvironmentParams EnvParams = PathTracing::BuildEnvironmentParams( InEnvironment, UniformSkyOverride );
-    const RHI::FRHIExtent3D &InternalExtent           = Targets.GetInternalExtent();
-    const PathTracing::FPTSceneCounts &Counts         = SceneResources.GetCounts();
-    const FPathTracingDesc &Integrator                = Settings.PathTracing;
+    const Lighting::FEnvironmentParams EnvParams = Lighting::BuildEnvironmentParams( InEnvironment, UniformSkyOverride );
+    const RHI::FRHIExtent3D &InternalExtent      = Targets.GetInternalExtent();
+    const PathTracing::FPTSceneCounts &Counts    = SceneResources.GetCounts();
+    const FPathTracingDesc &Integrator           = Settings.PathTracing;
     const Float32 Exposure =
-        Settings.Image.Exposure * ( Settings.Image.bAutoExposure ? PathTracing::EstimateEnvironmentExposure( EnvParams ) : 1.0F );
+        Settings.Image.Exposure * ( Settings.Image.bAutoExposure ? Lighting::EstimateEnvironmentExposure( EnvParams ) : 1.0F );
 
     return PathTracing::FPTFrameParams{
         .Camera = InPlan.Camera,
