@@ -34,7 +34,8 @@
   case-sensitive, whole name) over qualified names, **deny by default**; `AllowEverything()` is for trusted
   contexts (the console). `FScriptApi::Find` is the single enforcement point: `Call`, `Subscribe` and
   `Describe` all go through it, `List`/`ListNamespaces` only show what is allowed, and the check precedes the
-  lookup so a refusal reveals nothing about what exists. A refusal is `PermissionDenied` naming the function,
+  lookup so a refusal reveals nothing about which functions exist (`HasNamespace` tells whether a namespace does,
+  permitted or not). A refusal is `PermissionDenied` naming the function,
   the granted patterns and a pattern that would allow it. `FScriptApi::Grant` adds a pattern for the
   session. `FScriptApi::ReleaseRegistrations` gives back whatever the caller registered by name (input
   actions, shared worlds, guest actors): it sends every live owner-release command for that caller.
@@ -105,7 +106,9 @@ on. `Content/Lumen/ModTemplate` is the template `Mod.New` copies (`@ModName@` is
     unloads with it.
   - `FModWatcher`: names the mods whose files changed (`FFileWatcher`, every `ModPollSeconds`), one quiet poll later so
     that a save in progress is not read half written. A mod that failed to load is watched too: fixing it reloads it.
-  - `FModAttachment`: the mod chosen with `Mod.Attach`, announced on `Scripting.AttachedModChanged`.
+  - `FModAttachment`: the mod chosen with `Mod.Attach`, announced on `Scripting.AttachedModChanged`. `Mod.Detach` is
+    permitted to every mod (`FModLoader`): console lines run with the permissions of the attached mod and can always
+    leave it.
   - `CreateModFromTemplate` (`ModTemplate`): the copy `Mod.New` makes, all of it or nothing.
   The manager itself loads the installed mods at the first frame, reloads a changed mod with its dependents, and calls
   `OnUpdate( dt )` in every running mod from one `Frame.Update` subscription (bus topics hold a fixed number of
@@ -147,7 +150,8 @@ likes (call `Call`/`Subscribe`/`List` lazily so a topic registered later is reac
 
 ## Tests (`Source/Scripting/Tests/`)
 
-Unit suites in `Functional/Scripting/`, then one whole session in `Integration/Scripting/`.
+Unit suites in `Functional/Scripting/`, then the declarations of the Lua API against the live bus in
+`Integration/Scripting/`.
 
 `FakeLanguage.hpp` is a language with no VM (a chunk is `<Topic> <literal>`, calling the API): it is what
 proves the layer does not depend on a language. `ScriptPermissionsTests` (deny by default, wildcards,
@@ -161,9 +165,8 @@ failing `OnUpdate`, unload cascade, `Scripting.Execute` with permissions and gra
 `ScriptReplTests` uses real Lua through `Scripting.Execute`: expressions and statements, persistent state,
 several values, errors that run once, the whole API with caller `Console`, the prompt, `RunFile` and Tab.
 `FakeLanguage.hpp` logs what its contexts do (`FFakeLog`); `ScriptingTestModules.hpp` holds only the language
-host and `FPluginScope`. `ModSessionTests` integrates a Lua mod with the real console, input and world:
-`Mod.Attach` followed by direct calls to its global Lua function, key input, actors, unload and reload; and, in
-`ConsoleSession`, render settings read, changed and refused by name from console lines.
+host and `FPluginScope`, an engine without its linked plugins. The sessions that type in the console are tests of
+`DevConsole` (`ModSessionTests`): this module does not link the console, which depends on it.
 
 ## Lua backend
 
@@ -199,6 +202,8 @@ still the seam its tests drive with a fake language, but nothing else is promise
     (`Lua/Api/NativeMaths.cpp` over `Lua/Api/NativeBind.*`): it is a raw field of `Lumen`, so it never hits
     `__index` or `require`. It binds `Lumen::Maths` functions by pointer via `Bind<&Fn>( "Name" )` (free functions,
     static methods and member functions invoked through `Lumen::Invoke` with `FromValue`/`ToValue`).
+  - A namespace the script may not use is still a table: calling a member is `PermissionDenied`, and the `Std/*.lua`
+    declaration of that name is never loaded in its place.
   - Any other `Lumen.<Name>` (not a bus namespace and not already a raw field) is loaded via `require` from the
     search roots (`StdLibraryDirectory` plus the context's roots).
   - Permissions are the ones of the mod (`Capabilities`, session grants), checked at the single point in
