@@ -9,7 +9,7 @@
 ---@alias LumenPrimitiveShape "Plane"|"Box"|"Sphere"|"Cylinder"
 ---@alias LumenRenderCullMode "None"|"Front"|"Back"
 ---@alias LumenRenderTechnique "Raster"|"PathTracing"
----@alias LumenRenderTechniqueMask "None"|"Raster"|"PathTracing"
+---@alias LumenRenderTechniqueMask "None"|"Raster"|"PathTracing"|"Raster|PathTracing"
 ---@alias LumenRenderAssetKind "Geometry"|"Material"|"Technique"|"PostFeature"|"Settings"
 ---@alias LumenAntiAliasingMethod "None"|"FXAA"|"MSAA"|"TAA"
 ---@alias LumenRenderFrameResult "Idle"|"Enqueued"|"Completed"|"Dropped"|"QueueFull"|"CapacityExceeded"|"InvalidState"|"DeviceLost"|"DeviceClosed"|"RHIError"|"GraphError"|"Presented"|"SwapchainOutOfDate"|"SwapchainSuboptimal"|"ReadbackReady"|"Shutdown"
@@ -87,7 +87,7 @@
 
 ---@class LumenPathTracingSettings
 ---@field MaxBounces? number # Surfaces a path may meet, 1 to 32. Default 8
----@field TargetSamples? number # Samples per pixel after which tracing stops, 0 = never. Default 1024
+---@field TargetSamples? number # Samples per pixel after which tracing stops, 0 = never. Default 2048
 ---@field RussianRouletteDepth? number # Bounces before a path may end early at random, 0 to 32. Default 3
 ---@field MaxRadiance? number # Brightest indirect light one sample may bring, above 0. Default 32
 ---@field RayEpsilon? number # Metres a ray starts away from the surface it leaves, above 0 and up to 0.1. Default 0.0001
