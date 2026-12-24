@@ -71,6 +71,15 @@ namespace
         }
     }
 
+    LUMEN_TEST( CoreFilesystemPath, ExecutableResourceDirectoryIsNamedAfterTheExecutable )
+    {
+        const TOptional<Filesystem::FPath> Directory = Filesystem::GetExecutableDirectory();
+        const TOptional<Filesystem::FPath> Resources = Filesystem::GetExecutableResourceDirectory();
+
+        LUMEN_CHECK_TRUE( Directory.HasValue() and Resources.HasValue() );
+        LUMEN_CHECK_EQ( *Resources, *Directory / "CoreTests.resources" );
+    }
+
 } // namespace
 
 } // namespace Lumen

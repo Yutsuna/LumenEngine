@@ -746,17 +746,17 @@ LUMEN_TEST( RendererAssetService, SurfaceMaterialNeedsNoShaderService )
     LUMEN_CHECK_TRUE( ( *Created )->IsValid() );
 }
 
-LUMEN_TEST( FRenderSessionDesc, ValidatesTechniqueAndIntegratorBudgetAtTheRuntimeFrontier )
+LUMEN_TEST( FRenderSessionDesc, ValidatesTechniqueAndSettingsAtTheRuntimeFrontier )
 {
     FRenderSessionDesc Desc;
     LUMEN_CHECK_HAS_VALUE( Desc.Validate() );
 
-    Desc.Technique   = ERenderTechnique::PathTracing;
-    Desc.PathTracing = FPathTracingDesc{ .MaxBounces = 0U };
+    Desc.Technique = ERenderTechnique::PathTracing;
+    Desc.Settings.Emplace( FRenderSettings{ .PathTracing = { .MaxBounces = 0U } } );
     LUMEN_CHECK_HAS_ERROR( Desc.Validate() );
     LUMEN_CHECK_EQ( Desc.Validate().Error().Code, ERendererError::InvalidDesc );
 
-    Desc.PathTracing = FPathTracingDesc{ .MaxBounces = 32U };
+    Desc.Settings.Emplace( FRenderSettings{ .PathTracing = { .MaxBounces = 32U } } );
     LUMEN_CHECK_HAS_VALUE( Desc.Validate() );
 
     Desc.Technique = static_cast<ERenderTechnique>( 255 );
@@ -902,7 +902,6 @@ LUMEN_TEST( RendererTechnique, PathTracingOpenWithoutShaderProviderFailsByName )
 
     FRenderSessionDesc Desc = MakeSessionDesc( World );
     Desc.Technique          = ERenderTechnique::PathTracing;
-    Desc.PathTracing        = FPathTracingDesc{ .MaxBounces = 8U };
 
     auto Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
@@ -929,7 +928,6 @@ LUMEN_TEST( RendererTechnique, PathTracingOpenWithEmptyShaderRootsFailsByName )
     FWorldOwner World       = CreateRenderWorld( Bus, 8ULL );
     FRenderSessionDesc Desc = MakeSessionDesc( World );
     Desc.Technique          = ERenderTechnique::PathTracing;
-    Desc.PathTracing        = FPathTracingDesc{ .MaxBounces = 8U };
 
     auto Opened = Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );

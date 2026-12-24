@@ -9,6 +9,7 @@
 #include <Memory/Span.hpp>
 #include <RHI/Bindings/IRHIBindingSet.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
 #include <Renderer/PathTracing/PathTracingPipelines.hpp>
@@ -44,7 +45,7 @@ namespace PathTracing
                            FPTAccumulationTargets &InTargets,
                            const TSharedRef<RHI::IRHIBindingSet> &InSceneBindingSet,
                            const FPTFrameParams &InParams,
-                           Bool bInDenoise ) noexcept;
+                           const FPathTracingDesc &InSettings ) noexcept;
 
         FPTFrameRecorder ( const FPTFrameRecorder & )           = delete;
         FPTFrameRecorder &operator=( const FPTFrameRecorder & ) = delete;
@@ -63,9 +64,15 @@ namespace PathTracing
 
     private:
 
+        /** @brief Adds a sample to the traced slots, inside the image already shown. */
         [[nodiscard]] TExpected<void, FRendererError> TraceSettledFrame ( const FPTFramePlan &InPlan ) noexcept;
-        [[nodiscard]] TExpected<void, FRendererError> TraceMovingFrame ( const FPTFramePlan &InPlan ) noexcept;
-        [[nodiscard]] TExpected<void, FRendererError> TraceFullFrame ( const FPTFramePlan &InPlan ) noexcept;
+
+        /** @brief Traces a Moving or Full frame: the traced slots follow the camera, and a new image is made. */
+        [[nodiscard]] TExpected<void, FRendererError> TraceNewImage ( const FPTFramePlan &InPlan ) noexcept;
+
+        /** @brief Runs a stage for each slot the plan traces, selected in turn; stops at the first failure. */
+        template <typename TStage>
+        [[nodiscard]] TExpected<void, FRendererError> ForEachSlot ( const FPTFramePlan &InPlan, TStage &&InStage ) noexcept;
 
         /** @brief Carries the history of the current slot to the camera of the frame. */
         [[nodiscard]] TExpected<void, FRendererError>
@@ -78,9 +85,9 @@ namespace PathTracing
 
         /**
          * @brief Wider passes over the pixels of the current slot, into an image.
-         * @param bInFirstPass Whether they start from unfiltered lighting rather than from the result of FilterFine.
+         * @param bInUnfiltered Whether they start from unfiltered lighting rather than from the result of FilterFine.
          */
-        [[nodiscard]] TExpected<void, FRendererError> FilterCoarse ( UInt32 InImageIndex, Bool bInFirstPass ) noexcept;
+        [[nodiscard]] TExpected<void, FRendererError> FilterCoarse ( UInt32 InImageIndex, Bool bInUnfiltered ) noexcept;
 
         /** @brief Fills the pixels of the new image that were not traced. */
         [[nodiscard]] TExpected<void, FRendererError> Compose ( UInt32 InImageIndex ) noexcept;
@@ -103,7 +110,7 @@ namespace PathTracing
         FPTAccumulationTargets &Targets;
         const TSharedRef<RHI::IRHIBindingSet> &SceneBindingSet;
         FPTFrameParams Params;
-        Bool bDenoise           = true;
+        UInt32 CoarsePassCount  = 0U; /**< Even, and 0 without the denoiser. */
         Bool bFrameParamsStale  = true;
         Bool bSlotParamsStale   = false;
         Bool bFilterParamsStale = false;

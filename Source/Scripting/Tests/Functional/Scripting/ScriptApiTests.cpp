@@ -215,6 +215,8 @@ LUMEN_TEST( ScriptApi, PermissionsFilterTheListingAndRefuseEveryWayInToAForbidde
     LUMEN_CHECK_EQ( Entries.size(), 1ULL );
     LUMEN_CHECK_EQ( Entries[0].QualifiedName, FString( "Tests.Double" ) );
     LUMEN_CHECK_EQ( Api.ListNamespaces().size(), 1ULL );
+    LUMEN_CHECK_TRUE( Api.HasNamespace( "Tests" ) and Api.HasNamespace( "Other" ) );
+    LUMEN_CHECK_FALSE( Api.HasNamespace( "Elsewhere" ) or Api.HasNamespace( "Oth" ) or Api.HasNamespace( "" ) );
 
     Script::FCallArena Arena;
     LUMEN_CHECK_HAS_VALUE( Api.Call( "Tests.Double", ObjectOf( "Value", 1 ), Arena ) );

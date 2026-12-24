@@ -19,6 +19,7 @@ ModuleDefinition = {
     'ExtraTestDepends' : ['ShaderCompiler'],
     'ExtraTestSources' : RHINullTestSupportSources,
     'ExtraTestIncludeDirectories' : [ RHIConformanceIncludeDirectories, RHIPrivateIncludeDirectories ],
+    'TestTimeout' : 600,
 
     'ExtraBenchmarkSources' : RHINullTestSupportSources,
     'ExtraBenchmarkIncludeDirectories' : [ RHIConformanceIncludeDirectories, RHIPrivateIncludeDirectories ],

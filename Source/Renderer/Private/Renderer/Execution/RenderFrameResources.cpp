@@ -44,7 +44,7 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
         FRenderFrameResources::CreatePresenterIfNeeded( Resources.Presenter, InDevice, InSwapchain, InExtent, bPresentation ) );
     LUMEN_TRY(
         FRenderFrameResources::CreateForwardPassIfNeeded( Resources.ForwardPass, InDevice, InDesc.Shaders, bForwardPass ) );
-    LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( Resources.PathTracingPass, InDevice, InDesc.PathTracing,
+    LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( Resources.PathTracingPass, InDevice, InDesc.Settings,
                                                                      InDesc.PathTracingShaders, InExtent, InInitialSkyOverride,
                                                                      bPathTracing ) );
     LUMEN_TRY(
@@ -120,7 +120,7 @@ Lumen::FRenderFrameResources::CreateForwardPassIfNeeded ( TOptional<FRenderForwa
 Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRenderFrameResources::CreatePathTracingPassIfNeeded ( TOptional<FRenderPathTracingPass> &OutPathTracingPass,
                                                               RHI::IRHIDevice &InDevice,
-                                                              const FPathTracingDesc &InDesc,
+                                                              const FRenderSettings &InSettings,
                                                               const FRenderPathTracingShaderSet &InShaders,
                                                               const RHI::FRHIExtent3D &InExtent,
                                                               const TOptional<Maths::FVec3f> &InInitialSkyOverride,
@@ -132,7 +132,7 @@ Lumen::FRenderFrameResources::CreatePathTracingPassIfNeeded ( TOptional<FRenderP
     }
 
     LUMEN_EXPECT( PathTracingPass,
-                  FRenderPathTracingPass::Create( InDevice, InDesc, InShaders, InExtent, InInitialSkyOverride ) );
+                  FRenderPathTracingPass::Create( InDevice, InSettings, InShaders, InExtent, InInitialSkyOverride ) );
     OutPathTracingPass.Emplace( std::move( PathTracingPass ) );
     return {};
 }

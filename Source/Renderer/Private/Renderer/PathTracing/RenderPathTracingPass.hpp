@@ -12,6 +12,7 @@
 #include <Renderer/Execution/RenderBarrierCache.hpp>
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
 #include <Renderer/PathTracing/PathTracingPipelines.hpp>
@@ -41,8 +42,9 @@ namespace RHI
  *        ACES/sRGB present.
  * @details The image is split in four slots, one pixel of every 2x2 block each, and a frame traces one of them: the
  *          image shown is at full resolution and follows the camera every frame, while the bounced light of a pixel is
- *          refreshed every fourth one. The first frame, and any frame without a usable history, traces all four. A
- *          frame that has nothing left to trace only shows the last image again.
+ *          refreshed every fourth one. The first frame, any frame without a usable history, and every frame when
+ *          FPathTracingDesc::bInterleave is off trace all four. A frame that has nothing left to trace only shows the
+ *          last image again.
  */
 class FRenderPathTracingPass final
 {
@@ -51,7 +53,7 @@ public:
     /** @brief Validates precompiled path tracing stages and creates GPU pipelines, targets and scene buffers. */
     [[nodiscard]] static TExpected<FRenderPathTracingPass, FRendererError>
     Create ( RHI::IRHIDevice &InDevice,
-             const FPathTracingDesc &InDesc,
+             const FRenderSettings &InSettings,
              const FRenderPathTracingShaderSet &InShaders,
              const RHI::FRHIExtent3D &InOutputExtent,
              const TOptional<Maths::FVec3f> &InInitialSkyOverride = {} ) noexcept;
@@ -66,6 +68,15 @@ public:
 
     [[nodiscard]] TExpected<void, FRendererError> Resize ( RHI::IRHIDevice &InDevice,
                                                            const RHI::FRHIExtent3D &InOutputExtent ) noexcept;
+
+    /**
+     * @brief Replaces the settings the next frame is planned and recorded with.
+     * @details The accumulated image is kept unless it was made of other paths or at another size (Plan). A new render
+     *          scale recreates the targets here: no frame may still be using them. A failure changes nothing.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> ApplySettings ( RHI::IRHIDevice &InDevice,
+                                                                  const FRenderSettings &InSettings,
+                                                                  const RHI::FRHIExtent3D &InOutputExtent ) noexcept;
 
     /** @brief Records one frame and returns the draws and dispatches it issues. */
     [[nodiscard]] TExpected<UInt32, FRendererError> Record ( RHI::IRHICommandList &InCommandList,
@@ -82,11 +93,15 @@ public:
 
 private:
 
-    FRenderPathTracingPass ( const FPathTracingDesc &InDesc,
+    FRenderPathTracingPass ( const FRenderSettings &InSettings,
                              const TOptional<Maths::FVec3f> &InInitialSkyOverride,
                              PathTracing::FPTPipelines InPipelines,
                              PathTracing::FPTAccumulationTargets InTargets,
                              PathTracing::FPTSceneGpuResources InSceneResources ) noexcept;
+
+    /** @brief Sizes the targets for an output extent and a render scale; the accumulation restarts if they changed. */
+    [[nodiscard]] TExpected<void, FRendererError>
+    ResizeTargets ( RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InOutputExtent, Float32 InRenderScale ) noexcept;
 
     [[nodiscard]] PathTracing::FPTFramePlan
     PlanFrame ( const FRenderFrameInput &InFrame, const FRenderEnvironment &InEnvironment, Bool bInSceneChanged ) noexcept;
@@ -103,7 +118,7 @@ private:
 
 private:
 
-    FPathTracingDesc Desc{};
+    FRenderSettings Settings{};
     TOptional<Maths::FVec3f> UniformSkyOverride;
 
     PathTracing::FPTPipelines Pipelines;

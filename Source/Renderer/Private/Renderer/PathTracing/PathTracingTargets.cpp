@@ -116,7 +116,7 @@ Lumen::PathTracing::FPTAccumulationTargets::Create ( RHI::IRHIDevice &InDevice,
     LUMEN_EXPECT( CloudNoise, CreateTarget( InDevice, EPTTarget::CloudNoise, { CloudNoiseSide, CloudNoiseSide, 1U } ) );
     LUMEN_EXPECT( Allocated, Allocate( InDevice, Internal, InLayout, std::move( CloudNoise ) ) );
 
-    FPTAccumulationTargets Targets( std::move( InLayout ), InRenderScale, Internal );
+    FPTAccumulationTargets Targets( std::move( InLayout ), Internal );
     Targets.Storage = std::move( Allocated );
     return Targets;
 }
@@ -124,10 +124,10 @@ Lumen::PathTracing::FPTAccumulationTargets::Create ( RHI::IRHIDevice &InDevice,
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTAccumulationTargets::Resize (
-    RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InOutputExtent, Bool &OutbResized ) noexcept
+    RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InOutputExtent, const Float32 InRenderScale, Bool &OutbResized ) noexcept
 {
     OutbResized                         = false;
-    const RHI::FRHIExtent3D NewInternal = ComputeInternalExtent( InOutputExtent, RenderScale );
+    const RHI::FRHIExtent3D NewInternal = ComputeInternalExtent( InOutputExtent, InRenderScale );
     if ( NewInternal == InternalExtent )
     {
         return {};
@@ -169,9 +169,8 @@ Lumen::PathTracing::FPTAccumulationTargets::PrepareFor ( RHI::IRHICommandList &I
  */
 
 Lumen::PathTracing::FPTAccumulationTargets::FPTAccumulationTargets ( FPTTargetLayout InLayout,
-                                                                     const Float32 InRenderScale,
                                                                      const RHI::FRHIExtent3D &InInternalExtent ) noexcept
-    : Layout( std::move( InLayout ) ), RenderScale( InRenderScale ), InternalExtent( InInternalExtent )
+    : Layout( std::move( InLayout ) ), InternalExtent( InInternalExtent )
 {
     /* */
 }

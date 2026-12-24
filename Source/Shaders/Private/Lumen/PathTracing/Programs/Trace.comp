@@ -65,13 +65,16 @@ ivec2 TracedPixel ( out int OutColour )
 
 /**
  * @brief Whether the first vertex of the path samples the sun rather than an emitter.
+ * @details Consecutive numbers pick the sun as evenly as its share allows (every other one for a half). The share is
+ *          rounded to a 65536th, so that whole numbers alone decide and none is ever lost to rounding.
  */
 bool PicksSunFirst ( const int InColour )
 {
     const bool bSettled = ( Frame.Slots.Flags & LUMEN_PT_SLOTS_SETTLED ) != 0u;
     const uint Phase    = bSettled ? Frame.Slots.Round + uint( Frame.Slots.Slot )
                                    : PcgHash3( uvec3( gl_WorkGroupID.xy, Frame.Integrator.SampleIndex ) ).x >> 16u;
-    return ( ( uint( InColour ) + Phase ) & 1u ) == 0u;
+    const uint Share    = uint( Frame.Sampling.SunShare * 65536.0 + 0.5 );
+    return ( ( ( uint( InColour ) + Phase ) * Share ) & 0xFFFFu ) < Share;
 }
 
 /* */

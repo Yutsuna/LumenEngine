@@ -92,7 +92,7 @@ enum class EPathTracingKernel : UInt8
  */
 struct RENDERER_EXPORT FRenderPathTracingShaderSet final
 {
-    static constexpr UInt32 ExpectedInlineConstantBytes = 480U;
+    static constexpr UInt32 ExpectedInlineConstantBytes = 496U;
     static constexpr UInt32 ExpectedSceneBufferCount    = 6U;
     /** Texture units and image units every stage draws its bindings from; a stage may use fewer. */
     static constexpr UInt32 SampledTextureCount = 4U;

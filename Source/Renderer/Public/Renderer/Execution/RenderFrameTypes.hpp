@@ -161,26 +161,6 @@ LUMEN_ENUM_FLAGS( ERenderTechniqueMask )
                                                                         ERenderTechnique InInitial ) noexcept;
 
 /**
- * @struct FPathTracingDesc
- * @brief Integrator budget of one path tracing session; validated at session open.
- */
-struct FPathTracingDesc final
-{
-    UInt32 MaxBounces    = 8U;    /**< 1..32 (compile-time loop bound in the shader). */
-    UInt32 TargetSamples = 1024U; /**< Accumulation stops here; 0 = never. Ignored when bAccumulate is false. */
-    Float32 RenderScale  = 1.0F;  /**< Internal accumulation resolution scale, (0, 1]. */
-    Float32 Exposure     = 1.0F;  /**< Linear exposure applied by the resolve pass, finite and > 0. */
-    Bool bAccumulate     = true;  /**< false = one sample per frame, no temporal averaging. */
-    Bool bDenoise        = true;  /**< Filters the lighting spatially, guided by how noisy each pixel still is. */
-    Bool bAutoExposure   = false; /**< Exposure scales with the environment light level (multiplies Exposure). */
-
-    /** @return InvalidDesc naming the offending field when a budget leaves its validated range. */
-    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
-
-    friend constexpr Bool operator==( const FPathTracingDesc &, const FPathTracingDesc & ) noexcept = default;
-};
-
-/**
  * @struct FRenderEnvironment
  * @brief Session-side environment state pushed by the Runtime environment provider.
  * @details Default is a clear midday sky, so a PathTracing session with no environment call

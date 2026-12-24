@@ -89,12 +89,12 @@ directory scan from `modules/UI.md`; no C++ names a file of it.
   shader files: `Source/meson.build` discovers `Public/**/*.glsl` (exported:
   copies preserving the `Public/`-relative path beside every target, executable
   and test binary) and `Private/**/*.glsl` (self: beside the owning module's
-  targets/tests only). `Public/Lumen/Forward.glsl` lands as
+  targets/tests only, under `<Game>.resources/` for a game). `Public/Lumen/Forward.glsl` lands as
   `<dir>/Lumen/Forward.glsl`. There is no flat basename copy and no filename
   assumed by consumer code; collisions are configure errors.
 - Runtime resolution is the consumer's job, in one of two forms:
   - put a root holding the packaged `Lumen/` tree on the loader search roots —
-    the Runtime Shader provider defaults to the executable directory and knows
+    the Runtime Shader provider defaults to the executable directory, then to the resources of the game, and knows
     no individual shader file, so includes resolve by filesystem through the
     roots (direct loader consumers/tests may instead register virtual includes
     through the compiler environment), or

@@ -50,9 +50,9 @@ Lumen::PathTracing::FPTFrameRecorder::FPTFrameRecorder ( RHI::IRHICommandList &I
                                                          FPTAccumulationTargets &InTargets,
                                                          const TSharedRef<RHI::IRHIBindingSet> &InSceneBindingSet,
                                                          const FPTFrameParams &InParams,
-                                                         const Bool bInDenoise ) noexcept
+                                                         const FPathTracingDesc &InSettings ) noexcept
     : CommandList( InCommandList ), Pipelines( InPipelines ), Targets( InTargets ), SceneBindingSet( InSceneBindingSet ),
-      Params( InParams ), bDenoise( bInDenoise )
+      Params( InParams ), CoarsePassCount( InSettings.bDenoise ? InSettings.Denoise.PassCount : 0U )
 {
     /* */
 }
@@ -78,9 +78,8 @@ Lumen::PathTracing::FPTFrameRecorder::TraceFrame ( const FPTFramePlan &InPlan ) 
     case EPTFrameMode::Settled:
         return TraceSettledFrame( InPlan );
     case EPTFrameMode::Moving:
-        return TraceMovingFrame( InPlan );
     case EPTFrameMode::Full:
-        return TraceFullFrame( InPlan );
+        return TraceNewImage( InPlan );
     case EPTFrameMode::Idle:
         break;
     }
@@ -95,80 +94,73 @@ Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::PathTracing::FPTFrameRecorder::TraceSettledFrame ( const FPTFramePlan &InPlan ) noexcept
 {
     /**
-     * INFO: Nothing moved: the pixels of the slot are replaced in the image already shown, the others keep theirs.
+     * INFO: Nothing moved: the traced pixels are replaced in the image already shown, the others keep theirs.
      */
     const EPTTarget Image       = SelectOfPair( EPTTarget::Lighting0, InPlan.ImageIndex );
     const EPTBindingSet ToImage = SelectOfPair( EPTBindingSet::Compose0, InPlan.ImageIndex ^ 1U );
     const EPTBindingSet ToInput = SelectOfPair( EPTBindingSet::Trace0, InPlan.ImageIndex );
+    const Bool bDenoise         = CoarsePassCount > 0U;
 
     Params.Slots.Flags = SlotsFlagSettled;
-    SelectSlot( InPlan.Slot );
-
+    LUMEN_TRY( ForEachSlot( InPlan, [&] () noexcept
+    {
+        return Trace( bDenoise ? ToInput : ToImage, bDenoise ? EPTTarget::FilterInput : Image );
+    } ) );
     if ( not bDenoise )
     {
-        return Trace( ToImage, Image );
+        return {};
     }
 
-    LUMEN_TRY( Trace( ToInput, EPTTarget::FilterInput ) );
-    LUMEN_TRY( FilterFine() );
-    return FilterCoarse( InPlan.ImageIndex, false );
+    /**
+     * INFO: The first pass reads every slot around a pixel: all the traced ones must have gone through it before the wide
+     *       passes reuse the texture it reads and the one it writes.
+     */
+    LUMEN_TRY( ForEachSlot( InPlan, [&] () noexcept
+    {
+        return FilterFine();
+    } ) );
+    return ForEachSlot( InPlan, [&] () noexcept
+    {
+        return FilterCoarse( InPlan.ImageIndex, false );
+    } );
 }
 
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::PathTracing::FPTFrameRecorder::TraceMovingFrame ( const FPTFramePlan &InPlan ) noexcept
+Lumen::PathTracing::FPTFrameRecorder::TraceNewImage ( const FPTFramePlan &InPlan ) noexcept
 {
+    const Bool bDenoise     = CoarsePassCount > 0U;
+    const Bool bHasHistory  = InPlan.Mode == EPTFrameMode::Moving;
     const UInt32 NextImage  = InPlan.GetShownImageIndex();
     const EPTTarget Output  = bDenoise ? EPTTarget::FilterInput : SelectOfPair( EPTTarget::Lighting0, NextImage );
     const EPTBindingSet Set = SelectOfPair( bDenoise ? EPTBindingSet::Trace0 : EPTBindingSet::Compose0, InPlan.ImageIndex );
 
-    Params.Slots.Flags = bDenoise ? SlotsFlagSmooth : 0U;
-    SelectSlot( InPlan.Slot );
-    LUMEN_TRY( Reproject( InPlan.ImageIndex, Set, Output ) );
-    LUMEN_TRY( Trace( Set, Output ) );
-    if ( bDenoise )
+    Params.Slots.Flags = ( InPlan.bEverySlot ? SlotsFlagComplete : 0U ) | ( bDenoise and bHasHistory ? SlotsFlagSmooth : 0U );
+
+    const auto TraceSlot = [&] () noexcept -> TExpected<void, FRendererError>
     {
-        /**
-         * INFO: Reprojection already blended the slots over neighbouring pixels: the wide passes take it from there.
-         */
-        LUMEN_TRY( FilterCoarse( NextImage, true ) );
-    }
-    return Compose( InPlan.ImageIndex );
-}
-
-/* */
-
-Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::PathTracing::FPTFrameRecorder::TraceFullFrame ( const FPTFramePlan &InPlan ) noexcept
-{
-    const UInt32 NextImage  = InPlan.GetShownImageIndex();
-    const EPTTarget Output  = bDenoise ? EPTTarget::FilterInput : SelectOfPair( EPTTarget::Lighting0, NextImage );
-    const EPTBindingSet Set = SelectOfPair( bDenoise ? EPTBindingSet::Trace0 : EPTBindingSet::Compose0, InPlan.ImageIndex );
-
-    Params.Slots.Flags = SlotsFlagComplete;
-    for ( UInt32 Slot = 0U; Slot < SlotCount; ++Slot )
-    {
-        SelectSlot( Slot );
         LUMEN_TRY( Reproject( InPlan.ImageIndex, Set, Output ) );
-        LUMEN_TRY( Trace( Set, Output ) );
-    }
+        return Trace( Set, Output );
+    };
+    LUMEN_TRY( ForEachSlot( InPlan, TraceSlot ) );
     if ( bDenoise )
     {
         /**
-         * INFO: The first pass reads every slot around a pixel: it must have filtered all of them before the wide
-         *       passes reuse the texture it reads and the one it writes.
+         * INFO: Reprojecting a history already blends the slots over neighbouring pixels, and the wide passes take it from
+         *       there. Without one the first pass does, for every slot before the wide passes reuse its textures.
          */
-        for ( UInt32 Slot = 0U; Slot < SlotCount; ++Slot )
+        if ( not bHasHistory )
         {
-            SelectSlot( Slot );
-            LUMEN_TRY( FilterFine() );
+            LUMEN_TRY( ForEachSlot( InPlan, [&] () noexcept
+            {
+                return FilterFine();
+            } ) );
         }
-        for ( UInt32 Slot = 0U; Slot < SlotCount; ++Slot )
+        LUMEN_TRY( ForEachSlot( InPlan, [&] () noexcept
         {
-            SelectSlot( Slot );
-            LUMEN_TRY( FilterCoarse( NextImage, false ) );
-        }
+            return FilterCoarse( NextImage, bHasHistory );
+        } ) );
     }
     return Compose( InPlan.ImageIndex );
 }
@@ -214,47 +206,39 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTFrameRecord
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::PathTracing::FPTFrameRecorder::FilterCoarse ( const UInt32 InImageIndex, const Bool bInFirstPass ) noexcept
+Lumen::PathTracing::FPTFrameRecorder::FilterCoarse ( const UInt32 InImageIndex, const Bool bInUnfiltered ) noexcept
 {
-    struct FPass
+    /**
+     * INFO: Even passes read Filter1, where FilterFine left its result, and write Filter0; odd ones do the opposite. The
+     *       last is odd: it reads Filter0 and writes the image instead.
+     */
+    for ( UInt32 Index = 0U; Index < CoarsePassCount; ++Index )
     {
-        EPTTarget Input;
-        EPTTarget Output;
-        EPTBindingSet Set;
-    };
-    const FPass FirstPass =
-        bInFirstPass
-            ? FPass{ .Input = EPTTarget::FilterInput, .Output = EPTTarget::Filter0, .Set = EPTBindingSet::InputToFilter0 }
-            : FPass{ .Input = EPTTarget::Filter1, .Output = EPTTarget::Filter0, .Set = EPTBindingSet::Filter1ToFilter0 };
-    const TArray<FPass, DenoiseCoarsePassCount> Passes = {
+        const Bool bFromInput = bInUnfiltered and Index == 0U;
+        const Bool bToImage   = Index + 1U == CoarsePassCount;
+
+        const EPTTarget Input = bFromInput ? EPTTarget::FilterInput : SelectOfPair( EPTTarget::Filter0, Index ^ 1U );
+        const EPTTarget Output =
+            bToImage ? SelectOfPair( EPTTarget::Lighting0, InImageIndex ) : SelectOfPair( EPTTarget::Filter0, Index );
+        EPTBindingSet Set = SelectOfPair( EPTBindingSet::Filter0ToFilter1, Index ^ 1U );
+        if ( bFromInput )
         {
-            FirstPass,
-            { .Input = EPTTarget::Filter0, .Output = EPTTarget::Filter1, .Set = EPTBindingSet::Filter0ToFilter1 },
-            { .Input = EPTTarget::Filter1, .Output = EPTTarget::Filter0, .Set = EPTBindingSet::Filter1ToFilter0 },
-            {
-                .Input  = EPTTarget::Filter0,
-                .Output = SelectOfPair( EPTTarget::Lighting0, InImageIndex ),
-                .Set    = SelectOfPair( EPTBindingSet::Filter0ToLighting0, InImageIndex ),
-            },
-        },
-    };
+            Set = EPTBindingSet::InputToFilter0;
+        }
+        else if ( bToImage )
+        {
+            Set = SelectOfPair( EPTBindingSet::Filter0ToLighting0, InImageIndex );
+        }
 
-    for ( UInt32 Index = 0U; Index < DenoiseCoarsePassCount; ++Index )
-    {
-        const FPass &Pass          = Passes[Index];
-        const EPTTarget Sampled[]  = { Pass.Input };
-        const EPTTarget Accessed[] = { EPTTarget::HistoryGuide, Pass.Output };
-
+        const EPTTarget Sampled[]  = { Input };
+        const EPTTarget Accessed[] = { EPTTarget::HistoryGuide, Output };
         LUMEN_TRY( Targets.PrepareFor( CommandList, Sampled, Accessed ) );
 
-        Params.Denoise = FPTDenoiseParams{
-            .Step       = static_cast<Int32>( SlotSide << Index ),
-            .bFirstPass = bInFirstPass and Index == 0U ? 1U : 0U,
-        };
-        bFilterParamsStale = true;
-        LUMEN_TRY( Dispatch( EPathTracingKernel::CoarseWavelet, Pass.Set, Targets.GetSlotExtent(), WaveletBlockSide ) );
+        Params.Denoise.Step       = static_cast<Int32>( SlotSide << Index );
+        Params.Denoise.bFirstPass = bFromInput ? 1U : 0U;
+        bFilterParamsStale        = true;
+        LUMEN_TRY( Dispatch( EPathTracingKernel::CoarseWavelet, Set, Targets.GetSlotExtent(), WaveletBlockSide ) );
     }
-
     return {};
 }
 

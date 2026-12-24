@@ -39,8 +39,8 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> RequestRender ( UInt64 InFrameIndex ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept;
-    [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique,
-                                                                     const FPathTracingDesc &InPathTracing ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestSettings ( const FRenderSettings &InSettings ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestAddPostFeature ( FRenderPostFeature InFeature ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestRemovePostFeature ( FStringView InName ) noexcept;
 
@@ -63,6 +63,7 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> RequestReleaseGeometry ( FRenderGeometryId InId ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestReleaseMaterial ( FRenderMaterialId InId ) noexcept;
     [[nodiscard]] TVector<FRenderAssetFailure> DrainAssetFailures () noexcept;
+    [[nodiscard]] FRenderSettings GetSettings () noexcept;
     [[nodiscard]] TOptional<TSpan<const Byte>> GetReadbackData () const noexcept;
     [[nodiscard]] const FRenderFrameStatus &GetStatus () const noexcept;
     [[nodiscard]] const TOptional<FRendererError> &GetLastError () const noexcept;
@@ -124,6 +125,7 @@ private:
         ReleaseMaterial,
         EnvironmentUpdate,
         TechniqueChange,
+        SettingsChange,
         AddPostFeature,
         RemovePostFeature,
         TestSkyOverride,
@@ -147,13 +149,16 @@ private:
         ERenderCullMode Cull = ERenderCullMode::Back;
         FRenderEnvironment Environment{};
         ERenderTechnique Technique = ERenderTechnique::Raster;
-        FPathTracingDesc PathTracing{};
+        FRenderSettings Settings{};
         TOptional<Maths::FVec3f> SkyOverride{};
         FRenderPostFeature PostFeature{};
     };
 
     [[nodiscard]] TExpected<void, FRendererError> PublishAssetItem ( FAssetInboxItem InItem ) noexcept;
     void DrainAssetInbox ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Accepted settings go back to those in effect, unless others were requested after InRefused. */
+    void RestoreSettings ( const FRenderSettings &InRefused ) noexcept;
     void SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
     /**
@@ -164,6 +169,9 @@ private:
     HAL::FPlatformMutex AssetMutex;
     TVector<FAssetInboxItem> AssetInbox;
     TVector<FRenderAssetFailure> AssetFailures;
+
+    /** @brief Settings last accepted, guarded by AssetMutex; the loop holds the ones in effect. */
+    FRenderSettings AcceptedSettings{};
 };
 
 /**

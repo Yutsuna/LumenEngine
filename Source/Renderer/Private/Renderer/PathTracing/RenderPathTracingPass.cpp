@@ -33,12 +33,12 @@ constexpr Lumen::UInt32 FullscreenTriangleVertexCount = 3U;
 
 Lumen::TExpected<Lumen::FRenderPathTracingPass, Lumen::FRendererError>
 Lumen::FRenderPathTracingPass::Create ( RHI::IRHIDevice &InDevice,
-                                        const FPathTracingDesc &InDesc,
+                                        const FRenderSettings &InSettings,
                                         const FRenderPathTracingShaderSet &InShaders,
                                         const RHI::FRHIExtent3D &InOutputExtent,
                                         const TOptional<Maths::FVec3f> &InInitialSkyOverride ) noexcept
 {
-    LUMEN_TRY( InDesc.Validate() );
+    LUMEN_TRY( InSettings.Validate() );
     if ( not InOutputExtent.IsValid() ) [[unlikely]]
     {
         return RendererFailure( ERendererError::InvalidDesc, "Path tracing pass requires a valid output extent." );
@@ -53,12 +53,13 @@ Lumen::FRenderPathTracingPass::Create ( RHI::IRHIDevice &InDevice,
     const TSpan<const UInt32> SceneSlotView{ SceneSlots.data(), SceneSlots.size() };
 
     LUMEN_EXPECT( CreatedPipelines, PathTracing::FPTPipelines::Create( InDevice, InShaders, SceneSlotView ) );
-    LUMEN_EXPECT( CreatedTargets, PathTracing::FPTAccumulationTargets::Create( InDevice, InOutputExtent, InDesc.RenderScale,
-                                                                               CreatedPipelines.GetTargetLayout() ) );
+    LUMEN_EXPECT( CreatedTargets,
+                  PathTracing::FPTAccumulationTargets::Create( InDevice, InOutputExtent, InSettings.Image.RenderScale,
+                                                               CreatedPipelines.GetTargetLayout() ) );
     LUMEN_EXPECT( CreatedSceneResources,
                   PathTracing::FPTSceneGpuResources::Create( InDevice, CreatedPipelines.GetSceneLayout(), SceneSlotView ) );
 
-    return FRenderPathTracingPass( InDesc, InInitialSkyOverride, std::move( CreatedPipelines ), std::move( CreatedTargets ),
+    return FRenderPathTracingPass( InSettings, InInitialSkyOverride, std::move( CreatedPipelines ), std::move( CreatedTargets ),
                                    std::move( CreatedSceneResources ) );
 }
 
@@ -72,12 +73,17 @@ Lumen::FRenderPathTracingPass::Resize ( RHI::IRHIDevice &InDevice, const RHI::FR
         return RendererFailure( ERendererError::InvalidDesc, "Path tracing resize requires a valid extent." );
     }
 
-    Bool bResized = false;
-    LUMEN_TRY( Targets.Resize( InDevice, InOutputExtent, bResized ) );
-    if ( bResized )
-    {
-        Accumulation.ForceReset();
-    }
+    return ResizeTargets( InDevice, InOutputExtent, Settings.Image.RenderScale );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPathTracingPass::ApplySettings (
+    RHI::IRHIDevice &InDevice, const FRenderSettings &InSettings, const RHI::FRHIExtent3D &InOutputExtent ) noexcept
+{
+    LUMEN_TRY( InSettings.Validate() );
+    LUMEN_TRY( ResizeTargets( InDevice, InOutputExtent, InSettings.Image.RenderScale ) );
+    Settings = InSettings;
     return {};
 }
 
@@ -101,7 +107,7 @@ Lumen::FRenderPathTracingPass::Record ( RHI::IRHICommandList &InCommandList,
     const PathTracing::FPTFrameParams Params = BuildFrameParams( InFrame, InEnvironment, Plan );
 
     PathTracing::FPTFrameRecorder Recorder( InCommandList, Pipelines, Targets, SceneResources.GetBindingSet(), Params,
-                                            Desc.bDenoise );
+                                            Settings.PathTracing );
     if ( not bCloudNoiseBaked )
     {
         LUMEN_TRY( Recorder.BakeCloudNoise() );
@@ -145,15 +151,29 @@ Lumen::UInt32 Lumen::FRenderPathTracingPass::GetSampleCount () const noexcept
  * Private
  */
 
-Lumen::FRenderPathTracingPass::FRenderPathTracingPass ( const FPathTracingDesc &InDesc,
+Lumen::FRenderPathTracingPass::FRenderPathTracingPass ( const FRenderSettings &InSettings,
                                                         const TOptional<Maths::FVec3f> &InInitialSkyOverride,
                                                         PathTracing::FPTPipelines InPipelines,
                                                         PathTracing::FPTAccumulationTargets InTargets,
                                                         PathTracing::FPTSceneGpuResources InSceneResources ) noexcept
-    : Desc( InDesc ), UniformSkyOverride( InInitialSkyOverride ), Pipelines( std::move( InPipelines ) ),
+    : Settings( InSettings ), UniformSkyOverride( InInitialSkyOverride ), Pipelines( std::move( InPipelines ) ),
       Targets( std::move( InTargets ) ), SceneResources( std::move( InSceneResources ) )
 {
     /* */
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPathTracingPass::ResizeTargets (
+    RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InOutputExtent, const Float32 InRenderScale ) noexcept
+{
+    Bool bResized = false;
+    LUMEN_TRY( Targets.Resize( InDevice, InOutputExtent, InRenderScale, bResized ) );
+    if ( bResized )
+    {
+        Accumulation.ForceReset();
+    }
+    return {};
 }
 
 /* */
@@ -169,13 +189,12 @@ Lumen::PathTracing::FPTFramePlan Lumen::FRenderPathTracingPass::PlanFrame ( cons
         .Projection            = ActiveCamera != nullptr ? ActiveCamera->Projection : Maths::FMat4x4f::Identity(),
         .EnvironmentGeneration = InEnvironment.Generation,
         .InternalExtent        = Targets.GetInternalExtent(),
-        .MaxBounces            = Desc.MaxBounces,
-        .bAccumulate           = Desc.bAccumulate,
+        .Settings              = Settings.PathTracing,
         .SkyOverride           = UniformSkyOverride,
     };
     const Float32 OutputAspect = static_cast<Float32>( InFrame.Extent.Width ) / static_cast<Float32>( InFrame.Extent.Height );
     const PathTracing::FPTCameraParams Camera = PathTracing::ExtractCameraParams( ActiveCamera, OutputAspect );
-    return Accumulation.Plan( ViewKey, Camera, bInSceneChanged, Desc.TargetSamples );
+    return Accumulation.Plan( ViewKey, Camera, bInSceneChanged );
 }
 
 /* */
@@ -188,8 +207,9 @@ Lumen::FRenderPathTracingPass::BuildFrameParams ( const FRenderFrameInput &InFra
     const PathTracing::FPTEnvironmentParams EnvParams = PathTracing::BuildEnvironmentParams( InEnvironment, UniformSkyOverride );
     const RHI::FRHIExtent3D &InternalExtent           = Targets.GetInternalExtent();
     const PathTracing::FPTSceneCounts &Counts         = SceneResources.GetCounts();
+    const FPathTracingDesc &Integrator                = Settings.PathTracing;
     const Float32 Exposure =
-        Desc.bAutoExposure ? Desc.Exposure * PathTracing::EstimateEnvironmentExposure( EnvParams ) : Desc.Exposure;
+        Settings.Image.Exposure * ( Settings.Image.bAutoExposure ? PathTracing::EstimateEnvironmentExposure( EnvParams ) : 1.0F );
 
     return PathTracing::FPTFrameParams{
         .Camera = InPlan.Camera,
@@ -208,12 +228,12 @@ Lumen::FRenderPathTracingPass::BuildFrameParams ( const FRenderFrameInput &InFra
         .Integrator =
             {
                 .SampleIndex          = InPlan.SampleIndex,
-                .MaxBounces           = Desc.MaxBounces,
-                .RussianRouletteDepth = PathTracing::DefaultRussianRouletteDepth,
+                .MaxBounces           = Integrator.MaxBounces,
+                .RussianRouletteDepth = Integrator.RussianRouletteDepth,
                 .NodeCount            = Counts.NodeCount,
                 .EmissiveCount        = Counts.EmissiveCount,
-                .RayEpsilon           = PathTracing::DefaultRayEpsilon,
-                .MaxRadiance          = PathTracing::DefaultMaxRadiance,
+                .RayEpsilon           = Integrator.RayEpsilon,
+                .MaxRadiance          = Integrator.MaxRadiance,
                 .EmissivePower        = Counts.EmissivePower,
             },
         .Resolve =
@@ -223,8 +243,14 @@ Lumen::FRenderPathTracingPass::BuildFrameParams ( const FRenderFrameInput &InFra
                 .RenderScale     = static_cast<Float32>( InternalExtent.Width ) / static_cast<Float32>( InFrame.Extent.Width ),
                 .Exposure        = Exposure,
             },
-        .Denoise = PathTracing::FPTDenoiseParams{},
+        .Denoise = { .LuminanceSigma = Integrator.Denoise.LuminanceSigma },
         .Slots   = InPlan.Slots,
+        .Sampling =
+            {
+                .SunShare        = Integrator.Light.SunShare,
+                .LightCandidates = Integrator.Light.Candidates,
+                .Regularization  = Integrator.Regularization,
+            },
     };
 }
 

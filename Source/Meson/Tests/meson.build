@@ -171,7 +171,7 @@ or FileSystem.is_file(TestsPath / 'TestMain.cpp')
             foreach ShaderFile : ShaderFiles
                 TestShaderCopyCommand += [
                     ShaderFile,
-                    meson.current_build_dir() / (ModuleName + ShaderCopyDirSuffix) / FileSystem.name(ShaderFile.full_path()),
+                    meson.current_build_dir() / (ModuleName + ModuleResourceDirSuffix) / FileSystem.name(ShaderFile.full_path()),
                 ]
             endforeach
             TestBuildDepends += custom_target(

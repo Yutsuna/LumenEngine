@@ -40,9 +40,10 @@ Lumen::FRenderFrameLoop::FRenderFrameLoop ( FRenderFrameResources &InResources,
                                             RHI::IRHIDevice &InDevice,
                                             const FRenderEnvironment &InEnvironment,
                                             const FRenderPathTracingShaderSet &InPathTracingShaders,
+                                            const FRenderSettings &InSettings,
                                             const UInt64 InVideoMemoryTotalBytes ) noexcept
     : Resources( InResources ), Assets( InAssets ), Host( InHost ), Feature( std::move( InFeature ) ), Stream( InStream ),
-      Device( InDevice ), Environment( InEnvironment ), PathTracingShaders( InPathTracingShaders ),
+      Device( InDevice ), Environment( InEnvironment ), PathTracingShaders( InPathTracingShaders ), Settings( InSettings ),
       VideoMemoryTotalBytes( InVideoMemoryTotalBytes )
 {
 }
@@ -252,14 +253,14 @@ Lumen::TOptional<Lumen::FRenderFrameRequest> Lumen::FRenderFrameLoop::TakeWaitin
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTechnique (
-    const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing, FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderFrameLoop::SwitchTechnique ( const ERenderTechnique InTechnique, FRenderFrameStatus &InOutStatus ) noexcept
 {
-    if ( InTechnique == ERenderTechnique::Raster and not Resources.PathTracingPass )
+    if ( InTechnique == GetTechnique() )
     {
         return {};
     }
-    if ( not CompleteInFlightFrame( InOutStatus, TechniqueSwitchWaitSeconds ) ) [[unlikely]]
+    if ( not CompleteInFlightFrame( InOutStatus, RequestedChangeWaitSeconds ) ) [[unlikely]]
     {
         return RendererFailure( ERendererError::RHIError,
                                 "Technique switch aborted: the in-flight frame did not complete before its resources changed." );
@@ -268,13 +269,12 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTec
     if ( InTechnique == ERenderTechnique::PathTracing )
     {
         /**
-         * INFO: Build first, release after: a failed creation keeps the running pass (or the raster path).
+         * INFO: Build first, install after: a failed creation keeps the raster path.
          */
 
         TOptional<FRenderPathTracingPass> NewPass;
-        LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( NewPass, Device, InPathTracing, PathTracingShaders,
+        LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( NewPass, Device, Settings, PathTracingShaders,
                                                                          Resources.Target.GetExtent(), {}, true ) );
-        Resources.PathTracingPass.Reset();
         Resources.PathTracingPass.Emplace( std::move( *NewPass ) );
         InOutStatus.ExtensionFrameCount = static_cast<UInt64>( Resources.PathTracingPass->GetSampleCount() );
     }
@@ -285,6 +285,32 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTec
     }
     InOutStatus.Technique = GetTechnique();
     return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::ApplySettings ( const FRenderSettings &InSettings,
+                                                                                       FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( Resources.PathTracingPass )
+    {
+        const Bool bNewTargets = InSettings.Image.RenderScale != Settings.Image.RenderScale;
+        if ( bNewTargets and not CompleteInFlightFrame( InOutStatus, RequestedChangeWaitSeconds ) ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::RHIError,
+                                    "Settings change aborted: the in-flight frame did not complete before its targets changed." );
+        }
+        LUMEN_TRY( Resources.PathTracingPass->ApplySettings( Device, InSettings, Resources.Target.GetExtent() ) );
+    }
+    Settings = InSettings;
+    return {};
+}
+
+/* */
+
+const Lumen::FRenderSettings &Lumen::FRenderFrameLoop::GetSettings () const noexcept
+{
+    return Settings;
 }
 
 /* */

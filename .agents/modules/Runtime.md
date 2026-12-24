@@ -228,7 +228,7 @@
   proxy episodes instead of silently presenting a blank scene. Materials are strict shader/surface
   XOR: `FMaterialDesc::Surface` carries a data-only `FSurfaceDesc` (no shader resolution, default
   raster pipeline fallback). `FRenderSessionDesc::Validate` rejects an undefined `ERenderTechnique`
-  or an out-of-range `FPathTracingDesc` budget before the renderer revalidates both at `Start`.
+  or out-of-range `Settings` before the renderer revalidates both at `Start`.
   Renderer assets are session-independent: `Renderer.CreateGeometry`/`CreateMaterial` return copyable
   `FGeometryHandle`/`FMaterialHandle` leases over the provider CPU registry (monotonic `FRenderGeometryId`/
   `FRenderMaterialId`, copied payloads, last release retires, provider drains at pre-render/open/close;
@@ -238,19 +238,27 @@
   ShaderFailed` on failure, no identifier consumed). Live assets replay at `OpenSession` (capacity
   overflow fails naming the asset identifier, registry retained for retry); after open, creation/release
   queue as ordered renderer commands and dynamic failures publish on `Renderer.AssetFailed` (the log names the
-  `ERenderAssetKind`; `Technique` failures of the renderer's live switch travel the same channel).
+  `ERenderAssetKind`; `Technique` and `Settings` failures of a live change travel the same channel).
   Live technique: `FRenderSessionDesc::AllowedTechniques` (`ERenderTechniqueMask`, default `None` = the starting
   technique only) is honored while `RenderingConfig.bAllowLiveTechniqueSwitch` is set (default true; off spares the
   CPU geometry copies path tracing needs). A mask containing path tracing makes `OpenSession` resolve the shader set
   (`ShaderFailed` by name without a provider), whatever the starting technique. Raster draws with the shader set of a
   `Shader` material: a session whose materials are all `Surface` has none and shows nothing in raster, which is why
   `PathTracingGame` leaves the mask at its default. `Renderer.SetTechnique`
-  (request, `FRenderTechniqueRequest`: technique + `FPathTracingDesc`) is validated synchronously by the provider
+  (request, `FRenderTechniqueRequest`: the technique alone) is validated synchronously by the provider
   and returns the accepted state or a structured refusal. `Renderer.GetTechnique` reads the latest published state.
   `Renderer.TechniqueChanged` (`Latest`, `FRenderTechniqueState`) carries the render thread's technique (a frame
-  behind a request), what the session allows and the last accepted budget (kept while raster runs), is published on
-  open, on change and with `bSessionOpen` false on close. Requesting path tracing again with another budget restarts
-  the accumulation.
+  behind a request) and what the session allows, and is published on open, on change and with `bSessionOpen` false on
+  close.
+  Live settings: a session starts with `FRenderSessionDesc::Settings`, taken whole, or with `RenderingConfig.Settings`
+  when it names none. The settings, their ranges and what each change costs are in `modules/Renderer.md`.
+  `Renderer.GetSettings` returns those of the session, or the configured ones when none is open. `Renderer.SetSettings`
+  takes a `Parser::TPatch<FRenderSettings>`: only the fields it names change, over the last accepted settings, so
+  successive requests add up. The reply is the whole result, or an `InvalidDesc` naming the field and its range, which
+  changes nothing; from a script, an unknown field fails before the request is sent. `Renderer.SettingsChanged`
+  (`Latest`, `FRenderSettings`) is published when a session opens, on each effective change, when the render thread could
+  not apply a request and went back to the previous settings, and on close, with the configured ones. Settings last across
+  technique switches; they are never written to the configuration.
   Post-features: `Renderer.AddPostFeature` (request, `FRenderPostFeatureDesc{Name, Order, Feature}`, native-only
   as the feature is a C++ object) returns a copyable `FRenderPostFeatureHandle` lease. The provider keeps one
   registration per lease (`FPostFeatureLeaseState`), replays the live ones into `FRendererDesc::PostFeatures` at
@@ -369,9 +377,9 @@
   resolves the path tracing shader set from the shader provider for PT sessions, and forwards
   live `RenderStateChanged` publications for the session's world to `RequestEnvironmentUpdate`.
 
-- `FEngineRendererModule` owns `Renderer.GetTechnique` and the `SetTechnique` request directly on its active
-  session. With no session a read returns the default state and a write fails `NotRunning`; invalid techniques
-  and budgets return their `FRendererError` to native and script callers instead of only logging it.
+- `FEngineRendererModule` owns `Renderer.GetTechnique`, `SetTechnique`, `GetSettings` and `SetSettings` directly on its
+  active session; the settings are read back from `FRenderer::GetSettings`, never kept a second time. With no session
+  `GetTechnique` returns the default state and a write fails `NotRunning`; invalid techniques and settings return their `FRendererError` to native and script callers instead of only logging it.
 - `FEngineRuntimeSettingsModule` provides `Runtime.GetLoopSettings` and `SetLoopSettings`.
   Settings are applied **to the configuration fields themselves** read by the loop; `MaxFrameTime` must stay
   positive and finite. `FEngineRuntime::ComposePlugins` inserts the module before client modules, but
@@ -460,8 +468,8 @@ backend objects remain behind Renderer.
   self-detach and scoped bus validation.
 - `Tests/Functional/Renderer/RendererTechniqueTests.cpp`: the typed request service with no session and on
   the real headless provider: default and accepted states, refusals, announce on open, default allowed set,
-  config switch off, `ShaderFailed` without provider, Raster to path tracing and back, immediate budget
-  announcement and close announcement.
+  config switch off, `ShaderFailed` without provider, Raster to path tracing and back, close announcement.
+  `RendererSettingsService`: configured or session settings, partial changes, refusals, announcements.
 - `Tests/Functional/Engine/ScriptBridgeTests.cpp`: the headless providers driven by name only:
   topic listing and schemas, request/send/subscribe, lease release, spawn and post by name.
 - `Tests/Functional/Engine/OwnedRegistryTests.cpp`: sharing, collisions, casing, release

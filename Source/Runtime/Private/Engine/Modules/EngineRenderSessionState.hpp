@@ -41,9 +41,6 @@ namespace Runtime
             /** @brief Techniques this session may run: the starting one plus the allowed mask, as the renderer resolved it. */
             ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
 
-            /** @brief Integrator budget last accepted (the open one until a switch is accepted). */
-            FPathTracingDesc PathTracing{};
-
             /** @brief Last state published on Renderer.TechniqueChanged; empty until the session announces itself. */
             TOptional<FRenderTechniqueState> PublishedTechnique;
 

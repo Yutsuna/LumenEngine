@@ -1,12 +1,13 @@
 /**
  * @file RendererTechniqueTests.cpp
- * @brief Functional tests of the renderer's typed live-technique service.
+ * @brief Functional tests of the renderer's typed services that change a running session: technique and settings.
  */
 
 #include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineShaderModule.hpp>
 #include <Engine/Modules/EngineWorldModule.hpp>
 #include <HAL/PlatformTime.hpp>
+#include <Parser/ParserJSON.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
@@ -27,13 +28,17 @@ namespace
         }
 
         TOptional<FRenderTechniqueState> Last;
-        UInt32 AnnouncementCount = 0U;
+        TOptional<FRenderSettings> Settings;
+        UInt32 AnnouncementCount         = 0U;
+        UInt32 SettingsAnnouncementCount = 0U;
 
     protected:
 
         [[nodiscard]] Runtime::TRuntimeResult<void> OnStartImpl () noexcept override
         {
             Subscribe( Topics::Renderer::TechniqueChanged, this, &FTechniqueProbe::OnChanged, Runtime::EBusTopicNeed::Optional );
+            Subscribe( Topics::Renderer::SettingsChanged, this, &FTechniqueProbe::OnSettingsChanged,
+                       Runtime::EBusTopicNeed::Optional );
             return {};
         }
 
@@ -43,6 +48,12 @@ namespace
         {
             Last.Emplace( InState );
             ++AnnouncementCount;
+        }
+
+        void OnSettingsChanged ( const FRenderSettings &InSettings ) noexcept
+        {
+            Settings.Emplace( InSettings );
+            ++SettingsAnnouncementCount;
         }
     };
 
@@ -129,6 +140,25 @@ namespace
             LUMEN_CHECK_HAS_VALUE( Opened );
             LUMEN_CHECK_MSG( Opened->HasValue(), Opened->HasValue() ? FString{} : Opened->Error().Message );
             return std::move( *Opened );
+        }
+
+        [[nodiscard]] FRenderSettings GetSettings ()
+        {
+            const auto Settings = Bus.Request( Topics::Renderer::GetSettings, FRenderSettingsQuery{} );
+            LUMEN_CHECK_HAS_VALUE( Settings );
+            return *Settings;
+        }
+
+        /** @brief Sends the settings named by a JSON object, as a script does with a table. */
+        [[nodiscard]] FSetSettingsResult SetSettings ( const FStringView InFields )
+        {
+            const Parser::TParseResult<Parser::FParserValue> Fields = Parser::ReadJSON( InFields );
+            LUMEN_CHECK_HAS_VALUE( Fields );
+            FRenderSettingsPatch Patch;
+            LUMEN_CHECK_HAS_VALUE( Parser::Deserialize( *Fields, Patch ) );
+            auto Changed = Bus.Request( Topics::Renderer::SetSettings, Patch );
+            LUMEN_CHECK_HAS_VALUE( Changed );
+            return std::move( *Changed );
         }
 
         void Pump () noexcept
@@ -242,13 +272,11 @@ LUMEN_TEST( RendererTechniqueService, SwitchesToPathTracingAndBackOnTheRenderThr
     FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
     LUMEN_CHECK_HAS_VALUE( Opened );
 
-    const auto PathTracing =
-        Fixture.Bus.Request( Topics::Renderer::SetTechnique, FRenderTechniqueRequest{ .Technique = ERenderTechnique::PathTracing,
-                                                                                      .PathTracing = { .MaxBounces = 3U } } );
+    const auto PathTracing = Fixture.Bus.Request( Topics::Renderer::SetTechnique,
+                                                  FRenderTechniqueRequest{ .Technique = ERenderTechnique::PathTracing } );
     LUMEN_CHECK_HAS_VALUE( PathTracing );
     LUMEN_CHECK_HAS_VALUE( *PathTracing );
     LUMEN_CHECK_TRUE( Fixture.PumpUntilTechnique( ERenderTechnique::PathTracing ) );
-    LUMEN_CHECK_EQ( Fixture.Probe.Last->PathTracing.MaxBounces, 3U );
     LUMEN_CHECK_TRUE( Opened->IsActive() );
 
     const auto Raster =
@@ -256,26 +284,119 @@ LUMEN_TEST( RendererTechniqueService, SwitchesToPathTracingAndBackOnTheRenderThr
     LUMEN_CHECK_HAS_VALUE( Raster );
     LUMEN_CHECK_HAS_VALUE( *Raster );
     LUMEN_CHECK_TRUE( Fixture.PumpUntilTechnique( ERenderTechnique::Raster ) );
-    LUMEN_CHECK_EQ( Fixture.Probe.Last->PathTracing.MaxBounces, 3U );
 }
 
-LUMEN_TEST( RendererTechniqueService, ABudgetChangeWhilePathTracingIsAnnouncedAtOnce )
+LUMEN_TEST( RendererSettingsService, WithoutASessionReadsTheConfigurationAndWritesFail )
+{
+    Runtime::FEngineConfig Config;
+    Config.RenderingConfig.Settings.Image.Exposure = 3.0F;
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineRendererModule Renderer{ Bus, Config };
+    LUMEN_CHECK_HAS_VALUE( Renderer.OnStart() );
+
+    const auto Settings = Bus.Request( Topics::Renderer::GetSettings, FRenderSettingsQuery{} );
+    LUMEN_CHECK_HAS_VALUE( Settings );
+    LUMEN_CHECK_TRUE( *Settings == Config.RenderingConfig.Settings );
+
+    const auto Changed = Bus.Request( Topics::Renderer::SetSettings, FRenderSettingsPatch{} );
+    LUMEN_CHECK_HAS_VALUE( Changed );
+    LUMEN_CHECK_HAS_ERROR( *Changed );
+    LUMEN_CHECK_EQ( ( *Changed ).Error().Code, ERendererError::NotRunning );
+    Renderer.OnStop();
+}
+
+LUMEN_TEST( RendererSettingsService, ASessionStartsWithItsOwnSettingsOrTheConfiguredOnes )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World = Fixture.CreateWorld();
+    Fixture.Config.RenderingConfig.Settings.PathTracing.MaxBounces = 5U;
+    FWorldOwner World                                              = Fixture.CreateWorld();
 
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::PathTracing, ERenderTechniqueMask::None );
+    FOpenSessionResult Configured = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
+    LUMEN_CHECK_HAS_VALUE( Configured );
+    LUMEN_CHECK_EQ( Fixture.GetSettings().PathTracing.MaxBounces, 5U );
+    LUMEN_CHECK_TRUE( Fixture.Probe.Settings.HasValue() );
+    LUMEN_CHECK_EQ( Fixture.Probe.Settings->PathTracing.MaxBounces, 5U );
+    Configured->Reset();
+    Fixture.Pump();
+
+    const FRenderSessionDesc Desc{ .World    = World,
+                                   .Settings = TOptional<FRenderSettings>{ FRenderSettings{ .Image = { .Exposure = 2.0F } } } };
+    const auto Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
-    LUMEN_CHECK_TRUE( Fixture.Probe.Last->Technique == ERenderTechnique::PathTracing );
+    LUMEN_CHECK_HAS_VALUE( *Opened );
+    LUMEN_CHECK_TRUE( Fixture.GetSettings() == *Desc.Settings );
+    LUMEN_CHECK_TRUE( *Fixture.Probe.Settings == *Desc.Settings );
+}
 
-    const UInt32 Announced = Fixture.Probe.AnnouncementCount;
-    const auto Changed =
-        Fixture.Bus.Request( Topics::Renderer::SetTechnique, FRenderTechniqueRequest{ .Technique = ERenderTechnique::PathTracing,
-                                                                                      .PathTracing = { .MaxBounces = 2U } } );
+LUMEN_TEST( RendererSettingsService, APatchChangesOnlyWhatItNamesAndTheNextOneAddsToIt )
+{
+    FTechniqueFixture Fixture;
+    FWorldOwner World         = Fixture.CreateWorld();
+    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+
+    const UInt32 Announced = Fixture.Probe.SettingsAnnouncementCount;
+    LUMEN_CHECK_HAS_VALUE( Fixture.SetSettings( R"({ "PathTracing": { "Denoise": { "PassCount": 2 } } })" ) );
+    const FSetSettingsResult Changed =
+        Fixture.SetSettings( R"({ "Image": { "Exposure": 1.5 }, "AntiAliasing": { "Method": "TAA" } })" );
     LUMEN_CHECK_HAS_VALUE( Changed );
-    LUMEN_CHECK_HAS_VALUE( *Changed );
-    LUMEN_CHECK_EQ( Fixture.Probe.AnnouncementCount, Announced + 1U );
-    LUMEN_CHECK_EQ( Fixture.Probe.Last->PathTracing.MaxBounces, 2U );
+
+    FRenderSettings Expected;
+    Expected.PathTracing.Denoise.PassCount = 2U;
+    Expected.Image.Exposure                = 1.5F;
+    Expected.AntiAliasing.Method           = EAntiAliasingMethod::TAA;
+    LUMEN_CHECK_TRUE( *Changed == Expected );
+    LUMEN_CHECK_TRUE( Fixture.GetSettings() == Expected );
+    LUMEN_CHECK_TRUE( *Fixture.Probe.Settings == Expected );
+    LUMEN_CHECK_EQ( Fixture.Probe.SettingsAnnouncementCount, Announced + 2U );
+
+    /**
+     * INFO: Nothing changes: accepted, and not announced again.
+     */
+    LUMEN_CHECK_HAS_VALUE( Fixture.SetSettings( "{}" ) );
+    LUMEN_CHECK_EQ( Fixture.Probe.SettingsAnnouncementCount, Announced + 2U );
+}
+
+LUMEN_TEST( RendererSettingsService, ARefusedPatchNamesTheSettingAndChangesNothing )
+{
+    FTechniqueFixture Fixture;
+    FWorldOwner World         = Fixture.CreateWorld();
+    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+
+    const UInt32 Announced = Fixture.Probe.SettingsAnnouncementCount;
+    const FSetSettingsResult Refused =
+        Fixture.SetSettings( R"({ "Image": { "Exposure": 2.0 }, "PathTracing": { "MaxBounces": 40 } })" );
+    LUMEN_CHECK_HAS_ERROR( Refused );
+    LUMEN_CHECK_EQ( Refused.Error().Code, ERendererError::InvalidDesc );
+    LUMEN_CHECK_TRUE( Refused.Error().Message.contains( "PathTracing.MaxBounces" ) );
+    LUMEN_CHECK_TRUE( Refused.Error().Message.contains( "[1, 32]" ) );
+    LUMEN_CHECK_TRUE( Fixture.GetSettings() == FRenderSettings{} );
+    LUMEN_CHECK_EQ( Fixture.Probe.SettingsAnnouncementCount, Announced );
+}
+
+LUMEN_TEST( RendererSettingsService, SettingsOutliveATechniqueSwitchAndGoBackToTheConfigurationAtTheEnd )
+{
+    FTechniqueFixture Fixture;
+    FWorldOwner World         = Fixture.CreateWorld();
+    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::PathTracing, BothTechniques );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_VALUE( Fixture.SetSettings( R"({ "PathTracing": { "MaxBounces": 3 } })" ) );
+
+    for ( const ERenderTechnique Technique : { ERenderTechnique::Raster, ERenderTechnique::PathTracing } )
+    {
+        const auto Switched =
+            Fixture.Bus.Request( Topics::Renderer::SetTechnique, FRenderTechniqueRequest{ .Technique = Technique } );
+        LUMEN_CHECK_HAS_VALUE( Switched );
+        LUMEN_CHECK_HAS_VALUE( *Switched );
+        LUMEN_CHECK_TRUE( Fixture.PumpUntilTechnique( Technique ) );
+        LUMEN_CHECK_EQ( Fixture.GetSettings().PathTracing.MaxBounces, 3U );
+    }
+
+    Opened->Reset();
+    Fixture.Pump();
+    LUMEN_CHECK_TRUE( Fixture.GetSettings() == FRenderSettings{} );
+    LUMEN_CHECK_TRUE( *Fixture.Probe.Settings == FRenderSettings{} );
 }
 
 LUMEN_TEST( RendererTechniqueService, ClosingTheSessionAnnouncesItWasClosed )

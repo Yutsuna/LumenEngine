@@ -127,8 +127,10 @@ namespace PathTracing
     public:
 
         /** @brief Resizes every per-pixel target when the scaled extent changed; sets OutbResized true on rebuild. */
-        [[nodiscard]] TExpected<void, FRendererError>
-        Resize ( RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InOutputExtent, Bool &OutbResized ) noexcept;
+        [[nodiscard]] TExpected<void, FRendererError> Resize ( RHI::IRHIDevice &InDevice,
+                                                               const RHI::FRHIExtent3D &InOutputExtent,
+                                                               Float32 InRenderScale,
+                                                               Bool &OutbResized ) noexcept;
 
         /**
          * @brief Orders the next command after what was recorded before it, in a single barrier.
@@ -162,9 +164,7 @@ namespace PathTracing
             TArray<TOptional<TSharedRef<RHI::IRHIBindingSet>>, PTBindingSetCount> BindingSets{};
         };
 
-        FPTAccumulationTargets ( FPTTargetLayout InLayout,
-                                 Float32 InRenderScale,
-                                 const RHI::FRHIExtent3D &InInternalExtent ) noexcept;
+        FPTAccumulationTargets ( FPTTargetLayout InLayout, const RHI::FRHIExtent3D &InInternalExtent ) noexcept;
 
         [[nodiscard]] static RHI::FRHIExtent3D ComputeInternalExtent ( const RHI::FRHIExtent3D &InOutputExtent,
                                                                        Float32 InRenderScale ) noexcept;
@@ -187,7 +187,6 @@ namespace PathTracing
         void QueueTransition ( EPTTarget InTarget, RHI::ERHIResourceState InAfter ) noexcept;
 
         FPTTargetLayout Layout;
-        Float32 RenderScale = 1.0F;
         RHI::FRHIExtent3D InternalExtent{ 1U, 1U, 1U };
         FTargetStorage Storage{};
         TVector<RHI::FRHITransition> QueuedTransitions;

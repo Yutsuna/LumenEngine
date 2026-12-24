@@ -1,6 +1,6 @@
 /**
  * @file ExecutablePath.cpp
- * @brief Locates the running executable directory on each platform.
+ * @brief Locates the running executable and its resources on each platform.
  */
 
 #include <Filesystem/Path.hpp>
@@ -27,14 +27,18 @@ extern "C"
 }
 
 /**
- * Public
+ * Private
  */
 
-Lumen::TOptional<Lumen::Filesystem::FPath> Lumen::Filesystem::GetExecutableDirectory () noexcept
+namespace
+{
+
+/** @brief Path of the running executable; empty when the platform cannot provide one. */
+Lumen::TOptional<Lumen::Filesystem::FPath> FindExecutable () noexcept
 {
 #if defined( LUMEN_PLATFORM_WINDOWS )
 
-    TVector<WideChar> Buffer( MAX_PATH );
+    Lumen::TVector<Lumen::WideChar> Buffer( MAX_PATH );
     while ( true )
     {
         const DWORD Length = GetModuleFileNameW( nullptr, Buffer.data(), static_cast<DWORD>( Buffer.size() ) );
@@ -50,41 +54,42 @@ Lumen::TOptional<Lumen::Filesystem::FPath> Lumen::Filesystem::GetExecutableDirec
         Buffer.resize( Buffer.size() * 2U );
     }
 
-    const Int32 ByteCount =
-        WideCharToMultiByte( CP_UTF8, 0U, Buffer.data(), static_cast<Int32>( Buffer.size() ), nullptr, 0, nullptr, nullptr );
+    const Lumen::Int32 ByteCount = WideCharToMultiByte( CP_UTF8, 0U, Buffer.data(), static_cast<Lumen::Int32>( Buffer.size() ),
+                                                        nullptr, 0, nullptr, nullptr );
     if ( ByteCount <= 0 )
     {
         return {};
     }
 
-    FString ExecutablePath;
-    ExecutablePath.resize( static_cast<USize>( ByteCount ) );
-    const Int32 Written = WideCharToMultiByte( CP_UTF8, 0U, Buffer.data(), static_cast<Int32>( Buffer.size() ),
-                                               ExecutablePath.data(), ByteCount, nullptr, nullptr );
+    Lumen::FString ExecutablePath;
+    ExecutablePath.resize( static_cast<Lumen::USize>( ByteCount ) );
+    const Lumen::Int32 Written = WideCharToMultiByte( CP_UTF8, 0U, Buffer.data(), static_cast<Lumen::Int32>( Buffer.size() ),
+                                                      ExecutablePath.data(), ByteCount, nullptr, nullptr );
     if ( Written != ByteCount )
     {
         return {};
     }
-    return TOptional<FPath>( FPath( ExecutablePath ).GetParent() );
+    return Lumen::TOptional<Lumen::Filesystem::FPath>( Lumen::Filesystem::FPath( ExecutablePath ) );
 
 #elif defined( LUMEN_PLATFORM_LINUX )
 
-    TVector<AnsiChar> Buffer( 256U );
+    Lumen::TVector<Lumen::AnsiChar> Buffer( 256U );
     while ( true )
     {
-        const ISize Length = static_cast<ISize>( readlink( "/proc/self/exe", Buffer.data(), Buffer.size() ) );
+        const Lumen::ISize Length = static_cast<Lumen::ISize>( readlink( "/proc/self/exe", Buffer.data(), Buffer.size() ) );
         if ( Length < 0 )
         {
             return {};
         }
-        if ( static_cast<USize>( Length ) < Buffer.size() )
+        if ( static_cast<Lumen::USize>( Length ) < Buffer.size() )
         {
-            Buffer.resize( static_cast<USize>( Length ) );
+            Buffer.resize( static_cast<Lumen::USize>( Length ) );
             break;
         }
         Buffer.resize( Buffer.size() * 2U );
     }
-    return TOptional<FPath>( FPath( FString( Buffer.data(), Buffer.size() ) ).GetParent() );
+    return Lumen::TOptional<Lumen::Filesystem::FPath>(
+        Lumen::Filesystem::FPath( Lumen::FString( Buffer.data(), Buffer.size() ) ) );
 
 #elif defined( LUMEN_PLATFORM_MACOS )
 
@@ -92,13 +97,13 @@ Lumen::TOptional<Lumen::Filesystem::FPath> Lumen::Filesystem::GetExecutableDirec
      * INFO: The sizing call is expected to fail: a null buffer makes _NSGetExecutablePath
      *       report the required size instead of writing, so only the write-out call decides.
      */
-    UInt32 BufferSize = 0U;
+    Lumen::UInt32 BufferSize = 0U;
     static_cast<void>( _NSGetExecutablePath( nullptr, &BufferSize ) );
     if ( BufferSize == 0U )
     {
         return {};
     }
-    TVector<AnsiChar> Buffer( BufferSize );
+    Lumen::TVector<Lumen::AnsiChar> Buffer( BufferSize );
     if ( _NSGetExecutablePath( Buffer.data(), &BufferSize ) != 0 )
     {
         Buffer.resize( BufferSize );
@@ -107,11 +112,35 @@ Lumen::TOptional<Lumen::Filesystem::FPath> Lumen::Filesystem::GetExecutableDirec
             return {};
         }
     }
-    return TOptional<FPath>( FPath( FString( Buffer.data() ) ).GetParent() );
+    return Lumen::TOptional<Lumen::Filesystem::FPath>( Lumen::Filesystem::FPath( Lumen::FString( Buffer.data() ) ) );
 
 #else
 
     return {};
 
 #endif
+}
+
+} // namespace
+
+/**
+ * Public
+ */
+
+Lumen::TOptional<Lumen::Filesystem::FPath> Lumen::Filesystem::GetExecutableDirectory () noexcept
+{
+    return FindExecutable().Transform( [] ( const FPath &InExecutable ) noexcept
+    {
+        return InExecutable.GetParent();
+    } );
+}
+
+/* */
+
+Lumen::TOptional<Lumen::Filesystem::FPath> Lumen::Filesystem::GetExecutableResourceDirectory () noexcept
+{
+    return FindExecutable().Transform( [] ( const FPath &InExecutable ) noexcept
+    {
+        return InExecutable.GetParent() / ( FString( InExecutable.GetStem() ) + LUMEN_RESOURCE_DIRECTORY_SUFFIX );
+    } );
 }

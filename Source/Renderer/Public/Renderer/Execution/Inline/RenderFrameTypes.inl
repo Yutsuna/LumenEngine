@@ -88,27 +88,6 @@ inline Lumen::TUnexpected<Lumen::FRendererError> Lumen::RendererFailure ( const 
 }
 
 /**
- * FPathTracingDesc
- */
-
-inline Lumen::TExpected<void, Lumen::FRendererError> Lumen::FPathTracingDesc::Validate () const noexcept
-{
-    if ( MaxBounces < 1U or MaxBounces > 32U ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing MaxBounces must be in [1, 32]." );
-    }
-    if ( not Lumen::Maths::IsFinite( RenderScale ) or RenderScale <= 0.0F or RenderScale > 1.0F ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing RenderScale must be finite and in (0, 1]." );
-    }
-    if ( not Lumen::Maths::IsFinite( Exposure ) or Exposure <= 0.0F ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing Exposure must be finite and > 0." );
-    }
-    return {};
-}
-
-/**
  * FRenderEnvironment
  */
 

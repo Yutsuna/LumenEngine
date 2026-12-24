@@ -33,3 +33,18 @@ inline void Lumen::PathTracing::FPTFrameRecorder::SelectSlot ( const UInt32 InSl
     Params.Slots.NextCopy = Params.Slots.Copies[InSlot] ^ 1;
     bSlotParamsStale      = true;
 }
+
+/* */
+
+template <typename TStage>
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTFrameRecorder::ForEachSlot ( const FPTFramePlan &InPlan,
+                                                                                                  TStage &&InStage ) noexcept
+{
+    const UInt32 FirstSlot = InPlan.GetFirstSlot();
+    for ( UInt32 Slot = FirstSlot; Slot < FirstSlot + InPlan.GetSlotCount(); ++Slot )
+    {
+        SelectSlot( Slot );
+        LUMEN_TRY( InStage() );
+    }
+    return {};
+}

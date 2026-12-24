@@ -13,6 +13,7 @@
 #include <Renderer/Execution/RenderFrameResources.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Execution/RenderPostFeatureChain.hpp>
+#include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
 #include <Templates/Optional.hpp>
 
@@ -43,6 +44,7 @@ public:
                        RHI::IRHIDevice &InDevice,
                        const FRenderEnvironment &InEnvironment,
                        const FRenderPathTracingShaderSet &InPathTracingShaders,
+                       const FRenderSettings &InSettings,
                        UInt64 InVideoMemoryTotalBytes ) noexcept;
 
     FRenderFrameLoop ( const FRenderFrameLoop & )           = delete;
@@ -65,15 +67,25 @@ public:
 
     /**
      * @brief Switches the technique in effect: completes the in-flight frame, then swaps the passes.
-     * @details Render thread only. A path tracing switch builds the new pass first, so a failure leaves
-     *          the previous technique untouched; Raster to Raster is a no-op and PathTracing to
-     *          PathTracing recreates the pass with the new budget (accumulation restarts). The scene
-     *          needs no explicit rebuild: a fresh pass has no history and flattens the retained CPU
-     *          geometry on its first frame.
+     * @details Render thread only. A path tracing switch builds the new pass first, from the settings in effect, so a
+     *          failure leaves the previous technique untouched; the technique already in effect is a no-op. The scene
+     *          needs no explicit rebuild: a fresh pass has no history and flattens the retained CPU geometry on its
+     *          first frame.
      */
     [[nodiscard]] TExpected<void, FRendererError> SwitchTechnique ( ERenderTechnique InTechnique,
-                                                                    const FPathTracingDesc &InPathTracing,
                                                                     FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /**
+     * @brief Replaces the settings in effect, from the next frame on.
+     * @details Render thread only. Only a new render scale recreates targets, once the in-flight frame completed; a
+     *          failure leaves the previous settings and targets untouched. The settings outlive the passes: a technique
+     *          switched to later starts from them.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> ApplySettings ( const FRenderSettings &InSettings,
+                                                                  FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Settings in effect. Render thread only. */
+    [[nodiscard]] const FRenderSettings &GetSettings () const noexcept;
 
     /**
      * @brief Initializes and appends a post feature after the in-flight frame completed. Render thread only.
@@ -153,10 +165,10 @@ private:
     static constexpr Float32 InFlightWaitSeconds = 1.0F;
 
     /**
-     * @brief Wait budget of a technique switch: the first path tracing frame can spend seconds in the driver
-     *        compiling its programs, and aborting the switch for that would fail a perfectly good request.
+     * @brief Wait budget of a change of technique or settings: the first path tracing frame can spend seconds in the
+     *        driver compiling its programs, and aborting the change for that would fail a perfectly good request.
      */
-    static constexpr Float32 TechniqueSwitchWaitSeconds = 15.0F;
+    static constexpr Float32 RequestedChangeWaitSeconds = 15.0F;
 
     /**
      * @brief Blocks (bounded) until the last submission finished, then presents/maps it like the next frame would.
@@ -187,6 +199,7 @@ private:
     RHI::IRHIDevice &Device;
     const FRenderEnvironment &Environment;
     const FRenderPathTracingShaderSet &PathTracingShaders;
+    FRenderSettings Settings;
     /** @brief Memory of the adapter, 0 when unknown. */
     UInt64 VideoMemoryTotalBytes = 0ULL;
 

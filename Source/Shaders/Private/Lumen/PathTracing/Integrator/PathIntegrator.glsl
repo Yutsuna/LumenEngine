@@ -31,13 +31,6 @@ const float RussianRouletteMinSurvival = 0.05;
 const float RussianRouletteMaxSurvival = 1.0;
 
 /**
- * Path regularization: once a path has scattered off a rough lobe, every glossy lobe it meets afterwards is at
- * least this rough (alpha). Light that only a sharp reflection seen from a rough surface could find would
- * otherwise be found by chance, a few paths in a million, each of them a firefly.
- */
-const float PathRegularizationAlpha = 0.1;
-
-/**
  * @struct FFirstHit
  * @brief What the camera ray of a path met.
  */
@@ -61,7 +54,7 @@ struct FPath
     vec3 NextDirection;
     float ScatterPdf;    /**< Density of the direction the current ray was sampled with. */
     int LightCandidates; /**< Emitter points the vertex the current ray left compared (EmitterCandidateCount). */
-    float AlphaFloor;    /**< PathRegularizationAlpha once the path has scattered off a rough lobe. */
+    float AlphaFloor;    /**< Least roughness of the lobes met from here on (ShadeVertex). */
     uint Bounce;
     bool bContinues;
     bool bScatterLightSampled; /**< The vertex the current ray left also sampled the lights (LightHitWeight). */
@@ -198,7 +191,12 @@ bool ShadeVertex ( inout FPath InOutPath,
         InOutPath.bAnyLightSampled     = InOutPath.bAnyLightSampled || bLightSampled;
         if ( InOutPath.bScatterLightSampled )
         {
-            InOutPath.AlphaFloor = max( InOutPath.AlphaFloor, PathRegularizationAlpha );
+            /**
+             * INFO: Path regularization: once a path has scattered off a rough lobe, every glossy lobe it meets afterwards
+             *       is at least this rough. Light that only a sharp reflection seen from a rough surface could find would
+             *       otherwise be found by chance, a few paths in a million, each of them a firefly.
+             */
+            InOutPath.AlphaFloor = max( InOutPath.AlphaFloor, Frame.Sampling.Regularization );
         }
         InOutPath.NextOrigin    = OffsetRayOrigin( Point, Bsdf.Direction );
         InOutPath.NextDirection = Bsdf.Direction;

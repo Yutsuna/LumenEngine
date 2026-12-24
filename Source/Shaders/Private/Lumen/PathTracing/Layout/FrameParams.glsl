@@ -1,6 +1,6 @@
 /**
  * @file FrameParams.glsl
- * @brief Per-frame parameter block (std140, 480 bytes), grouped by concern.
+ * @brief Per-frame parameter block (std140, 496 bytes), grouped by concern.
  */
 
 #ifndef LUMEN_PT_LAYOUT_FRAME_PARAMS_GLSL
@@ -111,7 +111,7 @@ struct FResolveParams
 
 /**
  * @struct FDenoiseParams
- * @brief Settings of the wavelet pass being dispatched: the C++ pass rewrites them before each one.
+ * @brief Settings of the denoiser: the C++ pass rewrites Step and bFirstPass before each wavelet pass.
  */
 struct FDenoiseParams
 {
@@ -150,6 +150,18 @@ struct FSlotParams
 };
 
 /**
+ * @struct FSamplingParams
+ * @brief How the paths choose lights and widen the reflections they cannot sample well.
+ */
+struct FSamplingParams
+{
+    float SunShare;       /**< Share of the next-event samples given to the sun when emitters can be sampled too. */
+    uint LightCandidates; /**< Emitter points the first vertex of a path compares before it traces a shadow ray to one. */
+    float Regularization; /**< Least roughness (alpha) of the lobes a path meets after a rough one (PathIntegrator.glsl). */
+    float PaddingA;
+};
+
+/**
  * @layout(std140, binding = LUMEN_PT_BINDING_FRAME_PARAMS)
  * @brief Uniform buffer holding frame parameters.
  */
@@ -164,6 +176,7 @@ layout( std140, binding = LUMEN_PT_BINDING_FRAME_PARAMS ) uniform LumenPathTraci
     FResolveParams Resolve;
     FDenoiseParams Denoise;
     FSlotParams Slots;
+    FSamplingParams Sampling;
 }
 Frame;
 

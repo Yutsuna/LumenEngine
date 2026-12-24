@@ -844,10 +844,12 @@ namespace
      *       image on unit InImageUnit. An empty kernel name leaves the role undeclared.
      */
 
+    constexpr UInt32 TestFrameVectors = FRenderPathTracingShaderSet::ExpectedInlineConstantBytes / 16U;
+
     [[nodiscard]] FString MakeKernelSource ( const FStringView InKernelName,
                                              const UInt32 InSceneBuffers,
                                              const UInt32 InImageUnit    = 0U,
-                                             const UInt32 InFrameVectors = 30U ) noexcept
+                                             const UInt32 InFrameVectors = TestFrameVectors ) noexcept
     {
         FString Source = "#version 460 core\n";
         if ( not InKernelName.empty() )
@@ -881,11 +883,12 @@ namespace
                                FString( "#version 460 core\nvoid main () { gl_Position = vec4( 1.0 ); }\n" ) );
         InFileSystem->AddFile(
             Directory + "n.frag",
-            FString( "#version 460 core\n"
-                     "layout( std140, binding = 0 ) uniform LumenPathTracingFrame { vec4 Values[30]; } Frame;\n"
-                     "layout( binding = 0 ) uniform sampler2D Lighting;\n"
-                     "layout( location = 0 ) out vec4 OutColor;\n"
-                     "void main () { OutColor = vec4( 1.0 ); }\n" ) );
+            FString( "#version 460 core\nlayout( std140, binding = 0 ) uniform LumenPathTracingFrame { vec4 Values[" ) +
+                ToString( static_cast<UInt64>( TestFrameVectors ) ) +
+                "]; } Frame;\n"
+                "layout( binding = 0 ) uniform sampler2D Lighting;\n"
+                "layout( location = 0 ) out vec4 OutColor;\n"
+                "void main () { OutColor = vec4( 1.0 ); }\n" );
         InFileSystem->AddFile( Directory + "a.comp", MakeKernelSource( "Compose", 6U ) );
         InFileSystem->AddFile( Directory + "b.comp", MakeKernelSource( "Trace", 6U ) );
         InFileSystem->AddFile( Directory + "c.comp", MakeKernelSource( "CloudNoise", 0U ) );
@@ -971,8 +974,8 @@ LUMEN_TEST( ShaderProgramLoader, PathTracingProgramRejectsKernelsOutsideTheContr
         FString::npos );
     LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 6U, 5U ) ).find( "outside the units" ) !=
                  FString::npos );
-    LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 6U, 0U, 31U ) ).find( "differ in size" ) !=
-                 FString::npos );
+    LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 6U, 0U, TestFrameVectors + 1U ) )
+                     .find( "differ in size" ) != FString::npos );
 }
 
 } // namespace Lumen

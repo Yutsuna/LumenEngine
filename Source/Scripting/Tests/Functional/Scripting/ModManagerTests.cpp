@@ -250,7 +250,7 @@ namespace
             Failures.push_back( InFailure.Name + ": " + InFailure.Error.Message );
         }
 
-        Tests::FPluginScope Plugins{ false };
+        Tests::FPluginScope Plugins;
         Filesystem::FMemoryFileSystem Files;
         Runtime::FEngineRuntime Engine;
         Tests::FFakeLanguage Language{ "Fake", ".fake" };
@@ -493,6 +493,12 @@ LUMEN_TEST( ModManager, TheReplRunsChunksInTheAttachedModWithItsPermissions )
             LUMEN_CHECK_HAS_VALUE( World.Grant( "Scripty", "Other.*" ) );
             LUMEN_CHECK_HAS_VALUE( World.Evaluate( "Other.Double {\"Value\":1}" ) );
             LUMEN_CHECK_HAS_ERROR( World.Evaluate( "Other.Double {\"Value\":1}", "Other" ) );
+
+            /** NOTE: Leaving needs no capability, unlike the rest of the namespace. */
+            LUMEN_CHECK_HAS_ERROR( World.Evaluate( "Mod.List {}" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Evaluate( "Mod.Detach {}" ) );
+            LUMEN_CHECK_EQ( World.Prompt(), FString( "lua>" ) );
+            LUMEN_CHECK_HAS_VALUE( World.Attach( "Scripty" ) );
         }
         if ( InFrame == 6U )
         {
@@ -578,6 +584,32 @@ LUMEN_TEST( ModManager, NewCreatesTheModFromTheTemplateAndLoadsIt )
     }
 
     static_cast<void>( Disk.DeleteDirectory( Root, true ) );
+}
+
+LUMEN_TEST( ModManager, WithoutConfiguredRootsAGameOnlySeesItsOwnMods )
+{
+    const auto Shared = Filesystem::GetExecutableDirectory();
+    const auto Own    = Filesystem::GetExecutableResourceDirectory();
+    LUMEN_CHECK_TRUE( Shared.HasValue() and Own.HasValue() );
+
+    /** NOTE: Every game of a build tree has the same executable directory. */
+    Filesystem::FMemoryFileSystem Files;
+    LUMEN_CHECK_HAS_VALUE( Files.AddFile( ( *Own / "Mods/Mine/mod.toml" ).ToString(), ModToml( "Mine" ) ) );
+    LUMEN_CHECK_HAS_VALUE(
+        Files.AddFile( ( *Shared / "OtherGame.resources/Mods/Theirs/mod.toml" ).ToString(), ModToml( "Theirs" ) ) );
+    LUMEN_CHECK_HAS_VALUE( Files.AddFile( ( *Shared / "Mods/Nobodys/mod.toml" ).ToString(), ModToml( "Nobodys" ) ) );
+
+    const Runtime::FEngineConfig Config;
+    Runtime::FEngineBus Bus;
+    Scripting::FScriptingModule Module( Bus, Config, Files );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    const auto Listed = Bus.Request( Topics::Mod::List, Scripting::FModEmptyQuery{} );
+    Module.OnStop();
+
+    LUMEN_CHECK_HAS_VALUE( Listed );
+    LUMEN_CHECK_TRUE( Listed->Issues.empty() );
+    LUMEN_CHECK_EQ( Listed->Mods.size(), 1ULL );
+    LUMEN_CHECK_EQ( Listed->Mods[0].Name, FString( "Mine" ) );
 }
 
 LUMEN_TEST( ModManager, ModsLoadByHandWhenTheStartLoadIsOff )

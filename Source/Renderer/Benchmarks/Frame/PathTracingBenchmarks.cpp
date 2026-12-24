@@ -276,9 +276,9 @@ namespace
             .CommandCapacity = 16ULL,
             .Shaders         = {},
             .Technique       = ERenderTechnique::PathTracing,
-            .PathTracing = { .MaxBounces = 8U, .TargetSamples = 0U, .RenderScale = 1.0F, .Exposure = 1.0F, .bAccumulate = false },
-            .ProxyCapacity = 16ULL,
-            .AssetCapacity = 16ULL,
+            .Settings        = { .PathTracing = { .MaxBounces = 8U, .TargetSamples = 0U, .bAccumulate = false } },
+            .ProxyCapacity   = 16ULL,
+            .AssetCapacity   = 16ULL,
             /**
              * INFO: A headless frame without presenter is only ever promoted out of Enqueued by the
              *       readback map (MapReadback sets ReadbackReady) — Completed requires a synchronous

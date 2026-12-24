@@ -47,7 +47,9 @@ PythonInterpreter = find_program('python3')
 SourceGlobber = files(meson.current_source_dir() / '..' / '..' / 'Scripts' / 'Meson' / 'MesonRGlobSourceFiles.py')
 ShaderManifestGenerator = files(meson.current_source_dir() / '..' / '..' / 'Scripts' / 'Meson' / 'GenerateShaderManifest.py')
 ShaderFileCopier = files(meson.current_source_dir() / '..' / '..' / 'Scripts' / 'Meson' / 'CopyFile.py')
-ShaderCopyDirSuffix = '.resources'
+# `<Name>.resources`, beside the executables: what belongs to one module alone, since every game of a build tree shares
+# their directory. The suffix keeps it from colliding with the `<Name>` executable of hosts that give it none.
+ModuleResourceDirSuffix = '.resources'
 
 GlobalModules = {}
 GlobalTestModules = {}
@@ -73,7 +75,7 @@ KnownModuleKeys = [
     'Depends', 'PrivateDepends', 'ExternalDeps', 'ExtraCppArgs', 'Plugins',
     'ResourceFiles', 'TestResourceFiles', 'ShaderFiles',
     'ExtraTestSources', 'ExtraTestIncludeDirectories', 'ExtraTestDependencies', 'TestBuildDepends',
-    'ExtraTestDepends', 'TestEnvironment', 'TestWorkdir', 'TestsExcludeFiles',
+    'ExtraTestDepends', 'TestEnvironment', 'TestWorkdir', 'TestTimeout', 'TestsExcludeFiles',
     'ExtraBenchmarkSources', 'ExtraBenchmarkIncludeDirectories', 'ExtraBenchmarkDependencies', 'BenchmarkTestDependency',
     'ExtraBenchmarkDepends', 'BenchmarkPackagedShaders',
 ]
