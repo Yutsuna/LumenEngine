@@ -37,6 +37,8 @@ Owns the engine's forward-pass GLSL contract as a single include-only header,
   bytes the forward pass writes (`FForwardInlineConstants` in Renderer is the
   C++ source of this layout). `ValidateForwardShaderProgram` in ShaderCompiler
   enforces the name, instance, binding and member offsets at load/build time.
+  `Projection` already has the depth of the device, 1 on the near plane and 0 on the
+  far plane: apply it as is (`Projection * View * World`).
 
 There is deliberately no `LUMEN_ATTRIB_NORMAL`/`UV` yet: the forward pipeline
 declares exactly two attributes and `FRenderGeometryVertex` carries only

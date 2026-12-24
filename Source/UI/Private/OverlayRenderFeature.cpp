@@ -132,7 +132,7 @@ Lumen::FRenderExtensionExpected Lumen::UI::FOverlayRenderFeature::Initialize ( I
           .Offset   = static_cast<UInt32>( offsetof( FOverlayVertex, Color ) ) },
     };
     PipelineDesc.VertexStride    = static_cast<UInt32>( sizeof( FOverlayVertex ) );
-    PipelineDesc.Blend           = ERenderBlendMode::PremultipliedAlpha;
+    PipelineDesc.Blend           = FRenderBlendState::PremultipliedAlpha();
     PipelineDesc.bDynamicScissor = true;
     LUMEN_EXPECT_INTO( Pipeline, InHost.CreateGraphicsPipeline( PipelineDesc ) );
 
