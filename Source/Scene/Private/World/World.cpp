@@ -1233,6 +1233,13 @@ Lumen::Bool Lumen::FWorld::HasActor ( const FActorId InActorId ) const noexcept
 
 /* */
 
+Lumen::USize Lumen::FWorld::GetActorCount () const noexcept
+{
+    return Actors.size();
+}
+
+/* */
+
 Lumen::TExpected<void, Lumen::EWorldRenderContentError> Lumen::FWorld::AttachMesh (
     const FActorId InActorId, const FRenderGeometryId InGeometryId, const FRenderMaterialId InMaterialId ) noexcept
 {

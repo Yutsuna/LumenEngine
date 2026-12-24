@@ -68,7 +68,13 @@ namespace
                 Run( "Lumen.Runtime.SetLoopSettings { MaxFrameRate = 0, MaxFrameTime = 0 }" );
                 Run( "Lumen.Runtime.SetLoopSettings { MaxFrameRate = 0, MaxFrameTime = 0.25 }" );
                 Run( "(Lumen.Runtime.GetLoopSettings {}).MaxFrameTime" );
-                Run( "Lumen.Runtime.GetStatistics {}" );
+                Run( "Lumen.Debug.GetStat( 'Memory.ProcessBytes' ) > 0" );
+                Run( "Lumen.Debug.GetStats {}.Frame.FrameRate == nil" );
+                Run( "Lumen.Debug.GetStat( 'Frame.Fps' )" );
+                Run( "Lumen.Debug.FindStats { Names = { 'Memory.*' } }" );
+                Run( "Lumen.Debug.DisplayInfo { Level = 3 }.Level" );
+                Run( "Lumen.Debug.DisplayInfo { Level = 5 }" );
+                Run( "Lumen.Debug.Sampled:Subscribe( function( Stats ) LastTickRate = Stats.Frame.TickRate end )" );
             }
             else if ( Frame == 2ULL )
             {
@@ -78,6 +84,7 @@ namespace
             else if ( Frame == 12ULL )
             {
                 Log.QuitFrame = Frame;
+                Run( "LastTickRate > 0" );
                 Run( "Lumen.Engine.ExitRequested {}" );
             }
         }
@@ -92,6 +99,7 @@ namespace
         Config.RuntimeConfig.bHeadless      = true;
         Config.RuntimeConfig.MaxFrames      = 1000ULL;
         Config.RenderingConfig.MaxFrameRate = 0U;
+        Config.DebugConfig.SamplePeriod     = 0.05;
         return Config;
     }
 
@@ -105,8 +113,8 @@ LUMEN_TEST( RuntimeSettings, LuaEditsTheLoopAndExitRequestedEndsTheRun )
 
     auto Summary = Engine.Run();
     LUMEN_CHECK_HAS_VALUE( Summary );
-    LUMEN_CHECK_EQ( Log.Answers.size(), 8ULL );
-    if ( Log.Answers.size() != 8ULL )
+    LUMEN_CHECK_EQ( Log.Answers.size(), 15ULL );
+    if ( Log.Answers.size() != 15ULL )
     {
         return;
     }
@@ -116,11 +124,21 @@ LUMEN_TEST( RuntimeSettings, LuaEditsTheLoopAndExitRequestedEndsTheRun )
     LUMEN_CHECK_TRUE( Log.Answers[1].Error().Code == Script::EScriptErrorCode::InvalidArguments );
     LUMEN_CHECK_HAS_VALUE( Log.Answers[2] );
     LUMEN_CHECK_EQ( *Log.Answers[3], FString( "0.25" ) );
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[4] );
-    LUMEN_CHECK_TRUE( Log.Answers[4]->find( "FrameCount" ) != FString::npos );
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[5] );
-    LUMEN_CHECK_EQ( *Log.Answers[6], FString( "50" ) );
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[7] );
+
+    /** NOTE: Headless, nothing is presented: the image rate is nil, never 0. */
+    LUMEN_CHECK_EQ( *Log.Answers[4], FString( "true" ) );
+    LUMEN_CHECK_EQ( *Log.Answers[5], FString( "true" ) );
+    LUMEN_CHECK_HAS_ERROR( Log.Answers[6] );
+    LUMEN_CHECK_TRUE( Log.Answers[6].Error().Message.find( "Frame.Fps" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Log.Answers[7]->find( "Memory.SystemTotalBytes" ) != FString::npos );
+    LUMEN_CHECK_EQ( *Log.Answers[8], FString( "3" ) );
+    LUMEN_CHECK_HAS_ERROR( Log.Answers[9] );
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[10] );
+
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[11] );
+    LUMEN_CHECK_EQ( *Log.Answers[12], FString( "50" ) );
+    LUMEN_CHECK_EQ( *Log.Answers[13], FString( "true" ) );
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[14] );
 
     if ( Summary )
     {

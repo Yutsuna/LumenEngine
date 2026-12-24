@@ -29,8 +29,9 @@ LUMEN_TEST( FEngineConfig_FromCommandLine, ParsesNestedRuntimeOptions )
         "--RuntimeConfig.bHeadless",
         "--RuntimeConfig.MaxFrames=7",
         "--WindowConfig.Title=LumenTest",
+        "--DebugConfig.DisplayLevel=4",
     };
-    auto Parsed = Launch::EngineConfigFromCommandLine( 7, Argv );
+    auto Parsed = Launch::EngineConfigFromCommandLine( 8, Argv );
     LUMEN_CHECK_HAS_VALUE( Parsed );
     LUMEN_CHECK_EQ( Parsed->RenderingConfig.WindowWidth, 1280U );
     LUMEN_CHECK_EQ( Parsed->RenderingConfig.MaxFrameRate, 0U );
@@ -38,6 +39,8 @@ LUMEN_TEST( FEngineConfig_FromCommandLine, ParsesNestedRuntimeOptions )
     LUMEN_CHECK_TRUE( Parsed->RuntimeConfig.bHeadless );
     LUMEN_CHECK_EQ( Parsed->RuntimeConfig.MaxFrames, 7ULL );
     LUMEN_CHECK_EQ( Parsed->WindowConfig.Title, FString( "LumenTest" ) );
+    LUMEN_CHECK_EQ( Parsed->DebugConfig.DisplayLevel, 4U );
+    LUMEN_CHECK_EQ( Parsed->DebugConfig.SamplePeriod, 0.25 );
 }
 
 LUMEN_TEST( FEngineConfig_FromCommandLine, KeepsPluginSectionsAsParsed )

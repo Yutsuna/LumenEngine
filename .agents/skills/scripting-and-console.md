@@ -36,7 +36,7 @@ factory). A field that cannot cross (`TSharedPtr<T>`) keeps its default and show
 
 For live state, use a getter request and a setter request/command with reflected payloads. For example,
 `Runtime.GetLoopSettings` and `Runtime.SetLoopSettings` expose live loop state, and
-`Runtime.GetStatistics` returns structured statistics. Services exist with or without the console plugin.
+`Debug.GetStats` returns structured statistics. Services exist with or without the console plugin.
 Commands are fire-and-forget; use a request when the caller needs validation errors, as with
 `Renderer.SetTechnique`.
 

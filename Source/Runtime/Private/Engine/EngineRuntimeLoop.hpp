@@ -53,10 +53,12 @@ namespace Runtime
             /**
              * @param InRuntimeConfig Read every frame (MaxFrameTime), so live changes apply at once.
              * @param InMaxFrameRate Read every frame, same contract.
+             * @param InOutCounters Added up every tick; ModuleCount stays the caller's.
              */
             FEngineRuntimeLoop ( FEngineBus &InBus,
                                  const FRuntimeConfig &InRuntimeConfig,
                                  const UInt32 &InMaxFrameRate,
+                                 FRuntimeLoopCounters &InOutCounters,
                                  Bool &InOutExitRequested,
                                  Bool &InOutInterrupted ) noexcept;
 
@@ -75,6 +77,7 @@ namespace Runtime
             const FRuntimeConfig &RuntimeConfig;
             const UInt32 &MaxFrameRate;
             FFrameLimiter Limiter;
+            FRuntimeLoopCounters &Counters;
             Bool &bExitRequested;
             Bool &bInterrupted;
         };
