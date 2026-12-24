@@ -113,6 +113,48 @@ struct RENDERER_EXPORT FRenderPathTracingShaderSet final
 };
 
 /**
+ * @enum ERenderRasterProgram
+ * @brief Graphics programs of the raster technique.
+ * @details Both stages of a program declare it with `#pragma lumen_program <Name>`, where Name is the enumerator. A
+ *          stage shared by several programs declares each of them.
+ */
+enum class ERenderRasterProgram : UInt8
+{
+    Display = 0U, /**< Shows the linear radiance of the scene, the same way as the path tracer. */
+    Count,
+};
+
+/**
+ * @struct FRenderRasterProgramContract
+ * @brief What the stages of one raster program must declare for the renderer to drive it.
+ */
+struct FRenderRasterProgramContract final
+{
+    UInt32 InlineConstantBytes  = 0U; /**< Exact size of the frame block, `LumenRasterFrame` in GLSL. */
+    UInt32 SampledTextureCount  = 0U; /**< Texture units the stages draw from; a stage may use fewer. */
+    UInt32 VertexAttributeCount = 0U; /**< Most vertex attributes the vertex stage may read. */
+};
+
+/**
+ * @struct FRenderRasterShaderSet
+ * @brief Compiled programs of the raster technique.
+ */
+struct RENDERER_EXPORT FRenderRasterShaderSet final
+{
+    static constexpr USize ProgramCount = static_cast<USize>( ERenderRasterProgram::Count );
+    /** Contract of each program, indexed by ERenderRasterProgram. */
+    static constexpr TArray<FRenderRasterProgramContract, ProgramCount> ProgramContracts{ {
+        { .InlineConstantBytes = 16U, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
+    } };
+
+    /** Shaders of each program, indexed by ERenderRasterProgram. */
+    TArray<FRenderShaderSet, ProgramCount> Programs{};
+
+    /** @brief Whether every stage of every program holds bytecode. */
+    [[nodiscard]] Bool IsComplete () const noexcept;
+};
+
+/**
  * @struct FRenderFrameReadbackDesc
  * @brief Enables a bounded CPU-visible copy of the rendered target.
  */
