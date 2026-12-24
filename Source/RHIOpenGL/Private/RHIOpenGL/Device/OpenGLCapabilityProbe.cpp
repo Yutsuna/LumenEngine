@@ -260,6 +260,8 @@ Lumen::RHIOpenGL::ProbeOpenGLCapabilities ( RHI::FRHIAdapterInfo &OutInfo, const
     Limits.MaxTextureDimension3D   = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMax3DTextureSize ) );
     Limits.MaxTextureArrayLayers   = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxArrayTextureLayers ) );
     Limits.MaxColorAttachments     = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxColorAttachments ) );
+    Limits.MaxColorSamples         = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxColorTextureSamples ) );
+    Limits.MaxDepthSamples         = static_cast<UInt32>( ReadGLInteger( InDispatch, GlMaxDepthTextureSamples ) );
     Limits.MaxBindingSets          = 8U;
     Limits.MaxDescriptorsPerSet    = 32U;
     Limits.MaxInlineConstantBytes  = MaxOpenGLInlineConstantBytes;

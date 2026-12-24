@@ -45,6 +45,9 @@ namespace RHIOpenGL
         /** @brief Unbinds the framebuffer and optionally invalidates its attachments. */
         void NotifyEndRendering ( GLuint InFramebuffer, Bool InbDiscard ) noexcept;
 
+        /** @return The attachment point of a depth format: depth, stencil, or both together. */
+        [[nodiscard]] static GLenum SelectDepthAttachment ( GLenum InFormat ) noexcept;
+
     private:
 
         struct FCacheEntry
@@ -56,7 +59,6 @@ namespace RHIOpenGL
 
     private:
 
-        [[nodiscard]] static GLenum SelectDepthAttachment ( GLenum InFormat ) noexcept;
         [[nodiscard]] static Bool Matches ( const FCacheEntry &InEntry, const FOpenGLRenderingPayload &InDesc ) noexcept;
 
     private:

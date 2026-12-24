@@ -140,7 +140,6 @@ Lumen::RHIOpenGL::FOpenGLVAOCache::GetOrCreate ( const RHI::FRHIVertexLayout &In
             NativeError = Dispatch.GetError();
             return;
         }
-        Dispatch.BindVertexArray( NativeVAO );
         Algo::ForEach( InLayout.Buffers, [&] ( const RHI::FRHIVertexBufferLayout &InBuffer ) noexcept
         {
             Dispatch.VertexArrayVertexBuffer( NativeVAO, InBuffer.Slot, 0U, 0, static_cast<GLsizei>( InBuffer.Stride ) );

@@ -7,6 +7,8 @@
 
 #include <RHI/Types/RHIError.hpp>
 
+#include <RHIOpenGL/Types/OpenGLStateMapping.hpp>
+
 /**
  * File-local helpers
  */
@@ -34,32 +36,6 @@ namespace
         return Lumen::RHIOpenGL::GlRepeat;
     default:
         return Lumen::RHIOpenGL::GlRepeat;
-    }
-}
-
-[[nodiscard]] Lumen::RHIOpenGL::GLenum MapCompare ( const Lumen::RHI::ERHICompareFunction InFunction ) noexcept
-{
-    using Lumen::RHI::ERHICompareFunction;
-    switch ( InFunction )
-    {
-    case ERHICompareFunction::Never:
-        return Lumen::RHIOpenGL::GlNever;
-    case ERHICompareFunction::Less:
-        return Lumen::RHIOpenGL::GlLess;
-    case ERHICompareFunction::Equal:
-        return Lumen::RHIOpenGL::GlEqual;
-    case ERHICompareFunction::LessEqual:
-        return Lumen::RHIOpenGL::GlLessEqual;
-    case ERHICompareFunction::Greater:
-        return Lumen::RHIOpenGL::GlGreater;
-    case ERHICompareFunction::NotEqual:
-        return Lumen::RHIOpenGL::GlNotEqual;
-    case ERHICompareFunction::GreaterEqual:
-        return Lumen::RHIOpenGL::GlGreaterEqual;
-    case ERHICompareFunction::Always:
-        return Lumen::RHIOpenGL::GlAlways;
-    default:
-        return Lumen::RHIOpenGL::GlAlways;
     }
 }
 
@@ -108,7 +84,7 @@ Lumen::RHIOpenGL::FOpenGLSampler::Create ( TSharedRef<FOpenGLDeviceContext> InCo
         {
             Dispatch.SamplerParameteri( NativeSampler, GlTextureCompareMode, static_cast<GLint>( GlCompareRefToTexture ) );
             Dispatch.SamplerParameteri( NativeSampler, GlTextureCompareFunc,
-                                        static_cast<GLint>( MapCompare( *InDesc.CompareFunction ) ) );
+                                        static_cast<GLint>( MapOpenGLCompareFunction( *InDesc.CompareFunction ) ) );
         }
         NativeError = Dispatch.GetError();
     } );

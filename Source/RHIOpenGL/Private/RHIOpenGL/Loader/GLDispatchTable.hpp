@@ -115,12 +115,11 @@ namespace RHIOpenGL
         TGLPixelStorei PixelStorei                                       = nullptr;
 
         /* Draw commands. */
-        TGLDrawArrays DrawArrays                           = nullptr;
-        TGLDrawElements DrawElements                       = nullptr;
-        TGLDrawArraysIndirect DrawArraysIndirect           = nullptr;
-        TGLDrawElementsIndirect DrawElementsIndirect       = nullptr;
-        TGLDispatchCompute DispatchCompute                 = nullptr;
-        TGLDispatchComputeIndirect DispatchComputeIndirect = nullptr;
+        TGLDrawArraysInstancedBaseInstance DrawArraysInstancedBaseInstance                         = nullptr;
+        TGLDrawElementsInstancedBaseVertexBaseInstance DrawElementsInstancedBaseVertexBaseInstance = nullptr;
+        TGLMultiDrawArraysIndirect MultiDrawArraysIndirect                                         = nullptr;
+        TGLDispatchCompute DispatchCompute                                                         = nullptr;
+        TGLDispatchComputeIndirect DispatchComputeIndirect                                         = nullptr;
 
         /* Texture transfers and queries. */
         TGLTextureSubImage2D TextureSubImage2D     = nullptr;
@@ -145,7 +144,12 @@ namespace RHIOpenGL
         TGLPolygonOffset PolygonOffset                   = nullptr;
         TGLCullFace CullFace                             = nullptr;
         TGLFrontFace FrontFace                           = nullptr;
-        TGLStencilFunc StencilFunc                       = nullptr;
+        TGLDepthFunc DepthFunc                           = nullptr;
+        TGLDepthMask DepthMask                           = nullptr;
+        TGLPolygonMode PolygonMode                       = nullptr;
+        TGLStencilFuncSeparate StencilFuncSeparate       = nullptr;
+        TGLStencilOpSeparate StencilOpSeparate           = nullptr;
+        TGLSampleMaski SampleMaski                       = nullptr;
         TGLBindBuffer BindBuffer                         = nullptr;
         TGLGetBufferSubData GetBufferSubData             = nullptr;
         TGLGetTextureImage GetTextureImage               = nullptr;

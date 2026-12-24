@@ -93,7 +93,8 @@ namespace RHIOpenGL
     inline constexpr GLenum GlMaxShaderStorageBufferBindings        = 0x90DDU;
     inline constexpr GLenum GlMaxImageUnits                         = 0x8F38U;
     inline constexpr GLenum GlMaxTextureMaxAnisotropy               = 0x84FFU;
-    inline constexpr GLenum GlMaxSamples                            = 0x8D57U;
+    inline constexpr GLenum GlMaxColorTextureSamples                = 0x910EU;
+    inline constexpr GLenum GlMaxDepthTextureSamples                = 0x910FU;
     inline constexpr GLenum GlGpuMemoryInfoDedicatedVidmemNvx       = 0x9047U; /**< GL_NVX_gpu_memory_info, in kilobytes. */
     inline constexpr GLenum GlLowerLeft                             = 0x8CA1U;
     inline constexpr GLenum GlZeroToOne                             = 0x935FU;
@@ -167,6 +168,8 @@ namespace RHIOpenGL
     inline constexpr GLenum GlShaderStorageBuffer              = 0x90D2U;
     inline constexpr GLenum GlPixelUnpackBuffer                = 0x88ECU;
     inline constexpr GLenum GlPixelPackBuffer                  = 0x88EBU;
+    inline constexpr GLenum GlDrawIndirectBuffer               = 0x8F3FU;
+    inline constexpr GLenum GlDispatchIndirectBuffer           = 0x90EEU;
     inline constexpr GLbitfield GlVertexAttribArrayBarrierBit  = 0x00000001U;
     inline constexpr GLbitfield GlElementArrayBarrierBit       = 0x00000002U;
     inline constexpr GLbitfield GlUniformBarrierBit            = 0x00000004U;
@@ -190,11 +193,18 @@ namespace RHIOpenGL
     inline constexpr GLenum GlDepthAttachment        = 0x8D00U;
     inline constexpr GLenum GlStencilAttachment      = 0x8D20U;
     inline constexpr GLenum GlDepthStencilAttachment = 0x821AU;
+    inline constexpr GLenum GlColor                  = 0x1800U;
+    inline constexpr GLenum GlDepth                  = 0x1801U;
+    inline constexpr GLenum GlDepthStencil           = 0x84F9U;
     inline constexpr GLenum GlNone                   = 0U;
     inline constexpr GLbitfield GlColorBufferBit     = 0x00004000U;
     inline constexpr GLbitfield GlDepthBufferBit     = 0x00000100U;
     inline constexpr GLbitfield GlStencilBufferBit   = 0x00000400U;
+    inline constexpr GLenum GlPoints                 = 0x0000U;
+    inline constexpr GLenum GlLines                  = 0x0001U;
+    inline constexpr GLenum GlLineStrip              = 0x0003U;
     inline constexpr GLenum GlTriangles              = 0x0004U;
+    inline constexpr GLenum GlTriangleStrip          = 0x0005U;
     inline constexpr GLenum GlUnsignedShort          = 0x1403U;
     inline constexpr GLenum GlUnsignedInt            = 0x1405U;
     inline constexpr GLenum GlInt                    = 0x1404U;
@@ -202,6 +212,8 @@ namespace RHIOpenGL
     inline constexpr GLenum GlScissorTest            = 0x0C11U;
     inline constexpr GLenum GlFramebufferSrgb        = 0x8DB9U;
     inline constexpr GLenum GlMultisample            = 0x809DU;
+    inline constexpr GLenum GlSampleAlphaToCoverage  = 0x809EU;
+    inline constexpr GLenum GlSampleMask             = 0x8E51U;
 
     /* Query objects (core 4.6). */
     inline constexpr GLenum GlSamplesPassed        = 0x8914U;
@@ -231,30 +243,40 @@ namespace RHIOpenGL
     inline constexpr GLenum GlDontCare            = 0x110BU;
 
     /** INFO: Dynamic state entry point constants (core 4.6). */
-    inline constexpr GLenum GlBlendColorValue   = 0x8005U;
-    inline constexpr GLenum GlBlend             = 0x0BE2U;
-    inline constexpr GLenum GlDepthTest         = 0x0B71U;
-    inline constexpr GLenum GlStencilTest       = 0x0B90U;
-    inline constexpr GLenum GlPolygonOffsetFill = 0x8037U;
-    inline constexpr GLenum GlCullFace          = 0x0B44U;
-    inline constexpr GLenum GlFront             = 0x0404U;
-    inline constexpr GLenum GlBack              = 0x0405U;
-    inline constexpr GLenum GlFrontAndBack      = 0x0408U;
-    inline constexpr GLenum GlCw                = 0x0900U;
-    inline constexpr GLenum GlCcw               = 0x0901U;
-    inline constexpr GLenum GlZero              = 0U;
-    inline constexpr GLenum GlOne               = 0x0001U;
-    inline constexpr GLenum GlSrcAlpha          = 0x0302U;
-    inline constexpr GLenum GlOneMinusSrcAlpha  = 0x0303U;
-    inline constexpr GLenum GlDstColor          = 0x0306U;
-    inline constexpr GLenum GlOneMinusDstColor  = 0x0307U;
-    inline constexpr GLenum GlFuncAdd           = 0x8006U;
-    inline constexpr GLenum GlMin               = 0x8007U;
-    inline constexpr GLenum GlMax               = 0x8008U;
-    inline constexpr GLenum GlFuncSubtract      = 0x800AU;
-    inline constexpr GLenum GlFuncRevSubtract   = 0x800BU;
-    inline constexpr GLenum GlKeep              = 0x1E00U;
-    inline constexpr GLenum GlReplace           = 0x1E01U;
+    inline constexpr GLenum GlBlendColorValue    = 0x8005U;
+    inline constexpr GLenum GlBlend              = 0x0BE2U;
+    inline constexpr GLenum GlDepthTest          = 0x0B71U;
+    inline constexpr GLenum GlStencilTest        = 0x0B90U;
+    inline constexpr GLenum GlPolygonOffsetPoint = 0x2A01U;
+    inline constexpr GLenum GlPolygonOffsetLine  = 0x2A02U;
+    inline constexpr GLenum GlPolygonOffsetFill  = 0x8037U;
+    inline constexpr GLenum GlPoint              = 0x1B00U;
+    inline constexpr GLenum GlLine               = 0x1B01U;
+    inline constexpr GLenum GlFill               = 0x1B02U;
+    inline constexpr GLenum GlCullFace           = 0x0B44U;
+    inline constexpr GLenum GlFront              = 0x0404U;
+    inline constexpr GLenum GlBack               = 0x0405U;
+    inline constexpr GLenum GlFrontAndBack       = 0x0408U;
+    inline constexpr GLenum GlCw                 = 0x0900U;
+    inline constexpr GLenum GlCcw                = 0x0901U;
+    inline constexpr GLenum GlZero               = 0U;
+    inline constexpr GLenum GlOne                = 0x0001U;
+    inline constexpr GLenum GlSrcAlpha           = 0x0302U;
+    inline constexpr GLenum GlOneMinusSrcAlpha   = 0x0303U;
+    inline constexpr GLenum GlDstColor           = 0x0306U;
+    inline constexpr GLenum GlOneMinusDstColor   = 0x0307U;
+    inline constexpr GLenum GlFuncAdd            = 0x8006U;
+    inline constexpr GLenum GlMin                = 0x8007U;
+    inline constexpr GLenum GlMax                = 0x8008U;
+    inline constexpr GLenum GlFuncSubtract       = 0x800AU;
+    inline constexpr GLenum GlFuncRevSubtract    = 0x800BU;
+    inline constexpr GLenum GlKeep               = 0x1E00U;
+    inline constexpr GLenum GlReplace            = 0x1E01U;
+    inline constexpr GLenum GlIncrement          = 0x1E02U;
+    inline constexpr GLenum GlDecrement          = 0x1E03U;
+    inline constexpr GLenum GlInvert             = 0x150AU;
+    inline constexpr GLenum GlIncrementWrap      = 0x8507U;
+    inline constexpr GLenum GlDecrementWrap      = 0x8508U;
 
     using TGLGetString              = const GLubyte *( * )( GLenum );
     using TGLGetStringi             = const GLubyte *( * )( GLenum, GLuint );
@@ -352,10 +374,10 @@ namespace RHIOpenGL
     using TGLPixelStorei                    = void ( * )( GLenum, GLint );
 
     /* Draw commands (core 4.6). */
-    using TGLDrawArrays              = void ( * )( GLenum, GLint, GLsizei );
-    using TGLDrawElements            = void ( * )( GLenum, GLsizei, GLenum, const void * );
-    using TGLDrawArraysIndirect      = void ( * )( GLenum, const void * );
-    using TGLDrawElementsIndirect    = void ( * )( GLenum, GLenum, const void * );
+    using TGLDrawArraysInstancedBaseInstance = void ( * )( GLenum, GLint, GLsizei, GLsizei, GLuint );
+    using TGLDrawElementsInstancedBaseVertexBaseInstance =
+        void ( * )( GLenum, GLsizei, GLenum, const void *, GLsizei, GLint, GLuint );
+    using TGLMultiDrawArraysIndirect = void ( * )( GLenum, const void *, GLsizei, GLsizei );
     using TGLDispatchCompute         = void ( * )( GLuint, GLuint, GLuint );
     using TGLDispatchComputeIndirect = void ( * )( GLintptr );
 
@@ -383,7 +405,12 @@ namespace RHIOpenGL
     using TGLPolygonOffset          = void ( * )( GLfloat, GLfloat );
     using TGLCullFace               = void ( * )( GLenum );
     using TGLFrontFace              = void ( * )( GLenum );
-    using TGLStencilFunc            = void ( * )( GLenum, GLint, GLuint );
+    using TGLDepthFunc              = void ( * )( GLenum );
+    using TGLDepthMask              = void ( * )( GLboolean );
+    using TGLPolygonMode            = void ( * )( GLenum, GLenum );
+    using TGLStencilFuncSeparate    = void ( * )( GLenum, GLenum, GLint, GLuint );
+    using TGLStencilOpSeparate      = void ( * )( GLenum, GLenum, GLenum, GLenum );
+    using TGLSampleMaski            = void ( * )( GLuint, GLbitfield );
     using TGLGetBufferSubData       = void ( * )( GLenum, GLintptr, GLsizeiptr, void * );
     using TGLBindBuffer             = void ( * )( GLenum, GLuint );
     using TGLBlitFramebuffer        = void ( * )( GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum );
