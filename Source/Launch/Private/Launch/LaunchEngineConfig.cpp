@@ -64,7 +64,7 @@ Lumen::Launch::EngineConfigFromCommandLine ( const Int32 Argc, const AnsiChar *A
         for ( Int32 Index = 1; Index < Argc; ++Index )
         {
             const FStringView Argument = ( Argv[Index] != nullptr ) ? FStringView( Argv[Index] ) : FStringView();
-            if ( Argument == "--help" or Argument == "-h" )
+            if ( Argument == "--help" or Argument == "-h" or Argument == "--Help" )
             {
                 return LaunchCommandHelp( Argv[0] );
             }
