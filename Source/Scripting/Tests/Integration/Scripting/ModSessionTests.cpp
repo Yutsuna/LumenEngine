@@ -1,6 +1,7 @@
 /**
  * @file ModSessionTests.cpp
- * @brief One Lua mod in a whole headless engine: the game's world, the real console, the real input, unload and reload.
+ * @brief A whole headless engine driven from Lua: a mod in the game's world with the real console and the real input, and
+ *        the render settings typed in the console.
  */
 
 #include <Filesystem/File.hpp>
@@ -151,16 +152,31 @@ end
         TFunction<void( FGameModule &, UInt32 )> Step;
     };
 
+    /** @brief Whether this build has a console: without it (`enable_console`), these tests have nothing to type in. */
+    [[nodiscard]] Bool HasDevConsole () noexcept
+    {
+        return Algo::AnyOf( Runtime::GetEnginePlugins(), [] ( const Runtime::FEnginePluginDesc &InPlugin ) noexcept -> Bool
+        {
+            return InPlugin.Name == "DevConsole";
+        } );
+    }
+
+    /** @brief An engine without a window that ends by itself after InFrameCount frames, as fast as it can. */
+    [[nodiscard]] Runtime::FEngineConfig MakeHeadlessConfig ( const UInt64 InFrameCount ) noexcept
+    {
+        Runtime::FEngineConfig Config;
+        Config.RuntimeConfig.bHeadless      = true;
+        Config.RuntimeConfig.MaxFrames      = InFrameCount;
+        Config.RenderingConfig.MaxFrameRate = 0U;
+        return Config;
+    }
+
 } // namespace
 
 LUMEN_INTEGRATION_TEST( ModSession, AModPlaysInTheGameAndLeavesNothingBehind )
 {
-    /** NOTE: A build without the console has nothing to type in. */
     const Tests::FPluginScope Plugins{ true };
-    if ( not Algo::AnyOf( Runtime::GetEnginePlugins(), [] ( const Runtime::FEnginePluginDesc &InPlugin ) noexcept -> Bool
-    {
-        return InPlugin.Name == "DevConsole";
-    } ) )
+    if ( not HasDevConsole() )
     {
         return;
     }
@@ -169,11 +185,7 @@ LUMEN_INTEGRATION_TEST( ModSession, AModPlaysInTheGameAndLeavesNothingBehind )
     LUMEN_CHECK_HAS_VALUE( Files.AddFile( "Mods/Spheres/mod.toml", ModToml ) );
     LUMEN_CHECK_HAS_VALUE( Files.AddFile( "Mods/Spheres/Main.lua", ModScript ) );
 
-    Runtime::FEngineConfig Config;
-    Config.RuntimeConfig.bHeadless      = true;
-    Config.RuntimeConfig.MaxFrames      = 12ULL;
-    Config.RenderingConfig.MaxFrameRate = 0U;
-
+    const Runtime::FEngineConfig Config    = MakeHeadlessConfig( 12ULL );
     Runtime::FEngineConfig ScriptingConfig = Config;
     LUMEN_CHECK_HAS_VALUE( Parser::FromTOML( "[PluginConfigs.Scripting]\nModRoots = [\"Mods\"]\n", ScriptingConfig ) );
 
@@ -227,6 +239,64 @@ LUMEN_INTEGRATION_TEST( ModSession, AModPlaysInTheGameAndLeavesNothingBehind )
     LUMEN_CHECK_TRUE( Report.Failures.empty() );
     LUMEN_CHECK_TRUE( Report.Frame >= 9U );
     LUMEN_CHECK_EQ( AliveSpheres, 0 );
+}
+
+LUMEN_INTEGRATION_TEST( ConsoleSession, RenderSettingsAreReadAndChangedByName )
+{
+    const Tests::FPluginScope Plugins{ true };
+    if ( not HasDevConsole() )
+    {
+        return;
+    }
+
+    const auto Play = [] ( FGameModule &InGame, const UInt32 InFrame )
+    {
+        if ( InFrame != 2U )
+        {
+            return;
+        }
+
+        /**
+         * INFO: The configuration is what a session starts with; the console sees it before any is open.
+         */
+        LUMEN_CHECK_EQ( InGame.Type( "Lumen.Renderer.GetSettings().PathTracing.MaxBounces" ), FString( "5" ) );
+        LUMEN_CHECK_TRUE(
+            InGame.Type( "Lumen.Renderer.SetSettings { Image = { Exposure = 2 } }" ).contains( "No render session" ) );
+
+        LUMEN_CHECK_FALSE( InGame.Type( "World = Lumen.World.Find { Name = 'Main' }" ).starts_with( "ERROR: " ) );
+        const FString Opened = InGame.Type( "Session = Lumen.Renderer.OpenSession { World = World }" );
+        LUMEN_CHECK_MSG( not Opened.starts_with( "ERROR: " ), Opened );
+        LUMEN_CHECK_EQ( InGame.Type( "Lumen.Renderer.SetSettings { AntiAliasing = { Method = 'TAA' }, "
+                                     "PathTracing = { Denoise = { PassCount = 2 } } }.AntiAliasing.Method" ),
+                        FString( "TAA" ) );
+        LUMEN_CHECK_EQ( InGame.Type( "Lumen.Renderer.GetSettings().PathTracing.Denoise.PassCount" ), FString( "2" ) );
+        LUMEN_CHECK_EQ( InGame.Type( "Lumen.Renderer.GetSettings().PathTracing.MaxBounces" ), FString( "5" ) );
+
+        const FString Unknown = InGame.Type( "Lumen.Renderer.SetSettings { PathTracing = { MaxBounce = 4 } }" );
+        LUMEN_CHECK_MSG( Unknown.starts_with( "ERROR: " ) and Unknown.contains( "MaxBounce" ), Unknown );
+        const FString OutOfRange = InGame.Type( "Lumen.Renderer.SetSettings { PathTracing = { MaxBounces = 40 } }" );
+        LUMEN_CHECK_MSG( OutOfRange.starts_with( "ERROR: " ) and OutOfRange.contains( "[1, 32]" ), OutOfRange );
+        LUMEN_CHECK_EQ( InGame.Type( "Lumen.Renderer.GetSettings().PathTracing.MaxBounces" ), FString( "5" ) );
+        LUMEN_CHECK_FALSE( InGame.Type( "Session:Reset()" ).starts_with( "ERROR: " ) );
+    };
+
+    Runtime::FEngineConfig Config                          = MakeHeadlessConfig( 4ULL );
+    Config.RenderingConfig.Settings.PathTracing.MaxBounces = 5U;
+
+    FSessionReport Report;
+    {
+        Runtime::FEngineRuntime Engine{ Config };
+        Runtime::FEngineBus &Bus = Engine.GetBus();
+        LUMEN_CHECK_HAS_VALUE( Engine.AddModule( MakeUnique<Scripting::FScriptingModule>( Bus, Config ) ) );
+        LUMEN_CHECK_HAS_VALUE( Engine.AddModule( MakeUnique<FGameModule>( Bus, Report, Play ) ) );
+        const auto Ran = Engine.Run();
+        LUMEN_CHECK_MSG( Ran.HasValue(), Ran ? "" : Ran.Error().Message.c_str() );
+    }
+    if ( Report.Assertion )
+    {
+        std::rethrow_exception( Report.Assertion );
+    }
+    LUMEN_CHECK_TRUE( Report.Frame >= 2U );
 }
 
 } // namespace Lumen

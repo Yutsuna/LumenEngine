@@ -580,6 +580,32 @@ LUMEN_TEST( ModManager, NewCreatesTheModFromTheTemplateAndLoadsIt )
     static_cast<void>( Disk.DeleteDirectory( Root, true ) );
 }
 
+LUMEN_TEST( ModManager, WithoutConfiguredRootsAGameOnlySeesItsOwnMods )
+{
+    const auto Shared = Filesystem::GetExecutableDirectory();
+    const auto Own    = Filesystem::GetExecutableResourceDirectory();
+    LUMEN_CHECK_TRUE( Shared.HasValue() and Own.HasValue() );
+
+    /** NOTE: Every game of a build tree has the same executable directory. */
+    Filesystem::FMemoryFileSystem Files;
+    LUMEN_CHECK_HAS_VALUE( Files.AddFile( ( *Own / "Mods/Mine/mod.toml" ).ToString(), ModToml( "Mine" ) ) );
+    LUMEN_CHECK_HAS_VALUE(
+        Files.AddFile( ( *Shared / "OtherGame.resources/Mods/Theirs/mod.toml" ).ToString(), ModToml( "Theirs" ) ) );
+    LUMEN_CHECK_HAS_VALUE( Files.AddFile( ( *Shared / "Mods/Nobodys/mod.toml" ).ToString(), ModToml( "Nobodys" ) ) );
+
+    const Runtime::FEngineConfig Config;
+    Runtime::FEngineBus Bus;
+    Scripting::FScriptingModule Module( Bus, Config, Files );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    const auto Listed = Bus.Request( Topics::Mod::List, Scripting::FModEmptyQuery{} );
+    Module.OnStop();
+
+    LUMEN_CHECK_HAS_VALUE( Listed );
+    LUMEN_CHECK_TRUE( Listed->Issues.empty() );
+    LUMEN_CHECK_EQ( Listed->Mods.size(), 1ULL );
+    LUMEN_CHECK_EQ( Listed->Mods[0].Name, FString( "Mine" ) );
+}
+
 LUMEN_TEST( ModManager, ModsLoadByHandWhenTheStartLoadIsOff )
 {
     FModEngine World( 6ULL, false );
