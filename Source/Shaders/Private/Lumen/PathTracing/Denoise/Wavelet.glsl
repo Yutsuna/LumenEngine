@@ -25,9 +25,6 @@ const float WaveletPlaneFootprints = 4.0;
 const float WaveletMinLuminanceTolerance = 1.0e-4;
 /** Smallest weight of a texel that counts as a neighbour on the same surface when measuring the noise. */
 const float SpreadMinWeight = 0.05;
-/** Weights of a tap along one axis: at the centre, and one step away. */
-const float WaveletCenterWeight = 0.5;
-const float WaveletSideWeight   = 0.25;
 /** Sentinel for "no tap has contributed yet" (a luminance is always non-negative). */
 const float WaveletNoLuminance = -1.0;
 
@@ -254,7 +251,7 @@ vec4 FilterWavelet ( const FWaveletPass InPass, const ivec2 InPixel, const int I
      * INFO: Seed with the centre so the loop below only handles the 8 neighbours.
      */
 
-    float TotalWeight = bEmpty ? 0.0 : WaveletCenterWeight * WaveletCenterWeight;
+    float TotalWeight = bEmpty ? 0.0 : TentWeight3x3( ivec2( 0 ) );
     vec3 Lighting     = bEmpty ? vec3( 0.0 ) : Center.rgb * TotalWeight;
     float Variance    = CenterVariance * TotalWeight * TotalWeight;
     for ( int OffsetY = -1; OffsetY <= 1; OffsetY++ )
@@ -269,8 +266,7 @@ vec4 FilterWavelet ( const FWaveletPass InPass, const ivec2 InPixel, const int I
             const vec4 Tap         = LoadWindowLighting( Index );
             const vec4 TapSurface  = WindowSurface[Index];
             const vec2 Offset      = vec2( OffsetX, OffsetY ) * float( InPass.Spacing * InPass.Pitch );
-            const float Kernel     = ( OffsetX == 0 ? WaveletCenterWeight : WaveletSideWeight ) *
-                                     ( OffsetY == 0 ? WaveletCenterWeight : WaveletSideWeight );
+            const float Kernel     = TentWeight3x3( ivec2( OffsetX, OffsetY ) );
             const float Difference = TangentPlaneDistance( Plane, Offset, TapSurface.w ) +
                                      abs( Luminance( Tap.rgb ) - CenterLuminance ) * InverseTolerance;
             const bool bUsable     = TapSurface.w > 0.0 && HasLighting( Tap );

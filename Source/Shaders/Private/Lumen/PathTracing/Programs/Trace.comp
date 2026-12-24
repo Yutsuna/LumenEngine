@@ -23,7 +23,6 @@
 
 #include <Lumen/PathTracing/Integrator/Camera.glsl>
 #include <Lumen/PathTracing/Integrator/PathIntegrator.glsl>
-#include <Lumen/PathTracing/Integrator/PrimarySurface.glsl>
 #include <Lumen/PathTracing/Integrator/SurfaceMatch.glsl>
 #include <Lumen/PathTracing/Storage/HistoryRecord.glsl>
 #include <Lumen/PathTracing/Storage/ShownLighting.glsl>
@@ -164,7 +163,7 @@ void main ()
     }
 
     FRng Rng       = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
-    const FRay Ray = GeneratePrimaryRay( vec2( Pixel ) + PrimaryRayOffset( Rng ) );
+    const FRay Ray = GenerateSamplePrimaryRay( Pixel, Rng );
     FFirstHit FirstHit;
     const vec3 Radiance = PathTraceRadiance( Ray, PicksSunFirst( Colour ), Rng, FirstHit );
 
@@ -206,7 +205,7 @@ void main ()
     Record = AddSample( Record, Sample );
     imageStore( History, HistoryTexel, PackHistory( Record ) );
 
-    vec4 Lighting = MakeLighting( Record.Color, Record.Deviation / sqrt( Record.Count ), Record.Count );
+    vec4 Lighting = MakeLighting( Record.Color, HistoryMeanDeviation( Record ), Record.Count );
     if ( bSmooth && HasLighting( Smoothed ) )
     {
         Lighting = BlendSmoothedLighting( Smoothed, Record, Sample );

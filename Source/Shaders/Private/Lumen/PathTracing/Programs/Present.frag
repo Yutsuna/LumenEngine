@@ -6,6 +6,7 @@
 #version 460 core
 
 #include <Lumen/Color/Display.glsl>
+#include <Lumen/Core/Math.glsl>
 
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 
@@ -32,8 +33,8 @@ const int NeighbourNormalTolerance = 8;
  */
 bool IsSameSurface ( const uint InLeft, const uint InRight )
 {
-    const ivec2 Left       = ivec2( InLeft & 0xFFu, ( InLeft >> 8u ) & 0xFFu );
-    const ivec2 Right      = ivec2( InRight & 0xFFu, ( InRight >> 8u ) & 0xFFu );
+    const ivec2 Left       = SurfaceGuideNormalBytes( InLeft );
+    const ivec2 Right      = SurfaceGuideNormalBytes( InRight );
     const float LeftDepth  = SurfaceGuideDepth( InLeft );
     const float RightDepth = SurfaceGuideDepth( InRight );
     return ( ( InLeft ^ InRight ) & SurfaceGuideOtherFace ) == 0u &&
@@ -54,8 +55,8 @@ vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLig
         return InLighting;
     }
 
-    vec3 Sum          = InLighting * 0.25;
-    float TotalWeight = 0.25;
+    vec3 Sum          = InLighting * TentWeight3x3( ivec2( 0 ) );
+    float TotalWeight = TentWeight3x3( ivec2( 0 ) );
     for ( int Tap = 0; Tap < 9; Tap++ )
     {
         const ivec2 Offset = ivec2( Tap % 3, Tap / 3 ) - 1;
@@ -65,7 +66,7 @@ vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLig
         {
             continue;
         }
-        const float Weight = ( Offset.x == 0 ? 0.5 : 0.25 ) * ( Offset.y == 0 ? 0.5 : 0.25 );
+        const float Weight = TentWeight3x3( Offset );
         Sum += max( texelFetch( Lighting, Texel, 0 ).rgb, vec3( 0.0 ) ) * Weight;
         TotalWeight += Weight;
     }

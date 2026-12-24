@@ -55,7 +55,7 @@ vec2 PrimaryRayOffset ( inout FRng InOutRng )
     {
         return Random;
     }
-    return vec2( ( Frame.Integrator.SampleIndex * MovingOffsetStep ) >> 8u ) * ( 1.0 / 16777216.0 );
+    return HashToUnitFloat2( Frame.Integrator.SampleIndex * MovingOffsetStep );
 }
 
 /* */
@@ -121,6 +121,30 @@ FRay GeneratePrimaryRay ( const vec2 InPixelPosition )
 {
     const vec3 Direction = normalize( CameraDepthDirection( InPixelPosition, Frame.Camera.Forward, Frame.Camera.Right ) );
     return MakeRay( Frame.Camera.Position, Direction, Frame.Integrator.RayEpsilon, LUMEN_FAR_DISTANCE );
+}
+
+/* */
+
+/**
+ * @brief Jittered primary ray of a pixel for the current sample index, drawn from InOutRng; OutJitter receives the
+ *        sub-pixel offset drawn. Every kernel that works on a pixel's primary ray draws it through this call from
+ *        the same seed so they all follow the same ray.
+ */
+FRay GenerateSamplePrimaryRay ( const ivec2 InPixel, inout FRng InOutRng, out vec2 OutJitter )
+{
+    OutJitter = PrimaryRayOffset( InOutRng );
+    return GeneratePrimaryRay( vec2( InPixel ) + OutJitter );
+}
+
+/* */
+
+/**
+ * @brief Same jittered primary ray of a pixel when the caller does not need the sub-pixel offset.
+ */
+FRay GenerateSamplePrimaryRay ( const ivec2 InPixel, inout FRng InOutRng )
+{
+    vec2 UnusedJitter;
+    return GenerateSamplePrimaryRay( InPixel, InOutRng, UnusedJitter );
 }
 
 /* */

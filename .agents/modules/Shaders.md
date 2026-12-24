@@ -104,6 +104,25 @@ The C++ values come from `Renderer/Lighting/` (`modules/Renderer.md`).
   that is not finite shows black. Every technique
   ends with it, so the same radiance shows as the same colour.
 
+**Single source of truth for shared helpers (do not re-inline them locally):**
+
+- `Core/Math.glsl`: `Square`, `Pow5`, `Saturate` (float/vec3), `MaxComponent` (vec3/uvec3), `TentWeight3x3` (the one
+  3x3 tent kernel shared by `Denoise/Wavelet.glsl` and the path tracing `Present.frag` blend), `IsFinite`, `SafeNormalize`,
+  `SafeInverse`, `BuildOrthonormalBasis`. Prefer these over hand-written `max( max( r, g ), b )` or `clamp( ..., 0.0, 1.0 )`.
+- `Random/Pcg.glsl`: `HashToUnitFloat` / `HashToUnitFloat2` are the only conversion of 24 high bits to `[0, 1)`
+  (`>> 8u` times `2^-24`); `RngNextFloat` uses them too.
+- `Color/SharedExponent.glsl`: both pack formats round mantissas through `SharedExponentMantissa` (single retry on
+  rounding overflow; the 9-bit retry is required even though `Color` is pre-clamped — never delete it).
+- `Integrator/Camera.glsl` `GenerateSamplePrimaryRay`: any PT kernel that traces a pixel's jittered primary ray must
+  draw it through this function from `RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) )`, so `Trace`, `Reproject`
+  and `Compose` follow the exact same ray and random stream.
+- `Lighting/EmissiveLights.glsl` `EmissiveLightPdf` is the single emitter PDF formula used both by `SampleEmissiveLight`
+  and by MIS (`DirectLighting.glsl`). `Storage/SurfaceGuide.glsl` owns the guide bit layout (`SurfaceGuideNormalBytes`
+  for raw byte comparisons, `SurfaceGuideNormal`/`SurfaceGuideDepth` otherwise).
+- Include hygiene: include only the headers whose symbols the file itself names, and never re-include a header already
+  pulled in transitively. Interface headers `Layout/FrameParams.glsl` and `Layout/SceneBuffers.glsl` remain the
+  exception, included by each stage root exactly once under the include-once-per-stage rule above.
+
 ## Overlay program
 
 `Private/Lumen/Overlay/` holds the 2D overlay program of the `UI` plugin: `Layout/Frame.glsl` (attribute
@@ -151,6 +170,9 @@ directory scan from `modules/UI.md`; no C++ names a file of it.
 - `Tests/Functional/Shaders/ForwardGlslTests.cpp` (`Shaders` suite):
   reads the packaged `Forward.glsl` beside the test binary and pins define and
   member order plus the no-`#version` rule.
+- `Tests/Functional/Shaders/SharedLibraryTests.cpp` (`Shaders` suite): scans by directory every subdirectory of the
+  packaged `<test-exe>/Lumen/` except `PathTracing` (no hardcoded library list), checking recursively that no file
+  references `Lumen/PathTracing/` or `LUMEN_PT_`. Never narrow it back to a fixed list of directory names.
 - `ShaderCompiler`'s `ForwardShaderContractTests.cpp` compiles the real header
   and the real example program (virtual-include and search-root paths) and
   pins reflected offsets 0/64/128 and the 192-byte inline block.

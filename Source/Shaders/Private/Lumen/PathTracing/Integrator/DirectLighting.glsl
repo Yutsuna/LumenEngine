@@ -18,9 +18,7 @@
 #include <Lumen/Material/Bsdf.glsl>
 #include <Lumen/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Lighting/EmissiveLights.glsl>
-#include <Lumen/PathTracing/Scene/Bvh.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
-#include <Lumen/PathTracing/Scene/Surface.glsl>
 
 /**
  * @brief Probability that next-event estimation samples the sun rather than an emitter.

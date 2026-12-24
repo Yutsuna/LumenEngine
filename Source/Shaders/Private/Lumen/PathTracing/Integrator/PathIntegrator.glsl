@@ -13,13 +13,11 @@
 
 #include <Lumen/Lighting/LightSample.glsl>
 #include <Lumen/Lighting/Sky.glsl>
-#include <Lumen/Lighting/Sun.glsl>
 #include <Lumen/Material/Bsdf.glsl>
 #include <Lumen/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Integrator/Camera.glsl>
 #include <Lumen/PathTracing/Integrator/DirectLighting.glsl>
 #include <Lumen/PathTracing/Integrator/PrimarySurface.glsl>
-#include <Lumen/PathTracing/Lighting/EmissiveLights.glsl>
 #include <Lumen/PathTracing/Scene/Bvh.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
@@ -69,9 +67,13 @@ struct FPath
  */
 vec3 ClampIndirectContribution ( const vec3 InContribution, const uint InBounce )
 {
-    if ( InBounce == 0u || !IsFinite( InContribution ) )
+    if ( !IsFinite( InContribution ) )
     {
-        return IsFinite( InContribution ) ? InContribution : vec3( 0.0 );
+        return vec3( 0.0 );
+    }
+    if ( InBounce == 0u )
+    {
+        return InContribution;
     }
     const float ContributionLuminance = Luminance( InContribution );
     if ( ContributionLuminance > Frame.Integrator.MaxRadiance )
