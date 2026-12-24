@@ -189,3 +189,11 @@ Lumen::Float32 Lumen::Lighting::EstimateEnvironmentExposure ( const FEnvironment
     }
     return Maths::Clamp( AutoExposureKey / LightLevel, AutoExposureMin, AutoExposureMax );
 }
+
+/* */
+
+Lumen::Float32 Lumen::Lighting::ResolveExposure ( const FImageSettings &InImage,
+                                                  const FEnvironmentParams &InEnvironment ) noexcept
+{
+    return InImage.Exposure * ( InImage.bAutoExposure ? EstimateEnvironmentExposure( InEnvironment ) : 1.0F );
+}

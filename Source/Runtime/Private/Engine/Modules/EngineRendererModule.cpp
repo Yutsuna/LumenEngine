@@ -393,6 +393,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
      * INFO: A session that may draw the raster technique compiles its programs here too, so that a broken one fails
      *       the open by name. Without a shader provider such a session only has the forward pass of its materials.
      */
+    FRenderRasterShaderSet RasterShaders;
     if ( Contains( Allowed, ERenderTechnique::Raster ) and ShaderProvider != nullptr )
     {
         const FRasterShaderSetResult Loaded = ShaderProvider->GetRasterShaderSet();
@@ -400,6 +401,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         {
             return RendererFailure( ERendererError::ShaderFailed, Loaded.Error().Message );
         }
+        RasterShaders = **Loaded;
     }
 
     FRenderPathTracingShaderSet PathTracingShaders;
@@ -492,6 +494,7 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
             },
         .Feature            = InDesc.Feature,
         .PathTracingShaders = std::move( PathTracingShaders ),
+        .RasterShaders      = std::move( RasterShaders ),
         .PostFeatures       = std::move( SessionPostFeatures ),
         .AllowedTechniques  = Allowed,
     };

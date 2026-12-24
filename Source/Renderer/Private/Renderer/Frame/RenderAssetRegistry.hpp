@@ -32,21 +32,23 @@ namespace RHI
 
 /**
  * @struct FRenderGeometryVertex
- * @brief One interleaved vertex as uploaded at registration: position, then color.
- * @details The single layout shared by the asset registry (upload) and the built-in forward
- *          pass (pipeline vertex layout), so stride and attribute offsets cannot drift apart.
+ * @brief One interleaved vertex as uploaded at registration: position, color, then normal.
+ * @details The single layout shared by the asset registry (upload) and the built-in raster
+ *          passes (pipeline vertex layouts), so stride and attribute offsets cannot drift apart.
  */
 struct FRenderGeometryVertex final
 {
     Maths::FVec3f Position;
     Maths::FVec3f Color;
+    Maths::FVec3f Normal;
 };
 
 static_assert( Concepts::CTriviallyCopyable<FRenderGeometryVertex>, "Uploaded vertices must be trivially copyable." );
 static_assert( std::is_standard_layout_v<FRenderGeometryVertex>, "Uploaded vertices must be standard layout (offsetof-keyed)." );
-static_assert( sizeof( FRenderGeometryVertex ) == 2U * sizeof( Maths::FVec3f ), "Uploaded vertices must not carry padding." );
+static_assert( sizeof( FRenderGeometryVertex ) == 3U * sizeof( Maths::FVec3f ), "Uploaded vertices must not carry padding." );
 static_assert( offsetof( FRenderGeometryVertex, Position ) == 0U, "Position must lead the uploaded vertex." );
 static_assert( offsetof( FRenderGeometryVertex, Color ) == sizeof( Maths::FVec3f ), "Color must follow Position tightly." );
+static_assert( offsetof( FRenderGeometryVertex, Normal ) == 2U * sizeof( Maths::FVec3f ), "Normal must follow Color tightly." );
 
 /**
  * @struct FRenderGeometryAsset

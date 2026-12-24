@@ -155,9 +155,6 @@ namespace PathTracing
 
         FPTAccumulationTargets ( FPTTargetLayout InLayout, const RHI::FRHIExtent3D &InInternalExtent ) noexcept;
 
-        [[nodiscard]] static RHI::FRHIExtent3D ComputeInternalExtent ( const RHI::FRHIExtent3D &InOutputExtent,
-                                                                       Float32 InRenderScale ) noexcept;
-
         [[nodiscard]] static RHI::FRHIExtent3D ComputeSlotExtent ( const RHI::FRHIExtent3D &InInternalExtent ) noexcept;
 
         [[nodiscard]] static TExpected<FRenderPassTarget, FRendererError>

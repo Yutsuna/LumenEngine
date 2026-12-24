@@ -16,6 +16,7 @@
 #include <Renderer/Execution/RenderTarget.hpp>
 #include <Renderer/Execution/Renderer.hpp>
 #include <Renderer/PathTracing/RenderPathTracingPass.hpp>
+#include <Renderer/Raster/RenderRasterPass.hpp>
 
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
@@ -37,6 +38,7 @@ public:
     TOptional<FRenderPresenter> Presenter;
     TOptional<FRenderReadback> Readback;
     TOptional<FRenderForwardPass> ForwardPass;
+    TOptional<FRenderRasterPass> RasterPass;
     TOptional<FRenderPathTracingPass> PathTracingPass;
 
 public:

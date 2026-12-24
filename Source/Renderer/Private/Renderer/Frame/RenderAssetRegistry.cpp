@@ -47,6 +47,35 @@ Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) no
 
 /* */
 
+/**
+ * @brief One normal per position, for a geometry that brings none: the area-weighted mean of the faces around it.
+ * @details A position no face of non-zero area uses keeps a zero normal; the shading falls back to the face it draws.
+ */
+Lumen::TVector<Lumen::Maths::FVec3f> DeriveNormals ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
+{
+    Lumen::TVector<Lumen::Maths::FVec3f> Normals( InDesc.Positions.size(), Lumen::Maths::FVec3f{} );
+    for ( Lumen::USize Corner = 0ULL; Corner + 2ULL < InDesc.Indices.size(); Corner += 3ULL )
+    {
+        const Lumen::UInt32 First  = InDesc.Indices[Corner];
+        const Lumen::UInt32 Second = InDesc.Indices[Corner + 1ULL];
+        const Lumen::UInt32 Third  = InDesc.Indices[Corner + 2ULL];
+
+        /** INFO: The length of the cross product is twice the area, which weights the face. */
+        const Lumen::Maths::FVec3f Face =
+            ( InDesc.Positions[Second] - InDesc.Positions[First] ).Cross( InDesc.Positions[Third] - InDesc.Positions[First] );
+        Normals[First]  = Normals[First] + Face;
+        Normals[Second] = Normals[Second] + Face;
+        Normals[Third]  = Normals[Third] + Face;
+    }
+    for ( Lumen::Maths::FVec3f &Normal : Normals )
+    {
+        Normal = Normal.NormalizeOr( Lumen::Maths::FVec3f{} );
+    }
+    return Normals;
+}
+
+/* */
+
 /** @brief Stages geometry through one copy submission and returns the resulting asset. */
 Lumen::TExpected<Lumen::FRenderGeometryAsset, Lumen::RHI::FRHIError>
 CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
@@ -71,9 +100,14 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     const Lumen::RHI::FRHIUploadAllocation &Allocation = UploadRange.GetAllocation();
 
     /**
-     * INFO: Interleave positions and colors into the uploaded vertex layout; a colorless
-     *       descriptor uploads one white color per position.
+     * INFO: Interleave positions, colors and normals into the uploaded vertex layout; a colorless
+     *       descriptor uploads one white color per position, one without normals derives them.
      */
+
+    const Lumen::TVector<Lumen::Maths::FVec3f> Derived =
+        InDesc.Normals.empty() ? DeriveNormals( InDesc ) : Lumen::TVector<Lumen::Maths::FVec3f>{};
+    const Lumen::TSpan<const Lumen::Maths::FVec3f> Normals =
+        InDesc.Normals.empty() ? Lumen::TSpan<const Lumen::Maths::FVec3f>{ Derived.data(), Derived.size() } : InDesc.Normals;
 
     Lumen::FRenderGeometryVertex *Vertices = reinterpret_cast<Lumen::FRenderGeometryVertex *>( Allocation.MappedData.data() );
     for ( Lumen::USize Index = 0ULL; Index < InDesc.Positions.size(); ++Index )
@@ -81,6 +115,7 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
         Vertices[Index] = Lumen::FRenderGeometryVertex{
             .Position = InDesc.Positions[Index],
             .Color    = InDesc.Colors.empty() ? Lumen::Maths::FVec3f{ 1.0F } : InDesc.Colors[Index],
+            .Normal   = Normals[Index],
         };
     }
     std::memcpy( Allocation.MappedData.data() + static_cast<Lumen::USize>( InVertexBytes ), InDesc.Indices.data(),

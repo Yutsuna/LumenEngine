@@ -134,4 +134,12 @@ private:
     UInt64 Revision     = 1ULL;
 };
 
+/**
+ * @brief Transform a proxy is drawn with this frame, the same rule for every technique.
+ * @return Empty when the proxy or its transform is hidden; GraphFailed when the snapshot holds no transform for a visible
+ *         proxy, which means the frame and the proxy registry disagree.
+ */
+[[nodiscard]] TExpected<TOptional<FRenderTransformRecord>, FRendererError>
+ResolveVisibleTransform ( const FRenderSnapshotView &InSnapshot, const FRenderProxyEntry &InProxy ) noexcept;
+
 } // namespace Lumen

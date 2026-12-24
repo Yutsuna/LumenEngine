@@ -60,7 +60,7 @@ Lumen::FRenderForwardPass::Create ( RHI::IRHIDevice &InDevice, const FRenderShad
 
     const TSharedPtr<const FRenderShaderSet> DefaultShaderSet = MakeShared<const FRenderShaderSet>( InShaders );
     FRenderForwardPass Pass( DefaultShaderSet );
-    LUMEN_TRY( Pass.GetOrCreatePipeline( InDevice, DefaultShaderSet, ERenderCullMode::Back, true ) );
+    LUMEN_TRY( Pass.GetOrCreatePipeline( InDevice, DefaultShaderSet, ERenderCullMode::Back, false, true ) );
     return Pass;
 }
 
@@ -70,7 +70,8 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError>
 Lumen::FRenderForwardPass::Record ( RHI::IRHICommandList &InCommandList,
                                     RHI::IRHIDevice &InDevice,
                                     const FRenderFrameInput &InFrame,
-                                    const FRendererAssets &InAssets ) noexcept
+                                    const FRendererAssets &InAssets,
+                                    const TSharedPtr<RHI::IRHITextureView> &InSceneDepth ) noexcept
 {
     /**
      * INFO: Resolve the target barrier plan once, then emit begin, draws, and end in order.
@@ -80,8 +81,8 @@ Lumen::FRenderForwardPass::Record ( RHI::IRHICommandList &InCommandList,
      */
 
     LUMEN_EXPECT( Plan, BarrierCache.GetOrResolve( InFrame.Texture ) );
-    LUMEN_TRY( BeginPass( InCommandList, InFrame, *Plan ) );
-    LUMEN_EXPECT( DrawCount, RecordVisibleProxies( InCommandList, InDevice, InFrame, InAssets ) );
+    LUMEN_TRY( BeginPass( InCommandList, InFrame, *Plan, InSceneDepth ) );
+    LUMEN_EXPECT( DrawCount, RecordVisibleProxies( InCommandList, InDevice, InFrame, InAssets, InSceneDepth.IsValid() ) );
     LUMEN_TRY( EndPass( InCommandList, *Plan ) );
     return DrawCount;
 }
@@ -162,7 +163,8 @@ Lumen::FRenderForwardPass::CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
                                                     const TSharedRef<RHI::IRHIShader> &InVertexShader,
                                                     const TSharedRef<RHI::IRHIShader> &InPixelShader,
                                                     const TSharedRef<RHI::IRHIPipelineLayout> &InLayout,
-                                                    const ERenderCullMode InCull ) noexcept
+                                                    const ERenderCullMode InCull,
+                                                    const Bool bInSceneDepth ) noexcept
 {
     /**
      * INFO: Describe the fixed forward pipeline: one vertex buffer, triangle list, one color
@@ -190,6 +192,11 @@ Lumen::FRenderForwardPass::CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
     PipelineDesc.Rasterizer.FrontFace = RHI::ERHIFrontFace::CounterClockwise;
     LUMEN_EXPECT_INTO( PipelineDesc.Rasterizer.Cull, ToRHI( InCull ) );
     PipelineDesc.ColorFormats.push_back( RHI::ERHIFormat::RGBA8Unorm );
+    if ( bInSceneDepth )
+    {
+        LUMEN_EXPECT_INTO( PipelineDesc.DepthStencil, ToRHI( SceneDepthState ) );
+        LUMEN_EXPECT_INTO( PipelineDesc.DepthStencilFormat, ToRHI( SceneDepthState.Format ) );
+    }
 
     LUMEN_EXPECT( CreatedPipeline, InDevice.CreateGraphicsPipeline( PipelineDesc ) );
     return CreatedPipeline;
@@ -201,6 +208,7 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipeline>, Lumen::FRendererEr
 Lumen::FRenderForwardPass::GetOrCreatePipeline ( RHI::IRHIDevice &InDevice,
                                                  const TSharedPtr<const FRenderShaderSet> &InShaderSet,
                                                  const ERenderCullMode InCull,
+                                                 const Bool bSceneDepth,
                                                  const Bool bPinned ) noexcept
 {
     /**
@@ -209,7 +217,7 @@ Lumen::FRenderForwardPass::GetOrCreatePipeline ( RHI::IRHIDevice &InDevice,
      *       outlives the stack frame that created it.
      */
 
-    const FForwardPipelineKey Key{ .ShaderSet = InShaderSet.Get(), .Cull = InCull };
+    const FForwardPipelineKey Key{ .ShaderSet = InShaderSet.Get(), .Cull = InCull, .bSceneDepth = bSceneDepth };
     for ( FForwardPipelineEntry &Entry : PipelineCache )
     {
         if ( Entry.Key == Key )
@@ -241,7 +249,7 @@ Lumen::FRenderForwardPass::GetOrCreatePipeline ( RHI::IRHIDevice &InDevice,
                                                             .Bytecode            = InShaderSet->PixelBytecode,
                                                             .InlineConstantBytes = InShaderSet->InlineConstantBytes } ) );
     LUMEN_EXPECT( Layout, CreatePipelineLayout( InDevice, InShaderSet->InlineConstantBytes ) );
-    LUMEN_EXPECT( CreatedPipeline, CreateGraphicsPipeline( InDevice, VertexShader, PixelShader, Layout, InCull ) );
+    LUMEN_EXPECT( CreatedPipeline, CreateGraphicsPipeline( InDevice, VertexShader, PixelShader, Layout, InCull, bSceneDepth ) );
 
     PipelineCache.push_back( FForwardPipelineEntry{ .Key          = Key,
                                                     .ShaderSet    = InShaderSet,
@@ -297,8 +305,11 @@ Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteWorldInlineConstants ( 
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::BeginPass (
-    RHI::IRHICommandList &InCommandList, const FRenderFrameInput &InFrame, const FRenderBarrierCache::FPlan &InPlan ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderForwardPass::BeginPass ( RHI::IRHICommandList &InCommandList,
+                                       const FRenderFrameInput &InFrame,
+                                       const FRenderBarrierCache::FPlan &InPlan,
+                                       const TSharedPtr<RHI::IRHITextureView> &InSceneDepth ) noexcept
 {
     /**
      * INFO: Record the target barriers scheduled before the pass.
@@ -314,6 +325,13 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::BeginPa
      */
 
     SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
+    RenderingDesc.DepthStencilAttachment = {};
+    if ( InSceneDepth.IsValid() )
+    {
+        RenderingDesc.ColorAttachments.front().LoadOp   = RHI::ERHIRenderingLoadOp::Load;
+        RenderingDesc.DepthStencilAttachment.View       = InSceneDepth;
+        RenderingDesc.DepthStencilAttachment.ClearValue = RHI::FRHIDepthStencilClearValue{ .Depth = SceneDepthClear };
+    }
     LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
     return {};
 }
@@ -324,7 +342,8 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
     ( RHI::IRHICommandList &InCommandList,
       RHI::IRHIDevice &InDevice,
       const FRenderFrameInput &InFrame,
-      const FRendererAssets &InAssets ) noexcept
+      const FRendererAssets &InAssets,
+      const Bool bInSceneDepth ) noexcept
 {
     /**
      * INFO: Draw visible proxies, resolving geometry and material separately. A missing
@@ -339,7 +358,18 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
 
     for ( const FRenderProxyEntry &Proxy : InAssets.GetEntries() )
     {
-        if ( not HasAnyFlags( Proxy.Flags, ERenderMeshFlags::Visible ) )
+        LUMEN_EXPECT( Transform, ResolveVisibleTransform( InFrame.Snapshot, Proxy ) );
+        if ( not Transform )
+        {
+            continue;
+        }
+
+        /**
+         * INFO: Over a drawn scene only the materials that bring shaders are left to draw.
+         */
+
+        const FRenderMaterialAsset *Material = InAssets.FindMaterial( Proxy.MaterialId );
+        if ( bInSceneDepth and ( Material == nullptr or not Material->Shaders.IsValid() ) )
         {
             continue;
         }
@@ -360,13 +390,10 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
             LastMissingGeometry.Reset();
         }
 
-        const FRenderMaterialAsset *Material = InAssets.FindMaterial( Proxy.MaterialId );
-
         /**
-         * INFO: A surface material carries data, not shaders. Under Raster it deliberately uses the
-         *       pinned session-default pipeline (no BaseColor tint yet); its authored culling is
-         *       ignored until a raster constant path exists. Without this branch the null shader
-         *       set would be dereferenced by GetOrCreatePipeline.
+         * INFO: A surface material carries data, not shaders. Without raster programs it uses the
+         *       pinned session-default pipeline, with no BaseColor tint and no authored culling.
+         *       Without this branch the null shader set would be dereferenced by GetOrCreatePipeline.
          */
 
         const Bool bSurfaceMaterial = Material != nullptr and not Material->Shaders.IsValid();
@@ -419,23 +446,13 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
         }
 
         /**
-         * INFO: The synced proxy index addresses this frame's snapshot; a missing transform is
-         *       an internal inconsistency, reported instead of drawing at the origin.
-         */
-
-        const TOptional<FRenderTransformRecord> Transform = InFrame.Snapshot.GetTransform( Proxy.TransformIndex );
-        if ( not Transform or Transform->ProxyId != Proxy.ProxyId ) [[unlikely]]
-        {
-            return RendererFailure( ERendererError::GraphFailed, "A visible proxy has no transform in the current snapshot." );
-        }
-
-        /**
          * INFO: A surface resolves to the pinned (default set, Back) key, a guaranteed cache hit:
          *       no pipeline is created and no null shader set is ever dereferenced.
          */
 
-        LUMEN_EXPECT( Pipeline, bSurfaceMaterial ? GetOrCreatePipeline( InDevice, DefaultShaderSet, ERenderCullMode::Back, false )
-                                                 : GetOrCreatePipeline( InDevice, ShaderSet, Cull, false ) );
+        LUMEN_EXPECT( Pipeline, bSurfaceMaterial ? GetOrCreatePipeline( InDevice, DefaultShaderSet, ERenderCullMode::Back,
+                                                                        bInSceneDepth, false )
+                                                 : GetOrCreatePipeline( InDevice, ShaderSet, Cull, bInSceneDepth, false ) );
         if ( Pipeline.Get() != BoundPipeline )
         {
             LUMEN_TRY( InCommandList.SetPipeline( Pipeline ) );
