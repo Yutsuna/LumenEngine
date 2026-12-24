@@ -198,6 +198,7 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineWorldModule::OnStart
     Respond( Topics::World::Create, this, &FEngineWorldModule::OnCreateWorld );
     Respond( Topics::World::Share, this, &FEngineWorldModule::OnShareWorld );
     Respond( Topics::World::Find, this, &FEngineWorldModule::OnFindWorld );
+    Respond( Topics::World::GetStatistics, this, &FEngineWorldModule::OnGetStatistics );
     Respond( Topics::World::RegisterActorType, this, &FEngineWorldModule::OnRegisterActorType );
     Advertise( Topics::World::UnregisterOwner );
     Subscribe( Topics::World::UnregisterOwner, this, &FEngineWorldModule::OnUnregisterOwner );
@@ -319,6 +320,27 @@ Lumen::Runtime::FEngineWorldModule::OnFindWorld ( const FBusRequestContext &InCo
     return RuntimeFailure(
         ERuntimeStage::Update, ERuntimeErrorCode::InvalidDesc,
         std::format( "No world is shared as '{}' (shared: {}).", InQuery.Name, Listed.empty() ? FString( "none" ) : Listed ) );
+}
+
+/* */
+
+Lumen::FWorldStatistics
+Lumen::Runtime::FEngineWorldModule::OnGetStatistics ( const FBusRequestContext & /** InContext */,
+                                                      const FWorldStatisticsQuery & /** InQuery */ ) noexcept
+{
+    FWorldStatistics Statistics;
+    Algo::ForEach( Worlds, [&Statistics] ( const TSharedPtr<Internal::FWorldLease> &InLease ) noexcept
+    {
+        if ( InLease->IsCloseRequested() )
+        {
+            return;
+        }
+        ++Statistics.WorldCount;
+        Statistics.ActorCount += InLease->World.GetActorCount();
+        Statistics.EntityCount += InLease->World.GetSpatialRegistry().GetCommittedView().EntityIDs.size();
+        Statistics.MeshCount += InLease->World.GetAttachedMeshCount();
+    } );
+    return Statistics;
 }
 
 /* */

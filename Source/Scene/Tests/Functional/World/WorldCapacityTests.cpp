@@ -197,6 +197,22 @@ LUMEN_TEST( FWorld_Capacity, SpatialSpawnRegistersAndAppliesInitialTransform )
     LUMEN_CHECK_TRUE( Committed.Transforms.front() == Initial );
 }
 
+LUMEN_TEST( FWorld_Capacity, ActorCountIncludesActorsWithoutAPosition )
+{
+    FWorld World( FWorldDesc{ .WorkerCount = 1U, .MaxActors = 4ULL } );
+    LUMEN_CHECK_EQ( World.GetActorCount(), 0ULL );
+
+    LUMEN_CHECK_HAS_VALUE( World.SpawnActor<FNoopActor>() );
+    const auto Spatial = World.SpawnSpatialActor<FNoopActor>( Maths::FMat4x4f::Identity() );
+    LUMEN_CHECK_HAS_VALUE( Spatial );
+    LUMEN_CHECK_EQ( World.GetActorCount(), 2ULL );
+    LUMEN_CHECK_EQ( World.GetSpatialRegistry().GetCommittedView().EntityIDs.size(), 1ULL );
+
+    LUMEN_CHECK_HAS_VALUE( World.DestroyActor( ( *Spatial )->GetId() ) );
+    LUMEN_CHECK_EQ( World.GetActorCount(), 1ULL );
+    LUMEN_CHECK_EQ( World.GetSpatialRegistry().GetCommittedView().EntityIDs.size(), 0ULL );
+}
+
 LUMEN_TEST( FWorld_Capacity, SpatialSpawnRollsBackWhenRegistryIsFull )
 {
     FWorldDesc Desc;

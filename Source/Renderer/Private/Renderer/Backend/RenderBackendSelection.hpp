@@ -30,6 +30,7 @@ struct FSelectedRenderBackend final
     TSharedPtr<RHI::IRHISwapchain> Swapchain;
     Bool bSoftwareAdapter = false;
     FString AdapterName;
+    UInt64 VideoMemoryTotalBytes = 0ULL; /**< Memory of the adapter, 0 when unknown. */
 };
 
 /**

@@ -9,6 +9,7 @@
 #include <RHI/Types/RHIQueueType.hpp>
 #include <RHIExport.hpp>
 #include <String/String.hpp>
+#include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -42,6 +43,8 @@ namespace RHI
         FRHICapabilities Capabilities;
         FRHILimits Limits;
         TVector<FRHIQueueFamilyInfo> QueueFamilies;
+        /** @brief Memory of the adapter itself; empty when the driver does not tell. */
+        TOptional<UInt64> DedicatedMemoryBytes;
 
         /** @return Success when identity, limits, and at least one queue are valid. */
         [[nodiscard]] FRHIExpected Validate () const noexcept;

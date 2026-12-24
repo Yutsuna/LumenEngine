@@ -59,9 +59,31 @@
   carries `lua>` or the attached mod's prompt. `Clear` is an ordinary scriptable command that a view consumes.
   `SetTheme` is a validating request returning the applied flavor (`Latte`, `Frappe`, `Macchiato`, `Mocha`)
   and publishing the retained `ThemeChanged` event the view follows.
-- `Services/RuntimeService.hpp`: `Runtime.GetLoopSettings`, `SetLoopSettings` and `GetStatistics`. Loop
+- `Services/RuntimeService.hpp`: `Runtime.GetLoopSettings` and `SetLoopSettings`. Loop
   settings carry `MaxFrameRate` and `MaxFrameTime`; the setter validates both and returns the applied struct.
-  Statistics are a reflected `FRuntimeStat`, not a preformatted string. These services need no console.
+  These services need no console.
+- `Services/DebugService.hpp`: what the engine measures of itself, as the reflected `FDebugStats`
+  (`Frame`, `Load`, `Memory`, `Content`, `Health`, and `Custom` for modules). `Debug.GetStats` answers everything, `Debug.GetStat` one value by
+  its dotted name (`"Frame.FrameRate"`; null when it has no value now, `UnknownName` when there is no such name),
+  `Debug.FindStats` a flat table of the names matching wildcards. `Debug.Sampled` is published every
+  `DebugConfig.SamplePeriod` (0.25 s). **Names are the fields**: adding a statistic is adding a `TOptional` field, there
+  is no metric registry. **A value with no source is empty, never 0**: no frame rate headless, no average before the
+  first period is over. `FrameRate` counts the images presented, `TickRate` the turns of the loop. `GpuPercent` is the
+  part of the time of an image the GPU works on it, for this renderer only.
+  `Load.Bottleneck` is the longest of the three works of an image (main thread, render thread, GPU) when it fills 85 % of
+  the time of that image. When none does, it is `FrameCap` if `bVSync` or `MaxFrameRate` is on, else `Unknown`; it is also
+  `Unknown` when one of the three was not measured. The GL thread that replays the commands is not measured.
+  `Debug.DisplayInfo` validates a level (0 hides, up to `MaxDebugDisplayLevel`) and returns what is applied; the view
+  of `DevConsole` follows the retained `Debug.DisplayChanged`. The start level is `DebugConfig.DisplayLevel`
+  (`--DebugConfig.DisplayLevel=4`).
+  - `Debug.SetStat` publishes a finite number of the calling module, or Null when it has none now. It is then read like
+    any statistic, as `Custom.<Module>.<Name>`: `Custom.Mod.<Mod>.<Name>` for a mod. The name is one segment
+    (`IsPlainName`), there are `MaxDebugCustomStats` of them for all modules, and a name can never hide the statistics of
+    another module. They leave with their module: a mod has nothing to do, a C++ module goes through
+    `RegisterWithProvider` with `Debug.UnregisterOwner`.
+  - `Debug.StartCapture` records the statistics matching `Names` and returns the file, `<exe>/Captures/<Name>.json`. One
+    capture at a time, `MaxDebugCaptureSeconds` and `MaxDebugCaptureSamples` at most. A script chooses a name, never a
+    path. `Debug.CaptureFinished` follows every end: the time asked, `Debug.StopCapture`, or the engine stopping.
 - `Errors/RuntimeError.hpp`: structured Runtime lifecycle failures
   (`ERuntimeStage`, `ERuntimeErrorCode`, `FRuntimeError`, `TRuntimeResult`).
 - `Errors/RuntimeErrorConversion.hpp`: exhaustive `ConvertError` overloads into `FRuntimeError`
@@ -91,7 +113,8 @@
   by `FEngineModule::Request`; empty for caller-less bus requests) threaded through the
   erased dispatch, never stored on the bus. All service
   topics live under `Lumen::Topics`; the contract vocabulary (keys, retention, need, errors,
-  request context) is in `Engine/EngineBusTopics.hpp`.
+  request context) is in `Engine/EngineBusTopics.hpp`. `GetStatistics` counts the live topics, their services
+  (distinct name prefixes: `World`, `Renderer`...) and the dropped commands, with or without the script bridge.
 - `Engine/BusScriptCodec.hpp`: the script bridge. The bus installs an `FBusScriptCodec` on a
   topic when its owner registers it (`Respond`; event `Advertise`/`Publish`; command `Advertise` or
   `Subscribe`) and its payloads are marshalable and default constructible: nothing is exposed by
@@ -182,6 +205,7 @@
   `World.UnregisterOwner`) lets other modules and mods find a world by name; `World.Find` (`FWorldQuery`) answers an
   `FWorldControl` whose spawned actors belong to the calling module, its **guest**. `World.UnregisterOwner` takes back
   the shared names, the actor types and the guest actors of a module; a guest never closes the world.
+  `World.GetStatistics` adds up the open worlds: worlds, actors, entities (actors with a position), attached meshes.
   `FWorldControl::Spawn<T>(const FSpawnDesc & = {}, Args...)`, which `FWorldOwner` forwards to like the other
   operations below, is the descriptive typed spawn: descriptor
   validation, handle liveness and mesh capacity run before any mutation, the initial transform applies
@@ -348,11 +372,27 @@
 - `FEngineRendererModule` owns `Renderer.GetTechnique` and the `SetTechnique` request directly on its active
   session. With no session a read returns the default state and a write fails `NotRunning`; invalid techniques
   and budgets return their `FRendererError` to native and script callers instead of only logging it.
-- `FEngineRuntimeSettingsModule` provides `Runtime.GetLoopSettings`, `SetLoopSettings` and `GetStatistics`.
+- `FEngineRuntimeSettingsModule` provides `Runtime.GetLoopSettings` and `SetLoopSettings`.
   Settings are applied **to the configuration fields themselves** read by the loop; `MaxFrameTime` must stay
-  positive and finite. Statistics count frames, keep last/average milliseconds and retain the latest
-  `Renderer.FrameCompleted`. `FEngineRuntime::ComposePlugins` inserts the module before client modules, but
+  positive and finite. `FEngineRuntime::ComposePlugins` inserts the module before client modules, but
   its services have no console dependency.
+- `FEngineDebugModule` (module `Debug`, inserted right after it) takes one `FDebugSample` per period on `Frame.Update`:
+  loop counters, `FEngineBus::GetStatistics`, `HAL::FPlatformResources::Sample`, `World.GetStatistics` and the last
+  `Renderer.FrameCompleted`, forgotten when the session closes. Producers only add up; `Internal::MakeDebugStats`
+  (`Private/Debug/DebugSampler`, pure) compares two samples. A counter that went back, as after a new render session,
+  leaves its average empty. The module keeps the longest time between two images itself, over a period: a status only
+  has the last two.
+- `FRuntimeLoopCounters` (`FEngineRuntime`) is written by the loop and read by that module by reference. A tick is counted
+  when the next one starts, with its real duration: `MaxFrameTime` caps the delta of `Frame.Update`, not the counters.
+  `BusySeconds` excludes the wait of the frame limiter. The debug module takes `WorstTickSeconds` at each frame and
+  puts it back to 0.
+- **Readers.** An average covers the time between two samples **of the same reader** (`Internal::FDebugReader`: last
+  sample, worst tick, worst image). The service is one, a running capture is another with its own period, so that a fine
+  capture does not shorten the averages everyone else reads.
+- `Internal::FDebugCustomStats` holds what `SetStat` publishes, in a `TOwnedRegistry`. `Internal::FDebugCapture` holds one
+  capture without a clock: series, a Null for each sample without a value, and at the end the
+  `Maths::ComputeSampleStatistics` of each series with numbers. It writes the file (`FDebugCaptureReport`) twice: empty at
+  the start, so that a file nobody can write is refused at once, then complete. Samples stay in memory meanwhile.
 - `Internal::FEngineRuntimeLoop` owns the ordered frame publication, fixed-step
   alpha accumulation, frame-rate pacing and OS exit-signal polling. It reads
   `RenderingConfig.MaxFrameRate` and `RuntimeConfig.MaxFrameTime` by reference every frame, so a live
@@ -373,6 +413,17 @@ backend objects remain behind Renderer.
   duplicate responders, request replies, void requests, unsubscribe and detach.
 - `Tests/Functional/Engine/EngineRuntimeTests.cpp`: headless phase order,
   `MaxFrames`, exit-topic termination and clean shutdown with external world/session leases.
+- `Tests/Functional/Engine/EngineRuntimeLoopTests.cpp`: loop counters: limiter wait not busy, blocked tick counted in full.
+- `Tests/Functional/Debug/DebugSamplerTests.cpp`: exact statistics from two known samples, first sample, absent sources,
+  counters that restart, frozen image, each outcome of the bottleneck and its threshold.
+- `Tests/Functional/Debug/DebugServiceTests.cpp`: the `Debug` requests alone on a bus (known, absent and unknown names,
+  wildcards, levels, retention, render session closing, worst image, live frame cap), numbers of a module until it leaves,
+  captures (own end, second one refused, engine stopping, own pace), wrong configurations, and a blocked tick in a
+  headless engine.
+- `Tests/Functional/Debug/DebugCustomStatsTests.cpp`: accepted numbers and names, owners that cannot hide each other,
+  release, full table.
+- `Tests/Functional/Debug/DebugCaptureTests.cpp`: refused names, durations and periods; the file read back with its gaps
+  and its summary; a file nobody can write.
 - `Tests/Functional/World/WorldServiceTests.cpp`: stable world scheduling, journal clearing,
   owner/handle copy and destruction orders, closure errors, retained frame storage and provider-side drain; sharing
   by name, guests and the release of their actors.

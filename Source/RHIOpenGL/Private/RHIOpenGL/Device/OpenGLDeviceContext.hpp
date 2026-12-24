@@ -13,6 +13,7 @@
 
 #include <RHI/Debug/IRHIDebugSink.hpp>
 #include <RHI/Device/RHIDeviceStatus.hpp>
+#include <RHI/Memory/RHIMemoryBudget.hpp>
 #include <RHI/Module/RHIAdapterInfo.hpp>
 #include <RHI/Types/RHIError.hpp>
 
@@ -80,6 +81,9 @@ namespace RHIOpenGL
         /** @return Native binding capacities cached from the GL Executor. */
         [[nodiscard]] const FOpenGLNativeLimits &GetNativeLimits () const noexcept;
 
+        /** @return Where each native buffer and texture storage reserves its bytes; unlimited, it only counts them. */
+        [[nodiscard]] const TSharedRef<RHI::FRHIMemoryBudget> &GetResourceBudget () const noexcept;
+
         /** @return DeviceLost/DeviceClosed error when operations are unavailable. */
         [[nodiscard]] TOptional<RHI::FRHIError> GetUnavailableError ( FStringView InOperation ) const noexcept;
 
@@ -96,6 +100,7 @@ namespace RHIOpenGL
         RHI::FRHICapabilities Capabilities;
         RHI::FRHILimits Limits;
         FOpenGLNativeLimits NativeLimits;
+        TSharedRef<RHI::FRHIMemoryBudget> ResourceBudget;
         mutable TAtomic<RHI::ERHIDeviceStatus> Status{ RHI::ERHIDeviceStatus::Ready };
     };
 

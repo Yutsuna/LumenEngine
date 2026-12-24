@@ -33,6 +33,11 @@ class FRenderFrameChannel final
 {
 public:
 
+    /** @brief One frame on the GPU and one ready behind it; more would only add latency. */
+    static constexpr USize SlotCount = 2ULL;
+
+public:
+
     /** @brief Creates the queue, the command lists with their allocators, and the timeline semaphore. */
     [[nodiscard]] static TExpected<FRenderFrameChannel, FRendererError> Create ( RHI::IRHIDevice &InDevice ) noexcept;
 
@@ -81,9 +86,6 @@ private:
         TSharedRef<RHI::IRHICommandList> CommandList;
         UInt64 Value = 0ULL;
     };
-
-    /** @brief One frame on the GPU and one ready behind it; more would only add latency. */
-    static constexpr USize SlotCount = 2ULL;
 
     [[nodiscard]] static TExpected<FSlot, FRendererError> CreateSlot ( RHI::IRHIDevice &InDevice ) noexcept;
 

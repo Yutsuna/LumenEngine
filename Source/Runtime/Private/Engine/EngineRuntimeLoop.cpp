@@ -109,10 +109,11 @@ void Lumen::Runtime::Internal::FFrameLimiter::Wait () noexcept
 Lumen::Runtime::Internal::FEngineRuntimeLoop::FEngineRuntimeLoop ( Lumen::Runtime::FEngineBus &InBus,
                                                                    const Lumen::Runtime::FRuntimeConfig &InRuntimeConfig,
                                                                    const Lumen::UInt32 &InMaxFrameRate,
+                                                                   Lumen::Runtime::FRuntimeLoopCounters &InOutCounters,
                                                                    Lumen::Bool &InOutExitRequested,
                                                                    Lumen::Bool &InOutInterrupted ) noexcept
     : Bus( InBus ), RuntimeConfig( InRuntimeConfig ), MaxFrameRate( InMaxFrameRate ), Limiter( InMaxFrameRate ),
-      bExitRequested( InOutExitRequested ), bInterrupted( InOutInterrupted )
+      Counters( InOutCounters ), bExitRequested( InOutExitRequested ), bInterrupted( InOutInterrupted )
 {
     /* */
 }
@@ -155,9 +156,21 @@ Lumen::Runtime::Internal::FEngineRuntimeLoop::Run ( const TDelegateCallback<> &I
          */
 
         const Float64 NowSeconds   = HAL::FPlatformTime::Seconds();
-        const Float64 DeltaSeconds = Maths::Clamp( NowSeconds - PreviousSeconds, 0.0, RuntimeConfig.MaxFrameTime );
+        const Float64 TickSeconds  = NowSeconds - PreviousSeconds;
+        const Float64 DeltaSeconds = Maths::Clamp( TickSeconds, 0.0, RuntimeConfig.MaxFrameTime );
         PreviousSeconds            = NowSeconds;
         Accumulator += DeltaSeconds;
+
+        /**
+         * INFO: The tick before this one is over only now, limiter included. The first pass closes none.
+         */
+
+        if ( Summary.FrameCount > 0ULL )
+        {
+            ++Counters.TickCount;
+            Counters.ElapsedSeconds += TickSeconds;
+            Counters.WorstTickSeconds = Maths::Max( Counters.WorstTickSeconds, TickSeconds );
+        }
 
         /**
          * INFO: Fixed stepping itself lives inside FWorld::Tick (see
@@ -198,6 +211,7 @@ Lumen::Runtime::Internal::FEngineRuntimeLoop::Run ( const TDelegateCallback<> &I
          * INFO: Wait for next frame; the cap is read here so a live change applies to this very wait.
          */
 
+        Counters.BusySeconds += HAL::FPlatformTime::Seconds() - NowSeconds;
         Limiter.SetMaxFrameRate( MaxFrameRate );
         Limiter.Wait();
     }

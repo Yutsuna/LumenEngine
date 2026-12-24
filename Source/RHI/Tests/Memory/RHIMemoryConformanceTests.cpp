@@ -8,6 +8,7 @@
 #include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
+#include <RHI/Resources/IRHITexture.hpp>
 
 #include <RHI/Memory/IRHIReadbackAllocator.hpp>
 #include <RHI/Memory/IRHITransientResourceAllocator.hpp>
@@ -104,6 +105,49 @@ namespace RHI
             LUMEN_CHECK_TRUE( Overlapping.HasValue() );
             LUMEN_CHECK_EQ( Overlapping->size(), 2U );
             LUMEN_CHECK_NOT_EQ( ( *Overlapping )[0].Allocation.Offset, ( *Overlapping )[1].Allocation.Offset );
+        }
+
+        LUMEN_TEST( RHIMemoryConformance, ResourceBytesFollowTheLiveDeviceLocalResources )
+        {
+            const TExpected<TSharedRef<IRHIDevice>, FRHIError> Created =
+                Tests::GetRHIConformanceDeviceFactory().CreateDevice( true );
+            LUMEN_CHECK_TRUE( Created.HasValue() );
+            IRHIDevice &Device = **Created;
+            const UInt64 Start = Device.GetResourceBytes();
+            {
+                const auto Buffer = Device.CreateBuffer( { .Size = 4096ULL, .Usage = ERHIResourceUsage::CopyDestination } );
+                LUMEN_CHECK_TRUE( Buffer.HasValue() );
+                LUMEN_CHECK_EQ( Device.GetResourceBytes() - Start, 4096ULL );
+
+                const auto Heap = Device.CreateHeap( { .Size = 65536ULL, .MemoryClass = ERHIMemoryClass::DeviceLocal } );
+                LUMEN_CHECK_TRUE( Heap.HasValue() );
+                LUMEN_CHECK_EQ( Device.GetResourceBytes() - Start, 69632ULL );
+
+                const auto Placed =
+                    Device.CreatePlacedBuffer( { .Size = 512ULL, .Usage = ERHIResourceUsage::CopyDestination }, *Heap,
+                                               FRHIAllocation{ .Id          = FRHIAllocationId{ 1ULL },
+                                                               .Offset      = 0ULL,
+                                                               .Size        = 512ULL,
+                                                               .Alignment   = 256ULL,
+                                                               .MemoryClass = ERHIMemoryClass::DeviceLocal,
+                                                               .Heap        = Heap->Get() } );
+                const auto Staging = Device.CreateBuffer(
+                    { .Size = 4096ULL, .Usage = ERHIResourceUsage::CopySource, .MemoryClass = ERHIMemoryClass::Upload } );
+                const auto Refused = Device.CreateBuffer(
+                    { .Size = Device.GetLimits().MaxBufferSize + 1ULL, .Usage = ERHIResourceUsage::CopyDestination } );
+                LUMEN_CHECK_TRUE( Placed.HasValue() );
+                LUMEN_CHECK_TRUE( Staging.HasValue() );
+                LUMEN_CHECK_HAS_ERROR( Refused );
+                LUMEN_CHECK_EQ( Device.GetResourceBytes() - Start, 69632ULL );
+
+                const auto Texture = Device.CreateTexture( { .Extent         = { 64U, 64U, 1U },
+                                                             .Format         = ERHIFormat::RGBA8Unorm,
+                                                             .Usage          = ERHIResourceUsage::ShaderResource,
+                                                             .OptimizedClear = {} } );
+                LUMEN_CHECK_TRUE( Texture.HasValue() );
+                LUMEN_CHECK_TRUE( Device.GetResourceBytes() - Start >= 69632ULL + 64ULL * 64ULL * 4ULL );
+            }
+            LUMEN_CHECK_EQ( Device.GetResourceBytes(), Start );
         }
 
         LUMEN_TEST( RHIMemoryConformance, ExposesStagingBuffersUsableByValidatedCopies )

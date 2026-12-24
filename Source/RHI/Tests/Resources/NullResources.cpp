@@ -11,11 +11,13 @@
 Lumen::RHI::Tests::FNullBuffer::FNullBuffer ( const FRHIBufferDesc &InDesc,
                                               const FRHIObjectId InId,
                                               TSharedPtr<IRHIHeap> InHeap,
-                                              const FRHIAllocation InAllocation ) noexcept
+                                              const FRHIAllocation InAllocation,
+                                              TSharedPtr<FRHIMemoryBudget> InBudget ) noexcept
     : Identity( InId, FHash::TypeHash<FNullBuffer>() ), Desc( InDesc ),
       Requirements{
           .Size = InDesc.Size, .Alignment = 16ULL, .PreferredMemoryClass = TOptional<ERHIMemoryClass>( InDesc.MemoryClass ) },
-      Heap( std::move( InHeap ) ), Allocation( InAllocation )
+      Heap( std::move( InHeap ) ), Allocation( InAllocation ),
+      Reservation( std::move( InBudget ), InDesc.MemoryClass, InDesc.Size )
 {
     if ( not Heap )
     {
@@ -81,9 +83,11 @@ Lumen::RHI::Tests::FNullTexture::FNullTexture ( const FRHITextureDesc &InDesc,
                                                 const FRHIResourceRequirements InRequirements,
                                                 const FRHIObjectId InId,
                                                 TSharedPtr<IRHIHeap> InHeap,
-                                                const FRHIAllocation InAllocation ) noexcept
+                                                const FRHIAllocation InAllocation,
+                                                TSharedPtr<FRHIMemoryBudget> InBudget ) noexcept
     : Identity( InId, FHash::TypeHash<FNullTexture>() ), Desc( InDesc ), Requirements( InRequirements ),
-      Heap( std::move( InHeap ) ), Allocation( InAllocation )
+      Heap( std::move( InHeap ) ), Allocation( InAllocation ),
+      Reservation( std::move( InBudget ), InDesc.MemoryClass, InRequirements.Size )
 {
 }
 

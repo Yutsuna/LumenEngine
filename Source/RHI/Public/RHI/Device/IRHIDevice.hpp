@@ -84,6 +84,12 @@ namespace RHI
         /** @return Current ready/lost/closed state. */
         [[nodiscard]] virtual ERHIDeviceStatus GetStatus () const noexcept = 0;
 
+        /**
+         * @return Device-local bytes of the live buffers, textures and heaps. A buffer placed in a heap adds nothing to
+         *         it, and what the driver allocates for itself is not known.
+         */
+        [[nodiscard]] virtual UInt64 GetResourceBytes () const noexcept = 0;
+
         /** @brief Waits for all queues to become idle. */
         [[nodiscard]] virtual FRHIExpected WaitIdle () noexcept = 0;
 

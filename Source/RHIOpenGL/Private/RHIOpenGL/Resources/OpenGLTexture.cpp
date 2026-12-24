@@ -16,6 +16,23 @@
 #include <RHIOpenGL/Types/OpenGLFormatMapping.hpp>
 
 /**
+ * Private
+ */
+
+namespace
+{
+
+/** @return Bytes of every texel, layers and samples included; the padding a driver adds is not known. */
+Lumen::UInt64 ComputeStorageBytes ( const Lumen::RHI::FRHITextureDesc &InDesc ) noexcept
+{
+    return Lumen::RHIOpenGL::FOpenGLTexture::ComputeTightTextureBytes( InDesc ).ValueOr( 0ULL ) *
+           static_cast<Lumen::UInt64>( InDesc.LayerCount ) *
+           static_cast<Lumen::UInt64>( Lumen::RHI::ToSampleCount( InDesc.SampleCount ) );
+}
+
+} // namespace
+
+/**
  * Public
  */
 
@@ -317,6 +334,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLTexture::AllocateStorage () no
         return TUnexpected( RHI::MakeRHIBackendFailure( RHI::ERHIErrorCondition::Resource, "OpenGL refused texture storage." ) );
     }
     Texture = NativeTexture;
+    Reservation.Emplace( Context->GetResourceBudget(), Desc.MemoryClass, ComputeStorageBytes( Desc ) );
     return {};
 }
 

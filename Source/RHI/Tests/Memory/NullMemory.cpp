@@ -12,8 +12,10 @@
 
 Lumen::RHI::Tests::FNullHeap::FNullHeap ( const FRHIHeapDesc &InDesc,
                                           const FRHIObjectId InId,
-                                          const FRHIObjectId InOwnerId ) noexcept
+                                          const FRHIObjectId InOwnerId,
+                                          TSharedPtr<FRHIMemoryBudget> InBudget ) noexcept
     : Identity( InId, FHash::TypeHash<FNullHeap>() ), OwnerId( InOwnerId ), Desc( InDesc ),
+      Reservation( std::move( InBudget ), InDesc.MemoryClass, InDesc.Size ),
       Storage( MakeUnique<Byte[]>( static_cast<USize>( InDesc.Size ) ) )
 {
     /* */

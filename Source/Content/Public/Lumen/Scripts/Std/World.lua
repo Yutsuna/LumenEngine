@@ -32,6 +32,12 @@
 ---@class LumenWorldQuery
 ---@field Name? string
 
+---@class LumenWorldStatistics # Totals over the open worlds
+---@field WorldCount number
+---@field ActorCount number # Every actor
+---@field EntityCount number # Actors with a position
+---@field MeshCount number # Meshes attached to an actor
+
 ---@class LumenActor
 local LumenActor = {}
 
@@ -92,6 +98,10 @@ function Ns.Share( Request ) end
 ---@param Request? LumenWorldQuery
 ---@return LumenWorld
 function Ns.Find( Request ) end
+
+---@param Request? LumenEmptyQuery
+---@return LumenWorldStatistics
+function Ns.GetStatistics( Request ) end
 
 ---@param Request? LumenOwnerRelease
 ---@return nil

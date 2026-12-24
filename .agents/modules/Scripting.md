@@ -85,8 +85,8 @@ extension). The directory name must match `Name` (any case): that is what `Mod.N
 on. `Content/Lumen/ModTemplate` is the template `Mod.New` copies (`@ModName@` is replaced by the mod name).
 
 - `ModDescriptorReader`: `ReadModDescriptor` (`Parser::FromFile`, unknown keys are errors; validates the
-  name, the entry file name, the dependency names and the capabilities), `IsValidModName` (letters, digits,
-  `_`, `-`), `MakeModModuleName` (`Mod.<Name>`).
+  name with `IsPlainName`, the entry file name, the dependency names and the capabilities), `MakeModModuleName`
+  (`Mod.<Name>`).
 - `ModDiscovery`: `DiscoverMods` over the roots, sorted by directory; the first root wins a name clash; an
   unusable directory is an issue (listed by `Mod.List`), never fatal.
 - `ModLoadOrder`: `OrderMods` (`Algo::TopologicalSort`): dependencies first. A missing dependency, a
@@ -191,7 +191,8 @@ still the seam its tests drive with a fake language, but nothing else is promise
     the payload is a table, its fields are checked and converted by the same reflection the console uses, an error
     names the field.
   - `Lumen.<Namespace>.<Event>:Subscribe( function )` observes an event and returns a subscription with
-    `Unsubscribe()` and `IsActive()` (a script object like any other: `FLuaSubscription`); it ends with the context.
+    `Unsubscribe()` and `IsActive()` (a script object like any other: `FLuaSubscription`); it ends with the context, or
+    as soon as Lua collects it: a script keeps it in a variable.
   - `Lumen.List( [Namespace] )` and `Lumen.Describe( "Namespace.Function" )` explore what the script may use.
   - `Lumen.Maths` is a **native C++ table** installed directly on `Lumen` by `InstallApi`
     (`Lua/Api/NativeMaths.cpp` over `Lua/Api/NativeBind.*`): it is a raw field of `Lumen`, so it never hits

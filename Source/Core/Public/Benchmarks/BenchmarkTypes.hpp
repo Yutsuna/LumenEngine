@@ -9,6 +9,8 @@
 #include <Core/CoreTypes.hpp>
 #include <CoreExport.hpp>
 
+#include <Maths/Statistics.hpp>
+
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
@@ -94,26 +96,6 @@ namespace Benchmarks
         std::source_location DeclaredLocation;
     };
 
-    /**
-     * @struct FBenchmarkStatistics
-     * @brief Distribution of the per-iteration time, across samples, in nanoseconds.
-     */
-    struct CORE_EXPORT FBenchmarkStatistics
-    {
-        Float64 Min{ 0.0 };
-        Float64 Max{ 0.0 };
-        Float64 Mean{ 0.0 };
-        Float64 Median{ 0.0 };
-        Float64 StdDev{ 0.0 };
-        Float64 CoefficientOfVariation{ 0.0 };
-    };
-
-    /**
-     * @brief Computes min/max/mean/median/stddev of the given samples.
-     * @note Samples is taken by value because it is sorted in place.
-     */
-    [[nodiscard]] CORE_EXPORT FBenchmarkStatistics ComputeStatistics ( TVector<Float64> Samples );
-
     /** @brief Builds "Suite.Name" or "Suite.Name/Argument". */
     [[nodiscard]] CORE_EXPORT FString FormatBenchmarkName ( FStringView SuiteName,
                                                             FStringView BenchmarkName,
@@ -133,7 +115,8 @@ namespace Benchmarks
         /** Iterations executed inside each timed sample. */
         UInt64 IterationsPerSample{ 0 };
         USize SampleCount{ 0 };
-        FBenchmarkStatistics NanosecondsPerIteration{};
+        /** Distribution of the per-iteration time, across samples, in nanoseconds. */
+        Maths::FSampleStatistics NanosecondsPerIteration{};
 
         /** Derived from the median; 0 when the benchmark did not declare any. */
         Float64 ItemsPerSecond{ 0.0 };

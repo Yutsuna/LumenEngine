@@ -44,3 +44,21 @@ Lumen::DevConsole::FConsoleStyle Lumen::DevConsole::MakeConsoleStyle ( const UI:
     Style.Theme.Error         = InTheme.Error;
     return Style;
 }
+
+/* */
+
+const Lumen::UI::FColorTheme &Lumen::DevConsole::ResolveConsoleTheme ( const EConsoleTheme InTheme ) noexcept
+{
+    switch ( InTheme )
+    {
+    case EConsoleTheme::Latte:
+        return UI::Themes::CatppuccinLatte;
+    case EConsoleTheme::Frappe:
+        return UI::Themes::CatppuccinFrappe;
+    case EConsoleTheme::Macchiato:
+        return UI::Themes::CatppuccinMacchiato;
+    case EConsoleTheme::Mocha:
+        break;
+    }
+    return UI::Themes::CatppuccinMocha;
+}

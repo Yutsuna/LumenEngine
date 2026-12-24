@@ -154,7 +154,8 @@ Call convention:
 
 - Request → returns its reply table; Command → returns nothing; Event →
   `Lumen.Namespace.Event:Subscribe( function ( Payload ) ... end )` returns a
-  subscription object with `Unsubscribe()` and `IsActive()`.
+  subscription object with `Unsubscribe()` and `IsActive()`. **Keep it in a
+  variable**: the subscription ends when Lua collects the object.
 - `Lumen.List( [Namespace] )` lists namespaces or allowed functions;
   `Lumen.Describe( "Namespace.Function" )` returns the payload schema.
 - Fields of a request table are checked by reflection; an error names the
@@ -167,13 +168,14 @@ Call convention:
 | --- | --- | --- |
 | `_Lumen.lua` | `Lumen` root | `Lumen.List`, `Lumen.Describe`; aliases `LumenVec3` (`{X,Y,Z}`), `LumenMat4` (4 columns of 4 numbers), `LumenKey`; `LumenSubscription:Unsubscribe()/IsActive()` |
 | `Maths.lua` | `Lumen.Maths` (native C++ table, not a Lua file at runtime) | Vectors/matrices (`Vec2/3/4`, `Add`, `Sub`, `ScaleVector`, `Length`, `Normalize`, `Identity`, `Translate`, `Scale`, `Multiply`, `RotateX/Y/Z`, `Perspective`, `Orthographic`, `LookAt`, `TransformPoint/Direction/Normal`, `Determinant3`, `Dot`, `Cross`, `NormalizeOr`, `IsEqual`, scalars, constants `Pi/TwoPi/HalfPi/DegToRad/RadToDeg`) |
-| `World.lua` | `Lumen.World` + `LumenWorld`, `LumenActor` | `Create`, `Share`, `Find`, `UnregisterOwner`, `TickFailed` event; world `Spawn(Type, Options)`, `DestroyActor`, `AttachMesh`, `DetachMesh`, `IsValid`, `GetWorldId`, `Close`; actor `Post(Message, Payload)`, `IsValid`, `GetId`, `GetWorldId` |
+| `World.lua` | `Lumen.World` + `LumenWorld`, `LumenActor` | `Create`, `Share`, `Find`, `GetStatistics`, `UnregisterOwner`, `TickFailed` event; world `Spawn(Type, Options)`, `DestroyActor`, `AttachMesh`, `DetachMesh`, `IsValid`, `GetWorldId`, `Close`; actor `Post(Message, Payload)`, `IsValid`, `GetId`, `GetWorldId` |
 | `Renderer.lua` | `Lumen.Renderer` | `OpenSession`, `CreateGeometry`, `CreatePrimitive`, `CreateMaterial`, `Resize`, `GetTechnique`, `SetTechnique`; events `FrameCompleted`, `AssetFailed`, `TechniqueChanged`; session/geometry/material objects (`IsActive`, `IsValid`, `GetId`, `Reset`) |
 | `Environment.lua` | `Lumen.Environment` | `Create`, `Drive`, `Reset`, event `RenderStateChanged`; environment object `IsValid`, `GetId`, `Reset` |
 | `Orbit.lua` | `Lumen.Orbit` | `Create`, `Reset`; orbit object `IsValid`, `GetId`, `Reset` |
 | `Input.lua` | `Lumen.Input` | `Capture`, `RegisterAxis`, `RegisterButton`, `UnregisterOwner`, `ReleaseCapture`; events `KeyDown`, `KeyUp`, `Text`, `MouseDown`, `MouseUp`, `MouseDoubleClick`, `MouseMove`, `MouseWheel`, `FocusChanged`, `CaptureChanged` |
 | `Frame.lua` | `Lumen.Frame` | events `Input`, `Update`, `PreRender` (payload `DeltaSeconds`, `Alpha`) |
-| `Runtime.lua` | `Lumen.Runtime` | `GetLoopSettings`, `SetLoopSettings`, `GetStatistics` |
+| `Runtime.lua` | `Lumen.Runtime` | `GetLoopSettings`, `SetLoopSettings` |
+| `Debug.lua` | `Lumen.Debug` | `GetStats`, `GetStat( "Frame.FrameRate" )`, `FindStats { Names = { "Memory.*" } }`, `DisplayInfo { Level = 0..4, Names = { "Load.*" } }` (on screen: `modules/DevConsole.md`), `SetStat`, `StartCapture`, `StopCapture` (see "Measure a mod" below), `UnregisterOwner`; events `Sampled` (every 0.25 s), `DisplayChanged`, `CaptureFinished`. A value with no source is `nil`, never 0 |
 | `Scripting.lua` | `Lumen.Scripting` | `Execute`, `RunFile`, `Complete`, `GetPrompt`, `ListLanguages`, `UnregisterOwner`; events `ModFailed`, `AttachedModChanged` |
 | `Mod.lua` | `Lumen.Mod` | `List`, `New`, `Load`, `Unload`, `Reload`, `GetDirectory`, `Attach`, `Detach`, `Grant` |
 
@@ -213,6 +215,65 @@ Larger mods split code across files in the mod directory and `require` them
 (`Examples/PathTracingGame/Private/Mods/PathTracingProps/` has `Main.lua`,
 `Scene.lua`, `Props.lua`, `Console.lua`). `PathTracingProps/Console.lua` is a
 plain Lua module exposing scene functions; it is not a console command registry.
+
+### Measure a mod
+
+A mod publishes its own numbers with `Debug.SetStat`, and records them with those of the engine:
+
+```lua
+-- mod.toml
+-- Name = "Boss"
+-- Capabilities = ["Debug.SetStat", "Debug.StartCapture", "Debug.CaptureFinished"]
+
+local Enemies = 12
+
+local function ShowEnemies ()
+    Lumen.Debug.SetStat { Name = "Enemies", Value = Enemies }
+end
+
+function OnLoad ()
+    ShowEnemies()
+    Lumen.Debug.CaptureFinished:Subscribe( function( Result )
+        local FrameRate = Result.Summary["Frame.FrameRate"]
+        if FrameRate then
+            print( string.format( "%.0f images/s on average, %.0f at worst", FrameRate.Mean, FrameRate.Min ) )
+        end
+        print( Result.File or "The capture was not written" )
+    end )
+    Lumen.Debug.StartCapture { Name = "Boss", Seconds = 30, Names = { "Frame.*", "Load.*", "Custom.*" } }
+end
+
+-- Call it when the number changes, not at every frame.
+function OnEnemyKilled ()
+    Enemies = Enemies - 1
+    ShowEnemies()
+end
+```
+
+From the console, the number is a statistic like any other:
+
+```lua
+Lumen.Debug.GetStat( "Custom.Mod.Boss.Enemies" )               -- 12
+Lumen.Debug.DisplayInfo { Level = 1, Names = { "Custom.*" } }  -- on screen, under the frame rate
+Lumen.Debug.StopCapture {}                                     -- before the 30 seconds are over
+```
+
+- A name is one word: letters, digits, `_`, `-`. Ending with `Milliseconds`, `Percent` or `Bytes`, it is displayed with that
+  unit. `Value = nil` keeps the name without a value. The numbers of a mod go away when it is unloaded.
+- The capture is `Captures/Boss.json`, next to the executable. A capture replaces the file of the same name, and only one
+  runs at a time. It holds one value per sample in `Series`, `null` where there was none:
+
+```json
+{
+  "Name": "Boss",
+  "Period": 0.25,
+  "Seconds": [ 0.25, 0.5 ],
+  "Series": { "Frame.FrameRate": [ 143.8, 141.2 ], "Load.Bottleneck": [ "Gpu", "Gpu" ], "Custom.Mod.Boss.Enemies": [ 12, 11 ] },
+  "Summary": { "Frame.FrameRate": { "Min": 141.2, "Max": 143.8, "Mean": 142.5, "Median": 142.5, "P95": 143.8 } }
+}
+```
+
+  `Summary` also has `P99`, `StdDev` and `CoefficientOfVariation`. It covers numbers only, and ignores the gaps.
 
 ## 5. Using the in-game developer console (`Source/DevConsole/`)
 
@@ -325,7 +386,7 @@ function Play.Fps ( MaxFrameRate )
 end
 
 function Play.Stats ()
-    return Lumen.Runtime.GetStatistics {}
+    return Lumen.Debug.GetStats {}
 end
 
 function Play.Theme ( Name )
@@ -342,7 +403,7 @@ Play.Api("Renderer")                                        -- allowed names
 Play.Schema("Renderer.CreatePrimitive")                     -- payload schema
 Play.Spawn("Box", { 1, 2, 1 }, { 0.2, 0.8, 0.3 }, { 2, 1, 0 })
 Play.Fps(30)
-Play.Stats().FrameMilliseconds
+Play.Stats().Frame.TickMilliseconds
 Play.Clear()
 ```
 

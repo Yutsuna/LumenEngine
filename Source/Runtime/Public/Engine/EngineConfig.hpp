@@ -140,6 +140,16 @@ namespace Runtime
     };
 
     /**
+     * @struct FDebugConfig
+     * @brief Debug statistics settings (Services/DebugService.hpp).
+     */
+    struct FDebugConfig final
+    {
+        Float64 SamplePeriod = 0.25; /**< Seconds each average covers, positive and finite. */
+        UInt32 DisplayLevel  = 0U;   /**< Initial Debug.DisplayInfo level, 0 (hidden) to MaxDebugDisplayLevel. */
+    };
+
+    /**
      * @struct FEngineConfig
      * @brief Single configuration object produced by Launch and consumed unchanged by Runtime.
      */
@@ -149,6 +159,7 @@ namespace Runtime
         FWindowConfig WindowConfig;
         FInputConfig InputConfig;
         FRuntimeConfig RuntimeConfig;
+        FDebugConfig DebugConfig;
 
         /**
          * @brief One untyped section per plugin ("PluginConfigs.<Plugin>.<Field>"), read by the plugin itself.

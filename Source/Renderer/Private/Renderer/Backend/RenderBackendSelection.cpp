@@ -238,12 +238,13 @@ Lumen::SelectRenderBackend ( const FRendererDesc &InDesc,
     Selected.Module = Module;
 
     /**
-     * INFO: Select the adapter and record its name and software type.
+     * INFO: Select the adapter and record its name, software type and memory.
      */
 
     LUMEN_EXPECT( Adapter, SelectAdapter( *Selected.Module ) );
-    Selected.bSoftwareAdapter = Adapter.Type == RHI::ERHIAdapterType::Software;
-    Selected.AdapterName      = Adapter.Name;
+    Selected.bSoftwareAdapter      = Adapter.Type == RHI::ERHIAdapterType::Software;
+    Selected.AdapterName           = Adapter.Name;
+    Selected.VideoMemoryTotalBytes = Adapter.DedicatedMemoryBytes.ValueOr( 0ULL );
 
     /**
      * INFO: Create the device on the selected module and adapter.

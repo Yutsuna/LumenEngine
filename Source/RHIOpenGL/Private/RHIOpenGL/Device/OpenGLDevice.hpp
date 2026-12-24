@@ -46,6 +46,8 @@ namespace RHIOpenGL
 
         [[nodiscard]] RHI::ERHIDeviceStatus GetStatus () const noexcept override;
 
+        [[nodiscard]] UInt64 GetResourceBytes () const noexcept override;
+
         [[nodiscard]] RHI::FRHIExpected WaitIdle () noexcept override;
 
         [[nodiscard]] TExpected<TSharedRef<RHI::IRHIQueue>, RHI::FRHIError> GetQueue ( RHI::ERHIQueueType InType,

@@ -1,6 +1,6 @@
 /**
  * @file RuntimeService.hpp
- * @brief Live runtime loop settings and frame statistics.
+ * @brief Live runtime loop settings. Frame statistics are Services/DebugService.hpp.
  */
 
 #pragma once
@@ -8,8 +8,6 @@
 #include <Core/CoreTypes.hpp>
 
 #include <Engine/EngineBus.hpp>
-
-#include <Renderer/Execution/RenderFrameTypes.hpp>
 
 #include <Script/ScriptError.hpp>
 
@@ -27,19 +25,6 @@ namespace Runtime
     {
         UInt32 MaxFrameRate  = 0U;
         Float64 MaxFrameTime = 0.0;
-    };
-
-    /**
-     * @struct FRuntimeStat
-     * @brief Frame timings and the latest renderer frame status.
-     */
-    struct FRuntimeStat final
-    {
-        UInt64 FrameCount                = 0ULL;
-        Float64 FrameMilliseconds        = 0.0;
-        Float64 AverageFrameMilliseconds = 0.0;
-        Bool bHasRenderer                = false;
-        FRenderFrameStatus Renderer{};
     };
 
     /**
@@ -73,13 +58,6 @@ namespace Topics
                                                             ::Lumen::Runtime::FRuntimeLoopSettingsResult>
             SetLoopSettings = {
                 .Name = "Runtime.SetLoopSettings",
-        };
-
-        /** @brief Returns structured frame timings and renderer status. */
-        inline constexpr ::Lumen::Runtime::TBusRequestTopic<::Lumen::Runtime::FRuntimeServiceQuery,
-                                                            ::Lumen::Runtime::FRuntimeStat>
-            GetStatistics = {
-                .Name = "Runtime.GetStatistics",
         };
 
     } // namespace Runtime

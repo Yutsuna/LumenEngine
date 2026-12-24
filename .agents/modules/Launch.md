@@ -16,7 +16,7 @@
 
 - `Launch/LaunchEngineConfig.hpp`: `EngineConfigFromCommandLine` and
   `EngineConfigFromFile` return `Runtime::FEngineConfig`. Its rendering,
-  window, input and runtime sections are reflected for parsing.
+  window, input, runtime and debug sections are reflected for parsing.
   `RuntimeConfig.bHeadless` disables native application/window providers and
   `RuntimeConfig.MaxFrames` provides a bounded run (`0` means until exit).
 - `Launch/LaunchError.hpp`: `FLaunchError`, `ELaunchErrorCode` and

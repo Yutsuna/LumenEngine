@@ -149,6 +149,20 @@ namespace
         LUMEN_CHECK_FALSE( IsAsciiIdentifierChar( static_cast<AnsiChar>( 0xFF ) ) );
     }
 
+    LUMEN_TEST( CoreStringUtils, IsPlainName )
+    {
+        for ( const FStringView Name : { "Rainbow", "rain_bow-2", "_", "7", "Z-" } )
+        {
+            LUMEN_CHECK_TRUE( IsPlainName( Name ) );
+        }
+        for ( const FStringView Name : { "", "-lead", "a b", "a.b", "../x", "a/b", "C:x", "a*", "\xC3\xA9" } )
+        {
+            LUMEN_CHECK_FALSE( IsPlainName( Name ) );
+        }
+        LUMEN_CHECK_FALSE( IsPlainName( FStringView( "a\0b", 3ULL ) ) );
+        static_assert( IsPlainName( "Boss" ) and not IsPlainName( "Boss.json" ) );
+    }
+
     LUMEN_TEST( CoreStringUtils, SkipWhitespace )
     {
         static_assert( SkipWhitespace( FStringView( "   text" ) ) == 3U );

@@ -107,11 +107,14 @@ LUMEN_INTEGRATION_TEST( FForward_OpenGL, MaterialOnlyTriangleProducesColoredPixe
     {
         HAL::FPlatformTime::Sleep( 0.001 );
     }
+    const Bool bHasTimestamps = ( *Device )->GetCapabilities().Supports( RHI::ERHICapabilityFlags::TimestampQueries );
     while ( HAL::FPlatformTime::Seconds() < Deadline )
     {
         static_cast<void>( Renderer.RequestRender( 1ULL ) );
         Renderer.SwapStatusBuffers();
-        if ( Renderer.GetStatus().ReadbackByteCount > 0ULL or Renderer.GetStatus().Result == ERenderFrameResult::RHIError )
+        const Bool bMeasured = not bHasTimestamps or Renderer.GetStatus().GpuTimedFrameCount > 0ULL;
+        if ( ( Renderer.GetStatus().ReadbackByteCount > 0ULL and bMeasured ) or
+             Renderer.GetStatus().Result == ERenderFrameResult::RHIError )
         {
             break;
         }
@@ -127,6 +130,10 @@ LUMEN_INTEGRATION_TEST( FForward_OpenGL, MaterialOnlyTriangleProducesColoredPixe
     }
     LUMEN_CHECK_TRUE( Status.DrawCallCount >= 1ULL );
     LUMEN_CHECK_EQ( Status.ReadbackByteCount, 64ULL * 64ULL * 4ULL );
+    LUMEN_CHECK_EQ( Status.GpuTimedFrameCount > 0ULL, bHasTimestamps );
+    LUMEN_CHECK_EQ( Status.GpuBusyNanoseconds > 0ULL, bHasTimestamps );
+    LUMEN_CHECK_TRUE( Status.RenderBusyNanoseconds > 0ULL );
+    LUMEN_CHECK_TRUE( Status.VideoMemoryBytes >= 64ULL * 64ULL * 4ULL );
 
     /**
      * INFO: Requests still queued may rewrite the single readback buffer while it drains.

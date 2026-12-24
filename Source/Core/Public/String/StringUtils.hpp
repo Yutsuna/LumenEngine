@@ -54,6 +54,12 @@ inline constexpr UInt32 ReplacementPoint = 0xFFFDU;
 /** @brief Checks if the given character is an ASCII identifier character. */
 [[nodiscard]] constexpr Bool IsAsciiIdentifierChar ( const AnsiChar InCharacter ) noexcept;
 
+/**
+ * @brief Checks if a name is made of ASCII letters, digits, '_' and '-', and does not start with '-'.
+ * @details Safe as a file name, as one segment of a dotted path and as a command line value.
+ */
+[[nodiscard]] constexpr Bool IsPlainName ( FStringView InName ) noexcept;
+
 /** @brief Skips whitespace characters at the beginning of a string. */
 [[nodiscard]] constexpr USize SkipWhitespace ( const FStringView InSource, USize InOffset ) noexcept;
 

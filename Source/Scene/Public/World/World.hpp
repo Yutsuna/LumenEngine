@@ -221,6 +221,9 @@ public:
     /** @return True while the actor is present in this world (registered, not yet torn down). */
     [[nodiscard]] Bool HasActor ( FActorId InActorId ) const noexcept;
 
+    /** @return Number of actors present in this world, with a position or not (control-time, like HasActor). */
+    [[nodiscard]] USize GetActorCount () const noexcept;
+
     /**
      * @brief Attaches authored mesh content to an existing spatial actor, replacing any previous attachment.
      * @details Control-time only, outside actor phases. The actor must exist and be spatially registered,

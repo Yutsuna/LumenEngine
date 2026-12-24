@@ -5,6 +5,7 @@
 
 #include <Engine/EngineModule.hpp>
 #include <Engine/EngineRuntime.hpp>
+#include <Filesystem/File.hpp>
 #include <Parser/ParserPath.hpp>
 #include <Services/ConsoleService.hpp>
 #include <Services/RuntimeService.hpp>
@@ -68,16 +69,30 @@ namespace
                 Run( "Lumen.Runtime.SetLoopSettings { MaxFrameRate = 0, MaxFrameTime = 0 }" );
                 Run( "Lumen.Runtime.SetLoopSettings { MaxFrameRate = 0, MaxFrameTime = 0.25 }" );
                 Run( "(Lumen.Runtime.GetLoopSettings {}).MaxFrameTime" );
-                Run( "Lumen.Runtime.GetStatistics {}" );
+                Run( "Lumen.Debug.GetStat( 'Memory.ProcessBytes' ) > 0" );
+                Run( "Lumen.Debug.GetStats {}.Frame.FrameRate == nil" );
+                Run( "Lumen.Debug.GetStat( 'Frame.Fps' )" );
+                Run( "Lumen.Debug.FindStats { Names = { 'Memory.*' } }" );
+                Run( "Lumen.Debug.DisplayInfo { Level = 3 }.Level" );
+                Run( "Lumen.Debug.DisplayInfo { Level = 5 }" );
+                Run( "Lumen.Debug.Sampled:Subscribe( function( Stats ) LastTickRate = Stats.Frame.TickRate end )" );
             }
             else if ( Frame == 2ULL )
             {
                 Run( "Lumen.Runtime.SetLoopSettings { MaxFrameRate = 50, MaxFrameTime = 0.25 }" );
                 Run( "(Lumen.Runtime.GetLoopSettings {}).MaxFrameRate" );
+                Run( "Lumen.Debug.StartCapture { Name = '../Settings' }" );
+                Run( "Lumen.Debug.CaptureFinished:Subscribe( function( Result ) Finished = Result end )" );
+                Run( "CaptureFile = Lumen.Debug.StartCapture { Name = 'RuntimeSettingsTests', Period = 0.1 }" );
             }
             else if ( Frame == 12ULL )
             {
                 Log.QuitFrame = Frame;
+                Run( "LastTickRate > 0" );
+                Run( "Lumen.Debug.StopCapture {}.SampleCount > 0" );
+                Run( "Lumen.Debug.StopCapture {}" );
+                Run( "Finished.File == CaptureFile and Finished.Summary['Frame.TickRate'].Min > 0" );
+                Run( "CaptureFile" );
                 Run( "Lumen.Engine.ExitRequested {}" );
             }
         }
@@ -92,6 +107,7 @@ namespace
         Config.RuntimeConfig.bHeadless      = true;
         Config.RuntimeConfig.MaxFrames      = 1000ULL;
         Config.RenderingConfig.MaxFrameRate = 0U;
+        Config.DebugConfig.SamplePeriod     = 0.05;
         return Config;
     }
 
@@ -105,8 +121,8 @@ LUMEN_TEST( RuntimeSettings, LuaEditsTheLoopAndExitRequestedEndsTheRun )
 
     auto Summary = Engine.Run();
     LUMEN_CHECK_HAS_VALUE( Summary );
-    LUMEN_CHECK_EQ( Log.Answers.size(), 8ULL );
-    if ( Log.Answers.size() != 8ULL )
+    LUMEN_CHECK_EQ( Log.Answers.size(), 22ULL );
+    if ( Log.Answers.size() != 22ULL )
     {
         return;
     }
@@ -116,11 +132,29 @@ LUMEN_TEST( RuntimeSettings, LuaEditsTheLoopAndExitRequestedEndsTheRun )
     LUMEN_CHECK_TRUE( Log.Answers[1].Error().Code == Script::EScriptErrorCode::InvalidArguments );
     LUMEN_CHECK_HAS_VALUE( Log.Answers[2] );
     LUMEN_CHECK_EQ( *Log.Answers[3], FString( "0.25" ) );
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[4] );
-    LUMEN_CHECK_TRUE( Log.Answers[4]->find( "FrameCount" ) != FString::npos );
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[5] );
-    LUMEN_CHECK_EQ( *Log.Answers[6], FString( "50" ) );
-    LUMEN_CHECK_HAS_VALUE( Log.Answers[7] );
+
+    /** NOTE: Headless, nothing is presented: the image rate is nil, never 0. */
+    LUMEN_CHECK_EQ( *Log.Answers[4], FString( "true" ) );
+    LUMEN_CHECK_EQ( *Log.Answers[5], FString( "true" ) );
+    LUMEN_CHECK_HAS_ERROR( Log.Answers[6] );
+    LUMEN_CHECK_TRUE( Log.Answers[6].Error().Message.find( "Frame.Fps" ) != FString::npos );
+    LUMEN_CHECK_TRUE( Log.Answers[7]->find( "Memory.SystemTotalBytes" ) != FString::npos );
+    LUMEN_CHECK_EQ( *Log.Answers[8], FString( "3" ) );
+    LUMEN_CHECK_HAS_ERROR( Log.Answers[9] );
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[10] );
+
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[11] );
+    LUMEN_CHECK_EQ( *Log.Answers[12], FString( "50" ) );
+    LUMEN_CHECK_HAS_ERROR( Log.Answers[13] );
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[14] );
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[15] );
+    LUMEN_CHECK_EQ( *Log.Answers[16], FString( "true" ) );
+
+    LUMEN_CHECK_EQ( *Log.Answers[17], FString( "true" ) );
+    LUMEN_CHECK_HAS_ERROR( Log.Answers[18] );
+    LUMEN_CHECK_EQ( *Log.Answers[19], FString( "true" ) );
+    LUMEN_CHECK_HAS_VALUE( Filesystem::FFile::Delete( Filesystem::FPath( *Log.Answers[20] ) ) );
+    LUMEN_CHECK_HAS_VALUE( Log.Answers[21] );
 
     if ( Summary )
     {

@@ -228,6 +228,7 @@ LUMEN_INTEGRATION_TEST( ScriptBridge, EveryProviderTopicIsListedWithASchema )
         "World.Create",
         "World.TickFailed",
         "World.UnregisterOwner",
+        "World.GetStatistics",
         "Input.Capture",
         "Input.ReleaseCapture",
         "Input.CaptureChanged",
