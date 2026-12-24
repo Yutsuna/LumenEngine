@@ -66,6 +66,13 @@ namespace Runtime
         [[nodiscard]] TRuntimeResult<void> AddManifests ( const TVector<FShaderManifest> &InManifests ) noexcept;
 
         /**
+         * @brief Returns the compiled raster shader set (compiled once, then cached).
+         * @details Compiled from a directory scan of the packaged raster programs, like the path tracing set.
+         * @return The shared immutable set, or the loader failure naming its cause.
+         */
+        [[nodiscard]] FRasterShaderSetResult GetRasterShaderSet () noexcept;
+
+        /**
          * @brief Returns the compiled path tracing shader set (compiled once, then cached).
          * @details The set is produced by the loader from a directory scan of the packaged
          *          program stages: no stage file name is known here. A renderer provider

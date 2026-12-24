@@ -239,6 +239,34 @@ LUMEN_TEST( RendererTechniqueService, TurningLiveSwitchingOffInTheConfigurationK
     LUMEN_CHECK_FALSE( Fixture.Probe.Last->Allows( ERenderTechnique::PathTracing ) );
 }
 
+LUMEN_TEST( RendererTechniqueService, AllowingRasterWithoutItsProgramsFailsTheOpenByName )
+{
+    Runtime::FEngineConfig Config = FTechniqueFixture::MakeConfig();
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule WorldModule{ Bus };
+    Runtime::FEngineShaderModule::FConfig ShaderConfig;
+    ShaderConfig.SearchRoots = { "NoShadersHere" };
+    Runtime::FEngineShaderModule ShaderModule{ Bus, std::move( ShaderConfig ) };
+    Runtime::FEngineRendererModule RendererModule{ Bus, Config, nullptr, &ShaderModule };
+    LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( ShaderModule.OnStart() );
+    LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
+
+    FWorldDesc WorldDesc;
+    WorldDesc.MaxActors = 8ULL;
+    WorldDesc.Rendering.Emplace(
+        FWorldRenderDesc{ .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 2ULL, .LightCapacity = 2ULL } );
+    auto Created = Bus.Request( Topics::World::Create, WorldDesc );
+    LUMEN_CHECK_HAS_VALUE( Created );
+    LUMEN_CHECK_HAS_VALUE( *Created );
+
+    const FRenderSessionDesc Desc{ .World = **Created, .Technique = ERenderTechnique::Raster };
+    const auto Opened = Bus.Request( Topics::Renderer::OpenSession, Desc );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_HAS_ERROR( *Opened );
+    LUMEN_CHECK_TRUE( Opened->Error().Code == ERendererError::ShaderFailed );
+}
+
 LUMEN_TEST( RendererTechniqueService, AllowingPathTracingWithoutAShaderProviderFailsByName )
 {
     Runtime::FEngineConfig Config = FTechniqueFixture::MakeConfig();
