@@ -96,7 +96,12 @@ void Lumen::FRenderGpuTimer::Collect ( const RHI::FRHITimelineValue InCompleted,
             continue;
         }
         Slots[Index].Reset();
-        if ( Ticks.back() > Ticks.front() )
+
+        /**
+         * INFO: 0 is not a time: the backend writes it for a timestamp the GPU did not give in time.
+         */
+
+        if ( Ticks.front() > 0ULL and Ticks.back() > Ticks.front() )
         {
             ++InOutStatus.GpuTimedFrameCount;
             InOutStatus.GpuBusyNanoseconds += ( Ticks.back() - Ticks.front() ) * NanosecondsPerTick;
