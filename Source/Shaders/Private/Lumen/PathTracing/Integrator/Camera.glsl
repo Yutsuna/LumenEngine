@@ -7,6 +7,7 @@
 #define LUMEN_PT_INTEGRATOR_CAMERA_GLSL
 
 #include <Lumen/Camera/Footprint.glsl>
+#include <Lumen/Camera/Rays.glsl>
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
@@ -66,22 +67,6 @@ vec2 PrimaryRayOffset ( inout FRng InOutRng )
 float PrimaryConeAngle ()
 {
     return ShowsSingleRays() ? PixelFootprint() : 0.0;
-}
-
-/* */
-
-/**
- * @brief Direction through a continuous pixel position whose component along the camera axis is one.
- * @param InPixelPosition Position in pixels, origin at the lower-left corner, (0.5, 0.5) being the centre of the
- *        first pixel.
- */
-vec3 CameraDepthDirection ( const vec2 InPixelPosition, const vec3 InForward, const vec3 InRight )
-{
-    const vec3 Up         = cross( InRight, InForward );
-    const vec2 Ndc        = ( InPixelPosition / Frame.Resolve.InternalExtent ) * 2.0 - 1.0;
-    const vec3 Horizontal = InRight * ( Ndc.x * Frame.Camera.AspectRatio );
-    const vec3 Vertical   = Up * Ndc.y;
-    return InForward + ( Horizontal + Vertical ) * Frame.Camera.TanHalfFovY;
 }
 
 /* */

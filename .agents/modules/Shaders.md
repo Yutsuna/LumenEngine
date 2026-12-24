@@ -40,9 +40,8 @@ Owns the engine's forward-pass GLSL contract as a single include-only header,
   `Projection` already has the depth of the device, 1 on the near plane and 0 on the
   far plane: apply it as is (`Projection * View * World`).
 
-There is deliberately no `LUMEN_ATTRIB_NORMAL`/`UV` yet: the forward pipeline
-declares exactly two attributes and `FRenderGeometryVertex` carries only
-position and color, so extra defines would promise an unsupported layout.
+There is deliberately no `LUMEN_ATTRIB_NORMAL`/`UV` in this header: the forward pipeline declares exactly two
+attributes. The vertex normal is read by the raster surface stage only.
 
 The module also owns the path tracing pass GLSL: reusable include libraries
 under `Public/Lumen/` (`Camera/`, `Color/` with `Luminance.glsl` and `Display.glsl`, `Core/`, `Geometry/` with
@@ -71,11 +70,14 @@ deduplication). The std430/std140 offsets in the
 ## Raster programs
 
 `Private/Lumen/Raster/Programs/` holds the stages of the raster technique, each declaring its program or programs with
-`#pragma lumen_program <Name>` (the names of `ERenderRasterProgram`; `modules/ShaderCompiler.md`). They declare the
-frame block `LumenRasterFrame`, instanced `Frame`, with the members the libraries they include read. Today:
-`Display`, the fullscreen vertex stage and a pixel stage that upscales the scene radiance and ends with
-`EncodeDisplay`. The fullscreen triangle (`Geometry/FullscreenTriangle.glsl`) and the target to shaded pixel mapping
-(`Camera/ShadedPixel.glsl`, reads `Frame.Resolve`) are shared with the path tracer.
+`#pragma lumen_program <Name>` (the names of `ERenderRasterProgram`; `modules/ShaderCompiler.md`). The frame block
+`LumenRasterFrame`, instanced `Frame`, is declared once in `Private/Lumen/Raster/Layout/FrameParams.glsl`. Programs:
+the fullscreen vertex stage shared by `CloudNoise`, `SkyIrradiance`, `Sky` and `Display`, one pixel stage for each,
+and the two stages of `Surface`. `Display` upscales the scene radiance, ends with `EncodeDisplay` and writes the depth.
+The fullscreen triangle (`Geometry/FullscreenTriangle.glsl`), the target to shaded pixel mapping
+(`Camera/ShadedPixel.glsl`, reads `Frame.Resolve`) and the camera ray of a depth (`Camera/Rays.glsl`) are shared with
+the path tracer, as are `CosineHemisphereDirection` (`Sampling/Hemisphere.glsl`) and `EvaluateCloudRankInPeriod`
+(`Lighting/CloudNoise.glsl`).
 
 ## Shading libraries
 
