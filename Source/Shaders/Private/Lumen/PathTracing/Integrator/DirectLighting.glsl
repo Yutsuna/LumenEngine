@@ -22,13 +22,6 @@
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
 
-/** Share of the next-event samples given to the sun when emitters can be sampled too. */
-const float DirectLightingSunShare = 0.5;
-/** Emitter points the first vertex of a path compares before it traces a shadow ray toward one of them. */
-const int DirectLightingFirstCandidates = 4;
-
-/* */
-
 /**
  * @brief Probability that next-event estimation samples the sun rather than an emitter.
  * @details Each vertex traces a single shadow ray: the light is picked first, and its probability scales the
@@ -43,7 +36,7 @@ float SunSelectionProbability ()
     {
         return bSun ? 1.0 : 0.0;
     }
-    return bSun ? DirectLightingSunShare : 0.0;
+    return bSun ? Frame.Sampling.SunShare : 0.0;
 }
 
 /* */
@@ -63,7 +56,7 @@ float SunSamplingPdf ()
  */
 int EmitterCandidateCount ( const bool InbFirstVertex )
 {
-    return InbFirstVertex ? DirectLightingFirstCandidates : 1;
+    return InbFirstVertex ? int( Frame.Sampling.LightCandidates ) : 1;
 }
 
 /* */
@@ -103,7 +96,7 @@ struct FShadowedLight
  *          which walks it together with the rays of the neighbouring paths.
  * @param InView Unit vector from the surface toward the viewer.
  * @param InbPickSun Which kind of light to sample when InbForcePick is set and both exist, instead of drawing it.
- *        The caller must pick each kind half of the time over the samples of a pixel.
+ *        The caller must pick the sun for a share SunSelectionProbability of the samples of a pixel.
  */
 FShadowedLight SampleDirectLighting ( const FHitPoint InPoint,
                                       const FSurface InSurface,

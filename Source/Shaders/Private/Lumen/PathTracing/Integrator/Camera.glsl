@@ -29,10 +29,11 @@ struct FPixelDirections
 
 /**
  * @brief Whether one ray stands for the whole of its pixel, as opposed to a still view, which averages thousands.
+ * @details That is a moving view: it reuses a history that another camera or another light left.
  */
 bool ShowsSingleRays ()
 {
-    return ( Frame.Slots.Flags & ( LUMEN_PT_SLOTS_SETTLED | LUMEN_PT_SLOTS_COMPLETE ) ) == 0u;
+    return ( Frame.Slots.Flags & LUMEN_PT_SLOTS_SETTLED ) == 0u && Frame.History.HistoryCount != 0u;
 }
 
 /* */
