@@ -68,6 +68,15 @@ deduplication). The std430/std140 offsets in the
 `.glsl` contracts mirror the `FPacked*`/`FFrameParams` structs of
 `Renderer/PathTracing/PathTracingConstants.hpp`.
 
+## Raster programs
+
+`Private/Lumen/Raster/Programs/` holds the stages of the raster technique, each declaring its program or programs with
+`#pragma lumen_program <Name>` (the names of `ERenderRasterProgram`; `modules/ShaderCompiler.md`). They declare the
+frame block `LumenRasterFrame`, instanced `Frame`, with the members the libraries they include read. Today:
+`Display`, the fullscreen vertex stage and a pixel stage that upscales the scene radiance and ends with
+`EncodeDisplay`. The fullscreen triangle (`Geometry/FullscreenTriangle.glsl`) and the target to shaded pixel mapping
+(`Camera/ShadedPixel.glsl`, reads `Frame.Resolve`) are shared with the path tracer.
+
 ## Shading libraries
 
 `Camera/`, `Color/`, `Lighting/` and `Material/` are what a surface and the sky look like, whatever draws them. They
@@ -77,7 +86,7 @@ includes them provides what they read:
 | Provided by the program | Read by | Holds |
 | --- | --- | --- |
 | `Frame.Camera` (`FCameraParams`) | `Camera/Footprint.glsl` | position, basis, field of view, aspect ratio |
-| `Frame.Resolve` (`FResolveParams`) | `Camera/Footprint.glsl` | shaded extent in pixels, render scale, linear exposure |
+| `Frame.Resolve` (`FResolveParams`) | `Camera/Footprint.glsl`, `ShadedPixel.glsl` | shaded extent in pixels, render scale, linear exposure |
 | `Frame.Sun` (`FSunParams`) | `Lighting/Sun.glsl`, `Clouds.glsl` | direction, irradiance, disc |
 | `Frame.Sky` (`FSkyParams`) | `Lighting/Sky.glsl`, `Clouds.glsl` | zenith and horizon radiance, ground scale |
 | `Frame.Clouds` (`FCloudParams`) | `Lighting/Clouds.glsl` | altitude and thickness in metres, density, coverage |
@@ -91,7 +100,8 @@ The C++ values come from `Renderer/Lighting/` (`modules/Renderer.md`).
   `UnpackSurface` from one to the other. Where the packed surface comes from belongs to the program.
 - `Material/Bsdf.glsl`: `BsdfEvaluate` and `BsdfSample` for an `FHitPoint` and an `FSurface`.
 - `Lighting/Sky.glsl`: `SkyRadiance`, with clouds and the sun disc.
-- `Color/Display.glsl`: `EncodeDisplay( Radiance, Exposure, Pixel )`, exposure, ACES, sRGB and dither. Every technique
+- `Color/Display.glsl`: `EncodeDisplay( Radiance, Exposure, Pixel )`, exposure, ACES, sRGB and dither; a radiance
+  that is not finite shows black. Every technique
   ends with it, so the same radiance shows as the same colour.
 
 ## Overlay program

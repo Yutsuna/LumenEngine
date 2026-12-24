@@ -389,6 +389,19 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
     const ERenderTechniqueMask Allowed = ResolveAllowedTechniques(
         Config.RenderingConfig.bAllowLiveTechniqueSwitch ? InDesc.AllowedTechniques : ERenderTechniqueMask::None,
         InDesc.Technique );
+    /**
+     * INFO: A session that may draw the raster technique compiles its programs here too, so that a broken one fails
+     *       the open by name. Without a shader provider such a session only has the forward pass of its materials.
+     */
+    if ( Contains( Allowed, ERenderTechnique::Raster ) and ShaderProvider != nullptr )
+    {
+        const FRasterShaderSetResult Loaded = ShaderProvider->GetRasterShaderSet();
+        if ( not Loaded ) [[unlikely]]
+        {
+            return RendererFailure( ERendererError::ShaderFailed, Loaded.Error().Message );
+        }
+    }
+
     FRenderPathTracingShaderSet PathTracingShaders;
     if ( Contains( Allowed, ERenderTechnique::PathTracing ) )
     {

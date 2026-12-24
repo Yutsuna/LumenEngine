@@ -261,27 +261,32 @@ void SkipBufferAccessQualifiers ( const Lumen::FStringView InSource,
  * Public
  */
 
-Lumen::FStringView Lumen::FShaderReflectionParser::FindKernelName ( const FStringView InSource ) noexcept
+Lumen::TVector<Lumen::FStringView> Lumen::FShaderReflectionParser::FindPragmaNames ( const FStringView InSource,
+                                                                                     const FStringView InDirective ) noexcept
 {
     /**
      * INFO: The driver ignores a pragma it does not know, so the declaration costs nothing in the compiled
      *       program. The directive must open its line: a mention inside a comment does not declare anything.
      */
 
-    constexpr FStringView Directive{ "#pragma lumen_kernel" };
-    USize Cursor = InSource.find( Directive );
+    TVector<FStringView> Names;
+    USize Cursor = InSource.find( InDirective );
     while ( Cursor != FStringView::npos )
     {
         const Bool bOpensLine = Cursor == 0U or InSource[Cursor - 1U] == '\n';
-        USize Offset          = Cursor + Directive.size();
+        USize Offset          = Cursor + InDirective.size();
         if ( bOpensLine and Offset < InSource.size() and ( InSource[Offset] == ' ' or InSource[Offset] == '\t' ) )
         {
-            Offset = SkipWhitespace( InSource, Offset );
-            return ReadIdentifier( InSource, Offset );
+            Offset                 = SkipWhitespace( InSource, Offset );
+            const FStringView Name = ReadIdentifier( InSource, Offset );
+            if ( not Name.empty() )
+            {
+                Names.push_back( Name );
+            }
         }
-        Cursor = InSource.find( Directive, Offset );
+        Cursor = InSource.find( InDirective, Offset );
     }
-    return {};
+    return Names;
 }
 
 /* */

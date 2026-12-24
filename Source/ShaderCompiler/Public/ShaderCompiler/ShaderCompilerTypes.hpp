@@ -298,6 +298,8 @@ struct SHADERCOMPILER_EXPORT FShaderCompileOutput final
     FString EntryPoint;
     /** Role the source declares with `#pragma lumen_kernel <Name>`; empty when it declares none. */
     FString KernelName;
+    /** Programs the source declares a stage of with `#pragma lumen_program <Name>`, one line each. */
+    TVector<FString> ProgramNames;
     FShaderParameterMap ParameterMap;
     FShaderResourceTable ResourceTable;
     TVector<FShaderStageInterfaceAttribute> Inputs;

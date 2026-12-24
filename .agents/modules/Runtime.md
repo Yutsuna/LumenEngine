@@ -348,6 +348,9 @@
   returned shared). Its config is injectable for tests (filesystem, roots).
   `GetPathTracingShaderSet` exposes the loader's cached three-stage path tracing compilation
   (directory scan, no stage file known to the provider) for the renderer provider's PT opens.
+  `GetRasterShaderSet` is the same for the raster programs. A session whose allowed techniques hold `Raster` asks for
+  it at open when a shader provider is composed, and a failure fails the open (`ShaderFailed`) before any session
+  state exists; without a provider such a session keeps the forward pass of its materials.
 - `FEngineOrbitModule` owns every orbit instance controller: optional
   `Input.*`/`FocusChanged`/`Window.Extent` subscriptions, drag deltas scaled consumer-side by
   `FInputConfig::MouseSensitivity` (wheel steps stay unscaled), aspect seeded from the latest

@@ -64,6 +64,17 @@ assembler consumes `IRenderFeatureHost`.
   specific.
   Directory enumeration and existence checks go through the injected `IFileSystem`, so tests run on
   `FMemoryFileSystem`.
+- `LoadRasterShaderSet` compiles every program of Renderer's `ERenderRasterProgram` from one directory
+  (`FRasterProgramDesc`, default `Lumen/Raster/Programs`). A stage declares the program it belongs to with
+  `#pragma lumen_program <Name>` (the enumerator), one line each, so a stage such as the fullscreen vertex stage may
+  serve several. Every program needs exactly one vertex and one pixel stage; a stage without a program, an unknown
+  name, a repeated or absent program and a compute stage are errors that name the cause.
+  `ValidateRasterShaderProgram` checks entry points, the `LumenRasterFrame` block (instance `Frame`, binding 0, exact
+  size; a stage that reads nothing declares none, at least one declares it), sampler units, the absence of storage
+  images and buffers and the vertex attribute count against `FRenderRasterShaderSet::ProgramContracts`. The set
+  registers under `FindRasterShaderSet` with merged `FindDependencies`, only when every program is valid. Roles of
+  both directory-scanned sets are matched to enumerators by reflection: no name list is written by hand.
+  `ShaderStageContract` holds the stage checks the three validators share.
 - `LoadPathTracingShaderSet` compiles the engine's path tracing program (fullscreen vertex, present pixel and one
   compute stage per `EPathTracingKernel`) from a declarative `FPathTracingProgramDesc`: stages come from `StageFiles`
   or are scanned under `ProgramsDirectory`, and are classified by compiled stage and, for compute, by the kernel they

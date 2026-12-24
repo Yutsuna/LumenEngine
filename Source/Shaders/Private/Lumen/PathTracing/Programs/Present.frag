@@ -6,9 +6,10 @@
 #version 460 core
 
 #include <Lumen/Color/Display.glsl>
-#include <Lumen/Core/Math.glsl>
 
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
+
+#include <Lumen/Camera/ShadedPixel.glsl>
 
 #include <Lumen/PathTracing/Storage/ShownLighting.glsl>
 #include <Lumen/PathTracing/Storage/SlotLayout.glsl>
@@ -75,11 +76,8 @@ vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLig
 
 void main ()
 {
-    /**
-     * INFO: The image may be traced at a lower resolution than the target: nearest-neighbour upscale.
-     */
     const ivec2 LastPixel = ivec2( Frame.Resolve.InternalExtent ) - 1;
-    const ivec2 Pixel     = clamp( ivec2( gl_FragCoord.xy * Frame.Resolve.RenderScale ), ivec2( 0 ), LastPixel );
+    const ivec2 Pixel     = ShadedPixel( gl_FragCoord.xy );
     const ivec2 Texel     = PixelToTexel( Pixel );
 
     const vec4 AlbedoTexel = texelFetch( Albedo, Texel, 0 );
@@ -90,11 +88,7 @@ void main ()
         Shown = BlendSlots( Pixel, LastPixel, Shown );
     }
 
-    vec3 Radiance = Shown * UnpackAlbedo( AlbedoTexel );
-    if ( !IsFinite( Radiance ) )
-    {
-        Radiance = vec3( 0.0 );
-    }
+    const vec3 Radiance = Shown * UnpackAlbedo( AlbedoTexel );
 
     OutColor = vec4( EncodeDisplay( Radiance, Frame.Resolve.Exposure, uvec2( gl_FragCoord.xy ) ), 1.0 );
 }

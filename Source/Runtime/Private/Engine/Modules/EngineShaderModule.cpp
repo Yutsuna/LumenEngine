@@ -222,6 +222,25 @@ void Lumen::Runtime::FEngineShaderModule::OnStopImpl () noexcept
 
 /* */
 
+Lumen::FRasterShaderSetResult Lumen::Runtime::FEngineShaderModule::GetRasterShaderSet () noexcept
+{
+    if ( not Loader ) [[unlikely]]
+    {
+        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InternalFailure,
+                                                "Shader provider is not started: raster shader set unavailable." ) );
+    }
+    if ( const TOptional<TSharedPtr<const FRenderRasterShaderSet>> Existing = Loader->FindRasterShaderSet( "Raster" ) )
+    {
+        return *Existing;
+    }
+
+    FRasterProgramDesc Program;
+    Program.Name = "Raster";
+    return Loader->LoadRasterShaderSet( Program );
+}
+
+/* */
+
 Lumen::FPathTracingShaderSetResult Lumen::Runtime::FEngineShaderModule::GetPathTracingShaderSet () noexcept
 {
     if ( not Loader ) [[unlikely]]

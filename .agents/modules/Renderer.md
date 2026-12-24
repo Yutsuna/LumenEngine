@@ -432,3 +432,13 @@
   switches, never cross-family `static_cast`.
 - Windowed OpenGL presentation is not available in headless CI (EGL
   surfaceless); use the headless/readback path for validation.
+
+## Raster shader set
+
+`Frame/RenderFrameContracts.hpp` is the public contract of the raster programs: `ERenderRasterProgram` (today
+`Display`, which shows linear scene radiance through `Color/Display.glsl`), `FRenderRasterShaderSet` (one
+`FRenderShaderSet` per program, `IsComplete`) and `FRenderRasterShaderSet::ProgramContracts`, what each program must
+declare: exact size of its `LumenRasterFrame` block, texture units and vertex attributes. The sizes are asserted
+against the C++ types the renderer writes (`Frame/RenderFrameContracts.cpp`). A new program is a new enumerator, its
+contract and its GLSL. The set is compiled by ShaderCompiler (`LoadRasterShaderSet`); no render pass consumes it yet.
+
