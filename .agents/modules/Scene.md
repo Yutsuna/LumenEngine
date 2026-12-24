@@ -29,7 +29,7 @@
   protocol, for descriptive mesh spawns: the spawn recipe commits the initial transform and the
   world retains the mesh lease).
 - `World/`: `FWorld` (world/phases, `bInParallelPhase` parallel phasing,
-  spatial dirty tracking, fallible `Tick`/`FixedTick`/`SpawnActor`/
+  spatial dirty tracking, `GetActorCount` (every actor, with or without a position), fallible `Tick`/`FixedTick`/`SpawnActor`/
   `SpawnSpatialActor` (atomic order: construction with world-built `FActorContext`, insertion,
   spatial registration, initial transform commit, then activation: `OnSpawn` observes a fully registered
   actor; every failure after insertion rolls back through `TeardownActor`)/`DestroyActor`/`Broadcast`,

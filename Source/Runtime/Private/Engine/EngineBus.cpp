@@ -159,7 +159,7 @@ Lumen::Bool IsAnswerable ( const Lumen::Runtime::Internal::FBusRequest &InReques
 
 /* */
 
-/** @brief Topics outlive their owners: one nobody advertises or requires any more is not offered to scripts. */
+/** @brief Topics outlive their owners: one nobody advertises or requires any more is neither offered to scripts nor counted. */
 Lumen::Bool IsInUse ( const Lumen::Runtime::Internal::FBusTopic &InTopic ) noexcept
 {
     return not InTopic.Advertisers.empty() or not InTopic.RequiredOwners.empty();
@@ -544,6 +544,48 @@ Lumen::UInt64 Lumen::Runtime::FEngineBus::GetDroppedCommandCount ( const FString
 {
     const Internal::FBusTopic *Topic = FindCommand( InName );
     return Topic ? Topic->DroppedCommandCount : 0ULL;
+}
+
+/* */
+
+Lumen::Runtime::FBusStatistics Lumen::Runtime::FEngineBus::GetStatistics () const noexcept
+{
+    FBusStatistics Statistics;
+    TVector<FStringView> Services;
+
+    const auto CountLive = [&Statistics, &Services] ( const FStringView InName ) noexcept
+    {
+        ++Statistics.TopicCount;
+        const FStringView Service = InName.substr( 0ULL, InName.find( '.' ) );
+        if ( not ContainsOwner( Services, Service ) )
+        {
+            Services.push_back( Service );
+        }
+    };
+    const auto CountChannel = [&CountLive] ( const FEngineBusState::FChannelEntry &InEntry ) noexcept
+    {
+        if ( IsInUse( *InEntry.Topic ) )
+        {
+            CountLive( InEntry.Name );
+        }
+    };
+
+    Algo::ForEach( State->Requests, [&CountLive] ( const FEngineBusState::FRequestEntry &InEntry ) noexcept
+    {
+        if ( IsAnswerable( *InEntry.Request ) )
+        {
+            CountLive( InEntry.Name );
+        }
+    } );
+    Algo::ForEach( State->Topics, CountChannel );
+    Algo::ForEach( State->Commands, [&CountChannel, &Statistics] ( const FEngineBusState::FChannelEntry &InEntry ) noexcept
+    {
+        CountChannel( InEntry );
+        Statistics.DroppedCommandCount += InEntry.Topic->DroppedCommandCount;
+    } );
+
+    Statistics.ServiceCount = Services.size();
+    return Statistics;
 }
 
 /* */

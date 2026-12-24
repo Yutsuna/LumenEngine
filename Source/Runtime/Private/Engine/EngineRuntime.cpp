@@ -10,6 +10,7 @@
 #include <Engine/EngineRuntimeLoop.hpp>
 
 #include <Engine/Modules/EngineApplicationModule.hpp>
+#include <Engine/Modules/EngineDebugModule.hpp>
 #include <Engine/Modules/EngineEnvironmentModule.hpp>
 #include <Engine/Modules/EngineInputModule.hpp>
 #include <Engine/Modules/EngineOrbitModule.hpp>
@@ -266,8 +267,8 @@ Lumen::Runtime::TRuntimeResult<Lumen::Runtime::FEngineRunSummary> Lumen::Runtime
 {
     LUMEN_TRY( Start() );
 
-    Internal::FEngineRuntimeLoop Loop( Bus, Config.RuntimeConfig, Config.RenderingConfig.MaxFrameRate, bExitRequested,
-                                       bInterrupted );
+    Internal::FEngineRuntimeLoop Loop( Bus, Config.RuntimeConfig, Config.RenderingConfig.MaxFrameRate, LoopCounters,
+                                       bExitRequested, bInterrupted );
     FEngineRunSummary Summary = Loop.Run( TDelegateCallback<>{ .Context  = this,
                                                                .Function = [] ( void *const InContext )
     {
@@ -424,6 +425,7 @@ void Lumen::Runtime::FEngineRuntime::ApplyModuleChanges () noexcept
             StopAttachedModule( Change.Name );
         }
     }
+    LoopCounters.ModuleCount = Modules.size() + AttachedModules.size();
 }
 
 /* */
@@ -559,11 +561,14 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntime::ComposePlug
     }
 
     /**
-     * INFO: The Runtime settings service edits the configuration fields the loop reads every frame.
+     * INFO: The Runtime settings service edits the configuration fields the loop reads every frame; the debug
+     *       service reads the counters the loop adds up.
      */
     Modules.insert(
         Modules.begin() + static_cast<ISize>( InsertAt ),
         MakeUnique<FEngineRuntimeSettingsModule>( Bus, Config.RenderingConfig.MaxFrameRate, Config.RuntimeConfig.MaxFrameTime ) );
+    Modules.insert( Modules.begin() + static_cast<ISize>( InsertAt + 1ULL ),
+                    MakeUnique<FEngineDebugModule>( Bus, Config.DebugConfig, LoopCounters ) );
 
     /**
      * INFO: A section nobody reads is most likely a misspelled plugin name.

@@ -41,6 +41,19 @@ namespace Runtime
     };
 
     /**
+     * @struct FRuntimeLoopCounters
+     * @brief What the running loop adds up. Durations are real: MaxFrameTime never caps them.
+     */
+    struct FRuntimeLoopCounters final
+    {
+        UInt64 TickCount         = 0ULL; /**< Completed ticks. */
+        Float64 ElapsedSeconds   = 0.0;  /**< Time those ticks took, frame limiter included. */
+        Float64 BusySeconds      = 0.0;  /**< Time those ticks took, frame limiter excluded. */
+        Float64 WorstTickSeconds = 0.0;  /**< Longest tick since the reader last put this back to 0. */
+        USize ModuleCount        = 0ULL; /**< Modules running in the current tick. */
+    };
+
+    /**
      * @class FEngineRuntime
      * @brief Owns service providers and publishes the ordered frame phases on the game thread.
      */
@@ -110,8 +123,8 @@ namespace Runtime
         void PopulateModules ();
 
         /**
-         * @brief Inserts the registered plugins, then the Runtime's own console surface, between the
-         *        engine providers and the client modules.
+         * @brief Inserts the registered plugins, then the Runtime's own settings and statistics services,
+         *        between the engine providers and the client modules.
          */
         [[nodiscard]] TRuntimeResult<void> ComposePlugins () noexcept;
 
@@ -133,6 +146,7 @@ namespace Runtime
     private:
 
         FEngineConfig Config;
+        FRuntimeLoopCounters LoopCounters;
         FEngineBus Bus;
         TVector<TUniquePtr<FEngineModule>> Modules;
         TVector<TUniquePtr<FEngineModule>> AttachedModules; /**< Started after Modules, stopped before. */

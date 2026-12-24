@@ -1285,6 +1285,45 @@ LUMEN_TEST( FWorldService_Share, ANameBelongsToOneOpenWorld )
     LUMEN_CHECK_HAS_ERROR( Ask( Bus, "Mod.A", Topics::World::Find, FWorldQuery{ .Name = "Main" } ) );
 }
 
+LUMEN_TEST( FWorldService_Statistics, AddsUpTheOpenWorldsOnly )
+{
+    Runtime::FEngineBus Bus;
+    Runtime::FEngineWorldModule Module( Bus );
+    LUMEN_CHECK_HAS_VALUE( Module.OnStart() );
+    Bus.Advertise( Topics::Frame::Update, "Test" );
+    const auto GetStatistics = [&Bus] ()
+    {
+        return Ask( Bus, "Test", Topics::World::GetStatistics, FWorldStatisticsQuery{} );
+    };
+    LUMEN_CHECK_EQ( GetStatistics().WorldCount, 0ULL );
+
+    FWorldOwner First = CreateWorld( Bus, 4U );
+    FWorldOwner Other = CreateWorld( Bus, 4U );
+
+    TVector<UInt32> Order;
+    TAtomic<UInt32> Count{ 0U };
+    FWorld *const FirstWorld = Runtime::Internal::FWorldServiceTestAccess::GetWorld( First );
+    LUMEN_CHECK_HAS_VALUE( FirstWorld->SpawnActor<FIngressProbeActor>( &Order, 1U ) );
+    const auto Spatial = First.Spawn<FTypedSpatialProbeActor>( {}, &Count );
+    LUMEN_CHECK_HAS_VALUE( Spatial );
+    LUMEN_CHECK_HAS_VALUE( FirstWorld->AttachMesh( Spatial->GetId(), FRenderGeometryId{ 1ULL }, {} ) );
+    LUMEN_CHECK_HAS_VALUE( Other.Spawn<FTypedSpatialProbeActor>( {}, &Count ) );
+
+    const FWorldStatistics Both = GetStatistics();
+    LUMEN_CHECK_EQ( Both.WorldCount, 2ULL );
+    LUMEN_CHECK_EQ( Both.ActorCount, 3ULL );
+    LUMEN_CHECK_EQ( Both.EntityCount, 2ULL );
+    LUMEN_CHECK_EQ( Both.MeshCount, 1ULL );
+
+    /** NOTE: Closed is enough: the provider drops the storage only at its next tick. */
+    First.Reset();
+    const FWorldStatistics Remaining = GetStatistics();
+    LUMEN_CHECK_EQ( Remaining.WorldCount, 1ULL );
+    LUMEN_CHECK_EQ( Remaining.ActorCount, 1ULL );
+    LUMEN_CHECK_EQ( Remaining.EntityCount, 1ULL );
+    LUMEN_CHECK_EQ( Remaining.MeshCount, 0ULL );
+}
+
 LUMEN_TEST( FWorldService_TickFailure, DefaultPolicyPublishesTickFailedAndRequestsExit )
 {
     Runtime::FEngineBus Bus;

@@ -39,6 +39,8 @@ namespace Runtime
                                                           const FWorldShare &InShare ) noexcept;
         [[nodiscard]] TRuntimeResult<FWorldControl> OnFindWorld ( const FBusRequestContext &InContext,
                                                                   const FWorldQuery &InQuery ) noexcept;
+        [[nodiscard]] FWorldStatistics OnGetStatistics ( const FBusRequestContext &InContext,
+                                                         const FWorldStatisticsQuery &InQuery ) noexcept;
         [[nodiscard]] TRuntimeResult<void> OnRegisterActorType ( const FBusRequestContext &InContext,
                                                                  const FActorTypeRegistration &InRegistration ) noexcept;
         void OnUnregisterOwner ( const FServiceOwnerRelease &InRelease ) noexcept;

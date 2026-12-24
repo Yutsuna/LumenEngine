@@ -1,23 +1,12 @@
 /**
  * @file EngineRuntimeSettingsModule.cpp
- * @brief Live runtime loop settings and statistics service.
+ * @brief Live runtime loop settings service.
  */
 
 #include <Engine/Modules/EngineRuntimeSettingsModule.hpp>
 
 #include <cmath>
 #include <format>
-
-/**
- * Private
- */
-
-namespace
-{
-
-constexpr Lumen::Float64 AverageFrameWeight = 0.1;
-
-} // namespace
 
 /**
  * Public
@@ -37,9 +26,6 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineRuntimeSettingsModul
 {
     Respond( Topics::Runtime::GetLoopSettings, this, &FEngineRuntimeSettingsModule::OnGetLoopSettings );
     Respond( Topics::Runtime::SetLoopSettings, this, &FEngineRuntimeSettingsModule::OnSetLoopSettings );
-    Respond( Topics::Runtime::GetStatistics, this, &FEngineRuntimeSettingsModule::OnGetStatistics );
-    Subscribe( Topics::Frame::Update, this, &FEngineRuntimeSettingsModule::OnFrameUpdate, EBusTopicNeed::Optional );
-    Subscribe( Topics::Renderer::FrameCompleted, this, &FEngineRuntimeSettingsModule::OnFrameCompleted, EBusTopicNeed::Optional );
     return {};
 }
 
@@ -70,35 +56,4 @@ Lumen::Runtime::FEngineRuntimeSettingsModule::OnSetLoopSettings ( const FBusRequ
     MaxFrameRate = InSettings.MaxFrameRate;
     MaxFrameTime = InSettings.MaxFrameTime;
     return InSettings;
-}
-
-/* */
-
-Lumen::Runtime::FRuntimeStat
-Lumen::Runtime::FEngineRuntimeSettingsModule::OnGetStatistics ( const FBusRequestContext & /** InContext */,
-                                                                const FRuntimeServiceQuery & /** InQuery */ ) noexcept
-{
-    return Stat;
-}
-
-/* */
-
-void Lumen::Runtime::FEngineRuntimeSettingsModule::OnFrameUpdate ( const FBusFrameTick &InTick ) noexcept
-{
-    const Float64 Milliseconds = InTick.DeltaSeconds * 1000.0;
-
-    ++Stat.FrameCount;
-    Stat.FrameMilliseconds = Milliseconds;
-    Stat.AverageFrameMilliseconds =
-        Stat.FrameCount == 1ULL
-            ? Milliseconds
-            : Stat.AverageFrameMilliseconds + ( Milliseconds - Stat.AverageFrameMilliseconds ) * AverageFrameWeight;
-}
-
-/* */
-
-void Lumen::Runtime::FEngineRuntimeSettingsModule::OnFrameCompleted ( const FRenderFrameStatus &InStatus ) noexcept
-{
-    Stat.bHasRenderer = true;
-    Stat.Renderer     = InStatus;
 }

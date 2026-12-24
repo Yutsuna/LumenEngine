@@ -370,6 +370,27 @@ struct FWorldQuery final
     FString Name; /**< Any case. */
 };
 
+/**
+ * @struct FWorldStatisticsQuery
+ * @brief Payload of World.GetStatistics.
+ */
+struct FWorldStatisticsQuery final
+{
+    /* */
+};
+
+/**
+ * @struct FWorldStatistics
+ * @brief What the open worlds contain, added up.
+ */
+struct FWorldStatistics final
+{
+    USize WorldCount  = 0ULL;
+    USize ActorCount  = 0ULL; /**< Every actor. */
+    USize EntityCount = 0ULL; /**< Actors with a position. */
+    USize MeshCount   = 0ULL; /**< Meshes attached to an actor. */
+};
+
 namespace Script
 {
 
@@ -471,6 +492,10 @@ namespace Topics
         /** @brief World.Find: a shared world, controlled as a guest of the calling module. */
         inline constexpr Runtime::TBusRequestTopic<FWorldQuery, Runtime::TRuntimeResult<FWorldControl>> Find{
             .Name = "World.Find",
+        };
+        /** @brief World.GetStatistics: totals over the open worlds. */
+        inline constexpr Runtime::TBusRequestTopic<FWorldStatisticsQuery, FWorldStatistics> GetStatistics{
+            .Name = "World.GetStatistics",
         };
         /** @brief World.RegisterActorType; released through World.UnregisterOwner. */
         inline constexpr Runtime::TBusRequestTopic<FActorTypeRegistration, Runtime::TRuntimeResult<void>> RegisterActorType{

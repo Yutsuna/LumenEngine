@@ -1,0 +1,71 @@
+/**
+ * @file EngineDebugModule.hpp
+ * @brief Debug provider: samples the engine counters and answers by section, by name or by event.
+ */
+
+#pragma once
+
+#include <Debug/DebugSampler.hpp>
+
+#include <Engine/EngineBus.hpp>
+#include <Engine/EngineConfig.hpp>
+#include <Engine/EngineModule.hpp>
+#include <Engine/EngineRuntime.hpp>
+#include <Errors/RuntimeError.hpp>
+
+#include <Services/DebugService.hpp>
+#include <Services/RendererService.hpp>
+
+namespace Lumen
+{
+
+namespace Runtime
+{
+
+    /**
+     * @class FEngineDebugModule
+     * @brief Reads every counter once per period and keeps the last statistics made of them.
+     */
+    class FEngineDebugModule final : public FEngineModule
+    {
+    public:
+
+        /**
+         * @param InConfig Outlives the module.
+         * @param InOutCounters Those of the running loop; each sample starts a new worst tick.
+         */
+        FEngineDebugModule ( FEngineBus &InBus, const FDebugConfig &InConfig, FRuntimeLoopCounters &InOutCounters ) noexcept;
+
+    protected:
+
+        [[nodiscard]] TRuntimeResult<void> OnStartImpl () noexcept override;
+
+    private:
+
+        [[nodiscard]] FDebugStats OnGetStats ( const FBusRequestContext &InContext, const FDebugStatsQuery &InQuery ) noexcept;
+        [[nodiscard]] Script::TScriptResult<Script::FValue> OnGetStat ( const FBusRequestContext &InContext,
+                                                                        const FString &InName ) noexcept;
+        [[nodiscard]] Script::FValue OnFindStats ( const FBusRequestContext &InContext,
+                                                   const FDebugStatsFilter &InFilter ) noexcept;
+        [[nodiscard]] Script::TScriptResult<FDebugDisplay> OnDisplayInfo ( const FBusRequestContext &InContext,
+                                                                           const FDebugDisplay &InDisplay ) noexcept;
+
+        void OnFrameUpdate ( const FBusFrameTick &InTick ) noexcept;
+        void OnFrameCompleted ( const FRenderFrameStatus &InStatus ) noexcept;
+        void OnTechniqueChanged ( const FRenderTechniqueState &InState ) noexcept;
+
+        [[nodiscard]] Internal::FDebugSample TakeSample ( Float64 InSeconds ) noexcept;
+
+    private:
+
+        const FDebugConfig &Config;
+        FRuntimeLoopCounters &Counters;
+        TOptional<FRenderFrameStatus> RenderStatus; /**< Of the open session. */
+        Float64 PresentSeconds = 0.0;
+        TOptional<Internal::FDebugSample> LastSample;
+        FDebugStats Stats;
+    };
+
+} // namespace Runtime
+
+} // namespace Lumen

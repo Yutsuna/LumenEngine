@@ -1,6 +1,6 @@
 /**
  * @file EngineRuntimeSettingsModule.hpp
- * @brief Live runtime loop settings and statistics service.
+ * @brief Live runtime loop settings service.
  */
 
 #pragma once
@@ -9,7 +9,6 @@
 #include <Engine/EngineModule.hpp>
 #include <Errors/RuntimeError.hpp>
 
-#include <Services/RendererService.hpp>
 #include <Services/RuntimeService.hpp>
 
 namespace Lumen
@@ -20,7 +19,7 @@ namespace Runtime
 
     /**
      * @class FEngineRuntimeSettingsModule
-     * @brief Owns frame statistics and applies validated settings to the loop's configuration fields.
+     * @brief Applies validated settings to the loop's configuration fields.
      */
     class FEngineRuntimeSettingsModule final : public FEngineModule
     {
@@ -38,17 +37,11 @@ namespace Runtime
                                                                const FRuntimeServiceQuery &InQuery ) noexcept;
         [[nodiscard]] FRuntimeLoopSettingsResult OnSetLoopSettings ( const FBusRequestContext &InContext,
                                                                      const FRuntimeLoopSettings &InSettings ) noexcept;
-        [[nodiscard]] FRuntimeStat OnGetStatistics ( const FBusRequestContext &InContext,
-                                                     const FRuntimeServiceQuery &InQuery ) noexcept;
-
-        void OnFrameUpdate ( const FBusFrameTick &InTick ) noexcept;
-        void OnFrameCompleted ( const FRenderFrameStatus &InStatus ) noexcept;
 
     private:
 
         UInt32 &MaxFrameRate;
         Float64 &MaxFrameTime;
-        FRuntimeStat Stat;
     };
 
 } // namespace Runtime

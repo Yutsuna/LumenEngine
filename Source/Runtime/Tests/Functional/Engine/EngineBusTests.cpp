@@ -558,6 +558,38 @@ LUMEN_TEST( FEngineBus_Command, SendWithoutSubscriberDropsAndCounts )
     LUMEN_CHECK_EQ( Bus.GetDroppedCommandCount( "Tests.Unknown" ), 0ULL );
 }
 
+LUMEN_TEST( FEngineBus_Statistics, CountsLiveTopicsTheirServicesAndEveryDrop )
+{
+    static constexpr Runtime::TBusEventTopic<Int32> OtherService{ .Name = "Other.Event" };
+    static constexpr Runtime::TBusRequestTopic<Int32, Int32> OtherRequest{ .Name = "Other.Request" };
+
+    Runtime::FEngineBus Bus;
+    LUMEN_CHECK_EQ( Bus.GetStatistics().TopicCount, 0ULL );
+    LUMEN_CHECK_EQ( Bus.GetStatistics().ServiceCount, 0ULL );
+
+    Bus.Advertise( CommandTopic, "Producer" );
+    Bus.Advertise( OtherService, "Other" );
+    FSubscription Responder = Bus.Respond( OtherRequest, [] ( const Runtime::FBusRequestContext &, const Int32 &InValue ) noexcept
+    {
+        return InValue;
+    }, "Other" );
+    Bus.Send( CommandTopic, 1 );
+    Bus.Send( CommandTopic, 2 );
+
+    const Runtime::FBusStatistics Wired = Bus.GetStatistics();
+    LUMEN_CHECK_EQ( Wired.TopicCount, 3ULL );
+    LUMEN_CHECK_EQ( Wired.ServiceCount, 2ULL );
+    LUMEN_CHECK_EQ( Wired.DroppedCommandCount, 2ULL );
+
+    /** NOTE: A module that leaves takes its topics with it; what was lost stays counted. */
+    Bus.Detach( "Other" );
+    Bus.Detach( "Producer" );
+    const Runtime::FBusStatistics Emptied = Bus.GetStatistics();
+    LUMEN_CHECK_EQ( Emptied.TopicCount, 0ULL );
+    LUMEN_CHECK_EQ( Emptied.ServiceCount, 0ULL );
+    LUMEN_CHECK_EQ( Emptied.DroppedCommandCount, 2ULL );
+}
+
 LUMEN_TEST( FEngineBus_Validate, RejectsRequiredCommandSubscriptionWithoutPublisher )
 {
     Runtime::FEngineBus Bus;

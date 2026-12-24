@@ -61,6 +61,17 @@ namespace Runtime
         /* */
     };
 
+    /**
+     * @struct FBusStatistics
+     * @brief How much is wired on the bus now, and what it lost since it exists.
+     */
+    struct FBusStatistics final
+    {
+        USize ServiceCount         = 0ULL; /**< Distinct prefixes of the live topics: "World", "Renderer"… */
+        USize TopicCount           = 0ULL; /**< Answered requests, and events and commands somebody owns. */
+        UInt64 DroppedCommandCount = 0ULL; /**< Commands sent to nobody, over every topic. */
+    };
+
     namespace Internal
     {
 
@@ -289,6 +300,9 @@ namespace Runtime
 
         /** @return The number of commands dropped for want of a subscriber on this topic (0 when unknown). */
         [[nodiscard]] UInt64 GetDroppedCommandCount ( FStringView InName ) const noexcept;
+
+        /** @brief Counts the whole bus, native-only topics included. Walks every topic: call it periodically. */
+        [[nodiscard]] FBusStatistics GetStatistics () const noexcept;
 
         /**
          * @brief Bridges one actor's events to an event topic, published after the world tick.
