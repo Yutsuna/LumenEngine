@@ -36,11 +36,12 @@ public:
     [[nodiscard]] FRenderExtensionExpected
     SetConstants ( ERenderShaderStage InStage, UInt32 InOffset, TSpan<const Byte> InConstants ) noexcept override;
 
-    /** @brief Draws a vertex buffer. */
-    [[nodiscard]] FRenderExtensionExpected Draw ( UInt32 InVertexCount ) noexcept override;
+    /** @brief Draws instances of non-indexed primitives. */
+    [[nodiscard]] FRenderExtensionExpected Draw ( UInt32 InVertexCount, UInt32 InInstanceCount ) noexcept override;
 
-    /** @brief Binds the vertex buffer at slot zero. */
-    [[nodiscard]] FRenderExtensionExpected SetVertexBuffer ( const FRenderBufferRef &InBuffer, USize InOffset ) noexcept override;
+    /** @brief Binds the vertex buffer of one input rate. */
+    [[nodiscard]] FRenderExtensionExpected
+    SetVertexBuffer ( const FRenderBufferRef &InBuffer, USize InOffset, ERenderVertexInputRate InRate ) noexcept override;
 
     /** @brief Binds a UInt32 index buffer. */
     [[nodiscard]] FRenderExtensionExpected SetIndexBuffer ( const FRenderBufferRef &InBuffer, USize InOffset ) noexcept override;
@@ -48,9 +49,9 @@ public:
     /** @brief Sets the dynamic scissor rectangle. */
     [[nodiscard]] FRenderExtensionExpected SetScissor ( const FRenderRect2D &InRect ) noexcept override;
 
-    /** @brief Draws indexed primitives. */
+    /** @brief Draws instances of indexed primitives. */
     [[nodiscard]] FRenderExtensionExpected
-    DrawIndexed ( UInt32 InIndexCount, UInt32 InFirstIndex, Int32 InVertexOffset ) noexcept override;
+    DrawIndexed ( UInt32 InIndexCount, UInt32 InFirstIndex, Int32 InVertexOffset, UInt32 InInstanceCount ) noexcept override;
 
 private:
 

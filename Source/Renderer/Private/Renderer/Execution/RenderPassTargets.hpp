@@ -1,0 +1,82 @@
+/**
+ * @file RenderPassTargets.hpp
+ * @brief Textures a pass draws to or samples, with the state each was left in and the barriers between two uses.
+ */
+
+#pragma once
+
+#include <Core/CoreTypes.hpp>
+#include <Memory/SharedPtr.hpp>
+#include <RHI/Commands/RHITransition.hpp>
+#include <RHI/Resources/IRHITexture.hpp>
+#include <RHI/Resources/IRHITextureView.hpp>
+#include <RHI/Resources/RHITextureDesc.hpp>
+#include <RHI/Types/RHIExtent.hpp>
+#include <RHI/Types/RHIFormat.hpp>
+#include <RHI/Types/RHIResourceState.hpp>
+#include <RHI/Types/RHISampleCount.hpp>
+#include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Templates/Expected.hpp>
+#include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
+
+namespace Lumen
+{
+
+namespace RHI
+{
+
+    class IRHIDevice;
+    class IRHICommandList;
+
+} // namespace RHI
+
+/**
+ * @brief Describes a texture a pass draws to and later passes may sample.
+ * @details A depth format gives a depth attachment cleared to the far plane, any other format a color one.
+ * @param InSampleCount Samples per texel; the device refuses more than it supports for the format.
+ */
+[[nodiscard]] RHI::FRHITextureDesc
+MakeAttachmentDesc ( const RHI::FRHIExtent3D &InExtent,
+                     RHI::ERHIFormat InFormat,
+                     RHI::ERHISampleCount InSampleCount = RHI::ERHISampleCount::Count1 ) noexcept;
+
+/**
+ * @struct FRenderPassTarget
+ * @brief One texture, the view of all of it, and the state the commands recorded so far leave it in.
+ */
+struct FRenderPassTarget final
+{
+    /** @brief Creates the texture, in the initial state of its description, then its view. */
+    [[nodiscard]] static TExpected<FRenderPassTarget, FRendererError> Create ( RHI::IRHIDevice &InDevice,
+                                                                               const RHI::FRHITextureDesc &InDesc ) noexcept;
+
+    TOptional<TSharedRef<RHI::IRHITexture>> Texture;
+    TOptional<TSharedRef<RHI::IRHITextureView>> View;
+    RHI::ERHIResourceState State = RHI::ERHIResourceState::Common;
+};
+
+/**
+ * @class FRenderPassTransitions
+ * @brief Gathers the state changes a command needs, and records them in a single barrier.
+ */
+class FRenderPassTransitions final
+{
+public:
+
+    /**
+     * @brief Queues the change of a target to the state the next command uses it in.
+     * @details A target already in that state needs no barrier, except between two unordered accesses, which the state
+     *          alone does not order.
+     */
+    void Queue ( FRenderPassTarget &InOutTarget, RHI::ERHIResourceState InAfter ) noexcept;
+
+    /** @brief Records what was queued, if anything, and starts over. */
+    [[nodiscard]] TExpected<void, FRendererError> Record ( RHI::IRHICommandList &InCommandList ) noexcept;
+
+private:
+
+    TVector<RHI::FRHITransition> Queued;
+};
+
+} // namespace Lumen

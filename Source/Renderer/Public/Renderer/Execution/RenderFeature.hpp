@@ -13,12 +13,14 @@
 #include <Renderer/Execution/RendererError.hpp>
 
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderPipelineState.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Rendering/RenderSnapshotView.hpp>
 
 #include <Memory/SharedPtr.hpp>
 #include <Memory/Span.hpp>
 #include <Memory/UniquePtr.hpp>
+#include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
 
 namespace Lumen
@@ -27,21 +29,6 @@ namespace Lumen
 class IRenderPassEncoder;
 class IRenderFrameBuilder;
 struct FRenderFrameCapacities;
-
-/**
- * @enum ERenderFormat
- * @brief Backend-neutral pixel formats.
- */
-enum class ERenderFormat : UInt8
-{
-    Unknown,
-    R8Unorm,
-    RGBA8Unorm,
-    RGBA16Float,
-    RG32Float,
-    RGBA32Float,
-    RGB32Float,
-};
 
 /**
  * @enum ERenderShaderStage
@@ -76,11 +63,14 @@ enum class ERenderFilter : UInt8
 
 /**
  * @enum ERenderAddressMode
- * @brief Texture addressing modes.
+ * @brief What a sampler reads outside [0, 1].
  */
 enum class ERenderAddressMode : UInt8
 {
+    Repeat,
+    MirroredRepeat,
     ClampToEdge,
+    ClampToBorder, /**< Zero in every channel. */
 };
 
 /**
@@ -93,18 +83,10 @@ enum class ERenderBindingType : UInt8
 };
 
 /**
- * @enum ERenderPrimitiveTopology
- * @brief Primitive topologies exposed to features.
- */
-enum class ERenderPrimitiveTopology : UInt8
-{
-    TriangleList,
-};
-
-/**
  * @enum ERenderResourceState
  * @brief Declarative states used by frame-graph access declarations.
- * @details Barrier bookkeeping is performed by Renderer/Private; features only declare intent.
+ * @details Barrier bookkeeping is performed by Renderer/Private; features only declare intent. A pass reads a texture as
+ *          ShaderResource or DepthRead, and writes it as RenderTarget or DepthWrite.
  */
 enum class ERenderResourceState : UInt8
 {
@@ -112,6 +94,8 @@ enum class ERenderResourceState : UInt8
     Common,
     ShaderResource,
     RenderTarget,
+    DepthWrite, /**< Depth attachment, tested and written. */
+    DepthRead,  /**< Depth attachment, tested only. */
     Present,
 };
 
@@ -142,6 +126,7 @@ enum class ERenderLoadOp : UInt8
 enum class ERenderStoreOp : UInt8
 {
     Store,
+    DontCare, /**< Nothing reads the attachment after the pass. */
 };
 
 /**
@@ -156,17 +141,6 @@ enum class ERenderBufferUsage : UInt8
 };
 
 LUMEN_ENUM_FLAGS( ERenderBufferUsage )
-
-/**
- * @enum ERenderBlendMode
- * @brief Color blending presets exposed to features.
- */
-enum class ERenderBlendMode : UInt8
-{
-    Opaque,
-    PremultipliedAlpha,
-    Additive,
-};
 
 /**
  * @struct FRenderRect2D
@@ -229,13 +203,14 @@ struct FRenderBufferDesc final
 
 /**
  * @struct FRenderVertexAttribute
- * @brief One vertex attribute read from the single vertex buffer slot.
+ * @brief One vertex attribute, read from the vertex buffer bound for its rate.
  */
 struct FRenderVertexAttribute final
 {
-    UInt32 Location      = 0U;
-    ERenderFormat Format = ERenderFormat::Unknown;
-    UInt32 Offset        = 0U;
+    UInt32 Location             = 0U;
+    ERenderFormat Format        = ERenderFormat::Unknown;
+    UInt32 Offset               = 0U; /**< Bytes from the start of the vertex, or of the instance. */
+    ERenderVertexInputRate Rate = ERenderVertexInputRate::Vertex;
 };
 
 /**
@@ -264,6 +239,9 @@ struct FRenderSamplerDesc final
     ERenderAddressMode AddressU = ERenderAddressMode::ClampToEdge;
     ERenderAddressMode AddressV = ERenderAddressMode::ClampToEdge;
     ERenderAddressMode AddressW = ERenderAddressMode::ClampToEdge;
+
+    /** @brief Makes the sampler compare the reference given by the shader with a depth texture, for shadow samplers. */
+    TOptional<ERenderCompareFunction> Compare{};
 };
 
 /**
@@ -302,6 +280,7 @@ struct FRenderPipelineLayoutDesc final
 /**
  * @struct FRenderGraphicsPipelineDesc
  * @brief Neutral graphics pipeline creation inputs.
+ * @details The defaults draw filled triangles from both sides, without depth, over what the target holds.
  */
 struct FRenderGraphicsPipelineDesc final
 {
@@ -313,8 +292,13 @@ struct FRenderGraphicsPipelineDesc final
 
     /** INFO: Empty means vertex pulling / fullscreen draws without a vertex buffer. */
     TVector<FRenderVertexAttribute> VertexAttributes;
-    UInt32 VertexStride    = 0U;
-    ERenderBlendMode Blend = ERenderBlendMode::Opaque;
+
+    UInt32 VertexStride   = 0U; /**< Bytes from one vertex to the next; required by the attributes of that rate. */
+    UInt32 InstanceStride = 0U; /**< Same, from one instance to the next. */
+
+    FRenderRasterizerState Rasterizer{};
+    FRenderDepthState Depth{};
+    FRenderBlendState Blend{}; /**< Applies to every color format. */
 
     /** INFO: When true the pipeline expects IRenderPassEncoder::SetScissor before drawing. */
     Bool bDynamicScissor = false;
@@ -323,6 +307,7 @@ struct FRenderGraphicsPipelineDesc final
 /**
  * @struct FRenderTextureDesc
  * @brief Neutral texture creation inputs; usage and initial state are backend decisions.
+ * @details Every texture can be drawn to and sampled. A depth format makes a depth attachment, which WriteTexture refuses.
  */
 struct FRenderTextureDesc final
 {

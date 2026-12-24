@@ -18,7 +18,7 @@
  * @brief Uniform buffer for forward pass frame constants.
  *
  * @var View The view matrix.
- * @var Projection The projection matrix.
+ * @var Projection The projection matrix, whose depth is 1 on the near plane and 0 on the far plane.
  * @var World The world matrix.
  */
 layout( std140, binding = 0 ) uniform LumenForward

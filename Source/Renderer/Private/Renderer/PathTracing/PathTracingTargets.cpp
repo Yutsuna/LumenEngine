@@ -8,10 +8,8 @@
 #include <Core/EnumFlags.hpp>
 #include <Maths/Scalar.hpp>
 #include <RHI/Bindings/RHIBindingWrite.hpp>
-#include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/RHITextureDesc.hpp>
-#include <RHI/Resources/RHITextureViewDesc.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
 
@@ -148,20 +146,15 @@ Lumen::PathTracing::FPTAccumulationTargets::PrepareFor ( RHI::IRHICommandList &I
                                                          const TSpan<const EPTTarget> InSampled,
                                                          const TSpan<const EPTTarget> InAccessed ) noexcept
 {
-    QueuedTransitions.clear();
     for ( const EPTTarget Target : InSampled )
     {
-        QueueTransition( Target, RHI::ERHIResourceState::ShaderResource );
+        Transitions.Queue( Storage.Textures[static_cast<USize>( Target )], RHI::ERHIResourceState::ShaderResource );
     }
     for ( const EPTTarget Target : InAccessed )
     {
-        QueueTransition( Target, RHI::ERHIResourceState::UnorderedAccess );
+        Transitions.Queue( Storage.Textures[static_cast<USize>( Target )], RHI::ERHIResourceState::UnorderedAccess );
     }
-    if ( not QueuedTransitions.empty() )
-    {
-        LUMEN_TRY( InCommandList.Transition( { QueuedTransitions.data(), QueuedTransitions.size() } ) );
-    }
-    return {};
+    return Transitions.Record( InCommandList );
 }
 
 /**
@@ -196,25 +189,14 @@ Lumen::PathTracing::FPTAccumulationTargets::ComputeSlotExtent ( const RHI::FRHIE
 
 /* */
 
-Lumen::TExpected<Lumen::PathTracing::FPTAccumulationTargets::FTargetTexture, Lumen::FRendererError>
-Lumen::PathTracing::FPTAccumulationTargets::CreateTarget ( RHI::IRHIDevice &InDevice,
-                                                           const EPTTarget InTarget,
-                                                           const RHI::FRHIExtent3D &InExtent ) noexcept
+Lumen::TExpected<Lumen::FRenderPassTarget, Lumen::FRendererError> Lumen::PathTracing::FPTAccumulationTargets::CreateTarget (
+    RHI::IRHIDevice &InDevice, const EPTTarget InTarget, const RHI::FRHIExtent3D &InExtent ) noexcept
 {
     RHI::FRHITextureDesc TextureDesc;
     TextureDesc.Extent = InExtent;
     TextureDesc.Format = GetTargetFormat( InTarget );
     TextureDesc.Usage  = RHI::ERHIResourceUsage::UnorderedAccess | RHI::ERHIResourceUsage::ShaderResource;
-    LUMEN_EXPECT( Texture, InDevice.CreateTexture( TextureDesc ) );
-
-    RHI::FRHITextureViewDesc ViewDesc;
-    ViewDesc.Texture = Texture;
-    LUMEN_EXPECT( View, InDevice.CreateTextureView( ViewDesc ) );
-
-    FTargetTexture Target;
-    Target.Texture.Emplace( std::move( Texture ) );
-    Target.View.Emplace( std::move( View ) );
-    return Target;
+    return FRenderPassTarget::Create( InDevice, TextureDesc );
 }
 
 /* */
@@ -223,7 +205,7 @@ Lumen::TExpected<Lumen::PathTracing::FPTAccumulationTargets::FTargetStorage, Lum
 Lumen::PathTracing::FPTAccumulationTargets::Allocate ( RHI::IRHIDevice &InDevice,
                                                        const RHI::FRHIExtent3D &InInternalExtent,
                                                        const FPTTargetLayout &InLayout,
-                                                       FTargetTexture InCloudNoise ) noexcept
+                                                       FRenderPassTarget InCloudNoise ) noexcept
 {
     const RHI::FRHIExtent3D SlotExtent = ComputeSlotExtent( InInternalExtent );
 
@@ -285,25 +267,4 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTAccumulatio
         InOutStorage.BindingSets[SetIndex].Emplace( std::move( BindingSet ) );
     }
     return {};
-}
-
-/* */
-
-void Lumen::PathTracing::FPTAccumulationTargets::QueueTransition ( const EPTTarget InTarget,
-                                                                   const RHI::ERHIResourceState InAfter ) noexcept
-{
-    FTargetTexture &Target = Storage.Textures[static_cast<USize>( InTarget )];
-    if ( Target.State == InAfter and InAfter != RHI::ERHIResourceState::UnorderedAccess )
-    {
-        return;
-    }
-    QueuedTransitions.emplace_back( RHI::FRHITextureTransition{
-        .Texture          = *Target.Texture,
-        .Range            = RHI::FRHISubresourceRange{},
-        .Before           = Target.State,
-        .After            = InAfter,
-        .SourceQueue      = RHI::ERHIQueueType::Graphics,
-        .DestinationQueue = RHI::ERHIQueueType::Graphics,
-    } );
-    Target.State = InAfter;
 }

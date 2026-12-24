@@ -39,26 +39,27 @@ public:
 
     /** @brief Reads a resource from a pass. */
     [[nodiscard]] FRenderExtensionExpected Read ( const FRenderFramePassHandle InPass,
-                                                  const FRenderFrameResourceHandle InResource ) noexcept override;
+                                                  const FRenderFrameResourceHandle InResource,
+                                                  const ERenderResourceState InState ) noexcept override;
 
     /** @brief Writes a resource to a pass. */
     [[nodiscard]] FRenderExtensionExpected Write ( const FRenderFramePassHandle InPass,
-                                                   const FRenderFrameResourceHandle InResource ) noexcept override;
+                                                   const FRenderFrameResourceHandle InResource,
+                                                   const ERenderResourceState InState ) noexcept override;
 
     /** @brief Compiles the frame graph into a compiled frame. */
     [[nodiscard]] TUniquePtr<IRenderCompiledFrame> Compile () noexcept override;
 
 private:
 
-    [[nodiscard]] FRenderExtensionExpected
-    AddAccess ( const FRenderFramePassHandle &InPass, const FRenderFrameResourceHandle &InResource, Bool bWrite ) noexcept;
-
     friend class FRenderCompiledFrameAdapter;
 
     FRenderFeatureHost &Host;
     TOptional<FRenderGraphBuilder> Graph;
     TSharedPtr<FRenderTextureObject> Target;
-    TVector<TSharedPtr<FRenderTextureObject>> Imports;
+
+    /** @brief Imported textures, with the state the graph leaves each in. */
+    TVector<FRenderPendingState> Imports;
 };
 
 } // namespace Lumen

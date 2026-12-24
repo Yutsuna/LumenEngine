@@ -3,11 +3,11 @@
  * @brief Implements the offscreen color target.
  */
 
-#include <RHI/Device/IRHIDevice.hpp>
-#include <RHI/Resources/RHITextureDesc.hpp>
-#include <RHI/Resources/RHITextureViewDesc.hpp>
-#include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderTarget.hpp>
+
+#include <RHI/Resources/RHITextureDesc.hpp>
+#include <Renderer/Execution/RenderPassTargets.hpp>
+
 #include <utility>
 
 /**
@@ -18,12 +18,22 @@ Lumen::TExpected<Lumen::FRenderTarget, Lumen::FRendererError>
 Lumen::FRenderTarget::Create ( RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InExtent, const Bool bInCopySource ) noexcept
 {
     /**
-     * INFO: Assemble texture and view through their creation steps so Resize shares both.
+     * INFO: Always a render target; add copy-source only when readback support is requested.
      */
 
-    LUMEN_EXPECT( CreatedTexture, CreateTexture( InDevice, InExtent, bInCopySource ) );
-    LUMEN_EXPECT( CreatedView, CreateView( InDevice, CreatedTexture ) );
-    return FRenderTarget( CreatedTexture, CreatedView, InExtent, bInCopySource );
+    RHI::ERHIResourceUsage Usage = RHI::ERHIResourceUsage::RenderTarget;
+    if ( bInCopySource )
+    {
+        Usage |= RHI::ERHIResourceUsage::CopySource;
+    }
+
+    LUMEN_EXPECT( Created, FRenderPassTarget::Create( InDevice, {
+                                                                    .Extent         = InExtent,
+                                                                    .Format         = RHI::ERHIFormat::RGBA8Unorm,
+                                                                    .Usage          = Usage,
+                                                                    .OptimizedClear = RHI::FRHIColorClearValue{},
+                                                                } ) );
+    return FRenderTarget( *Created.Texture, *Created.View, InExtent, bInCopySource );
 }
 
 /* */
@@ -68,47 +78,4 @@ Lumen::FRenderTarget::FRenderTarget ( TSharedRef<RHI::IRHITexture> InTexture,
     : Texture( std::move( InTexture ) ), View( std::move( InView ) ), Extent( InExtent ), bCopySource( bInCopySource )
 {
     /* */
-}
-
-/* */
-
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITexture>, Lumen::FRendererError> Lumen::FRenderTarget::CreateTexture (
-    RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InExtent, const Bool bInCopySource ) noexcept
-{
-    /**
-     * INFO: Always a render target; add copy-source only when readback support is requested.
-     */
-
-    RHI::ERHIResourceUsage Usage = RHI::ERHIResourceUsage::RenderTarget;
-    if ( bInCopySource )
-    {
-        Usage |= RHI::ERHIResourceUsage::CopySource;
-    }
-
-    /**
-     * INFO: Create the RGBA8 texture at the requested extent.
-     */
-
-    LUMEN_EXPECT( Texture, InDevice.CreateTexture( {
-                               .Extent         = InExtent,
-                               .Format         = RHI::ERHIFormat::RGBA8Unorm,
-                               .Usage          = Usage,
-                               .OptimizedClear = RHI::FRHIColorClearValue{},
-                           } ) );
-    return Texture;
-}
-
-/* */
-
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHITextureView>, Lumen::FRendererError>
-Lumen::FRenderTarget::CreateView ( RHI::IRHIDevice &InDevice, const TSharedRef<RHI::IRHITexture> &InTexture ) noexcept
-{
-    /**
-     * INFO: Create the single default view over the just-created texture.
-     */
-
-    RHI::FRHITextureViewDesc ViewDesc;
-    ViewDesc.Texture = InTexture;
-    LUMEN_EXPECT( View, InDevice.CreateTextureView( ViewDesc ) );
-    return View;
 }

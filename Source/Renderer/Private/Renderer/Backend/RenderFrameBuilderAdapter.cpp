@@ -6,6 +6,7 @@
 #include <Renderer/Backend/RenderBackendError.hpp>
 #include <Renderer/Backend/RenderCompilerAdapter.hpp>
 #include <Renderer/Backend/RenderFrameBuilderAdapter.hpp>
+#include <Renderer/Backend/RenderRHIConversion.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Graph/CompiledRenderGraph.hpp>
 #include <Renderer/Graph/RenderGraphContext.hpp>
@@ -76,7 +77,7 @@ Lumen::FRenderFrameBuilderAdapter::Import ( const FRenderTextureRef &InTexture )
 
     LUMEN_EXPECT( Imported, Graph->Import( Object->Texture, Desc ) );
 
-    Imports.push_back( StaticCastSharedPtr<FRenderTextureObject>( InTexture ) );
+    Imports.emplace_back( StaticCastSharedPtr<FRenderTextureObject>( InTexture ), Final );
 
     return TRenderExtensionExpected<FRenderFrameResourceHandle>{ Imported };
 }
@@ -117,35 +118,32 @@ Lumen::FRenderFrameBuilderAdapter::AddPass ( const Bool bHasSideEffects ) noexce
 /* */
 
 Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::Read ( const FRenderFramePassHandle InPass,
-                                                                          const FRenderFrameResourceHandle InResource ) noexcept
+                                                                          const FRenderFrameResourceHandle InResource,
+                                                                          const ERenderResourceState InState ) noexcept
 {
-    return AddAccess( InPass, InResource, false );
+    if ( InState != ERenderResourceState::ShaderResource and InState != ERenderResourceState::DepthRead ) [[unlikely]]
+    {
+        return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
+                                                      .Message = "A pass reads a texture as ShaderResource or DepthRead." } );
+    }
+    LUMEN_EXPECT( State, ToRHI( InState ) );
+    LUMEN_TRY( Graph->Read( { .Ordinal = InPass.Ordinal }, InResource, State ) );
+    return {};
 }
 
 /* */
 
 Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::Write ( const FRenderFramePassHandle InPass,
-                                                                           const FRenderFrameResourceHandle InResource ) noexcept
+                                                                           const FRenderFrameResourceHandle InResource,
+                                                                           const ERenderResourceState InState ) noexcept
 {
-    return AddAccess( InPass, InResource, true );
-}
-
-/* */
-
-Lumen::FRenderExtensionExpected Lumen::FRenderFrameBuilderAdapter::AddAccess ( const FRenderFramePassHandle &InPass,
-                                                                               const FRenderFrameResourceHandle &InResource,
-                                                                               const Bool bWrite ) noexcept
-{
-    const FRenderPassHandle RenderPassHandle = { .Ordinal = InPass.Ordinal };
-
-    if ( bWrite )
+    if ( InState != ERenderResourceState::RenderTarget and InState != ERenderResourceState::DepthWrite ) [[unlikely]]
     {
-        LUMEN_TRY( Graph->Write( RenderPassHandle, InResource, RHI::ERHIResourceState::RenderTarget ) );
+        return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
+                                                      .Message = "A pass writes a texture as RenderTarget or DepthWrite." } );
     }
-    else
-    {
-        LUMEN_TRY( Graph->Read( RenderPassHandle, InResource, RHI::ERHIResourceState::ShaderResource ) );
-    }
+    LUMEN_EXPECT( State, ToRHI( InState ) );
+    LUMEN_TRY( Graph->Write( { .Ordinal = InPass.Ordinal }, InResource, State ) );
     return {};
 }
 

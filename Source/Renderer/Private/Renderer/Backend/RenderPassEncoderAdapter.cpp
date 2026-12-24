@@ -6,34 +6,7 @@
 #include <Renderer/Backend/RenderBackendError.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
 #include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
-
-/**
- * Private
- */
-
-namespace
-{
-
-/* */
-
-inline Lumen::RHI::ERHIShaderStage ToRHIShaderStage ( const Lumen::ERenderShaderStage InStage ) noexcept
-{
-    using namespace Lumen;
-    switch ( InStage )
-    {
-    case ERenderShaderStage::Vertex:
-        return RHI::ERHIShaderStage::Vertex;
-    case ERenderShaderStage::Pixel:
-        return RHI::ERHIShaderStage::Pixel;
-    case ERenderShaderStage::Compute:
-        return RHI::ERHIShaderStage::Compute;
-    case ERenderShaderStage::AllGraphics:
-    default:
-        return RHI::ERHIShaderStage::AllGraphics;
-    }
-}
-
-} // namespace
+#include <Renderer/Backend/RenderRHIConversion.hpp>
 
 /**
  * Public
@@ -80,22 +53,25 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetConstants (
                                                                                  const UInt32 InOffset,
                                                                                  const TSpan<const Byte> InConstants ) noexcept
 {
-    const RHI::FRHIExpected Result = CommandList.SetInlineConstants( ToRHIShaderStage( InStage ), InOffset, InConstants );
+    LUMEN_EXPECT( Stage, ToRHI( InStage ) );
+    const RHI::FRHIExpected Result = CommandList.SetInlineConstants( Stage, InOffset, InConstants );
     return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }
 
 /* */
 
-Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::Draw ( const UInt32 InVertexCount ) noexcept
+Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::Draw ( const UInt32 InVertexCount,
+                                                                         const UInt32 InInstanceCount ) noexcept
 {
-    const RHI::FRHIExpected Result = CommandList.Draw( { .VertexCount = InVertexCount } );
+    const RHI::FRHIExpected Result = CommandList.Draw( { .VertexCount = InVertexCount, .InstanceCount = InInstanceCount } );
     return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }
 
 /* */
 
 Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetVertexBuffer ( const FRenderBufferRef &InBuffer,
-                                                                                    const USize InOffset ) noexcept
+                                                                                    const USize InOffset,
+                                                                                    const ERenderVertexInputRate InRate ) noexcept
 {
     const FRenderBufferObject *const Object = AsOpaque<FRenderBufferObject>( InBuffer );
     if ( Object == nullptr )
@@ -103,7 +79,8 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetVertexBuffe
         return MakeUnexpected( RecordError( "Invalid vertex buffer in pass encoder." ) );
     }
 
-    const RHI::FRHIExpected Result = CommandList.SetVertexBuffer( 0U, Object->Buffer, static_cast<UInt64>( InOffset ) );
+    LUMEN_EXPECT( Slot, GetVertexBufferSlot( InRate ) );
+    const RHI::FRHIExpected Result = CommandList.SetVertexBuffer( Slot, Object->Buffer, static_cast<UInt64>( InOffset ) );
     return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }
 
@@ -140,9 +117,12 @@ Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::SetScissor ( c
 
 Lumen::FRenderExtensionExpected Lumen::FRenderPassEncoderAdapter::DrawIndexed ( const UInt32 InIndexCount,
                                                                                 const UInt32 InFirstIndex,
-                                                                                const Int32 InVertexOffset ) noexcept
+                                                                                const Int32 InVertexOffset,
+                                                                                const UInt32 InInstanceCount ) noexcept
 {
-    const RHI::FRHIExpected Result =
-        CommandList.DrawIndexed( { .IndexCount = InIndexCount, .FirstIndex = InFirstIndex, .VertexOffset = InVertexOffset } );
+    const RHI::FRHIExpected Result = CommandList.DrawIndexed( { .IndexCount    = InIndexCount,
+                                                                .InstanceCount = InInstanceCount,
+                                                                .FirstIndex    = InFirstIndex,
+                                                                .VertexOffset  = InVertexOffset } );
     return Result ? FRenderExtensionExpected{} : MakeUnexpected( RecordError( Result.Error() ) );
 }

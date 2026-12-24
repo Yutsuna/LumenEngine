@@ -37,7 +37,7 @@ enum class ERenderShaderFormat : UInt8
 struct RENDERER_EXPORT FForwardInlineConstants final
 {
     Maths::FMat4x4f View;
-    Maths::FMat4x4f Projection;
+    Maths::FMat4x4f Projection; /**< Of the device: the projection of the camera through ToDeviceProjection. */
     Maths::FMat4x4f World;
 };
 
