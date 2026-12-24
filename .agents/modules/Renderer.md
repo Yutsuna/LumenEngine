@@ -122,34 +122,90 @@
   the device registry re-validates as second barrier); `FRenderGeometryAsset` and
   `Frame/RenderAssetRegistry.hpp` are private.
 - Session shading technique: `FRendererDesc::Technique` (`ERenderTechnique::Raster` default
-  or `PathTracing`) is the starting technique; `FPathTracingDesc` budget and `FRenderEnvironment` state live in
-  `Execution/RenderFrameTypes.hpp` (both validated at their frontiers, `Validate()` bodies in
+  or `PathTracing`) is the starting technique; the `FRenderEnvironment` state lives in
+  `Execution/RenderFrameTypes.hpp` (validated at its frontier, `Validate()` body in
   `Inline/RenderFrameTypes.inl`). `FRenderer::RequestEnvironmentUpdate` validates synchronously,
   stores control-time before `Start` (mirroring `RegisterGeometry`) and otherwise crosses the
   ordered asset inbox (`EnvironmentUpdate` item drained before the next frame). A generation bump
   caps the PT history (it never discards it); camera motion never rebuilds the scene.
-  `FPathTracingDesc::bDenoise` (default true) enables the spatial denoiser and `bAutoExposure`
-  (default false) scales `Exposure` by an estimate from the sun and sky radiance.
-- **Live technique switch** (`FRenderer::RequestTechnique( Technique, FPathTracingDesc )`): the
+- **Settings** (`Execution/RenderSettings.hpp`): one `FRenderSettings` holds everything that can be tuned in the image,
+  for both techniques. The configuration, a session, the console and the mods all use it. `FRendererDesc::Settings`
+  starts the session, `FRenderer::RequestSettings` replaces them while it runs, and `FRenderer::GetSettings` returns the
+  last ones accepted. `Validate()` names the first value out of range, the value and the range
+  (`PathTracing.MaxBounces is 40: it must be in [1, 32].`).
+
+  | Setting | Default | Range | Meaning |
+  | --- | --- | --- | --- |
+  | `Image.RenderScale` | 1 | (0, 1] | internal resolution relative to the output |
+  | `Image.Exposure` | 1 | > 0 | linear exposure before tone mapping |
+  | `Image.bAutoExposure` | false | | multiplies `Exposure` by an estimate from the sun and sky radiance |
+  | `AntiAliasing.Method` | `MSAA` | `None`, `FXAA`, `MSAA`, `TAA` | raster only |
+  | `AntiAliasing.Samples` | 4 | 2, 4, 8, 16 | coverage samples of MSAA |
+  | `AntiAliasing.Fxaa.EdgeThreshold` | 0.125 | [0.03, 0.5] | smallest contrast that counts as an edge |
+  | `AntiAliasing.Fxaa.Subpixel` | 0.75 | [0, 1] | softening of details thinner than a pixel |
+  | `AntiAliasing.Taa.JitterSamples` | 8 | [2, 32] | distinct positions sampled inside a pixel |
+  | `AntiAliasing.Taa.Blend` | 0.1 | (0, 1] | weight of the new image |
+  | `AntiAliasing.Taa.ClampSigma` | 1.25 | [0.5, 4] | deviations from its neighbours a past colour may keep |
+  | `Shadows.bEnabled` | true | | raster only |
+  | `Shadows.Resolution` | 2048 | power of two in [256, 8192] | side of one cascade in texels |
+  | `Shadows.Cascades` | 4 | [1, 4] | shadow maps the distance is split into |
+  | `Shadows.Distance` | 100 | > 0 | metres past which nothing is shadowed |
+  | `Shadows.FilterRadius` | 1.5 | [0, 4] | softness of the edges in texels |
+  | `PathTracing.MaxBounces` | 8 | [1, 32] | surfaces a path may meet |
+  | `PathTracing.TargetSamples` | 1024 | 0 = never | samples per pixel after which tracing stops |
+  | `PathTracing.RussianRouletteDepth` | 3 | [0, 32] | bounces before a path may end early at random |
+  | `PathTracing.MaxRadiance` | 32 | > 0 | brightest indirect light one sample may bring |
+  | `PathTracing.RayEpsilon` | 0.0001 | (0, 0.1] | metres a ray starts away from the surface it leaves |
+  | `PathTracing.Regularization` | 0.1 | [0, 1] | least roughness (alpha) of what a path meets after a rough surface |
+  | `PathTracing.bAccumulate` | true | | false traces one sample per frame, never averaged |
+  | `PathTracing.bDenoise` | true | | spatial denoiser |
+  | `PathTracing.bInterleave` | true | | one slot per frame (see Slots); false traces the four of them |
+  | `PathTracing.History.CameraLimit` | 32 | [1, 1024] | samples a pixel keeps when the camera moves |
+  | `PathTracing.History.LightingLimit` | 8 | [1, 1024] | samples a pixel keeps when the light changes |
+  | `PathTracing.Denoise.PassCount` | 4 | 2, 4 | coarse wavelets: 2 blend up to 4 pixels away, 4 up to 16 |
+  | `PathTracing.Denoise.LuminanceSigma` | 4 | > 0 | difference of light still blended, in deviations of the noise |
+  | `PathTracing.Light.SunShare` | 0.5 | [0.01, 0.99] | share of the shadow rays sent to the sun when emitters exist too |
+  | `PathTracing.Light.Candidates` | 4 | [1, 32] | emitter points compared before the first shadow ray of a path |
+
+  **`AntiAliasing` and `Shadows` are validated, kept and announced, but no pass reads them yet**: they are there for the
+  raster passes to come, and change nothing in the image today.
+- **Live settings.** A request is validated synchronously, crosses the ordered asset inbox
+  (`EAssetInboxKind::SettingsChange`) and lands in `FRenderFrameLoop::ApplySettings` before the next frame. The loop
+  owns the settings in effect: they outlive the passes, so a technique switched to later starts from them.
+  What a change costs:
+  - exposure: the next image, without tracing anything again;
+  - `TargetSamples`, `History`, `bInterleave`: the next frame is planned with them, the image is kept;
+  - `Denoise`, or `bDenoise` turned off: every slot is filtered again within four frames, even if the target was reached
+    (one more sample is traced). `bDenoise` turned on restarts the accumulation: the light it reads was not kept;
+  - `MaxBounces`, `RussianRouletteDepth`, `MaxRadiance`, `RayEpsilon`, `Regularization`, `Light`, `bAccumulate`
+    (`HasSameIntegrator`): the accumulation restarts;
+  - `RenderScale`: the in-flight frame completes, then the targets are recreated and the accumulation restarts. If the
+    device refuses them, the previous settings and targets stay, `GetSettings` goes back to them, and the failure is
+    drained as `ERenderAssetKind::Settings` (id 0).
+
+  What stays a constant in `PathTracingConstants.hpp` or in the shaders would break the format or the result if it
+  changed: group sizes, BVH depth, texture encodings, numeric epsilons, cloud physics, reprojection thresholds. A new
+  value someone may want to tune goes in `FRenderSettings` instead, with its range in `RenderSettings.cpp`.
+- **Live technique switch** (`FRenderer::RequestTechnique( Technique )`): the
   session allows `FRendererDesc::AllowedTechniques` (`ERenderTechniqueMask`, always including the
   starting technique; default `None` = starting technique only, i.e. the former immutable session).
   Allowing path tracing is a Start-time promise: `PathTracingShaders` must be present
   (`InvalidDesc` otherwise) and the asset registry retains CPU geometry copies so a later flatten
   never lacks data; allowing raster prepares the forward pass eagerly when `Shaders` is explicit
   (otherwise the first material seeds it, as before). The request is validated synchronously
-  (`NotRunning`, `InvalidDesc` for an undefined technique or budget, `CapabilityUnsupported` outside
+  (`NotRunning`, `InvalidDesc` for an undefined technique, `CapabilityUnsupported` outside
   the allowed set, `InvalidState` with a custom `IRenderFeature`) and crosses the ordered asset inbox
   (`EAssetInboxKind::TechniqueChange`). On the render thread `FRenderFrameLoop::SwitchTechnique`
   completes the in-flight frame (`CompleteInFlightFrame`, shared with `Resize`; a switch waits up to 15 s
   where a resize waits 1 s, since the first path tracing frame may sit in the driver compiling its programs), builds the new
-  `FRenderPathTracingPass` through `FRenderFrameResources::CreatePathTracingPassIfNeeded` *before*
-  releasing the old pass (a failure keeps the previous technique and is drained as an
+  `FRenderPathTracingPass` from the settings in effect through `FRenderFrameResources::CreatePathTracingPassIfNeeded`
+  *before* installing it (a failure keeps the previous technique and is drained as an
   `ERenderAssetKind::Technique` failure whose id is the requested technique) or resets the pass to
   fall back to the retained forward pass. The technique in effect is "path tracing exactly while its
   pass exists"; `FRenderFrameStatus::Technique` mirrors it (stamped at the head of every render
   command) and `bHasForwardPass` is false while path tracing runs. A fresh pass has no history and
-  flattens the retained geometry on its first frame, so no explicit scene rebuild exists; a switch to
-  PathTracing with a new budget (or the same technique again) restarts the accumulation. The device,
+  flattens the retained geometry on its first frame, so no explicit scene rebuild exists; requesting
+  the technique already in effect changes nothing. The device,
   swapchain and extent are untouched. Coverage: `FTechniqueSwitch_Null.*` (Raster/PathTracing
   round trips, draw counts, sample reset, rejections, failure reporting) in
   `PathTracingPassTests.cpp` and `FTechniqueSwitch_OpenGL.*` (real pixels in both directions) in
@@ -185,7 +241,7 @@
   feeding `RenderPathTracingPass`. The pass consumes a **precompiled**
   `FRenderPathTracingShaderSet` (`FRendererDesc::PathTracingShaders`, public contract in
   `Frame/RenderFrameContracts.hpp`: bytecode of the vertex, present and compute stages, the latter indexed by
-  `EPathTracingKernel`, format, inline size ≥ 480 bytes, six scene-buffer slots); it never loads or compiles GLSL
+  `EPathTracingKernel`, format, inline size ≥ 496 bytes, six scene-buffer slots); it never loads or compiles GLSL
   itself — ShaderCompiler's `FShaderProgramLoader::LoadPathTracingShaderSet` compiles the stages owned by the
   `Shaders` module (`Private/Lumen/PathTracing/` roots + `Public/Lumen/` libraries) from a declarative
   `FPathTracingProgramDesc` (directory scan, zero shader filenames in C++; a compute stage names its kernel with
@@ -218,6 +274,10 @@
   - `Moving`: reproject, trace, coarse wavelets, compose, present (8). Slots follow the view one by one: each keeps the
     camera it was last reprojected to (`FPTSlotView`), and the frame in which it is due carries it to the current one.
   - `Idle`: the target is reached; the last image is drawn again (1).
+
+  With `PathTracing.bInterleave` off, `Settled` and `Moving` do the work of the four slots in one frame
+  (`FPTFramePlan::bEverySlot`): a sample is then one frame, which costs about as much as a `Full` one.
+
   **Kernels** (`PathTracingFrameRecorder` records them, `PathTracingPipelines` owns them, `PathTracingTargets` owns
   the textures and one binding set per combination a kernel needs):
   - `Reproject` (moving only) carries the history of the slot to the new camera. It is also where history is judged: taps
@@ -230,11 +290,12 @@
     the demodulation albedo), never radiance: the albedo changes with the angle of the view.
   - `Trace` traces the paths of the slot and adds them to the history: 16 bytes per pixel (`HistoryRecord`: long average
     with its count, short average over at most 4 samples, deviation, purity) and 4 bytes of surface
-    (`SurfaceGuide`: octahedral normal and distance). The first vertex that samples the emitters resamples 4 candidate
+    (`SurfaceGuide`: octahedral normal and distance). The first vertex that samples the emitters resamples `Light.Candidates`
     points down to one shadow ray; both MIS weights account for it (`EmitterCandidateCount`). While the view moves, a sample
     is held within 8 times the lighting expected there: a still view averages such a path away, a moving one shows a dot.
   - `FineWavelet`, then `CoarseWavelet` for steps 2 to 16: edge-stopped à-trous passes on the demodulated lighting of the
-    slot.
+    slot. `Denoise.PassCount` says how many coarse ones: they alternate between two textures and end in the image, hence an
+    even number, and the kernel has no room for a step wider than 16, hence 4 at most.
   - `Compose` (moving and full) completes the image. **Every pixel finds the surface it shows with a primary ray of its
     own**, so geometry, silhouettes and albedo are exact at full resolution every frame; only the lighting of the
     three slots not traced this frame is reused, from the previous image, or from the pixels just traced where that one
@@ -255,8 +316,8 @@
   `TemporalAccumulation` discards history only on
   scene (`FPTSceneChangeTracker` compares the mesh records and the transform each mesh addresses only:
   the camera actor's transform is in the snapshot too, and comparing it rebuilt the BVH and dropped
-  the history on every frame of a camera move), projection, extent, bounce, `bAccumulate` or sky-override changes; a camera move caps it
-  at `CameraHistoryLimit` (32) and an environment change at `LightingHistoryLimit` (8), both also
+  the history on every frame of a camera move), projection, extent, integrator settings or sky-override changes; a camera move caps it
+  at `History.CameraLimit` and an environment change at `History.LightingLimit`, both also
   bounded by half of `TargetSamples` so tracing always resumes after a change.
   The BVH reaches the GPU packed (`Bvh/PathTracingBvhPacker`): 64 bytes per inner node holding the bounds of both
   children, leaves folded into the child reference, so a visit reads one node instead of three.
@@ -294,13 +355,16 @@
   `Tests/Functional/Frame/PathTracingSceneChangeTrackerTests.cpp` (transforms no mesh addresses, such
   as the camera's, never count as a scene change; mesh transform, flags, material and asset revision do),
   `Tests/Functional/Frame/PathTracingTemporalAccumulationTests.cpp` (slot rotation, lighting/camera caps, one
-  reprojection per slot, discard, target, frames never submitted),
+  reprojection per slot, discard, target, frames never submitted, what each setting restarts or keeps),
+  `Tests/Functional/Execution/RenderSettingsTests.cpp` (bounds, refusals naming the setting and its range),
   `Tests/Integration/Frame/`
   `PathTracingPassTests.cpp` (Null: sample-count growth, capped history on environment and camera
-  changes, per-frame draw count of the denoise chain, stabilization, budget and
-  environment rejection, raster surface-material guard) and `PathTracingOpenGLTests.cpp`
+  changes, per-frame draw count of the denoise chain, stabilization, settings and
+  environment rejection, raster surface-material guard; `FRenderSettings_Null.*`: live changes, and a render scale the
+  device refuses) and `PathTracingOpenGLTests.cpp`
   (headless 64x64 radiometry: sphere shadow, variance decay, variance under a moving camera, white furnace, analytic Lambert
-  sun-only, specular sun disc, degenerate-triangle robustness; the real GLSL is compiled once
+  sun-only, specular sun disc, degenerate-triangle robustness; `FRenderSettings_OpenGL.*`: what the settings do to real
+  pixels, light sampling included, which changes the noise and not the image; the real GLSL is compiled once
   per binary through ShaderCompiler's loader from the packaged `Lumen/` tree beside the test
   executable, and the frame pump re-requests the pending frame index because a still-running
   previous frame drops the command — the fresh request re-arms the completion probe).
