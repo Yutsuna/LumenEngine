@@ -181,8 +181,9 @@ Lumen::Runtime::FEngineShaderModule::AddManifests ( const TVector<FShaderManifes
 Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineShaderModule::OnStartImpl () noexcept
 {
     /**
-     * INFO: Roots default to the executable resource directory; the working directory is
-     *       never a fallback, so a launch from any directory resolves the same files.
+     * INFO: Roots default to the executable directory, which holds the engine shaders, then to
+     *       the resources of this game; the working directory is never a fallback, so a launch
+     *       from any directory resolves the same files.
      */
 
     FShaderProgramLoaderConfig LoaderConfig;
@@ -192,13 +193,14 @@ Lumen::Runtime::TRuntimeResult<void> Lumen::Runtime::FEngineShaderModule::OnStar
     if ( LoaderConfig.SearchRoots.empty() )
     {
         const TOptional<Filesystem::FPath> ExecutableDirectory = Filesystem::GetExecutableDirectory();
-        if ( not ExecutableDirectory ) [[unlikely]]
+        const TOptional<Filesystem::FPath> ResourceDirectory   = Filesystem::GetExecutableResourceDirectory();
+        if ( not ExecutableDirectory or not ResourceDirectory ) [[unlikely]]
         {
             return MakeUnexpected(
                 ManifestFailure( "Shader provider cannot locate the executable directory holding shader resources." ) );
         }
 
-        LoaderConfig.SearchRoots.push_back( ExecutableDirectory->ToString() );
+        LoaderConfig.SearchRoots = { ExecutableDirectory->ToString(), ResourceDirectory->ToString() };
     }
 
     /**
