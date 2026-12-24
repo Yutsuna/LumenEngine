@@ -80,7 +80,7 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 
 `Lumen.Debug.DisplayInfo { Level = 1 }`, or `--DebugConfig.DisplayLevel=1` at start. Each level answers one question
 and keeps the lines of the previous ones; 0 hides the display. `Names` adds statistics to the level, with the same
-patterns as `Debug.FindStats`.
+patterns as `Debug.FindStats`: `Names = { "Custom.*" }` shows what mods publish with `Debug.SetStat`.
 
 | Level | Question | Lines |
 | --- | --- | --- |
