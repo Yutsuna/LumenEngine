@@ -1,10 +1,10 @@
 --[[
 -- @file Debug.lua
--- @brief Debug namespace: what the engine measures of itself, and the level a debug view displays.
+-- @brief Debug namespace: statistics of the engine and of mods, the level a debug view displays, captures.
 --]]
 
 ---@meta
--- What the engine measures of itself, and the level a debug view displays.
+-- What the engine measures of itself, what mods add to it, the level a debug view displays, and captures to a file.
 -- A value with no source is nil, never a false 0. Averages cover the last DebugConfig.SamplePeriod (0.25 s)
 -- and are nil until a first one is over.
 
@@ -59,6 +59,7 @@
 ---@field Memory LumenDebugMemoryStats
 ---@field Content LumenDebugContentStats
 ---@field Health LumenDebugHealthStats
+---@field Custom table<string, table> # What SetStat publishes: Custom.Mod.<Mod>.<Name>
 
 ---@class LumenDebugStatsFilter
 ---@field Names? string[] # "Frame.FrameRate", "Memory.*"; everything by default
@@ -67,7 +68,38 @@
 -- 4 what the engine holds and loses.
 ---@class LumenDebugDisplay
 ---@field Level? number # 0 hides the display, up to 4
----@field Names? string[] # Statistics to add to the level: "Frame.WorstTickMilliseconds", "Load.*"
+---@field Names? string[] # Statistics to add to the level: "Frame.WorstTickMilliseconds", "Load.*", "Custom.*"
+
+-- A name that ends with Milliseconds, Percent or Bytes is displayed with that unit.
+---@class LumenDebugCustomStat
+---@field Name string # Letters, digits, "_" and "-"
+---@field Value? number # nil when there is none now
+
+---@class LumenDebugCaptureRequest
+---@field Name string # Letters, digits, "_" and "-": the file is Captures/<Name>.json, replaced when it exists
+---@field Seconds? number # Ends by itself after that; 600 by default, and at most
+---@field Period? number # Seconds each sample covers; 0.25 by default. Up to 6000 samples
+---@field Names? string[] # "Frame.*", "Custom.*"; everything by default
+
+---@class LumenDebugCaptureStop
+
+-- The distribution of a statistic: 95 % of its values are not above P95. StdDev in percent of the mean is
+-- CoefficientOfVariation.
+---@class LumenDebugCaptureSummary
+---@field Min number
+---@field Max number
+---@field Mean number
+---@field Median number
+---@field P95 number
+---@field P99 number
+---@field StdDev number
+---@field CoefficientOfVariation number
+
+---@class LumenDebugCaptureResult
+---@field Name string
+---@field File? string # nil when it could not be written: the log tells why
+---@field SampleCount number
+---@field Summary table<string, LumenDebugCaptureSummary> # From "Frame.FrameRate" to its distribution
 
 local Ns = {}
 
@@ -87,6 +119,25 @@ function Ns.FindStats( Request ) end
 ---@return LumenDebugDisplay # What is applied
 function Ns.DisplayInfo( Request ) end
 
+-- Publishes a number, read like any statistic: "Custom.Mod.<Mod>.<Name>". It goes away with the mod.
+---@param Request LumenDebugCustomStat
+---@return nil
+function Ns.SetStat( Request ) end
+
+---@param Request? LumenOwnerRelease
+---@return nil
+function Ns.UnregisterOwner( Request ) end
+
+-- Records statistics into a JSON file next to the executable. One capture at a time.
+---@param Request LumenDebugCaptureRequest
+---@return string # The file
+function Ns.StartCapture( Request ) end
+
+-- Ends the capture before its time; an error when none is running.
+---@param Request? LumenDebugCaptureStop
+---@return LumenDebugCaptureResult
+function Ns.StopCapture( Request ) end
+
 ---@param Callback fun(Payload: LumenDebugStats)
 ---@return LumenSubscription
 function Ns.Sampled:Subscribe( Callback ) end
@@ -94,5 +145,9 @@ function Ns.Sampled:Subscribe( Callback ) end
 ---@param Callback fun(Payload: LumenDebugDisplay)
 ---@return LumenSubscription
 function Ns.DisplayChanged:Subscribe( Callback ) end
+
+---@param Callback fun(Payload: LumenDebugCaptureResult)
+---@return LumenSubscription
+function Ns.CaptureFinished:Subscribe( Callback ) end
 
 Lumen.Debug = Ns
