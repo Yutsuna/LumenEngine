@@ -119,10 +119,10 @@ Nested executions are bounded. The view and the log sink are unchanged by script
 (theme role mapping, default style, every flavor), and `ConsoleViewModuleTests.cpp`, the view on a headless bus
 against a played console, overlay and input.
 
-`Console/`: history, log sink and completion unit tests; `RuntimeSettingsTests.cpp` drives the real Runtime
-through Lua and checks the services remain available without a console. `DevConsoleModuleTests.cpp` composes
-the real Scripting and DevConsole providers: direct expressions and statements, persistent state, multiple
-values, tables, `print`, errors that run once, generated API calls, history, prompt, completion, `Clear`,
+`Console/`: history, log sink and completion unit tests; `RuntimeSettingsTests.cpp` drives the loop settings and
+the `Lumen.Debug` requests of the real Runtime through Lua and checks the services remain available without a
+console. `DevConsoleModuleTests.cpp` composes the real Scripting and DevConsole providers: direct expressions
+and statements, persistent state, multiple values, tables, `print`, errors that run once, generated API calls, history, prompt, completion, `Clear`,
 `SetTheme` (startup value, live switch, rejected name and out-of-range value, `ThemeChanged` retention), log
 relay, absence of legacy builtins and disabled configuration.
 
