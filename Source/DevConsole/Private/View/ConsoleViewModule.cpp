@@ -13,10 +13,8 @@
 
 #include <Services/WindowService.hpp>
 
-#include <Maths/Scalar.hpp>
 #include <String/StringUtils.hpp>
 
-#include <UI/ColorTheme.hpp>
 #include <UI/OverlayService.hpp>
 
 LUMEN_LOG_DEFINE_CATEGORY( LogConsoleView, "ConsoleView" );
@@ -45,7 +43,7 @@ inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
 /* */
 
 /** @brief Keys that only set the modifiers of the key pressed with them: they edit nothing, so they end no cycle. */
-[[nodiscard]] Lumen::Bool IsModifierKey ( const Lumen::EKeys::Type InKey ) noexcept
+inline Lumen::Bool IsModifierKey ( const Lumen::EKeys::Type InKey ) noexcept
 {
     switch ( InKey )
     {
@@ -71,23 +69,6 @@ inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
     }
 }
 
-/** @brief The UI theme the flavor names; an out-of-range value keeps the default. */
-[[nodiscard]] const Lumen::UI::FColorTheme &ResolveConsoleTheme ( const Lumen::EConsoleTheme InTheme ) noexcept
-{
-    switch ( InTheme )
-    {
-    case Lumen::EConsoleTheme::Latte:
-        return Lumen::UI::Themes::CatppuccinLatte;
-    case Lumen::EConsoleTheme::Frappe:
-        return Lumen::UI::Themes::CatppuccinFrappe;
-    case Lumen::EConsoleTheme::Macchiato:
-        return Lumen::UI::Themes::CatppuccinMacchiato;
-    case Lumen::EConsoleTheme::Mocha:
-        break;
-    }
-    return Lumen::UI::Themes::CatppuccinMocha;
-}
-
 } // namespace
 
 /**
@@ -97,7 +78,7 @@ inline constexpr Lumen::UInt32 TextDelayFrames = 2U;
 Lumen::DevConsole::FConsoleViewModule::FConsoleViewModule ( Runtime::FEngineBus &InBus,
                                                             const Runtime::FEngineConfig &InConfig ) noexcept
     : FEngineModule( InBus, ConsoleViewName ), Settings( InConfig, LUMEN_MODULE_NAME ), Theme( Settings->Theme ),
-      Scrollback( Settings->ScrollbackLines )
+      Scrollback( Settings->ScrollbackLines ), Canvas( ConsoleViewName )
 {
     /* */
 }
@@ -207,10 +188,7 @@ void Lumen::DevConsole::FConsoleViewModule::OnToggle ( const FConsoleToggle & /*
 
 void Lumen::DevConsole::FConsoleViewModule::OnWindowMetrics ( const FGenericWindowMetrics &InMetrics ) noexcept
 {
-    Extent         = MakeWindowExtent( static_cast<UInt32>( Maths::Max( InMetrics.LogicalSize.X, 0 ) ),
-                                       static_cast<UInt32>( Maths::Max( InMetrics.LogicalSize.Y, 0 ) ) );
-    ContentScale   = InMetrics.ContentScale;
-    bPainterFailed = false;
+    Canvas.SetWindow( InMetrics );
     if ( Painter and not Curtain.IsHidden() )
     {
         static_cast<void>( EnsurePainter() );
@@ -349,39 +327,11 @@ void Lumen::DevConsole::FConsoleViewModule::Close () noexcept
 
 Lumen::Bool Lumen::DevConsole::FConsoleViewModule::EnsurePainter () noexcept
 {
-    if ( Painter and PainterScale == ContentScale )
+    if ( TOptional<UI::FOverlayFont> Font = Canvas.AcquireFont( *Bus ) )
     {
-        return true;
+        Painter.Emplace( std::move( *Font ), MakeConsoleStyle( ResolveConsoleTheme( Theme ) ) );
     }
-    if ( bPainterFailed and not Painter )
-    {
-        return false;
-    }
-
-    TOptional<FConsolePainter> Updated = BuildPainter();
-    if ( not Updated )
-    {
-        LUMEN_LOG_ERROR( LogConsoleView, "The console cannot acquire a font at content scale {}.", ContentScale );
-        bPainterFailed = not Painter.HasValue();
-        return false;
-    }
-
-    Painter.Emplace( std::move( *Updated ) );
-    PainterScale = ContentScale;
-    return true;
-}
-
-/* */
-
-Lumen::TOptional<Lumen::DevConsole::FConsolePainter> Lumen::DevConsole::FConsoleViewModule::BuildPainter () noexcept
-{
-    Runtime::TRuntimeResult<UI::FOverlayFont> Font = CallService( Topics::Overlay::AcquireFont, UI::FOverlayFontRequest{} );
-    if ( not Font )
-    {
-        LUMEN_LOG_ERROR( LogConsoleView, "The console has no font: {}", Font.Error().Message );
-        return {};
-    }
-    return TOptional<FConsolePainter>( FConsolePainter( std::move( *Font ), MakeConsoleStyle( ResolveConsoleTheme( Theme ) ) ) );
+    return Painter.HasValue();
 }
 
 /* */
@@ -561,7 +511,7 @@ void Lumen::DevConsole::FConsoleViewModule::BrowseHistory ( const Bool bInBack )
 void Lumen::DevConsole::FConsoleViewModule::SubmitLayer () noexcept
 {
     const FString Input = Editor.GetText();
-    const FConsoleScene Scene{ .Extent          = Extent,
+    const FConsoleScene Scene{ .Extent          = Canvas.GetExtent(),
                                .Opening         = Curtain.GetOpening(),
                                .Prompt          = Prompt,
                                .Input           = Input,

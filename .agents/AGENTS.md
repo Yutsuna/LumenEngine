@@ -61,7 +61,7 @@ not a rule file; `agents/README.md` is an internal index.
 | `Runtime` | built (shared library; runtime loop, typed service bus and native providers) | `modules/Runtime.md` |
 | `Launch` | built (shared library; pre-launch config, logger and Runtime hand-off) | `modules/Launch.md` |
 | `UI` | built (`Plugin`; FreeType font atlas, 2D overlay geometry builder, the post feature that draws it and the layer provider `Overlay.SubmitLayer` / `RemoveLayer` / `AcquireFont`; lazy: nothing is built until the first layer) | `modules/UI.md` |
-| `DevConsole` | built (`Plugin`, option `enable_console`; Lua-only developer console: a headless `Console.Execute`/`Output` provider over `Scripting`, with no command registry or builtins, and its drop-down view over `UI`) | `modules/DevConsole.md` |
+| `DevConsole` | built (`Plugin`, option `enable_console`; Lua-only developer console: a headless `Console.Execute`/`Output` provider over `Scripting`, with no command registry or builtins, its drop-down view and the on-screen debug display, both over `UI`) | `modules/DevConsole.md` |
 | `Scripting` | built (`Plugin`, option `enable_script_bridge`; scripting layer: `IScriptLanguage`/`IScriptContext`, generated `FScriptApi` with permissions, language registry, Lua 5.5, persistent REPL services and structured `Mod.*` lifecycle API; sandboxed mods as engine modules with dependency order and hot reload) | `modules/Scripting.md` |
 | `RHIVulkan` | source present but not compiled: commented out in `ModuleNames` (`Source/meson.build:26`); do not depend on it | `modules/RHIVulkan.md` |
 

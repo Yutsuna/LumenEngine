@@ -191,7 +191,8 @@ still the seam its tests drive with a fake language, but nothing else is promise
     the payload is a table, its fields are checked and converted by the same reflection the console uses, an error
     names the field.
   - `Lumen.<Namespace>.<Event>:Subscribe( function )` observes an event and returns a subscription with
-    `Unsubscribe()` and `IsActive()` (a script object like any other: `FLuaSubscription`); it ends with the context.
+    `Unsubscribe()` and `IsActive()` (a script object like any other: `FLuaSubscription`); it ends with the context, or
+    as soon as Lua collects it: a script keeps it in a variable.
   - `Lumen.List( [Namespace] )` and `Lumen.Describe( "Namespace.Function" )` explore what the script may use.
   - `Lumen.Maths` is a **native C++ table** installed directly on `Lumen` by `InstallApi`
     (`Lua/Api/NativeMaths.cpp` over `Lua/Api/NativeBind.*`): it is a raw field of `Lumen`, so it never hits

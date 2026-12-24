@@ -154,7 +154,8 @@ Call convention:
 
 - Request → returns its reply table; Command → returns nothing; Event →
   `Lumen.Namespace.Event:Subscribe( function ( Payload ) ... end )` returns a
-  subscription object with `Unsubscribe()` and `IsActive()`.
+  subscription object with `Unsubscribe()` and `IsActive()`. **Keep it in a
+  variable**: the subscription ends when Lua collects the object.
 - `Lumen.List( [Namespace] )` lists namespaces or allowed functions;
   `Lumen.Describe( "Namespace.Function" )` returns the payload schema.
 - Fields of a request table are checked by reflection; an error names the
@@ -174,7 +175,7 @@ Call convention:
 | `Input.lua` | `Lumen.Input` | `Capture`, `RegisterAxis`, `RegisterButton`, `UnregisterOwner`, `ReleaseCapture`; events `KeyDown`, `KeyUp`, `Text`, `MouseDown`, `MouseUp`, `MouseDoubleClick`, `MouseMove`, `MouseWheel`, `FocusChanged`, `CaptureChanged` |
 | `Frame.lua` | `Lumen.Frame` | events `Input`, `Update`, `PreRender` (payload `DeltaSeconds`, `Alpha`) |
 | `Runtime.lua` | `Lumen.Runtime` | `GetLoopSettings`, `SetLoopSettings` |
-| `Debug.lua` | `Lumen.Debug` | `GetStats`, `GetStat( "Frame.FrameRate" )`, `FindStats { Names = { "Memory.*" } }`, `DisplayInfo { Level = 0..4 }`; events `Sampled` (every 0.25 s), `DisplayChanged`. A value with no source is `nil`, never 0 |
+| `Debug.lua` | `Lumen.Debug` | `GetStats`, `GetStat( "Frame.FrameRate" )`, `FindStats { Names = { "Memory.*" } }`, `DisplayInfo { Level = 0..4, Names = { "Load.*" } }` (on screen: `modules/DevConsole.md`); events `Sampled` (every 0.25 s), `DisplayChanged`. A value with no source is `nil`, never 0 |
 | `Scripting.lua` | `Lumen.Scripting` | `Execute`, `RunFile`, `Complete`, `GetPrompt`, `ListLanguages`, `UnregisterOwner`; events `ModFailed`, `AttachedModChanged` |
 | `Mod.lua` | `Lumen.Mod` | `List`, `New`, `Load`, `Unload`, `Reload`, `GetDirectory`, `Attach`, `Detach`, `Grant` |
 
