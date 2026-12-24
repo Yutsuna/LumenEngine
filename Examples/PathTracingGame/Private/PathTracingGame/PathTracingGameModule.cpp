@@ -3,8 +3,6 @@
  * @brief Scene composition and input-to-engine translation.
  */
 
-#include "Engine/EngineBusTopics.hpp"
-#include "Services/RendererService.hpp"
 #include <PathTracingGame/PathTracingActions.hpp>
 #include <PathTracingGame/PathTracingGameModule.hpp>
 
@@ -129,10 +127,14 @@ void Lumen::PathTracingGame::FPathTracingGameModule::OpenRenderSession () noexce
         return;
     }
 
+    /**
+     * INFO: Starts path traced; the console switches between the two with Lumen.Renderer.SetTechnique.
+     *       No settings of its own: the configured ones apply.
+     */
     const FRenderSessionDesc SessionDesc = {
-        .World       = World,
-        .Technique   = ERenderTechnique::PathTracing,
-        .PathTracing = { .MaxBounces = 8U, .TargetSamples = 2048U },
+        .World             = World,
+        .Technique         = ERenderTechnique::PathTracing,
+        .AllowedTechniques = ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing,
     };
     auto Opened = CallService( Topics::Renderer::OpenSession, SessionDesc );
     if ( Opened )
