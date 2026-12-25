@@ -160,8 +160,26 @@ struct FRenderSettingsQuery final
     /* */
 };
 
-/** Payload of Renderer.SetSettings: only the settings it names change. */
-using FRenderSettingsPatch = Parser::TPatch<FRenderSettings>;
+/**
+ * @struct FRenderSettingsState
+ * @brief What Renderer.GetSettings answers: the requested settings, and what the renderer applies of them.
+ */
+struct FRenderSettingsState final : FRenderSettings
+{
+    /**
+     * Anti-aliasing of the last rendered image: AntiAliasing.Method where the technique can apply it, else None. It lags a
+     * change by a frame, is None before the first one, and SetSettings ignores it.
+     */
+    EAntiAliasingMethod ActiveAntiAliasing = EAntiAliasingMethod::None;
+
+    friend constexpr Bool operator==( const FRenderSettingsState &, const FRenderSettingsState & ) noexcept = default;
+};
+
+/**
+ * Payload of Renderer.SetSettings: only the settings it names change. It is read against what GetSettings answers, so that
+ * the whole of an answer can be given back.
+ */
+using FRenderSettingsPatch = Parser::TPatch<FRenderSettingsState>;
 
 using FSetTechniqueResult = TExpected<FRenderTechniqueState, FRendererError>;
 using FSetSettingsResult  = TExpected<FRenderSettings, FRendererError>;
@@ -354,7 +372,7 @@ namespace Topics
         };
 
         /** @brief Returns the settings of the open session, or the configured ones when none is open. */
-        inline constexpr Runtime::TBusRequestTopic<FRenderSettingsQuery, FRenderSettings> GetSettings{
+        inline constexpr Runtime::TBusRequestTopic<FRenderSettingsQuery, FRenderSettingsState> GetSettings{
             .Name = "Renderer.GetSettings",
         };
 
@@ -368,7 +386,8 @@ namespace Topics
         };
 
         /**
-         * @brief What GetSettings returns, published when a session opens and each time it changes afterwards.
+         * @brief The requested settings GetSettings returns, published when a session opens and each time they change
+         *        afterwards.
          * @details It also changes when the session closes, back to the configured settings, and when the render thread
          *          could not apply a request, back to the previous ones (AssetFailed carries the reason).
          */

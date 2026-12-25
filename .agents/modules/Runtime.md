@@ -251,7 +251,10 @@
   close.
   Live settings: a session starts with `FRenderSessionDesc::Settings`, taken whole, or with `RenderingConfig.Settings`
   when it names none. The settings, their ranges and what each change costs are in `modules/Renderer.md`.
-  `Renderer.GetSettings` returns those of the session, or the configured ones when none is open. `Renderer.SetSettings`
+  `Renderer.GetSettings` returns those of the session, or the configured ones when none is open, as
+  `FRenderSettingsState`: the settings plus `ActiveAntiAliasing`, the method applied to the last frame (the requested one
+  stays in `AntiAliasing.Method`). `SetSettings` reads its patch against the same type and ignores
+  `ActiveAntiAliasing`, so a whole reply can be given back. `Renderer.SetSettings`
   takes a `Parser::TPatch<FRenderSettings>`: only the fields it names change, over the last accepted settings, so
   successive requests add up. The reply is the whole result, or an `InvalidDesc` naming the field and its range, which
   changes nothing; from a script, an unknown field fails before the request is sent. `Renderer.SettingsChanged`
@@ -347,10 +350,10 @@
   returned shared). Its config is injectable for tests (filesystem, roots).
   `GetPathTracingShaderSet` exposes the loader's cached three-stage path tracing compilation
   (directory scan, no stage file known to the provider) for the renderer provider's PT opens.
-  `GetRasterShaderSet` is the same for the raster programs. A session whose allowed techniques hold `Raster` asks for
-  it at open when a shader provider is composed and passes it as `FRendererDesc::RasterShaders`; a failure fails the
-  open (`ShaderFailed`) before any session state exists. Without a provider such a session keeps the forward pass of
-  its materials.
+  `GetRasterShaderSet` is the same for the raster programs. Every session asks for it at open when a shader provider is
+  composed, whatever its techniques (FXAA uses it under path tracing too), and passes it as
+  `FRendererDesc::RasterShaders`; a failure fails the open (`ShaderFailed`) before any session state exists. Without a
+  provider a session keeps the forward pass of its materials and applies no anti-aliasing.
 - `FEngineOrbitModule` owns every orbit instance controller: optional
   `Input.*`/`FocusChanged`/`Window.Extent` subscriptions, drag deltas scaled consumer-side by
   `FInputConfig::MouseSensitivity` (wheel steps stay unscaled), aspect seeded from the latest

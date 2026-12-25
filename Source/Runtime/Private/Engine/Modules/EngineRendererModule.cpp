@@ -304,11 +304,15 @@ Lumen::Runtime::FEngineRendererModule::OnSetTechnique ( const FBusRequestContext
 
 /* */
 
-Lumen::FRenderSettings
+Lumen::FRenderSettingsState
 Lumen::Runtime::FEngineRendererModule::OnGetSettings ( const FBusRequestContext & /** InContext */,
                                                        const FRenderSettingsQuery & /** InQuery */ ) noexcept
 {
-    return ActiveSession.IsValid() ? ActiveSession->Renderer.GetSettings() : Config.RenderingConfig.Settings;
+    if ( not ActiveSession.IsValid() )
+    {
+        return FRenderSettingsState{ Config.RenderingConfig.Settings };
+    }
+    return FRenderSettingsState{ ActiveSession->Renderer.GetSettings(), ActiveSession->Renderer.GetStatus().ActiveAntiAliasing };
 }
 
 /* */
@@ -322,7 +326,8 @@ Lumen::FSetSettingsResult Lumen::Runtime::FEngineRendererModule::OnSetSettings (
     }
 
     FRenderer &Renderer = ActiveSession->Renderer;
-    LUMEN_EXPECT( Settings, InPatch.ApplyTo( Renderer.GetSettings() ) );
+    LUMEN_EXPECT( Patched, InPatch.ApplyTo( FRenderSettingsState{ Renderer.GetSettings() } ) );
+    const FRenderSettings Settings = Patched;
     LUMEN_TRY( Renderer.RequestSettings( Settings ) );
     PublishSettingsIfChanged( Settings );
     return Settings;
@@ -390,11 +395,11 @@ Lumen::FOpenSessionResult Lumen::Runtime::FEngineRendererModule::OnOpenSession (
         Config.RenderingConfig.bAllowLiveTechniqueSwitch ? InDesc.AllowedTechniques : ERenderTechniqueMask::None,
         InDesc.Technique );
     /**
-     * INFO: A session that may draw the raster technique compiles its programs here too, so that a broken one fails
-     *       the open by name. Without a shader provider such a session only has the forward pass of its materials.
+     * INFO: The raster programs are compiled here too, so that a broken one fails the open by name: a path tracing
+     *       session needs them for FXAA. Without a shader provider a session only has the forward pass of its materials.
      */
     FRenderRasterShaderSet RasterShaders;
-    if ( Contains( Allowed, ERenderTechnique::Raster ) and ShaderProvider != nullptr )
+    if ( ShaderProvider != nullptr )
     {
         const FRasterShaderSetResult Loaded = ShaderProvider->GetRasterShaderSet();
         if ( not Loaded ) [[unlikely]]
