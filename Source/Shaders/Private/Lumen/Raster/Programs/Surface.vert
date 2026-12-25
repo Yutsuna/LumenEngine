@@ -14,6 +14,8 @@ layout( location = 2 ) in vec3 InNormal;
 
 layout( location = 0 ) out vec3 OutWorldPosition;
 layout( location = 1 ) out vec3 OutWorldNormal;
+layout( location = 2 ) out vec4 OutClipPosition;
+layout( location = 3 ) out vec4 OutPreviousClipPosition;
 
 void main ()
 {
@@ -22,4 +24,7 @@ void main ()
     OutWorldPosition = WorldPosition.xyz;
     OutWorldNormal   = transpose( inverse( mat3( Frame.World ) ) ) * InNormal;
     gl_Position      = Frame.ViewProjection * WorldPosition;
+
+    OutClipPosition         = gl_Position;
+    OutPreviousClipPosition = Frame.PreviousClipFromObject * vec4( InPosition, 1.0 );
 }

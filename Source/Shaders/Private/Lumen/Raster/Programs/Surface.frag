@@ -19,13 +19,18 @@ layout( binding = 2 ) uniform sampler2DArrayShadow ShadowMap;
 
 #include <Lumen/Raster/Lighting/SunShadow.glsl>
 
+#include <Lumen/Raster/AntiAliasing/Velocity.glsl>
+
 #include <Lumen/Lighting/Sky.glsl>
 #include <Lumen/Material/Bsdf.glsl>
 
 layout( location = 0 ) in vec3 InWorldPosition;
 layout( location = 1 ) in vec3 InWorldNormal;
+layout( location = 2 ) in vec4 InClipPosition;
+layout( location = 3 ) in vec4 InPreviousClipPosition;
 
 layout( location = 0 ) out vec4 OutColor;
+layout( location = 1 ) out vec2 OutVelocity; /**< Kept with TAA only: where this point was in the previous image. */
 
 /* */
 
@@ -88,4 +93,5 @@ void main ()
 
     const vec3 Radiance = Sun + Diffuse + Reflection + Surface.EmittedRadiance;
     OutColor            = vec4( min( Radiance, vec3( RasterMaxRadiance ) ), 1.0 );
+    OutVelocity         = ScreenVelocity( InClipPosition, InPreviousClipPosition );
 }
