@@ -32,18 +32,6 @@ struct FImageSettings final
 };
 
 /**
- * @enum EAntiAliasingMethod
- * @brief How the edges of rasterized triangles are smoothed.
- */
-enum class EAntiAliasingMethod : UInt8
-{
-    None,
-    FXAA, /**< Filters the edges of the finished image. */
-    MSAA, /**< Several coverage samples per pixel. */
-    TAA,  /**< Averages successive images, each one shifted by a fraction of a pixel. */
-};
-
-/**
  * @struct FFxaaSettings
  * @brief Settings of EAntiAliasingMethod::FXAA.
  */
@@ -64,18 +52,21 @@ struct FTaaSettings final
     UInt32 JitterSamples = 8U;    /**< Distinct positions sampled inside a pixel, [2, 32]. */
     Float32 Blend        = 0.1F;  /**< Weight of the new image, (0, 1]. */
     Float32 ClampSigma   = 1.25F; /**< Deviations from its neighbours a past colour may keep: less removes trails, [0.5, 4]. */
+    Float32 CutDistance  = 2.0F;  /**< Metres the camera moves in one image to restart the history, finite and > 0. */
+    Float32 CutAngle     = 30.0F; /**< Degrees the camera turns in one image to restart the history, (0, 180]. */
 
     friend constexpr Bool operator==( const FTaaSettings &, const FTaaSettings & ) noexcept = default;
 };
 
 /**
  * @struct FAntiAliasingSettings
- * @brief Anti-aliasing method of the raster technique, and the settings of each one.
+ * @brief Anti-aliasing method of the image, and the settings of each one. FXAA applies to both techniques, MSAA and TAA to
+ *        raster only.
  */
 struct FAntiAliasingSettings final
 {
     EAntiAliasingMethod Method = EAntiAliasingMethod::MSAA;
-    UInt32 Samples             = 4U; /**< Coverage samples of MSAA: 2, 4, 8 or 16. */
+    UInt32 Samples             = 4U; /**< Coverage samples of MSAA: 2, 4, 8 or 16, up to the device limit. */
     FFxaaSettings Fxaa{};
     FTaaSettings Taa{};
 
@@ -165,10 +156,10 @@ struct FPathTracingDesc final
 /**
  * @struct FRenderSettings
  * @brief Settings of the image, applied live through FRenderer::RequestSettings and kept across technique switches.
- * @details AntiAliasing and Shadows describe the raster technique. AntiAliasing is validated, kept and announced like
- *          the others, and waits for the raster passes that will read it.
+ * @details Shadows describes the raster technique. AntiAliasing keeps the method asked for whatever draws the image;
+ *          FRenderFrameStatus::ActiveAntiAliasing tells which one is applied.
  */
-struct FRenderSettings final
+struct FRenderSettings
 {
     FImageSettings Image{};
     FAntiAliasingSettings AntiAliasing{};

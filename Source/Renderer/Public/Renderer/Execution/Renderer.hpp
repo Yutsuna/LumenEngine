@@ -116,7 +116,8 @@ public:
      *          new RenderScale recreates the targets once the in-flight frame completes. Settings of the technique not in
      *          effect are kept until it is. A failure on the render thread keeps the previous settings and is drained as
      *          an `ERenderAssetKind::Settings` failure.
-     * @return NotRunning, or InvalidDesc naming the setting and its range.
+     * @return NotRunning, InvalidDesc naming the setting and its range, or CapabilityUnsupported when MSAA asks for more
+     *         samples than the GPU has (the message gives the maximum).
      */
     [[nodiscard]] TExpected<void, FRendererError> RequestSettings ( const FRenderSettings &InSettings ) noexcept;
 

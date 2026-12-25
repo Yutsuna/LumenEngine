@@ -8,6 +8,7 @@
 
 #include <HAL/LockGuard.hpp>
 #include <Logging/Logger.hpp>
+#include <Maths/Scalar.hpp>
 #include <Meta/Reflection.hpp>
 
 #include <Renderer/Execution/RenderErrorConversion.hpp>
@@ -95,6 +96,11 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
         return RendererFailure( ERendererError::CapabilityUnsupported, "Device does not support dynamic rendering." );
     }
 
+    const RHI::FRHILimits &Limits = ( *Backend.Device )->GetLimits();
+    MaxSampleCount                = Maths::Min( Limits.MaxColorSamples, Limits.MaxDepthSamples );
+    AllowedTechniques             = Allowed;
+    LUMEN_TRY( CheckSampleCount( InDesc.Settings ) );
+
     /**
      * INFO: Create the feature host and retain the snapshot stream for render requests.
      */
@@ -108,7 +114,6 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
      */
 
     TOptional<Maths::FVec3f> InitialSkyOverride;
-    AllowedTechniques  = Allowed;
     bHasCustomFeature  = InDesc.Feature.IsValid();
     PathTracingShaders = InDesc.PathTracingShaders;
     Assets.Reset( InDesc.ProxyCapacity, InDesc.AssetCapacity, Contains( Allowed, ERenderTechnique::PathTracing ) );
@@ -281,6 +286,7 @@ Lumen::FRendererSession::RequestSettings ( const FRenderSettings &InSettings ) n
     {
         return RendererFailure( ERendererError::NotRunning, "Settings changes require a running renderer." );
     }
+    LUMEN_TRY( CheckSampleCount( InSettings ) );
 
     FAssetInboxItem Item;
     Item.Kind     = EAssetInboxKind::SettingsChange;
@@ -821,6 +827,29 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
     {
         Loop->EvictUnusedPipelines();
     }
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::CheckSampleCount ( const FRenderSettings &InSettings ) const noexcept
+{
+    /**
+     * INFO: A session that never rasterizes has no use for the samples: any count stands there.
+     */
+
+    const FAntiAliasingSettings &AntiAliasing = InSettings.AntiAliasing;
+    if ( Contains( AllowedTechniques, ERenderTechnique::Raster ) and AntiAliasing.Method == EAntiAliasingMethod::MSAA and
+         AntiAliasing.Samples > MaxSampleCount ) [[unlikely]]
+    {
+        FString Message = "AntiAliasing.Samples is ";
+        Message += ToString( static_cast<UInt64>( AntiAliasing.Samples ) );
+        Message += ", but this GPU rasterizes at most ";
+        Message += ToString( static_cast<UInt64>( MaxSampleCount ) );
+        Message += " samples per pixel.";
+        return RendererFailure( ERendererError::CapabilityUnsupported, std::move( Message ) );
+    }
+    return {};
 }
 
 /* */

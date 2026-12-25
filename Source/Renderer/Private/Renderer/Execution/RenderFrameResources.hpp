@@ -10,6 +10,7 @@
 
 #include <Renderer/Execution/RenderForwardPass.hpp>
 #include <Renderer/Execution/RenderFrameChannel.hpp>
+#include <Renderer/Execution/RenderFxaaPass.hpp>
 #include <Renderer/Execution/RenderGpuTimer.hpp>
 #include <Renderer/Execution/RenderPresenter.hpp>
 #include <Renderer/Execution/RenderReadback.hpp>
@@ -40,6 +41,8 @@ public:
     TOptional<FRenderForwardPass> ForwardPass;
     TOptional<FRenderRasterPass> RasterPass;
     TOptional<FRenderPathTracingPass> PathTracingPass;
+    /** Filters the image of either technique; present with the raster programs. */
+    TOptional<FRenderFxaaPass> FxaaPass;
 
 public:
 

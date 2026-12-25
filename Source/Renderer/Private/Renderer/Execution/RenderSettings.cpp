@@ -110,7 +110,9 @@ Lumen::TExpected<void, Lumen::FRendererError> CheckAntiAliasing ( const Lumen::F
     LUMEN_TRY( CheckRange( "AntiAliasing.Fxaa.Subpixel", InSettings.Fxaa.Subpixel, { 0.0F, 1.0F } ) );
     LUMEN_TRY( CheckRange( "AntiAliasing.Taa.JitterSamples", InSettings.Taa.JitterSamples, { 2U, 32U } ) );
     LUMEN_TRY( CheckRange( "AntiAliasing.Taa.Blend", InSettings.Taa.Blend, { 0.0F, 1.0F, true } ) );
-    return CheckRange( "AntiAliasing.Taa.ClampSigma", InSettings.Taa.ClampSigma, { 0.5F, 4.0F } );
+    LUMEN_TRY( CheckRange( "AntiAliasing.Taa.ClampSigma", InSettings.Taa.ClampSigma, { 0.5F, 4.0F } ) );
+    LUMEN_TRY( CheckRange( "AntiAliasing.Taa.CutDistance", InSettings.Taa.CutDistance, FinitePositive ) );
+    return CheckRange( "AntiAliasing.Taa.CutAngle", InSettings.Taa.CutAngle, { 0.0F, 180.0F, true } );
 }
 
 /* */

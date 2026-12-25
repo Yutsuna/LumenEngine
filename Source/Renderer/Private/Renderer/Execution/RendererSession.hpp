@@ -96,7 +96,9 @@ private:
      *          when a switch needs one.
      */
     ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
-    Bool bHasCustomFeature                 = false;
+    /** Samples per pixel the device can rasterize, color and depth alike: the most MSAA may be asked for. */
+    UInt32 MaxSampleCount  = 1U;
+    Bool bHasCustomFeature = false;
     FRenderPathTracingShaderSet PathTracingShaders;
 
     TOptional<FRenderFrameLoop> Loop;
@@ -153,6 +155,9 @@ private:
         TOptional<Maths::FVec3f> SkyOverride{};
         FRenderPostFeature PostFeature{};
     };
+
+    /** @return CapabilityUnsupported, naming the maximum, when MSAA asks for more samples than the device has. */
+    [[nodiscard]] TExpected<void, FRendererError> CheckSampleCount ( const FRenderSettings &InSettings ) const noexcept;
 
     [[nodiscard]] TExpected<void, FRendererError> PublishAssetItem ( FAssetInboxItem InItem ) noexcept;
     void DrainAssetInbox ( FRenderFrameStatus &InOutStatus ) noexcept;
