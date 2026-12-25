@@ -35,7 +35,7 @@
 | `Module/` | `IRHIModule`, adapter enumeration, device creation |
 | `Types/` | Format, fixed-function state, error and object-identity mapping helpers |
 | `Memory/` | Heaps, upload/readback allocators, transient allocator, native defragmenter |
-| `Resources/` | Buffers, textures, texture views, samplers |
+| `Resources/` | Buffers, textures, texture views (a one layer texture read as an array gets a view of its own), samplers |
 | `Bindings/` | Binding layouts, binding sets, descriptor allocator |
 | `Shaders/`, `Pipelines/`, `Caches/` | GLSL 460 source shaders, pipeline layouts, DSA VAO cache, graphics/compute programs, LRU pipeline cache |
 | `Commands/` | Command stream and opcodes, allocator, validated command list, FBO/state caches, `OpenGLCommandExecutor` orchestration and per-family `OpenGLCommandReplay*.cpp` opcode handlers |
