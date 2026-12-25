@@ -81,6 +81,12 @@ private:
                                                                     FShaderParameterMap &OutParameters,
                                                                     FShaderResourceTable &OutResources ) noexcept;
 
+    /** @brief Moves the line cursor to a declaration and returns where its author wrote it. */
+    [[nodiscard]] static FShaderSourceLocation Locate ( FStringView InSource,
+                                                        const FLayoutDeclaration &InDeclaration,
+                                                        const FShaderLineMap &InLineMap,
+                                                        FScanState &InOutState ) noexcept;
+
     [[nodiscard]] static FShaderCompileStatus ReflectStorageBuffer ( FStringView InSource,
                                                                      USize InBrace,
                                                                      const FLayoutDeclaration &InDeclaration,

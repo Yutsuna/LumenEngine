@@ -7,7 +7,7 @@
 #include <ShaderCompiler/ShaderStageContract.hpp>
 
 #include <Meta/Reflection.hpp>
-#include <String/StringUtils.hpp>
+#include <format>
 
 /**
  * Private
@@ -37,24 +37,13 @@ namespace
         return {};
     }
 
-    const Lumen::FInlineBlockContract Block{ .Name     = InDesc.InlineBlockName,
-                                             .Instance = InDesc.InlineBlockInstance,
-                                             .Binding  = InDesc.InlineBlockBinding,
-                                             .MinBytes = InContract.InlineConstantBytes };
-    const Lumen::TOptional<Lumen::FString> Violation = Lumen::DescribeInlineBlockViolation( InStageLabel, InOutput, Block );
-    if ( Violation ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( Lumen::MakeProgramError( InSubject, *Violation ) );
-    }
+    LUMEN_TRY( Lumen::ValidateStageInlineBlock( InSubject, InStageLabel, InOutput,
+                                                Lumen::MakeInlineBlockContract( InDesc, InContract.InlineConstantBytes ) ) );
     if ( Table.InlineConstantBytes != InContract.InlineConstantBytes ) [[unlikely]]
     {
-        Lumen::FString Message( InStageLabel );
-        Message += " uniform block size (";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( Table.InlineConstantBytes ) );
-        Message += " bytes) is larger than the ";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InContract.InlineConstantBytes ) );
-        Message += " bytes the renderer writes.";
-        return Lumen::MakeUnexpected( Lumen::MakeProgramError( InSubject, Message ) );
+        return Lumen::MakeUnexpected( Lumen::MakeProgramError(
+            InSubject, std::format( "{} uniform block size ({} bytes) is larger than the {} bytes the renderer writes.",
+                                    InStageLabel, Table.InlineConstantBytes, InContract.InlineConstantBytes ) ) );
     }
     return {};
 }
@@ -72,10 +61,8 @@ Lumen::FShaderCompileStatus Lumen::ValidateRasterShaderProgram ( const FRasterPr
     const FShaderProgramSubject Subject{ .Kind = "Raster shader program", .Name = Meta::EnumName( InProgram ) };
     if ( not InStages.Vertex or not InStages.Pixel ) [[unlikely]]
     {
-        FString Message = "no ";
-        Message += InStages.Vertex ? "pixel" : "vertex";
-        Message += " stage declares this program.";
-        return MakeUnexpected( MakeProgramError( Subject, Message ) );
+        return MakeUnexpected( MakeProgramError(
+            Subject, std::format( "no {} stage declares this program.", InStages.Vertex ? "pixel" : "vertex" ) ) );
     }
 
     const FRenderRasterProgramContract &Contract = FRenderRasterShaderSet::ProgramContracts[static_cast<USize>( InProgram )];
@@ -85,17 +72,14 @@ Lumen::FShaderCompileStatus Lumen::ValidateRasterShaderProgram ( const FRasterPr
     if ( Contract.InlineConstantBytes > 0U and InStages.Vertex->ResourceTable.InlineBlockName.empty() and
          InStages.Pixel->ResourceTable.InlineBlockName.empty() ) [[unlikely]]
     {
-        FString Message = "no stage declares the `";
-        Message += InDesc.InlineBlockName;
-        Message += "` uniform block.";
-        return MakeUnexpected( MakeProgramError( Subject, Message ) );
+        return MakeUnexpected(
+            MakeProgramError( Subject, std::format( "no stage declares the `{}` uniform block.", InDesc.InlineBlockName ) ) );
     }
     if ( InStages.Vertex->Inputs.size() > static_cast<USize>( Contract.VertexAttributeCount ) ) [[unlikely]]
     {
-        FString Message = "vertex stage declares more than the ";
-        Message += ToString( static_cast<UInt64>( Contract.VertexAttributeCount ) );
-        Message += " vertex attributes of the program contract.";
-        return MakeUnexpected( MakeProgramError( Subject, Message ) );
+        return MakeUnexpected( MakeProgramError(
+            Subject, std::format( "vertex stage declares more than the {} vertex attributes of the program contract.",
+                                  Contract.VertexAttributeCount ) ) );
     }
     return {};
 }

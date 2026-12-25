@@ -10,8 +10,6 @@
 #include <String/String.hpp>
 #include <String/StringView.hpp>
 
-#include <Templates/Optional.hpp>
-
 namespace Lumen
 {
 
@@ -42,13 +40,20 @@ struct FInlineBlockContract final
 [[nodiscard]] FShaderCompileError MakeProgramError ( const FShaderProgramSubject &InProgram, FStringView InMessage ) noexcept;
 
 /**
- * @brief Describes the first way InOutput's inline block breaks InContract.
- * @param InStageLabel Subject of the sentence (for example "resolve pixel stage").
- * @return The violation sentence, or empty when the block honours the contract.
+ * @brief Contract of the block a program description names, of InMinBytes at least.
+ * @tparam TProgramDesc Description with InlineBlockName, InlineBlockInstance and InlineBlockBinding.
  */
-[[nodiscard]] TOptional<FString> DescribeInlineBlockViolation ( FStringView InStageLabel,
-                                                                const FShaderCompileOutput &InOutput,
-                                                                const FInlineBlockContract &InContract ) noexcept;
+template <typename TProgramDesc>
+[[nodiscard]] FInlineBlockContract MakeInlineBlockContract ( const TProgramDesc &InDesc, UInt32 InMinBytes ) noexcept;
+
+/**
+ * @brief Checks that a stage declares the inline-constants block of InContract.
+ * @param InStageLabel Subject of the diagnostic (for example "resolve pixel stage").
+ */
+[[nodiscard]] FShaderCompileStatus ValidateStageInlineBlock ( const FShaderProgramSubject &InProgram,
+                                                              FStringView InStageLabel,
+                                                              const FShaderCompileOutput &InOutput,
+                                                              const FInlineBlockContract &InContract ) noexcept;
 
 /** @brief Checks that a stage declares the entry point of its program. */
 [[nodiscard]] FShaderCompileStatus ValidateStageEntryPoint ( const FShaderProgramSubject &InProgram,

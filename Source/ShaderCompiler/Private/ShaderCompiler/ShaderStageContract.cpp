@@ -5,7 +5,22 @@
 
 #include <ShaderCompiler/ShaderStageContract.hpp>
 
-#include <String/StringUtils.hpp>
+#include <format>
+
+/**
+ * Private
+ */
+
+namespace
+{
+
+/** @brief End of a diagnostic that names what was found instead of what was expected, when something was. */
+[[nodiscard]] Lumen::FString DescribeReflected ( const Lumen::FStringView InName ) noexcept
+{
+    return InName.empty() ? Lumen::FString( "." ) : std::format( "; reflected `{}`.", InName );
+}
+
+} // namespace
 
 /**
  * Public
@@ -14,12 +29,8 @@
 Lumen::FShaderCompileError Lumen::MakeProgramError ( const FShaderProgramSubject &InProgram,
                                                      const FStringView InMessage ) noexcept
 {
-    FString Message( InProgram.Kind );
-    Message += " '";
-    Message += InProgram.Name;
-    Message += "': ";
-    Message += InMessage;
-    return MakeShaderError( EShaderIssueCode::InvalidInput, Message );
+    return MakeShaderError( EShaderIssueCode::InvalidInput,
+                            std::format( "{} '{}': {}", InProgram.Kind, InProgram.Name, InMessage ) );
 }
 
 /* */
@@ -31,57 +42,43 @@ Lumen::FShaderCompileStatus Lumen::ValidateStageEntryPoint ( const FShaderProgra
 {
     if ( InOutput.EntryPoint != InEntryPoint or not InOutput.bHasEntryPoint ) [[unlikely]]
     {
-        FString Message( InStageLabel );
-        Message += " must declare the configured entry point.";
-        return MakeUnexpected( MakeProgramError( InProgram, Message ) );
+        return MakeUnexpected( MakeProgramError(
+            InProgram, std::format( "{} must declare the configured entry point `{}`.", InStageLabel, InEntryPoint ) ) );
     }
     return {};
 }
 
 /* */
 
-Lumen::TOptional<Lumen::FString> Lumen::DescribeInlineBlockViolation ( const FStringView InStageLabel,
-                                                                       const FShaderCompileOutput &InOutput,
-                                                                       const FInlineBlockContract &InContract ) noexcept
+Lumen::FShaderCompileStatus Lumen::ValidateStageInlineBlock ( const FShaderProgramSubject &InProgram,
+                                                              const FStringView InStageLabel,
+                                                              const FShaderCompileOutput &InOutput,
+                                                              const FInlineBlockContract &InContract ) noexcept
 {
     const FShaderResourceTable &Table = InOutput.ResourceTable;
-    if ( Table.InlineBlockName != InContract.Name ) [[unlikely]]
+    FString Violation;
+    if ( Table.InlineBlockName != InContract.Name )
     {
-        FString Message( InStageLabel );
-        Message += " must declare the `";
-        Message += InContract.Name;
-        Message += "` uniform block.";
-        return TOptional<FString>( std::move( Message ) );
+        Violation =
+            std::format( "must declare the `{}` uniform block{}", InContract.Name, DescribeReflected( Table.InlineBlockName ) );
     }
-    if ( not InContract.Instance.empty() and Table.InlineBlockInstance != InContract.Instance ) [[unlikely]]
+    else if ( not InContract.Instance.empty() and Table.InlineBlockInstance != InContract.Instance )
     {
-        FString Message( InStageLabel );
-        Message += " uniform block `";
-        Message += InContract.Name;
-        Message += "` must be instanced as `";
-        Message += InContract.Instance;
-        Message += "`.";
-        return TOptional<FString>( std::move( Message ) );
+        Violation = std::format( "uniform block `{}` must be instanced as `{}`{}", InContract.Name, InContract.Instance,
+                                 DescribeReflected( Table.InlineBlockInstance ) );
     }
-    if ( not Table.InlineBlockBinding or *Table.InlineBlockBinding != InContract.Binding ) [[unlikely]]
+    else if ( not Table.InlineBlockBinding or *Table.InlineBlockBinding != InContract.Binding )
     {
-        FString Message( InStageLabel );
-        Message += " uniform block `";
-        Message += InContract.Name;
-        Message += "` must declare layout(binding = ";
-        Message += ToString( static_cast<UInt64>( InContract.Binding ) );
-        Message += ").";
-        return TOptional<FString>( std::move( Message ) );
+        Violation = std::format( "uniform block `{}` must declare layout(binding = {}).", InContract.Name, InContract.Binding );
     }
-    if ( Table.InlineConstantBytes < InContract.MinBytes ) [[unlikely]]
+    else if ( Table.InlineConstantBytes < InContract.MinBytes )
     {
-        FString Message( InStageLabel );
-        Message += " uniform block size (";
-        Message += ToString( static_cast<UInt64>( Table.InlineConstantBytes ) );
-        Message += " bytes) is smaller than the expected ";
-        Message += ToString( static_cast<UInt64>( InContract.MinBytes ) );
-        Message += " bytes.";
-        return TOptional<FString>( std::move( Message ) );
+        Violation = std::format( "uniform block size ({} bytes) is smaller than the expected {} bytes.",
+                                 Table.InlineConstantBytes, InContract.MinBytes );
+    }
+    if ( not Violation.empty() ) [[unlikely]]
+    {
+        return MakeUnexpected( MakeProgramError( InProgram, std::format( "{} {}", InStageLabel, Violation ) ) );
     }
     return {};
 }
