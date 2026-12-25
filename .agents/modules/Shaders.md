@@ -72,8 +72,8 @@ deduplication). The std430/std140 offsets in the
 `Private/Lumen/Raster/Programs/` holds the stages of the raster technique, each declaring its program or programs with
 `#pragma lumen_program <Name>` (the names of `ERenderRasterProgram`; `modules/ShaderCompiler.md`). The frame block
 `LumenRasterFrame`, instanced `Frame`, is declared once in `Private/Lumen/Raster/Layout/FrameParams.glsl`. Programs:
-the fullscreen vertex stage shared by `CloudNoise`, `SkyIrradiance`, `Sky`, `Display`, `ResolveSamples`, `Taa`, `Fxaa`
-and `EmitterLights`, one pixel stage for each, the two stages of `Shadow` (depth only: its pixel stage is empty), and the
+the fullscreen vertex stage shared by `CloudNoise`, `SkyIrradiance`, `Sky`, `Display`, `ResolveSamples`, `Taa`, `Fxaa`,
+`EmitterLights` and `CloudShadow`, one pixel stage for each, the two stages of `Shadow` (depth only: its pixel stage is empty), and the
 surface vertex stage shared by `Surface`, `Refraction` and `Transmission`, one pixel stage for each.
 `EmitterLights` declares its own members under the block name `LumenRasterFrame` (the lights, in the 512 bytes).
 `Private/Lumen/Raster/Surface/ShadingPoint.glsl` holds the inputs and the shading point of the three surface pixel stages.
@@ -104,7 +104,7 @@ includes them provides what they read:
 | `Frame.Resolve` (`FResolveParams`) | `Camera/Footprint.glsl`, `ShadedPixel.glsl` | shaded extent in pixels, render scale, linear exposure |
 | `Frame.Sun` (`FSunParams`) | `Lighting/Sun.glsl`, `Clouds.glsl` | direction, irradiance, disc |
 | `Frame.Sky` (`FSkyParams`) | `Lighting/Sky.glsl`, `Clouds.glsl` | zenith and horizon radiance, ground scale |
-| `Frame.Clouds` (`FCloudParams`) | `Lighting/Clouds.glsl` | altitude and thickness in metres, density, coverage |
+| `Frame.Clouds` (`FCloudParams`) | `Lighting/Clouds.glsl` | altitude and thickness in metres, density, coverage; `ShadowWeight` is read by `CloudShadow` only |
 | `uniform sampler2D CloudNoise` | `Lighting/Clouds.glsl` | one period of the cloud noise, filtered and repeating |
 
 A program includes `Lighting/FrameBlocks.glsl` for these types, then declares a std140 block with the instance name

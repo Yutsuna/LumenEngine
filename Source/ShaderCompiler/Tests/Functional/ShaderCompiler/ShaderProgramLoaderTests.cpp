@@ -1000,7 +1000,7 @@ namespace
                                              "#pragma lumen_program Sky\n#pragma lumen_program ResolveSamples\n"
                                              "#pragma lumen_program Taa\n#pragma lumen_program Fxaa\n"
                                              "#pragma lumen_program EmitterLights\n#pragma lumen_program Refraction\n"
-                                             "#pragma lumen_program Transmission\n" };
+                                             "#pragma lumen_program Transmission\n#pragma lumen_program CloudShadow\n" };
     constexpr UInt32 RasterFrameVectors = FRenderRasterShaderSet::FrameBlockBytes / 16U;
 
     /* */

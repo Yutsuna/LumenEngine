@@ -23,6 +23,7 @@ layout( binding = 0 ) uniform sampler2D CloudNoise;
 layout( binding = 1 ) uniform sampler2D SkyIrradiance;
 layout( binding = 2 ) uniform sampler2DArrayShadow ShadowMap;
 layout( binding = 3 ) uniform sampler2D EmitterLights;
+layout( binding = 4 ) uniform sampler2D CloudShadow;
 
 #include <Lumen/Raster/Lighting/SunShadow.glsl>
 
@@ -45,6 +46,18 @@ layout( location = 1 ) out vec2 OutVelocity; /**< Kept with TAA only: where this
 vec3 SkyAverageRadiance ( const vec3 InNormal )
 {
     return textureLod( SkyIrradiance, OctahedralEncode( InNormal ) * 0.5 + 0.5, 0.0 ).rgb;
+}
+
+/* */
+
+/**
+ * @brief Share of the sun the clouds hide at InPosition, read where the ray toward the sun leaves the ground
+ *        (CloudShadow.frag).
+ */
+float CloudShadowOpacity ( const vec3 InPosition )
+{
+    const vec2 Slope = Frame.Sun.Direction.xz / max( Frame.Sun.Direction.y, CloudsMinElevation );
+    return textureLod( CloudShadow, ( InPosition.xz - Slope * InPosition.y ) / CloudsTileMetres, 0.0 ).r;
 }
 
 /* */
@@ -77,7 +90,7 @@ void main ()
 
     float UnusedPdf;
     const vec3 Sun = BsdfEvaluate( Point, Surface, Lobes, View, Frame.Sun.Direction, UnusedPdf ) * Frame.Sun.Irradiance *
-                     ( 1.0 - CloudsOpacity( InWorldPosition, Frame.Sun.Direction, 0.0 ) ) * SunShadowing;
+                     ( 1.0 - CloudShadowOpacity( InWorldPosition ) ) * SunShadowing;
 
     const vec3 Diffuse = Surface.BaseColor * Lobes.Diffuse * SkyAverageRadiance( Normal );
 

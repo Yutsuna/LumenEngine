@@ -196,6 +196,7 @@
   | `Shadows.Cascades` | 4 | [1, 4] | shadow maps the distance is split into |
   | `Shadows.Distance` | 100 | > 0 | metres past which nothing is shadowed |
   | `Shadows.FilterRadius` | 1.5 | [0, 4] | softness of the edges in texels |
+  | `Shadows.CloudHistory` | 32 | [1, 64] | images the shadow of the clouds takes to follow the light, whatever `bEnabled`; 1 follows at once |
   | `PathTracing.MaxBounces` | 8 | [1, 32] | surfaces a path may meet |
   | `PathTracing.TargetSamples` | 2048 | 0 = never | samples per pixel after which tracing stops |
   | `PathTracing.RussianRouletteDepth` | 3 | [0, 32] | bounces before a path may end early at random |
@@ -233,7 +234,7 @@
   - `Shadows.bEnabled`, `Resolution`, `Cascades`: the same, for the shadow maps, while the session allows raster;
   - `AntiAliasing.Method`, and `Samples` under `MSAA`: the same, for the scene targets and pipelines; the other
     anti-aliasing values apply from the next image;
-  - `Shadows.Distance`, `FilterRadius`: the next image.
+  - `Shadows.Distance`, `FilterRadius`, `CloudHistory`: the next image.
 
   What stays a constant in `PathTracingConstants.hpp` or in the shaders would break the format or the result if it
   changed: group sizes, BVH depth, texture encodings, numeric epsilons, cloud physics, reprojection thresholds. A new
@@ -431,6 +432,8 @@
 - **Technique parity** (`TechniqueParityOpenGLTests.cpp`, `FTechniqueParity_OpenGL`): the same floor, sphere, sun and sky in
   both techniques. The mean linear radiance of the sunlit floor must differ by less than 5 % (1.5 % when the test was
   written: 0.154 and 0.152). A change to a light, a lobe or the exposure that breaks it was made in one technique only.
+  A second test compares, area by area, a wide ground crossed by the edge of a cloud shadow, at two heights: no area may
+  differ by more than 10 % of the brightest one (4 % and 6 % when it was written).
 - PT coverage: `Tests/Functional/Frame/PathTracingBvhTests.cpp` (builder vs brute force,
   filtering, capacity, mirror/skew normal transforms, exact normal-index mapping after dedup, packed nodes),
   `Tests/Functional/Frame/PathTracingSceneChangeTrackerTests.cpp` (transforms no mesh addresses, such
@@ -491,7 +494,7 @@
 
 `Frame/RenderFrameContracts.hpp` is the public contract of the raster programs: `ERenderRasterProgram`
 (`CloudNoise`, `SkyIrradiance`, `Shadow`, `Surface`, `Sky`, `Display`, `ResolveSamples`, `Taa`, `Fxaa`, `EmitterLights`,
-`Refraction`, `Transmission`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
+`Refraction`, `Transmission`, `CloudShadow`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
 program, `IsComplete`) and `FRenderRasterShaderSet::ProgramContracts`, what each program must declare: exact size of
 its `LumenRasterFrame` block, texture units and vertex attributes. The size is asserted against
 `Raster::FRasterFrameParams` (`Frame/RenderFrameContracts.cpp`). A new program is a new enumerator, its contract and
@@ -501,23 +504,24 @@ its GLSL. The set is compiled by ShaderCompiler (`LoadRasterShaderSet`) and give
 `Private/Renderer/Raster/` owns the pass. `FRenderRasterPass` exists while the session allows raster and its set is
 complete; `FRasterPipelines` builds one layout per program from the contract (FXAA excepted: its pass owns both), the
 pipelines of the programs whose targets never change (cloud noise, sky irradiance, shadow, display, sample resolve,
-TAA, emitter lights) and the depth-only pipelines of the surfaces (the shadow program without its bias, one per culling mode).
+TAA, emitter lights, cloud shadow) and the depth-only pipelines of the surfaces (the shadow program without its bias, one per culling mode).
 `FScenePipelines` holds the three surface pipelines (cull none, front, back), the sky pipeline and the three glass
 pipelines of each culling mode of one `FSceneLayout` (samples per pixel, velocity target or not). The pass lists the visible draws once per frame, then records:
 
 1. the cloud noise, baked once per session;
 2. the sky irradiance map (octahedral), baked once per environment generation from the same `SkyRadiance` the path
    tracer samples, so ambient light has no second sky model in C++;
-3. the lights of the emissive surfaces, baked when they differ from the ones held (see [Emitters](#emitters));
-4. the sun shadow maps, one per cascade, from every visible proxy (shader materials included);
-5. the opaque surface materials, then the sky where no surface is, then the glass surfaces, into an HDR target and a D32
+3. the shadow of the clouds, baked while it follows a change of the environment (see [Cloud shadows](#cloud-shadows));
+4. the lights of the emissive surfaces, baked when they differ from the ones held (see [Emitters](#emitters));
+5. the sun shadow maps, one per cascade, from every visible proxy (shader materials included);
+6. the opaque surface materials, then the sky where no surface is, then the glass surfaces, into an HDR target and a D32
    depth at the internal extent (`RenderScale`), multisampled under MSAA and with a velocity target under TAA. The sky is
    drawn in every raster session, also behind a scene of shader materials only (`TriangleGame`);
-6. the samples resolved into that target (MSAA), or the image blended with its history (TAA);
-7. the display program into the frame target, which also writes the depth at the output extent;
-8. under MSAA or TAA, when a shader material is visible, the depth of the opaque surfaces again, at the output extent
+7. the samples resolved into that target (MSAA), or the image blended with its history (TAA);
+8. the display program into the frame target, which also writes the depth at the output extent;
+9. under MSAA or TAA, when a shader material is visible, the depth of the opaque surfaces again, at the output extent
    and unshifted (the depth of the display is the nearest sample, or jittered);
-9. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
+10. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
    depth tested against the surfaces.
 
 Every value reaches the programs through one inline constant block, written per draw (the `EmitterLights` bake puts
@@ -541,6 +545,28 @@ whole texels: turning the camera does not change the size of a cascade, and movi
 
 The cascade bounds reach the shaders in the inline block (`FShadowParams`, 96 bytes; the block takes the 512 bytes
 available), and the matrix of the map being drawn takes the place of `ViewProjection`.
+
+### Cloud shadows
+
+The clouds also hide the sun. The `CloudShadow` program writes the share of the solar disc they hide at each place of the
+ground (height 0) into a 512 by 512 `R16Float` texture: one period of the layer, 4000 m, repeated. A surface reads it where
+the ray toward the sun that passes through it leaves the ground, so a shadow stands at the right place at any height below
+the clouds. `Shadows.bEnabled` does not remove it: that setting is about the shadow maps.
+
+The clouds are 2100 m above the ground by default: a sun moving fast (the arrows of the demo, 2 hours per second) sweeps
+their shadow by tens to hundreds of metres per image, and a whole scene would go in and out of it every few images. The
+shadow therefore follows the light over `Shadows.CloudHistory` images, as the path tracer does with `History.LightingLimit`:
+- `Raster/CloudShadowHistory` gives each new shadow a weight of `1 / CloudHistory` over the one kept, by fixed function
+  blending (`FCloudParams::ShadowWeight`), after every change of the environment generation.
+- Once less than 1/256 of the past is left (175 images at 32), the exact shadow replaces it and the bakes stop: a still
+  light costs nothing, and its image does not depend on the setting.
+- The first image, and the first one after a technique switch, take the exact shadow. An image that is not submitted
+  changes nothing (`Commit`).
+
+The setting counts images, not seconds: at 120 images per second, 32 of them last half as long as at 60. After an
+abrupt change (an hour set by a script), the shadow of the clouds has covered 95 % of the way after about 100 images at the
+default, while the sun and the shadow maps change at once. The penumbra is the one of a surface on the ground, slightly
+wide for one high above it.
 
 ### Glass
 
@@ -604,10 +630,13 @@ Not drawn: reflections of the scene (a surface reflects the sky), deflection of 
 Coverage: `FRasterPass_OpenGL.*` (`Tests/Integration/Frame/RasterOpenGLTests.cpp`: analytic Lambert, sky lighting,
 mirror, occlusion in both draw orders, shader material over surfaces at two render scales, sky, resize, shadows with one
 and four cascades, shadow settings changed live, shadow distance, a caster far toward the sun, glass tinting and bending the sky, two stacked glasses in both object
-orders, glass behind an opaque surface, the floor lit less the farther from an emissive sphere), `FEmitterLights.*`
+orders, glass behind an opaque surface, the floor lit less the farther from an emissive sphere, the cloud shadow gradual then
+exact), `FEmitterLights.*`
 (`Tests/Functional/Frame/EmitterLightsTests.cpp`: sphere from bounds, the strongest kept in order),
 `FAntiAliasing_OpenGL.*` (same file: intermediate levels on an oblique edge for each method, 8 samples finer than 2, no
 TAA trail behind a moving object, what is drawn over FXAA left as it is, methods changed live, path tracing applying FXAA
 only, shader materials occluded at the same pixels under every method, the sky without a camera), `FFirstImage_Null.MoreSamplesThanTheDeviceHasAreRefusedNamingItsMaximum` and `FShadowCascades.*`
-(`Tests/Functional/Frame/ShadowCascadesTests.cpp`: coverage of the view, texel snapping, size under rotation). The scenes
+(`Tests/Functional/Frame/ShadowCascadesTests.cpp`: coverage of the view, texel snapping, size under rotation),
+`FCloudShadowHistory.*` (`Tests/Functional/Frame/CloudShadowHistoryTests.cpp`: weights while the light changes, exact shadow
+once it is still, images not submitted). The scenes
 are drawn through the shared scene session (see [Tests and benchmarks](#tests-and-benchmarks)).

@@ -14,6 +14,7 @@
 #pragma lumen_program Taa
 #pragma lumen_program Fxaa
 #pragma lumen_program EmitterLights
+#pragma lumen_program CloudShadow
 
 #include <Lumen/Geometry/FullscreenTriangle.glsl>
 
