@@ -43,6 +43,11 @@
   `RenderReadback`, `RenderForwardPass`, `RenderBarrierCache`, `RenderPassTargets` and
   `RenderFrameResources`, each constructed through a static `Create` with a
   paired `.cpp`.
+  **Phases of a frame.** `FRenderFrameLoop` consumes the snapshot, then runs `SyncProxies`, `RecordFrame` and
+  `SubmitFrame`. `RecordFrame` calls `RecordContent` (the technique in effect, through FXAA when it is active) or
+  `RecordFeatures` (the main feature, then the post features). A phase returns its error; `Check` ends the frame with it
+  once, in one place, and `CheckLogged` also logs the ones the next successful frame would hide. A new phase does the same:
+  it never writes `FRenderFrameStatus::Result` itself.
   **Frame pacing.** `RenderFrameChannel` records in two command lists that take turns. A path traced session on the
   screen lets the GPU keep one frame ahead (`FRenderFrameLoop::GetBlockingValue`): everything such a frame draws from is
   written by the command stream. Forward pass, features and readback may write from the CPU what the previous frame still
@@ -99,10 +104,12 @@
   Not exposed: stencil, so no combined depth and stencil format, and multisampling, which a feature could not resolve.
 - **One translation to the RHI** (`Private/Renderer/Backend/RenderRHIConversion`). `ToRHI` has one overload per public type.
   A value the RHI does not know is an `InvalidArgument` error that names the type and the number, never a default. The feature
-  host, the forward pass and the path tracer share it, along with `CreateRHIShader`. A new public value goes there,
-  and `RenderRHIConversionTests.cpp` checks every enumerator by name.
+  host and every pass share it, along with `CreateRHIShader`, `CreateRHIGraphicsStages` (both stages of a program) and
+  `CheckShaderSupport`, which refuses a shader format or a size of inline constants the device lacks before anything is
+  created. A new public value goes there, and `RenderRHIConversionTests.cpp` checks every enumerator by name.
 - **Depth convention** (`Frame/RenderSceneDepth.hpp`, the only place that states it). Depth is reversed: 1 on the near plane,
-  0 on the far plane, stored in `D32Float`, cleared to `SceneDepthClear` and tested with `SceneDepthState`. A floating point
+  0 on the far plane, stored in `D32Float`, cleared to `SceneDepthClear` and tested with `SceneDepthState`, or with
+  `SceneDepthTestState` by what is hidden by the scene and must not hide anything itself (glass). A floating point
   depth is precise near 0, where a perspective puts everything that is far. Cameras keep the classic clip depth, in
   [-w, w]: `ToDeviceProjection` converts it when the renderer writes the constants, so a shader applies `Projection` as is.
   Without the conversion, a device whose clip depth is [0, w] drops everything nearer than about twice the near distance.
@@ -133,7 +140,9 @@
 - `FRenderGeometryAssetDesc::Colors` is optional (empty = white per position, otherwise one
   color per position) and so are `Normals` (empty = the registry derives area weighted vertex normals).
   Uploads interleave position, color and normal into `FRenderGeometryVertex`, the single layout shared by
-  `RenderAssetRegistry`, the forward pass (position, color) and the raster surface pipelines (position, normal). The pass
+  `RenderAssetRegistry`, the forward pass (position, color) and the raster surface pipelines (position, normal). A pipeline
+  names the members it reads (`MakeGeometryVertexLayout( { ERenderGeometryAttribute::Position, ... } )`; the value of an
+  enumerator is its input location) and `RecordGeometryDraw` binds and draws a mesh: no pass writes an offset or a stride. The pass
   resolves geometry and material separately per proxy (missing geometry skips with a
   log-once diagnostic; missing material falls back to the pinned session-default pipeline),
   binds the cached pipeline per `(shared shader set identity, ERenderCullMode)` key, writes
@@ -151,7 +160,10 @@
   `FRenderGeometryAssetDesc`, `FRenderMaterialAssetDesc`, `FRenderAssetFailure`/
   `ERenderAssetKind` and the shared `ValidateRenderGeometry` span validator (first barrier;
   the device registry re-validates as second barrier); `FRenderGeometryAsset` and
-  `Frame/RenderAssetRegistry.hpp` are private.
+  `Frame/RenderAssetRegistry.hpp` are private. Both descriptions have a `Validate()` that covers the whole asset
+  (identifier, spans or surface, culling mode): registration before `Start` and live creation call it, so an asset is
+  accepted or refused with the same message either way. `ValidateTechnique` and `ValidateTechniqueMask`
+  (`Execution/RenderFrameTypes.hpp`) do the same for a session and for a switch.
 - Session shading technique: `FRendererDesc::Technique` (`ERenderTechnique::Raster` default
   or `PathTracing`) is the starting technique; the `FRenderEnvironment` state lives in
   `Execution/RenderFrameTypes.hpp` (validated at its frontier, `Validate()` body in
@@ -184,6 +196,7 @@
   | `Shadows.Cascades` | 4 | [1, 4] | shadow maps the distance is split into |
   | `Shadows.Distance` | 100 | > 0 | metres past which nothing is shadowed |
   | `Shadows.FilterRadius` | 1.5 | [0, 4] | softness of the edges in texels |
+  | `Shadows.CloudHistory` | 32 | [1, 64] | images the shadow of the clouds takes to follow the light, whatever `bEnabled`; 1 follows at once |
   | `PathTracing.MaxBounces` | 8 | [1, 32] | surfaces a path may meet |
   | `PathTracing.TargetSamples` | 2048 | 0 = never | samples per pixel after which tracing stops |
   | `PathTracing.RussianRouletteDepth` | 3 | [0, 32] | bounces before a path may end early at random |
@@ -221,7 +234,7 @@
   - `Shadows.bEnabled`, `Resolution`, `Cascades`: the same, for the shadow maps, while the session allows raster;
   - `AntiAliasing.Method`, and `Samples` under `MSAA`: the same, for the scene targets and pipelines; the other
     anti-aliasing values apply from the next image;
-  - `Shadows.Distance`, `FilterRadius`: the next image.
+  - `Shadows.Distance`, `FilterRadius`, `CloudHistory`: the next image.
 
   What stays a constant in `PathTracingConstants.hpp` or in the shaders would break the format or the result if it
   changed: group sizes, BVH depth, texture encodings, numeric epsilons, cloud physics, reprojection thresholds. A new
@@ -379,14 +392,19 @@
   never carry transition arrays. An imported texture starts the next frame in the state its graph left it in: `Present`
   for the target when `SetTarget` came before its `Import`, `ShaderResource` otherwise.
 - `Private/Renderer/Lighting/` is what every rendering technique derives from a frame before shading it.
-  `CameraParams` turns a camera record into a position, a basis and a field of view (`ExtractCameraParams`).
-  `EnvironmentParams` turns `FRenderEnvironment` into sun, sky and cloud values (`BuildEnvironmentParams`) and into the
-  automatic exposure (`EstimateEnvironmentExposure`). `ShadingParams.hpp` holds the C++ mirror of the GLSL types of
+  `CameraParams` picks the camera of a frame (`ResolveCamera`: the active one, else one at the origin that looks down -Z)
+  and turns it into a position, a basis and a field of view (`ExtractCameraParams`) and a near distance
+  (`ExtractNearPlane`). `EnvironmentParams` turns `FRenderEnvironment` into sun, sky and cloud values
+  (`BuildEnvironmentParams`), and the image settings into what `Frame.Resolve` holds (`BuildResolveParams`: shaded extent,
+  render scale, and the exposure, times the one estimated from the environment when asked). `ShadingParams.hpp` holds the C++ mirror of the GLSL types of
   `modules/Shaders.md` (camera, sun, sky, clouds, resolve, the 48 byte surface), with their offsets checked at compile
   time. A new technique uses these; it does not pack its own.
 - `Execution/RenderPassTargets` holds the textures of the built-in passes. `FRenderPassTarget` is a texture, its view and
   the state it was left in; `MakeAttachmentDesc` describes a color or a depth attachment, with one or more samples; and
-  `FRenderPassTransitions` groups the state changes one command needs into a single barrier. The path tracer uses it.
+  `FRenderPassTransitions` groups the state changes one command needs into a single barrier. `RecordFullscreenDraw` draws the
+  fullscreen triangle of an `FFullscreenDraw` (pipeline, textures, constants) into a rendering scope, and
+  `RecordFrameTargetDraw` does it over the target of the frame, with its barriers. `SetClearedAttachment`
+  (`Execution/RenderFrameInput.hpp`) fills an attachment that is cleared, then kept. Every pass uses these.
 - `IRenderFeatureHost::GetCapabilities().bSoftwareAdapter` is a neutral `Bool`
   letting clients detect software adapters (e.g. to lower render resolution).
 
@@ -404,6 +422,18 @@
   plane at 0), `Tests/Integration/Frame/FeaturePipelineTests.cpp` (pixels drawn through `FInstancedPassesFeature`: depth in
   any order, depth shared by passes, comparison sampler, culling, blending) and `ForwardOpenGLTests.cpp` (geometry just
   beyond the near plane). `PostFeatureHarness.hpp` returns the image a post feature draws in one call.
+- **Scene session** (`Tests/Integration/Frame/OpenGLSceneSession.hpp`): every test and benchmark that draws a scene on the
+  real device goes through it. Describe an `FScene` (objects with a mesh, a surface, a position, a yaw and a culling mode; a
+  camera; an environment), then either call `RenderPathTracedScene( Scene, PathTracing )`, or open an `FSceneSession` with
+  `MakeSessionDesc( Technique, Settings )`, move the camera or an object, `RenderFrames` or `RenderSamples`, and take the
+  image with `Finish`. A step that fails throws with its reason. An object without a surface is drawn by the forward pass.
+  `OpenGLSceneProbes.hpp` holds the meshes, the shader sets, compiled once per binary, and the pixel probes. Do not write
+  another render loop in a test.
+- **Technique parity** (`TechniqueParityOpenGLTests.cpp`, `FTechniqueParity_OpenGL`): the same floor, sphere, sun and sky in
+  both techniques. The mean linear radiance of the sunlit floor must differ by less than 5 % (1.5 % when the test was
+  written: 0.154 and 0.152). A change to a light, a lobe or the exposure that breaks it was made in one technique only.
+  A second test compares, area by area, a wide ground crossed by the edge of a cloud shadow, at two heights: no area may
+  differ by more than 10 % of the brightest one (4 % and 6 % when it was written).
 - PT coverage: `Tests/Functional/Frame/PathTracingBvhTests.cpp` (builder vs brute force,
   filtering, capacity, mirror/skew normal transforms, exact normal-index mapping after dedup, packed nodes),
   `Tests/Functional/Frame/PathTracingSceneChangeTrackerTests.cpp` (transforms no mesh addresses, such
@@ -419,19 +449,37 @@
   (headless 64x64 radiometry: sphere shadow, variance decay, variance under a moving camera, white furnace, analytic Lambert
   sun-only, specular sun disc, degenerate-triangle robustness; `FRenderSettings_OpenGL.*`: what the settings do to real
   pixels, light sampling included, which changes the noise and not the image; the real GLSL is compiled once
-  per binary through ShaderCompiler's loader from the packaged `Lumen/` tree beside the test
-  executable, and the frame pump re-requests the pending frame index because a still-running
-  previous frame drops the command — the fresh request re-arms the completion probe).
-- PT perf gate (`Benchmarks/Frame/PathTracingBenchmarks.cpp`, OpenGL, 1280x720, 1 spp, 8
-  bounces, demo scene): frame time is measured as steady-state timeline-completion throughput
-  (32 completions per iteration after an 8-completion warmup) because per-frame status signaling
-  bills a carrier frame per measurement (~2 cycles). It runs without accumulation, so every image is a `Full` one: four
-  slots traced and denoised, several times the work of the `Moving` and `Settled` images a game shows. Measured on the dev
-  workstation's Radeon 680M (OpenGL 4.6, Release, 2026-12-23, three runs of 5 iterations): 742.8 ms per 32 images, that
-  is **23.2 ms/frame**, within the ≤ 33 ms MVP gate (plan §8). `RenderScale` and `MaxBounces` are the main budget
-  knobs. When running the benchmark binary by hand, its `Lumen/` shader tree sits beside the
-  executable but its DLLs resolve through `PATH` — put the matching build tree's `Private/`
-  directory first or the measurement silently loads the other tree's libraries.
+  per binary through ShaderCompiler's loader from the packaged `Lumen/` tree beside the test executable).
+- **Null sessions** (`Tests/Integration/Frame/NullSceneProbes.hpp`): the tests that check what is recorded, and not its
+  pixels, run on the Null device. `MakeNullDevice( bValidation )`, `MakeNullDesc( Stream, Side )` and `MakeNullShaders()`
+  build the session; `RequestFrame`, `WaitForFrame`, `RenderFrame` and `WaitForStatus( Renderer, IsReached )` drive it, for
+  a bounded time, and fail with the last status.
+- **Frame benchmarks** (`Benchmarks/Frame/OpenGLFrameBenchmarks.cpp`): one scene (a floor and four spheres of metal, glass
+  and light, under the default daylight) at 1280x720, in both techniques. A benchmark times a window of consecutive frames,
+  32 for the path tracer and 256 for the raster, after a warm-up of a quarter of it: the completion of a frame is only
+  published by the next one, so timing a single frame would bill two. Each run also logs the GPU time per frame, the video
+  memory and the anti-aliasing applied. Measured on a Radeon 680M (OpenGL 4.6, Release, plugged in, 2026-12-25, median of
+  5 samples):
+
+  | Benchmark | Frame | GPU | Video memory |
+  | --- | --- | --- | --- |
+  | `FRaster_OpenGL.Render720pWithoutAntiAliasing` | 4.4 ms | 3.6 ms | 82 MiB |
+  | `FRaster_OpenGL.Render720pFxaa` | 4.6 ms | 3.8 ms | 85 MiB |
+  | `FRaster_OpenGL.Render720pTaa` | 4.8 ms | 4.0 ms | 99 MiB |
+  | `FRaster_OpenGL.Render720pMsaa/2` | 4.9 ms | 4.0 ms | 103 MiB |
+  | `FRaster_OpenGL.Render720pMsaa/4` | 5.4 ms | 4.5 ms | 124 MiB |
+  | `FRaster_OpenGL.Render720pMsaa/8` | 6.3 ms | 5.4 ms | 166 MiB |
+  | `FPathTracing_OpenGL.Render720p1SppDemoComplexity` | 24 ms | 22 ms | 85 MiB |
+
+  - **MSAA 4x is the default**: it adds 0.9 ms of GPU time to an image without anti-aliasing; 8x adds 1.8 ms, and 42 MiB
+    more than 4x.
+  - The path tracer runs with 8 bounces and without accumulation, so every image is a `Full` one: four slots traced and
+    denoised, several times the work of the `Moving` and `Settled` images a game shows. `RenderScale` and `MaxBounces` are
+    the main budget settings.
+  - Run `Build-Release/Source/Meson/Benchmarks/RendererBenchmarks.exe FRaster_OpenGL` alone, on a computer that is plugged
+    in and idle. The shaders sit beside the executable, but its DLLs resolve through `PATH`: put
+    `Build-Release/Source/Meson/Private/` first, or the libraries of the other build tree are measured in silence. To compare
+    two versions, alternate two copies of the executable.
 - `RHINullTestSupportSources` are linked only into tests/benchmarks; production
   Renderer code includes only `RHI/Public` from `Renderer/Private`.
 
@@ -446,7 +494,7 @@
 
 `Frame/RenderFrameContracts.hpp` is the public contract of the raster programs: `ERenderRasterProgram`
 (`CloudNoise`, `SkyIrradiance`, `Shadow`, `Surface`, `Sky`, `Display`, `ResolveSamples`, `Taa`, `Fxaa`, `EmitterLights`,
-`Refraction`, `Transmission`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
+`Refraction`, `Transmission`, `CloudShadow`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
 program, `IsComplete`) and `FRenderRasterShaderSet::ProgramContracts`, what each program must declare: exact size of
 its `LumenRasterFrame` block, texture units and vertex attributes. The size is asserted against
 `Raster::FRasterFrameParams` (`Frame/RenderFrameContracts.cpp`). A new program is a new enumerator, its contract and
@@ -456,28 +504,30 @@ its GLSL. The set is compiled by ShaderCompiler (`LoadRasterShaderSet`) and give
 `Private/Renderer/Raster/` owns the pass. `FRenderRasterPass` exists while the session allows raster and its set is
 complete; `FRasterPipelines` builds one layout per program from the contract (FXAA excepted: its pass owns both), the
 pipelines of the programs whose targets never change (cloud noise, sky irradiance, shadow, display, sample resolve,
-TAA, emitter lights) and the depth-only pipelines of the surfaces (the shadow program without its bias, one per culling mode).
+TAA, emitter lights, cloud shadow) and the depth-only pipelines of the surfaces (the shadow program without its bias, one per culling mode).
 `FScenePipelines` holds the three surface pipelines (cull none, front, back), the sky pipeline and the three glass
 pipelines of each culling mode of one `FSceneLayout` (samples per pixel, velocity target or not). The pass lists the visible draws once per frame, then records:
 
 1. the cloud noise, baked once per session;
 2. the sky irradiance map (octahedral), baked once per environment generation from the same `SkyRadiance` the path
    tracer samples, so ambient light has no second sky model in C++;
-3. the lights of the emissive surfaces, baked when they differ from the ones held (see [Emitters](#emitters));
-4. the sun shadow maps, one per cascade, from every visible proxy (shader materials included);
-5. the opaque surface materials, then the sky where no surface is, then the glass surfaces, into an HDR target and a D32
-   depth at the internal extent (`RenderScale`), multisampled under MSAA and with a velocity target under TAA;
-6. the samples resolved into that target (MSAA), or the image blended with its history (TAA);
-7. the display program into the frame target, which also writes the depth at the output extent;
-8. under MSAA or TAA, when a shader material is visible, the depth of the opaque surfaces again, at the output extent
+3. the shadow of the clouds, baked while it follows a change of the environment (see [Cloud shadows](#cloud-shadows));
+4. the lights of the emissive surfaces, baked when they differ from the ones held (see [Emitters](#emitters));
+5. the sun shadow maps, one per cascade, from every visible proxy (shader materials included);
+6. the opaque surface materials, then the sky where no surface is, then the glass surfaces, into an HDR target and a D32
+   depth at the internal extent (`RenderScale`), multisampled under MSAA and with a velocity target under TAA. The sky is
+   drawn in every raster session, also behind a scene of shader materials only (`TriangleGame`);
+7. the samples resolved into that target (MSAA), or the image blended with its history (TAA);
+8. the display program into the frame target, which also writes the depth at the output extent;
+9. under MSAA or TAA, when a shader material is visible, the depth of the opaque surfaces again, at the output extent
    and unshifted (the depth of the display is the nearest sample, or jittered);
-9. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
+10. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
    depth tested against the surfaces.
 
 Every value reaches the programs through one inline constant block, written per draw (the `EmitterLights` bake puts
 the light list in it, and the surfaces read the lights back from its texture), so raster keeps the GPU one frame ahead
 without per frame buffers. `Lighting/SurfaceParams` (`PackSurface`) and `Lighting/EnvironmentParams`
-(`ResolveExposure`, `CloudNoiseSide`) are shared with the path tracer, as are `ComputeInternalExtent`,
+(`BuildResolveParams`, `CloudNoiseSide`) are shared with the path tracer, as are `ComputeInternalExtent`,
 `CreatePassSampler` (`Execution/RenderPassTargets`) and `ResolveVisibleTransform` (`Execution/RendererAssets`).
 
 **Sun shadows** (`Raster/ShadowCascades`, `Raster/Lighting/SunShadow.glsl`). The maps are the layers of one `D32Float`
@@ -495,6 +545,28 @@ whole texels: turning the camera does not change the size of a cascade, and movi
 
 The cascade bounds reach the shaders in the inline block (`FShadowParams`, 96 bytes; the block takes the 512 bytes
 available), and the matrix of the map being drawn takes the place of `ViewProjection`.
+
+### Cloud shadows
+
+The clouds also hide the sun. The `CloudShadow` program writes the share of the solar disc they hide at each place of the
+ground (height 0) into a 512 by 512 `R16Float` texture: one period of the layer, 4000 m, repeated. A surface reads it where
+the ray toward the sun that passes through it leaves the ground, so a shadow stands at the right place at any height below
+the clouds. `Shadows.bEnabled` does not remove it: that setting is about the shadow maps.
+
+The clouds are 2100 m above the ground by default: a sun moving fast (the arrows of the demo, 2 hours per second) sweeps
+their shadow by tens to hundreds of metres per image, and a whole scene would go in and out of it every few images. The
+shadow therefore follows the light over `Shadows.CloudHistory` images, as the path tracer does with `History.LightingLimit`:
+- `Raster/CloudShadowHistory` gives each new shadow a weight of `1 / CloudHistory` over the one kept, by fixed function
+  blending (`FCloudParams::ShadowWeight`), after every change of the environment generation.
+- Once less than 1/256 of the past is left (175 images at 32), the exact shadow replaces it and the bakes stop: a still
+  light costs nothing, and its image does not depend on the setting.
+- The first image, and the first one after a technique switch, take the exact shadow. An image that is not submitted
+  changes nothing (`Commit`).
+
+The setting counts images, not seconds: at 120 images per second, 32 of them last half as long as at 60. After an
+abrupt change (an hour set by a script), the shadow of the clouds has covered 95 % of the way after about 100 images at the
+default, while the sun and the shadow maps change at once. The penumbra is the one of a surface on the ground, slightly
+wide for one high above it.
 
 ### Glass
 
@@ -558,11 +630,13 @@ Not drawn: reflections of the scene (a surface reflects the sky), deflection of 
 Coverage: `FRasterPass_OpenGL.*` (`Tests/Integration/Frame/RasterOpenGLTests.cpp`: analytic Lambert, sky lighting,
 mirror, occlusion in both draw orders, shader material over surfaces at two render scales, sky, resize, shadows with one
 and four cascades, shadow settings changed live, shadow distance, a caster far toward the sun, glass tinting and bending the sky, two stacked glasses in both object
-orders, glass behind an opaque surface, the floor lit less the farther from an emissive sphere), `FEmitterLights.*`
+orders, glass behind an opaque surface, the floor lit less the farther from an emissive sphere, the cloud shadow gradual then
+exact), `FEmitterLights.*`
 (`Tests/Functional/Frame/EmitterLightsTests.cpp`: sphere from bounds, the strongest kept in order),
 `FAntiAliasing_OpenGL.*` (same file: intermediate levels on an oblique edge for each method, 8 samples finer than 2, no
 TAA trail behind a moving object, what is drawn over FXAA left as it is, methods changed live, path tracing applying FXAA
 only, shader materials occluded at the same pixels under every method, the sky without a camera), `FFirstImage_Null.MoreSamplesThanTheDeviceHasAreRefusedNamingItsMaximum` and `FShadowCascades.*`
-(`Tests/Functional/Frame/ShadowCascadesTests.cpp`: coverage of the view, texel snapping, size under rotation). The scene
-meshes, compiled shader sets and pixel probes shared with the path tracing tests are in
-`Tests/Integration/Frame/OpenGLSceneProbes.hpp`.
+(`Tests/Functional/Frame/ShadowCascadesTests.cpp`: coverage of the view, texel snapping, size under rotation),
+`FCloudShadowHistory.*` (`Tests/Functional/Frame/CloudShadowHistoryTests.cpp`: weights while the light changes, exact shadow
+once it is still, images not submitted). The scenes
+are drawn through the shared scene session (see [Tests and benchmarks](#tests-and-benchmarks)).

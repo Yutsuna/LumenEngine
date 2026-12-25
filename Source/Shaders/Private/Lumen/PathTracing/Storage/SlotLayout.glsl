@@ -6,6 +6,8 @@
 #ifndef LUMEN_PT_STORAGE_SLOT_LAYOUT_GLSL
 #define LUMEN_PT_STORAGE_SLOT_LAYOUT_GLSL
 
+#include <Lumen/Camera/ShadedPixel.glsl>
+
 /**
  * @brief Size in texels of one slot.
  */
@@ -22,6 +24,16 @@ ivec2 SlotExtent ()
 ivec2 SlotOffset ( const int InSlot )
 {
     return ivec2( InSlot & 1, InSlot >> 1 );
+}
+
+/* */
+
+/**
+ * @brief Last cell of the slot whose pixels lie at InSlotPixel (SlotOffset) in their blocks, inside the image.
+ */
+ivec2 LastSlotCell ( const ivec2 InSlotPixel )
+{
+    return ( LastShadedPixel() - InSlotPixel ) / LUMEN_PT_SLOT_SIDE;
 }
 
 /* */

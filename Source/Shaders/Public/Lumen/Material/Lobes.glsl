@@ -86,7 +86,7 @@ FBsdfSample BsdfSampleGlass ( const FHitPoint InPoint, const FSurface InSurface,
 
     const vec3 Normal       = InPoint.ShadingNormal;
     const float CosIncident = max( dot( Normal, -InIncoming ), 0.0 );
-    const float RelativeIor = InPoint.bFrontFace ? InSurface.Ior : 1.0 / InSurface.Ior;
+    const float RelativeIor = InterfaceIor( InPoint.bFrontFace, InSurface.Ior );
     const float Reflectance = FresnelDielectric( CosIncident, RelativeIor );
 
     if ( RngNextFloat( InOutRng ) < Reflectance )

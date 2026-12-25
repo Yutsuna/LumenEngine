@@ -140,15 +140,8 @@ private:
     struct FAssetInboxItem final
     {
         EAssetInboxKind Kind = EAssetInboxKind::CreateGeometry;
-        FRenderGeometryId GeometryId{};
-        FRenderMaterialId MaterialId{};
-        TVector<Maths::FVec3f> Positions;
-        TVector<Maths::FVec3f> Colors;
-        TVector<Maths::FVec3f> Normals;
-        TVector<UInt32> Indices;
-        TSharedPtr<const FRenderShaderSet> Shaders;
-        TOptional<FSurfaceDesc> Surface{};
-        ERenderCullMode Cull = ERenderCullMode::Back;
+        FOwnedGeometry Geometry{};           /**< Only its id to release it. */
+        FRenderMaterialAssetDesc Material{}; /**< Only its id to release it. */
         FRenderEnvironment Environment{};
         ERenderTechnique Technique = ERenderTechnique::Raster;
         FRenderSettings Settings{};

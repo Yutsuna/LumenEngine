@@ -32,7 +32,7 @@ void main ()
     const vec3 Direction = normalize( CameraDepthDirection( gl_FragCoord.xy - Shift, Frame.Camera.Forward, Frame.Camera.Right ) );
     const vec3 Radiance  = SkyRadiance( Frame.Camera.Position, Direction, PixelFootprint(), 1.0 );
 
-    OutColor = vec4( min( Radiance, vec3( RasterMaxRadiance ) ), 1.0 );
+    OutColor = StoredRadiance( Radiance );
     OutVelocity =
         ScreenVelocity( Frame.ViewProjection * vec4( Direction, 0.0 ), Frame.PreviousClipFromObject * vec4( Direction, 0.0 ) );
 }

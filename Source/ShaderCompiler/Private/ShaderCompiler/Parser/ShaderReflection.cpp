@@ -516,6 +516,17 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::ReflectUniformBlock 
 
 /* */
 
+Lumen::FShaderSourceLocation Lumen::FShaderReflectionParser::Locate ( const FStringView InSource,
+                                                                      const FLayoutDeclaration &InDeclaration,
+                                                                      const FShaderLineMap &InLineMap,
+                                                                      FScanState &InOutState ) noexcept
+{
+    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
+    return InLineMap.Resolve( InOutState.OutputLine );
+}
+
+/* */
+
 Lumen::FShaderCompileStatus
 Lumen::FShaderReflectionParser::ReflectStorageBuffer ( const FStringView InSource,
                                                        const USize InBrace,
@@ -532,8 +543,7 @@ Lumen::FShaderReflectionParser::ReflectStorageBuffer ( const FStringView InSourc
         return MakeUnexpected( MakeShaderError( EShaderIssueCode::ReflectionFailed, "Unterminated GLSL storage buffer block." ) );
     }
 
-    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
-    const FShaderSourceLocation Location = InLineMap.Resolve( InOutState.OutputLine );
+    const FShaderSourceLocation Location = Locate( InSource, InDeclaration, InLineMap, InOutState );
     LUMEN_TRY( RecordShaderStorageBufferBinding( InDeclaration.Type, InDeclaration.Slot, InDeclaration.bReadOnly, Location,
                                                  InFlags, OutResources, OutDiagnostics ) );
 
@@ -554,8 +564,7 @@ Lumen::FShaderReflectionParser::ReflectStorageImage ( const FStringView InName,
                                                       FShaderResourceTable &OutResources,
                                                       TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept
 {
-    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
-    const FShaderSourceLocation Location = InLineMap.Resolve( InOutState.OutputLine );
+    const FShaderSourceLocation Location = Locate( InSource, InDeclaration, InLineMap, InOutState );
 
     LUMEN_TRY( RecordShaderStorageImageBinding( InName, InDeclaration.Slot, InDeclaration.bReadOnly, Location, InFlags,
                                                 OutResources, OutDiagnostics ) );
@@ -573,8 +582,7 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::ReflectSampler ( con
                                                                              FShaderResourceTable &OutResources,
                                                                              TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept
 {
-    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
-    const FShaderSourceLocation Location = InLineMap.Resolve( InOutState.OutputLine );
+    const FShaderSourceLocation Location = Locate( InSource, InDeclaration, InLineMap, InOutState );
 
     LUMEN_TRY( RecordShaderSamplerBinding( InName, InDeclaration.Slot, Location, InFlags, OutResources, OutDiagnostics ) );
     return {};

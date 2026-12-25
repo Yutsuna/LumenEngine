@@ -37,6 +37,8 @@ LUMEN_TEST( FRenderSettings, DefaultsAndEveryBoundAreAccepted )
     for ( const FStringView Fields : {
               R"({ "Image": { "RenderScale": 0.01, "Exposure": 0.001 } })",
               R"({ "AntiAliasing": { "Method": "None", "Samples": 2 }, "Shadows": { "Resolution": 256, "FilterRadius": 0 } })",
+              R"({ "Shadows": { "CloudHistory": 1 } })",
+              R"({ "Shadows": { "CloudHistory": 64 } })",
               R"({ "AntiAliasing": { "Method": "FXAA", "Samples": 16 }, "Shadows": { "Resolution": 8192, "Cascades": 1 } })",
               R"({ "PathTracing": { "MaxBounces": 1, "TargetSamples": 0, "RussianRouletteDepth": 0, "Regularization": 0 } })",
               R"({ "PathTracing": { "MaxBounces": 32, "TargetSamples": 4294967295, "RayEpsilon": 0.1, "Regularization": 1 } })",
@@ -74,6 +76,7 @@ LUMEN_TEST( FRenderSettings, ARefusalNamesTheSettingAndItsRange )
         { R"({ "Shadows": { "Cascades": 5 } })", "Shadows.Cascades", "[1, 4]" },
         { R"({ "Shadows": { "Distance": -1 } })", "Shadows.Distance", "(0, inf)" },
         { R"({ "Shadows": { "FilterRadius": 4.5 } })", "Shadows.FilterRadius", "[0, 4]" },
+        { R"({ "Shadows": { "CloudHistory": 0 } })", "Shadows.CloudHistory", "[1, 64]" },
         { R"({ "PathTracing": { "MaxBounces": 0 } })", "PathTracing.MaxBounces", "[1, 32]" },
         { R"({ "PathTracing": { "MaxBounces": 33 } })", "PathTracing.MaxBounces", "[1, 32]" },
         { R"({ "PathTracing": { "RussianRouletteDepth": 33 } })", "PathTracing.RussianRouletteDepth", "[0, 32]" },

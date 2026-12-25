@@ -64,19 +64,29 @@ Lumen::TVector<Lumen::FShaderManifest> &ShaderManifestRegistry () noexcept
 
 /* */
 
-/** @brief Resolves a requested logical name against the caller scope; empty means unresolvable. */
-[[nodiscard]] Lumen::TOptional<Lumen::FString> ResolveScopedShaderName ( const Lumen::FStringView InCaller,
-                                                                         const Lumen::FStringView InLogicalName ) noexcept
+/**
+ * @brief Returns the program InDesc describes, compiled by the first call and shared by the next ones.
+ * @details The loader refuses to load a name twice, so a name it already holds is looked up instead.
+ */
+template <typename TShaderSet, typename TProgramDesc>
+[[nodiscard]] Lumen::TExpected<Lumen::TSharedPtr<const TShaderSet>, Lumen::FShaderCompileError>
+FindOrLoad ( const Lumen::TUniquePtr<Lumen::FShaderProgramLoader> &InLoader,
+             Lumen::TOptional<Lumen::TSharedPtr<const TShaderSet>> ( Lumen::FShaderProgramLoader::*InFind )( Lumen::FStringView )
+                 const noexcept,
+             Lumen::TExpected<Lumen::TSharedPtr<const TShaderSet>, Lumen::FShaderCompileError> (
+                 Lumen::FShaderProgramLoader::*InLoad )( const TProgramDesc & ) noexcept,
+             const TProgramDesc &InDesc ) noexcept
 {
-    if ( InLogicalName.contains( '/' ) )
+    if ( not InLoader ) [[unlikely]]
     {
-        return Lumen::TOptional<Lumen::FString>( Lumen::FString( InLogicalName ) );
+        return Lumen::MakeUnexpected( Lumen::MakeShaderError( Lumen::EShaderIssueCode::InternalFailure,
+                                                              "The shader provider is not started: cannot load ", InDesc.Name ) );
     }
-    if ( InCaller.empty() )
+    if ( const Lumen::TOptional<Lumen::TSharedPtr<const TShaderSet>> Existing = ( InLoader.Get()->*InFind )( InDesc.Name ) )
     {
-        return {};
+        return *Existing;
     }
-    return Lumen::TOptional<Lumen::FString>( ScopedManifestName( InCaller, InLogicalName ) );
+    return ( InLoader.Get()->*InLoad )( InDesc );
 }
 
 /* */
@@ -119,6 +129,18 @@ void Lumen::ClearShaderManifests () noexcept
 Lumen::FShaderManifestRegistrar::FShaderManifestRegistrar ( FShaderManifest InManifest ) noexcept
 {
     RegisterShaderManifest( std::move( InManifest ) );
+}
+
+/* */
+
+Lumen::TOptional<Lumen::FString> Lumen::Runtime::ResolveShaderProgramName ( const FStringView InCaller,
+                                                                            const FStringView InLogicalName ) noexcept
+{
+    if ( InLogicalName.contains( '/' ) )
+    {
+        return TOptional<FString>( FString( InLogicalName ) );
+    }
+    return InCaller.empty() ? TOptional<FString>{} : TOptional<FString>( ScopedManifestName( InCaller, InLogicalName ) );
 }
 
 /* */
@@ -224,47 +246,16 @@ void Lumen::Runtime::FEngineShaderModule::OnStopImpl () noexcept
 
 Lumen::FRasterShaderSetResult Lumen::Runtime::FEngineShaderModule::GetRasterShaderSet () noexcept
 {
-    if ( not Loader ) [[unlikely]]
-    {
-        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InternalFailure,
-                                                "Shader provider is not started: raster shader set unavailable." ) );
-    }
-    if ( const TOptional<TSharedPtr<const FRenderRasterShaderSet>> Existing = Loader->FindRasterShaderSet( "Raster" ) )
-    {
-        return *Existing;
-    }
-
-    FRasterProgramDesc Program;
-    Program.Name = "Raster";
-    return Loader->LoadRasterShaderSet( Program );
+    return FindOrLoad( Loader, &FShaderProgramLoader::FindRasterShaderSet, &FShaderProgramLoader::LoadRasterShaderSet,
+                       FRasterProgramDesc{} );
 }
 
 /* */
 
 Lumen::FPathTracingShaderSetResult Lumen::Runtime::FEngineShaderModule::GetPathTracingShaderSet () noexcept
 {
-    if ( not Loader ) [[unlikely]]
-    {
-        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InternalFailure,
-                                                "Shader provider is not started: path tracing shader set unavailable." ) );
-    }
-
-    /**
-     * INFO: Idempotent like OnLoad: a set already in the loader registry is returned shared
-     *       instead of tripping the loader duplicate-name rejection. The request is a
-     *       declarative directory scan: stages are discovered and classified by the loader,
-     *       so no individual shader file name appears here.
-     */
-    if ( const TOptional<TSharedPtr<const FRenderPathTracingShaderSet>> Existing =
-             Loader->FindPathTracingShaderSet( "PathTracing" ) )
-    {
-        return *Existing;
-    }
-
-    FPathTracingProgramDesc Program;
-    Program.Name              = "PathTracing";
-    Program.ProgramsDirectory = "Lumen/PathTracing/Programs";
-    return Loader->LoadPathTracingShaderSet( Program );
+    return FindOrLoad( Loader, &FShaderProgramLoader::FindPathTracingShaderSet, &FShaderProgramLoader::LoadPathTracingShaderSet,
+                       FPathTracingProgramDesc{} );
 }
 
 /**
@@ -328,16 +319,12 @@ Lumen::Runtime::FEngineShaderModule::ValidateManifest ( const FShaderManifest &I
 Lumen::FLoadShaderResult Lumen::Runtime::FEngineShaderModule::OnLoad ( const FBusRequestContext &InContext,
                                                                        const FString &InLogicalName ) noexcept
 {
-    if ( not Loader ) [[unlikely]]
-    {
-        return MakeUnexpected( MakeShaderError( EShaderIssueCode::InternalFailure, "Shader provider is not started." ) );
-    }
     if ( InLogicalName.empty() ) [[unlikely]]
     {
         return MakeUnexpected( MakeShaderError( EShaderIssueCode::InvalidInput, "Shader.Load must name a program." ) );
     }
 
-    const TOptional<FString> ScopedName = ResolveScopedShaderName( InContext.Caller, InLogicalName );
+    const TOptional<FString> ScopedName = ResolveShaderProgramName( InContext.Caller, InLogicalName );
     if ( not ScopedName ) [[unlikely]]
     {
         return MakeUnexpected(
@@ -352,19 +339,9 @@ Lumen::FLoadShaderResult Lumen::Runtime::FEngineShaderModule::OnLoad ( const FBu
             MakeShaderError( EShaderIssueCode::SourceNotFound, "No shader manifest entry for program: ", *ScopedName ) );
     }
 
-    /**
-     * INFO: Loading is idempotent: a program already in the loader registry is returned
-     *       shared instead of tripping the loader's duplicate-name rejection.
-     */
-
-    if ( const TOptional<TSharedPtr<const FRenderShaderSet>> Existing = Loader->FindShaderSet( *ScopedName ) )
-    {
-        return *Existing;
-    }
-
     FShaderProgramDesc Desc;
     Desc.Name             = *ScopedName;
     Desc.VertexSourceFile = Entry->second.VertexFile;
     Desc.PixelSourceFile  = Entry->second.PixelFile;
-    return Loader->LoadForwardPassShaderSet( Desc );
+    return FindOrLoad( Loader, &FShaderProgramLoader::FindShaderSet, &FShaderProgramLoader::LoadForwardPassShaderSet, Desc );
 }

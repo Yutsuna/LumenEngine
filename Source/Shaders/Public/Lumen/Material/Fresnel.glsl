@@ -19,13 +19,21 @@ vec3 FresnelSchlick ( const float InCosine, const vec3 InNormalIncidence )
 /* */
 
 /**
- * @brief Exact unpolarized Fresnel reflectance of a dielectric interface.
+ * @brief Index of the medium a ray enters divided by the index of the medium it leaves, across a surface of index InIor.
+ * @param bInEntering Whether the ray meets the outer side of the surface.
+ */
+float InterfaceIor ( const bool bInEntering, const float InIor )
+{
+    return bInEntering ? InIor : 1.0 / InIor;
+}
 
+/* */
+
+/**
+ * @brief Exact unpolarized Fresnel reflectance of a dielectric interface.
  * @param InCosIncident Cosine between the normal and the incident direction, on the incident side.
- * @param InRelativeIor Index of the transmitting medium divided by the index of the incident medium.
- *        Entering glass from air is Ior, leaving it is 1 / Ior. Returns 1 under total internal reflection.
- *
- * @return Fresnel reflectance.
+ * @param InRelativeIor Index of the transmitting medium divided by the index of the incident medium (InterfaceIor).
+ * @return Fresnel reflectance; 1 under total internal reflection.
  */
 float FresnelDielectric ( const float InCosIncident, const float InRelativeIor )
 {

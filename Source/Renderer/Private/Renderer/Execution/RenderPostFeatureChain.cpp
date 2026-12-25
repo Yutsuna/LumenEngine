@@ -11,6 +11,25 @@
 #include <utility>
 
 /**
+ * Private
+ */
+
+namespace
+{
+
+/** @brief Converts the error of a feature, and names the feature it comes from. */
+Lumen::FRendererError MakeFeatureError ( const Lumen::FRenderPostFeature &InFeature,
+                                         Lumen::FRenderExtensionError InError ) noexcept
+{
+    Lumen::FRendererError Error =
+        Lumen::ConvertError( Lumen::Internal::TErrorTag<Lumen::FRendererError>{}, std::move( InError ) );
+    Error.Message = InFeature.Name + ": " + Error.Message;
+    return Error;
+}
+
+} // namespace
+
+/**
  * Public
  */
 
@@ -28,14 +47,19 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPostFeatureChain::Ad
         return Existing.Name == Name;
     } ) != nullptr ) [[unlikely]]
     {
-        return RendererFailure( ERendererError::InvalidState, "A post feature with this name is already present." );
+        return RendererFailure( ERendererError::InvalidState,
+                                InFeature.Name + ": a post feature with this name is already present." );
     }
 
     /**
      * INFO: Initialize before insertion so a failing feature never becomes part of the recorded chain.
      */
 
-    LUMEN_TRY( InFeature.Feature->Initialize( InHost, InExtent ) );
+    FRenderExtensionExpected Initialized = InFeature.Feature->Initialize( InHost, InExtent );
+    if ( not Initialized ) [[unlikely]]
+    {
+        return MakeUnexpected( MakeFeatureError( InFeature, std::move( Initialized ).Error() ) );
+    }
 
     USize Position = Features.size();
     while ( Position > 0ULL and Features.at( Position - 1ULL ).Order > InFeature.Order )
@@ -71,9 +95,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderPostFeatureChain::Re
         FRenderExtensionExpected Resized = Entry.Feature->Resize( InExtent );
         if ( not Resized and not First ) [[unlikely]]
         {
-            FRendererError Error = ConvertError( Internal::TErrorTag<FRendererError>{}, std::move( Resized ).Error() );
-            Error.Message        = Entry.Name + ": " + Error.Message;
-            First.Emplace( std::move( Error ) );
+            First.Emplace( MakeFeatureError( Entry, std::move( Resized ).Error() ) );
         }
     }
     if ( First ) [[unlikely]]
@@ -93,9 +115,7 @@ Lumen::FRenderPostFeatureChain::Record ( const FRenderFrameExtensionContext &InC
         FRenderExtensionExpected Recorded = Entry.Feature->Record( InContext );
         if ( not Recorded ) [[unlikely]]
         {
-            FRendererError Error = ConvertError( Internal::TErrorTag<FRendererError>{}, std::move( Recorded ).Error() );
-            Error.Message        = Entry.Name + ": " + Error.Message;
-            return MakeUnexpected( std::move( Error ) );
+            return MakeUnexpected( MakeFeatureError( Entry, std::move( Recorded ).Error() ) );
         }
     }
     return {};

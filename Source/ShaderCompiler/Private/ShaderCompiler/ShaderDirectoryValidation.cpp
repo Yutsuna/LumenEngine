@@ -29,17 +29,9 @@ namespace
     {
         return {};
     }
-
-    const Lumen::FInlineBlockContract Contract{ .Name     = InDesc.InlineBlockName,
-                                                .Instance = InDesc.InlineBlockInstance,
-                                                .Binding  = InDesc.InlineBlockBinding,
-                                                .MinBytes = static_cast<Lumen::UInt32>( InDesc.InlineBlockSize ) };
-    const Lumen::TOptional<Lumen::FString> Violation = Lumen::DescribeInlineBlockViolation( InStageLabel, InOutput, Contract );
-    if ( Violation ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( Lumen::MakeProgramError( Subject( InDesc ), *Violation ) );
-    }
-    return {};
+    return Lumen::ValidateStageInlineBlock(
+        Subject( InDesc ), InStageLabel, InOutput,
+        Lumen::MakeInlineBlockContract( InDesc, static_cast<Lumen::UInt32>( InDesc.InlineBlockSize ) ) );
 }
 
 } // namespace

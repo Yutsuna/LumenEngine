@@ -77,6 +77,32 @@ constexpr Lumen::ERenderTechniqueMask Lumen::ResolveAllowedTechniques ( const ER
     return InDeclared | ToTechniqueMask( InInitial );
 }
 
+/* */
+
+inline Lumen::TExpected<void, Lumen::FRendererError> Lumen::ValidateTechnique ( const ERenderTechnique InTechnique ) noexcept
+{
+    switch ( InTechnique )
+    {
+    case ERenderTechnique::Raster:
+    case ERenderTechnique::PathTracing:
+        return {};
+    }
+    return RendererFailure( ERendererError::InvalidDesc, "The technique is not a defined ERenderTechnique value." );
+}
+
+/* */
+
+inline Lumen::TExpected<void, Lumen::FRendererError> Lumen::ValidateTechniqueMask ( const ERenderTechniqueMask InMask ) noexcept
+{
+    constexpr ERenderTechniqueMask Known = ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing;
+    if ( ( InMask & ~Known ) != ERenderTechniqueMask::None ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "The allowed techniques hold a bit that is not a defined ERenderTechniqueMask value." );
+    }
+    return {};
+}
+
 /**
  * RenderFailure
  */

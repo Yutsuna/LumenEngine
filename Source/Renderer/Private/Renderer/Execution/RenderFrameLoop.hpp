@@ -117,8 +117,18 @@ private:
     /** @brief Maps a component failure to the single observable frame result. */
     [[nodiscard]] static ERenderFrameResult ToFrameResult ( ERendererError InError ) noexcept;
 
-    /** @brief Captures the full diagnostic of the failing phase for the promoted error channel. */
-    void SetError ( FRendererError InError ) noexcept;
+    /** @brief Ends the frame on InError: maps it to the frame result and keeps the diagnostic for the error channel. */
+    void Fail ( FRendererError InError, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Fails the frame when InResult holds an error; returns whether it holds none. */
+    [[nodiscard]] Bool Check ( TExpected<void, FRendererError> InResult, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Same as Check, for what the next successful frame would hide: the error is also logged with its operation. */
+    [[nodiscard]] Bool
+    CheckLogged ( TExpected<void, FRendererError> InResult, FStringView InOperation, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Resizes the main feature, which must exist, with its error converted. */
+    [[nodiscard]] TExpected<void, FRendererError> ResizeFeature ( const FRenderExtent3D &InExtent ) noexcept;
 
     /**
      * @brief Timeline value the next frame has to wait for before it is recorded.
@@ -139,8 +149,9 @@ private:
     /** @brief Creates the forward pass from the first live material when no default shaders were supplied. */
     [[nodiscard]] TExpected<void, FRendererError> EnsureForwardPass () noexcept;
 
-    /** @brief Syncs proxies from the snapshot for the active pass; false on capacity overflow. */
-    [[nodiscard]] Bool SyncProxies ( const FRenderSnapshotView &InView, FRenderFrameStatus &InOutStatus ) noexcept;
+    /** @brief Syncs proxies from the snapshot for the active pass; fails on capacity overflow. */
+    [[nodiscard]] TExpected<void, FRendererError> SyncProxies ( const FRenderSnapshotView &InView,
+                                                                FRenderFrameStatus &InOutStatus ) noexcept;
 
     /** @brief Acquires the presenter image when presenting; a suboptimal swapchain still continues the frame. */
     [[nodiscard]] Bool AcquirePresenterImage ( FRenderFrameStatus &InOutStatus ) noexcept;
@@ -177,15 +188,28 @@ private:
      */
     [[nodiscard]] Bool CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus,
                                                Float32 InTimeoutSeconds = InFlightWaitSeconds ) noexcept;
-    [[nodiscard]] Bool RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Records the whole frame into the open command list: content or features, then the readback. */
+    [[nodiscard]] TExpected<void, FRendererError> RecordFrame ( const FRenderFrameInput &InFrame,
+                                                                FRenderFrameStatus &InOutStatus ) noexcept;
+
     /** @brief Anti-aliasing this frame applies: the requested method where the content can take it, else None. */
     [[nodiscard]] EAntiAliasingMethod GetActiveAntiAliasing () const noexcept;
+
     /** @brief Records the default content, through the FXAA pass when it is active. */
-    [[nodiscard]] Bool RecordContent ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
-    [[nodiscard]] Bool RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
-    [[nodiscard]] Bool RecordFeature ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
-    [[nodiscard]] Bool RecordPostFeatures ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
-    [[nodiscard]] Bool SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RecordContent ( const FRenderFrameInput &InFrame,
+                                                                  FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Records the technique in effect into InFrame, or a clear when no pass exists. */
+    [[nodiscard]] TExpected<void, FRendererError> RecordDefault ( const FRenderFrameInput &InFrame,
+                                                                  FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Records the main feature when there is one, then the post features over the image. */
+    [[nodiscard]] TExpected<void, FRendererError> RecordFeatures ( const FRenderFrameInput &InFrame,
+                                                                   FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Submits the recorded frame and commits what the passes and features kept for it. */
+    [[nodiscard]] TExpected<void, FRendererError> SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
 
 private:
 

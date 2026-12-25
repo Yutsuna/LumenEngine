@@ -28,8 +28,14 @@ struct FRenderFrameInput final
     RHI::FRHIColorClearValue Clear;
 };
 
+/** @brief Has an attachment cleared to InClear, and what is drawn into it kept. */
+void SetClearedAttachment ( RHI::FRHIRenderingAttachment &OutAttachment,
+                            const TSharedRef<RHI::IRHITextureView> &InView,
+                            const RHI::FRHIClearValue &InClear ) noexcept;
+
 /**
- * @brief Points a reusable rendering description at one target without reallocating attachments.
+ * @brief Points a reusable rendering description at one color target, cleared, without reallocating attachments. The depth
+ *        attachment stays as it is.
  */
 void SetRenderingTarget ( RHI::FRHIRenderingDesc &OutDesc,
                           const TSharedRef<RHI::IRHITextureView> &InView,

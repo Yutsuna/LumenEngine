@@ -83,4 +83,28 @@ MakeRHIPipelineState ( const FRenderGraphicsPipelineDesc &InDesc ) noexcept;
 [[nodiscard]] TRHIConversion<TSharedRef<RHI::IRHIShader>> CreateRHIShader ( RHI::IRHIDevice &InDevice,
                                                                             const FRenderShaderDesc &InDesc ) noexcept;
 
+/**
+ * @struct FRHIGraphicsStages
+ * @brief The two stages of a graphics program.
+ */
+struct FRHIGraphicsStages final
+{
+    TSharedRef<RHI::IRHIShader> Vertex;
+    TSharedRef<RHI::IRHIShader> Pixel;
+};
+
+/** @brief Creates both stages of a compiled program. */
+[[nodiscard]] TRHIConversion<FRHIGraphicsStages> CreateRHIGraphicsStages ( RHI::IRHIDevice &InDevice,
+                                                                           const FRenderShaderSet &InShaders ) noexcept;
+
+/**
+ * @brief Checks that a device runs compiled programs before any object is created from them.
+ * @param InSubject What the programs belong to, named by the error.
+ * @return Unsupported when the device lacks the shader format or cannot hold that many bytes of inline constants.
+ */
+[[nodiscard]] TRHIConversion<void> CheckShaderSupport ( const RHI::IRHIDevice &InDevice,
+                                                        ERenderShaderFormat InFormat,
+                                                        USize InInlineConstantBytes,
+                                                        FStringView InSubject ) noexcept;
+
 } // namespace Lumen

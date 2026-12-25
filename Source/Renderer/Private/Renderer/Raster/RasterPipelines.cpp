@@ -5,6 +5,7 @@
 
 #include <Renderer/Raster/RasterPipelines.hpp>
 
+#include <Memory/Span.hpp>
 #include <RHI/Bindings/RHIBindingLayoutDesc.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Pipelines/RHIGraphicsPipelineDesc.hpp>
@@ -15,7 +16,6 @@
 #include <Renderer/Frame/RenderAssetRegistry.hpp>
 #include <Renderer/Frame/RenderSceneDepth.hpp>
 
-#include <cstddef>
 #include <utility>
 
 /**
@@ -40,13 +40,12 @@ constexpr Lumen::Float32 ShadowDepthBiasSlope    = -2.0F;
 
 /* */
 
-/** @brief Vertex data a raster program reads. */
-enum class ERasterVertexInput : Lumen::UInt8
-{
-    None,     /**< Fullscreen triangle built from the vertex index. */
-    Position, /**< Geometry placed, not shaded. */
-    Surface,  /**< Geometry placed and lit: position and normal. */
-};
+/** @brief Vertex data of a geometry that is placed, not shaded. */
+constexpr Lumen::ERenderGeometryAttribute PlacedVertexInput[] = { Lumen::ERenderGeometryAttribute::Position };
+
+/** @brief Vertex data of a geometry that is placed and lit. */
+constexpr Lumen::ERenderGeometryAttribute SurfaceVertexInput[] = { Lumen::ERenderGeometryAttribute::Position,
+                                                                   Lumen::ERenderGeometryAttribute::Normal };
 
 /* */
 
@@ -69,7 +68,8 @@ struct FRasterProgramState final
     Lumen::FRenderRasterizerState Rasterizer{};
     Lumen::FRenderBlendState Blend{};         /**< Of the color output. */
     Lumen::FRenderBlendState VelocityBlend{}; /**< Of the screen motion. */
-    ERasterVertexInput VertexInput = ERasterVertexInput::None;
+    /** Empty for the fullscreen triangle, built from the vertex index. */
+    Lumen::TSpan<const Lumen::ERenderGeometryAttribute> VertexInput{};
     /** Format of the screen motion, the second color output; Unknown when it is not kept. */
     Lumen::RHI::ERHIFormat VelocityFormat = Lumen::RHI::ERHIFormat::Unknown;
     Lumen::RHI::ERHISampleCount Samples   = Lumen::RHI::ERHISampleCount::Count1;
@@ -96,49 +96,35 @@ FRasterProgramState GetProgramState ( const Lumen::ERenderRasterProgram InProgra
                  .Rasterizer  = { .bDepthClip        = false,
                                   .DepthBiasConstant = ShadowDepthBiasConstant,
                                   .DepthBiasSlope    = ShadowDepthBiasSlope },
-                 .VertexInput = ERasterVertexInput::Position };
+                 .VertexInput = PlacedVertexInput };
     case Lumen::ERenderRasterProgram::Surface:
-        return {
-            .Depth = Lumen::SceneDepthState, .VertexInput = ERasterVertexInput::Surface, .Owner = ERasterPipelineOwner::Scene };
+        return { .Depth = Lumen::SceneDepthState, .VertexInput = SurfaceVertexInput, .Owner = ERasterPipelineOwner::Scene };
     case Lumen::ERenderRasterProgram::EmitterLights:
         return { .ColorFormat = Lumen::RHI::ERHIFormat::RGBA32Float };
+    case Lumen::ERenderRasterProgram::CloudShadow:
+        return { .ColorFormat = Lumen::RHI::ERHIFormat::R16Float, .Blend = Lumen::FRenderBlendState::PremultipliedAlpha() };
     case Lumen::ERenderRasterProgram::Refraction:
-    {
         /**
          * INFO: Its pixel stage writes the far plane: the test then only passes where no opaque surface was drawn. The
          *       motion of the sky behind is the one already there.
          */
-        Lumen::FRenderDepthState Depth = Lumen::SceneDepthState;
-        Depth.bWrite                   = false;
-        return { .Depth         = Depth,
+        return { .Depth         = Lumen::SceneDepthTestState,
                  .VelocityBlend = { .WriteMask = Lumen::ERenderColorWrite::None },
-                 .VertexInput   = ERasterVertexInput::Surface,
+                 .VertexInput   = SurfaceVertexInput,
                  .Owner         = ERasterPipelineOwner::Scene };
-    }
     case Lumen::ERenderRasterProgram::Transmission:
-    {
-        /**
-         * INFO: Tested against the opaque surfaces and never written: the glass hides nothing drawn after it.
-         */
-        Lumen::FRenderDepthState Depth = Lumen::SceneDepthState;
-        Depth.bWrite                   = false;
-        return { .Depth         = Depth,
+        return { .Depth         = Lumen::SceneDepthTestState,
                  .Blend         = { .bEnabled         = true,
                                     .SourceColor      = Lumen::ERenderBlendFactor::DestinationColor,
                                     .DestinationColor = Lumen::ERenderBlendFactor::Zero },
                  .VelocityBlend = { .WriteMask = Lumen::ERenderColorWrite::None },
-                 .VertexInput   = ERasterVertexInput::Surface,
+                 .VertexInput   = SurfaceVertexInput,
                  .Owner         = ERasterPipelineOwner::Scene };
-    }
     case Lumen::ERenderRasterProgram::Sky:
-    {
         /**
-         * INFO: Tested on the far plane and never written: the sky only shows where no surface was drawn.
+         * INFO: Drawn on the far plane: the sky only shows where no surface was drawn.
          */
-        Lumen::FRenderDepthState Depth = Lumen::SceneDepthState;
-        Depth.bWrite                   = false;
-        return { .Depth = Depth, .Owner = ERasterPipelineOwner::Scene };
-    }
+        return { .Depth = Lumen::SceneDepthTestState, .Owner = ERasterPipelineOwner::Scene };
     case Lumen::ERenderRasterProgram::Taa:
         return {};
     case Lumen::ERenderRasterProgram::Fxaa:
@@ -165,40 +151,26 @@ CreatePipeline ( Lumen::RHI::IRHIDevice &InDevice,
                  const Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout> &InLayout,
                  const FRasterProgramState &InState ) noexcept
 {
-    LUMEN_EXPECT( VertexShader, Lumen::CreateRHIShader( InDevice, { .Stage               = Lumen::ERenderShaderStage::Vertex,
-                                                                    .Format              = InShaders.Format,
-                                                                    .EntryPoint          = InShaders.VertexEntryPoint,
-                                                                    .Bytecode            = InShaders.VertexBytecode,
-                                                                    .InlineConstantBytes = InShaders.InlineConstantBytes } ) );
-    LUMEN_EXPECT( PixelShader, Lumen::CreateRHIShader( InDevice, { .Stage               = Lumen::ERenderShaderStage::Pixel,
-                                                                   .Format              = InShaders.Format,
-                                                                   .EntryPoint          = InShaders.PixelEntryPoint,
-                                                                   .Bytecode            = InShaders.PixelBytecode,
-                                                                   .InlineConstantBytes = InShaders.InlineConstantBytes } ) );
+    LUMEN_EXPECT( Stages, Lumen::CreateRHIGraphicsStages( InDevice, InShaders ) );
 
     Lumen::RHI::FRHIGraphicsPipelineDesc Desc;
-    Desc.VertexShader = std::move( VertexShader );
-    Desc.PixelShader  = std::move( PixelShader );
+    Desc.VertexShader = std::move( Stages.Vertex );
+    Desc.PixelShader  = std::move( Stages.Pixel );
     Desc.Layout       = InLayout;
+    Desc.VertexLayout = Lumen::MakeGeometryVertexLayout( InState.VertexInput );
     Desc.Topology     = Lumen::RHI::ERHIPrimitiveTopology::TriangleList;
     LUMEN_EXPECT_INTO( Desc.Rasterizer, Lumen::ToRHI( InState.Rasterizer ) );
     if ( InState.ColorFormat != Lumen::RHI::ERHIFormat::Unknown )
     {
+        LUMEN_EXPECT( Blend, Lumen::ToRHI( InState.Blend ) );
         Desc.ColorFormats.push_back( InState.ColorFormat );
-    }
-    if ( InState.VelocityFormat != Lumen::RHI::ERHIFormat::Unknown )
-    {
-        Desc.ColorFormats.push_back( InState.VelocityFormat );
-    }
-    LUMEN_EXPECT( Blend, Lumen::ToRHI( InState.Blend ) );
-    LUMEN_EXPECT( VelocityBlend, Lumen::ToRHI( InState.VelocityBlend ) );
-    if ( InState.ColorFormat != Lumen::RHI::ERHIFormat::Unknown )
-    {
         Desc.Blend.Attachments.push_back( Blend );
     }
     if ( InState.VelocityFormat != Lumen::RHI::ERHIFormat::Unknown )
     {
-        Desc.Blend.Attachments.push_back( VelocityBlend );
+        LUMEN_EXPECT( Blend, Lumen::ToRHI( InState.VelocityBlend ) );
+        Desc.ColorFormats.push_back( InState.VelocityFormat );
+        Desc.Blend.Attachments.push_back( Blend );
     }
     Desc.Multisample.Count = InState.Samples;
     LUMEN_EXPECT_INTO( Desc.DepthStencil, Lumen::ToRHI( InState.Depth ) );
@@ -207,47 +179,8 @@ CreatePipeline ( Lumen::RHI::IRHIDevice &InDevice,
         LUMEN_EXPECT_INTO( Desc.DepthStencilFormat, Lumen::ToRHI( InState.Depth.Format ) );
     }
 
-    if ( InState.VertexInput != ERasterVertexInput::None )
-    {
-        using Vertex = Lumen::FRenderGeometryVertex;
-        Desc.VertexLayout.Buffers.push_back( { .Slot   = 0U,
-                                               .Stride = static_cast<Lumen::UInt32>( sizeof( Vertex ) ),
-                                               .Rate   = Lumen::RHI::ERHIVertexInputRate::Vertex } );
-        Desc.VertexLayout.Attributes.push_back( { .Location   = 0U,
-                                                  .BufferSlot = 0U,
-                                                  .Format     = Lumen::RHI::ERHIFormat::RGB32Float,
-                                                  .Offset     = static_cast<Lumen::UInt32>( offsetof( Vertex, Position ) ) } );
-        if ( InState.VertexInput == ERasterVertexInput::Surface )
-        {
-            Desc.VertexLayout.Attributes.push_back( { .Location   = 2U,
-                                                      .BufferSlot = 0U,
-                                                      .Format     = Lumen::RHI::ERHIFormat::RGB32Float,
-                                                      .Offset     = static_cast<Lumen::UInt32>( offsetof( Vertex, Normal ) ) } );
-        }
-    }
-
     LUMEN_EXPECT( Pipeline, InDevice.CreateGraphicsPipeline( Desc ) );
     return Pipeline;
-}
-
-/* */
-
-Lumen::TExpected<void, Lumen::FRendererError> ValidateProgram ( const Lumen::RHI::IRHIDevice &InDevice,
-                                                                const Lumen::FRenderShaderSet &InShaders,
-                                                                const Lumen::FRenderRasterProgramContract &InContract ) noexcept
-{
-    LUMEN_EXPECT( ShaderFormat, Lumen::ToRHI( InShaders.Format ) );
-    if ( not InDevice.GetCapabilities().Supports( ShaderFormat ) ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( Lumen::ERendererError::CapabilityUnsupported,
-                                       "Active RHI device does not support the raster shader format." );
-    }
-    if ( InDevice.GetLimits().MaxInlineConstantBytes < InContract.InlineConstantBytes ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( Lumen::ERendererError::CapabilityUnsupported,
-                                       "Active RHI device cannot hold the raster frame constant block." );
-    }
-    return {};
 }
 
 /* */
@@ -261,7 +194,7 @@ FRasterProgramState GetSurfaceDepthState ( const Lumen::ERenderCullMode InCull )
     return { .ColorFormat = Lumen::RHI::ERHIFormat::Unknown,
              .Depth       = Lumen::SceneDepthState,
              .Rasterizer  = { .Cull = InCull },
-             .VertexInput = ERasterVertexInput::Position };
+             .VertexInput = PlacedVertexInput };
 }
 
 /* */
@@ -282,7 +215,8 @@ CreateProgramLayout ( Lumen::RHI::IRHIDevice &InDevice,
 {
     const Lumen::USize Index                              = static_cast<Lumen::USize>( InProgram );
     const Lumen::FRenderRasterProgramContract &InContract = Lumen::FRenderRasterShaderSet::ProgramContracts[Index];
-    LUMEN_TRY( ValidateProgram( InDevice, InShaders.Programs[Index], InContract ) );
+    LUMEN_TRY( Lumen::CheckShaderSupport( InDevice, InShaders.Programs[Index].Format, InContract.InlineConstantBytes,
+                                          "raster programs" ) );
 
     Lumen::RHI::FRHIPipelineLayoutDesc LayoutDesc;
     Lumen::TOptional<Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout>> Bindings;
@@ -400,7 +334,7 @@ Lumen::Raster::FRasterPipelines::CreateScenePipelines ( RHI::IRHIDevice &InDevic
      *       motion stays the one of what lies behind, like the depth: TAA reprojects what is seen through the glass.
      */
     FRasterProgramState ReflectionState = GetProgramState( ERenderRasterProgram::Surface );
-    ReflectionState.Depth.bWrite        = false;
+    ReflectionState.Depth               = SceneDepthTestState;
     ReflectionState.Blend               = FRenderBlendState::Additive();
     ReflectionState.VelocityBlend       = { .WriteMask = ERenderColorWrite::None };
 

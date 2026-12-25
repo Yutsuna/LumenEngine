@@ -22,7 +22,9 @@ ModuleDefinition = {
     'TestTimeout' : 600,
 
     'ExtraBenchmarkSources' : RHINullTestSupportSources,
-    'ExtraBenchmarkIncludeDirectories' : [ RHIConformanceIncludeDirectories, RHIPrivateIncludeDirectories ],
+    # The frame benchmarks draw through the scene session of the OpenGL frame tests.
+    'ExtraBenchmarkIncludeDirectories' : [
+        RHIConformanceIncludeDirectories, RHIPrivateIncludeDirectories, include_directories('Tests') ],
     'BenchmarkTestDependency' : true,
     'ExtraBenchmarkDepends' : ['ShaderCompiler'],
     'BenchmarkPackagedShaders' : ['Shaders'],

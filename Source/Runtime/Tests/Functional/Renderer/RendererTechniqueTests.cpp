@@ -3,15 +3,17 @@
  * @brief Functional tests of the renderer's typed services that change a running session: technique and settings.
  */
 
-#include <Engine/Modules/EngineRendererModule.hpp>
+#include <Functional/Renderer/RendererServiceProbes.hpp>
+
 #include <Engine/Modules/EngineShaderModule.hpp>
-#include <Engine/Modules/EngineWorldModule.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Parser/ParserJSON.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
 {
+
+using namespace Tests;
 
 namespace
 {
@@ -94,20 +96,12 @@ namespace
 
     struct FTechniqueFixture
     {
-        Runtime::FEngineConfig Config = MakeConfig();
+        Runtime::FEngineConfig Config = MakeHeadlessConfig();
         Runtime::FEngineBus Bus;
         Runtime::FEngineWorldModule WorldModule{ Bus };
         Runtime::FEngineShaderModule ShaderModule{ Bus };
         Runtime::FEngineRendererModule RendererModule{ Bus, Config, nullptr, &ShaderModule };
         FTechniqueProbe Probe{ Bus };
-
-        static Runtime::FEngineConfig MakeConfig () noexcept
-        {
-            Runtime::FEngineConfig Config;
-            Config.RenderingConfig.WindowWidth  = 64U;
-            Config.RenderingConfig.WindowHeight = 64U;
-            return Config;
-        }
 
         FTechniqueFixture ()
         {
@@ -115,31 +109,13 @@ namespace
             LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
             LUMEN_CHECK_HAS_VALUE( ShaderModule.OnStart() );
             LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
-            Bus.Advertise( Topics::Frame::Update, "Test" );
-            Bus.Advertise( Topics::Frame::PreRender, "Test" );
+            AdvertiseFrames( Bus );
         }
 
-        [[nodiscard]] FWorldOwner CreateWorld ()
-        {
-            FWorldDesc Desc;
-            Desc.MaxActors = 8ULL;
-            Desc.Rendering.Emplace( FWorldRenderDesc{
-                .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 2ULL, .LightCapacity = 2ULL } );
-            TExpected<Runtime::TRuntimeResult<FWorldOwner>, Runtime::EBusError> Created =
-                Bus.Request( Topics::World::Create, Desc );
-            LUMEN_CHECK_HAS_VALUE( Created );
-            LUMEN_CHECK_HAS_VALUE( *Created );
-            return std::move( **Created );
-        }
-
-        [[nodiscard]] FOpenSessionResult
+        [[nodiscard]] FRenderSession
         Open ( const FWorldOwner &InWorld, const ERenderTechnique InTechnique, const ERenderTechniqueMask InAllowed )
         {
-            const FRenderSessionDesc Desc{ .World = InWorld, .Technique = InTechnique, .AllowedTechniques = InAllowed };
-            auto Opened = Bus.Request( Topics::Renderer::OpenSession, Desc );
-            LUMEN_CHECK_HAS_VALUE( Opened );
-            LUMEN_CHECK_MSG( Opened->HasValue(), Opened->HasValue() ? FString{} : Opened->Error().Message );
-            return std::move( *Opened );
+            return OpenSession( Bus, { .World = InWorld, .Technique = InTechnique, .AllowedTechniques = InAllowed } );
         }
 
         [[nodiscard]] FRenderSettings GetSettings ()
@@ -152,7 +128,7 @@ namespace
         /** @brief Pumps frames until the reply to GetSettings reports InMethod as the one applied. */
         [[nodiscard]] Bool PumpUntilAntiAliasing ( const EAntiAliasingMethod InMethod ) noexcept
         {
-            return PumpUntil( [this, InMethod] () noexcept -> Bool
+            return PumpUntil( Bus, [this, InMethod] () noexcept -> Bool
             {
                 const auto State = Bus.Request( Topics::Renderer::GetSettings, FRenderSettingsQuery{} );
                 return State and State->ActiveAntiAliasing == InMethod;
@@ -171,34 +147,12 @@ namespace
             return std::move( *Changed );
         }
 
-        void Pump () noexcept
-        {
-            Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{ .DeltaSeconds = 1.0 / 60.0 } );
-            Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
-        }
-
         [[nodiscard]] Bool PumpUntilTechnique ( const ERenderTechnique InTechnique ) noexcept
         {
-            return PumpUntil( [this, InTechnique] () noexcept -> Bool
+            return PumpUntil( Bus, [this, InTechnique] () noexcept -> Bool
             {
                 return Probe.Last and Probe.Last->Technique == InTechnique;
             } );
-        }
-
-        /** @brief Pumps frames until InCondition holds, for a bounded time. */
-        template <typename TCondition> [[nodiscard]] Bool PumpUntil ( TCondition &&InCondition ) noexcept
-        {
-            const Float64 Deadline = HAL::FPlatformTime::Seconds() + 20.0;
-            while ( HAL::FPlatformTime::Seconds() < Deadline )
-            {
-                Pump();
-                if ( InCondition() )
-                {
-                    return true;
-                }
-                HAL::FPlatformTime::Sleep( 0.002 );
-            }
-            return false;
         }
     };
 
@@ -207,10 +161,9 @@ namespace
 LUMEN_TEST( RendererTechniqueService, OpenAnnouncesTheStartingTechniqueAndWhatItAllows )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World = Fixture.CreateWorld();
+    FWorldOwner World = CreateRenderWorld( Fixture.Bus );
 
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
     LUMEN_CHECK_TRUE( Fixture.Probe.Last.HasValue() );
     LUMEN_CHECK_TRUE( Fixture.Probe.Last->bSessionOpen );
     LUMEN_CHECK_TRUE( Fixture.Probe.Last->Technique == ERenderTechnique::Raster );
@@ -225,10 +178,9 @@ LUMEN_TEST( RendererTechniqueService, OpenAnnouncesTheStartingTechniqueAndWhatIt
 LUMEN_TEST( RendererTechniqueService, DefaultSessionAllowsOnlyItsStartingTechnique )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World = Fixture.CreateWorld();
+    FWorldOwner World = CreateRenderWorld( Fixture.Bus );
 
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
     LUMEN_CHECK_TRUE( Fixture.Probe.Last->Allows( ERenderTechnique::Raster ) );
     LUMEN_CHECK_FALSE( Fixture.Probe.Last->Allows( ERenderTechnique::PathTracing ) );
 
@@ -239,28 +191,27 @@ LUMEN_TEST( RendererTechniqueService, DefaultSessionAllowsOnlyItsStartingTechniq
     LUMEN_CHECK_HAS_ERROR( *Refused );
     for ( UInt32 Frame = 0U; Frame < 8U; ++Frame )
     {
-        Fixture.Pump();
+        PumpFrame( Fixture.Bus );
         HAL::FPlatformTime::Sleep( 0.002 );
     }
     LUMEN_CHECK_EQ( Fixture.Probe.AnnouncementCount, Announced );
     LUMEN_CHECK_TRUE( Fixture.Probe.Last->Technique == ERenderTechnique::Raster );
-    LUMEN_CHECK_TRUE( Opened->IsActive() );
+    LUMEN_CHECK_TRUE( Opened.IsActive() );
 }
 
 LUMEN_TEST( RendererTechniqueService, TurningLiveSwitchingOffInTheConfigurationKeepsTheStartingTechnique )
 {
     FTechniqueFixture Fixture;
     Fixture.Config.RenderingConfig.bAllowLiveTechniqueSwitch = false;
-    FWorldOwner World                                        = Fixture.CreateWorld();
+    FWorldOwner World                                        = CreateRenderWorld( Fixture.Bus );
 
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
     LUMEN_CHECK_FALSE( Fixture.Probe.Last->Allows( ERenderTechnique::PathTracing ) );
 }
 
 LUMEN_TEST( RendererTechniqueService, AllowingRasterWithoutItsProgramsFailsTheOpenByName )
 {
-    Runtime::FEngineConfig Config = FTechniqueFixture::MakeConfig();
+    Runtime::FEngineConfig Config = MakeHeadlessConfig();
     Runtime::FEngineBus Bus;
     Runtime::FEngineWorldModule WorldModule{ Bus };
     Runtime::FEngineShaderModule::FConfig ShaderConfig;
@@ -271,15 +222,9 @@ LUMEN_TEST( RendererTechniqueService, AllowingRasterWithoutItsProgramsFailsTheOp
     LUMEN_CHECK_HAS_VALUE( ShaderModule.OnStart() );
     LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
 
-    FWorldDesc WorldDesc;
-    WorldDesc.MaxActors = 8ULL;
-    WorldDesc.Rendering.Emplace(
-        FWorldRenderDesc{ .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 2ULL, .LightCapacity = 2ULL } );
-    auto Created = Bus.Request( Topics::World::Create, WorldDesc );
-    LUMEN_CHECK_HAS_VALUE( Created );
-    LUMEN_CHECK_HAS_VALUE( *Created );
+    const FWorldOwner World = CreateRenderWorld( Bus );
 
-    const FRenderSessionDesc Desc{ .World = **Created, .Technique = ERenderTechnique::Raster };
+    const FRenderSessionDesc Desc{ .World = World, .Technique = ERenderTechnique::Raster };
     const auto Opened = Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
@@ -288,23 +233,16 @@ LUMEN_TEST( RendererTechniqueService, AllowingRasterWithoutItsProgramsFailsTheOp
 
 LUMEN_TEST( RendererTechniqueService, AllowingPathTracingWithoutAShaderProviderFailsByName )
 {
-    Runtime::FEngineConfig Config = FTechniqueFixture::MakeConfig();
+    Runtime::FEngineConfig Config = MakeHeadlessConfig();
     Runtime::FEngineBus Bus;
     Runtime::FEngineWorldModule WorldModule{ Bus };
     Runtime::FEngineRendererModule RendererModule{ Bus, Config };
     LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
     LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
 
-    FWorldDesc WorldDesc;
-    WorldDesc.MaxActors = 8ULL;
-    WorldDesc.Rendering.Emplace(
-        FWorldRenderDesc{ .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 2ULL, .LightCapacity = 2ULL } );
-    auto Created = Bus.Request( Topics::World::Create, WorldDesc );
-    LUMEN_CHECK_HAS_VALUE( Created );
-    LUMEN_CHECK_HAS_VALUE( *Created );
+    const FWorldOwner World = CreateRenderWorld( Bus );
 
-    const FRenderSessionDesc Desc{
-        .World = **Created, .Technique = ERenderTechnique::Raster, .AllowedTechniques = BothTechniques };
+    const FRenderSessionDesc Desc{ .World = World, .Technique = ERenderTechnique::Raster, .AllowedTechniques = BothTechniques };
     auto Opened = Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
@@ -314,17 +252,16 @@ LUMEN_TEST( RendererTechniqueService, AllowingPathTracingWithoutAShaderProviderF
 LUMEN_TEST( RendererTechniqueService, SwitchesToPathTracingAndBackOnTheRenderThread )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World = Fixture.CreateWorld();
+    FWorldOwner World = CreateRenderWorld( Fixture.Bus );
 
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
 
     const auto PathTracing = Fixture.Bus.Request( Topics::Renderer::SetTechnique,
                                                   FRenderTechniqueRequest{ .Technique = ERenderTechnique::PathTracing } );
     LUMEN_CHECK_HAS_VALUE( PathTracing );
     LUMEN_CHECK_HAS_VALUE( *PathTracing );
     LUMEN_CHECK_TRUE( Fixture.PumpUntilTechnique( ERenderTechnique::PathTracing ) );
-    LUMEN_CHECK_TRUE( Opened->IsActive() );
+    LUMEN_CHECK_TRUE( Opened.IsActive() );
 
     const auto Raster =
         Fixture.Bus.Request( Topics::Renderer::SetTechnique, FRenderTechniqueRequest{ .Technique = ERenderTechnique::Raster } );
@@ -356,15 +293,14 @@ LUMEN_TEST( RendererSettingsService, ASessionStartsWithItsOwnSettingsOrTheConfig
 {
     FTechniqueFixture Fixture;
     Fixture.Config.RenderingConfig.Settings.PathTracing.MaxBounces = 5U;
-    FWorldOwner World                                              = Fixture.CreateWorld();
+    FWorldOwner World                                              = CreateRenderWorld( Fixture.Bus );
 
-    FOpenSessionResult Configured = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
-    LUMEN_CHECK_HAS_VALUE( Configured );
+    FRenderSession Configured = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
     LUMEN_CHECK_EQ( Fixture.GetSettings().PathTracing.MaxBounces, 5U );
     LUMEN_CHECK_TRUE( Fixture.Probe.Settings.HasValue() );
     LUMEN_CHECK_EQ( Fixture.Probe.Settings->PathTracing.MaxBounces, 5U );
-    Configured->Reset();
-    Fixture.Pump();
+    Configured.Reset();
+    PumpFrame( Fixture.Bus );
 
     const FRenderSessionDesc Desc{ .World    = World,
                                    .Settings = TOptional<FRenderSettings>{ FRenderSettings{ .Image = { .Exposure = 2.0F } } } };
@@ -378,9 +314,8 @@ LUMEN_TEST( RendererSettingsService, ASessionStartsWithItsOwnSettingsOrTheConfig
 LUMEN_TEST( RendererSettingsService, TheReplyTellsTheRequestedAntiAliasingFromTheOneApplied )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World         = Fixture.CreateWorld();
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FWorldOwner World     = CreateRenderWorld( Fixture.Bus );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
     LUMEN_CHECK_TRUE( Fixture.PumpUntilAntiAliasing( EAntiAliasingMethod::MSAA ) );
 
     const auto Switched = Fixture.Bus.Request( Topics::Renderer::SetTechnique,
@@ -401,9 +336,8 @@ LUMEN_TEST( RendererSettingsService, TheReplyTellsTheRequestedAntiAliasingFromTh
 LUMEN_TEST( RendererSettingsService, TheWholeReplyOfGetSettingsCanBeSetBack )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World         = Fixture.CreateWorld();
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FWorldOwner World     = CreateRenderWorld( Fixture.Bus );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
     LUMEN_CHECK_TRUE( Fixture.PumpUntilAntiAliasing( EAntiAliasingMethod::MSAA ) );
 
     const auto State = Fixture.Bus.Request( Topics::Renderer::GetSettings, FRenderSettingsQuery{} );
@@ -420,9 +354,8 @@ LUMEN_TEST( RendererSettingsService, TheWholeReplyOfGetSettingsCanBeSetBack )
 LUMEN_TEST( RendererSettingsService, APatchChangesOnlyWhatItNamesAndTheNextOneAddsToIt )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World         = Fixture.CreateWorld();
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FWorldOwner World     = CreateRenderWorld( Fixture.Bus );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
 
     const UInt32 Announced = Fixture.Probe.SettingsAnnouncementCount;
     LUMEN_CHECK_HAS_VALUE( Fixture.SetSettings( R"({ "PathTracing": { "Denoise": { "PassCount": 2 } } })" ) );
@@ -449,9 +382,8 @@ LUMEN_TEST( RendererSettingsService, APatchChangesOnlyWhatItNamesAndTheNextOneAd
 LUMEN_TEST( RendererSettingsService, ARefusedPatchNamesTheSettingAndChangesNothing )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World         = Fixture.CreateWorld();
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FWorldOwner World     = CreateRenderWorld( Fixture.Bus );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
 
     const UInt32 Announced = Fixture.Probe.SettingsAnnouncementCount;
     const FSetSettingsResult Refused =
@@ -467,9 +399,8 @@ LUMEN_TEST( RendererSettingsService, ARefusedPatchNamesTheSettingAndChangesNothi
 LUMEN_TEST( RendererSettingsService, SettingsOutliveATechniqueSwitchAndGoBackToTheConfigurationAtTheEnd )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World         = Fixture.CreateWorld();
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::PathTracing, BothTechniques );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FWorldOwner World     = CreateRenderWorld( Fixture.Bus );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::PathTracing, BothTechniques );
     LUMEN_CHECK_HAS_VALUE( Fixture.SetSettings( R"({ "PathTracing": { "MaxBounces": 3 } })" ) );
 
     for ( const ERenderTechnique Technique : { ERenderTechnique::Raster, ERenderTechnique::PathTracing } )
@@ -482,8 +413,8 @@ LUMEN_TEST( RendererSettingsService, SettingsOutliveATechniqueSwitchAndGoBackToT
         LUMEN_CHECK_EQ( Fixture.GetSettings().PathTracing.MaxBounces, 3U );
     }
 
-    Opened->Reset();
-    Fixture.Pump();
+    Opened.Reset();
+    PumpFrame( Fixture.Bus );
     LUMEN_CHECK_TRUE( Fixture.GetSettings() == FRenderSettings{} );
     LUMEN_CHECK_TRUE( *Fixture.Probe.Settings == FRenderSettings{} );
 }
@@ -491,14 +422,13 @@ LUMEN_TEST( RendererSettingsService, SettingsOutliveATechniqueSwitchAndGoBackToT
 LUMEN_TEST( RendererTechniqueService, ClosingTheSessionAnnouncesItWasClosed )
 {
     FTechniqueFixture Fixture;
-    FWorldOwner World = Fixture.CreateWorld();
+    FWorldOwner World = CreateRenderWorld( Fixture.Bus );
 
-    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FRenderSession Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
     LUMEN_CHECK_TRUE( Fixture.Probe.Last->bSessionOpen );
 
-    Opened->Reset();
-    Fixture.Pump();
+    Opened.Reset();
+    PumpFrame( Fixture.Bus );
     LUMEN_CHECK_FALSE( Fixture.Probe.Last->bSessionOpen );
 }
 

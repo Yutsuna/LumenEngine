@@ -27,22 +27,24 @@
 #include <cstring>
 #include <utility>
 
+/**
+ * Private
+ */
+
 namespace
 {
 
-/**
- * @return True when the descriptor carries a valid id and the shared span validation passes.
- */
-Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
+[[nodiscard]] Lumen::USize GetAttributeOffset ( const Lumen::ERenderGeometryAttribute InAttribute ) noexcept
 {
-    const Lumen::FRenderGeometrySpans Spans = {
-        .Positions = InDesc.Positions,
-        .Colors    = InDesc.Colors,
-        .Normals   = InDesc.Normals,
-        .Indices   = InDesc.Indices,
-    };
-
-    return InDesc.Id.IsValid() and Lumen::ValidateRenderGeometry( Spans ).HasValue();
+    switch ( InAttribute )
+    {
+    case Lumen::ERenderGeometryAttribute::Color:
+        return offsetof( Lumen::FRenderGeometryVertex, Color );
+    case Lumen::ERenderGeometryAttribute::Normal:
+        return offsetof( Lumen::FRenderGeometryVertex, Normal );
+    default:
+        return offsetof( Lumen::FRenderGeometryVertex, Position );
+    }
 }
 
 /* */
@@ -60,7 +62,9 @@ Lumen::TVector<Lumen::Maths::FVec3f> DeriveNormals ( const Lumen::FRenderGeometr
         const Lumen::UInt32 Second = InDesc.Indices[Corner + 1ULL];
         const Lumen::UInt32 Third  = InDesc.Indices[Corner + 2ULL];
 
-        /** INFO: The length of the cross product is twice the area, which weights the face. */
+        /**
+         * INFO: The length of the cross product is twice the area, which weights the face.
+         */
         const Lumen::Maths::FVec3f Face =
             ( InDesc.Positions[Second] - InDesc.Positions[First] ).Cross( InDesc.Positions[Third] - InDesc.Positions[First] );
         Normals[First]  = Normals[First] + Face;
@@ -200,6 +204,38 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
  * Public
  */
 
+Lumen::RHI::FRHIVertexLayout Lumen::MakeGeometryVertexLayout ( const TSpan<const ERenderGeometryAttribute> InAttributes ) noexcept
+{
+    RHI::FRHIVertexLayout Layout;
+    if ( InAttributes.empty() )
+    {
+        return Layout;
+    }
+    Layout.Buffers.push_back( { .Slot   = 0U,
+                                .Stride = static_cast<UInt32>( sizeof( FRenderGeometryVertex ) ),
+                                .Rate   = RHI::ERHIVertexInputRate::Vertex } );
+    for ( const ERenderGeometryAttribute Attribute : InAttributes )
+    {
+        Layout.Attributes.push_back( { .Location   = static_cast<UInt32>( Attribute ),
+                                       .BufferSlot = 0U,
+                                       .Format     = RHI::ERHIFormat::RGB32Float,
+                                       .Offset     = static_cast<UInt32>( GetAttributeOffset( Attribute ) ) } );
+    }
+    return Layout;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RecordGeometryDraw ( RHI::IRHICommandList &InCommandList,
+                                                                          const FRenderGeometryAsset &InGeometry ) noexcept
+{
+    LUMEN_TRY( InCommandList.SetVertexBuffer( 0U, InGeometry.VertexBuffer, 0U ) );
+    LUMEN_TRY( InCommandList.SetIndexBuffer( InGeometry.IndexBuffer, 0U, InGeometry.IndexFormat ) );
+    return InCommandList.DrawIndexed( { .IndexCount = InGeometry.IndexCount } );
+}
+
+/* */
+
 Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity, const Bool bInRetainCpuData ) noexcept
     : Capacity( InCapacity ), bRetainCpuData( bInRetainCpuData )
 {
@@ -218,11 +254,9 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
         IndexCount, RHI::RHICheckedCast<UInt32>( InDesc.Indices.size() ),
         RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry index count exceeds the UInt32 range." ) );
 
-    if ( not IsValidGeometry( InDesc ) )
+    if ( const TExpected<void, FRendererError> Valid = InDesc.Validate(); not Valid ) [[unlikely]]
     {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource,
-                                                            "Geometry must be non-empty triangles referencing existing "
-                                                            "positions, with a valid asset id and matching optional colors." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, Valid.Error().Message ) );
     }
 
     LUMEN_OPTIONAL_AS(

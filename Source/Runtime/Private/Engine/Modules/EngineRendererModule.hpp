@@ -21,7 +21,7 @@
 #include <Templates/Pair.hpp>
 #include <Templates/Vector.hpp>
 
-#include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/Renderer.hpp>
 
 #include <Services/EnvironmentService.hpp>
 #include <Services/RendererService.hpp>
@@ -63,9 +63,6 @@ namespace Runtime
 
         static constexpr Float64 JoinWarningSeconds = 0.1;
 
-        /** @brief Minimum interval between two QueueFull backpressure warnings of one request kind. */
-        static constexpr Float64 QueueFullLogIntervalSeconds = 5.0;
-
         /** @brief Cap of the primitive memoization cache; beyond it, primitives are created uncached. */
         static constexpr USize MaxCachedPrimitives = 256ULL;
 
@@ -81,6 +78,9 @@ namespace Runtime
                                                          const FRenderSettingsPatch &InPatch ) noexcept;
         void OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept;
         [[nodiscard]] FOpenSessionResult OnOpenSession ( const FBusRequestContext &, const FRenderSessionDesc &InDesc ) noexcept;
+        /** @brief Gives the renderer of InState the live assets and the environment of its world, then starts it. */
+        [[nodiscard]] TExpected<void, FRendererError> StartSession ( Internal::FRenderSessionState &InState,
+                                                                     const FRendererDesc &InDesc ) noexcept;
         [[nodiscard]] FCreateGeometryResult OnCreateGeometry ( const FBusRequestContext &, const FGeometryDesc &InDesc ) noexcept;
         [[nodiscard]] FCreateGeometryResult OnCreatePrimitive ( const FBusRequestContext &,
                                                                 const FPrimitiveDesc &InDesc ) noexcept;

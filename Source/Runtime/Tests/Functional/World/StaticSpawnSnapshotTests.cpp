@@ -5,12 +5,11 @@
 
 #include <Tests/UnitTest.hpp>
 
-#include <Filesystem/MemoryFileSystem.hpp>
+#include <Functional/Shader/TriangleProgram.hpp>
+
+#include <Functional/Renderer/RendererServiceProbes.hpp>
 
 #include <Actor/StaticActor.hpp>
-#include <Engine/Modules/EngineRendererModule.hpp>
-#include <Engine/Modules/EngineShaderModule.hpp>
-#include <Engine/Modules/EngineWorldModule.hpp>
 #include <Memory/SharedPtr.hpp>
 #include <Services/WorldServiceTestAccess.hpp>
 
@@ -19,113 +18,15 @@
 namespace Lumen
 {
 
+using namespace Tests;
+
 namespace
 {
-
-    [[nodiscard]] FString TriangleVertexText () noexcept
-    {
-        return "#version 460 core\n"
-               "layout( std140, binding = 0 ) uniform LumenForward\n"
-               "{\n"
-               "    mat4 View;\n"
-               "    mat4 Projection;\n"
-               "    mat4 World;\n"
-               "} Frame;\n"
-               "layout( location = 0 ) in vec3 InPosition;\n"
-               "layout( location = 1 ) in vec3 InColor;\n"
-               "layout( location = 0 ) out vec3 Color;\n"
-               "void main() { gl_Position = Frame.Projection * Frame.View * Frame.World * vec4( InPosition, 1.0 ); Color = "
-               "InColor; }\n";
-    }
-
-    /* */
-
-    [[nodiscard]] FString TrianglePixelText () noexcept
-    {
-        return "#version 460 core\n"
-               "layout( location = 0 ) in vec3 Color;\n"
-               "layout( location = 0 ) out vec4 OutColor;\n"
-               "void main() { OutColor = vec4( Color, 1.0 ); }\n";
-    }
-
-    /* */
-
-    [[nodiscard]] Runtime::FEngineShaderModule::FConfig
-    MakeShaderProviderConfig ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem ) noexcept
-    {
-        Runtime::FEngineShaderModule::FConfig Config;
-        Config.FileSystem  = StaticCastSharedPtr<Filesystem::IFileSystem>( InFileSystem );
-        Config.SearchRoots = { "Shaders" };
-        return Config;
-    }
-
-    /* */
-
-    [[nodiscard]] FShaderManifest MakeTriangleManifest () noexcept
-    {
-        FShaderManifest Manifest;
-        Manifest.OwnerModule = "TriangleGame";
-        Manifest.Entries.push_back( FShaderManifestEntry{
-            .Name = "Triangle", .VertexFile = "TriangleGame/Triangle.vert", .PixelFile = "TriangleGame/Triangle.frag" } );
-        return Manifest;
-    }
-
-    /* */
-
-    void AddTriangleFiles ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem ) noexcept
-    {
-        InFileSystem->AddFile( "Shaders/TriangleGame/Triangle.vert", TriangleVertexText() );
-        InFileSystem->AddFile( "Shaders/TriangleGame/Triangle.frag", TrianglePixelText() );
-    }
-
-    /* */
-
-    [[nodiscard]] FGeometryDesc MakeGeometryDesc () noexcept
-    {
-        static constexpr Maths::FVec3f Positions[] = {
-            Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
-            Maths::FVec3f( -0.62F, -0.45F, 0.0F ),
-            Maths::FVec3f( 0.62F, -0.45F, 0.0F ),
-        };
-        static constexpr UInt32 Indices[] = { 0U, 1U, 2U };
-        return {
-            .Positions = { Positions },
-            .Indices   = { Indices },
-        };
-    }
-
-    /* */
-
-    /** @brief Creates one valid geometry lease through the renderer service. */
-    FGeometryHandle CreateGeometry ( Runtime::FEngineBus &InBus )
-    {
-        auto Created = InBus.Request( Topics::Renderer::CreateGeometry, MakeGeometryDesc() );
-        LUMEN_CHECK_HAS_VALUE( Created );
-        LUMEN_CHECK_HAS_VALUE( *Created );
-        return std::move( **Created );
-    }
-
-    /* */
 
     /** @brief Creates one valid material lease, resolving the qualified Triangle program. */
     FMaterialHandle CreateMaterial ( Runtime::FEngineBus &InBus )
     {
         auto Created = InBus.Request( Topics::Renderer::CreateMaterial, FMaterialDesc{ .Shader = "TriangleGame/Triangle" } );
-        LUMEN_CHECK_HAS_VALUE( Created );
-        LUMEN_CHECK_HAS_VALUE( *Created );
-        return std::move( **Created );
-    }
-
-    /* */
-
-    /** @brief Creates a world with render extraction enabled and one authored mesh slot. */
-    FWorldOwner CreateRenderWorld ( Runtime::FEngineBus &InBus )
-    {
-        FWorldDesc Desc;
-        Desc.MaxActors = 8ULL;
-        Desc.Rendering.Emplace(
-            FWorldRenderDesc{ .TransformCapacity = 8ULL, .MeshCapacity = 1ULL, .CameraCapacity = 2ULL, .LightCapacity = 2ULL } );
-        auto Created = InBus.Request( Topics::World::Create, Desc );
         LUMEN_CHECK_HAS_VALUE( Created );
         LUMEN_CHECK_HAS_VALUE( *Created );
         return std::move( **Created );
@@ -142,12 +43,7 @@ LUMEN_TEST( DescriptiveSpawn, StaticActorReachesSnapshot )
      *       actor proxy and the exact spawn matrix. Without this test every prop could silently never appear.
      */
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeShaderProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     Runtime::FEngineConfig Config;
     Runtime::FEngineRendererModule RendererProvider( Bus, Config );
@@ -155,12 +51,11 @@ LUMEN_TEST( DescriptiveSpawn, StaticActorReachesSnapshot )
 
     Runtime::FEngineWorldModule WorldProvider( Bus );
     LUMEN_CHECK_HAS_VALUE( WorldProvider.OnStart() );
-    Bus.Advertise( Topics::Frame::Update, "Test" );
-    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+    AdvertiseFrames( Bus );
 
     const FGeometryHandle Geometry = CreateGeometry( Bus );
     const FMaterialHandle Material = CreateMaterial( Bus );
-    FWorldOwner Owner              = CreateRenderWorld( Bus );
+    FWorldOwner Owner              = CreateRenderWorld( Bus, 1ULL );
 
     const Maths::FMat4x4f InitialTransform = Maths::FMat4x4f::Translate( Maths::FVec3f{ 3.0F, 0.5F, 0.0F } );
     const FSpawnDesc SpawnDesc{

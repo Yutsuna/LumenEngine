@@ -197,6 +197,9 @@ states not provided at creation must be set during recording.
 `FRHIPipelineCompatibility` canonicalizes data affecting pipeline/set
 compatibility. RHI hashes hash values, not object addresses, debug names or
 uninitialized padding; `FHash::TypeHash` is reserved for backend type tags.
+Setting a graphics pipeline sets all the fixed-function state it authors, and with it
+the depth bias (to its own) and the stencil reference (to zero): record
+`SetDepthBias` and `SetStencilReference` after `SetPipeline`.
 
 ## Commands, synchronization, presentation and queries
 

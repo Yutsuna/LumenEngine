@@ -14,6 +14,7 @@
 #include <Memory/SharedPtr.hpp>
 #include <Memory/UniquePtr.hpp>
 #include <Templates/Map.hpp>
+#include <Templates/Optional.hpp>
 
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
 
@@ -24,6 +25,13 @@ class FShaderProgramLoader;
 
 namespace Runtime
 {
+
+    /**
+     * @brief Resolves the name of a shader program as the module InCaller writes it.
+     * @return InLogicalName when it already names its owner (`Owner/Name`), else that name in the scope of the caller;
+     *         empty when there is no caller to scope it.
+     */
+    [[nodiscard]] TOptional<FString> ResolveShaderProgramName ( FStringView InCaller, FStringView InLogicalName ) noexcept;
 
     /**
      * @class FEngineShaderModule

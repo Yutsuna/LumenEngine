@@ -352,8 +352,10 @@
   (directory scan, no stage file known to the provider) for the renderer provider's PT opens.
   `GetRasterShaderSet` is the same for the raster programs. Every session asks for it at open when a shader provider is
   composed, whatever its techniques (FXAA uses it under path tracing too), and passes it as
-  `FRendererDesc::RasterShaders`; a failure fails the open (`ShaderFailed`) before any session state exists. Without a
-  provider a session keeps the forward pass of its materials and applies no anti-aliasing.
+  `FRendererDesc::RasterShaders`. Without a provider a session keeps the forward pass of its materials and applies no
+  anti-aliasing. Both sets are compiled by the first session that needs them, then returned as they are.
+  `Runtime::ResolveShaderProgramName` is the only place that scopes a logical name by its caller; `Shader.Load` and the
+  materials both use it.
 - `FEngineOrbitModule` owns every orbit instance controller: optional
   `Input.*`/`FocusChanged`/`Window.Extent` subscriptions, drag deltas scaled consumer-side by
   `FInputConfig::MouseSensitivity` (wheel steps stay unscaled), aspect seeded from the latest
@@ -379,9 +381,12 @@
   `RequestStop()`/`Join()` before releasing the world lease; public session destructors never do. A join longer
   than 100 ms emits a warning. `FRenderer` lives directly in the shared session state. It also
   retains the environment and shader providers (nullable ctor pointers, composed by
-  `FEngineRuntime::PopulateModules`): `OpenSession` pulls the environment state before `Start`,
-  resolves the path tracing shader set from the shader provider for PT sessions, and forwards
-  live `RenderStateChanged` publications for the session's world to `RequestEnvironmentUpdate`.
+  `FEngineRuntime::PopulateModules`), and forwards live `RenderStateChanged` publications for the session's world to
+  `RequestEnvironmentUpdate`. `OpenSession` works in two steps. First everything that can be refused without a session:
+  the descriptor, the world lease, the capacities, then the shader sets (raster, and path tracing when the mask allows
+  it), whose failure is a `ShaderFailed` that names the program. Then `StartSession`: replay of the live assets, pull of
+  the environment, `FRenderer::Start`. Only this step holds a lease of the world, and any failure in it closes the
+  session before the error is returned.
 
 - `FEngineRendererModule` owns `Renderer.GetTechnique`, `SetTechnique`, `GetSettings` and `SetSettings` directly on its
   active session; the settings are read back from `FRenderer::GetSettings`, never kept a second time. With no session
@@ -476,6 +481,9 @@ backend objects remain behind Renderer.
   the real headless provider: default and accepted states, refusals, announce on open, default allowed set,
   config switch off, `ShaderFailed` without provider, Raster to path tracing and back, close announcement.
   `RendererSettingsService`: configured or session settings, partial changes, refusals, announcements.
+- `Tests/Functional/Renderer/RendererServiceProbes.hpp`: the headless configuration, world, triangle, session and frame
+  pump of every test that uses the renderer services; `Tests/Functional/Shader/TriangleProgram.hpp`: the shader program
+  they load from memory. Reuse both instead of writing another fixture.
 - `Tests/Functional/Engine/ScriptBridgeTests.cpp`: the headless providers driven by name only:
   topic listing and schemas, request/send/subscribe, lease release, spawn and post by name.
 - `Tests/Functional/Engine/OwnedRegistryTests.cpp`: sharing, collisions, casing, release

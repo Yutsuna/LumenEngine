@@ -60,7 +60,9 @@ Lumen::Raster::FShadowCascades Lumen::Raster::BuildShadowCascades ( const Lighti
     Result.Params.Distance     = InSettings.Distance;
     Result.Params.FilterRadius = InSettings.FilterRadius;
 
-    /** INFO: Squared distance from the view axis to the corner of the view, at a depth of one. */
+    /**
+     * INFO: Squared distance from the view axis to the corner of the view, at a depth of one.
+     */
     const Float32 CornerSquared =
         InCamera.TanHalfFovY * InCamera.TanHalfFovY * ( 1.0F + InCamera.AspectRatio * InCamera.AspectRatio );
     const Float32 Far        = Maths::Max( InSettings.Distance, InNearPlane * 2.0F );
@@ -73,7 +75,9 @@ Lumen::Raster::FShadowCascades Lumen::Raster::BuildShadowCascades ( const Lighti
         const Float32 SliceFar =
             SplitDistance( InNearPlane, Far, static_cast<Float32>( Index + 1U ) / static_cast<Float32>( Result.Count ) );
 
-        /** INFO: Smallest sphere around the slice: its center is on the view axis, never past the far side. */
+        /**
+         * INFO: Smallest sphere around the slice: its center is on the view axis, never past the far side.
+         */
         const Float32 CenterDepth = Maths::Min( SliceFar, 0.5F * ( SliceFar + SliceNear ) * ( 1.0F + CornerSquared ) );
         const Float32 Reach       = SliceFar - CenterDepth;
         const Float32 Radius      = Maths::Sqrt( Reach * Reach + SliceFar * SliceFar * CornerSquared );

@@ -23,6 +23,9 @@
 #include <RHI/Types/RHIFormat.hpp>
 #include <RHI/Types/RHIResourceState.hpp>
 #include <RHI/Types/RHISampleCount.hpp>
+#include <RHI/Types/RHIShaderStage.hpp>
+#include <Renderer/Execution/RenderBarrierCache.hpp>
+#include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
@@ -72,15 +75,34 @@ CreateTextureSet ( RHI::IRHIDevice &InDevice,
                    TSpan<const RHI::FRHICombinedTextureSamplerBinding> InTextures ) noexcept;
 
 /**
- * @brief Records one rendering scope that draws the fullscreen triangle: pipeline, textures when the program samples
- *        some, inline constants of both stages, draw. The attachments must already be in their states.
+ * @struct FFullscreenDraw
+ * @brief What the fullscreen triangle is drawn with, borrowed for the call that records it.
  */
-[[nodiscard]] TExpected<void, FRendererError>
-RecordFullscreenDraw ( RHI::IRHICommandList &InCommandList,
-                       const RHI::FRHIRenderingDesc &InRendering,
-                       const TSharedRef<RHI::IRHIPipeline> &InPipeline,
-                       const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
-                       TSpan<const Byte> InConstants ) noexcept;
+struct FFullscreenDraw final
+{
+    const TSharedRef<RHI::IRHIPipeline> &Pipeline;
+    const TSharedRef<RHI::IRHIBindingSet> *Textures = nullptr; /**< Null when the program samples nothing. */
+    TSpan<const Byte> Constants{};
+    UInt32 TextureSetIndex              = 0U;                                /**< Index the pipeline layout gives to Textures. */
+    RHI::ERHIShaderStage ConstantStages = RHI::ERHIShaderStage::AllGraphics; /**< As the pipeline layout declares them. */
+};
+
+/**
+ * @brief Records one rendering scope that draws the fullscreen triangle. The attachments must already be in their states.
+ */
+[[nodiscard]] TExpected<void, FRendererError> RecordFullscreenDraw ( RHI::IRHICommandList &InCommandList,
+                                                                     const RHI::FRHIRenderingDesc &InRendering,
+                                                                     const FFullscreenDraw &InDraw ) noexcept;
+
+/**
+ * @brief Draws the fullscreen triangle over the target of a frame, between the barriers that target needs.
+ * @param InOutRendering Description the pass reuses from one frame to the next; its depth attachment is used as it is.
+ */
+[[nodiscard]] TExpected<void, FRendererError> RecordFrameTargetDraw ( RHI::IRHICommandList &InCommandList,
+                                                                      const FRenderFrameInput &InFrame,
+                                                                      FRenderBarrierCache &InOutBarriers,
+                                                                      RHI::FRHIRenderingDesc &InOutRendering,
+                                                                      const FFullscreenDraw &InDraw ) noexcept;
 
 /**
  * @struct FRenderPassTarget

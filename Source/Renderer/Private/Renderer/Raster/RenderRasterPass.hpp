@@ -17,8 +17,10 @@
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Execution/RenderPassTargets.hpp>
 #include <Renderer/Execution/RenderSettings.hpp>
+#include <Renderer/Execution/RendererAssets.hpp>
 #include <Renderer/Frame/RenderAssetTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
+#include <Renderer/Raster/CloudShadowHistory.hpp>
 #include <Renderer/Raster/EmitterLights.hpp>
 #include <Renderer/Raster/RasterFrameParams.hpp>
 #include <Renderer/Raster/RasterPipelines.hpp>
@@ -31,10 +33,6 @@
 
 namespace Lumen
 {
-
-class FRendererAssets;
-struct FRenderGeometryAsset;
-struct FRenderMaterialAsset;
 
 namespace RHI
 {
@@ -108,7 +106,7 @@ public:
 
     /** @brief Keeps what the recorded frame baked: call it once the frame is submitted. */
     void Commit () noexcept;
-    /** @brief Forgets the images temporal anti-aliasing would reuse: the next one is not a continuation of them. */
+    /** @brief Forgets the images and the cloud shadow of the past: the next image is not a continuation of them. */
     void ResetHistory () noexcept;
     void SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
@@ -165,7 +163,9 @@ private:
         FRenderPassTarget CloudNoise;
         FRenderPassTarget SkyIrradiance;
         FRenderPassTarget EmitterLights;
+        FRenderPassTarget CloudShadow;
         TSharedRef<RHI::IRHIBindingSet> IrradianceSet;
+        TSharedRef<RHI::IRHIBindingSet> CloudShadowSet;
         TSharedRef<RHI::IRHIBindingSet> SkySet;
         TSharedRef<RHI::IRHIBindingSet> RefractionSet;
         TSharedRef<RHI::IRHISampler> NearestSampler;
@@ -193,10 +193,10 @@ private:
      */
     struct FRasterDraw final
     {
-        const FRenderGeometryAsset *Geometry = nullptr;
-        const FRenderMaterialAsset *Material = nullptr; /**< Null when the proxy names no registered material. */
-        Maths::FMat4x4f World                = Maths::FMat4x4f::Identity();
-        Maths::FMat4x4f PreviousWorld        = Maths::FMat4x4f::Identity(); /**< Followed with TAA only. */
+        const FRenderGeometryAsset *Geometry     = nullptr;
+        const FRenderMaterialAssetDesc *Material = nullptr; /**< Null when the proxy names no registered material. */
+        Maths::FMat4x4f World                    = Maths::FMat4x4f::Identity();
+        Maths::FMat4x4f PreviousWorld            = Maths::FMat4x4f::Identity(); /**< Followed with TAA only. */
         FRenderProxyId ProxyId;
 
         /** @brief World centre of the box of its mesh. */
@@ -207,6 +207,8 @@ private:
         [[nodiscard]] Bool IsGlass () const noexcept;
         /** @brief Whether its material brings shaders: the forward pass then draws it over the image. */
         [[nodiscard]] Bool IsShaded () const noexcept;
+        /** @brief Whether it is neither: a surface that writes the depth of the scene. */
+        [[nodiscard]] Bool IsOpaqueSurface () const noexcept;
         /** @brief Culling of its material, the back faces without one. */
         [[nodiscard]] ERenderCullMode GetCull () const noexcept;
     };
@@ -271,7 +273,8 @@ private:
      * @brief Frame members of the block but Shadow, the camera not shifted yet; the draw members and the extent of the
      *        drawn image are set by each program.
      */
-    [[nodiscard]] Raster::FRasterFrameParams BuildFrameParams ( const FRenderFrameInput &InFrame,
+    [[nodiscard]] Raster::FRasterFrameParams BuildFrameParams ( const FRenderCameraRecord &InCamera,
+                                                                const RHI::FRHIExtent3D &InOutputExtent,
                                                                 const FRenderEnvironment &InEnvironment ) const noexcept;
 
     /**
@@ -286,38 +289,43 @@ private:
 
     /**
      * @brief Draws one surface, binding its pipeline, textures and frame block first when it is not the one bound.
+     * @param InTextures Null when the program samples nothing, here and below.
      */
-    [[nodiscard]] static TExpected<void, FRendererError>
-    RecordSurfaceDraw ( RHI::IRHICommandList &InCommandList,
-                        const TSharedRef<RHI::IRHIPipeline> &InPipeline,
-                        const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
-                        const Raster::FRasterFrameParams &InParams,
-                        const FRasterDraw &InDraw,
-                        const RHI::IRHIPipeline *&InOutBound ) noexcept;
+    [[nodiscard]] static TExpected<void, FRendererError> RecordSurfaceDraw ( RHI::IRHICommandList &InCommandList,
+                                                                             const TSharedRef<RHI::IRHIPipeline> &InPipeline,
+                                                                             const TSharedRef<RHI::IRHIBindingSet> *InTextures,
+                                                                             const Raster::FRasterFrameParams &InParams,
+                                                                             const FRasterDraw &InDraw,
+                                                                             const RHI::IRHIPipeline *&InOutBound ) noexcept;
 
     /** @brief Draws the glass surfaces over the opaque ones and the sky, from the farthest to the nearest. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordGlass ( RHI::IRHICommandList &InCommandList,
                                                                   const Raster::FRasterFrameParams &InParams ) noexcept;
 
-    /** @brief Draws one triangle covering InTarget, and its depth target when given, with the pipeline of a program. */
+    /**
+     * @brief Draws one triangle covering InTarget, and its depth target when given, with the pipeline of a program.
+     * @param InLoad Load to blend over what the target holds.
+     */
     [[nodiscard]] TExpected<void, FRendererError>
     RecordFullscreen ( RHI::IRHICommandList &InCommandList,
                        FRenderPassTarget &InOutTarget,
                        ERenderRasterProgram InProgram,
-                       const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
+                       const TSharedRef<RHI::IRHIBindingSet> *InTextures,
                        const RHI::FRHIExtent3D &InExtent,
                        Raster::FRasterFrameParams InParams,
-                       FRenderPassTarget *InOutDepth = nullptr ) noexcept;
+                       FRenderPassTarget *InOutDepth   = nullptr,
+                       RHI::ERHIRenderingLoadOp InLoad = RHI::ERHIRenderingLoadOp::Clear ) noexcept;
 
     /** @brief Same, with the block of a program as given. */
     [[nodiscard]] TExpected<void, FRendererError>
     RecordFullscreenBlock ( RHI::IRHICommandList &InCommandList,
                             FRenderPassTarget &InOutTarget,
                             ERenderRasterProgram InProgram,
-                            const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
+                            const TSharedRef<RHI::IRHIBindingSet> *InTextures,
                             const RHI::FRHIExtent3D &InExtent,
                             TSpan<const Byte> InConstants,
-                            FRenderPassTarget *InOutDepth = nullptr ) noexcept;
+                            FRenderPassTarget *InOutDepth   = nullptr,
+                            RHI::ERHIRenderingLoadOp InLoad = RHI::ERHIRenderingLoadOp::Clear ) noexcept;
 
     /** @brief Bakes what the environment of this frame still lacks. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordBakes ( RHI::IRHICommandList &InCommandList,
@@ -366,6 +374,7 @@ private:
     Raster::FScenePipelines ScenePipelines;
     FSizedTargets Targets;
     Raster::FTemporalState Temporal;
+    Raster::FCloudShadowHistory CloudShadowHistory;
 
     /** Draws of the frame being recorded, kept to reuse their storage. */
     TVector<FRasterDraw> Draws;
@@ -382,8 +391,7 @@ private:
     TOptional<UInt64> BakedGeneration;
     TOptional<UInt64> PendingGeneration;
 
-    /** Last missing geometry already logged. */
-    TOptional<FRenderGeometryId> LastMissingGeometry;
+    FDrawnGeometryLookup DrawnGeometry;
 
     FRenderPassTransitions Transitions;
     FRenderBarrierCache BarrierCache;

@@ -147,6 +147,24 @@ functions, `Lumen.Describe( "Namespace.Function" )` returns a schema, and `Lumen
 returns the registered languages. `Lumen.Mod.List {}` returns structured mod states and discovery issues.
 `Lumen.Scripting.RunFile { File = "path/to/script.lua" }` runs a file in the current target.
 
+## Tune the image from the console
+
+The two techniques share one table of settings. Names, defaults, ranges and the cost of each change are in
+`modules/Renderer.md`; a console call changes the running session and is never written to the configuration.
+
+```lua
+Lumen.Renderer.SetTechnique { Technique = "Raster" }                                -- or "PathTracing"
+Lumen.Renderer.SetSettings { AntiAliasing = { Method = "MSAA", Samples = 8 } }      -- "None", "FXAA", "MSAA", "TAA"
+Lumen.Renderer.SetSettings { PathTracing = { MaxBounces = 4, Denoise = { PassCount = 2 } } }
+return Lumen.Renderer.GetSettings {}.ActiveAntiAliasing                             -- the method the last image used
+```
+
+- `SetTechnique` works when the session allows both (`FRenderSessionDesc::AllowedTechniques`).
+- `AntiAliasing.Method` is what was asked, `ActiveAntiAliasing` what was applied: the path tracer applies `FXAA` only, and
+  keeps the other choices for when the raster technique is back.
+- A value that is refused names the setting and its range, or the maximum of the GPU, and changes nothing:
+  `AntiAliasing.Samples` accepts 2, 4, 8 and 16, and 3 is an error.
+
 ## Test it
 
 - A service: follow `Source/Runtime/Tests/Functional/Engine/ScriptBridgeTests.cpp`.

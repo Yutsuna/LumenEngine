@@ -23,6 +23,7 @@ layout( binding = 0 ) uniform sampler2D CloudNoise;
 layout( binding = 1 ) uniform sampler2D SkyIrradiance;
 layout( binding = 2 ) uniform sampler2DArrayShadow ShadowMap;
 layout( binding = 3 ) uniform sampler2D EmitterLights;
+layout( binding = 4 ) uniform sampler2D CloudShadow;
 
 #include <Lumen/Raster/Lighting/SunShadow.glsl>
 
@@ -50,6 +51,18 @@ vec3 SkyAverageRadiance ( const vec3 InNormal )
 /* */
 
 /**
+ * @brief Share of the sun the clouds hide at InPosition, read where the ray toward the sun leaves the ground
+ *        (CloudShadow.frag).
+ */
+float CloudShadowOpacity ( const vec3 InPosition )
+{
+    const vec2 Slope = Frame.Sun.Direction.xz / max( Frame.Sun.Direction.y, CloudsMinElevation );
+    return textureLod( CloudShadow, ( InPosition.xz - Slope * InPosition.y ) / CloudsTileMetres, 0.0 ).r;
+}
+
+/* */
+
+/**
  * @brief Sky seen in a lobe of roughness InAlpha around the mirror direction: sharp for a mirror, and tending to the
  *        average sky around a direction bent toward the normal as the lobe widens.
  */
@@ -66,7 +79,7 @@ vec3 SkyReflection ( const vec3 InNormal, const vec3 InView, const float InAlpha
 void main ()
 {
     const FSurface Surface = UnpackSurface( Frame.Surface );
-    const vec3 View        = normalize( Frame.Camera.Position - InWorldPosition );
+    const vec3 View        = RasterViewDirection();
     const FHitPoint Point  = RasterShadingPoint( View );
     const vec3 Normal      = Point.ShadingNormal;
     const float CosView    = Saturate( dot( Normal, View ) );
@@ -77,7 +90,7 @@ void main ()
 
     float UnusedPdf;
     const vec3 Sun = BsdfEvaluate( Point, Surface, Lobes, View, Frame.Sun.Direction, UnusedPdf ) * Frame.Sun.Irradiance *
-                     ( 1.0 - CloudsOpacity( InWorldPosition, Frame.Sun.Direction, 0.0 ) ) * SunShadowing;
+                     ( 1.0 - CloudShadowOpacity( InWorldPosition ) ) * SunShadowing;
 
     const vec3 Diffuse = Surface.BaseColor * Lobes.Diffuse * SkyAverageRadiance( Normal );
 
@@ -90,12 +103,12 @@ void main ()
     }
     if ( Lobes.Glass > 0.0 )
     {
-        Reflection += Lobes.Glass * FresnelDielectric( CosView, RasterRelativeIor( Point, Surface.Ior ) ) *
+        Reflection += Lobes.Glass * FresnelDielectric( CosView, InterfaceIor( Point.bFrontFace, Surface.Ior ) ) *
                       SkyRadiance( InWorldPosition, reflect( -View, Normal ), PixelFootprint(), SunShadowing );
     }
 
     const vec3 Emitted  = EmitterLighting( Point, Surface, CosView, View ) + Surface.EmittedRadiance;
     const vec3 Radiance = Sun + Diffuse + Reflection + Emitted;
-    OutColor            = vec4( min( Radiance, vec3( RasterMaxRadiance ) ), 1.0 );
+    OutColor            = StoredRadiance( Radiance );
     OutVelocity         = ScreenVelocity( InClipPosition, InPreviousClipPosition );
 }

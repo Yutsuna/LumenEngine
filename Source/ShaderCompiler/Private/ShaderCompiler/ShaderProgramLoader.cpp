@@ -122,24 +122,8 @@ void AppendDependencies ( Lumen::TVector<Lumen::FString> &InOutDependencies,
 /* */
 
 [[nodiscard]] Lumen::TExpected<Lumen::TVector<Lumen::FString>, Lumen::FShaderCompileError>
-CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState,
-                    const Lumen::TVector<Lumen::FString> &InStageFiles,
-                    const Lumen::FStringView InProgramsDirectory ) noexcept
+CollectStageFiles ( const Lumen::FShaderProgramLoaderState &InState, const Lumen::FStringView InProgramsDirectory ) noexcept
 {
-    if ( not InStageFiles.empty() )
-    {
-        Lumen::TVector<Lumen::FString> ResolvedFiles;
-        ResolvedFiles.reserve( InStageFiles.size() );
-        for ( const Lumen::FString &StageFile : InStageFiles )
-        {
-            LUMEN_OPTIONAL_AS(
-                Resolved, ResolveProgramFile( InState, StageFile ),
-                Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound, "Shader stage was not found: ", StageFile ) );
-            ResolvedFiles.push_back( Resolved );
-        }
-        return ResolvedFiles;
-    }
-
     LUMEN_OPTIONAL_AS( ResolvedDir, ResolveProgramDirectory( InState, InProgramsDirectory ),
                        Lumen::MakeShaderError( Lumen::EShaderIssueCode::SourceNotFound,
                                                "Shader directory was not found: ", Lumen::FString( InProgramsDirectory ) ) );
@@ -304,32 +288,15 @@ RegisterShaderSet ( Lumen::TMap<Lumen::FString, Lumen::TLoadedShaderSet<TShaderS
 
 /* */
 
-template <typename TShaderSet>
-[[nodiscard]] Lumen::TOptional<Lumen::TSharedPtr<const TShaderSet>>
-FindSet ( const Lumen::TMap<Lumen::FString, Lumen::TLoadedShaderSet<TShaderSet>> &InRegistry,
-          const Lumen::FStringView InName ) noexcept
+/** @brief Reads InField of the set loaded under InName; empty when there is none. */
+template <typename TShaderSet, typename TField>
+[[nodiscard]] Lumen::TOptional<TField>
+FindLoaded ( const Lumen::TMap<Lumen::FString, Lumen::TLoadedShaderSet<TShaderSet>> &InRegistry,
+             const Lumen::FStringView InName,
+             TField Lumen::TLoadedShaderSet<TShaderSet>::*InField ) noexcept
 {
     const auto Iterator = InRegistry.find( Lumen::FString( InName ) );
-    if ( Iterator == InRegistry.end() )
-    {
-        return {};
-    }
-    return Lumen::TOptional<Lumen::TSharedPtr<const TShaderSet>>( Iterator->second.ShaderSet );
-}
-
-/* */
-
-template <typename TShaderSet>
-[[nodiscard]] Lumen::TOptional<Lumen::TVector<Lumen::FString>>
-FindSetDependencies ( const Lumen::TMap<Lumen::FString, Lumen::TLoadedShaderSet<TShaderSet>> &InRegistry,
-                      const Lumen::FStringView InName ) noexcept
-{
-    const auto Iterator = InRegistry.find( Lumen::FString( InName ) );
-    if ( Iterator == InRegistry.end() )
-    {
-        return {};
-    }
-    return Lumen::TOptional<Lumen::TVector<Lumen::FString>>( Iterator->second.Dependencies );
+    return Iterator != InRegistry.end() ? Lumen::TOptional<TField>( Iterator->second.*InField ) : Lumen::TOptional<TField>{};
 }
 
 /* */
@@ -566,7 +533,7 @@ Lumen::FShaderSetResult Lumen::FShaderProgramLoader::LoadDirectoryProgram ( cons
         ValidateRequest( "Shader program", InProgram.Name, InProgram.EntryPoint, State->Programs.contains( InProgram.Name ) ) );
 
     const FShaderProgramDesc ProgramDesc = MakeProgramDesc( InProgram );
-    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, {}, InProgram.ProgramsDirectory ) );
+    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, InProgram.ProgramsDirectory ) );
     LUMEN_EXPECT( Stages, CompileStages( *State, ProgramDesc, InProgram.InlineBlockName, StageFiles ) );
 
     if ( Stages.Vertex.size() != 1ULL or Stages.Pixel.size() != 1ULL ) [[unlikely]]
@@ -596,7 +563,7 @@ Lumen::FRasterShaderSetResult Lumen::FShaderProgramLoader::LoadRasterShaderSet (
     LUMEN_TRY( ValidateRequest( "Raster program", InProgram.Name, InProgram.EntryPoint,
                                 State->RasterPrograms.contains( InProgram.Name ) ) );
 
-    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, {}, InProgram.ProgramsDirectory ) );
+    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, InProgram.ProgramsDirectory ) );
     LUMEN_EXPECT( Stages, CompileStages( *State, MakeProgramDesc( InProgram ), InProgram.InlineBlockName, StageFiles ) );
     if ( not Stages.Compute.empty() ) [[unlikely]]
     {
@@ -631,12 +598,12 @@ Lumen::FShaderProgramLoader::LoadPathTracingShaderSet ( const FPathTracingProgra
     LUMEN_TRY( ValidateRequest( "Path tracing program", InProgram.Name, InProgram.EntryPoint,
                                 State->PathTracingPrograms.contains( InProgram.Name ) ) );
 
-    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, InProgram.StageFiles, InProgram.ProgramsDirectory ) );
+    LUMEN_EXPECT( StageFiles, CollectStageFiles( *State, InProgram.ProgramsDirectory ) );
     LUMEN_EXPECT(
         Stages, CompileStages( *State, MakePathTracingProgramDesc( *State, InProgram ), InProgram.InlineBlockName, StageFiles ) );
 
     LUMEN_EXPECT( Assigned, AssignPathTracingStages( Stages ) );
-    LUMEN_TRY( ValidatePathTracingShaderProgram( InProgram.Name, InProgram, Assigned ) );
+    LUMEN_TRY( ValidatePathTracingShaderProgram( InProgram, Assigned ) );
 
     const FShaderCompileOutput &Trace = *Assigned.Kernels[static_cast<USize>( EPathTracingKernel::Trace )];
 
@@ -666,7 +633,7 @@ Lumen::FShaderProgramLoader::LoadPathTracingShaderSet ( const FPathTracingProgra
 Lumen::TOptional<Lumen::TSharedPtr<const Lumen::FRenderShaderSet>>
 Lumen::FShaderProgramLoader::FindShaderSet ( const FStringView InProgramName ) const noexcept
 {
-    return FindSet( State->Programs, InProgramName );
+    return FindLoaded( State->Programs, InProgramName, &TLoadedShaderSet<FRenderShaderSet>::ShaderSet );
 }
 
 /* */
@@ -674,7 +641,7 @@ Lumen::FShaderProgramLoader::FindShaderSet ( const FStringView InProgramName ) c
 Lumen::TOptional<Lumen::TSharedPtr<const Lumen::FRenderRasterShaderSet>>
 Lumen::FShaderProgramLoader::FindRasterShaderSet ( const FStringView InProgramName ) const noexcept
 {
-    return FindSet( State->RasterPrograms, InProgramName );
+    return FindLoaded( State->RasterPrograms, InProgramName, &TLoadedShaderSet<FRenderRasterShaderSet>::ShaderSet );
 }
 
 /* */
@@ -682,7 +649,7 @@ Lumen::FShaderProgramLoader::FindRasterShaderSet ( const FStringView InProgramNa
 Lumen::TOptional<Lumen::TSharedPtr<const Lumen::FRenderPathTracingShaderSet>>
 Lumen::FShaderProgramLoader::FindPathTracingShaderSet ( const FStringView InProgramName ) const noexcept
 {
-    return FindSet( State->PathTracingPrograms, InProgramName );
+    return FindLoaded( State->PathTracingPrograms, InProgramName, &TLoadedShaderSet<FRenderPathTracingShaderSet>::ShaderSet );
 }
 
 /* */
@@ -690,15 +657,17 @@ Lumen::FShaderProgramLoader::FindPathTracingShaderSet ( const FStringView InProg
 Lumen::TOptional<Lumen::TVector<Lumen::FString>>
 Lumen::FShaderProgramLoader::FindDependencies ( const FStringView InProgramName ) const noexcept
 {
-    if ( TOptional<TVector<FString>> Forward = FindSetDependencies( State->Programs, InProgramName ) )
+    if ( TOptional<TVector<FString>> Forward =
+             FindLoaded( State->Programs, InProgramName, &TLoadedShaderSet<FRenderShaderSet>::Dependencies ) )
     {
         return Forward;
     }
-    if ( TOptional<TVector<FString>> Raster = FindSetDependencies( State->RasterPrograms, InProgramName ) )
+    if ( TOptional<TVector<FString>> Raster =
+             FindLoaded( State->RasterPrograms, InProgramName, &TLoadedShaderSet<FRenderRasterShaderSet>::Dependencies ) )
     {
         return Raster;
     }
-    return FindSetDependencies( State->PathTracingPrograms, InProgramName );
+    return FindLoaded( State->PathTracingPrograms, InProgramName, &TLoadedShaderSet<FRenderPathTracingShaderSet>::Dependencies );
 }
 
 /* */

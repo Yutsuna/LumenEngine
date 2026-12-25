@@ -159,8 +159,7 @@ Lumen::FShaderCompileInput MakeStageInput ( const Lumen::FString &InPath,
     Lumen::FShaderProgramLoaderConfig Config;
     Config.SearchRoots = { InArgs.RasterRoot };
     Lumen::FShaderProgramLoader Loader( std::move( Config ) );
-    Lumen::FRasterProgramDesc Program;
-    Program.Name                         = "Raster";
+    const Lumen::FRasterProgramDesc Program;
     Lumen::FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet( Program );
     if ( not Loaded ) [[unlikely]]
     {

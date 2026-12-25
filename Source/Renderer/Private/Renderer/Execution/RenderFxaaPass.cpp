@@ -63,18 +63,13 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFxaaPass::Record ( R
     Transitions.Queue( Target->Image, RHI::ERHIResourceState::ShaderResource );
     LUMEN_TRY( Transitions.Record( InCommandList ) );
 
-    LUMEN_EXPECT( Plan, BarrierCache.GetOrResolve( InFrame.Texture ) );
-    LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::BeforePass, InCommandList ) );
-
     Raster::FRasterFrameParams Params;
     Params.AntiAliasing.FxaaEdgeThreshold = InSettings.EdgeThreshold;
     Params.AntiAliasing.FxaaSubpixel      = InSettings.Subpixel;
 
-    RenderingDesc.ColorAttachments.resize( 1ULL );
-    SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
-    LUMEN_TRY( RecordFullscreenDraw( InCommandList, RenderingDesc, Program.Pipeline,
-                                     TOptional<TSharedRef<RHI::IRHIBindingSet>>{ Target->Set }, AsBytes( &Params, 1ULL ) ) );
-    LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) );
+    LUMEN_TRY( RecordFrameTargetDraw(
+        InCommandList, InFrame, BarrierCache, RenderingDesc,
+        { .Pipeline = Program.Pipeline, .Textures = &Target->Set, .Constants = AsBytes( &Params, 1ULL ) } ) );
 
     Transitions.Queue( Target->Image, RHI::ERHIResourceState::Common );
     LUMEN_TRY( Transitions.Record( InCommandList ) );

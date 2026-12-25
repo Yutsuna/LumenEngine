@@ -7,6 +7,7 @@
 #include <Integration/Frame/PostFeatureHarness.hpp>
 
 #include <Renderer/Backend/RenderFeatureHost.hpp>
+#include <Renderer/Frame/RenderSceneDepth.hpp>
 
 #include <Device/RHIConformanceDeviceFactory.hpp>
 #include <Tests/UnitTest.hpp>
@@ -62,11 +63,8 @@ LUMEN_INTEGRATION_TEST( FFeaturePipeline_OpenGL, ALaterPassTestsTheDepthOfTheFir
     LeftRed.Center[0]   = -0.5F;
     LeftRed.HalfSize[0] = 0.5F;
 
-    FRenderDepthState ReadOnly = SceneDepthState;
-    ReadOnly.bWrite            = false;
-
-    const FFeatureImage Image =
-        Draw( { { .Rectangles = { LeftRed }, .Depth = SceneDepthState }, { .Rectangles = { FarGreen }, .Depth = ReadOnly } } );
+    const FFeatureImage Image = Draw( { { .Rectangles = { LeftRed }, .Depth = SceneDepthState },
+                                        { .Rectangles = { FarGreen }, .Depth = SceneDepthTestState } } );
     LUMEN_CHECK_TRUE( Image.Shows( Left, Middle, Red ) );
     LUMEN_CHECK_TRUE( Image.Shows( Right, Middle, Green ) );
 }

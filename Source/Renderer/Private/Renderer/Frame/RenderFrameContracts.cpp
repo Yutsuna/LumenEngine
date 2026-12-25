@@ -24,11 +24,18 @@ static_assert( sizeof( Lumen::Raster::FRasterFrameParams ) == Lumen::FRenderRast
  * Public
  */
 
+Lumen::Bool Lumen::FRenderShaderSet::IsComplete () const noexcept
+{
+    return not VertexBytecode.empty() and not PixelBytecode.empty();
+}
+
+/* */
+
 Lumen::Bool Lumen::FRenderRasterShaderSet::IsComplete () const noexcept
 {
     return not Algo::AnyOf( Programs, [] ( const FRenderShaderSet &InProgram ) noexcept -> Bool
     {
-        return InProgram.VertexBytecode.empty() or InProgram.PixelBytecode.empty();
+        return not InProgram.IsComplete();
     } );
 }
 

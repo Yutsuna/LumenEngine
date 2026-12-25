@@ -47,6 +47,46 @@ Lumen::FRendererError Lumen::ConvertError ( Lumen::Internal::TErrorTag<Lumen::FR
 }
 
 /**
+ * FRenderGeometryAssetDesc
+ */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderGeometryAssetDesc::Validate () const noexcept
+{
+    if ( not Id.IsValid() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc, "A geometry requires a valid id." );
+    }
+    LUMEN_TRY( ValidateRenderGeometry( { .Positions = Positions, .Colors = Colors, .Normals = Normals, .Indices = Indices } ) );
+    return {};
+}
+
+/**
+ * FRenderMaterialAssetDesc
+ */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderMaterialAssetDesc::Validate () const noexcept
+{
+    if ( not Id.IsValid() or Shaders.IsValid() == Surface.HasValue() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "A material requires a valid id and exactly one of a shader set or a surface." );
+    }
+    if ( Surface )
+    {
+        LUMEN_TRY( Surface->Validate() );
+    }
+
+    switch ( Cull )
+    {
+    case ERenderCullMode::None:
+    case ERenderCullMode::Front:
+    case ERenderCullMode::Back:
+        return {};
+    }
+    return RendererFailure( ERendererError::InvalidDesc, "Material culling mode is not a defined ERenderCullMode value." );
+}
+
+/**
  * FSurfaceDesc
  */
 

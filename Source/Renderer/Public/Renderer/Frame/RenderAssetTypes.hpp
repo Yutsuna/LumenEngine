@@ -59,25 +59,29 @@ struct FRenderGeometrySpans final
  * @struct FRenderGeometryAssetDesc
  * @brief CPU-side geometry data borrowed for the duration of Register.
  * @details Colors is optional: empty means one white color per position; a non-empty span must
- *          hold exactly one color per position. The built-in forward pass consumes the colors as
- *          its second vertex attribute, interleaved with the positions at upload. Normals is
- *          optional: empty means no authored normals; a non-empty span must hold exactly one
- *          finite, non-degenerate normal per position. The forward pass ignores the normals:
- *          the uploaded vertex layout stays position+color.
+ *          hold exactly one color per position. Only the materials that bring shaders read them.
+ *          Normals is optional: empty means that raster derives one per position, the area-weighted
+ *          mean of the faces around it, and that path tracing shades each face flat; a non-empty
+ *          span must hold exactly one finite, non-degenerate normal per position. Positions, colors
+ *          and normals are interleaved at upload.
  */
-struct FRenderGeometryAssetDesc final
+struct RENDERER_EXPORT FRenderGeometryAssetDesc final
 {
     FRenderGeometryId Id;
     TSpan<const Maths::FVec3f> Positions;
     TSpan<const Maths::FVec3f> Colors{};
     TSpan<const Maths::FVec3f> Normals{};
     TSpan<const UInt32> Indices;
+
+    /** @return InvalidDesc without a valid id, or when `ValidateRenderGeometry` refuses the spans. */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
 
 /**
  * @struct FSurfaceDesc
  * @brief Physically based surface (principled BSDF subset), authored as data, never as shader code.
- * @details The path tracing pass consumes it directly; Emission is sampled by next-event estimation.
+ * @details Both techniques shade it with the same lobes. Emission lights the scene: path tracing samples the emissive
+ *          triangles, raster stands one sphere light for each emissive mesh.
  *          Metallic wins over Transmission when both are non-zero: `IsRefractive()` is the single
  *          C++ statement of that precedence. Registration validates every value: all finite,
  *          Metallic/Roughness/Transmission/Clearcoat in [0, 1], IOR >= 1 and EmissionStrength >= 0.
@@ -107,15 +111,22 @@ struct RENDERER_EXPORT FSurfaceDesc final
  * @details Strict XOR: exactly one of `Shaders` and `Surface` is authored. The shader set is the
  *          immutable set returned by the shader service (or the session default wrapped once by the
  *          provider), retained by shared ownership so pipeline cache keys derived from its identity
- *          can never dangle. A surface material has no shader set; under Raster it draws through the
- *          pinned session-default pipeline without a BaseColor tint (that extension is future work).
+ *          can never dangle. A surface material has no shader set: the programs of the technique
+ *          shade it. Without the raster programs (`FRendererDesc::RasterShaders`) it draws through
+ *          the pinned session-default pipeline, without a BaseColor tint.
  */
-struct FRenderMaterialAssetDesc final
+struct RENDERER_EXPORT FRenderMaterialAssetDesc final
 {
     FRenderMaterialId Id;
     TSharedPtr<const FRenderShaderSet> Shaders;
     TOptional<FSurfaceDesc> Surface{};
     ERenderCullMode Cull = ERenderCullMode::Back;
+
+    /**
+     * @return InvalidDesc without a valid id, with both or neither of Shaders and Surface, with a surface out of its
+     *         ranges or with an undefined culling mode.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
 
 /**

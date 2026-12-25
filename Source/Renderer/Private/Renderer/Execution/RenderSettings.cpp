@@ -122,7 +122,8 @@ Lumen::TExpected<void, Lumen::FRendererError> CheckShadows ( const Lumen::FShado
     LUMEN_TRY( CheckPowerOfTwo( "Shadows.Resolution", InSettings.Resolution, { 256U, 8192U } ) );
     LUMEN_TRY( CheckRange( "Shadows.Cascades", InSettings.Cascades, { 1U, Lumen::FShadowSettings::MaxCascades } ) );
     LUMEN_TRY( CheckRange( "Shadows.Distance", InSettings.Distance, FinitePositive ) );
-    return CheckRange( "Shadows.FilterRadius", InSettings.FilterRadius, { 0.0F, 4.0F } );
+    LUMEN_TRY( CheckRange( "Shadows.FilterRadius", InSettings.FilterRadius, { 0.0F, 4.0F } ) );
+    return CheckRange( "Shadows.CloudHistory", InSettings.CloudHistory, { 1U, 64U } );
 }
 
 /* */

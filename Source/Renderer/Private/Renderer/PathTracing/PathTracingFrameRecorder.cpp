@@ -6,6 +6,7 @@
 #include <Renderer/Lighting/EnvironmentParams.hpp>
 #include <Renderer/PathTracing/PathTracingFrameRecorder.hpp>
 
+#include <Memory/Span.hpp>
 #include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Commands/RHIDrawArguments.hpp>
 
@@ -30,14 +31,6 @@ constexpr Lumen::UInt32 WaveletBlockSide = 16U;
 constexpr Lumen::UInt32 DivideRoundingUp ( const Lumen::UInt32 InValue, const Lumen::UInt32 InDivisor ) noexcept
 {
     return ( InValue + InDivisor - 1U ) / InDivisor;
-}
-
-/* */
-
-/** @brief Bytes of one part of the frame parameters, as an inline constant write expects them. */
-template <typename TParams> Lumen::TSpan<const Lumen::Byte> ParamBytes ( const TParams &InParams ) noexcept
-{
-    return { reinterpret_cast<const Lumen::Byte *>( &InParams ), sizeof( InParams ) };
 }
 
 } // namespace
@@ -286,19 +279,20 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::PathTracing::FPTFrameRecord
 {
     if ( bFrameParamsStale )
     {
-        LUMEN_TRY( CommandList.SetInlineConstants( FrameParamStages, 0U, ParamBytes( Params ) ) );
+        LUMEN_TRY( CommandList.SetInlineConstants( FrameParamStages, 0U, AsBytes( &Params, 1ULL ) ) );
     }
     else
     {
         if ( bSlotParamsStale )
         {
             LUMEN_TRY( CommandList.SetInlineConstants( FrameParamStages, static_cast<UInt32>( offsetof( FPTFrameParams, Slots ) ),
-                                                       ParamBytes( Params.Slots ) ) );
+                                                       AsBytes( &Params.Slots, 1ULL ) ) );
         }
         if ( bFilterParamsStale )
         {
-            LUMEN_TRY( CommandList.SetInlineConstants(
-                FrameParamStages, static_cast<UInt32>( offsetof( FPTFrameParams, Denoise ) ), ParamBytes( Params.Denoise ) ) );
+            LUMEN_TRY( CommandList.SetInlineConstants( FrameParamStages,
+                                                       static_cast<UInt32>( offsetof( FPTFrameParams, Denoise ) ),
+                                                       AsBytes( &Params.Denoise, 1ULL ) ) );
         }
     }
     bFrameParamsStale  = false;

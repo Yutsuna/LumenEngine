@@ -1,6 +1,7 @@
 /**
  * @file ShadingPoint.glsl
  * @brief What the pixel stages of the raster surfaces receive from Surface.vert, and the shading point they make of it.
+ *        Reads Frame.Camera.
  */
 
 #ifndef LUMEN_RASTER_SHADING_POINT_GLSL
@@ -11,6 +12,16 @@
 
 layout( location = 0 ) in vec3 InWorldPosition;
 layout( location = 1 ) in vec3 InWorldNormal;
+
+/**
+ * @brief Direction from the point shaded to the camera.
+ */
+vec3 RasterViewDirection ()
+{
+    return normalize( Frame.Camera.Position - InWorldPosition );
+}
+
+/* */
 
 /**
  * @brief Point shaded and its normals, turned toward InView: the face drawn, and the interpolated normal where it faces
@@ -24,14 +35,6 @@ FHitPoint RasterShadingPoint ( const vec3 InView )
     Normal               = dot( Normal, GeometricNormal ) < 0.0 ? -Normal : Normal;
     Normal               = dot( Normal, InView ) <= 0.0 ? GeometricNormal : Normal;
     return FHitPoint( InWorldPosition, GeometricNormal, Normal, 0u, gl_FrontFacing );
-}
-
-/**
- * @brief Index of the side a ray enters relative to the side it leaves, for a surface of index InIor seen at InPoint.
- */
-float RasterRelativeIor ( const FHitPoint InPoint, const float InIor )
-{
-    return InPoint.bFrontFace ? InIor : 1.0 / InIor;
 }
 
 #endif // LUMEN_RASTER_SHADING_POINT_GLSL

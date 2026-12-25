@@ -1,19 +1,17 @@
 /**
  * @file OpenGLSceneProbes.hpp
- * @brief Scene meshes, compiled shader sets, frame pumps and pixel probes shared by the OpenGL frame tests.
+ * @brief Scene meshes, OpenGL device, compiled shader sets and pixel probes shared by the OpenGL frame tests and benchmarks.
  */
 
 #pragma once
 
-#include <Renderer/Backend/StartWithTestDevice.hpp>
-#include <Renderer/Execution/Renderer.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 
 #include <RHIOpenGL/RHIOpenGLModule.hpp>
 
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
 
 #include <Filesystem/Path.hpp>
-#include <HAL/PlatformTime.hpp>
 #include <Maths/Scalar.hpp>
 #include <Templates/Vector.hpp>
 #include <Tests/UnitTest.hpp>
@@ -31,11 +29,18 @@ namespace Tests
     /** @brief Stall budget for GPU frame waits: on a cold cache llvmpipe compiles the PT kernels on first use. */
     constexpr Float64 SampleWaitTimeoutSeconds = 60.0;
 
+    /**
+     * @struct FSimpleMeshData
+     * @brief Vertices and triangles of one mesh; without colors it is drawn white, without normals by its faces.
+     */
     struct FSimpleMeshData final
     {
         TVector<Maths::FVec3f> Positions;
         TVector<Maths::FVec3f> Normals;
         TVector<UInt32> Indices;
+        TVector<Maths::FVec3f> Colors{};
+
+        [[nodiscard]] friend Bool operator==( const FSimpleMeshData &, const FSimpleMeshData & ) = default;
     };
 
     [[nodiscard]] inline FSimpleMeshData MakePlaneMesh ( const Float32 InHalfExtent ) noexcept
@@ -140,50 +145,21 @@ namespace Tests
         return { ToFloat( InReadback[Offset] ), ToFloat( InReadback[Offset + 1ULL] ), ToFloat( InReadback[Offset + 2ULL] ) };
     }
 
+    [[nodiscard]] inline Maths::FVec3f ReadCenter ( const TSpan<const Byte> InReadback ) noexcept
+    {
+        return ReadPixelRgb( InReadback, TestExtentSize / 2U, TestExtentSize / 2U );
+    }
+
+    inline void CheckNear ( const Maths::FVec3f &InColor, const Maths::FVec3f &InExpected, const Float32 InTolerance )
+    {
+        LUMEN_CHECK( Maths::IsEqual( InColor.X, InExpected.X, InTolerance ) );
+        LUMEN_CHECK( Maths::IsEqual( InColor.Y, InExpected.Y, InTolerance ) );
+        LUMEN_CHECK( Maths::IsEqual( InColor.Z, InExpected.Z, InTolerance ) );
+    }
+
     [[nodiscard]] inline Float32 Luminance ( const Maths::FVec3f &InColor ) noexcept
     {
         return 0.2126F * InColor.X + 0.7152F * InColor.Y + 0.0722F * InColor.Z;
-    }
-
-    /** @brief Starts the renderer on the test device; a refusal fails the test with the reason the driver or the RHI gave. */
-    inline void
-    StartOrReport ( FRenderer &InOutRenderer, const TSharedRef<RHI::IRHIDevice> &InDevice, const FRendererDesc &InDesc )
-    {
-        const TExpected<void, FRendererError> Started = StartWithTestDevice( InOutRenderer, InDevice, InDesc );
-        LUMEN_CHECK_MSG( Started.HasValue(), Started ? FString{} : FString( Started.Error().Message ) );
-    }
-
-    /**
-     * INFO: Re-request the pending frame index on every poll: a still-running previous frame drops
-     *       the command (backpressure), so the fresh request is what re-arms the render thread's
-     *       completion probe. Serializing on LastConsumedFrame before requesting the next frame
-     *       would interlock both threads (the forward OpenGL test uses the same re-request shape).
-     */
-    inline void RenderTargetSamples ( FRenderer &InRenderer, const UInt64 InTargetSamples )
-    {
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + SampleWaitTimeoutSeconds;
-        UInt64 NextFrameIndex  = 1ULL;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            static_cast<void>( InRenderer.RequestRender( NextFrameIndex ) );
-            InRenderer.SwapStatusBuffers();
-            const FRenderFrameStatus &Status = InRenderer.GetStatus();
-            if ( Status.Result == ERenderFrameResult::RHIError or Status.Result == ERenderFrameResult::GraphError or
-                 Status.Result == ERenderFrameResult::CapacityExceeded )
-            {
-                break;
-            }
-            if ( Status.ExtensionFrameCount >= InTargetSamples and Status.ReadbackByteCount > 0ULL )
-            {
-                return;
-            }
-            if ( Status.LastConsumedFrame >= NextFrameIndex )
-            {
-                ++NextFrameIndex;
-            }
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        LUMEN_CHECK_MSG( false, "OpenGL path tracing samples did not complete in time." );
     }
 
     [[nodiscard]] inline TSharedRef<RHI::IRHIDevice> CreateOpenGLTestDevice ()
@@ -195,7 +171,7 @@ namespace Tests
         return *Device;
     }
 
-    /** @brief Loader of the Lumen/ tree packaged beside this test binary (build-time copy). */
+    /** @brief Loader of the Lumen/ tree packaged beside the running program (build-time copy). */
     [[nodiscard]] inline FShaderProgramLoader MakePackagedShaderLoader ()
     {
         const TOptional<Filesystem::FPath> ExecutableDirectory = Filesystem::GetExecutableDirectory();
@@ -208,27 +184,13 @@ namespace Tests
 
     /* */
 
-    /**
-     * INFO: The packaged Lumen/ tree sits beside this test binary (build-time copy). The loader
-     *       scans the programs directory, classifies stages by reflected bindings and compiles
-     *       them through FShaderCompiler — no shader filename is ever named in this file.
-     *       Compiled once and shared by every OpenGL test of this binary.
-     */
+    /** @brief Path tracing programs of the packaged Lumen/ tree, compiled once and shared by the whole program. */
     [[nodiscard]] inline const FRenderPathTracingShaderSet &GetPathTracingShaders ()
     {
         static const FRenderPathTracingShaderSet Shaders = [] () -> FRenderPathTracingShaderSet
         {
-            FShaderProgramLoader Loader = MakePackagedShaderLoader();
-            FPathTracingProgramDesc Program;
-            Program.Name                             = "PathTracing";
-            Program.ProgramsDirectory                = "Lumen/PathTracing/Programs";
-            const FPathTracingShaderSetResult Result = Loader.LoadPathTracingShaderSet( Program );
-            if ( not Result ) [[unlikely]]
-            {
-                FString Message = "Path tracing shader set failed to compile: ";
-                Message += Result.Error().Message;
-                LUMEN_CHECK_MSG( false, Message );
-            }
+            const FPathTracingShaderSetResult Result = MakePackagedShaderLoader().LoadPathTracingShaderSet();
+            LUMEN_CHECK_MSG( Result.HasValue(), Result ? FString{} : FString( Result.Error().Message ) );
             return **Result;
         }();
         return Shaders;
@@ -236,21 +198,13 @@ namespace Tests
 
     /* */
 
-    /** @brief Raster programs of the packaged Lumen/ tree, compiled once and shared by every test of this binary. */
+    /** @brief Raster programs of the packaged Lumen/ tree, compiled once and shared by the whole program. */
     [[nodiscard]] inline const FRenderRasterShaderSet &GetRasterShaders ()
     {
         static const FRenderRasterShaderSet Shaders = [] () -> FRenderRasterShaderSet
         {
-            FShaderProgramLoader Loader = MakePackagedShaderLoader();
-            FRasterProgramDesc Program;
-            Program.Name                        = "Raster";
-            const FRasterShaderSetResult Result = Loader.LoadRasterShaderSet( Program );
-            if ( not Result ) [[unlikely]]
-            {
-                FString Message = "Raster shader set failed to compile: ";
-                Message += Result.Error().Message;
-                LUMEN_CHECK_MSG( false, Message );
-            }
+            const FRasterShaderSetResult Result = MakePackagedShaderLoader().LoadRasterShaderSet();
+            LUMEN_CHECK_MSG( Result.HasValue(), Result ? FString{} : FString( Result.Error().Message ) );
             return **Result;
         }();
         return Shaders;

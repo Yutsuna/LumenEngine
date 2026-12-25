@@ -36,12 +36,8 @@ namespace
 
     /* */
 
-    /**
-     * INFO: Vertex source whose LumenForward holds InMatrices mat4 members (64 bytes each);
-     *       zero matrices omits the block entirely.
-     */
-
-    [[nodiscard]] FString MakeVertexSource ( const UInt32 InMatrices ) noexcept
+    /** @brief Start of a stage whose LumenForward holds InMatrices mat4 members (64 bytes each); none omits the block. */
+    [[nodiscard]] FString MakeForwardPreamble ( const UInt32 InMatrices ) noexcept
     {
         FString Source = "#version 460 core\n";
         if ( InMatrices > 0U )
@@ -55,30 +51,23 @@ namespace
             }
             Source += "} Constants;\n";
         }
-        Source += "layout( location = 0 ) in vec3 InPosition;\n";
-        Source += "void main() { gl_Position = vec4( InPosition, 1.0 ); }\n";
         return Source;
+    }
+
+    /* */
+
+    [[nodiscard]] FString MakeVertexSource ( const UInt32 InMatrices ) noexcept
+    {
+        return MakeForwardPreamble( InMatrices ) + "layout( location = 0 ) in vec3 InPosition;\n"
+                                                   "void main() { gl_Position = vec4( InPosition, 1.0 ); }\n";
     }
 
     /* */
 
     [[nodiscard]] FString MakePixelSource ( const UInt32 InMatrices ) noexcept
     {
-        FString Source = "#version 460 core\n";
-        if ( InMatrices > 0U )
-        {
-            Source += "layout( std140, binding = 0 ) uniform LumenForward\n{\n";
-            for ( UInt32 Index = 0U; Index < InMatrices; ++Index )
-            {
-                Source += "    mat4 Mat";
-                Source += ToString( static_cast<UInt64>( Index ) );
-                Source += ";\n";
-            }
-            Source += "} Constants;\n";
-        }
-        Source += "layout( location = 0 ) out vec4 OutColor;\n";
-        Source += "void main() { OutColor = vec4( 1.0 ); }\n";
-        return Source;
+        return MakeForwardPreamble( InMatrices ) + "layout( location = 0 ) out vec4 OutColor;\n"
+                                                   "void main() { OutColor = vec4( 1.0 ); }\n";
     }
 
     /* */
@@ -902,7 +891,6 @@ namespace
     [[nodiscard]] FPathTracingProgramDesc MakePathTracingDesc ( const FStringView InDirectory ) noexcept
     {
         FPathTracingProgramDesc Desc;
-        Desc.Name              = "PathTracing";
         Desc.ProgramsDirectory = FString( InDirectory );
         return Desc;
     }
@@ -1012,7 +1000,7 @@ namespace
                                              "#pragma lumen_program Sky\n#pragma lumen_program ResolveSamples\n"
                                              "#pragma lumen_program Taa\n#pragma lumen_program Fxaa\n"
                                              "#pragma lumen_program EmitterLights\n#pragma lumen_program Refraction\n"
-                                             "#pragma lumen_program Transmission\n" };
+                                             "#pragma lumen_program Transmission\n#pragma lumen_program CloudShadow\n" };
     constexpr UInt32 RasterFrameVectors = FRenderRasterShaderSet::FrameBlockBytes / 16U;
 
     /* */
@@ -1039,7 +1027,6 @@ namespace
     [[nodiscard]] FRasterProgramDesc MakeRasterDesc () noexcept
     {
         FRasterProgramDesc Desc;
-        Desc.Name              = "Raster";
         Desc.ProgramsDirectory = "Programs";
         return Desc;
     }
@@ -1124,13 +1111,14 @@ LUMEN_TEST( ShaderProgramLoader, RasterSetEnforcesTheProgramContract )
 
 LUMEN_TEST( ShaderProgramLoader, EngineRasterSetLoadsFromTheRepositoryTree )
 {
-    /** INFO: The test working directory is the project root. */
+    /**
+     * INFO: The test working directory is the project root.
+     */
+
     FShaderProgramLoaderConfig Config;
     Config.SearchRoots = { "Source/Shaders/Private", "Source/Shaders/Public" };
     FShaderProgramLoader Loader( std::move( Config ) );
-    FRasterProgramDesc Desc;
-    Desc.Name                     = "Raster";
-    FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet( Desc );
+    const FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet();
     LUMEN_CHECK_MSG( Loaded.HasValue(), Loaded.HasValue() ? FString{} : Loaded.Error().Message );
     if ( Loaded )
     {

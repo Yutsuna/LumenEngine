@@ -10,6 +10,7 @@
 
 #pragma lumen_program SkyIrradiance
 
+#include <Lumen/Core/Constants.glsl>
 #include <Lumen/Geometry/Octahedral.glsl>
 #include <Lumen/Raster/Layout/FrameParams.glsl>
 #include <Lumen/Sampling/Hemisphere.glsl>
@@ -20,8 +21,6 @@ layout( binding = 0 ) uniform sampler2D CloudNoise;
 
 /** Directions averaged for each normal. */
 const int SkyIrradianceSamples = 128;
-/** Fraction of a turn between two successive directions: the golden ratio spreads them evenly. */
-const float SkyIrradianceTurn = 0.618034;
 
 layout( location = 0 ) out vec4 OutRadiance;
 
@@ -33,8 +32,8 @@ void main ()
     for ( int Sample = 0; Sample < SkyIrradianceSamples; Sample++ )
     {
         const float Order = float( Sample ) + 0.5;
-        const vec2 Point  = vec2( Order / float( SkyIrradianceSamples ), fract( Order * SkyIrradianceTurn ) );
+        const vec2 Point  = vec2( Order / float( SkyIrradianceSamples ), fract( Order * LUMEN_GOLDEN_RATIO ) );
         Radiance += SkyRadiance( vec3( 0.0 ), CosineHemisphereDirection( Normal, Point ), 0.0, 0.0 );
     }
-    OutRadiance = vec4( min( Radiance / float( SkyIrradianceSamples ), vec3( RasterMaxRadiance ) ), 1.0 );
+    OutRadiance = StoredRadiance( Radiance / float( SkyIrradianceSamples ) );
 }

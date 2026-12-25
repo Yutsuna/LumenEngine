@@ -130,8 +130,6 @@ Lumen::Lighting::FCloudParams BuildCloudParams ( const Lumen::FRenderEnvironment
         .Coverage   = InEnvironment.CloudCoverage,
         .WindOffset = InEnvironment.CloudWindOffset,
         .SeedOffset = static_cast<Lumen::Float32>( InEnvironment.CloudSeed ),
-        .PaddingA   = 0.0F,
-        .PaddingB   = 0.0F,
     };
 }
 
@@ -192,8 +190,15 @@ Lumen::Float32 Lumen::Lighting::EstimateEnvironmentExposure ( const FEnvironment
 
 /* */
 
-Lumen::Float32 Lumen::Lighting::ResolveExposure ( const FImageSettings &InImage,
-                                                  const FEnvironmentParams &InEnvironment ) noexcept
+Lumen::Lighting::FResolveParams Lumen::Lighting::BuildResolveParams ( const FImageSettings &InImage,
+                                                                      const FEnvironmentParams &InEnvironment,
+                                                                      const RHI::FRHIExtent3D &InInternalExtent,
+                                                                      const RHI::FRHIExtent3D &InOutputExtent ) noexcept
 {
-    return InImage.Exposure * ( InImage.bAutoExposure ? EstimateEnvironmentExposure( InEnvironment ) : 1.0F );
+    return FResolveParams{
+        .InternalExtentX = static_cast<Float32>( InInternalExtent.Width ),
+        .InternalExtentY = static_cast<Float32>( InInternalExtent.Height ),
+        .RenderScale     = static_cast<Float32>( InInternalExtent.Width ) / static_cast<Float32>( InOutputExtent.Width ),
+        .Exposure        = InImage.Exposure * ( InImage.bAutoExposure ? EstimateEnvironmentExposure( InEnvironment ) : 1.0F ),
+    };
 }

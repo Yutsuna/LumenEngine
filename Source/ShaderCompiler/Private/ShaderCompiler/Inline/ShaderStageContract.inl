@@ -1,6 +1,6 @@
 /**
  * @file ShaderStageContract.inl
- * @brief Implements the slot check of a stage's resources.
+ * @brief Implements the generic checks of a stage's resources.
  */
 
 #pragma once
@@ -11,6 +11,17 @@
 /**
  * Public
  */
+
+template <typename TProgramDesc>
+Lumen::FInlineBlockContract Lumen::MakeInlineBlockContract ( const TProgramDesc &InDesc, const UInt32 InMinBytes ) noexcept
+{
+    return { .Name     = InDesc.InlineBlockName,
+             .Instance = InDesc.InlineBlockInstance,
+             .Binding  = InDesc.InlineBlockBinding,
+             .MinBytes = InMinBytes };
+}
+
+/* */
 
 template <typename BindingType>
 Lumen::FShaderCompileStatus Lumen::ValidateStageSlots ( const FShaderProgramSubject &InProgram,

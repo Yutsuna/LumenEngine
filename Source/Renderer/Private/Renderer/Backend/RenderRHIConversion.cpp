@@ -12,6 +12,7 @@
 #include <RHI/Shaders/RHIShaderDesc.hpp>
 #include <String/StringUtils.hpp>
 
+#include <format>
 #include <utility>
 
 /**
@@ -579,4 +580,46 @@ Lumen::CreateRHIShader ( RHI::IRHIDevice &InDevice, const FRenderShaderDesc &InD
         Desc.Reflection.Bindings.push_back( { .Slot = 0U, .Kind = BindingKind, .Stages = Desc.Stage } );
     }
     return InDevice.CreateShader( Desc );
+}
+
+/* */
+
+Lumen::TRHIConversion<Lumen::FRHIGraphicsStages> Lumen::CreateRHIGraphicsStages ( RHI::IRHIDevice &InDevice,
+                                                                                  const FRenderShaderSet &InShaders ) noexcept
+{
+    LUMEN_EXPECT( Vertex, CreateRHIShader( InDevice, { .Stage               = ERenderShaderStage::Vertex,
+                                                       .Format              = InShaders.Format,
+                                                       .EntryPoint          = InShaders.VertexEntryPoint,
+                                                       .Bytecode            = InShaders.VertexBytecode,
+                                                       .InlineConstantBytes = InShaders.InlineConstantBytes } ) );
+    LUMEN_EXPECT( Pixel, CreateRHIShader( InDevice, { .Stage               = ERenderShaderStage::Pixel,
+                                                      .Format              = InShaders.Format,
+                                                      .EntryPoint          = InShaders.PixelEntryPoint,
+                                                      .Bytecode            = InShaders.PixelBytecode,
+                                                      .InlineConstantBytes = InShaders.InlineConstantBytes } ) );
+    return FRHIGraphicsStages{ .Vertex = std::move( Vertex ), .Pixel = std::move( Pixel ) };
+}
+
+/* */
+
+Lumen::TRHIConversion<void> Lumen::CheckShaderSupport ( const RHI::IRHIDevice &InDevice,
+                                                        const ERenderShaderFormat InFormat,
+                                                        const USize InInlineConstantBytes,
+                                                        const FStringView InSubject ) noexcept
+{
+    LUMEN_EXPECT( ShaderFormat, ToRHI( InFormat ) );
+    if ( not InDevice.GetCapabilities().Supports( ShaderFormat ) ) [[unlikely]]
+    {
+        return MakeUnexpected( RHI::MakeRHIUnsupported(
+            RHI::ERHIErrorCondition::Capability,
+            std::format( "Active RHI device does not support the shader format of the {}.", InSubject ) ) );
+    }
+    if ( InDevice.GetLimits().MaxInlineConstantBytes < InInlineConstantBytes ) [[unlikely]]
+    {
+        return MakeUnexpected(
+            RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Capability,
+                                     std::format( "Active RHI device cannot hold the {} inline constant bytes of the {}.",
+                                                  InInlineConstantBytes, InSubject ) ) );
+    }
+    return {};
 }

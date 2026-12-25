@@ -54,7 +54,8 @@ struct FSkyParams
 
 /**
  * @struct FCloudParams
- * @brief Single analytic cloud layer. Altitude and Thickness are metres, WindOffset is metres of drift.
+ * @brief Single analytic cloud layer. Altitude and Thickness are metres, WindOffset is metres of drift. ShadowWeight is read
+ *        by the technique that keeps the shadow of the layer in a texture: the weight of the new one over the one kept.
  */
 struct FCloudParams
 {
@@ -64,8 +65,8 @@ struct FCloudParams
     float Coverage;
     float WindOffset;
     float SeedOffset;
-    float PaddingA;
-    float PaddingB;
+    float ShadowWeight;
+    float PaddingShadow;
 };
 
 /**
