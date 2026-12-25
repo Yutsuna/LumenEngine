@@ -5,11 +5,12 @@
 
 #include <Tests/UnitTest.hpp>
 
-#include <Filesystem/MemoryFileSystem.hpp>
+#include <Functional/Shader/TriangleProgram.hpp>
+
+#include <Functional/Renderer/RendererServiceProbes.hpp>
 
 #include <Engine/EngineRuntime.hpp>
 #include <Engine/Modules/EngineRendererModule.hpp>
-#include <Engine/Modules/EngineShaderModule.hpp>
 
 #include <Memory/SharedPtr.hpp>
 #include <Templates/Vector.hpp>
@@ -17,36 +18,10 @@
 namespace Lumen
 {
 
+using namespace Tests;
+
 namespace
 {
-
-    [[nodiscard]] FString TriangleVertexText () noexcept
-    {
-        return "#version 460 core\n"
-               "layout( std140, binding = 0 ) uniform LumenForward\n"
-               "{\n"
-               "    mat4 View;\n"
-               "    mat4 Projection;\n"
-               "    mat4 World;\n"
-               "} Frame;\n"
-               "layout( location = 0 ) in vec3 InPosition;\n"
-               "layout( location = 1 ) in vec3 InColor;\n"
-               "layout( location = 0 ) out vec3 Color;\n"
-               "void main() { gl_Position = Frame.Projection * Frame.View * Frame.World * vec4( InPosition, 1.0 ); Color = "
-               "InColor; }\n";
-    }
-
-    /* */
-
-    [[nodiscard]] FString TrianglePixelText () noexcept
-    {
-        return "#version 460 core\n"
-               "layout( location = 0 ) in vec3 Color;\n"
-               "layout( location = 0 ) out vec4 OutColor;\n"
-               "void main() { OutColor = vec4( Color, 1.0 ); }\n";
-    }
-
-    /* */
 
     /**
      * @brief Caller probe loading programs under one fixed module identity.
@@ -74,47 +49,12 @@ namespace
         }
     };
 
-    /* */
-
-    [[nodiscard]] Runtime::FEngineShaderModule::FConfig
-    MakeProviderConfig ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem ) noexcept
-    {
-        Runtime::FEngineShaderModule::FConfig Config;
-        Config.FileSystem  = StaticCastSharedPtr<Filesystem::IFileSystem>( InFileSystem );
-        Config.SearchRoots = { "Shaders" };
-        return Config;
-    }
-
-    /* */
-
-    [[nodiscard]] FShaderManifest MakeTriangleManifest () noexcept
-    {
-        FShaderManifest Manifest;
-        Manifest.OwnerModule = "TriangleGame";
-        Manifest.Entries.push_back( FShaderManifestEntry{
-            .Name = "Triangle", .VertexFile = "TriangleGame/Triangle.vert", .PixelFile = "TriangleGame/Triangle.frag" } );
-        return Manifest;
-    }
-
-    /* */
-
-    void AddTriangleFiles ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem ) noexcept
-    {
-        InFileSystem->AddFile( "Shaders/TriangleGame/Triangle.vert", TriangleVertexText() );
-        InFileSystem->AddFile( "Shaders/TriangleGame/Triangle.frag", TrianglePixelText() );
-    }
-
 } // namespace
 
 LUMEN_TEST( FEngineShaderModule_Load, LoadsProgramInCallerScope )
 {
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule Provider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     FShaderCallerProbe Probe( Bus, "TriangleGame" );
     const auto Loaded = Probe.Load( "Triangle" );
@@ -128,12 +68,7 @@ LUMEN_TEST( FEngineShaderModule_Load, LoadsProgramInCallerScope )
 LUMEN_TEST( FEngineShaderModule_Load, QualifiedNameLoadsFromOtherScope )
 {
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule Provider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     FShaderCallerProbe Probe( Bus, "OtherGame" );
     LUMEN_CHECK_HAS_VALUE( Probe.Load( "TriangleGame/Triangle" ) );
@@ -142,12 +77,7 @@ LUMEN_TEST( FEngineShaderModule_Load, QualifiedNameLoadsFromOtherScope )
 LUMEN_TEST( FEngineShaderModule_Load, CallerLessRequestIsRejectedPrecisely )
 {
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule Provider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     const auto Reply = Bus.Request( Topics::Shader::Load, FString( "Triangle" ) );
     LUMEN_CHECK_HAS_VALUE( Reply );
@@ -165,12 +95,7 @@ LUMEN_TEST( FEngineShaderModule_Load, CallerLessRequestIsRejectedPrecisely )
 LUMEN_TEST( FEngineShaderModule_Load, UnknownProgramNamesItsScopedKey )
 {
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule Provider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     FShaderCallerProbe Probe( Bus, "OtherGame" );
     const auto Loaded = Probe.Load( "Nope" );
@@ -184,12 +109,7 @@ LUMEN_TEST( FEngineShaderModule_Load, UnknownProgramNamesItsScopedKey )
 LUMEN_TEST( FEngineShaderModule_Load, SecondLoadReturnsTheSharedSet )
 {
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule Provider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( Provider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     FShaderCallerProbe Probe( Bus, "TriangleGame" );
     const auto First  = Probe.Load( "Triangle" );
@@ -320,12 +240,7 @@ LUMEN_TEST( FEngineRendererModule_Material, ResolvesShaderInCallerScope )
      */
 
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     Runtime::FEngineConfig Config;
     Runtime::FEngineRendererModule RendererProvider( Bus, Config );
@@ -342,14 +257,7 @@ LUMEN_TEST( FEngineRendererModule_Material, ResolvesShaderInCallerScope )
         LUMEN_CHECK_EQ( ( **Created ).GetId(), FRenderMaterialId{ 1ULL } );
     }
 
-    static constexpr Maths::FVec3f Positions[] = {
-        Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
-        Maths::FVec3f( -0.62F, -0.45F, 0.0F ),
-        Maths::FVec3f( 0.62F, -0.45F, 0.0F ),
-    };
-    static constexpr UInt32 Indices[] = { 0U, 1U, 2U };
-    const auto Geometry =
-        Bus.Request( Topics::Renderer::CreateGeometry, FGeometryDesc{ .Positions = { Positions }, .Indices = { Indices } } );
+    const auto Geometry = Bus.Request( Topics::Renderer::CreateGeometry, MakeTriangleGeometry() );
     LUMEN_CHECK_HAS_VALUE( Geometry );
     LUMEN_CHECK_HAS_VALUE( *Geometry );
     if ( Geometry and *Geometry )
@@ -361,12 +269,7 @@ LUMEN_TEST( FEngineRendererModule_Material, ResolvesShaderInCallerScope )
 LUMEN_TEST( FEngineRendererModule_Material, QualifiedNameLoadsWithoutCaller )
 {
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     Runtime::FEngineConfig Config;
     Runtime::FEngineRendererModule RendererProvider( Bus, Config );
@@ -381,12 +284,7 @@ LUMEN_TEST( FEngineRendererModule_Material, QualifiedNameLoadsWithoutCaller )
 LUMEN_TEST( FEngineRendererModule_Material, CallerLessUnqualifiedIsRejectedPrecisely )
 {
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     Runtime::FEngineConfig Config;
     Runtime::FEngineRendererModule RendererProvider( Bus, Config );
@@ -411,12 +309,7 @@ LUMEN_TEST( FEngineRendererModule_Material, UnknownProgramNamesScopedKeyAndConsu
      */
 
     Runtime::FEngineBus Bus;
-    TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeShared<Filesystem::FMemoryFileSystem>();
-    AddTriangleFiles( FileSystem );
-
-    Runtime::FEngineShaderModule ShaderProvider( Bus, MakeProviderConfig( FileSystem ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.AddManifest( MakeTriangleManifest() ) );
-    LUMEN_CHECK_HAS_VALUE( ShaderProvider.OnStart() );
+    FTriangleShaderService Shaders( Bus );
 
     Runtime::FEngineConfig Config;
     Runtime::FEngineRendererModule RendererProvider( Bus, Config );
