@@ -31,7 +31,9 @@ Lumen::RHIOpenGL::FOpenGLTextureView::Create ( TSharedRef<FOpenGLDeviceContext> 
         MakeShared<FOpenGLTextureView>( static_cast<TSharedRef<FOpenGLDeviceContext> &&>( InContext ), InDesc, InId );
 
     const RHI::FRHITextureDesc &ParentDesc = ( *Parent )->GetDesc();
-    /** INFO: A one layer texture is not an array for GL: an array view of it needs a view of its own. */
+    /**
+     * INFO: A one layer texture is not an array for GL: an array view of it needs a view of its own.
+     */
     const Bool bSameShape =
         InDesc.Type != RHI::ERHITextureViewType::Texture2DArray or ( *Parent )->GetTarget() == GlTexture2DArray;
     const Bool bFullRange = bSameShape and InDesc.Range.BaseMip == 0U and InDesc.Range.MipCount == ParentDesc.MipCount and
@@ -79,7 +81,9 @@ Lumen::RHIOpenGL::FOpenGLTextureView::Create ( TSharedRef<FOpenGLDeviceContext> 
     const RHI::FRHIExpected Created  = View->Context->GetExecutor()->ExecuteOnGLThread(
         [&Dispatch, &NativeView, &NativeError, ViewTarget, SourceTexture, InternalFormat, &InDesc] () noexcept
     {
-        /** INFO: glTextureView takes a name that has no target yet, which glCreateTextures would give it. */
+        /**
+         * INFO: glTextureView takes a name that has no target yet, which glCreateTextures would give it.
+         */
         Dispatch.GenTextures( 1, &NativeView );
         if ( NativeView == 0U )
         {
