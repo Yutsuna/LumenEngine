@@ -3,26 +3,23 @@
  * @brief Integration coverage for ordered post features and the extended extension API.
  */
 
+#include <Integration/Frame/NullSceneProbes.hpp>
 #include <Integration/Frame/PostFeatureHarness.hpp>
 #include <Integration/Frame/PostFeatureProbes.hpp>
 
-#include <Device/RHIConformanceDeviceFactory.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
 {
+
+using namespace Tests;
 
 namespace
 {
 
     LUMEN_INTEGRATION_TEST( FPostFeature_Null, StartFeaturesRecordInOrderAfterEveryFrame )
     {
-        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
@@ -34,14 +31,14 @@ namespace
         const TSharedPtr<FOrderProbePostFeature> Middle = MakeShared<FOrderProbePostFeature>( 2, Log );
         const TSharedPtr<FOrderProbePostFeature> Tied   = MakeShared<FOrderProbePostFeature>( 4, Log );
 
-        FRendererDesc Desc = MakeDesc( Stream, ERendererBackend::Null, 16U );
+        FRendererDesc Desc = MakeNullDesc( Stream, 16U );
         Desc.PostFeatures.push_back( MakePost( "Late", 30, StaticCastSharedPtr<IRenderFeature>( Late ) ) );
         Desc.PostFeatures.push_back( MakePost( "Early", 10, StaticCastSharedPtr<IRenderFeature>( Early ) ) );
         Desc.PostFeatures.push_back( MakePost( "Middle", 20, StaticCastSharedPtr<IRenderFeature>( Middle ) ) );
         Desc.PostFeatures.push_back( MakePost( "Tied", 20, StaticCastSharedPtr<IRenderFeature>( Tied ) ) );
 
         FRenderer Renderer;
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
         RequestFrame( Renderer );
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { 8U, 8U, 1U } ) );
         RequestFrame( Renderer );
@@ -59,12 +56,7 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FPostFeature_Null, RuntimeAddAndRemoveTakeEffectOnTheNextFrames )
     {
-        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
@@ -74,11 +66,11 @@ namespace
         const TSharedPtr<FOrderProbePostFeature> Base  = MakeShared<FOrderProbePostFeature>( 1, Log );
         const TSharedPtr<FOrderProbePostFeature> Added = MakeShared<FOrderProbePostFeature>( 2, Log );
 
-        FRendererDesc Desc = MakeDesc( Stream, ERendererBackend::Null, 16U );
+        FRendererDesc Desc = MakeNullDesc( Stream, 16U );
         Desc.PostFeatures.push_back( MakePost( "Base", 10, StaticCastSharedPtr<IRenderFeature>( Base ) ) );
 
         FRenderer Renderer;
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
         LUMEN_CHECK_HAS_VALUE(
             Renderer.RequestAddPostFeature( MakePost( "Added", 5, StaticCastSharedPtr<IRenderFeature>( Added ) ) ) );
         RequestFrame( Renderer );
@@ -109,12 +101,7 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FPostFeature_Null, DuplicateNameAndFailedInitializeAreReportedAndNotAdded )
     {
-        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
@@ -126,11 +113,11 @@ namespace
         const TSharedPtr<FOrderProbePostFeature> Failing   = MakeShared<FOrderProbePostFeature>( 3, Log );
         Failing->bFailInitialize                           = true;
 
-        FRendererDesc Desc = MakeDesc( Stream, ERendererBackend::Null, 16U );
+        FRendererDesc Desc = MakeNullDesc( Stream, 16U );
         Desc.PostFeatures.push_back( MakePost( "Base", 10, StaticCastSharedPtr<IRenderFeature>( Base ) ) );
 
         FRenderer Renderer;
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
         LUMEN_CHECK_HAS_ERROR(
             Renderer.RequestAddPostFeature( MakePost( "", 0, StaticCastSharedPtr<IRenderFeature>( Duplicate ) ) ) );
         LUMEN_CHECK_HAS_ERROR( Renderer.RequestAddPostFeature( MakePost( "Null", 0, {} ) ) );
@@ -156,12 +143,7 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FPostFeature_Null, RecordFailureNamesTheFeature )
     {
-        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
@@ -171,23 +153,16 @@ namespace
         const TSharedPtr<FOrderProbePostFeature> Broken = MakeShared<FOrderProbePostFeature>( 1, Log );
         Broken->bFailRecord                             = true;
 
-        FRendererDesc Desc = MakeDesc( Stream, ERendererBackend::Null, 16U );
+        FRendererDesc Desc = MakeNullDesc( Stream, 16U );
         Desc.PostFeatures.push_back( MakePost( "Broken", 0, StaticCastSharedPtr<IRenderFeature>( Broken ) ) );
 
         FRenderer Renderer;
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
         RequestFrame( Renderer );
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 2.0;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
+        WaitForStatus( Renderer, [] ( const FRenderFrameStatus &InStatus ) noexcept -> Bool
         {
-            Renderer.SwapStatusBuffers();
-            if ( Renderer.GetStatus().Result == ERenderFrameResult::RHIError )
-            {
-                break;
-            }
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::RHIError );
+            return InStatus.Result == ERenderFrameResult::RHIError;
+        } );
         const TOptional<FRendererError> &Error = Renderer.GetLastError();
         LUMEN_CHECK_TRUE( Error.HasValue() );
         if ( Error )
@@ -201,23 +176,18 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FPostFeature_Null, QuadFeatureRecordsEveryExtendedEncoderCall )
     {
-        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_HAS_VALUE( Extractor.Publish( { .WorldId = 92005ULL, .FrameIndex = 1ULL } ) );
 
         const TSharedPtr<FQuadPostFeature> Quad = MakeShared<FQuadPostFeature>( ERenderShaderFormat::Null );
-        FRendererDesc Desc                      = MakeDesc( Stream, ERendererBackend::Null, 16U );
+        FRendererDesc Desc                      = MakeNullDesc( Stream, 16U );
         Desc.PostFeatures.push_back( MakePost( "Quad", 0, StaticCastSharedPtr<IRenderFeature>( Quad ) ) );
 
         FRenderer Renderer;
-        const auto Started = StartWithTestDevice( Renderer, *Device, Desc );
+        const auto Started = StartWithTestDevice( Renderer, Device, Desc );
         LUMEN_CHECK_MSG( Started.HasValue(), Started ? "" : Started.Error().Message.c_str() );
         RequestFrame( Renderer );
         RequestFrame( Renderer );

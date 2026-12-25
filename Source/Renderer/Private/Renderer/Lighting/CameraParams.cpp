@@ -134,34 +134,35 @@ FProjectionParams ExtractProjectionParams ( const Lumen::Maths::FMat4x4f &InProj
  * Public
  */
 
-Lumen::Float32 Lumen::Lighting::ExtractNearPlane ( const FRenderCameraRecord *InCamera ) noexcept
+Lumen::FRenderCameraRecord Lumen::Lighting::ResolveCamera ( const FRenderSnapshotView &InSnapshot ) noexcept
 {
-    if ( InCamera == nullptr )
-    {
-        return DefaultNearPlane;
-    }
-    /** INFO: A perspective of depth [-w, w] has z row ( 0, 0, A, B ) with near = B / ( A - 1 ). */
-    const Float32 Near = InCamera->Projection( 2ULL, 3ULL ) / ( InCamera->Projection( 2ULL, 2ULL ) - 1.0F );
+    const FRenderCameraRecord *const Camera = InSnapshot.FindActiveCamera();
+    return Camera != nullptr ? *Camera : FRenderCameraRecord{};
+}
+
+/* */
+
+Lumen::Float32 Lumen::Lighting::ExtractNearPlane ( const FRenderCameraRecord &InCamera ) noexcept
+{
+    /**
+     * INFO: A perspective of depth [-w, w] has z row ( 0, 0, A, B ) with near = B / ( A - 1 ).
+     */
+
+    const Float32 Near = InCamera.Projection( 2ULL, 3ULL ) / ( InCamera.Projection( 2ULL, 2ULL ) - 1.0F );
     return Maths::IsFinite( Near ) and Near > 0.0F ? Near : DefaultNearPlane;
 }
 
 /* */
 
-Lumen::Lighting::FCameraParams Lumen::Lighting::ExtractCameraParams ( const FRenderCameraRecord *InCamera,
-                                                                      const Float32 InFallbackAspect ) noexcept
+Lumen::Lighting::FCameraParams Lumen::Lighting::ExtractCameraParams ( const FRenderCameraRecord &InCamera,
+                                                                      const RHI::FRHIExtent3D &InOutputExtent ) noexcept
 {
-    /**
-     * INFO: A missing camera snapshot falls back to identity view/projection (default camera at the
-     *       origin looking down -Z), so callers never need a null branch of their own.
-     */
-
-    const Maths::FMat4x4f View               = InCamera != nullptr ? InCamera->View : Maths::FMat4x4f::Identity();
-    const Maths::FMat4x4f Projection         = InCamera != nullptr ? InCamera->Projection : Maths::FMat4x4f::Identity();
-    const FCameraBasis Basis                 = ExtractCameraBasis( View );
-    const FProjectionParams ProjectionParams = ExtractProjectionParams( Projection, InFallbackAspect );
+    const Float32 OutputAspect = static_cast<Float32>( InOutputExtent.Width ) / static_cast<Float32>( InOutputExtent.Height );
+    const FCameraBasis Basis   = ExtractCameraBasis( InCamera.View );
+    const FProjectionParams ProjectionParams = ExtractProjectionParams( InCamera.Projection, OutputAspect );
 
     return FCameraParams{
-        .Position     = ExtractCameraPosition( View, Basis.Right, Basis.Up, Basis.Forward ),
+        .Position     = ExtractCameraPosition( InCamera.View, Basis.Right, Basis.Up, Basis.Forward ),
         .TanHalfFovY  = ProjectionParams.TanHalfFovY,
         .Forward      = Basis.Forward,
         .AspectRatio  = ProjectionParams.AspectRatio,

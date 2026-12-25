@@ -96,22 +96,35 @@ Lumen::CreateTextureSet ( RHI::IRHIDevice &InDevice,
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::RecordFullscreenDraw ( RHI::IRHICommandList &InCommandList,
-                              const RHI::FRHIRenderingDesc &InRendering,
-                              const TSharedRef<RHI::IRHIPipeline> &InPipeline,
-                              const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
-                              const TSpan<const Byte> InConstants ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::RecordFullscreenDraw ( RHI::IRHICommandList &InCommandList,
+                                                                            const RHI::FRHIRenderingDesc &InRendering,
+                                                                            const FFullscreenDraw &InDraw ) noexcept
 {
     LUMEN_TRY( InCommandList.BeginRendering( InRendering ) );
-    LUMEN_TRY( InCommandList.SetPipeline( InPipeline ) );
-    if ( InBindingSet )
+    LUMEN_TRY( InCommandList.SetPipeline( InDraw.Pipeline ) );
+    if ( InDraw.Textures != nullptr )
     {
-        LUMEN_TRY( InCommandList.SetBindingSet( 0U, *InBindingSet ) );
+        LUMEN_TRY( InCommandList.SetBindingSet( InDraw.TextureSetIndex, *InDraw.Textures ) );
     }
-    LUMEN_TRY( InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, InConstants ) );
+    LUMEN_TRY( InCommandList.SetInlineConstants( InDraw.ConstantStages, 0U, InDraw.Constants ) );
     LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
     LUMEN_TRY( InCommandList.EndRendering() );
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::RecordFrameTargetDraw ( RHI::IRHICommandList &InCommandList,
+                                                                             const FRenderFrameInput &InFrame,
+                                                                             FRenderBarrierCache &InOutBarriers,
+                                                                             RHI::FRHIRenderingDesc &InOutRendering,
+                                                                             const FFullscreenDraw &InDraw ) noexcept
+{
+    LUMEN_EXPECT( Plan, InOutBarriers.GetOrResolve( InFrame.Texture ) );
+    LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::BeforePass, InCommandList ) );
+    SetRenderingTarget( InOutRendering, InFrame.View, InFrame.Extent, InFrame.Clear );
+    LUMEN_TRY( RecordFullscreenDraw( InCommandList, InOutRendering, InDraw ) );
+    LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) );
     return {};
 }
 

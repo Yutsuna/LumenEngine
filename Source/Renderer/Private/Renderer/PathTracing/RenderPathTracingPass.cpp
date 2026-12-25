@@ -6,24 +6,15 @@
 #include <Renderer/PathTracing/RenderPathTracingPass.hpp>
 
 #include <RHI/Commands/IRHICommandList.hpp>
-#include <RHI/Commands/RHIDrawArguments.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 
 #include <Renderer/Execution/RenderErrorConversion.hpp>
+#include <Renderer/Execution/RenderPassTargets.hpp>
 #include <Renderer/Lighting/CameraParams.hpp>
 #include <Renderer/Lighting/EnvironmentParams.hpp>
 #include <Renderer/PathTracing/PathTracingFrameRecorder.hpp>
 
 #include <utility>
-
-/**
- * Private
- */
-
-namespace
-{
-
-} // namespace
 
 /**
  * Public
@@ -180,19 +171,17 @@ Lumen::PathTracing::FPTFramePlan Lumen::FRenderPathTracingPass::PlanFrame ( cons
                                                                             const FRenderEnvironment &InEnvironment,
                                                                             const Bool bInSceneChanged ) noexcept
 {
-    const FRenderCameraRecord *ActiveCamera = InFrame.Snapshot.FindActiveCamera();
+    const FRenderCameraRecord Camera = Lighting::ResolveCamera( InFrame.Snapshot );
     const PathTracing::FPTViewKey ViewKey{
-        .bHasActiveCamera      = ActiveCamera != nullptr,
-        .View                  = ActiveCamera != nullptr ? ActiveCamera->View : Maths::FMat4x4f::Identity(),
-        .Projection            = ActiveCamera != nullptr ? ActiveCamera->Projection : Maths::FMat4x4f::Identity(),
+        .bHasActiveCamera      = InFrame.Snapshot.FindActiveCamera() != nullptr,
+        .View                  = Camera.View,
+        .Projection            = Camera.Projection,
         .EnvironmentGeneration = InEnvironment.Generation,
         .InternalExtent        = Targets.GetInternalExtent(),
         .Settings              = Settings.PathTracing,
         .SkyOverride           = UniformSkyOverride,
     };
-    const Float32 OutputAspect = static_cast<Float32>( InFrame.Extent.Width ) / static_cast<Float32>( InFrame.Extent.Height );
-    const Lighting::FCameraParams Camera = Lighting::ExtractCameraParams( ActiveCamera, OutputAspect );
-    return Accumulation.Plan( ViewKey, Camera, bInSceneChanged );
+    return Accumulation.Plan( ViewKey, Lighting::ExtractCameraParams( Camera, InFrame.Extent ), bInSceneChanged );
 }
 
 /* */
@@ -203,10 +192,8 @@ Lumen::FRenderPathTracingPass::BuildFrameParams ( const FRenderFrameInput &InFra
                                                   const PathTracing::FPTFramePlan &InPlan ) const noexcept
 {
     const Lighting::FEnvironmentParams EnvParams = Lighting::BuildEnvironmentParams( InEnvironment, UniformSkyOverride );
-    const RHI::FRHIExtent3D &InternalExtent      = Targets.GetInternalExtent();
     const PathTracing::FPTSceneCounts &Counts    = SceneResources.GetCounts();
     const FPathTracingDesc &Integrator           = Settings.PathTracing;
-    const Float32 Exposure                       = Lighting::ResolveExposure( Settings.Image, EnvParams );
 
     return PathTracing::FPTFrameParams{
         .Camera = InPlan.Camera,
@@ -233,13 +220,7 @@ Lumen::FRenderPathTracingPass::BuildFrameParams ( const FRenderFrameInput &InFra
                 .MaxRadiance          = Integrator.MaxRadiance,
                 .EmissivePower        = Counts.EmissivePower,
             },
-        .Resolve =
-            {
-                .InternalExtentX = static_cast<Float32>( InternalExtent.Width ),
-                .InternalExtentY = static_cast<Float32>( InternalExtent.Height ),
-                .RenderScale     = static_cast<Float32>( InternalExtent.Width ) / static_cast<Float32>( InFrame.Extent.Width ),
-                .Exposure        = Exposure,
-            },
+        .Resolve = Lighting::BuildResolveParams( Settings.Image, EnvParams, Targets.GetInternalExtent(), InFrame.Extent ),
         .Denoise = { .LuminanceSigma = Integrator.Denoise.LuminanceSigma },
         .Slots   = InPlan.Slots,
         .Sampling =
@@ -265,18 +246,11 @@ Lumen::FRenderPathTracingPass::RecordPresent ( RHI::IRHICommandList &InCommandLi
     const EPTTarget Sampled[] = { PathTracing::SelectOfPair( EPTTarget::Lighting0, InImageIndex ), EPTTarget::Albedo };
     LUMEN_TRY( Targets.PrepareFor( InCommandList, Sampled, {} ) );
 
-    LUMEN_EXPECT( Plan, BarrierCache.GetOrResolve( InFrame.Texture ) );
-    LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::BeforePass, InCommandList ) );
-    RenderingDesc.ColorAttachments.resize( 1ULL );
-    SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
-    LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
-    LUMEN_TRY( InCommandList.SetPipeline( Pipelines.GetPresent() ) );
-    LUMEN_TRY( InCommandList.SetBindingSet( PathTracing::TargetBindingSetIndex, Targets.GetBindingSet( PathTracing::SelectOfPair(
-                                                                                    EPTBindingSet::Trace0, InImageIndex ) ) ) );
-    LUMEN_TRY( InCommandList.SetInlineConstants(
-        PathTracing::FrameParamStages, 0U, { reinterpret_cast<const Byte *>( &InFrameParams ), sizeof( InFrameParams ) } ) );
-    LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
-    LUMEN_TRY( InCommandList.EndRendering() );
-    LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) );
-    return {};
+    return RecordFrameTargetDraw(
+        InCommandList, InFrame, BarrierCache, RenderingDesc,
+        { .Pipeline        = Pipelines.GetPresent(),
+          .Textures        = &Targets.GetBindingSet( PathTracing::SelectOfPair( EPTBindingSet::Trace0, InImageIndex ) ),
+          .Constants       = AsBytes( &InFrameParams, 1ULL ),
+          .TextureSetIndex = PathTracing::TargetBindingSetIndex,
+          .ConstantStages  = PathTracing::FrameParamStages } );
 }

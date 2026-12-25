@@ -3,17 +3,14 @@
  * @brief Headless OpenGL image tests of the raster pass of the Surface materials.
  */
 
-#include <Renderer/Execution/RendererSession.hpp>
-
-#include <Algo/Any.hpp>
-#include <Integration/Frame/ForwardTestShaders.hpp>
-#include <Integration/Frame/OpenGLSceneProbes.hpp>
+#include <Integration/Frame/OpenGLSceneSession.hpp>
 #include <Integration/Frame/PostFeatureProbes.hpp>
 
-#include <Rendering/RenderSnapshotStream.hpp>
-#include <Rendering/SceneExtractor.hpp>
+#include <Algo/Any.hpp>
 #include <Templates/Optional.hpp>
 #include <Templates/Pair.hpp>
+#include <Templates/Vector.hpp>
+#include <Tests/UnitTest.hpp>
 
 namespace Lumen
 {
@@ -26,59 +23,24 @@ namespace
 {
 
     /**
-     * @struct FRasterObject
-     * @brief One drawn mesh, placed along the vertical axis; without a surface it takes the triangle test shaders.
-     */
-    struct FRasterObject final
-    {
-        FSimpleMeshData Mesh;
-        Maths::FVec3f Position{};
-        TOptional<FSurfaceDesc> Surface{};
-        Float32 Yaw = 0.0F; /**< Turn around the vertical axis, in radians. */
-    };
-
-    /**
      * @struct FRasterScene
-     * @brief A frame to draw: its objects, its camera and its light. No override keeps the sky of the environment.
+     * @brief A scene to draw, with what changes on the way before its image is read back.
      */
-    struct FRasterScene final
+    struct FRasterScene final : FScene
     {
-        TVector<FRasterObject> Objects;
-        Maths::FVec3f CameraPosition{ 0.0F, 3.0F, 0.0F };
-        Maths::FVec3f CameraTarget{ 0.0F, 0.0F, 0.01F };
-        FRenderEnvironment Environment{};
-        TOptional<Maths::FVec3f> UniformSky{ Maths::FVec3f{ 0.0F } };
-        Float32 RenderScale = 1.0F;
-        FShadowSettings Shadows{};
-        /** Shadow settings requested while the renderer runs, after its first frames. */
-        TOptional<FShadowSettings> LiveShadows{};
-        /** Side the renderer starts at; it is then resized to the test extent. */
-        UInt32 StartSide = TestExtentSize;
-        FAntiAliasingSettings AntiAliasing{};
-        /** Anti-aliasing requested while the renderer runs, after its first frames. */
-        TOptional<FAntiAliasingSettings> LiveAntiAliasing{};
+        FRenderSettings Settings{};
+        /** Settings requested while the renderer runs, after its first frames. */
+        TOptional<FRenderSettings> LiveSettings{};
         /** Where the last object moves to once the first frames are drawn. */
         TOptional<Maths::FVec3f> LivePosition{};
+        /** Side the renderer starts at; it is then resized to the test extent. */
+        UInt32 StartSide           = TestExtentSize;
         ERenderTechnique Technique = ERenderTechnique::Raster;
         /** Frames drawn before the image is read back: temporal methods need several. */
         UInt64 Frames = 3ULL;
         /** Draws a translucent quad over the left half of the image, as a user interface would. */
         Bool bOverlay = false;
-        /** Without a camera in the scene, the renderer draws with its default one. */
-        Bool bCamera = true;
     };
-
-    /** @brief Environment with neither sun nor cloud: what is lit, is lit by the sky or by itself. */
-    [[nodiscard]] FRenderEnvironment MakeDarkEnvironment () noexcept
-    {
-        FRenderEnvironment Environment;
-        Environment.SunColor      = Maths::FVec3f{ 0.0F };
-        Environment.CloudCoverage = 0.0F;
-        Environment.Generation    = 1ULL;
-        return Environment;
-    }
-
-    /* */
 
     [[nodiscard]] TOptional<FSurfaceDesc> MakeEmissiveSurface ( const Maths::FVec3f &InColor ) noexcept
     {
@@ -88,182 +50,44 @@ namespace
 
     /* */
 
-    /** @brief Requests frames until one of InMinimumFrame or later, at the test extent, has been read back. */
-    void PumpRasterFrame ( FRenderer &InRenderer, const UInt64 InMinimumFrame )
-    {
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + SampleWaitTimeoutSeconds;
-        InRenderer.SwapStatusBuffers();
-        UInt64 NextFrameIndex = InRenderer.GetStatus().LastConsumedFrame + 1ULL;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            static_cast<void>( InRenderer.RequestRender( NextFrameIndex ) );
-            InRenderer.SwapStatusBuffers();
-            const FRenderFrameStatus &Status = InRenderer.GetStatus();
-            if ( Status.Result == ERenderFrameResult::RHIError or Status.Result == ERenderFrameResult::GraphError )
-            {
-                break;
-            }
-            if ( Status.LastConsumedFrame >= InMinimumFrame and
-                 Status.ReadbackByteCount == static_cast<UInt64>( TestExtentSize ) * TestExtentSize * 4ULL )
-            {
-                return;
-            }
-            if ( Status.LastConsumedFrame >= NextFrameIndex )
-            {
-                ++NextFrameIndex;
-            }
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        LUMEN_CHECK_MSG( false, "OpenGL raster frames did not complete in time." );
-    }
-
-    /* */
-
     [[nodiscard]] TVector<Byte> RenderRasterScene ( const FRasterScene &InScene, EAntiAliasingMethod *const OutActive = nullptr )
     {
-        const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
-
-        constexpr FRenderProxyId CameraProxy{ 1ULL };
-        const FRenderCameraRecord Camera{
-            .ProxyId = CameraProxy,
-            .View    = Maths::FMat4x4f::LookAt( InScene.CameraPosition, InScene.CameraTarget, Maths::FVec3f{ 0.0F, 1.0F, 0.0F } ),
-            .Projection = Maths::FMat4x4f::Perspective( 60.0F * Maths::DegToRad<Float32>, 1.0F, 0.1F, 100.0F ),
-            .Flags      = ERenderCameraFlags::Active,
-        };
-
-        TVector<FRenderTransformRecord> Transforms;
-        TVector<FRenderMeshRecord> Meshes;
-        Transforms.push_back( { .ProxyId = CameraProxy, .Flags = ERenderTransformFlags::Visible } );
-
-        FRenderer Renderer;
-        for ( USize Index = 0ULL; Index < InScene.Objects.size(); ++Index )
-        {
-            const FRasterObject &Object = InScene.Objects[Index];
-            const FRenderGeometryId Geometry{ static_cast<UInt64>( Index ) + 1ULL };
-            const FRenderMaterialId Material{ static_cast<UInt64>( Index ) + 100ULL };
-            const FRenderProxyId Proxy{ static_cast<UInt64>( Index ) + 2ULL };
-
-            Transforms.push_back(
-                { .ProxyId        = Proxy,
-                  .WorldTransform = Maths::FMat4x4f::Translate( Object.Position ) * Maths::FMat4x4f::RotateY( Object.Yaw ),
-                  .Flags          = ERenderTransformFlags::Visible } );
-            Meshes.push_back( { .ProxyId        = Proxy,
-                                .GeometryId     = Geometry,
-                                .MaterialId     = Material,
-                                .TransformIndex = static_cast<UInt64>( Index ) + 1ULL,
-                                .Flags          = ERenderMeshFlags::Visible } );
-
-            LUMEN_CHECK_HAS_VALUE(
-                Renderer.RegisterGeometry( { .Id        = Geometry,
-                                             .Positions = { Object.Mesh.Positions.data(), Object.Mesh.Positions.size() },
-                                             .Normals   = { Object.Mesh.Normals.data(), Object.Mesh.Normals.size() },
-                                             .Indices   = { Object.Mesh.Indices.data(), Object.Mesh.Indices.size() } } ) );
-            FRenderMaterialAssetDesc MaterialDesc{ .Id = Material, .Shaders = {}, .Surface = Object.Surface };
-            if ( not Object.Surface )
-            {
-                MaterialDesc.Shaders = MakeShared<const FRenderShaderSet>( MakeTriangleShaders() );
-            }
-            LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial( MaterialDesc ) );
-        }
-
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL } );
-        FSceneExtractor Extractor( Stream );
-        const auto PublishScene = [&] ( const UInt64 InFrameIndex )
-        {
-            LUMEN_CHECK_HAS_VALUE(
-                Extractor.Publish( { .WorldId    = 1ULL,
-                                     .FrameIndex = InFrameIndex,
-                                     .Transforms = TSpan<const FRenderTransformRecord>{ Transforms.data(), Transforms.size() },
-                                     .Meshes     = TSpan<const FRenderMeshRecord>{ Meshes.data(), Meshes.size() },
-                                     .Cameras = TSpan<const FRenderCameraRecord>{ &Camera, InScene.bCamera ? 1ULL : 0ULL } } ) );
-        };
-        PublishScene( 1ULL );
-
-        LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( InScene.Environment ) );
-        FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, InScene.UniformSky );
-
-        FRendererDesc Desc;
-        Desc.SnapshotStream        = &Stream;
-        Desc.Extent                = { InScene.StartSide, InScene.StartSide, 1U };
-        Desc.Backend               = ERendererBackend::OpenGL;
-        Desc.CommandCapacity       = 64ULL;
-        Desc.ProxyCapacity         = 8ULL;
-        Desc.AssetCapacity         = 8ULL;
-        Desc.Readback              = { TestExtentSize * TestExtentSize * 4ULL };
-        Desc.RasterShaders         = GetRasterShaders();
-        Desc.Settings.Image        = { .RenderScale = InScene.RenderScale };
-        Desc.Settings.Shadows      = InScene.Shadows;
-        Desc.Settings.AntiAliasing = InScene.AntiAliasing;
-        Desc.Technique             = InScene.Technique;
-        if ( InScene.Technique == ERenderTechnique::PathTracing )
-        {
-            Desc.PathTracingShaders = GetPathTracingShaders();
-        }
+        FRendererDesc Desc = MakeSessionDesc( InScene.Technique, InScene.Settings );
+        Desc.Extent        = { InScene.StartSide, InScene.StartSide, 1U };
+        Desc.Readback      = { static_cast<UInt64>( TestExtentSize ) * TestExtentSize * 4ULL };
         if ( InScene.bOverlay )
         {
             const TSharedPtr<FQuadPostFeature> Quad = MakeShared<FQuadPostFeature>( ERenderShaderFormat::Source );
             Desc.PostFeatures.push_back(
                 { .Name = "Overlay", .Order = 0, .Feature = StaticCastSharedPtr<IRenderFeature>( Quad ) } );
         }
-        StartOrReport( Renderer, Device, Desc );
 
+        FSceneSession Session( InScene, Desc );
         if ( InScene.StartSide != TestExtentSize )
         {
-            LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { TestExtentSize, TestExtentSize, 1U } ) );
+            Session.Resize( { TestExtentSize, TestExtentSize, 1U } );
         }
-        PumpRasterFrame( Renderer, InScene.Frames );
+        Session.RenderFrames( InScene.Frames );
 
         /**
-         * INFO: The readback of a frame asked after a change, so that it is one drawn with it.
+         * INFO: Three frames after a change, the one read back was drawn with it.
          */
-        const auto PumpChange = [&Renderer] ()
+        constexpr UInt64 FramesAfterChange = 3ULL;
+        if ( InScene.LiveSettings )
         {
-            Renderer.SwapStatusBuffers();
-            PumpRasterFrame( Renderer, Renderer.GetStatus().LastConsumedFrame + 3ULL );
-        };
-        if ( InScene.LiveShadows or InScene.LiveAntiAliasing )
-        {
-            FRenderSettings Settings = Desc.Settings;
-            Settings.Shadows         = InScene.LiveShadows.ValueOr( Settings.Shadows );
-            Settings.AntiAliasing    = InScene.LiveAntiAliasing.ValueOr( Settings.AntiAliasing );
-            LUMEN_CHECK_HAS_VALUE( Renderer.RequestSettings( Settings ) );
-            PumpChange();
+            LUMEN_CHECK_HAS_VALUE( Session.GetRenderer().RequestSettings( *InScene.LiveSettings ) );
+            Session.RenderFrames( FramesAfterChange );
         }
         if ( InScene.LivePosition )
         {
-            Transforms.back().WorldTransform = Maths::FMat4x4f::Translate( *InScene.LivePosition );
-            PublishScene( 2ULL );
-            PumpChange();
+            Session.MoveObject( InScene.Objects.size() - 1ULL, *InScene.LivePosition );
+            Session.RenderFrames( FramesAfterChange );
         }
-        LUMEN_CHECK_TRUE( Renderer.DrainAssetFailures().empty() );
         if ( OutActive != nullptr )
         {
-            Renderer.SwapStatusBuffers();
-            *OutActive = Renderer.GetStatus().ActiveAntiAliasing;
+            *OutActive = Session.GetStatus().ActiveAntiAliasing;
         }
-        Renderer.RequestStop();
-        Renderer.Join();
-
-        const auto Readback = Renderer.GetReadbackData();
-        LUMEN_CHECK_HAS_VALUE( Readback );
-        return Readback ? TVector<Byte>( Readback->begin(), Readback->end() ) : TVector<Byte>{};
-    }
-
-    /* */
-
-    [[nodiscard]] Maths::FVec3f ReadCenter ( const TVector<Byte> &InReadback ) noexcept
-    {
-        return ReadPixelRgb( { InReadback.data(), InReadback.size() }, TestExtentSize / 2U, TestExtentSize / 2U );
-    }
-
-    /* */
-
-    void CheckNear ( const Maths::FVec3f &InColor, const Maths::FVec3f &InExpected, const Float32 InTolerance )
-    {
-        LUMEN_CHECK( Maths::IsEqual( InColor.X, InExpected.X, InTolerance ) );
-        LUMEN_CHECK( Maths::IsEqual( InColor.Y, InExpected.Y, InTolerance ) );
-        LUMEN_CHECK( Maths::IsEqual( InColor.Z, InExpected.Z, InTolerance ) );
+        return Session.Finish();
     }
 
     /**
@@ -275,16 +99,16 @@ namespace
 
     [[nodiscard]] FRasterScene MakeShadowScene ( const Maths::FVec3f &InCasterPosition ) noexcept
     {
-        const TOptional<FSurfaceDesc> White{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 0.8F }, .Roughness = 1.0F } };
+        const TOptional<FSurfaceDesc> White = MakeMatteSurface( Maths::FVec3f{ 0.8F } );
 
         FRasterScene Scene;
         Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 12.0F ), .Surface = White } );
         Scene.Objects.push_back( { .Mesh = MakeSphereMesh( 0.7F ), .Position = InCasterPosition, .Surface = White } );
-        Scene.CameraPosition       = Maths::FVec3f{ 0.0F, 6.0F, 0.0F };
-        Scene.Environment          = MakeDarkEnvironment();
-        Scene.Environment.SunColor = Maths::FVec3f{ 2.0F };
-        /** INFO: The screen shows the world X axis from right to left: the shadow falls toward its negative side. */
-        Scene.Environment.SunDirection = Maths::FVec3f{ 1.0F, 1.0F, 0.0F }.Normalize();
+        Scene.Camera->Position = Maths::FVec3f{ 0.0F, 6.0F, 0.0F };
+        /**
+         * INFO: The screen shows the world X axis from right to left: the shadow falls toward its negative side.
+         */
+        Scene.Environment = MakeSunEnvironment( { 1.0F, 1.0F, 0.0F }, Maths::FVec3f{ 2.0F } );
         return Scene;
     }
 
@@ -293,9 +117,8 @@ namespace
     /** @brief Luminance of the floor in the shadow and beside it. */
     [[nodiscard]] TPair<Float32, Float32> ReadShadowAndLit ( const TVector<Byte> &InReadback ) noexcept
     {
-        const TSpan<const Byte> Pixels{ InReadback.data(), InReadback.size() };
-        return { Luminance( ReadPixelRgb( Pixels, ShadowColumn, TestExtentSize / 2U ) ),
-                 Luminance( ReadPixelRgb( Pixels, LitColumn, TestExtentSize / 2U ) ) };
+        return { Luminance( ReadPixelRgb( InReadback, ShadowColumn, TestExtentSize / 2U ) ),
+                 Luminance( ReadPixelRgb( InReadback, LitColumn, TestExtentSize / 2U ) ) };
     }
 
     /** @brief A white square seen from above, turned so that its edges cross the pixel rows obliquely. */
@@ -305,9 +128,9 @@ namespace
         Scene.Environment = MakeDarkEnvironment();
         Scene.Objects.push_back(
             { .Mesh = MakePlaneMesh( 0.8F ), .Surface = MakeEmissiveSurface( Maths::FVec3f{ 1.0F } ), .Yaw = 0.3F } );
-        Scene.AntiAliasing.Method  = InMethod;
-        Scene.AntiAliasing.Samples = InSamples;
-        Scene.Frames               = InMethod == EAntiAliasingMethod::TAA ? 24ULL : 3ULL;
+        Scene.Settings.AntiAliasing.Method  = InMethod;
+        Scene.Settings.AntiAliasing.Samples = InSamples;
+        Scene.Frames                        = InMethod == EAntiAliasingMethod::TAA ? 24ULL : 3ULL;
         return Scene;
     }
 
@@ -335,7 +158,7 @@ namespace
         {
             for ( UInt32 Column = 0U; Column < TestExtentSize; ++Column )
             {
-                const Float32 Value = Luminance( ReadPixelRgb( { InReadback.data(), InReadback.size() }, Column, Row ) );
+                const Float32 Value = Luminance( ReadPixelRgb( InReadback, Column, Row ) );
                 if ( Value < Full * 0.08F or Value > Full * 0.92F )
                 {
                     continue;
@@ -389,7 +212,7 @@ LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, EveryMethodGivesAnObliqueEdgeInter
          * INFO: Only the edges change: the square and the background keep their colours.
          */
         LUMEN_CHECK_TRUE( Luminance( ReadCenter( Image ) ) > 0.7F );
-        LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( { Image.data(), Image.size() }, 2U, 2U ) ) < 0.02F );
+        LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Image, 2U, 2U ) ) < 0.02F );
     }
 }
 
@@ -414,9 +237,8 @@ LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, AMovingObjectLeavesNoTrailUnderTaa
     constexpr UInt32 LeftColumn  = 18U;
     constexpr UInt32 RightColumn = 46U;
     const TVector<Byte> Image    = RenderRasterScene( Scene );
-    const TSpan<const Byte> Pixels{ Image.data(), Image.size() };
-    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Pixels, LeftColumn, TestExtentSize / 2U ) ) < 0.02F );
-    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Pixels, RightColumn, TestExtentSize / 2U ) ) > 0.7F );
+    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Image, LeftColumn, TestExtentSize / 2U ) ) < 0.02F );
+    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Image, RightColumn, TestExtentSize / 2U ) ) > 0.7F );
 }
 
 LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, FxaaLeavesWhatIsDrawnOverTheImageAsItIs )
@@ -424,17 +246,17 @@ LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, FxaaLeavesWhatIsDrawnOverTheImageA
     FRasterScene Scene = MakeEdgeScene( EAntiAliasingMethod::None );
     Scene.bOverlay     = true;
 
-    const TVector<Byte> Plain    = RenderRasterScene( Scene );
-    Scene.AntiAliasing.Method    = EAntiAliasingMethod::FXAA;
-    const TVector<Byte> Filtered = RenderRasterScene( Scene );
+    const TVector<Byte> Plain          = RenderRasterScene( Scene );
+    Scene.Settings.AntiAliasing.Method = EAntiAliasingMethod::FXAA;
+    const TVector<Byte> Filtered       = RenderRasterScene( Scene );
 
     /**
      * INFO: Above the square the background is uniform: only the overlay, and its straight edge, is there.
      */
     for ( UInt32 Column = 0U; Column < TestExtentSize; ++Column )
     {
-        const Maths::FVec3f Expected = ReadPixelRgb( { Plain.data(), Plain.size() }, Column, 2U );
-        CheckNear( ReadPixelRgb( { Filtered.data(), Filtered.size() }, Column, 2U ), Expected, 0.009F );
+        const Maths::FVec3f Expected = ReadPixelRgb( Plain, Column, 2U );
+        CheckNear( ReadPixelRgb( Filtered, Column, 2U ), Expected, 0.009F );
     }
 }
 
@@ -442,10 +264,9 @@ LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, TheMethodChangesWhileRunning )
 {
     for ( const EAntiAliasingMethod Method : { EAntiAliasingMethod::MSAA, EAntiAliasingMethod::FXAA, EAntiAliasingMethod::TAA } )
     {
-        FRasterScene Scene            = MakeEdgeScene( EAntiAliasingMethod::None );
-        FAntiAliasingSettings Changed = Scene.AntiAliasing;
-        Changed.Method                = Method;
-        Scene.LiveAntiAliasing        = TOptional<FAntiAliasingSettings>{ Changed };
+        FRasterScene Scene = MakeEdgeScene( EAntiAliasingMethod::None );
+        Scene.LiveSettings.Emplace( Scene.Settings );
+        Scene.LiveSettings->AntiAliasing.Method = Method;
 
         EAntiAliasingMethod Active = EAntiAliasingMethod::None;
         LUMEN_CHECK_TRUE( MeasureEdges( RenderRasterScene( Scene, &Active ) ).Pixels > 0U );
@@ -454,10 +275,9 @@ LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, TheMethodChangesWhileRunning )
         /**
          * INFO: And back: nothing of the previous method stays.
          */
-        FRasterScene Back           = MakeEdgeScene( Method );
-        FAntiAliasingSettings Plain = Back.AntiAliasing;
-        Plain.Method                = EAntiAliasingMethod::None;
-        Back.LiveAntiAliasing       = TOptional<FAntiAliasingSettings>{ Plain };
+        FRasterScene Back = MakeEdgeScene( Method );
+        Back.LiveSettings.Emplace( Back.Settings );
+        Back.LiveSettings->AntiAliasing.Method = EAntiAliasingMethod::None;
         LUMEN_CHECK_EQ( MeasureEdges( RenderRasterScene( Back ) ).Pixels, 0U );
     }
 }
@@ -479,8 +299,8 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, SphereCastsDarkerShadowOnSunlitFloor
 {
     for ( const UInt32 Cascades : { 1U, FShadowSettings::MaxCascades } )
     {
-        FRasterScene Scene     = MakeShadowScene( { 0.0F, 1.1F, 0.0F } );
-        Scene.Shadows.Cascades = Cascades;
+        FRasterScene Scene              = MakeShadowScene( { 0.0F, 1.1F, 0.0F } );
+        Scene.Settings.Shadows.Cascades = Cascades;
 
         const auto [Shadowed, Lit] = ReadShadowAndLit( RenderRasterScene( Scene ) );
         LUMEN_CHECK_TRUE( Lit > 0.5F );
@@ -490,21 +310,22 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, SphereCastsDarkerShadowOnSunlitFloor
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ShadowsAreSwitchedAndResizedWhileRunning )
 {
-    FRasterScene Scene     = MakeShadowScene( { 0.0F, 1.1F, 0.0F } );
-    Scene.Shadows.bEnabled = false;
+    FRasterScene Scene              = MakeShadowScene( { 0.0F, 1.1F, 0.0F } );
+    Scene.Settings.Shadows.bEnabled = false;
 
     const auto [Unshadowed, Reference] = ReadShadowAndLit( RenderRasterScene( Scene ) );
     LUMEN_CHECK( Maths::IsEqual( Unshadowed, Reference, 0.02F ) );
 
-    Scene.LiveShadows          = TOptional<FShadowSettings>{ FShadowSettings{ .Resolution = 512U, .Cascades = 2U } };
-    const auto [Shadowed, Lit] = ReadShadowAndLit( RenderRasterScene( Scene ) );
+    Scene.LiveSettings.Emplace( Scene.Settings );
+    Scene.LiveSettings->Shadows = { .Resolution = 512U, .Cascades = 2U };
+    const auto [Shadowed, Lit]  = ReadShadowAndLit( RenderRasterScene( Scene ) );
     LUMEN_CHECK_TRUE( Shadowed < Lit * 0.25F );
 }
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ShadowsStopAtTheShadowDistance )
 {
-    FRasterScene Scene     = MakeShadowScene( { 0.0F, 1.1F, 0.0F } );
-    Scene.Shadows.Distance = 3.0F;
+    FRasterScene Scene              = MakeShadowScene( { 0.0F, 1.1F, 0.0F } );
+    Scene.Settings.Shadows.Distance = 3.0F;
 
     const auto [Shadowed, Lit] = ReadShadowAndLit( RenderRasterScene( Scene ) );
     LUMEN_CHECK( Maths::IsEqual( Shadowed, Lit, 0.02F ) );
@@ -512,9 +333,11 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ShadowsStopAtTheShadowDistance )
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ACasterFarTowardTheSunStillShadows )
 {
-    /** INFO: Well past every cascade on the sun side: only depth clamping keeps it in the map. */
-    FRasterScene Scene     = MakeShadowScene( { 40.0F, 41.1F, 0.0F } );
-    Scene.Shadows.Distance = 8.0F;
+    /**
+     * INFO: Well past every cascade on the sun side: only depth clamping keeps it in the map.
+     */
+    FRasterScene Scene              = MakeShadowScene( { 40.0F, 41.1F, 0.0F } );
+    Scene.Settings.Shadows.Distance = 8.0F;
 
     const auto [Shadowed, Lit] = ReadShadowAndLit( RenderRasterScene( Scene ) );
     LUMEN_CHECK_TRUE( Shadowed < Lit * 0.25F );
@@ -523,16 +346,15 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ACasterFarTowardTheSunStillShadows )
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, AnalyticLambertMatchesSunIrradiance )
 {
     constexpr Maths::FVec3f Albedo{ 0.6F, 0.4F, 0.2F };
-    constexpr Maths::FVec3f SunIrradiance{ 2.0F, 2.0F, 2.0F };
+    constexpr Maths::FVec3f SunIrradiance{ 2.0F };
 
     FRasterScene Scene;
-    Scene.Objects.push_back( { .Mesh    = MakePlaneMesh( 12.0F ),
-                               .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Albedo, .Roughness = 1.0F } } } );
-    Scene.Environment              = MakeDarkEnvironment();
-    Scene.Environment.SunDirection = Maths::FVec3f{ 0.0F, 1.0F, 0.0F };
-    Scene.Environment.SunColor     = SunIrradiance;
+    Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 12.0F ), .Surface = MakeMatteSurface( Albedo ) } );
+    Scene.Environment = MakeSunEnvironment( { 0.0F, 1.0F, 0.0F }, SunIrradiance );
 
-    /** INFO: The same expectation as the path tracer: both light a Lambert surface by the same irradiance. */
+    /**
+     * INFO: The same expectation as the path tracer: both light a Lambert surface by the same irradiance.
+     */
     CheckNear( ReadCenter( RenderRasterScene( Scene ) ),
                ExpectedDisplayColor( ( Albedo * SunIrradiance ) * ( 1.0F / Maths::Pi<Float32> )), 0.04F );
 }
@@ -545,8 +367,7 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, UniformSkyLightsASurfaceByItsAlbedo 
     constexpr Float32 Specular = 0.04F;
 
     FRasterScene Scene;
-    Scene.Objects.push_back( { .Mesh    = MakePlaneMesh( 12.0F ),
-                               .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Albedo, .Roughness = 1.0F } } } );
+    Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 12.0F ), .Surface = MakeMatteSurface( Albedo ) } );
     Scene.Environment = MakeDarkEnvironment();
     Scene.UniformSky  = TOptional<Maths::FVec3f>{ Maths::FVec3f{ SkyRadianceValue } };
 
@@ -556,27 +377,16 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, UniformSkyLightsASurfaceByItsAlbedo 
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, MirrorSphereReflectsSunDisc )
 {
-    FRasterScene Scene;
-    Scene.Objects.push_back( { .Mesh    = MakeSphereMesh( 1.0F, 32U, 16U ),
-                               .Surface = TOptional<FSurfaceDesc>{
-                                   FSurfaceDesc{ .BaseColor = Maths::FVec3f{ 1.0F }, .Metallic = 1.0F, .Roughness = 0.0F } } } );
-    Scene.CameraPosition                  = Maths::FVec3f{ 0.0F, 0.0F, 3.0F };
-    Scene.CameraTarget                    = Maths::FVec3f{ 0.0F, 0.0F, 0.0F };
-    Scene.Environment                     = MakeDarkEnvironment();
-    Scene.Environment.SunDirection        = Maths::FVec3f{ 0.0F, 0.0F, 1.0F };
-    Scene.Environment.SunCosAngularRadius = 0.99F;
-    Scene.Environment.SunColor            = Maths::FVec3f{ 5.0F };
-
-    const TVector<Byte> Readback = RenderRasterScene( Scene );
-    LUMEN_CHECK_TRUE( Luminance( ReadCenter( Readback ) ) > 0.7F );
-    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( { Readback.data(), Readback.size() }, 2U, 2U ) ) < 0.02F );
+    const TVector<Byte> Image = RenderRasterScene( { MakeMirrorSphereScene() } );
+    LUMEN_CHECK_TRUE( Luminance( ReadCenter( Image ) ) > 0.7F );
+    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Image, 2U, 2U ) ) < 0.02F );
 }
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, NearestSurfaceHidesTheOtherWhateverTheDrawOrder )
 {
-    const FRasterObject Near{
+    const FSceneObject Near{
         .Mesh = MakePlaneMesh( 0.5F ), .Position = { 0.0F, 1.0F, 0.0F }, .Surface = MakeEmissiveSurface( { 0.0F, 1.0F, 0.0F } ) };
-    const FRasterObject Far{ .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeEmissiveSurface( { 1.0F, 0.0F, 0.0F } ) };
+    const FSceneObject Far{ .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeEmissiveSurface( { 1.0F, 0.0F, 0.0F } ) };
 
     for ( const Bool bNearFirst : { true, false } )
     {
@@ -587,7 +397,7 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, NearestSurfaceHidesTheOtherWhateverT
 
         const TVector<Byte> Readback = RenderRasterScene( Scene );
         const Maths::FVec3f Center   = ReadCenter( Readback );
-        const Maths::FVec3f Corner   = ReadPixelRgb( { Readback.data(), Readback.size() }, 2U, 2U );
+        const Maths::FVec3f Corner   = ReadPixelRgb( Readback, 2U, 2U );
         LUMEN_CHECK_TRUE( Center.Y > 0.5F and Center.X < 0.05F );
         LUMEN_CHECK_TRUE( Corner.X > 0.5F and Corner.Y < 0.05F );
     }
@@ -595,14 +405,16 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, NearestSurfaceHidesTheOtherWhateverT
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ShaderMaterialIsDrawnUnlitAndDepthTestedAgainstSurfaces )
 {
-    /** INFO: Half resolution: the depth the shader material is tested against is the upscaled one. */
+    /**
+     * INFO: Half resolution: the depth the shader material is tested against is the upscaled one.
+     */
     for ( const Float32 RenderScale : { 1.0F, 0.5F } )
     {
         for ( const Bool bAbove : { true, false } )
         {
             FRasterScene Scene;
-            Scene.Environment = MakeDarkEnvironment();
-            Scene.RenderScale = RenderScale;
+            Scene.Environment                = MakeDarkEnvironment();
+            Scene.Settings.Image.RenderScale = RenderScale;
             Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeEmissiveSurface( { 1.0F, 0.0F, 0.0F } ) } );
             Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 0.5F ), .Position = { 0.0F, bAbove ? 0.5F : -0.5F, 0.0F } } );
 
@@ -641,10 +453,10 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, StackedGlassBlendsFromTheFarthestToT
     constexpr Maths::FVec3f UpperTint{ 0.2F, 0.2F, 1.0F };
     constexpr Float32 Reflectance = 0.04F;
 
-    const FRasterObject Floor{ .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeBlackEmitter( Maths::FVec3f{ 1.0F } ) };
-    const FRasterObject Lower{
+    const FSceneObject Floor{ .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeBlackEmitter( Maths::FVec3f{ 1.0F } ) };
+    const FSceneObject Lower{
         .Mesh = MakePlaneMesh( 10.0F ), .Position = { 0.0F, 0.5F, 0.0F }, .Surface = MakeGlassSurface( LowerTint ) };
-    const FRasterObject Upper{
+    const FSceneObject Upper{
         .Mesh = MakePlaneMesh( 10.0F ), .Position = { 0.0F, 1.0F, 0.0F }, .Surface = MakeGlassSurface( UpperTint ) };
 
     /**
@@ -687,13 +499,11 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, GlassBendsTheSkySeenThroughIt )
      *       dark ground beside it.
      */
     FRasterScene Scene;
-    Scene.CameraPosition = Maths::FVec3f{ 0.0F, 1.0F, 1.0F };
-    Scene.CameraTarget   = Maths::FVec3f{ 0.0F };
+    Scene.Camera->Position = Maths::FVec3f{ 0.0F, 1.0F, 1.0F };
+    Scene.Camera->Target   = Maths::FVec3f{ 0.0F };
     Scene.UniformSky.Reset();
-    Scene.Environment                     = MakeDarkEnvironment();
-    Scene.Environment.SunDirection        = Maths::FVec3f{ 0.0F, -0.935F, -0.354F };
+    Scene.Environment                     = MakeSunEnvironment( { 0.0F, -0.935F, -0.354F }, Maths::FVec3f{ 0.5F } );
     Scene.Environment.SunCosAngularRadius = 0.99F;
-    Scene.Environment.SunColor            = Maths::FVec3f{ 0.5F };
 
     const Float32 Bare = Luminance( ReadCenter( RenderRasterScene( Scene ) ) );
 
@@ -717,22 +527,19 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, AnEmissiveSphereLightsTheFloorLessTh
     constexpr UInt32 AnalyticColumn = 32U;
 
     FRasterScene Scene;
-    Scene.CameraPosition = Maths::FVec3f{ 0.0F, 4.0F, 0.0F };
-    Scene.Environment    = MakeDarkEnvironment();
-    Scene.Objects.push_back(
-        { .Mesh    = MakePlaneMesh( 12.0F ),
-          .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ Albedo }, .Roughness = 1.0F } } } );
+    Scene.Camera->Position = Maths::FVec3f{ 0.0F, 4.0F, 0.0F };
+    Scene.Environment      = MakeDarkEnvironment();
+    Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 12.0F ), .Surface = MakeMatteSurface( Maths::FVec3f{ Albedo } ) } );
     Scene.Objects.push_back( { .Mesh     = MakeSphereMesh( Radius ),
                                .Position = { SideOffset, Height, 0.0F },
                                .Surface  = MakeBlackEmitter( Maths::FVec3f{ Radiance } ) } );
 
     const TVector<Byte> Readback = RenderRasterScene( Scene );
-    const TSpan<const Byte> Pixels{ Readback.data(), Readback.size() };
 
     Float32 Previous = 1.0F;
     for ( const UInt32 Column : Columns )
     {
-        const Float32 Value = Luminance( ReadPixelRgb( Pixels, Column, TestExtentSize / 2U ) );
+        const Float32 Value = Luminance( ReadPixelRgb( Readback, Column, TestExtentSize / 2U ) );
         LUMEN_CHECK_TRUE( Value > 0.02F and Value < Previous );
         Previous = Value;
     }
@@ -743,21 +550,21 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, AnEmissiveSphereLightsTheFloorLessTh
     const Float32 Distance = Maths::Sqrt( SideOffset * SideOffset + Height * Height );
     const Float32 Expected =
         Albedo * ( 1.0F - Specular ) * Radiance * Radius * Radius * Height / ( Distance * Distance * Distance );
-    CheckNear( ReadPixelRgb( Pixels, AnalyticColumn, TestExtentSize / 2U ), ExpectedDisplayColor( Maths::FVec3f{ Expected } ),
+    CheckNear( ReadPixelRgb( Readback, AnalyticColumn, TestExtentSize / 2U ), ExpectedDisplayColor( Maths::FVec3f{ Expected } ),
                0.04F );
 }
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, SkyFillsThePixelsNoSurfaceCovers )
 {
     FRasterScene Scene;
-    Scene.CameraPosition = Maths::FVec3f{ 0.0F, 1.0F, 0.0F };
-    Scene.CameraTarget   = Maths::FVec3f{ 0.0F, 1.2F, -1.0F };
+    Scene.Camera->Position = Maths::FVec3f{ 0.0F, 1.0F, 0.0F };
+    Scene.Camera->Target   = Maths::FVec3f{ 0.0F, 1.2F, -1.0F };
     Scene.UniformSky.Reset();
     Scene.Environment.Generation = 1ULL;
 
     const TVector<Byte> Readback = RenderRasterScene( Scene );
-    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( { Readback.data(), Readback.size() }, 32U, 2U ) ) > 0.02F );
-    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( { Readback.data(), Readback.size() }, 32U, 61U ) ) > 0.02F );
+    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Readback, 32U, 2U ) ) > 0.02F );
+    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Readback, 32U, 61U ) ) > 0.02F );
 }
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ResizeRecreatesTheTargets )
@@ -768,7 +575,7 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ResizeRecreatesTheTargets )
     Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeEmissiveSurface( { 1.0F, 0.0F, 0.0F } ) } );
 
     const TVector<Byte> Readback = RenderRasterScene( Scene );
-    const Maths::FVec3f Corner   = ReadPixelRgb( { Readback.data(), Readback.size() }, TestExtentSize - 2U, TestExtentSize - 2U );
+    const Maths::FVec3f Corner   = ReadPixelRgb( Readback, TestExtentSize - 2U, TestExtentSize - 2U );
     LUMEN_CHECK_TRUE( Corner.X > 0.5F and Corner.Y < 0.05F );
 }
 
@@ -787,15 +594,15 @@ LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, ShaderMaterialsAreOccludedAtTheSam
 
     const auto CountForwardPixels = [&Scene] ( const EAntiAliasingMethod InMethod, const UInt64 InFrames )
     {
-        Scene.AntiAliasing.Method    = InMethod;
-        Scene.Frames                 = InFrames;
-        const TVector<Byte> Readback = RenderRasterScene( Scene );
-        UInt32 Count                 = 0U;
+        Scene.Settings.AntiAliasing.Method = InMethod;
+        Scene.Frames                       = InFrames;
+        const TVector<Byte> Readback       = RenderRasterScene( Scene );
+        UInt32 Count                       = 0U;
         for ( UInt32 Row = 0U; Row < TestExtentSize; ++Row )
         {
             for ( UInt32 Column = 0U; Column < TestExtentSize; ++Column )
             {
-                const Maths::FVec3f Color = ReadPixelRgb( { Readback.data(), Readback.size() }, Column, Row );
+                const Maths::FVec3f Color = ReadPixelRgb( Readback, Column, Row );
                 Count += Color.Y > 0.99F and Color.Z > 0.99F ? 1U : 0U;
             }
         }
@@ -817,15 +624,15 @@ LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, ShaderMaterialsAreOccludedAtTheSam
 LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, TheSkyWithoutACameraIsDrawnUnderEveryMethod )
 {
     FRasterScene Scene;
-    Scene.bCamera = false;
+    Scene.Camera.Reset();
     Scene.UniformSky.Emplace( Maths::FVec3f{ 0.5F } );
 
-    Scene.AntiAliasing.Method = EAntiAliasingMethod::None;
-    const Maths::FVec3f Sky   = ReadCenter( RenderRasterScene( Scene ) );
+    Scene.Settings.AntiAliasing.Method = EAntiAliasingMethod::None;
+    const Maths::FVec3f Sky            = ReadCenter( RenderRasterScene( Scene ) );
     LUMEN_CHECK_TRUE( Luminance( Sky ) > 0.1F );
 
-    Scene.AntiAliasing.Method = EAntiAliasingMethod::TAA;
-    Scene.Frames              = 8ULL;
+    Scene.Settings.AntiAliasing.Method = EAntiAliasingMethod::TAA;
+    Scene.Frames                       = 8ULL;
     CheckNear( ReadCenter( RenderRasterScene( Scene ) ), Sky, 0.02F );
 }
 

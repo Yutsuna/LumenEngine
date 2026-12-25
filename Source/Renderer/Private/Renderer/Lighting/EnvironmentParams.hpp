@@ -6,6 +6,7 @@
 #pragma once
 
 #include <Maths/Vec.hpp>
+#include <RHI/Types/RHIExtent.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Lighting/ShadingParams.hpp>
@@ -45,8 +46,14 @@ namespace Lighting
      */
     [[nodiscard]] Float32 EstimateEnvironmentExposure ( const FEnvironmentParams &InEnvironment ) noexcept;
 
-    /** @brief Exposure every technique presents with: the authored one, followed by the automatic one when asked. */
-    [[nodiscard]] Float32 ResolveExposure ( const FImageSettings &InImage, const FEnvironmentParams &InEnvironment ) noexcept;
+    /**
+     * @brief How every technique presents an image shaded at InInternalExtent: its exposure is the authored one, times the
+     *        automatic one when asked.
+     */
+    [[nodiscard]] FResolveParams BuildResolveParams ( const FImageSettings &InImage,
+                                                      const FEnvironmentParams &InEnvironment,
+                                                      const RHI::FRHIExtent3D &InInternalExtent,
+                                                      const RHI::FRHIExtent3D &InOutputExtent ) noexcept;
 
 } // namespace Lighting
 

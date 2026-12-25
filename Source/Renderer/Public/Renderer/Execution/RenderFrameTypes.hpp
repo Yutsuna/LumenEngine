@@ -172,6 +172,12 @@ LUMEN_ENUM_FLAGS( ERenderTechniqueMask )
 [[nodiscard]] constexpr ERenderTechniqueMask ResolveAllowedTechniques ( ERenderTechniqueMask InDeclared,
                                                                         ERenderTechnique InInitial ) noexcept;
 
+/** @return InvalidDesc when InTechnique is not a value of its enumeration. */
+[[nodiscard]] TExpected<void, FRendererError> ValidateTechnique ( ERenderTechnique InTechnique ) noexcept;
+
+/** @return InvalidDesc when InMask holds a bit that stands for no technique. */
+[[nodiscard]] TExpected<void, FRendererError> ValidateTechniqueMask ( ERenderTechniqueMask InMask ) noexcept;
+
 /**
  * @struct FRenderEnvironment
  * @brief Session-side environment state pushed by the Runtime environment provider.

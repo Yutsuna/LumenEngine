@@ -68,6 +68,9 @@ struct RENDERER_EXPORT FRenderShaderSet final
     FString PixelEntryPoint    = "main";
     ERenderShaderFormat Format = ERenderShaderFormat::Null;
     UInt32 InlineConstantBytes = ForwardPassInlineConstantBytes;
+
+    /** @brief True when both stages carry bytecode. */
+    [[nodiscard]] Bool IsComplete () const noexcept;
 };
 
 /**

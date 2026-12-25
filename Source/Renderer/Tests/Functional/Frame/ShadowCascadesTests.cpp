@@ -29,7 +29,7 @@ namespace
             .View       = Maths::FMat4x4f::LookAt( InPosition, InPosition + InForward, Maths::FVec3f{ 0.0F, 1.0F, 0.0F } ),
             .Projection = Maths::FMat4x4f::Perspective( 60.0F * Maths::DegToRad<Float32>, 16.0F / 9.0F, NearPlane, 500.0F ),
         };
-        return Lighting::ExtractCameraParams( &Record, 1.0F );
+        return Lighting::ExtractCameraParams( Record, { 1U, 1U, 1U } );
     }
 
     /* */
@@ -57,8 +57,8 @@ LUMEN_TEST( FShadowCascades, ExtractsTheNearPlaneOfAPerspective )
         .View       = Maths::FMat4x4f::Identity(),
         .Projection = Maths::FMat4x4f::Perspective( 1.0F, 1.0F, 0.25F, 90.0F ),
     };
-    LUMEN_CHECK( Maths::IsEqual( Lighting::ExtractNearPlane( &Record ), 0.25F, 1.0e-4F ) );
-    LUMEN_CHECK_TRUE( Lighting::ExtractNearPlane( nullptr ) > 0.0F );
+    LUMEN_CHECK( Maths::IsEqual( Lighting::ExtractNearPlane( Record ), 0.25F, 1.0e-4F ) );
+    LUMEN_CHECK_TRUE( Lighting::ExtractNearPlane( Lighting::ResolveCamera( FRenderSnapshotView{} ) ) > 0.0F );
 }
 
 LUMEN_TEST( FShadowCascades, DisabledShadowsDrawNoMap )

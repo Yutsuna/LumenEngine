@@ -26,6 +26,14 @@ inline constexpr FRenderDepthState SceneDepthState{
     .Compare = ERenderCompareFunction::GreaterEqual,
 };
 
+/** @brief Same test without a write: what is drawn with it is hidden by the scene and hides nothing drawn after it. */
+inline constexpr FRenderDepthState SceneDepthTestState{
+    .Format  = SceneDepthState.Format,
+    .bTest   = true,
+    .bWrite  = false,
+    .Compare = SceneDepthState.Compare,
+};
+
 /**
  * @brief Converts the projection of a camera into the one a vertex shader must apply.
  * @details Cameras give a clip-space depth in [-w, w], nearest first. The device keeps [0, w], and the renderer reverses

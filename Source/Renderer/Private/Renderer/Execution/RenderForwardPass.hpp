@@ -12,10 +12,10 @@
 #include <RHI/Commands/RHIRenderingDesc.hpp>
 #include <RHI/Pipelines/IRHIPipeline.hpp>
 #include <RHI/Pipelines/IRHIPipelineLayout.hpp>
-#include <RHI/Shaders/IRHIShader.hpp>
 #include <Renderer/Execution/RenderBarrierCache.hpp>
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RendererAssets.hpp>
 #include <Renderer/Frame/RenderAssetTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Templates/Expected.hpp>
@@ -25,15 +25,11 @@
 namespace Lumen
 {
 
-class FRendererAssets;
-
 namespace RHI
 {
 
     class IRHIDevice;
     class IRHICommandList;
-    class IRHIPipelineLayout;
-    class IRHIShader;
 
 } // namespace RHI
 
@@ -102,16 +98,13 @@ private:
 
     /**
      * @struct FForwardPipelineEntry
-     * @brief One cached device pipeline with the shaders and layout it must outlive.
+     * @brief One cached device pipeline with the shader set its key identifies.
      */
     struct FForwardPipelineEntry final
     {
         FForwardPipelineKey Key;
         TSharedPtr<const FRenderShaderSet> ShaderSet;
         Bool bPinned = false;
-        TSharedRef<RHI::IRHIShader> VertexShader;
-        TSharedRef<RHI::IRHIShader> PixelShader;
-        TSharedRef<RHI::IRHIPipelineLayout> Layout;
         TSharedRef<RHI::IRHIPipeline> Pipeline;
     };
 
@@ -121,16 +114,11 @@ private:
     [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipelineLayout>, FRendererError>
     CreatePipelineLayout ( RHI::IRHIDevice &InDevice, UInt32 InInlineConstantBytes ) noexcept;
 
-    /** @brief Creates the fixed forward graphics pipeline over the created layout with authored culling. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipeline>, FRendererError>
-    CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
-                             const TSharedRef<RHI::IRHIShader> &InVertexShader,
-                             const TSharedRef<RHI::IRHIShader> &InPixelShader,
-                             const TSharedRef<RHI::IRHIPipelineLayout> &InLayout,
-                             ERenderCullMode InCull,
-                             Bool bInSceneDepth ) noexcept;
+    /** @brief Creates the fixed forward graphics pipeline of a shader set, with its stages, its layout and authored culling. */
+    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipeline>, FRendererError> CreateGraphicsPipeline (
+        RHI::IRHIDevice &InDevice, const FRenderShaderSet &InShaders, ERenderCullMode InCull, Bool bInSceneDepth ) noexcept;
 
-    /** @brief Returns the cached pipeline for (set, culling, depth), creating shaders/layout/pipeline on a miss. */
+    /** @brief Returns the cached pipeline for (set, culling, depth), creating it on a miss. */
     [[nodiscard]] TExpected<TSharedRef<RHI::IRHIPipeline>, FRendererError>
     GetOrCreatePipeline ( RHI::IRHIDevice &InDevice,
                           const TSharedPtr<const FRenderShaderSet> &InShaderSet,
@@ -139,7 +127,7 @@ private:
                           Bool bPinned ) noexcept;
 
     /** @brief Writes the view of the active camera and its device projection as inline constants. */
-    [[nodiscard]] static RHI::FRHIExpected WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
+    [[nodiscard]] static RHI::FRHIExpected WriteCameraInlineConstants ( const FRenderCameraRecord &InCamera,
                                                                         RHI::IRHICommandList &InCommandList ) noexcept;
 
     /** @brief Writes one proxy's world matrix over the third inline-constant slot. */
@@ -168,8 +156,7 @@ private:
     /** @brief Session-default shader set (pinned pipeline key); materials resolve their own sets. */
     TSharedPtr<const FRenderShaderSet> DefaultShaderSet;
     TVector<FForwardPipelineEntry> PipelineCache;
-    /** @brief Last missing-geometry diagnostic already logged (log-once signature). */
-    TOptional<FRenderGeometryId> LastMissingGeometry;
+    FDrawnGeometryLookup DrawnGeometry;
     /** @brief Last material-fallback diagnostic already logged (log-once signature). */
     TOptional<FRenderMaterialId> LastFallbackMaterial;
     FRenderBarrierCache BarrierCache;

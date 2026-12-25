@@ -4,20 +4,17 @@
  */
 
 #include <Integration/Frame/MinimalFrameExtension.hpp>
-#include <Renderer/Backend/StartWithTestDevice.hpp>
-#include <Renderer/Execution/Renderer.hpp>
+#include <Integration/Frame/NullSceneProbes.hpp>
 
 #include <HAL/PlatformTime.hpp>
 #include <Thread/Thread.hpp>
 
-#include <Device/RHIConformanceDeviceFactory.hpp>
-#include <RHI/Device/IRHIDevice.hpp>
-#include <Rendering/RenderSnapshotStream.hpp>
-#include <Rendering/SceneExtractor.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
 {
+
+using namespace Tests;
 
 namespace
 {
@@ -110,60 +107,18 @@ namespace
         return InExtractor.Publish( { .WorldId = 91001ULL, .FrameIndex = 1ULL } ).HasValue();
     }
 
-    void RequestFrame ( FRenderer &InRenderer )
-    {
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 2.0;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            if ( InRenderer.RequestRender( 1ULL ) )
-            {
-                return;
-            }
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        LUMEN_CHECK_MSG( false, "The extension frame was never accepted" );
-    }
-
-    void WaitForRecordFailure ( FRenderer &InRenderer )
-    {
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 2.0;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            InRenderer.SwapStatusBuffers();
-            if ( InRenderer.GetStatus().Result == ERenderFrameResult::RHIError )
-            {
-                return;
-            }
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        LUMEN_CHECK_MSG( false, "The extension record failure was never reported" );
-    }
-
     LUMEN_INTEGRATION_TEST( FFrameExtension_Null, RecordsResizesAndCommitsAfterSubmission )
     {
-        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishFrame( Extractor ) );
         TSharedPtr<FFrameExtensionProbe> Extension = MakeShared<FFrameExtensionProbe>();
         FRenderer Renderer;
-        const FRendererDesc Desc{ .SnapshotStream  = &Stream,
-                                  .Extent          = { 64U, 64U, 1U },
-                                  .NativeWindow    = {},
-                                  .Backend         = ERendererBackend::Null,
-                                  .CommandCapacity = 16ULL,
-                                  .Shaders         = {},
-                                  .ProxyCapacity   = 1ULL,
-                                  .AssetCapacity   = 1ULL,
-                                  .Readback        = {},
-                                  .Feature         = StaticCastSharedPtr<IRenderFeature>( Extension ) };
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        FRendererDesc Desc = MakeNullDesc( Stream );
+        Desc.Feature       = StaticCastSharedPtr<IRenderFeature>( Extension );
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
         RequestFrame( Renderer );
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { 32U, 16U, 1U } ) );
         RequestFrame( Renderer );
@@ -183,12 +138,7 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FFrameExtension_Null, RecordFailureSkipsCommit )
     {
-        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
@@ -196,21 +146,17 @@ namespace
         TSharedPtr<FFrameExtensionProbe> Extension = MakeShared<FFrameExtensionProbe>();
         Extension->bFailRecord                     = true;
         FRenderer Renderer;
-        const FRendererDesc Desc{ .SnapshotStream  = &Stream,
-                                  .Extent          = { 16U, 16U, 1U },
-                                  .NativeWindow    = {},
-                                  .Backend         = ERendererBackend::Null,
-                                  .CommandCapacity = 16ULL,
-                                  .Shaders         = {},
-                                  .ProxyCapacity   = 1ULL,
-                                  .AssetCapacity   = 1ULL,
-                                  .Readback        = {},
-                                  .Feature         = StaticCastSharedPtr<IRenderFeature>( Extension ) };
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        FRendererDesc Desc = MakeNullDesc( Stream, 16U );
+        Desc.Feature       = StaticCastSharedPtr<IRenderFeature>( Extension );
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
         RequestFrame( Renderer );
-        /** INFO: Shutdown publishes its own terminal result, so observe the record failure first. */
-        WaitForRecordFailure( Renderer );
-        LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::RHIError );
+        /**
+         * INFO: Shutdown publishes its own terminal result, so observe the record failure first.
+         */
+        WaitForStatus( Renderer, [] ( const FRenderFrameStatus &InStatus ) noexcept -> Bool
+        {
+            return InStatus.Result == ERenderFrameResult::RHIError;
+        } );
         Renderer.RequestStop();
         Renderer.Join();
 
@@ -225,12 +171,7 @@ namespace
      */
     LUMEN_INTEGRATION_TEST( FFrameExtension_Null, CoalescesRapidResizesToLatestExtent )
     {
-        const auto Device = RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
@@ -238,17 +179,9 @@ namespace
         TSharedPtr<FFrameExtensionProbe> Extension = MakeShared<FFrameExtensionProbe>();
         Extension->bBlockFirstRecord               = true;
         FRenderer Renderer;
-        const FRendererDesc Desc{ .SnapshotStream  = &Stream,
-                                  .Extent          = { 64U, 64U, 1U },
-                                  .NativeWindow    = {},
-                                  .Backend         = ERendererBackend::Null,
-                                  .CommandCapacity = 16ULL,
-                                  .Shaders         = {},
-                                  .ProxyCapacity   = 1ULL,
-                                  .AssetCapacity   = 1ULL,
-                                  .Readback        = {},
-                                  .Feature         = StaticCastSharedPtr<IRenderFeature>( Extension ) };
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        FRendererDesc Desc = MakeNullDesc( Stream );
+        Desc.Feature       = StaticCastSharedPtr<IRenderFeature>( Extension );
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
         /** INFO: Occupy the render thread inside the first Record, then queue a resize burst behind it. */
         RequestFrame( Renderer );
@@ -272,30 +205,16 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FFrameExtension_Null, DefaultResizeAndCommitAreNoOps )
     {
-        const TExpected<TSharedRef<RHI::IRHIDevice>, RHI::FRHIError> Device =
-            RHI::Tests::GetRHIConformanceDeviceFactory().CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( Device );
-        if ( not Device )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
         FRenderSnapshotStream Stream( { .TransformCapacity = 1ULL } );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishFrame( Extractor ) );
         TSharedPtr<FMinimalFrameExtension> Extension = MakeShared<FMinimalFrameExtension>();
         FRenderer Renderer;
-        const FRendererDesc Desc{ .SnapshotStream  = &Stream,
-                                  .Extent          = { 64U, 64U, 1U },
-                                  .NativeWindow    = {},
-                                  .Backend         = ERendererBackend::Null,
-                                  .CommandCapacity = 16ULL,
-                                  .Shaders         = {},
-                                  .ProxyCapacity   = 1ULL,
-                                  .AssetCapacity   = 1ULL,
-                                  .Readback        = {},
-                                  .Feature         = StaticCastSharedPtr<IRenderFeature>( Extension ) };
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
+        FRendererDesc Desc = MakeNullDesc( Stream );
+        Desc.Feature       = StaticCastSharedPtr<IRenderFeature>( Extension );
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
         RequestFrame( Renderer );
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { 32U, 16U, 1U } ) );
         RequestFrame( Renderer );

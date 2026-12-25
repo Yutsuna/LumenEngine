@@ -43,7 +43,7 @@ Lumen::Bool MarkWarnedOnce ( Lumen::TVector<TIdentifier> &InOutWarned, const TId
 
 Lumen::UInt32 FindOrAppendMaterialSurface ( Lumen::TVector<Lumen::TPair<Lumen::FRenderMaterialId, Lumen::UInt32>> &InOutMap,
                                             Lumen::TVector<Lumen::FSurfaceDesc> &InOutSurfaces,
-                                            const Lumen::FRenderMaterialAsset &InMaterial ) noexcept
+                                            const Lumen::FRenderMaterialAssetDesc &InMaterial ) noexcept
 {
     for ( const auto &Entry : InOutMap )
     {
@@ -147,7 +147,7 @@ Lumen::UInt32 Lumen::PathTracing::FPTSceneExtractor::ResolveSurfaceIndex ( const
      *       keeps the default surface 0 and is warned about once per extraction.
      */
 
-    const FRenderMaterialAsset *Material = Assets.FindMaterial( InProxy.MaterialId );
+    const FRenderMaterialAssetDesc *Material = Assets.FindMaterial( InProxy.MaterialId );
     if ( Material != nullptr and Material->Surface.HasValue() )
     {
         return FindOrAppendMaterialSurface( SurfaceIndices, Surfaces, *Material );

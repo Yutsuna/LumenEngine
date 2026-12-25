@@ -15,6 +15,7 @@
 
 #include <Memory/Span.hpp>
 #include <RHI/Commands/RHIDrawArguments.hpp>
+#include <RHI/Pipelines/RHIVertexLayout.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
 #include <RHI/Types/RHIError.hpp>
 #include <Templates/Expected.hpp>
@@ -27,6 +28,7 @@ namespace Lumen
 
 namespace RHI
 {
+    class IRHICommandList;
     class IRHIDevice;
     class IRHIQueue;
 } // namespace RHI
@@ -52,6 +54,20 @@ static_assert( offsetof( FRenderGeometryVertex, Color ) == sizeof( Maths::FVec3f
 static_assert( offsetof( FRenderGeometryVertex, Normal ) == 2U * sizeof( Maths::FVec3f ), "Normal must follow Color tightly." );
 
 /**
+ * @enum ERenderGeometryAttribute
+ * @brief Members of FRenderGeometryVertex a vertex stage may read; the value is the input location of the member.
+ */
+enum class ERenderGeometryAttribute : UInt32
+{
+    Position = 0U,
+    Color    = 1U,
+    Normal   = 2U,
+};
+
+/** @brief Vertex layout of a pipeline that reads these members of FRenderGeometryVertex. */
+[[nodiscard]] RHI::FRHIVertexLayout MakeGeometryVertexLayout ( TSpan<const ERenderGeometryAttribute> InAttributes ) noexcept;
+
+/**
  * @struct FRenderGeometryAsset
  * @brief Device-owned vertex and index buffers produced from a descriptor.
  * @details Private to Renderer: only the asset registry and the built-in passes consume it.
@@ -75,6 +91,10 @@ struct FRenderGeometryAsset final
     TVector<Maths::FVec3f> Normals{};
     TVector<UInt32> Indices{};
 };
+
+/** @brief Binds the buffers of a geometry and draws all of it with the pipeline in place. */
+[[nodiscard]] TExpected<void, RHI::FRHIError> RecordGeometryDraw ( RHI::IRHICommandList &InCommandList,
+                                                                   const FRenderGeometryAsset &InGeometry ) noexcept;
 
 /**
  * @class FRenderAssetRegistry

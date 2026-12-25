@@ -3,20 +3,17 @@
  * @brief Scene snapshot to portable RHI clear-pass integration on the test-only Null backend.
  */
 
-#include <Renderer/Backend/StartWithTestDevice.hpp>
-#include <Renderer/Execution/Renderer.hpp>
+#include <Integration/Frame/NullSceneProbes.hpp>
 
 #include <World/World.hpp>
 #include <World/WorldTypes.hpp>
 
-#include <Device/RHIConformanceDeviceFactory.hpp>
-
 #include <Tests/UnitTest.hpp>
-
-#include <Thread/Thread.hpp>
 
 namespace Lumen
 {
+
+using namespace Tests;
 
 namespace
 {
@@ -37,77 +34,28 @@ namespace
         return Desc;
     }
 
-    /** @brief Requests one frame, retrying only on the executor's documented QueueFull backpressure. */
-    void RequestFrameOrWait ( FRenderer &InRenderer, const UInt64 InFrameIndex )
-    {
-        auto Result = InRenderer.RequestRender( InFrameIndex );
-        USize Spins = 0ULL;
-        while ( not Result and Result.Error().Code == ERendererError::QueueFull and Spins < 500000ULL )
-        {
-            ++Spins;
-            FThread::Yield();
-            Result = InRenderer.RequestRender( InFrameIndex );
-        }
-        LUMEN_CHECK_HAS_VALUE( Result );
-    }
-
-    /** @brief Waits until the single status reader observes the requested submitted timeline. */
+    /** @brief Waits until that many frames were submitted. */
     void WaitForSubmitted ( FRenderer &InRenderer, const UInt64 InTimeline )
     {
-        USize Spins = 0ULL;
-        while ( Spins < 2000000ULL )
+        WaitForStatus( InRenderer, [InTimeline] ( const FRenderFrameStatus &InStatus ) noexcept -> Bool
         {
-            ++Spins;
-            InRenderer.SwapStatusBuffers();
-            if ( InRenderer.GetStatus().LastSubmittedTimeline >= InTimeline )
-            {
-                return;
-            }
-            FThread::Yield();
-        }
-        const FRenderFrameStatus &Status = InRenderer.GetStatus();
-        LUMEN_CHECK_MSG( false, std::format( "submitted={} consumed={} seq={} result={} rejected={}",
-                                             Status.LastSubmittedTimeline, Status.LastConsumedFrame, Status.LastConsumedSequence,
-                                             static_cast<UInt32>( Status.Result ), Status.RejectedCommandCount ) );
+            return InStatus.LastSubmittedTimeline >= InTimeline;
+        } );
     }
 
 } // namespace
 
 LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, CompletesOneThousandFramesWithoutLeakingOrDropping )
 {
-    RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-    Factory.SetDefaultValidation( false );
-    const TExpected<TSharedRef<RHI::IRHIDevice>, RHI::FRHIError> Device = Factory.CreateDevice();
-    LUMEN_CHECK_HAS_VALUE( Device );
-    if ( not Device )
-    {
-        return;
-    }
-
+    const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
     FWorld World( MakeWorldDesc( 70001ULL ) );
     FRenderer Renderer;
-    const FRendererDesc Desc{
-        .SnapshotStream  = &World.GetRenderSnapshotStream(),
-        .Extent          = { 16U, 16U, 1U },
-        .NativeWindow    = {},
-        .Backend         = ERendererBackend::Null,
-        .CommandCapacity = 64ULL,
-        .Shaders         = {},
-        .ProxyCapacity   = 256ULL,
-        .AssetCapacity   = 64ULL,
-        .Readback        = {},
-        .Feature         = {},
-    };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
-    if ( not Renderer.IsRunning() )
-    {
-        return;
-    }
+    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, MakeNullDesc( World.GetRenderSnapshotStream(), 16U ) ) );
 
     for ( UInt64 FrameIndex = 1ULL; FrameIndex <= 1000ULL; ++FrameIndex )
     {
         LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
-        RequestFrameOrWait( Renderer, FrameIndex );
+        RequestFrame( Renderer, FrameIndex );
     }
 
     WaitForSubmitted( Renderer, 1000ULL );
@@ -129,57 +77,25 @@ LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, CompletesOneThousandFramesWithoutLe
 
 LUMEN_INTEGRATION_TEST( FRenderer_NullSlice, ValidationOnReportsDeviceLossAndShutdown )
 {
-    RHI::Tests::IRHIConformanceDeviceFactory &Factory                   = RHI::Tests::GetRHIConformanceDeviceFactory();
-    const TExpected<TSharedRef<RHI::IRHIDevice>, RHI::FRHIError> Device = Factory.CreateDevice( true );
-    LUMEN_CHECK_HAS_VALUE( Device );
-    if ( not Device )
-    {
-        return;
-    }
-
+    const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice( true );
     FWorld World( MakeWorldDesc( 70002ULL ) );
     FRenderer Renderer;
-    const FRendererDesc Desc{
-        .SnapshotStream  = &World.GetRenderSnapshotStream(),
-        .Extent          = { 16U, 16U, 1U },
-        .NativeWindow    = {},
-        .Backend         = ERendererBackend::Null,
-        .CommandCapacity = 16ULL,
-        .Shaders         = {},
-        .ProxyCapacity   = 256ULL,
-        .AssetCapacity   = 64ULL,
-        .Readback        = {},
-        .Feature         = {},
-    };
-    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *Device, Desc ) );
-    if ( not Renderer.IsRunning() )
-    {
-        return;
-    }
+    LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, MakeNullDesc( World.GetRenderSnapshotStream(), 16U ) ) );
 
     LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
-    RequestFrameOrWait( Renderer, 1ULL );
+    RequestFrame( Renderer, 1ULL );
     WaitForSubmitted( Renderer, 1ULL );
     Renderer.SwapStatusBuffers();
     LUMEN_CHECK_EQ( Renderer.GetStatus().Result, ERenderFrameResult::Completed );
 
-    LUMEN_CHECK_TRUE( Factory.InjectDeviceLost( **Device ) );
+    LUMEN_CHECK_TRUE( RHI::Tests::GetRHIConformanceDeviceFactory().InjectDeviceLost( *Device ) );
     LUMEN_CHECK_HAS_VALUE( World.Tick( 1.0 / 60.0 ) );
-    RequestFrameOrWait( Renderer, 2ULL );
+    RequestFrame( Renderer, 2ULL );
 
-    USize Spins        = 0ULL;
-    Bool bLostReported = false;
-    while ( Spins < 1000000ULL and not bLostReported )
+    WaitForStatus( Renderer, [] ( const FRenderFrameStatus &InStatus ) noexcept -> Bool
     {
-        ++Spins;
-        Renderer.SwapStatusBuffers();
-        bLostReported = Renderer.GetStatus().Result == ERenderFrameResult::DeviceLost;
-        if ( not bLostReported )
-        {
-            FThread::Yield();
-        }
-    }
-    LUMEN_CHECK_TRUE( bLostReported );
+        return InStatus.Result == ERenderFrameResult::DeviceLost;
+    } );
 
     Renderer.RequestStop();
     Renderer.Join();

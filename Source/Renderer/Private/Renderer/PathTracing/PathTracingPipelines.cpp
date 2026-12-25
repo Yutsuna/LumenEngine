@@ -51,17 +51,7 @@ Lumen::TExpected<void, Lumen::FRendererError> ValidateShaderSet ( const Lumen::R
                                        "Path tracing shader set has an invalid scene storage buffer slot count." );
     }
 
-    LUMEN_EXPECT( ShaderFormat, Lumen::ToRHI( InShaders.Format ) );
-    if ( not InDevice.GetCapabilities().Supports( ShaderFormat ) ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( Lumen::ERendererError::CapabilityUnsupported,
-                                       "Active RHI device does not support the path tracing shader format." );
-    }
-    if ( InDevice.GetLimits().MaxInlineConstantBytes < InShaders.InlineConstantBytes ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( Lumen::ERendererError::CapabilityUnsupported,
-                                       "Active RHI device cannot hold the path tracing frame constant block." );
-    }
+    LUMEN_TRY( Lumen::CheckShaderSupport( InDevice, InShaders.Format, InShaders.InlineConstantBytes, "path tracing shaders" ) );
     return {};
 }
 
