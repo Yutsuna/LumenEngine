@@ -65,12 +65,13 @@
 ---@field Fxaa? LumenFxaaSettings
 ---@field Taa? LumenTaaSettings
 
--- Kept and announced, but no pass of the raster technique reads them yet.
+-- Sun shadows of the raster technique; the path tracer draws its own from its rays. Every visible mesh casts one,
+-- glass included.
 ---@class LumenShadowSettings
 ---@field bEnabled? boolean # Default true
 ---@field Resolution? number # Side of one cascade in texels, a power of two from 256 to 8192. Default 2048
 ---@field Cascades? number # Shadow maps the distance is split into, 1 to 4. Default 4
----@field Distance? number # Metres past which nothing is shadowed, above 0. Default 100
+---@field Distance? number # Metres from the camera past which nothing is shadowed, above 0. Default 100
 ---@field FilterRadius? number # Softness of the edges in texels, 0 to 4. Default 1.5
 
 ---@class LumenPathTracingHistorySettings
