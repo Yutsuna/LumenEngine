@@ -44,6 +44,17 @@ namespace Raster
     };
 
     /**
+     * @struct FGlassPipelines
+     * @brief The three draws of a glass surface, for one culling mode.
+     */
+    struct FGlassPipelines final
+    {
+        TSharedRef<RHI::IRHIPipeline> Refraction;   /**< Replaces the sky behind with the bent one. */
+        TSharedRef<RHI::IRHIPipeline> Transmission; /**< Multiplies what lies behind by what the glass lets through. */
+        TSharedRef<RHI::IRHIPipeline> Reflection;   /**< Adds what the surface itself sends: the surface program. */
+    };
+
+    /**
      * @struct FScenePipelines
      * @brief Pipelines of the programs that draw the scene, for one layout of its targets.
      */
@@ -52,6 +63,7 @@ namespace Raster
         FSceneLayout Layout{};
         TVector<TSharedRef<RHI::IRHIPipeline>> Surface; /**< Indexed by ERenderCullMode. */
         TSharedRef<RHI::IRHIPipeline> Sky;
+        TVector<FGlassPipelines> Glass; /**< Indexed by ERenderCullMode. */
     };
 
     /**
@@ -92,11 +104,11 @@ namespace Raster
 
     public:
 
-        /** @brief Creates the surface and sky pipelines that draw into targets of InLayout. */
+        /** @brief Creates the surface, sky and glass pipelines that draw into targets of InLayout. */
         [[nodiscard]] TExpected<FScenePipelines, FRendererError>
         CreateScenePipelines ( RHI::IRHIDevice &InDevice, const FSceneLayout &InLayout ) const noexcept;
 
-        /** @brief Pipeline of a program other than Surface, Sky and Fxaa. */
+        /** @brief Pipeline of a program FScenePipelines does not hold, Fxaa excepted. */
         [[nodiscard]] const TSharedRef<RHI::IRHIPipeline> &Get ( ERenderRasterProgram InProgram ) const noexcept;
         /** @brief Pipeline that draws the depth of the surfaces alone, for a culling mode. */
         [[nodiscard]] const TSharedRef<RHI::IRHIPipeline> &GetSurfaceDepth ( ERenderCullMode InCull ) const noexcept;

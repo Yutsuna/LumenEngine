@@ -19,6 +19,7 @@
 #include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Frame/RenderAssetTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
+#include <Renderer/Raster/EmitterLights.hpp>
 #include <Renderer/Raster/RasterFrameParams.hpp>
 #include <Renderer/Raster/RasterPipelines.hpp>
 #include <Renderer/Raster/ShadowCascades.hpp>
@@ -47,7 +48,8 @@ namespace RHI
  * @class FRenderRasterPass
  * @brief Draws every visible proxy whose material brings no shaders.
  * @details The depth the sun sees is drawn first, one map per cascade, from every visible proxy. Surfaces then the sky are
- *          drawn in linear radiance, at the render scale, and displayed into the frame target
+ *          drawn in linear radiance, at the render scale, then the glass surfaces from the farthest to the nearest, the
+ *          emissive surfaces lighting the others as sphere lights without shadows; that image is displayed into the target
  *          with the exposure and tone mapping of the path tracer. The display also leaves the scene depth, of the target
  *          extent, for what is drawn over the image. With MSAA the scene is drawn into multisampled targets and resolved
  *          before its display; with TAA its camera is shifted every frame and it is blended with a history; FXAA is not
@@ -162,8 +164,10 @@ private:
     {
         FRenderPassTarget CloudNoise;
         FRenderPassTarget SkyIrradiance;
+        FRenderPassTarget EmitterLights;
         TSharedRef<RHI::IRHIBindingSet> IrradianceSet;
         TSharedRef<RHI::IRHIBindingSet> SkySet;
+        TSharedRef<RHI::IRHIBindingSet> RefractionSet;
         TSharedRef<RHI::IRHISampler> NearestSampler;
         TSharedRef<RHI::IRHISampler> RepeatSampler;
         TSharedRef<RHI::IRHISampler> SmoothSampler;
@@ -184,7 +188,8 @@ private:
 
     /**
      * @struct FRasterDraw
-     * @brief One visible mesh of the frame, drawn by the shadow maps and, unless it brings shaders, by the surfaces.
+     * @brief One visible mesh of the frame, drawn by the shadow maps and, unless it brings shaders, by the surfaces,
+     *        opaque or glass.
      */
     struct FRasterDraw final
     {
@@ -194,6 +199,12 @@ private:
         Maths::FMat4x4f PreviousWorld        = Maths::FMat4x4f::Identity(); /**< Followed with TAA only. */
         FRenderProxyId ProxyId;
 
+        /** @brief World centre of the box of its mesh. */
+        [[nodiscard]] Maths::FVec3f GetCenter () const noexcept;
+        /** @brief Surface it is shaded with: the one of its material, else the default one, as the path tracer does. */
+        [[nodiscard]] FSurfaceDesc GetSurface () const noexcept;
+        /** @brief Whether it is a glass surface, drawn over what lies behind it. */
+        [[nodiscard]] Bool IsGlass () const noexcept;
         /** @brief Whether its material brings shaders: the forward pass then draws it over the image. */
         [[nodiscard]] Bool IsShaded () const noexcept;
         /** @brief Culling of its material, the back faces without one. */
@@ -269,6 +280,25 @@ private:
      */
     [[nodiscard]] UInt32 ApplyTemporal ( Raster::FRasterFrameParams &InOutParams ) noexcept;
 
+    /** @brief Members of the block that change with each draw of a surface. */
+    [[nodiscard]] static Raster::FRasterFrameParams MakeDrawParams ( const Raster::FRasterFrameParams &InParams,
+                                                                     const FRasterDraw &InDraw ) noexcept;
+
+    /**
+     * @brief Draws one surface, binding its pipeline, textures and frame block first when it is not the one bound.
+     */
+    [[nodiscard]] static TExpected<void, FRendererError>
+    RecordSurfaceDraw ( RHI::IRHICommandList &InCommandList,
+                        const TSharedRef<RHI::IRHIPipeline> &InPipeline,
+                        const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
+                        const Raster::FRasterFrameParams &InParams,
+                        const FRasterDraw &InDraw,
+                        const RHI::IRHIPipeline *&InOutBound ) noexcept;
+
+    /** @brief Draws the glass surfaces over the opaque ones and the sky, from the farthest to the nearest. */
+    [[nodiscard]] TExpected<UInt32, FRendererError> RecordGlass ( RHI::IRHICommandList &InCommandList,
+                                                                  const Raster::FRasterFrameParams &InParams ) noexcept;
+
     /** @brief Draws one triangle covering InTarget, and its depth target when given, with the pipeline of a program. */
     [[nodiscard]] TExpected<void, FRendererError>
     RecordFullscreen ( RHI::IRHICommandList &InCommandList,
@@ -278,6 +308,16 @@ private:
                        const RHI::FRHIExtent3D &InExtent,
                        Raster::FRasterFrameParams InParams,
                        FRenderPassTarget *InOutDepth = nullptr ) noexcept;
+
+    /** @brief Same, with the block of a program as given. */
+    [[nodiscard]] TExpected<void, FRendererError>
+    RecordFullscreenBlock ( RHI::IRHICommandList &InCommandList,
+                            FRenderPassTarget &InOutTarget,
+                            ERenderRasterProgram InProgram,
+                            const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
+                            const RHI::FRHIExtent3D &InExtent,
+                            TSpan<const Byte> InConstants,
+                            FRenderPassTarget *InOutDepth = nullptr ) noexcept;
 
     /** @brief Bakes what the environment of this frame still lacks. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordBakes ( RHI::IRHICommandList &InCommandList,
@@ -329,6 +369,13 @@ private:
 
     /** Draws of the frame being recorded, kept to reuse their storage. */
     TVector<FRasterDraw> Draws;
+    /** Glass draws of that frame, as indices into Draws, the farthest first. */
+    TVector<USize> GlassDraws;
+    /** Emissive surfaces of that frame. */
+    TVector<Raster::FEmitterSphere> Emitters;
+    /** Lights the emitter texture holds, and those of the frame not committed yet. */
+    TOptional<Raster::FEmitterLightParams> BakedLights;
+    TOptional<Raster::FEmitterLightParams> PendingLights;
 
     Bool bCloudNoiseBaked = false;
     /** Environment generation the sky average was baked from, and the one of the frame not committed yet. */

@@ -13,6 +13,7 @@
 #pragma lumen_program ResolveSamples
 #pragma lumen_program Taa
 #pragma lumen_program Fxaa
+#pragma lumen_program EmitterLights
 
 #include <Lumen/Geometry/FullscreenTriangle.glsl>
 

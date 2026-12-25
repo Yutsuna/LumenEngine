@@ -176,6 +176,11 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
         .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32,
     };
 
+    for ( const Lumen::Maths::FVec3f &Position : InDesc.Positions )
+    {
+        Asset.Bounds.Extend( Position );
+    }
+
     /**
      * INFO: Retain CPU copies only for path tracing sessions so raster sessions carry zero
      *       duplicate CPU geometry storage.

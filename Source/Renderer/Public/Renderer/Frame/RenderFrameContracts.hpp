@@ -129,6 +129,9 @@ enum class ERenderRasterProgram : UInt8
     ResolveSamples,  /**< Averages the samples of the multisampled scene (MSAA). */
     Taa,             /**< Averages the scene with the images before it (TAA). */
     Fxaa,            /**< Smooths the edges of the displayed image (FXAA), of either technique. */
+    EmitterLights,   /**< Writes the lights the emissive surfaces stand for into a texture the surfaces read. */
+    Refraction,      /**< Draws, through glass, the sky bent by it where nothing opaque lies behind. */
+    Transmission,    /**< Tints what a glass surface lets through. */
     Count,
 };
 
@@ -157,12 +160,15 @@ struct RENDERER_EXPORT FRenderRasterShaderSet final
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 1U },
-        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 3U, .VertexAttributeCount = 2U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 4U, .VertexAttributeCount = 2U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 2U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 2U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 4U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 2U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 2U },
     } };
 
     /** Shaders of each program, indexed by ERenderRasterProgram. */

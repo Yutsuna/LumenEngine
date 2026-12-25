@@ -1,9 +1,11 @@
 /**
  * @file Surface.frag
- * @brief Linear radiance of one opaque surface: sun, sky ambient, sky reflection and emission, with the same surface model
- *        as the path tracer. Surfaces occlude the sun only: the sky light and its reflection reach everywhere.
+ * @brief Linear radiance one surface sends: sun, sky ambient, sky reflection, emitters and emission, with the same
+ *        surface model as the path tracer. Surfaces occlude the sun only: the sky light and its reflection reach
+ *        everywhere. A glass surface adds this over what it lets through (Transmission.frag).
  * @details The sun disc is covered analytically: every glossy lobe is at least as wide as the disc, so a mirror shows a
- *          highlight of the radiance of the disc and the sky reflection leaves the disc out.
+ *          highlight of the radiance of the disc and the sky reflection leaves the disc out. Glass is smooth and no
+ *          lobe of it takes a light sample: its reflection shows the disc itself.
  */
 
 #version 460 core
@@ -13,19 +15,22 @@
 #include <Lumen/Geometry/Octahedral.glsl>
 #include <Lumen/Raster/Layout/FrameParams.glsl>
 
+#include <Lumen/Camera/Footprint.glsl>
+
+#include <Lumen/Raster/Surface/ShadingPoint.glsl>
+
 layout( binding = 0 ) uniform sampler2D CloudNoise;
 layout( binding = 1 ) uniform sampler2D SkyIrradiance;
 layout( binding = 2 ) uniform sampler2DArrayShadow ShadowMap;
+layout( binding = 3 ) uniform sampler2D EmitterLights;
 
 #include <Lumen/Raster/Lighting/SunShadow.glsl>
 
 #include <Lumen/Raster/AntiAliasing/Velocity.glsl>
 
 #include <Lumen/Lighting/Sky.glsl>
-#include <Lumen/Material/Bsdf.glsl>
+#include <Lumen/Raster/Lighting/EmitterLights.glsl>
 
-layout( location = 0 ) in vec3 InWorldPosition;
-layout( location = 1 ) in vec3 InWorldNormal;
 layout( location = 2 ) in vec4 InClipPosition;
 layout( location = 3 ) in vec4 InPreviousClipPosition;
 
@@ -62,36 +67,35 @@ void main ()
 {
     const FSurface Surface = UnpackSurface( Frame.Surface );
     const vec3 View        = normalize( Frame.Camera.Position - InWorldPosition );
+    const FHitPoint Point  = RasterShadingPoint( View );
+    const vec3 Normal      = Point.ShadingNormal;
+    const float CosView    = Saturate( dot( Normal, View ) );
 
-    vec3 GeometricNormal = SafeNormalize( cross( dFdx( InWorldPosition ), dFdy( InWorldPosition ) ), View );
-    GeometricNormal      = dot( GeometricNormal, View ) < 0.0 ? -GeometricNormal : GeometricNormal;
-    vec3 Normal          = SafeNormalize( InWorldNormal, GeometricNormal );
-    Normal               = dot( Normal, GeometricNormal ) < 0.0 ? -Normal : Normal;
-    Normal               = dot( Normal, View ) <= 0.0 ? GeometricNormal : Normal;
-
-    const FHitPoint Point = FHitPoint( InWorldPosition, GeometricNormal, Normal, 0u, gl_FrontFacing );
-    const float CosView   = Saturate( dot( Normal, View ) );
-
-    const float SunAlpha   = 0.5 * acos( clamp( Frame.Sun.CosAngularRadius, -1.0, 1.0 ) );
-    const FBsdfLobes Lobes = BsdfMakeLobes( Surface, CosView, SunAlpha );
+    const float SunAlpha     = 0.5 * acos( clamp( Frame.Sun.CosAngularRadius, -1.0, 1.0 ) );
+    const FBsdfLobes Lobes   = BsdfMakeLobes( Surface, CosView, SunAlpha );
+    const float SunShadowing = SunVisibility( InWorldPosition, Point.GeometricNormal );
 
     float UnusedPdf;
     const vec3 Sun = BsdfEvaluate( Point, Surface, Lobes, View, Frame.Sun.Direction, UnusedPdf ) * Frame.Sun.Irradiance *
-                     ( 1.0 - CloudsOpacity( InWorldPosition, Frame.Sun.Direction, 0.0 ) ) *
-                     SunVisibility( InWorldPosition, GeometricNormal );
+                     ( 1.0 - CloudsOpacity( InWorldPosition, Frame.Sun.Direction, 0.0 ) ) * SunShadowing;
 
     const vec3 Diffuse = Surface.BaseColor * Lobes.Diffuse * SkyAverageRadiance( Normal );
 
     const float BaseAlpha = GgxAlphaFromRoughness( Surface.Roughness );
-    const vec3 Weight     = FresnelSchlick( CosView, Surface.BaseColor ) * Lobes.Metal +
-                            vec3( Lobes.Specular + Lobes.Glass * FresnelDielectric( CosView, Surface.Ior ) );
+    const vec3 Weight     = FresnelSchlick( CosView, Surface.BaseColor ) * Lobes.Metal + vec3( Lobes.Specular );
     vec3 Reflection       = Weight * SkyReflection( Normal, View, BaseAlpha );
     if ( Lobes.Coat > 0.0 )
     {
         Reflection += Lobes.Coat * SkyReflection( Normal, View, GgxAlphaFromRoughness( BsdfCoatRoughness ) );
     }
+    if ( Lobes.Glass > 0.0 )
+    {
+        Reflection += Lobes.Glass * FresnelDielectric( CosView, RasterRelativeIor( Point, Surface.Ior ) ) *
+                      SkyRadiance( InWorldPosition, reflect( -View, Normal ), PixelFootprint(), SunShadowing );
+    }
 
-    const vec3 Radiance = Sun + Diffuse + Reflection + Surface.EmittedRadiance;
+    const vec3 Emitted  = EmitterLighting( Point, Surface, CosView, View ) + Surface.EmittedRadiance;
+    const vec3 Radiance = Sun + Diffuse + Reflection + Emitted;
     OutColor            = vec4( min( Radiance, vec3( RasterMaxRadiance ) ), 1.0 );
     OutVelocity         = ScreenVelocity( InClipPosition, InPreviousClipPosition );
 }
