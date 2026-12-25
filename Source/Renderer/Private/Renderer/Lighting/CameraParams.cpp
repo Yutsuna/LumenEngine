@@ -19,6 +19,7 @@ constexpr Lumen::Float32 MinViewDeterminant  = 1.0e-12F;
 constexpr Lumen::Float32 MinProjectionScale  = 1.0e-6F;
 constexpr Lumen::Float32 DefaultCameraAspect = 1.0F;
 constexpr Lumen::Float32 DefaultTanHalfFovY  = 1.0F;
+constexpr Lumen::Float32 DefaultNearPlane    = 0.1F;
 
 /* */
 
@@ -132,6 +133,19 @@ FProjectionParams ExtractProjectionParams ( const Lumen::Maths::FMat4x4f &InProj
 /**
  * Public
  */
+
+Lumen::Float32 Lumen::Lighting::ExtractNearPlane ( const FRenderCameraRecord *InCamera ) noexcept
+{
+    if ( InCamera == nullptr )
+    {
+        return DefaultNearPlane;
+    }
+    /** INFO: A perspective of depth [-w, w] has z row ( 0, 0, A, B ) with near = B / ( A - 1 ). */
+    const Float32 Near = InCamera->Projection( 2ULL, 3ULL ) / ( InCamera->Projection( 2ULL, 2ULL ) - 1.0F );
+    return Maths::IsFinite( Near ) and Near > 0.0F ? Near : DefaultNearPlane;
+}
+
+/* */
 
 Lumen::Lighting::FCameraParams Lumen::Lighting::ExtractCameraParams ( const FRenderCameraRecord *InCamera,
                                                                       const Float32 InFallbackAspect ) noexcept

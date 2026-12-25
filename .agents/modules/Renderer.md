@@ -198,8 +198,8 @@
   | `PathTracing.Light.SunShare` | 0.5 | [0.01, 0.99] | share of the shadow rays sent to the sun when emitters exist too |
   | `PathTracing.Light.Candidates` | 4 | [1, 32] | emitter points compared before the first shadow ray of a path |
 
-  **`AntiAliasing` and `Shadows` are validated, kept and announced, but no pass reads them yet**: they are there for the
-  raster stages to come, and change nothing in the image today.
+  **`AntiAliasing` is validated, kept and announced, but no pass reads it yet**: it is there for the raster stages to
+  come, and changes nothing in the image today. `Shadows` is read by the raster pass only.
 - **Live settings.** A request is validated synchronously, crosses the ordered asset inbox
   (`EAssetInboxKind::SettingsChange`) and lands in `FRenderFrameLoop::ApplySettings` before the next frame. The loop
   owns the settings in effect: they outlive the passes, so a technique switched to later starts from them.
@@ -212,7 +212,9 @@
     (`HasSameIntegrator`): the accumulation restarts;
   - `RenderScale`: the in-flight frame completes, then the targets are recreated and the accumulation restarts. If the
     device refuses them, the previous settings and targets stay, `GetSettings` goes back to them, and the failure is
-    drained as `ERenderAssetKind::Settings` (id 0).
+    drained as `ERenderAssetKind::Settings` (id 0);
+  - `Shadows.bEnabled`, `Resolution`, `Cascades`: the same, for the shadow maps, while the session allows raster;
+  - `Shadows.Distance`, `FilterRadius`: the next image.
 
   What stays a constant in `PathTracingConstants.hpp` or in the shaders would break the format or the result if it
   changed: group sizes, BVH depth, texture encodings, numeric epsilons, cloud physics, reprojection thresholds. A new
@@ -436,7 +438,7 @@
 ## Raster technique
 
 `Frame/RenderFrameContracts.hpp` is the public contract of the raster programs: `ERenderRasterProgram`
-(`CloudNoise`, `SkyIrradiance`, `Surface`, `Sky`, `Display`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
+(`CloudNoise`, `SkyIrradiance`, `Shadow`, `Surface`, `Sky`, `Display`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
 program, `IsComplete`) and `FRenderRasterShaderSet::ProgramContracts`, what each program must declare: exact size of
 its `LumenRasterFrame` block, texture units and vertex attributes. The size is asserted against
 `Raster::FRasterFrameParams` (`Frame/RenderFrameContracts.cpp`). A new program is a new enumerator, its contract and
@@ -444,16 +446,17 @@ its GLSL. The set is compiled by ShaderCompiler (`LoadRasterShaderSet`) and give
 `FRendererDesc::RasterShaders`.
 
 `Private/Renderer/Raster/` owns the pass. `FRenderRasterPass` exists while the session allows raster and its set is
-complete; `FRasterPipelines` builds one layout per program from the contract, and three surface pipelines (cull none,
-front, back). One frame records:
+complete; `FRasterPipelines` builds one layout per program from the contract, three surface pipelines (cull none,
+front, back) and one shadow pipeline. The pass lists the visible draws once per frame, then records:
 
 1. the cloud noise, baked once per session;
 2. the sky irradiance map (octahedral), baked once per environment generation from the same `SkyRadiance` the path
    tracer samples, so ambient light has no second sky model in C++;
-3. the surface materials, then the sky where no surface is, into an HDR target and a D32 depth at the internal extent
+3. the sun shadow maps, one per cascade, from every visible proxy (shader materials included);
+4. the surface materials, then the sky where no surface is, into an HDR target and a D32 depth at the internal extent
    (`RenderScale`);
-4. the display program into the frame target, which also writes the depth at the output extent;
-5. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
+5. the display program into the frame target, which also writes the depth at the output extent;
+6. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
    depth tested against the surfaces.
 
 Every value reaches the programs through one inline constant block, written per draw, so raster keeps the GPU one
@@ -461,10 +464,28 @@ frame ahead without per frame buffers. `Lighting/SurfaceParams` (`PackSurface`) 
 (`ResolveExposure`, `CloudNoiseSide`) are shared with the path tracer, as are `ComputeInternalExtent`,
 `CreatePassSampler` (`Execution/RenderPassTargets`) and `ResolveVisibleTransform` (`Execution/RendererAssets`).
 
-Not drawn yet: shadows, reflections of the scene, refraction and light from emitters onto other surfaces. A
+**Sun shadows** (`Raster/ShadowCascades`, `Raster/Lighting/SunShadow.glsl`). The maps are the layers of one `D32Float`
+array of `Shadows.Cascades` layers (one texel when shadows are off). `BuildShadowCascades` splits the distance from the
+near plane to `Shadows.Distance` (mostly logarithmic), covers the bounding sphere of each slice and snaps its center to
+whole texels: turning the camera does not change the size of a cascade, and moving it does not make the edges crawl.
+- The depth keeps the reversed convention: nearer the sun is larger, and the comparison sampler passes `GreaterEqual`.
+- The shadow pipeline draws both sides without depth clipping, so a caster between the sun and a cascade is flattened
+  onto its near side and still casts; a slope and constant depth bias and, in the shader, an offset along the normal
+  keep surfaces from shadowing themselves.
+- A surface reads the first cascade that holds it, filtered by 16 bilinear comparisons over a disc of `FilterRadius`
+  texels, and fades out over the last tenth of `Distance`.
+- Only the direct sun is occluded: sky light, sky reflections and emitters are not.
+- A glass surface casts a full shadow, where the path tracer lets light through.
+
+The cascade bounds reach the shaders in the inline block (`FShadowParams`, 96 bytes; the block is 432 of the 512 bytes
+available), and the matrix of the map being drawn takes the place of `ViewProjection`.
+
+Not drawn yet: reflections of the scene, refraction and light from emitters onto other surfaces. A
 transmissive surface only reflects, so glass looks dark.
 
 Coverage: `FRasterPass_OpenGL.*` (`Tests/Integration/Frame/RasterOpenGLTests.cpp`: analytic Lambert, sky lighting,
-mirror, occlusion in both draw orders, shader material over surfaces at two render scales, sky, resize). The scene
+mirror, occlusion in both draw orders, shader material over surfaces at two render scales, sky, resize, shadows with one
+and four cascades, shadow settings changed live, shadow distance, a caster far toward the sun) and `FShadowCascades.*`
+(`Tests/Functional/Frame/ShadowCascadesTests.cpp`: coverage of the view, texel snapping, size under rotation). The scene
 meshes, compiled shader sets and pixel probes shared with the path tracing tests are in
 `Tests/Integration/Frame/OpenGLSceneProbes.hpp`.

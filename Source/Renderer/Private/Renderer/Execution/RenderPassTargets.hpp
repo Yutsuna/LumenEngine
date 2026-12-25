@@ -13,6 +13,7 @@
 #include <RHI/Resources/IRHITextureView.hpp>
 #include <RHI/Resources/RHISamplerDesc.hpp>
 #include <RHI/Resources/RHITextureDesc.hpp>
+#include <RHI/Resources/RHITextureViewDesc.hpp>
 #include <RHI/Types/RHIExtent.hpp>
 #include <RHI/Types/RHIFormat.hpp>
 #include <RHI/Types/RHIResourceState.hpp>
@@ -33,7 +34,7 @@ namespace RHI
 
 } // namespace RHI
 
-/** @brief Vertices of the triangle that covers a target (Lumen/Geometry/FullscreenTriangle.glsl). */
+/** @brief Vertices of the single triangle that covers a target, placed by the fullscreen vertex stage. */
 inline constexpr UInt32 FullscreenTriangleVertexCount = 3U;
 
 /**
@@ -49,9 +50,15 @@ MakeAttachmentDesc ( const RHI::FRHIExtent3D &InExtent,
 /** @brief Extent an image is shaded at for a target of InOutputExtent: scaled by InRenderScale, at least one pixel. */
 [[nodiscard]] RHI::FRHIExtent3D ComputeInternalExtent ( const RHI::FRHIExtent3D &InOutputExtent, Float32 InRenderScale ) noexcept;
 
-/** @brief Creates a sampler of the first mip level, with one filter and one address mode. */
-[[nodiscard]] TExpected<TSharedRef<RHI::IRHISampler>, FRendererError> CreatePassSampler (
-    RHI::IRHIDevice &InDevice, RHI::ERHISamplerFilter InFilter, RHI::ERHISamplerAddressMode InAddressMode ) noexcept;
+/**
+ * @brief Creates a sampler of the first mip level, with one filter and one address mode.
+ * @param InCompare With a function, a read returns how much of the filtered depth passes it instead of the depth.
+ */
+[[nodiscard]] TExpected<TSharedRef<RHI::IRHISampler>, FRendererError>
+CreatePassSampler ( RHI::IRHIDevice &InDevice,
+                    RHI::ERHISamplerFilter InFilter,
+                    RHI::ERHISamplerAddressMode InAddressMode,
+                    const TOptional<RHI::ERHICompareFunction> &InCompare = {} ) noexcept;
 
 /**
  * @struct FRenderPassTarget
@@ -59,9 +66,14 @@ MakeAttachmentDesc ( const RHI::FRHIExtent3D &InExtent,
  */
 struct FRenderPassTarget final
 {
-    /** @brief Creates the texture, in the initial state of its description, then its view. */
-    [[nodiscard]] static TExpected<FRenderPassTarget, FRendererError> Create ( RHI::IRHIDevice &InDevice,
-                                                                               const RHI::FRHITextureDesc &InDesc ) noexcept;
+    /**
+     * @brief Creates the texture, in the initial state of its description, then the view of all of it.
+     * @param InViewType Shape the shaders read it as: a one layer array stays an array.
+     */
+    [[nodiscard]] static TExpected<FRenderPassTarget, FRendererError>
+    Create ( RHI::IRHIDevice &InDevice,
+             const RHI::FRHITextureDesc &InDesc,
+             RHI::ERHITextureViewType InViewType = RHI::ERHITextureViewType::Texture2D ) noexcept;
 
     TOptional<TSharedRef<RHI::IRHITexture>> Texture;
     TOptional<TSharedRef<RHI::IRHITextureView>> View;

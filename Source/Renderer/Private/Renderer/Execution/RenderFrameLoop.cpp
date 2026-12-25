@@ -305,8 +305,9 @@ Lumen::FRenderFrameLoop::SwitchTechnique ( const ERenderTechnique InTechnique, F
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::ApplySettings ( const FRenderSettings &InSettings,
                                                                                        FRenderFrameStatus &InOutStatus ) noexcept
 {
-    const Bool bNewTargets =
+    const Bool bNewScale =
         InSettings.Image.RenderScale != Settings.Image.RenderScale and ( Resources.PathTracingPass or Resources.RasterPass );
+    const Bool bNewTargets = bNewScale or ( Resources.RasterPass and Resources.RasterPass->ReplacesShadowMaps( InSettings ) );
     if ( bNewTargets and not CompleteInFlightFrame( InOutStatus, RequestedChangeWaitSeconds ) ) [[unlikely]]
     {
         return RendererFailure( ERendererError::RHIError,

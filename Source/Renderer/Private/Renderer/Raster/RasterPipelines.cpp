@@ -31,13 +31,33 @@ constexpr Lumen::ERenderCullMode SurfaceCullModes[] = { Lumen::ERenderCullMode::
 
 /* */
 
+/**
+ * @brief Pushes the casters of a shadow map away from the sun, in smallest depth steps and per unit of depth slope:
+ *        the depth is reversed, so farther is negative.
+ */
+constexpr Lumen::Float32 ShadowDepthBiasConstant = -2.0F;
+constexpr Lumen::Float32 ShadowDepthBiasSlope    = -2.0F;
+
+/* */
+
+/** @brief Vertex data a raster program reads. */
+enum class ERasterVertexInput : Lumen::UInt8
+{
+    None,     /**< Fullscreen triangle built from the vertex index. */
+    Position, /**< Geometry placed, not shaded. */
+    Surface,  /**< Geometry placed and lit: position and normal. */
+};
+
+/* */
+
 /** @brief State a raster program draws with, besides its stages. */
 struct FRasterProgramState final
 {
+    /** Unknown for a program that only writes depth. */
     Lumen::RHI::ERHIFormat ColorFormat = Lumen::RHI::ERHIFormat::RGBA16Float;
     Lumen::FRenderDepthState Depth{};
-    Lumen::ERenderCullMode Cull  = Lumen::ERenderCullMode::None;
-    Lumen::Bool bSurfaceVertices = false;
+    Lumen::FRenderRasterizerState Rasterizer{};
+    ERasterVertexInput VertexInput = ERasterVertexInput::None;
 };
 
 /* */
@@ -50,8 +70,19 @@ FRasterProgramState GetProgramState ( const Lumen::ERenderRasterProgram InProgra
         return { .ColorFormat = Lumen::RHI::ERHIFormat::R8Unorm };
     case Lumen::ERenderRasterProgram::SkyIrradiance:
         return {};
+    case Lumen::ERenderRasterProgram::Shadow:
+        /**
+         * INFO: Both sides cast. Without depth clipping, a caster between the sun and the near side of the cascade is
+         *       flattened onto it and still hides what lies behind.
+         */
+        return { .ColorFormat = Lumen::RHI::ERHIFormat::Unknown,
+                 .Depth       = Lumen::SceneDepthState,
+                 .Rasterizer  = { .bDepthClip        = false,
+                                  .DepthBiasConstant = ShadowDepthBiasConstant,
+                                  .DepthBiasSlope    = ShadowDepthBiasSlope },
+                 .VertexInput = ERasterVertexInput::Position };
     case Lumen::ERenderRasterProgram::Surface:
-        return { .Depth = Lumen::SceneDepthState, .bSurfaceVertices = true };
+        return { .Depth = Lumen::SceneDepthState, .VertexInput = ERasterVertexInput::Surface };
     case Lumen::ERenderRasterProgram::Sky:
     {
         /** INFO: Tested on the far plane and never written: the sky only shows where no surface was drawn. */
@@ -89,20 +120,22 @@ CreatePipeline ( Lumen::RHI::IRHIDevice &InDevice,
                                                                    .InlineConstantBytes = InShaders.InlineConstantBytes } ) );
 
     Lumen::RHI::FRHIGraphicsPipelineDesc Desc;
-    Desc.VertexShader         = std::move( VertexShader );
-    Desc.PixelShader          = std::move( PixelShader );
-    Desc.Layout               = InLayout;
-    Desc.Topology             = Lumen::RHI::ERHIPrimitiveTopology::TriangleList;
-    Desc.Rasterizer.FrontFace = Lumen::RHI::ERHIFrontFace::CounterClockwise;
-    LUMEN_EXPECT_INTO( Desc.Rasterizer.Cull, Lumen::ToRHI( InState.Cull ) );
-    Desc.ColorFormats.push_back( InState.ColorFormat );
+    Desc.VertexShader = std::move( VertexShader );
+    Desc.PixelShader  = std::move( PixelShader );
+    Desc.Layout       = InLayout;
+    Desc.Topology     = Lumen::RHI::ERHIPrimitiveTopology::TriangleList;
+    LUMEN_EXPECT_INTO( Desc.Rasterizer, Lumen::ToRHI( InState.Rasterizer ) );
+    if ( InState.ColorFormat != Lumen::RHI::ERHIFormat::Unknown )
+    {
+        Desc.ColorFormats.push_back( InState.ColorFormat );
+    }
     LUMEN_EXPECT_INTO( Desc.DepthStencil, Lumen::ToRHI( InState.Depth ) );
     if ( InState.Depth.Format != Lumen::ERenderFormat::Unknown )
     {
         LUMEN_EXPECT_INTO( Desc.DepthStencilFormat, Lumen::ToRHI( InState.Depth.Format ) );
     }
 
-    if ( InState.bSurfaceVertices )
+    if ( InState.VertexInput != ERasterVertexInput::None )
     {
         using Vertex = Lumen::FRenderGeometryVertex;
         Desc.VertexLayout.Buffers.push_back( { .Slot   = 0U,
@@ -112,10 +145,13 @@ CreatePipeline ( Lumen::RHI::IRHIDevice &InDevice,
                                                   .BufferSlot = 0U,
                                                   .Format     = Lumen::RHI::ERHIFormat::RGB32Float,
                                                   .Offset     = static_cast<Lumen::UInt32>( offsetof( Vertex, Position ) ) } );
-        Desc.VertexLayout.Attributes.push_back( { .Location   = 2U,
-                                                  .BufferSlot = 0U,
-                                                  .Format     = Lumen::RHI::ERHIFormat::RGB32Float,
-                                                  .Offset     = static_cast<Lumen::UInt32>( offsetof( Vertex, Normal ) ) } );
+        if ( InState.VertexInput == ERasterVertexInput::Surface )
+        {
+            Desc.VertexLayout.Attributes.push_back( { .Location   = 2U,
+                                                      .BufferSlot = 0U,
+                                                      .Format     = Lumen::RHI::ERHIFormat::RGB32Float,
+                                                      .Offset     = static_cast<Lumen::UInt32>( offsetof( Vertex, Normal ) ) } );
+        }
     }
 
     LUMEN_EXPECT( Pipeline, InDevice.CreateGraphicsPipeline( Desc ) );
@@ -196,7 +232,7 @@ Lumen::Raster::FRasterPipelines::Create ( RHI::IRHIDevice &InDevice, const FRend
         {
             for ( const ERenderCullMode Cull : SurfaceCullModes )
             {
-                State.Cull = Cull;
+                State.Rasterizer.Cull = Cull;
                 LUMEN_EXPECT( Created, CreatePipeline( InDevice, Shaders, Layout, State ) );
                 Result.SurfacePipelines.push_back( std::move( Created ) );
             }
