@@ -49,14 +49,19 @@ struct FLightingSum
 
 /* */
 
+FLightingSum MakeLightingSum ()
+{
+    return FLightingSum( vec4( 0.0 ), 0.0 );
+}
+
+/* */
+
 /**
  * @brief Lighting the previous image showed at the pixel's surface.
  */
 FLightingSum GatherPreviousImage ( const FSurfaceMatch InMatch, const vec2 InJitter )
 {
-    FLightingSum Sum;
-    Sum.Lighting = vec4( 0.0 );
-    Sum.Weight   = 0.0;
+    FLightingSum Sum = MakeLightingSum();
 
     vec2 Position;
     const vec3 Offset = InMatch.Point - Frame.History.PreviousPosition;
@@ -125,7 +130,7 @@ ivec2 SlotNeighbourPixel ( const ivec2 InSlotPixel, const ivec2 InCenterCell, co
 ivec2 NearestLitPixel ( const ivec2 InPixel )
 {
     const ivec2 SlotPixel = SlotOffset( Frame.Slots.Slot );
-    const ivec2 LastCell  = ( ivec2( Frame.Resolve.InternalExtent ) - 1 - SlotPixel ) / LUMEN_PT_SLOT_SIDE;
+    const ivec2 LastCell  = LastSlotCell( SlotPixel );
     const ivec2 Cell      = ( InPixel - SlotPixel ) >> 1;
 
     ivec2 Nearest         = SlotNeighbourPixel( SlotPixel, Cell, ivec2( 0 ), LastCell );
@@ -154,9 +159,7 @@ ivec2 NearestLitPixel ( const ivec2 InPixel )
  */
 FLightingSum GatherTracedPixels ( const FSurfaceMatch InMatch, const FPrimarySurface InPrimary, const ivec2 InPixel )
 {
-    FLightingSum Sum;
-    Sum.Lighting = vec4( 0.0 );
-    Sum.Weight   = 0.0;
+    FLightingSum Sum = MakeLightingSum();
 
     FSurfaceMatch PlaneMatch = InMatch;
     PlaneMatch.PointLimit    = 0.0;

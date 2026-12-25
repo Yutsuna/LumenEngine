@@ -18,21 +18,22 @@
 layout( binding = 0 ) uniform sampler2D CloudNoise;
 
 #include <Lumen/Lighting/Sky.glsl>
+#include <Lumen/Material/Fresnel.glsl>
 
 layout( location = 0 ) out vec4 OutColor;
 
 void main ()
 {
-    const vec3 View       = normalize( Frame.Camera.Position - InWorldPosition );
+    const vec3 View       = RasterViewDirection();
     const FHitPoint Point = RasterShadingPoint( View );
     const float Ior       = UnpackSurface( Frame.Surface ).Ior;
 
     /**
      * INFO: A ray that cannot leave the glass keeps its way.
      */
-    const vec3 Bent      = refract( -View, Point.ShadingNormal, 1.0 / RasterRelativeIor( Point, Ior ) );
+    const vec3 Bent      = refract( -View, Point.ShadingNormal, 1.0 / InterfaceIor( Point.bFrontFace, Ior ) );
     const vec3 Direction = SafeNormalize( Bent, -View );
 
-    OutColor = vec4( min( SkyRadiance( InWorldPosition, Direction, PixelFootprint(), 1.0 ), vec3( RasterMaxRadiance ) ), 1.0 );
+    OutColor     = StoredRadiance( SkyRadiance( InWorldPosition, Direction, PixelFootprint(), 1.0 ) );
     gl_FragDepth = 0.0;
 }

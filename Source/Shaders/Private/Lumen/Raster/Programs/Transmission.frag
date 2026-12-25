@@ -17,12 +17,12 @@ layout( location = 0 ) out vec4 OutColor;
 
 void main ()
 {
-    const vec3 View        = normalize( Frame.Camera.Position - InWorldPosition );
+    const vec3 View        = RasterViewDirection();
     const FHitPoint Point  = RasterShadingPoint( View );
     const FSurface Surface = UnpackSurface( Frame.Surface );
     const float CosView    = Saturate( dot( Point.ShadingNormal, View ) );
     const float Through    = BsdfMakeLobes( Surface, CosView, 0.0 ).Glass *
-                             ( 1.0 - FresnelDielectric( CosView, RasterRelativeIor( Point, Surface.Ior ) ) );
+                             ( 1.0 - FresnelDielectric( CosView, InterfaceIor( Point.bFrontFace, Surface.Ior ) ) );
 
     OutColor = vec4( Surface.BaseColor * Through, 1.0 );
 }

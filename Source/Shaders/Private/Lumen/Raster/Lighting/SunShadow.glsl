@@ -8,10 +8,10 @@
 #ifndef LUMEN_RASTER_SUN_SHADOW_GLSL
 #define LUMEN_RASTER_SUN_SHADOW_GLSL
 
+#include <Lumen/Core/Constants.glsl>
+
 /** Comparisons averaged for one point, spread over the filter disc. */
 const int ShadowFilterTaps = 16;
-/** Turn between two successive taps of the disc: the golden angle spreads them evenly. */
-const float ShadowFilterTurn = 2.399963;
 /** Texels of the cascade a point is moved off its surface, besides the filter radius, so it does not shadow itself. */
 const float ShadowNormalOffset = 1.0;
 /** Fraction of the shadow distance over which the shadows fade out. */
@@ -30,7 +30,7 @@ float FilterShadow ( const vec2 InUv, const float InLayer, const float InDepth )
     for ( int Tap = 0; Tap < ShadowFilterTaps; Tap++ )
     {
         const float Radius = sqrt( ( float( Tap ) + 0.5 ) / float( ShadowFilterTaps ) );
-        const float Angle  = float( Tap ) * ShadowFilterTurn;
+        const float Angle  = float( Tap ) * LUMEN_GOLDEN_ANGLE;
         const vec2 Offset  = vec2( cos( Angle ), sin( Angle ) ) * ( Radius * Spread );
         Lit += texture( ShadowMap, vec4( InUv + Offset, InLayer, InDepth ) );
     }

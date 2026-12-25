@@ -60,4 +60,14 @@ Frame;
 /** Largest radiance stored in the half-float scene image (its maximum is 65504). */
 const float RasterMaxRadiance = 65000.0;
 
+/* */
+
+/**
+ * @brief Opaque texel of the scene image that holds InRadiance, limited to what the image can store.
+ */
+vec4 StoredRadiance ( const vec3 InRadiance )
+{
+    return vec4( min( InRadiance, vec3( RasterMaxRadiance ) ), 1.0 );
+}
+
 #endif // LUMEN_RASTER_FRAME_PARAMS_GLSL

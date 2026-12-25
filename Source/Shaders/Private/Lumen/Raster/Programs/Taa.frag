@@ -11,6 +11,7 @@
 
 #include <Lumen/Raster/Layout/FrameParams.glsl>
 
+#include <Lumen/Camera/ShadedPixel.glsl>
 #include <Lumen/Raster/AntiAliasing/RadianceWeight.glsl>
 
 layout( binding = 0 ) uniform sampler2D Scene;
@@ -83,7 +84,7 @@ vec3 ClipToBox ( const vec3 InColor, const vec3 InCenter, const vec3 InExtent )
 void main ()
 {
     const ivec2 Pixel     = ivec2( gl_FragCoord.xy );
-    const ivec2 LastPixel = ivec2( Frame.Resolve.InternalExtent ) - 1;
+    const ivec2 LastPixel = LastShadedPixel();
 
     vec3 Current       = vec3( 0.0 );
     vec3 Sum           = vec3( 0.0 );
@@ -130,5 +131,5 @@ void main ()
         Color = mix( Past, Current, Frame.AntiAliasing.TaaBlend );
     }
 
-    OutColor = vec4( min( ExpandRadiance( Color ), vec3( RasterMaxRadiance ) ), 1.0 );
+    OutColor = StoredRadiance( ExpandRadiance( Color ) );
 }

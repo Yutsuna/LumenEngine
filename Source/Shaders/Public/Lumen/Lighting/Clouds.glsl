@@ -35,8 +35,7 @@ const float CloudsPhaseExponent      = 8.0;
 const float CloudsDenseShadowing     = 0.65; /**< Sunlight kept by the shaded core of an opaque cloud. */
 const int CloudsFootprintReads       = 4;    /**< Places read across a pixel that one ray stands for. */
 const int CloudsWideReads            = 16;   /**< Places read across a wider cone, such as that of a mirror. */
-const float CloudsGoldenRatio        = 0.618034;
-const float CloudsWideFootprints     = 1.5; /**< Cones wider than this many pixels are wide. */
+const float CloudsWideFootprints     = 1.5;  /**< Cones wider than this many pixels are wide. */
 
 /* */
 
@@ -92,7 +91,7 @@ float CloudsOpacity ( const vec3 InOrigin, const vec3 InDirection, const float I
     for ( int Read = 0; Read < Reads; Read++ )
     {
         const float Order = float( Read ) + 0.5;
-        const vec2 Place  = vec2( fract( Order * CloudsGoldenRatio ), Order / float( Reads ) ) - 0.5;
+        const vec2 Place  = vec2( fract( Order * LUMEN_GOLDEN_RATIO ), Order / float( Reads ) ) - 0.5;
         Opacity += CloudsOpacityAt( Middle + StepX * Place.x + StepY * Place.y, SlantFactor );
     }
     return Opacity * HorizonFade / float( Reads );

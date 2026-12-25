@@ -84,6 +84,9 @@ TAA).
 it stays private, as does `Raster/Lighting/EmitterLights.glsl` (`EmitterLighting`, the sphere lights of the emissive
 surfaces). An array size inside the frame block is written as a number, which the reflection requires.
 `Display` upscales the scene radiance, ends with `EncodeDisplay` and writes the depth.
+What more than one raster program needs is written once: `StoredRadiance` (`Raster/Layout/FrameParams.glsl`) is how a
+radiance is written into the HDR target, and `RasterViewDirection` (`Raster/Surface/ShadingPoint.glsl`) the direction from
+the shaded point to the camera.
 The fullscreen triangle (`Geometry/FullscreenTriangle.glsl`), the target to shaded pixel mapping
 (`Camera/ShadedPixel.glsl`, reads `Frame.Resolve`) and the camera ray of a depth (`Camera/Rays.glsl`) are shared with
 the path tracer, as are `CosineHemisphereDirection` (`Sampling/Hemisphere.glsl`) and `EvaluateCloudRankInPeriod`
@@ -121,6 +124,12 @@ The C++ values come from `Renderer/Lighting/` (`modules/Renderer.md`).
 - `Core/Math.glsl`: `Square`, `Pow5`, `Saturate` (float/vec3), `MaxComponent` (vec3/uvec3), `TentWeight3x3` (the one
   3x3 tent kernel shared by `Denoise/Wavelet.glsl` and the path tracing `Present.frag` blend), `IsFinite`, `SafeNormalize`,
   `SafeInverse`, `BuildOrthonormalBasis`. Prefer these over hand-written `max( max( r, g ), b )` or `clamp( ..., 0.0, 1.0 )`.
+- `Core/Constants.glsl`: pi and its multiples, `LUMEN_GOLDEN_RATIO` and `LUMEN_GOLDEN_ANGLE` (radians). A number that has a
+  name here is never written as digits elsewhere.
+- `Material/Fresnel.glsl`: `InterfaceIor( bEntering, Ior )` is the only place that turns the index of a surface into the
+  relative index of the side the ray comes from. `FresnelDielectric` takes its result.
+- `Camera/ShadedPixel.glsl`: `LastShadedPixel()` is the last valid texel of the shaded extent, for every clamp of a read.
+- `Storage/SlotLayout.glsl` (path tracing): `LastSlotCell( SlotPixel )` is the same for the cells of one slot.
 - `Random/Pcg.glsl`: `HashToUnitFloat` / `HashToUnitFloat2` are the only conversion of 24 high bits to `[0, 1)`
   (`>> 8u` times `2^-24`); `RngNextFloat` uses them too.
 - `Color/SharedExponent.glsl`: both pack formats round mantissas through `SharedExponentMantissa` (single retry on

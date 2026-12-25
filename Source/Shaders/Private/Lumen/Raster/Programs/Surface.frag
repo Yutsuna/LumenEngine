@@ -66,7 +66,7 @@ vec3 SkyReflection ( const vec3 InNormal, const vec3 InView, const float InAlpha
 void main ()
 {
     const FSurface Surface = UnpackSurface( Frame.Surface );
-    const vec3 View        = normalize( Frame.Camera.Position - InWorldPosition );
+    const vec3 View        = RasterViewDirection();
     const FHitPoint Point  = RasterShadingPoint( View );
     const vec3 Normal      = Point.ShadingNormal;
     const float CosView    = Saturate( dot( Normal, View ) );
@@ -90,12 +90,12 @@ void main ()
     }
     if ( Lobes.Glass > 0.0 )
     {
-        Reflection += Lobes.Glass * FresnelDielectric( CosView, RasterRelativeIor( Point, Surface.Ior ) ) *
+        Reflection += Lobes.Glass * FresnelDielectric( CosView, InterfaceIor( Point.bFrontFace, Surface.Ior ) ) *
                       SkyRadiance( InWorldPosition, reflect( -View, Normal ), PixelFootprint(), SunShadowing );
     }
 
     const vec3 Emitted  = EmitterLighting( Point, Surface, CosView, View ) + Surface.EmittedRadiance;
     const vec3 Radiance = Sun + Diffuse + Reflection + Emitted;
-    OutColor            = vec4( min( Radiance, vec3( RasterMaxRadiance ) ), 1.0 );
+    OutColor            = StoredRadiance( Radiance );
     OutVelocity         = ScreenVelocity( InClipPosition, InPreviousClipPosition );
 }

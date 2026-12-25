@@ -47,7 +47,7 @@ bool IsSameSurface ( const uint InLeft, const uint InRight )
 /**
  * @brief Lighting of a pixel of a moving view, blended with that of the pixels around it.
  */
-vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLighting )
+vec3 BlendSlots ( const ivec2 InPixel, const vec3 InLighting )
 {
     const uint Center = texelFetch( Guide, PixelToTexel( InPixel ), 0 ).x;
     if ( Center == SurfaceGuideSky )
@@ -55,12 +55,13 @@ vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLig
         return InLighting;
     }
 
-    vec3 Sum          = InLighting * TentWeight3x3( ivec2( 0 ) );
-    float TotalWeight = TentWeight3x3( ivec2( 0 ) );
+    const ivec2 LastPixel = LastShadedPixel();
+    vec3 Sum              = InLighting * TentWeight3x3( ivec2( 0 ) );
+    float TotalWeight     = TentWeight3x3( ivec2( 0 ) );
     for ( int Tap = 0; Tap < 9; Tap++ )
     {
         const ivec2 Offset = ivec2( Tap % 3, Tap / 3 ) - 1;
-        const ivec2 Pixel  = clamp( InPixel + Offset, ivec2( 0 ), InLastPixel );
+        const ivec2 Pixel  = clamp( InPixel + Offset, ivec2( 0 ), LastPixel );
         const ivec2 Texel  = PixelToTexel( Pixel );
         if ( Tap == 4 || !IsSameSurface( Center, texelFetch( Guide, Texel, 0 ).x ) )
         {
@@ -77,16 +78,15 @@ vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLig
 
 void main ()
 {
-    const ivec2 LastPixel = ivec2( Frame.Resolve.InternalExtent ) - 1;
-    const ivec2 Pixel     = ShadedPixel( gl_FragCoord.xy );
-    const ivec2 Texel     = PixelToTexel( Pixel );
+    const ivec2 Pixel = ShadedPixel( gl_FragCoord.xy );
+    const ivec2 Texel = PixelToTexel( Pixel );
 
     const vec4 AlbedoTexel = texelFetch( Albedo, Texel, 0 );
     vec3 Shown             = max( texelFetch( Lighting, Texel, 0 ).rgb, vec3( 0.0 ) );
     if ( ( Frame.Slots.Flags & LUMEN_PT_SLOTS_SMOOTH ) != 0u &&
          ( UnpackAlbedoFlags( AlbedoTexel ) & PrimaryFlagSharpLights ) == 0u )
     {
-        Shown = BlendSlots( Pixel, LastPixel, Shown );
+        Shown = BlendSlots( Pixel, Shown );
     }
 
     const vec3 Radiance = Shown * UnpackAlbedo( AlbedoTexel );
