@@ -1010,7 +1010,9 @@ namespace
     constexpr FStringView OtherProgramLines{ "#pragma lumen_program CloudNoise\n#pragma lumen_program SkyIrradiance\n"
                                              "#pragma lumen_program Shadow\n#pragma lumen_program Surface\n"
                                              "#pragma lumen_program Sky\n#pragma lumen_program ResolveSamples\n"
-                                             "#pragma lumen_program Taa\n#pragma lumen_program Fxaa\n" };
+                                             "#pragma lumen_program Taa\n#pragma lumen_program Fxaa\n"
+                                             "#pragma lumen_program EmitterLights\n#pragma lumen_program Refraction\n"
+                                             "#pragma lumen_program Transmission\n" };
     constexpr UInt32 RasterFrameVectors = FRenderRasterShaderSet::FrameBlockBytes / 16U;
 
     /* */
