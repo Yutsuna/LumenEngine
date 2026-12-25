@@ -67,6 +67,8 @@ struct FRasterProgramState final
     Lumen::RHI::ERHIFormat ColorFormat = Lumen::RHI::ERHIFormat::RGBA16Float;
     Lumen::FRenderDepthState Depth{};
     Lumen::FRenderRasterizerState Rasterizer{};
+    Lumen::FRenderBlendState Blend{};         /**< Of the color output. */
+    Lumen::FRenderBlendState VelocityBlend{}; /**< Of the screen motion. */
     ERasterVertexInput VertexInput = ERasterVertexInput::None;
     /** Format of the screen motion, the second color output; Unknown when it is not kept. */
     Lumen::RHI::ERHIFormat VelocityFormat = Lumen::RHI::ERHIFormat::Unknown;
@@ -98,6 +100,36 @@ FRasterProgramState GetProgramState ( const Lumen::ERenderRasterProgram InProgra
     case Lumen::ERenderRasterProgram::Surface:
         return {
             .Depth = Lumen::SceneDepthState, .VertexInput = ERasterVertexInput::Surface, .Owner = ERasterPipelineOwner::Scene };
+    case Lumen::ERenderRasterProgram::EmitterLights:
+        return { .ColorFormat = Lumen::RHI::ERHIFormat::RGBA32Float };
+    case Lumen::ERenderRasterProgram::Refraction:
+    {
+        /**
+         * INFO: Its pixel stage writes the far plane: the test then only passes where no opaque surface was drawn. The
+         *       motion of the sky behind is the one already there.
+         */
+        Lumen::FRenderDepthState Depth = Lumen::SceneDepthState;
+        Depth.bWrite                   = false;
+        return { .Depth         = Depth,
+                 .VelocityBlend = { .WriteMask = Lumen::ERenderColorWrite::None },
+                 .VertexInput   = ERasterVertexInput::Surface,
+                 .Owner         = ERasterPipelineOwner::Scene };
+    }
+    case Lumen::ERenderRasterProgram::Transmission:
+    {
+        /**
+         * INFO: Tested against the opaque surfaces and never written: the glass hides nothing drawn after it.
+         */
+        Lumen::FRenderDepthState Depth = Lumen::SceneDepthState;
+        Depth.bWrite                   = false;
+        return { .Depth         = Depth,
+                 .Blend         = { .bEnabled         = true,
+                                    .SourceColor      = Lumen::ERenderBlendFactor::DestinationColor,
+                                    .DestinationColor = Lumen::ERenderBlendFactor::Zero },
+                 .VelocityBlend = { .WriteMask = Lumen::ERenderColorWrite::None },
+                 .VertexInput   = ERasterVertexInput::Surface,
+                 .Owner         = ERasterPipelineOwner::Scene };
+    }
     case Lumen::ERenderRasterProgram::Sky:
     {
         /**
@@ -157,6 +189,16 @@ CreatePipeline ( Lumen::RHI::IRHIDevice &InDevice,
     if ( InState.VelocityFormat != Lumen::RHI::ERHIFormat::Unknown )
     {
         Desc.ColorFormats.push_back( InState.VelocityFormat );
+    }
+    LUMEN_EXPECT( Blend, Lumen::ToRHI( InState.Blend ) );
+    LUMEN_EXPECT( VelocityBlend, Lumen::ToRHI( InState.VelocityBlend ) );
+    if ( InState.ColorFormat != Lumen::RHI::ERHIFormat::Unknown )
+    {
+        Desc.Blend.Attachments.push_back( Blend );
+    }
+    if ( InState.VelocityFormat != Lumen::RHI::ERHIFormat::Unknown )
+    {
+        Desc.Blend.Attachments.push_back( VelocityBlend );
     }
     Desc.Multisample.Count = InState.Samples;
     LUMEN_EXPECT_INTO( Desc.DepthStencil, Lumen::ToRHI( InState.Depth ) );
@@ -353,7 +395,35 @@ Lumen::Raster::FRasterPipelines::CreateScenePipelines ( RHI::IRHIDevice &InDevic
         Surface.push_back( std::move( Created ) );
     }
     LUMEN_EXPECT( Sky, CreateSceneProgram( ERenderRasterProgram::Sky, GetProgramState( ERenderRasterProgram::Sky ) ) );
-    return FScenePipelines{ .Layout = InLayout, .Surface = std::move( Surface ), .Sky = std::move( Sky ) };
+    /**
+     * INFO: A glass surface adds what it sends over what it let through: the surface program, without writing depth. The
+     *       motion stays the one of what lies behind, like the depth: TAA reprojects what is seen through the glass.
+     */
+    FRasterProgramState ReflectionState = GetProgramState( ERenderRasterProgram::Surface );
+    ReflectionState.Depth.bWrite        = false;
+    ReflectionState.Blend               = FRenderBlendState::Additive();
+    ReflectionState.VelocityBlend       = { .WriteMask = ERenderColorWrite::None };
+
+    TVector<FGlassPipelines> Glass;
+    for ( const ERenderCullMode Cull : SurfaceCullModes )
+    {
+        const auto CreateCulled =
+            [&CreateSceneProgram, Cull] ( const ERenderRasterProgram InProgram, FRasterProgramState InState ) noexcept
+        {
+            InState.Rasterizer.Cull = Cull;
+            return CreateSceneProgram( InProgram, InState );
+        };
+        LUMEN_EXPECT( Refraction,
+                      CreateCulled( ERenderRasterProgram::Refraction, GetProgramState( ERenderRasterProgram::Refraction ) ) );
+        LUMEN_EXPECT( Transmission,
+                      CreateCulled( ERenderRasterProgram::Transmission, GetProgramState( ERenderRasterProgram::Transmission ) ) );
+        LUMEN_EXPECT( Reflection, CreateCulled( ERenderRasterProgram::Surface, ReflectionState ) );
+        Glass.push_back( FGlassPipelines{ .Refraction   = std::move( Refraction ),
+                                          .Transmission = std::move( Transmission ),
+                                          .Reflection   = std::move( Reflection ) } );
+    }
+    return FScenePipelines{
+        .Layout = InLayout, .Surface = std::move( Surface ), .Sky = std::move( Sky ), .Glass = std::move( Glass ) };
 }
 
 /* */

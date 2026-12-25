@@ -9,6 +9,7 @@
 
 #include <Concepts/TriviallyCopyable.hpp>
 
+#include <Maths/Ray.hpp>
 #include <Maths/Vec.hpp>
 #include <Memory/SharedPtr.hpp>
 
@@ -63,6 +64,8 @@ struct FRenderGeometryAsset final
     UInt32 VertexCount               = 0U;
     UInt32 IndexCount                = 0U;
     RHI::ERHIIndexFormat IndexFormat = RHI::ERHIIndexFormat::Index32;
+    /** Box of the positions in object space. */
+    Maths::FAabb3f Bounds = Maths::FAabb3f::Empty();
 
     /**
      * @brief CPU-owned geometry data retained solely when the session technique is path tracing.

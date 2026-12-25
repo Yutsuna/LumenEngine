@@ -355,6 +355,25 @@ namespace
         return Result;
     }
 
+    /** @brief A smooth glass of index 1.5 that tints what it lets through. */
+    [[nodiscard]] TOptional<FSurfaceDesc> MakeGlassSurface ( const Maths::FVec3f &InTint, const Float32 InIor = 1.5F ) noexcept
+    {
+        return TOptional<FSurfaceDesc>{
+            FSurfaceDesc{ .BaseColor = InTint, .Roughness = 0.0F, .Transmission = 1.0F, .IOR = InIor } };
+    }
+
+    /**
+     * @brief An emissive surface that reflects nothing seen head on: a black conductor.
+     */
+    [[nodiscard]] TOptional<FSurfaceDesc> MakeBlackEmitter ( const Maths::FVec3f &InRadiance ) noexcept
+    {
+        TOptional<FSurfaceDesc> Surface = MakeEmissiveSurface( InRadiance );
+        Surface->Metallic               = 1.0F;
+        return Surface;
+    }
+
+    /* */
+
 } // namespace
 
 LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, EveryMethodGivesAnObliqueEdgeIntermediateLevels )
@@ -598,6 +617,134 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ShaderMaterialIsDrawnUnlitAndDepthTe
             }
         }
     }
+}
+
+LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, GlassTintsTheSkyBehindItAndReflectsIt )
+{
+    constexpr Maths::FVec3f Tint{ 1.0F, 0.5F, 0.25F };
+    constexpr Float32 SkyValue = 0.5F;
+    /** Reflectance of a dielectric of index 1.5 seen head on. */
+    constexpr Float32 Reflectance = 0.04F;
+
+    FRasterScene Scene;
+    Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeGlassSurface( Tint ) } );
+    Scene.Environment = MakeDarkEnvironment();
+    Scene.UniformSky  = TOptional<Maths::FVec3f>{ Maths::FVec3f{ SkyValue } };
+
+    const Maths::FVec3f Expected = ( Tint * ( 1.0F - Reflectance ) + Maths::FVec3f{ Reflectance } ) * SkyValue;
+    CheckNear( ReadCenter( RenderRasterScene( Scene ) ), ExpectedDisplayColor( Expected ), 0.02F );
+}
+
+LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, StackedGlassBlendsFromTheFarthestToTheNearestInBothOrders )
+{
+    constexpr Maths::FVec3f LowerTint{ 1.0F, 0.2F, 0.2F };
+    constexpr Maths::FVec3f UpperTint{ 0.2F, 0.2F, 1.0F };
+    constexpr Float32 Reflectance = 0.04F;
+
+    const FRasterObject Floor{ .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeBlackEmitter( Maths::FVec3f{ 1.0F } ) };
+    const FRasterObject Lower{
+        .Mesh = MakePlaneMesh( 10.0F ), .Position = { 0.0F, 0.5F, 0.0F }, .Surface = MakeGlassSurface( LowerTint ) };
+    const FRasterObject Upper{
+        .Mesh = MakePlaneMesh( 10.0F ), .Position = { 0.0F, 1.0F, 0.0F }, .Surface = MakeGlassSurface( UpperTint ) };
+
+    /**
+     * INFO: Each glass lets its tint through and adds its reflection of the sky, of radiance one.
+     */
+    const Maths::FVec3f Reflected{ Reflectance };
+    const Maths::FVec3f AboveLower = Reflected + ( LowerTint * ( 1.0F - Reflectance ) ) * Maths::FVec3f{ 1.0F };
+    const Maths::FVec3f AboveUpper = Reflected + ( UpperTint * ( 1.0F - Reflectance ) ) * AboveLower;
+
+    for ( const Bool bLowerFirst : { true, false } )
+    {
+        FRasterScene Scene;
+        Scene.Environment = MakeDarkEnvironment();
+        Scene.UniformSky  = TOptional<Maths::FVec3f>{ Maths::FVec3f{ 1.0F } };
+        Scene.Objects.push_back( Floor );
+        Scene.Objects.push_back( bLowerFirst ? Lower : Upper );
+        Scene.Objects.push_back( bLowerFirst ? Upper : Lower );
+
+        CheckNear( ReadCenter( RenderRasterScene( Scene ) ), ExpectedDisplayColor( AboveUpper ), 0.02F );
+    }
+}
+
+LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, GlassBehindAnOpaqueSurfaceIsHidden )
+{
+    FRasterScene Scene;
+    Scene.Environment = MakeDarkEnvironment();
+    Scene.Objects.push_back( { .Mesh     = MakePlaneMesh( 10.0F ),
+                               .Position = { 0.0F, 0.5F, 0.0F },
+                               .Surface  = MakeBlackEmitter( { 1.0F, 0.0F, 0.0F } ) } );
+    Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeGlassSurface( { 0.0F, 1.0F, 0.0F } ) } );
+    Scene.UniformSky = TOptional<Maths::FVec3f>{ Maths::FVec3f{ 1.0F } };
+
+    CheckNear( ReadCenter( RenderRasterScene( Scene ) ), ExpectedDisplayColor( { 1.0F, 0.0F, 0.0F } ), 0.02F );
+}
+
+LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, GlassBendsTheSkySeenThroughIt )
+{
+    /**
+     * INFO: A sun under the horizon, where a ray entering a glass of index 2 at 45 degrees goes: straight rays see the
+     *       dark ground beside it.
+     */
+    FRasterScene Scene;
+    Scene.CameraPosition = Maths::FVec3f{ 0.0F, 1.0F, 1.0F };
+    Scene.CameraTarget   = Maths::FVec3f{ 0.0F };
+    Scene.UniformSky.Reset();
+    Scene.Environment                     = MakeDarkEnvironment();
+    Scene.Environment.SunDirection        = Maths::FVec3f{ 0.0F, -0.935F, -0.354F };
+    Scene.Environment.SunCosAngularRadius = 0.99F;
+    Scene.Environment.SunColor            = Maths::FVec3f{ 0.5F };
+
+    const Float32 Bare = Luminance( ReadCenter( RenderRasterScene( Scene ) ) );
+
+    Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 10.0F ), .Surface = MakeGlassSurface( Maths::FVec3f{ 1.0F }, 1.0F ) } );
+    LUMEN_CHECK( Maths::IsEqual( Luminance( ReadCenter( RenderRasterScene( Scene ) ) ), Bare, 0.01F ) );
+
+    Scene.Objects[0].Surface = MakeGlassSurface( Maths::FVec3f{ 1.0F }, 2.0F );
+    LUMEN_CHECK_TRUE( Luminance( ReadCenter( RenderRasterScene( Scene ) ) ) > Bare + 0.3F );
+}
+
+LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, AnEmissiveSphereLightsTheFloorLessTheFartherItIs )
+{
+    constexpr Float32 Albedo     = 0.8F;
+    constexpr Float32 Specular   = 0.04F;
+    constexpr Float32 Radiance   = 20.0F;
+    constexpr Float32 Radius     = 0.2F;
+    constexpr Float32 Height     = 1.0F;
+    constexpr Float32 SideOffset = 1.5F;
+    /** Columns of the floor, from under the sphere outward: the screen shows the world X axis from right to left. */
+    constexpr UInt32 Columns[]      = { 18U, 32U, 45U, 59U };
+    constexpr UInt32 AnalyticColumn = 32U;
+
+    FRasterScene Scene;
+    Scene.CameraPosition = Maths::FVec3f{ 0.0F, 4.0F, 0.0F };
+    Scene.Environment    = MakeDarkEnvironment();
+    Scene.Objects.push_back(
+        { .Mesh    = MakePlaneMesh( 12.0F ),
+          .Surface = TOptional<FSurfaceDesc>{ FSurfaceDesc{ .BaseColor = Maths::FVec3f{ Albedo }, .Roughness = 1.0F } } } );
+    Scene.Objects.push_back( { .Mesh     = MakeSphereMesh( Radius ),
+                               .Position = { SideOffset, Height, 0.0F },
+                               .Surface  = MakeBlackEmitter( Maths::FVec3f{ Radiance } ) } );
+
+    const TVector<Byte> Readback = RenderRasterScene( Scene );
+    const TSpan<const Byte> Pixels{ Readback.data(), Readback.size() };
+
+    Float32 Previous = 1.0F;
+    for ( const UInt32 Column : Columns )
+    {
+        const Float32 Value = Luminance( ReadPixelRgb( Pixels, Column, TestExtentSize / 2U ) );
+        LUMEN_CHECK_TRUE( Value > 0.02F and Value < Previous );
+        Previous = Value;
+    }
+
+    /**
+     * INFO: A small sphere light sends a Lambert surface albedo * L * R^2 * h / d^3.
+     */
+    const Float32 Distance = Maths::Sqrt( SideOffset * SideOffset + Height * Height );
+    const Float32 Expected =
+        Albedo * ( 1.0F - Specular ) * Radiance * Radius * Radius * Height / ( Distance * Distance * Distance );
+    CheckNear( ReadPixelRgb( Pixels, AnalyticColumn, TestExtentSize / 2U ), ExpectedDisplayColor( Maths::FVec3f{ Expected } ),
+               0.04F );
 }
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, SkyFillsThePixelsNoSurfaceCovers )

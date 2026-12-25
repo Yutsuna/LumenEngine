@@ -445,7 +445,8 @@
 ## Raster technique
 
 `Frame/RenderFrameContracts.hpp` is the public contract of the raster programs: `ERenderRasterProgram`
-(`CloudNoise`, `SkyIrradiance`, `Shadow`, `Surface`, `Sky`, `Display`, `ResolveSamples`, `Taa`, `Fxaa`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
+(`CloudNoise`, `SkyIrradiance`, `Shadow`, `Surface`, `Sky`, `Display`, `ResolveSamples`, `Taa`, `Fxaa`, `EmitterLights`,
+`Refraction`, `Transmission`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
 program, `IsComplete`) and `FRenderRasterShaderSet::ProgramContracts`, what each program must declare: exact size of
 its `LumenRasterFrame` block, texture units and vertex attributes. The size is asserted against
 `Raster::FRasterFrameParams` (`Frame/RenderFrameContracts.cpp`). A new program is a new enumerator, its contract and
@@ -455,25 +456,27 @@ its GLSL. The set is compiled by ShaderCompiler (`LoadRasterShaderSet`) and give
 `Private/Renderer/Raster/` owns the pass. `FRenderRasterPass` exists while the session allows raster and its set is
 complete; `FRasterPipelines` builds one layout per program from the contract (FXAA excepted: its pass owns both), the
 pipelines of the programs whose targets never change (cloud noise, sky irradiance, shadow, display, sample resolve,
-TAA) and the depth-only pipelines of the surfaces (the shadow program without its bias, one per culling mode).
-`FScenePipelines` holds the three surface pipelines (cull none, front, back) and the sky pipeline of one
-`FSceneLayout` (samples per pixel, velocity target or not). The pass lists the visible draws once per frame, then records:
+TAA, emitter lights) and the depth-only pipelines of the surfaces (the shadow program without its bias, one per culling mode).
+`FScenePipelines` holds the three surface pipelines (cull none, front, back), the sky pipeline and the three glass
+pipelines of each culling mode of one `FSceneLayout` (samples per pixel, velocity target or not). The pass lists the visible draws once per frame, then records:
 
 1. the cloud noise, baked once per session;
 2. the sky irradiance map (octahedral), baked once per environment generation from the same `SkyRadiance` the path
    tracer samples, so ambient light has no second sky model in C++;
-3. the sun shadow maps, one per cascade, from every visible proxy (shader materials included);
-4. the surface materials, then the sky where no surface is, into an HDR target and a D32 depth at the internal extent
-   (`RenderScale`), multisampled under MSAA and with a velocity target under TAA;
-5. the samples resolved into that target (MSAA), or the image blended with its history (TAA);
-6. the display program into the frame target, which also writes the depth at the output extent;
-7. under MSAA or TAA, when a shader material is visible, the depth of the surfaces again, at the output extent and
-   unshifted (the depth of the display is the nearest sample, or jittered);
-8. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
+3. the lights of the emissive surfaces, baked when they differ from the ones held (see [Emitters](#emitters));
+4. the sun shadow maps, one per cascade, from every visible proxy (shader materials included);
+5. the opaque surface materials, then the sky where no surface is, then the glass surfaces, into an HDR target and a D32
+   depth at the internal extent (`RenderScale`), multisampled under MSAA and with a velocity target under TAA;
+6. the samples resolved into that target (MSAA), or the image blended with its history (TAA);
+7. the display program into the frame target, which also writes the depth at the output extent;
+8. under MSAA or TAA, when a shader material is visible, the depth of the opaque surfaces again, at the output extent
+   and unshifted (the depth of the display is the nearest sample, or jittered);
+9. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
    depth tested against the surfaces.
 
-Every value reaches the programs through one inline constant block, written per draw, so raster keeps the GPU one
-frame ahead without per frame buffers. `Lighting/SurfaceParams` (`PackSurface`) and `Lighting/EnvironmentParams`
+Every value reaches the programs through one inline constant block, written per draw (the `EmitterLights` bake puts
+the light list in it, and the surfaces read the lights back from its texture), so raster keeps the GPU one frame ahead
+without per frame buffers. `Lighting/SurfaceParams` (`PackSurface`) and `Lighting/EnvironmentParams`
 (`ResolveExposure`, `CloudNoiseSide`) are shared with the path tracer, as are `ComputeInternalExtent`,
 `CreatePassSampler` (`Execution/RenderPassTargets`) and `ResolveVisibleTransform` (`Execution/RendererAssets`).
 
@@ -492,6 +495,35 @@ whole texels: turning the camera does not change the size of a cascade, and movi
 
 The cascade bounds reach the shaders in the inline block (`FShadowParams`, 96 bytes; the block takes the 512 bytes
 available), and the matrix of the map being drawn takes the place of `ViewProjection`.
+
+### Glass
+
+A surface for which `FSurfaceDesc::IsRefractive()` holds is drawn after the sky, tested against the depth of the opaque
+surfaces and writing none. The draws are sorted from the farthest to the nearest by the view depth of the centre of
+their mesh bounds (`FRenderGeometryAsset::Bounds`); equal depths keep the order of the proxies.
+1. `Refraction`, for every glass: where no opaque surface is (its pixel stage writes the far plane), the sky is
+   replaced by the sky seen along the refracted ray. The nearest glass wins.
+2. Then for each glass, `Transmission` multiplies what lies behind by `BaseColor * ( 1 - Fresnel )` times the glass
+   share of the surface, and the surface program, blended additively, adds its mirror reflection of the sky (sun disc
+   and sun shadow included), its other lobes and its emission. It writes neither depth nor motion: TAA reprojects what
+   is seen through the glass.
+
+Limits: what is seen through glass is not deflected, except the sky; only the nearest glass bends it, once. Sorting is
+per mesh, so meshes that cross each other are not ordered per pixel. Glass is not in the depth given to the forward pass
+(a shader material behind it is drawn over it) and casts a full shadow. Any non-metal of non-zero `Transmission`
+takes this path, even a mostly opaque one, and its own layers are not ordered: on a concave or self-overlapping mesh
+they add up in triangle order.
+
+### Emitters
+
+Every visible `Surface` material that emits lights the other surfaces as a sphere light
+(`Raster/EmitterLights`): centred on the bounds of its mesh, of radius half their largest side once transformed. The
+`MaxEmitterLights` (16) of the greatest luminance times squared radius are kept, strongest first. They are written by
+the `EmitterLights` program into a 16 by 2 `RGBA32Float` texture, only when the list changes, so no per frame buffer is
+needed. A surface adds, for each, its BSDF toward the centre times the radiance times the projected solid angle, with
+lobes at least as wide as the sphere (`Raster/Lighting/EmitterLights.glsl`). A hollow or concave emitter also lights
+itself. They cast no shadow, and the shape of an
+emitter is that of its sphere: a large flat one is only roughly lit from.
 
 ### Anti-aliasing
 
@@ -521,12 +553,13 @@ shader set.
 Shader materials are drawn by the forward pass over the finished image: MSAA and TAA do not smooth them, FXAA does.
 They are tested against the depth of the surfaces at the pixel centers, the same under every method.
 
-Not drawn yet: reflections of the scene, refraction and light from emitters onto other surfaces. A
-transmissive surface only reflects, so glass looks dark.
+Not drawn: reflections of the scene (a surface reflects the sky), deflection of the scene seen through glass.
 
 Coverage: `FRasterPass_OpenGL.*` (`Tests/Integration/Frame/RasterOpenGLTests.cpp`: analytic Lambert, sky lighting,
 mirror, occlusion in both draw orders, shader material over surfaces at two render scales, sky, resize, shadows with one
-and four cascades, shadow settings changed live, shadow distance, a caster far toward the sun),
+and four cascades, shadow settings changed live, shadow distance, a caster far toward the sun, glass tinting and bending the sky, two stacked glasses in both object
+orders, glass behind an opaque surface, the floor lit less the farther from an emissive sphere), `FEmitterLights.*`
+(`Tests/Functional/Frame/EmitterLightsTests.cpp`: sphere from bounds, the strongest kept in order),
 `FAntiAliasing_OpenGL.*` (same file: intermediate levels on an oblique edge for each method, 8 samples finer than 2, no
 TAA trail behind a moving object, what is drawn over FXAA left as it is, methods changed live, path tracing applying FXAA
 only, shader materials occluded at the same pixels under every method, the sky without a camera), `FFirstImage_Null.MoreSamplesThanTheDeviceHasAreRefusedNamingItsMaximum` and `FShadowCascades.*`

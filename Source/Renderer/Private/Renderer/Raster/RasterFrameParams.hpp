@@ -8,6 +8,7 @@
 #include <Maths/Matrix.hpp>
 #include <Maths/Vec.hpp>
 #include <Renderer/Execution/RenderSettings.hpp>
+#include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Renderer/Lighting/ShadingParams.hpp>
 #include <Templates/Array.hpp>
 
@@ -76,6 +77,25 @@ namespace Raster
          */
         Maths::FMat4x4f PreviousClipFromObject = Maths::FMat4x4f::Identity();
     };
+
+    /** Most lights the emissive surfaces of a frame stand for; the constant block of their bake holds no more. */
+    inline constexpr UInt32 MaxEmitterLights = 16U;
+
+    /**
+     * @struct FEmitterLightParams
+     * @brief Block of the EmitterLights program, in place of FRasterFrameParams: one sphere light per column of the
+     *        texture it writes. A radius of zero ends the list.
+     */
+    struct FEmitterLightParams final
+    {
+        TArray<Maths::FVec4f, MaxEmitterLights> PositionRadius{}; /**< World centre of each light and its radius. */
+        TArray<Maths::FVec4f, MaxEmitterLights> Radiance{};       /**< Radiance its surface emits. */
+
+        friend constexpr Bool operator==( const FEmitterLightParams &, const FEmitterLightParams & ) noexcept = default;
+    };
+
+    static_assert( offsetof( FEmitterLightParams, Radiance ) == 256ULL );
+    static_assert( sizeof( FEmitterLightParams ) == FRenderRasterShaderSet::FrameBlockBytes );
 
     static_assert( offsetof( FRasterFrameParams, Camera ) == 64ULL );
     static_assert( offsetof( FRasterFrameParams, Sun ) == 112ULL );
