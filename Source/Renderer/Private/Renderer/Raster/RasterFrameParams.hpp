@@ -41,8 +41,22 @@ namespace Raster
     static_assert( sizeof( FShadowParams ) == 96ULL );
 
     /**
+     * @struct FAntiAliasingParams
+     * @brief What the anti-aliasing filters are tuned with.
+     */
+    struct FAntiAliasingParams final
+    {
+        Float32 FxaaEdgeThreshold = 0.0F; /**< Smallest contrast FXAA treats as an edge. */
+        Float32 FxaaSubpixel      = 0.0F; /**< How much FXAA softens details thinner than a pixel. */
+        Float32 TaaBlend          = 1.0F; /**< Weight of the new image; one when there is no history to reuse. */
+        Float32 TaaClampSigma     = 0.0F; /**< Deviations from its neighbours a past colour may keep. */
+    };
+
+    static_assert( sizeof( FAntiAliasingParams ) == 16ULL );
+
+    /**
      * @struct FRasterFrameParams
-     * @brief The members up to Shadow are written once per program and frame; World and Surface once per draw.
+     * @brief The members up to AntiAliasing are written once per program and frame; the following ones once per draw.
      */
     struct FRasterFrameParams final
     {
@@ -53,8 +67,14 @@ namespace Raster
         Lighting::FCloudParams Clouds{};
         Lighting::FResolveParams Resolve{};
         FShadowParams Shadow{};
+        FAntiAliasingParams AntiAliasing{};
         Maths::FMat4x4f World = Maths::FMat4x4f::Identity(); /**< Object to world space of the draw. */
         Lighting::FPackedSurface Surface{};                  /**< Surface of the draw. */
+        /**
+         * Object space of the draw to the clip space of the previous image, shifted like the current one so that the two
+         * positions differ by motion alone. For the sky, the objects are world directions.
+         */
+        Maths::FMat4x4f PreviousClipFromObject = Maths::FMat4x4f::Identity();
     };
 
     static_assert( offsetof( FRasterFrameParams, Camera ) == 64ULL );
@@ -63,9 +83,11 @@ namespace Raster
     static_assert( offsetof( FRasterFrameParams, Clouds ) == 176ULL );
     static_assert( offsetof( FRasterFrameParams, Resolve ) == 208ULL );
     static_assert( offsetof( FRasterFrameParams, Shadow ) == 224ULL );
-    static_assert( offsetof( FRasterFrameParams, World ) == 320ULL );
-    static_assert( offsetof( FRasterFrameParams, Surface ) == 384ULL );
-    static_assert( sizeof( FRasterFrameParams ) == 432ULL );
+    static_assert( offsetof( FRasterFrameParams, AntiAliasing ) == 320ULL );
+    static_assert( offsetof( FRasterFrameParams, World ) == 336ULL );
+    static_assert( offsetof( FRasterFrameParams, Surface ) == 400ULL );
+    static_assert( offsetof( FRasterFrameParams, PreviousClipFromObject ) == 448ULL );
+    static_assert( sizeof( FRasterFrameParams ) == 512ULL );
 
 } // namespace Raster
 

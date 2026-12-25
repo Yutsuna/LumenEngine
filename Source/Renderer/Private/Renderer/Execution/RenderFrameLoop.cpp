@@ -296,6 +296,13 @@ Lumen::FRenderFrameLoop::SwitchTechnique ( const ERenderTechnique InTechnique, F
         Resources.PathTracingPass.Reset();
         InOutStatus.ExtensionFrameCount = 0ULL;
     }
+    /**
+     * INFO: The images the raster pass kept are older than what the other technique showed since.
+     */
+    if ( Resources.RasterPass )
+    {
+        Resources.RasterPass->ResetHistory();
+    }
     InOutStatus.Technique = GetTechnique();
     return {};
 }
@@ -307,19 +314,38 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::ApplySett
 {
     const Bool bNewScale =
         InSettings.Image.RenderScale != Settings.Image.RenderScale and ( Resources.PathTracingPass or Resources.RasterPass );
-    const Bool bNewTargets = bNewScale or ( Resources.RasterPass and Resources.RasterPass->ReplacesShadowMaps( InSettings ) );
+    const Bool bDropsFilter = Resources.FxaaPass and InSettings.AntiAliasing.Method != EAntiAliasingMethod::FXAA and
+                              Settings.AntiAliasing.Method == EAntiAliasingMethod::FXAA;
+    const Bool bNewTargets =
+        bNewScale or bDropsFilter or
+        ( Resources.RasterPass and Resources.RasterPass->ReplacesTargets( InSettings, Resources.Target.GetExtent() ) );
     if ( bNewTargets and not CompleteInFlightFrame( InOutStatus, RequestedChangeWaitSeconds ) ) [[unlikely]]
     {
         return RendererFailure( ERendererError::RHIError,
                                 "Settings change aborted: the in-flight frame did not complete before its targets changed." );
     }
+    /**
+     * INFO: Both passes take the settings or neither does: the raster one only installs what it prepared once the path
+     *       tracer, which changes nothing when it fails, has accepted them.
+     */
+
+    TOptional<FRenderRasterPass::FSettingsChange> RasterChange;
+    if ( Resources.RasterPass )
+    {
+        LUMEN_EXPECT( Change, Resources.RasterPass->PrepareSettings( Device, InSettings, Resources.Target.GetExtent() ) );
+        RasterChange.Emplace( std::move( Change ) );
+    }
     if ( Resources.PathTracingPass )
     {
         LUMEN_TRY( Resources.PathTracingPass->ApplySettings( Device, InSettings, Resources.Target.GetExtent() ) );
     }
-    if ( Resources.RasterPass )
+    if ( RasterChange )
     {
-        LUMEN_TRY( Resources.RasterPass->ApplySettings( Device, InSettings, Resources.Target.GetExtent() ) );
+        Resources.RasterPass->CommitSettings( std::move( *RasterChange ) );
+    }
+    if ( bDropsFilter )
+    {
+        Resources.FxaaPass->Release();
     }
     Settings = InSettings;
     return {};
@@ -690,7 +716,8 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFr
         return false;
     }
     Resources.GpuTimer.Begin( CommandList );
-    if ( Feature ? not RecordFeature( InFrame, InOutStatus ) : not RecordDefault( InFrame, InOutStatus ) )
+    InOutStatus.ActiveAntiAliasing = GetActiveAntiAliasing();
+    if ( Feature ? not RecordFeature( InFrame, InOutStatus ) : not RecordContent( InFrame, InOutStatus ) )
     {
         return false;
     }
@@ -717,6 +744,60 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFr
         InOutStatus.Result = ERenderFrameResult::RHIError;
         return false;
     }
+    return true;
+}
+
+/* */
+
+Lumen::EAntiAliasingMethod Lumen::FRenderFrameLoop::GetActiveAntiAliasing () const noexcept
+{
+    /**
+     * INFO: A custom feature draws its own image. FXAA filters the image of either technique; MSAA and TAA belong to
+     *       the raster pass: the path tracer rasterizes no triangle and keeps a history of its own.
+     */
+
+    const EAntiAliasingMethod Requested = Settings.AntiAliasing.Method;
+    if ( Feature )
+    {
+        return EAntiAliasingMethod::None;
+    }
+    if ( Requested == EAntiAliasingMethod::FXAA )
+    {
+        return Resources.FxaaPass ? Requested : EAntiAliasingMethod::None;
+    }
+    return Resources.RasterPass and not Resources.PathTracingPass ? Requested : EAntiAliasingMethod::None;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::RecordContent ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( InOutStatus.ActiveAntiAliasing != EAntiAliasingMethod::FXAA )
+    {
+        return RecordDefault( InFrame, InOutStatus );
+    }
+
+    TExpected<FRenderFrameInput, FRendererError> Redirected = Resources.FxaaPass->Redirect( Device, InFrame );
+    if ( not Redirected ) [[unlikely]]
+    {
+        InOutStatus.Result = ToFrameResult( Redirected.Error().Code );
+        SetError( std::move( Redirected ).Error() );
+        return false;
+    }
+    if ( not RecordDefault( *Redirected, InOutStatus ) )
+    {
+        return false;
+    }
+
+    TExpected<void, FRendererError> Filtered =
+        Resources.FxaaPass->Record( Resources.Channel.GetCommandList(), InFrame, Settings.AntiAliasing.Fxaa );
+    if ( not Filtered ) [[unlikely]]
+    {
+        InOutStatus.Result = ToFrameResult( Filtered.Error().Code );
+        SetError( std::move( Filtered ).Error() );
+        return false;
+    }
+    ++InOutStatus.DrawCallCount;
     return true;
 }
 

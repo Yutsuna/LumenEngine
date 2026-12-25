@@ -10,6 +10,9 @@
 #pragma lumen_program SkyIrradiance
 #pragma lumen_program Sky
 #pragma lumen_program Display
+#pragma lumen_program ResolveSamples
+#pragma lumen_program Taa
+#pragma lumen_program Fxaa
 
 #include <Lumen/Geometry/FullscreenTriangle.glsl>
 

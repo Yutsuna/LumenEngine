@@ -149,6 +149,16 @@ namespace
             return *Settings;
         }
 
+        /** @brief Pumps frames until the reply to GetSettings reports InMethod as the one applied. */
+        [[nodiscard]] Bool PumpUntilAntiAliasing ( const EAntiAliasingMethod InMethod ) noexcept
+        {
+            return PumpUntil( [this, InMethod] () noexcept -> Bool
+            {
+                const auto State = Bus.Request( Topics::Renderer::GetSettings, FRenderSettingsQuery{} );
+                return State and State->ActiveAntiAliasing == InMethod;
+            } );
+        }
+
         /** @brief Sends the settings named by a JSON object, as a script does with a table. */
         [[nodiscard]] FSetSettingsResult SetSettings ( const FStringView InFields )
         {
@@ -169,11 +179,20 @@ namespace
 
         [[nodiscard]] Bool PumpUntilTechnique ( const ERenderTechnique InTechnique ) noexcept
         {
+            return PumpUntil( [this, InTechnique] () noexcept -> Bool
+            {
+                return Probe.Last and Probe.Last->Technique == InTechnique;
+            } );
+        }
+
+        /** @brief Pumps frames until InCondition holds, for a bounded time. */
+        template <typename TCondition> [[nodiscard]] Bool PumpUntil ( TCondition &&InCondition ) noexcept
+        {
             const Float64 Deadline = HAL::FPlatformTime::Seconds() + 20.0;
             while ( HAL::FPlatformTime::Seconds() < Deadline )
             {
                 Pump();
-                if ( Probe.Last and Probe.Last->Technique == InTechnique )
+                if ( InCondition() )
                 {
                     return true;
                 }
@@ -354,6 +373,48 @@ LUMEN_TEST( RendererSettingsService, ASessionStartsWithItsOwnSettingsOrTheConfig
     LUMEN_CHECK_HAS_VALUE( *Opened );
     LUMEN_CHECK_TRUE( Fixture.GetSettings() == *Desc.Settings );
     LUMEN_CHECK_TRUE( *Fixture.Probe.Settings == *Desc.Settings );
+}
+
+LUMEN_TEST( RendererSettingsService, TheReplyTellsTheRequestedAntiAliasingFromTheOneApplied )
+{
+    FTechniqueFixture Fixture;
+    FWorldOwner World         = Fixture.CreateWorld();
+    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, BothTechniques );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_TRUE( Fixture.PumpUntilAntiAliasing( EAntiAliasingMethod::MSAA ) );
+
+    const auto Switched = Fixture.Bus.Request( Topics::Renderer::SetTechnique,
+                                               FRenderTechniqueRequest{ .Technique = ERenderTechnique::PathTracing } );
+    LUMEN_CHECK_HAS_VALUE( Switched );
+    LUMEN_CHECK_HAS_VALUE( *Switched );
+
+    /**
+     * INFO: The path tracer rasterizes nothing: the choice is kept and reported, none is applied.
+     */
+    LUMEN_CHECK_TRUE( Fixture.PumpUntilAntiAliasing( EAntiAliasingMethod::None ) );
+    LUMEN_CHECK_EQ( Fixture.GetSettings().AntiAliasing.Method, EAntiAliasingMethod::MSAA );
+
+    LUMEN_CHECK_HAS_VALUE( Fixture.SetSettings( R"({ "AntiAliasing": { "Method": "FXAA" } })" ) );
+    LUMEN_CHECK_TRUE( Fixture.PumpUntilAntiAliasing( EAntiAliasingMethod::FXAA ) );
+}
+
+LUMEN_TEST( RendererSettingsService, TheWholeReplyOfGetSettingsCanBeSetBack )
+{
+    FTechniqueFixture Fixture;
+    FWorldOwner World         = Fixture.CreateWorld();
+    FOpenSessionResult Opened = Fixture.Open( World, ERenderTechnique::Raster, ERenderTechniqueMask::None );
+    LUMEN_CHECK_HAS_VALUE( Opened );
+    LUMEN_CHECK_TRUE( Fixture.PumpUntilAntiAliasing( EAntiAliasingMethod::MSAA ) );
+
+    const auto State = Fixture.Bus.Request( Topics::Renderer::GetSettings, FRenderSettingsQuery{} );
+    LUMEN_CHECK_HAS_VALUE( State );
+    FRenderSettingsState Changed = *State;
+    Changed.Image.Exposure       = 2.0F;
+
+    const auto Set = Fixture.Bus.Request( Topics::Renderer::SetSettings, FRenderSettingsPatch::From( Changed ) );
+    LUMEN_CHECK_HAS_VALUE( Set );
+    LUMEN_CHECK_HAS_VALUE( *Set );
+    LUMEN_CHECK_EQ( Fixture.GetSettings().Image.Exposure, 2.0F );
 }
 
 LUMEN_TEST( RendererSettingsService, APatchChangesOnlyWhatItNamesAndTheNextOneAddsToIt )

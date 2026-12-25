@@ -11,6 +11,7 @@
 #include <String/StringView.hpp>
 
 #include <Concepts/SameAs.hpp>
+#include <Templates/Vector.hpp>
 
 #include <type_traits>
 #include <variant>
@@ -32,6 +33,30 @@ namespace Meta
     {
         /** @brief The one field name reflection skips: source-location plumbing. */
         inline constexpr FStringView HiddenField = "Loc";
+
+#if LUMEN_HAS_REFLECTION
+        /** @brief Semantic fields of InType, those of its bases first, so a type that extends another reads as one object. */
+        consteval TVector<std::meta::info> CollectMembers ( const std::meta::info InType )
+        {
+            TVector<std::meta::info> Members;
+            for ( const std::meta::info Base : std::meta::bases_of( InType, std::meta::access_context::unchecked() ) )
+            {
+                for ( const std::meta::info Member : CollectMembers( std::meta::type_of( Base ) ) )
+                {
+                    Members.push_back( Member );
+                }
+            }
+            for ( const std::meta::info Member :
+                  std::meta::nonstatic_data_members_of( InType, std::meta::access_context::unchecked() ) )
+            {
+                if ( std::meta::identifier_of( Member ) != HiddenField )
+                {
+                    Members.push_back( Member );
+                }
+            }
+            return Members;
+        }
+#endif
     } // namespace Internal
 
     /** @brief A type is Reflected when field iteration can walk it: an aggregate class. */
@@ -42,16 +67,12 @@ namespace Meta
     template <CReflected TObject, typename TFunc> constexpr void ForEachMember ( TObject &Object, TFunc &&Callback )
     {
 #if LUMEN_HAS_REFLECTION
-        using Bare = std::remove_cvref_t<TObject>;
-        static constexpr auto Members =
-            std::define_static_array( std::meta::nonstatic_data_members_of( ^^Bare, std::meta::access_context::unchecked() ) );
+        using Bare                    = std::remove_cvref_t<TObject>;
+        static constexpr auto Members = std::define_static_array( Internal::CollectMembers( ^^Bare ) );
 
         template for ( constexpr auto Member : Members )
         {
-            if constexpr ( std::meta::identifier_of( Member ) != Internal::HiddenField )
-            {
-                Callback( std::define_static_string( std::meta::identifier_of( Member ) ), Object.[:Member:] );
-            }
+            Callback( std::define_static_string( std::meta::identifier_of( Member ) ), Object.[:Member:] );
         }
 #else
         static_cast<void>( Object );
@@ -63,21 +84,19 @@ namespace Meta
     template <CReflected TObject, typename TPredicate> [[nodiscard]] consteval Bool AllMemberTypes ( TPredicate InPredicate )
     {
         Bool bAll = true;
+        /**
+         * INFO: A type without fields never calls it.
+         */
+        static_cast<void>( InPredicate );
 #if LUMEN_HAS_REFLECTION
-        using Bare = std::remove_cvref_t<TObject>;
-        static constexpr auto Members =
-            std::define_static_array( std::meta::nonstatic_data_members_of( ^^Bare, std::meta::access_context::unchecked() ) );
+        using Bare                    = std::remove_cvref_t<TObject>;
+        static constexpr auto Members = std::define_static_array( Internal::CollectMembers( ^^Bare ) );
 
         template for ( constexpr auto Member : Members )
         {
-            if constexpr ( std::meta::identifier_of( Member ) != Internal::HiddenField )
-            {
-                using FMember = typename[:std::meta::type_of( Member ):];
-                bAll          = bAll and InPredicate.template operator()<FMember>();
-            }
+            using FMember = typename[:std::meta::type_of( Member ):];
+            bAll          = bAll and InPredicate.template operator()<FMember>();
         }
-#else
-        static_cast<void>( InPredicate );
 #endif
         return bAll;
     }
@@ -86,16 +105,7 @@ namespace Meta
     template <CReflected TObject> [[nodiscard]] consteval USize MemberCount ()
     {
 #if LUMEN_HAS_REFLECTION
-        USize Count = 0;
-        for ( const auto Member :
-              std::meta::nonstatic_data_members_of( ^^std::remove_cvref_t<TObject>, std::meta::access_context::unchecked() ) )
-        {
-            if ( std::meta::identifier_of( Member ) != Internal::HiddenField )
-            {
-                ++Count;
-            }
-        }
-        return Count;
+        return Internal::CollectMembers( ^^std::remove_cvref_t<TObject> ).size();
 #else
         return 0;
 #endif

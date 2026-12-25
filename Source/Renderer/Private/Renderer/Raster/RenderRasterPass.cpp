@@ -5,9 +5,11 @@
 
 #include <Renderer/Raster/RenderRasterPass.hpp>
 
+#include <Algo/Any.hpp>
 #include <Core/EnumFlags.hpp>
 #include <Logging/Logger.hpp>
 #include <Maths/Matrix.hpp>
+#include <Memory/Span.hpp>
 #include <String/StringUtils.hpp>
 
 #include <RHI/Bindings/RHIBindingWrite.hpp>
@@ -57,9 +59,8 @@ Lumen::RHI::FRHIExpected SetDrawParams ( Lumen::RHI::IRHICommandList &InCommandL
                                          const Lumen::Raster::FRasterFrameParams &InParams ) noexcept
 {
     constexpr Lumen::UInt32 DrawOffset = static_cast<Lumen::UInt32>( offsetof( Lumen::Raster::FRasterFrameParams, World ) );
-    return InCommandList.SetInlineConstants(
-        Lumen::RHI::ERHIShaderStage::AllGraphics, DrawOffset,
-        { reinterpret_cast<const Lumen::Byte *>( &InParams ) + DrawOffset, sizeof( InParams ) - DrawOffset } );
+    return InCommandList.SetInlineConstants( Lumen::RHI::ERHIShaderStage::AllGraphics, DrawOffset,
+                                             Lumen::AsBytes( &InParams, 1ULL ).subspan( DrawOffset ) );
 }
 
 /* */
@@ -74,31 +75,10 @@ Lumen::RHI::FRHIExpected DrawGeometry ( Lumen::RHI::IRHICommandList &InCommandLi
 
 /* */
 
-/** @brief Creates a set of the layout of a program, one texture per unit, each with its sampler. */
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet>, Lumen::FRendererError>
-CreateTextureSet ( Lumen::RHI::IRHIDevice &InDevice,
-                   const Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout> &InLayout,
-                   const Lumen::TSpan<const Lumen::RHI::FRHICombinedTextureSamplerBinding> InTextures ) noexcept
-{
-    Lumen::TVector<Lumen::RHI::FRHIBindingWrite> Writes;
-    Writes.reserve( InTextures.size() );
-    for ( Lumen::USize Unit = 0ULL; Unit < InTextures.size(); ++Unit )
-    {
-        Writes.push_back(
-            Lumen::RHI::FRHIBindingWrite{ .Slot = static_cast<Lumen::UInt32>( Unit ), .Resource = InTextures[Unit] } );
-    }
-    LUMEN_EXPECT( BindingSet, InDevice.CreateBindingSet( InLayout ) );
-    LUMEN_TRY( BindingSet->Write( { Writes.data(), Writes.size() } ) );
-    return BindingSet;
-}
-
-/* */
-
 Lumen::RHI::FRHIExpected SetFrameParams ( Lumen::RHI::IRHICommandList &InCommandList,
                                           const Lumen::Raster::FRasterFrameParams &InParams ) noexcept
 {
-    return InCommandList.SetInlineConstants( Lumen::RHI::ERHIShaderStage::AllGraphics, 0U,
-                                             { reinterpret_cast<const Lumen::Byte *>( &InParams ), sizeof( InParams ) } );
+    return InCommandList.SetInlineConstants( Lumen::RHI::ERHIShaderStage::AllGraphics, 0U, Lumen::AsBytes( &InParams, 1ULL ) );
 }
 
 /* */
@@ -111,6 +91,21 @@ void SetAttachment ( Lumen::RHI::FRHIRenderingAttachment &OutAttachment,
     OutAttachment.LoadOp     = Lumen::RHI::ERHIRenderingLoadOp::Clear;
     OutAttachment.StoreOp    = Lumen::RHI::ERHIRenderingStoreOp::Store;
     OutAttachment.ClearValue = InClear;
+}
+
+/* */
+
+/** @brief The set the display program reads an image and its depth through. */
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet>, Lumen::FRendererError>
+CreateDisplaySet ( Lumen::RHI::IRHIDevice &InDevice,
+                   const Lumen::Raster::FRasterPipelines &InPipelines,
+                   const Lumen::TSharedRef<Lumen::RHI::IRHITextureView> &InImage,
+                   const Lumen::TSharedRef<Lumen::RHI::IRHITextureView> &InDepth,
+                   const Lumen::TSharedRef<Lumen::RHI::IRHISampler> &InSampler ) noexcept
+{
+    const Lumen::RHI::FRHICombinedTextureSamplerBinding Textures[] = { { .View = InImage, .Sampler = InSampler },
+                                                                       { .View = InDepth, .Sampler = InSampler } };
+    return Lumen::CreateTextureSet( InDevice, InPipelines.GetBindingLayout( Lumen::ERenderRasterProgram::Display ), Textures );
 }
 
 } // namespace
@@ -135,10 +130,12 @@ Lumen::FRenderRasterPass::Create ( RHI::IRHIDevice &InDevice,
     LUMEN_EXPECT( CreatedPipelines, Raster::FRasterPipelines::Create( InDevice, InShaders ) );
     LUMEN_EXPECT( CreatedEnvironment, CreateEnvironmentResources( InDevice, CreatedPipelines ) );
     LUMEN_EXPECT( CreatedShadows, CreateShadowResources( InDevice, CreatedPipelines, CreatedEnvironment, InSettings.Shadows ) );
-    LUMEN_EXPECT( CreatedTargets, CreateSizedTargets( InDevice, CreatedPipelines, CreatedEnvironment.NearestSampler,
-                                                      InOutputExtent, InSettings.Image.RenderScale ) );
+    const Raster::FSceneLayout Layout = MakeSceneLayout( InSettings.AntiAliasing );
+    LUMEN_EXPECT( CreatedScenePipelines, CreatedPipelines.CreateScenePipelines( InDevice, Layout ) );
+    LUMEN_EXPECT( CreatedTargets, CreateSizedTargets( InDevice, CreatedPipelines, CreatedEnvironment, InOutputExtent,
+                                                      InSettings.Image.RenderScale, Layout ) );
     return FRenderRasterPass( InSettings, InInitialSkyOverride, std::move( CreatedPipelines ), std::move( CreatedEnvironment ),
-                              std::move( CreatedShadows ), std::move( CreatedTargets ) );
+                              std::move( CreatedShadows ), std::move( CreatedScenePipelines ), std::move( CreatedTargets ) );
 }
 
 /* */
@@ -150,50 +147,74 @@ Lumen::FRenderRasterPass::Resize ( RHI::IRHIDevice &InDevice, const RHI::FRHIExt
     {
         return RendererFailure( ERendererError::InvalidDesc, "Raster resize requires a valid extent." );
     }
-    if ( InOutputExtent == Targets.OutputExtent and
-         ComputeInternalExtent( InOutputExtent, Settings.Image.RenderScale ) == Targets.InternalExtent )
+    if ( not ReplacesSizedTargets( ScenePipelines.Layout, Settings.Image.RenderScale, InOutputExtent ) )
     {
         return {};
     }
-    LUMEN_EXPECT( Resized, CreateSizedTargets( InDevice, Pipelines, EnvironmentResources.NearestSampler, InOutputExtent,
-                                               Settings.Image.RenderScale ) );
+    LUMEN_EXPECT( Resized, CreateSizedTargets( InDevice, Pipelines, EnvironmentResources, InOutputExtent,
+                                               Settings.Image.RenderScale, ScenePipelines.Layout ) );
     Targets = std::move( Resized );
+    Temporal.Reset();
     return {};
 }
 
 /* */
 
-Lumen::Bool Lumen::FRenderRasterPass::ReplacesShadowMaps ( const FRenderSettings &InSettings ) const noexcept
+Lumen::Bool Lumen::FRenderRasterPass::ReplacesTargets ( const FRenderSettings &InSettings,
+                                                        const RHI::FRHIExtent3D &InOutputExtent ) const noexcept
 {
-    const RHI::FRHITextureDesc Wanted   = MakeShadowMapsDesc( InSettings.Shadows );
-    const RHI::FRHITextureDesc &Current = ( *Shadows.Maps.Texture )->GetDesc();
-    return Wanted.Extent != Current.Extent or Wanted.LayerCount != Current.LayerCount;
+    return ReplacesShadowMaps( InSettings.Shadows ) or
+           ReplacesSizedTargets( MakeSceneLayout( InSettings.AntiAliasing ), InSettings.Image.RenderScale, InOutputExtent );
 }
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderRasterPass::ApplySettings (
-    RHI::IRHIDevice &InDevice, const FRenderSettings &InSettings, const RHI::FRHIExtent3D &InOutputExtent ) noexcept
+Lumen::TExpected<Lumen::FRenderRasterPass::FSettingsChange, Lumen::FRendererError> Lumen::FRenderRasterPass::PrepareSettings (
+    RHI::IRHIDevice &InDevice, const FRenderSettings &InSettings, const RHI::FRHIExtent3D &InOutputExtent ) const noexcept
 {
     LUMEN_TRY( InSettings.Validate() );
-    TOptional<FShadowResources> Replacement;
-    if ( ReplacesShadowMaps( InSettings ) )
+
+    FSettingsChange Change{ .Settings = InSettings, .Shadows = {}, .ScenePipelines = {}, .Targets = {} };
+    if ( ReplacesShadowMaps( InSettings.Shadows ) )
     {
         LUMEN_EXPECT( Created, CreateShadowResources( InDevice, Pipelines, EnvironmentResources, InSettings.Shadows ) );
-        Replacement.Emplace( std::move( Created ) );
+        Change.Shadows.Emplace( std::move( Created ) );
     }
-    const FRenderSettings Previous          = Settings;
-    Settings                                = InSettings;
-    TExpected<void, FRendererError> Resized = Resize( InDevice, InOutputExtent );
-    if ( not Resized ) [[unlikely]]
+
+    const Raster::FSceneLayout Layout = MakeSceneLayout( InSettings.AntiAliasing );
+    if ( Layout != ScenePipelines.Layout )
     {
-        Settings = Previous;
+        LUMEN_EXPECT( Created, Pipelines.CreateScenePipelines( InDevice, Layout ) );
+        Change.ScenePipelines.Emplace( std::move( Created ) );
     }
-    else if ( Replacement )
+
+    if ( ReplacesSizedTargets( Layout, InSettings.Image.RenderScale, InOutputExtent ) )
     {
-        Shadows = std::move( *Replacement );
+        LUMEN_EXPECT( Created, CreateSizedTargets( InDevice, Pipelines, EnvironmentResources, InOutputExtent,
+                                                   InSettings.Image.RenderScale, Layout ) );
+        Change.Targets.Emplace( std::move( Created ) );
     }
-    return Resized;
+    return Change;
+}
+
+/* */
+
+void Lumen::FRenderRasterPass::CommitSettings ( FSettingsChange InChange ) noexcept
+{
+    Settings = InChange.Settings;
+    if ( InChange.Shadows )
+    {
+        Shadows = std::move( *InChange.Shadows );
+    }
+    if ( InChange.ScenePipelines )
+    {
+        ScenePipelines = std::move( *InChange.ScenePipelines );
+    }
+    if ( InChange.Targets )
+    {
+        Targets = std::move( *InChange.Targets );
+        Temporal.Reset();
+    }
 }
 
 /* */
@@ -210,7 +231,9 @@ Lumen::FRenderRasterPass::Record ( RHI::IRHICommandList &InCommandList,
 
     LUMEN_TRY( GatherDraws( InFrame, InAssets ) );
 
-    Raster::FRasterFrameParams Params = BuildFrameParams( InFrame, InEnvironment );
+    Raster::FRasterFrameParams Params    = BuildFrameParams( InFrame, InEnvironment );
+    const Maths::FMat4x4f ViewProjection = Params.ViewProjection;
+    const UInt32 HistoryIndex            = Targets.History ? ApplyTemporal( Params ) : 0U;
     const Raster::FShadowCascades Cascades =
         Raster::BuildShadowCascades( Params.Camera, Lighting::ExtractNearPlane( InFrame.Snapshot.FindActiveCamera() ),
                                      Params.Sun.Direction, Settings.Shadows );
@@ -219,8 +242,27 @@ Lumen::FRenderRasterPass::Record ( RHI::IRHICommandList &InCommandList,
     LUMEN_EXPECT( BakeDraws, RecordBakes( InCommandList, InEnvironment, Params ) );
     LUMEN_EXPECT( ShadowDraws, RecordShadows( InCommandList, Cascades, Params ) );
     LUMEN_EXPECT( SceneDraws, RecordScene( InCommandList, Params ) );
-    LUMEN_TRY( RecordDisplay( InCommandList, InFrame, Params ) );
-    return BakeDraws + ShadowDraws + SceneDraws + 1U;
+    LUMEN_EXPECT( FilterDraws, RecordAntiAliasing( InCommandList, Params, HistoryIndex ) );
+    LUMEN_TRY( RecordDisplay( InCommandList, InFrame, Params,
+                              Targets.History ? Targets.History->DisplaySets[HistoryIndex] : Targets.DisplaySet ) );
+
+    /**
+     * INFO: What is drawn over the image is rasterized at the centers of the pixels, unshifted. The depth TAA shifted, or
+     *       the nearest sample of MSAA, would not agree with it: the surfaces then give it their depth again.
+     */
+
+    UInt32 DepthDraws          = 0U;
+    const Bool bShaderMaterial = Algo::AnyOf( Draws, [] ( const FRasterDraw &InDraw ) noexcept -> Bool
+    {
+        return InDraw.IsShaded();
+    } );
+    if ( bShaderMaterial and ( Targets.Multisampled or Targets.History ) )
+    {
+        Params.ViewProjection = ViewProjection;
+        LUMEN_EXPECT( Drawn, RecordOutputDepth( InCommandList, Params ) );
+        DepthDraws = Drawn;
+    }
+    return BakeDraws + ShadowDraws + SceneDraws + FilterDraws + DepthDraws + 1U;
 }
 
 /* */
@@ -233,6 +275,14 @@ void Lumen::FRenderRasterPass::Commit () noexcept
         BakedGeneration.Emplace( *PendingGeneration );
         PendingGeneration.Reset();
     }
+    Temporal.Commit();
+}
+
+/* */
+
+void Lumen::FRenderRasterPass::ResetHistory () noexcept
+{
+    Temporal.Reset();
 }
 
 /* */
@@ -254,6 +304,39 @@ Lumen::TSharedPtr<Lumen::RHI::IRHITextureView> Lumen::FRenderRasterPass::GetScen
  * Private
  */
 
+Lumen::Bool Lumen::FRenderRasterPass::FRasterDraw::IsShaded () const noexcept
+{
+    return Material != nullptr and Material->Shaders.IsValid();
+}
+
+/* */
+
+Lumen::ERenderCullMode Lumen::FRenderRasterPass::FRasterDraw::GetCull () const noexcept
+{
+    return Material != nullptr ? Material->Cull : ERenderCullMode::Back;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderRasterPass::ReplacesSizedTargets ( const Raster::FSceneLayout &InLayout,
+                                                             const Float32 InRenderScale,
+                                                             const RHI::FRHIExtent3D &InOutputExtent ) const noexcept
+{
+    return InLayout != ScenePipelines.Layout or InOutputExtent != Targets.OutputExtent or
+           ComputeInternalExtent( InOutputExtent, InRenderScale ) != Targets.InternalExtent;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderRasterPass::ReplacesShadowMaps ( const FShadowSettings &InSettings ) const noexcept
+{
+    const RHI::FRHITextureDesc Wanted   = MakeShadowMapsDesc( InSettings );
+    const RHI::FRHITextureDesc &Current = ( *Shadows.Maps.Texture )->GetDesc();
+    return Wanted.Extent != Current.Extent or Wanted.LayerCount != Current.LayerCount;
+}
+
+/* */
+
 Lumen::TExpected<Lumen::FRenderRasterPass::FEnvironmentResources, Lumen::FRendererError>
 Lumen::FRenderRasterPass::CreateEnvironmentResources ( RHI::IRHIDevice &InDevice,
                                                        const Raster::FRasterPipelines &InPipelines ) noexcept
@@ -270,7 +353,9 @@ Lumen::FRenderRasterPass::CreateEnvironmentResources ( RHI::IRHIDevice &InDevice
     LUMEN_EXPECT( Smooth,
                   CreatePassSampler( InDevice, RHI::ERHISamplerFilter::Linear, RHI::ERHISamplerAddressMode::ClampToEdge ) );
 
-    /** INFO: A point is lit where it is at least as near the sun as what the map holds. */
+    /**
+     * INFO: A point is lit where it is at least as near the sun as what the map holds.
+     */
     LUMEN_EXPECT( Compare, CreatePassSampler( InDevice, RHI::ERHISamplerFilter::Linear, RHI::ERHISamplerAddressMode::ClampToEdge,
                                               TOptional<RHI::ERHICompareFunction>{ RHI::ERHICompareFunction::GreaterEqual } ) );
 
@@ -321,10 +406,20 @@ Lumen::FRenderRasterPass::CreateShadowResources ( RHI::IRHIDevice &InDevice,
         { .View = *InEnvironmentResources.SkyIrradiance.View, .Sampler = InEnvironmentResources.SmoothSampler },
         { .View = *Maps.View, .Sampler = InEnvironmentResources.ShadowSampler },
     };
-    LUMEN_EXPECT( SurfaceSet, CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::Surface ),
-                                                { Textures, 3ULL } ) );
+    LUMEN_EXPECT( SurfaceSet,
+                  CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::Surface ), Textures ) );
 
     return FShadowResources{ .Maps = std::move( Maps ), .Layers = std::move( Layers ), .SurfaceSet = std::move( SurfaceSet ) };
+}
+
+/* */
+
+Lumen::Raster::FSceneLayout Lumen::FRenderRasterPass::MakeSceneLayout ( const FAntiAliasingSettings &InSettings ) noexcept
+{
+    return Raster::FSceneLayout{ .Samples   = InSettings.Method == EAntiAliasingMethod::MSAA
+                                                  ? static_cast<RHI::ERHISampleCount>( InSettings.Samples )
+                                                  : RHI::ERHISampleCount::Count1,
+                                 .bVelocity = InSettings.Method == EAntiAliasingMethod::TAA };
 }
 
 /* */
@@ -332,9 +427,10 @@ Lumen::FRenderRasterPass::CreateShadowResources ( RHI::IRHIDevice &InDevice,
 Lumen::TExpected<Lumen::FRenderRasterPass::FSizedTargets, Lumen::FRendererError>
 Lumen::FRenderRasterPass::CreateSizedTargets ( RHI::IRHIDevice &InDevice,
                                                const Raster::FRasterPipelines &InPipelines,
-                                               const TSharedRef<RHI::IRHISampler> &InSampler,
+                                               const FEnvironmentResources &InEnvironmentResources,
                                                const RHI::FRHIExtent3D &InOutputExtent,
-                                               const Float32 InRenderScale ) noexcept
+                                               const Float32 InRenderScale,
+                                               const Raster::FSceneLayout &InLayout ) noexcept
 {
     const RHI::FRHIExtent3D Internal = ComputeInternalExtent( InOutputExtent, InRenderScale );
 
@@ -343,17 +439,86 @@ Lumen::FRenderRasterPass::CreateSizedTargets ( RHI::IRHIDevice &InDevice,
     LUMEN_EXPECT( OutputDepth,
                   FRenderPassTarget::Create( InDevice, MakeAttachmentDesc( InOutputExtent, RHI::ERHIFormat::D32Float ) ) );
 
-    const RHI::FRHICombinedTextureSamplerBinding Textures[] = { { .View = *Color.View, .Sampler = InSampler },
-                                                                { .View = *Depth.View, .Sampler = InSampler } };
-    LUMEN_EXPECT( DisplaySet, CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::Display ),
-                                                { Textures, 2ULL } ) );
+    LUMEN_EXPECT( DisplaySet,
+                  CreateDisplaySet( InDevice, InPipelines, *Color.View, *Depth.View, InEnvironmentResources.NearestSampler ) );
+
+    TOptional<FMultisampledTargets> Multisampled;
+    if ( InLayout.Samples != RHI::ERHISampleCount::Count1 )
+    {
+        LUMEN_EXPECT( SampledColor,
+                      FRenderPassTarget::Create(
+                          InDevice, MakeAttachmentDesc( Internal, RHI::ERHIFormat::RGBA16Float, InLayout.Samples ) ) );
+        LUMEN_EXPECT( SampledDepth, FRenderPassTarget::Create(
+                                        InDevice, MakeAttachmentDesc( Internal, RHI::ERHIFormat::D32Float, InLayout.Samples ) ) );
+        const RHI::FRHICombinedTextureSamplerBinding Samples[] = {
+            { .View = *SampledColor.View, .Sampler = InEnvironmentResources.NearestSampler },
+            { .View = *SampledDepth.View, .Sampler = InEnvironmentResources.NearestSampler } };
+        LUMEN_EXPECT( ResolveSet, CreateTextureSet(
+                                      InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::ResolveSamples ), Samples ) );
+        Multisampled.Emplace( FMultisampledTargets{
+            .Color = std::move( SampledColor ), .Depth = std::move( SampledDepth ), .ResolveSet = std::move( ResolveSet ) } );
+    }
+
+    TOptional<FHistoryTargets> History;
+    if ( InLayout.bVelocity )
+    {
+        LUMEN_EXPECT( Created, CreateHistoryTargets( InDevice, InPipelines, InEnvironmentResources, Color, Depth ) );
+        History.Emplace( std::move( Created ) );
+    }
 
     return FSizedTargets{ .OutputExtent   = InOutputExtent,
                           .InternalExtent = Internal,
                           .Color          = std::move( Color ),
                           .Depth          = std::move( Depth ),
                           .OutputDepth    = std::move( OutputDepth ),
-                          .DisplaySet     = std::move( DisplaySet ) };
+                          .DisplaySet     = std::move( DisplaySet ),
+                          .Multisampled   = std::move( Multisampled ),
+                          .History        = std::move( History ) };
+}
+
+/* */
+
+Lumen::TExpected<Lumen::FRenderRasterPass::FHistoryTargets, Lumen::FRendererError>
+Lumen::FRenderRasterPass::CreateHistoryTargets ( RHI::IRHIDevice &InDevice,
+                                                 const Raster::FRasterPipelines &InPipelines,
+                                                 const FEnvironmentResources &InEnvironmentResources,
+                                                 const FRenderPassTarget &InColor,
+                                                 const FRenderPassTarget &InDepth ) noexcept
+{
+    const RHI::FRHIExtent3D Extent = ( *InColor.Texture )->GetDesc().Extent;
+
+    FHistoryTargets Result;
+    LUMEN_EXPECT_INTO( Result.Velocity,
+                       FRenderPassTarget::Create( InDevice, MakeAttachmentDesc( Extent, RHI::ERHIFormat::RG16Float ) ) );
+    for ( FRenderPassTarget &Image : Result.Images )
+    {
+        LUMEN_EXPECT_INTO( Image,
+                           FRenderPassTarget::Create( InDevice, MakeAttachmentDesc( Extent, RHI::ERHIFormat::RGBA16Float ) ) );
+    }
+
+    const TSharedRef<RHI::IRHISampler> &Nearest = InEnvironmentResources.NearestSampler;
+    for ( USize Written = 0ULL; Written < Result.Images.size(); ++Written )
+    {
+        /**
+         * INFO: The history is read between its pixels, where the point was: it alone is filtered.
+         */
+        const USize Read = ( Written + 1ULL ) % Raster::HistoryImageCount;
+
+        const RHI::FRHICombinedTextureSamplerBinding Blended[] = {
+            { .View = *InColor.View, .Sampler = Nearest },
+            { .View = *Result.Images[Read].View, .Sampler = InEnvironmentResources.SmoothSampler },
+            { .View = *Result.Velocity.View, .Sampler = Nearest },
+            { .View = *InDepth.View, .Sampler = Nearest },
+        };
+        LUMEN_EXPECT( BlendSet,
+                      CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::Taa ), Blended ) );
+        Result.BlendSets.push_back( std::move( BlendSet ) );
+
+        LUMEN_EXPECT( DisplaySet,
+                      CreateDisplaySet( InDevice, InPipelines, *Result.Images[Written].View, *InDepth.View, Nearest ) );
+        Result.DisplaySets.push_back( std::move( DisplaySet ) );
+    }
+    return Result;
 }
 
 /* */
@@ -363,10 +528,11 @@ Lumen::FRenderRasterPass::FRenderRasterPass ( const FRenderSettings &InSettings,
                                               Raster::FRasterPipelines InPipelines,
                                               FEnvironmentResources InEnvironmentResources,
                                               FShadowResources InShadows,
+                                              Raster::FScenePipelines InScenePipelines,
                                               FSizedTargets InTargets ) noexcept
     : Settings( InSettings ), UniformSkyOverride( InInitialSkyOverride ), Pipelines( std::move( InPipelines ) ),
       EnvironmentResources( std::move( InEnvironmentResources ) ), Shadows( std::move( InShadows ) ),
-      Targets( std::move( InTargets ) )
+      ScenePipelines( std::move( InScenePipelines ) ), Targets( std::move( InTargets ) )
 {
     /* */
 }
@@ -398,7 +564,35 @@ Lumen::FRenderRasterPass::BuildFrameParams ( const FRenderFrameInput &InFrame,
                     static_cast<Float32>( Targets.InternalExtent.Width ) / static_cast<Float32>( InFrame.Extent.Width ),
                 .Exposure = Lighting::ResolveExposure( Settings.Image, EnvParams ),
             },
+        .AntiAliasing =
+            {
+                .FxaaEdgeThreshold = Settings.AntiAliasing.Fxaa.EdgeThreshold,
+                .FxaaSubpixel      = Settings.AntiAliasing.Fxaa.Subpixel,
+                .TaaClampSigma     = Settings.AntiAliasing.Taa.ClampSigma,
+            },
     };
+}
+
+/* */
+
+Lumen::UInt32 Lumen::FRenderRasterPass::ApplyTemporal ( Raster::FRasterFrameParams &InOutParams ) noexcept
+{
+    const Raster::FTemporalFrame Frame =
+        Temporal.Begin( InOutParams.ViewProjection, InOutParams.Camera, Settings.AntiAliasing.Taa, Targets.InternalExtent );
+
+    /**
+     * INFO: Both images carry the shift of this one, so the velocity between them is motion alone.
+     */
+    const Maths::FMat4x4f PreviousClipFromWorld = Frame.Jitter * Frame.PreviousViewProjection;
+    InOutParams.ViewProjection                  = Frame.Jitter * InOutParams.ViewProjection;
+    InOutParams.PreviousClipFromObject          = PreviousClipFromWorld;
+    InOutParams.AntiAliasing.TaaBlend           = Frame.bHistoryValid ? Settings.AntiAliasing.Taa.Blend : 1.0F;
+
+    for ( FRasterDraw &Draw : Draws )
+    {
+        Draw.PreviousWorld = Temporal.TrackWorld( Draw.ProxyId, Draw.World );
+    }
+    return Frame.HistoryIndex;
 }
 
 /* */
@@ -409,29 +603,36 @@ Lumen::FRenderRasterPass::RecordFullscreen ( RHI::IRHICommandList &InCommandList
                                              const ERenderRasterProgram InProgram,
                                              const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
                                              const RHI::FRHIExtent3D &InExtent,
-                                             Raster::FRasterFrameParams InParams ) noexcept
+                                             Raster::FRasterFrameParams InParams,
+                                             FRenderPassTarget *const InOutDepth ) noexcept
 {
     InParams.Resolve.InternalExtentX = static_cast<Float32>( InExtent.Width );
     InParams.Resolve.InternalExtentY = static_cast<Float32>( InExtent.Height );
 
     Transitions.Queue( InOutTarget, RHI::ERHIResourceState::RenderTarget );
+    if ( InOutDepth != nullptr )
+    {
+        Transitions.Queue( *InOutDepth, RHI::ERHIResourceState::DepthWrite );
+    }
     LUMEN_TRY( Transitions.Record( InCommandList ) );
 
     RenderingDesc.Area = RHI::FRHIRect2D{ 0, 0, InExtent.Width, InExtent.Height };
     RenderingDesc.ColorAttachments.resize( 1ULL );
     SetAttachment( RenderingDesc.ColorAttachments.front(), *InOutTarget.View, RHI::FRHIColorClearValue{} );
     RenderingDesc.DepthStencilAttachment = {};
-    LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
-    LUMEN_TRY( InCommandList.SetPipeline( Pipelines.Get( InProgram ) ) );
-    if ( InBindingSet )
+    if ( InOutDepth != nullptr )
     {
-        LUMEN_TRY( InCommandList.SetBindingSet( 0U, *InBindingSet ) );
+        SetAttachment( RenderingDesc.DepthStencilAttachment, *InOutDepth->View,
+                       RHI::FRHIDepthStencilClearValue{ .Depth = SceneDepthClear } );
     }
-    LUMEN_TRY( SetFrameParams( InCommandList, InParams ) );
-    LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
-    LUMEN_TRY( InCommandList.EndRendering() );
+    LUMEN_TRY( RecordFullscreenDraw( InCommandList, RenderingDesc, Pipelines.Get( InProgram ), InBindingSet,
+                                     AsBytes( &InParams, 1ULL ) ) );
 
     Transitions.Queue( InOutTarget, RHI::ERHIResourceState::ShaderResource );
+    if ( InOutDepth != nullptr )
+    {
+        Transitions.Queue( *InOutDepth, RHI::ERHIResourceState::ShaderResource );
+    }
     LUMEN_TRY( Transitions.Record( InCommandList ) );
     return {};
 }
@@ -486,8 +687,11 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderRasterPass::GatherDr
             }
             continue;
         }
-        Draws.push_back( FRasterDraw{
-            .Geometry = Asset, .Material = InAssets.FindMaterial( Proxy.MaterialId ), .World = Transform->WorldTransform } );
+        Draws.push_back( FRasterDraw{ .Geometry      = Asset,
+                                      .Material      = InAssets.FindMaterial( Proxy.MaterialId ),
+                                      .World         = Transform->WorldTransform,
+                                      .PreviousWorld = Transform->WorldTransform,
+                                      .ProxyId       = Proxy.ProxyId } );
     }
     return {};
 }
@@ -540,26 +744,41 @@ Lumen::FRenderRasterPass::RecordShadows ( RHI::IRHICommandList &InCommandList,
 Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError>
 Lumen::FRenderRasterPass::RecordScene ( RHI::IRHICommandList &InCommandList, const Raster::FRasterFrameParams &InParams ) noexcept
 {
-    Transitions.Queue( Targets.Color, RHI::ERHIResourceState::RenderTarget );
-    Transitions.Queue( Targets.Depth, RHI::ERHIResourceState::DepthWrite );
+    FRenderPassTarget &Color = Targets.Multisampled ? Targets.Multisampled->Color : Targets.Color;
+    FRenderPassTarget &Depth = Targets.Multisampled ? Targets.Multisampled->Depth : Targets.Depth;
+
+    Transitions.Queue( Color, RHI::ERHIResourceState::RenderTarget );
+    Transitions.Queue( Depth, RHI::ERHIResourceState::DepthWrite );
+    if ( Targets.History )
+    {
+        Transitions.Queue( Targets.History->Velocity, RHI::ERHIResourceState::RenderTarget );
+    }
     LUMEN_TRY( Transitions.Record( InCommandList ) );
 
     RenderingDesc.Area = RHI::FRHIRect2D{ 0, 0, Targets.InternalExtent.Width, Targets.InternalExtent.Height };
-    RenderingDesc.ColorAttachments.resize( 1ULL );
-    SetAttachment( RenderingDesc.ColorAttachments.front(), *Targets.Color.View, RHI::FRHIColorClearValue{} );
-    SetAttachment( RenderingDesc.DepthStencilAttachment, *Targets.Depth.View,
+    RenderingDesc.ColorAttachments.resize( Targets.History ? 2ULL : 1ULL );
+    SetAttachment( RenderingDesc.ColorAttachments.front(), *Color.View, RHI::FRHIColorClearValue{} );
+    if ( Targets.History )
+    {
+        SetAttachment( RenderingDesc.ColorAttachments.back(), *Targets.History->Velocity.View, RHI::FRHIColorClearValue{} );
+    }
+    SetAttachment( RenderingDesc.DepthStencilAttachment, *Depth.View,
                    RHI::FRHIDepthStencilClearValue{ .Depth = SceneDepthClear } );
     LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
     LUMEN_EXPECT( DrawCount, RecordSurfaces( InCommandList, InParams ) );
 
-    LUMEN_TRY( InCommandList.SetPipeline( Pipelines.Get( ERenderRasterProgram::Sky ) ) );
+    LUMEN_TRY( InCommandList.SetPipeline( ScenePipelines.Sky ) );
     LUMEN_TRY( InCommandList.SetBindingSet( 0U, EnvironmentResources.SkySet ) );
     LUMEN_TRY( SetFrameParams( InCommandList, InParams ) );
     LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
     LUMEN_TRY( InCommandList.EndRendering() );
 
-    Transitions.Queue( Targets.Color, RHI::ERHIResourceState::ShaderResource );
-    Transitions.Queue( Targets.Depth, RHI::ERHIResourceState::ShaderResource );
+    Transitions.Queue( Color, RHI::ERHIResourceState::ShaderResource );
+    Transitions.Queue( Depth, RHI::ERHIResourceState::ShaderResource );
+    if ( Targets.History )
+    {
+        Transitions.Queue( Targets.History->Velocity, RHI::ERHIResourceState::ShaderResource );
+    }
     LUMEN_TRY( Transitions.Record( InCommandList ) );
     return DrawCount + 1U;
 }
@@ -581,14 +800,13 @@ Lumen::FRenderRasterPass::RecordSurfaces ( RHI::IRHICommandList &InCommandList,
          *       registered or not, takes the default one, as the path tracer does.
          */
 
-        const FRenderMaterialAsset *Material = Draw.Material;
-        if ( Material != nullptr and Material->Shaders.IsValid() )
+        if ( Draw.IsShaded() )
         {
             continue;
         }
 
-        const ERenderCullMode Cull                    = Material != nullptr ? Material->Cull : ERenderCullMode::Back;
-        const TSharedRef<RHI::IRHIPipeline> &Pipeline = Pipelines.GetSurface( Cull );
+        const FRenderMaterialAsset *Material          = Draw.Material;
+        const TSharedRef<RHI::IRHIPipeline> &Pipeline = ScenePipelines.Surface[static_cast<USize>( Draw.GetCull() )];
         if ( Pipeline.Get() != BoundPipeline )
         {
             LUMEN_TRY( InCommandList.SetPipeline( Pipeline ) );
@@ -597,7 +815,8 @@ Lumen::FRenderRasterPass::RecordSurfaces ( RHI::IRHICommandList &InCommandList,
             BoundPipeline = Pipeline.Get();
         }
 
-        Params.World   = Draw.World;
+        Params.World                  = Draw.World;
+        Params.PreviousClipFromObject = InParams.PreviousClipFromObject * Draw.PreviousWorld;
         Params.Surface = Lighting::PackSurface( Material != nullptr and Material->Surface ? *Material->Surface : FSurfaceDesc{} );
         LUMEN_TRY( SetDrawParams( InCommandList, Params ) );
         LUMEN_TRY( DrawGeometry( InCommandList, *Draw.Geometry ) );
@@ -608,8 +827,38 @@ Lumen::FRenderRasterPass::RecordSurfaces ( RHI::IRHICommandList &InCommandList,
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderRasterPass::RecordDisplay (
-    RHI::IRHICommandList &InCommandList, const FRenderFrameInput &InFrame, const Raster::FRasterFrameParams &InParams ) noexcept
+Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderRasterPass::RecordAntiAliasing (
+    RHI::IRHICommandList &InCommandList, const Raster::FRasterFrameParams &InParams, const UInt32 InHistoryIndex ) noexcept
+{
+    if ( Targets.Multisampled )
+    {
+        LUMEN_TRY( RecordFullscreen( InCommandList, Targets.Color, ERenderRasterProgram::ResolveSamples,
+                                     TOptional<TSharedRef<RHI::IRHIBindingSet>>{ Targets.Multisampled->ResolveSet },
+                                     Targets.InternalExtent, InParams, &Targets.Depth ) );
+        return 1U;
+    }
+    if ( Targets.History )
+    {
+        /**
+         * INFO: Queued with the barriers of the blend: the first frames read an image nothing has written yet.
+         */
+        Transitions.Queue( Targets.History->Images[( InHistoryIndex + 1U ) % Raster::HistoryImageCount],
+                           RHI::ERHIResourceState::ShaderResource );
+        LUMEN_TRY( RecordFullscreen( InCommandList, Targets.History->Images[InHistoryIndex], ERenderRasterProgram::Taa,
+                                     TOptional<TSharedRef<RHI::IRHIBindingSet>>{ Targets.History->BlendSets[InHistoryIndex] },
+                                     Targets.InternalExtent, InParams ) );
+        return 1U;
+    }
+    return 0U;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderRasterPass::RecordDisplay ( RHI::IRHICommandList &InCommandList,
+                                          const FRenderFrameInput &InFrame,
+                                          const Raster::FRasterFrameParams &InParams,
+                                          const TSharedRef<RHI::IRHIBindingSet> &InSet ) noexcept
 {
     Transitions.Queue( Targets.OutputDepth, RHI::ERHIResourceState::DepthWrite );
     LUMEN_TRY( Transitions.Record( InCommandList ) );
@@ -621,12 +870,45 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderRasterPass::RecordDi
     SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
     SetAttachment( RenderingDesc.DepthStencilAttachment, *Targets.OutputDepth.View,
                    RHI::FRHIDepthStencilClearValue{ .Depth = SceneDepthClear } );
-    LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
-    LUMEN_TRY( InCommandList.SetPipeline( Pipelines.Get( ERenderRasterProgram::Display ) ) );
-    LUMEN_TRY( InCommandList.SetBindingSet( 0U, Targets.DisplaySet ) );
-    LUMEN_TRY( SetFrameParams( InCommandList, InParams ) );
-    LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
-    LUMEN_TRY( InCommandList.EndRendering() );
+    LUMEN_TRY( RecordFullscreenDraw( InCommandList, RenderingDesc, Pipelines.Get( ERenderRasterProgram::Display ),
+                                     TOptional<TSharedRef<RHI::IRHIBindingSet>>{ InSet }, AsBytes( &InParams, 1ULL ) ) );
     LUMEN_TRY( RecordBarriers( *Plan, ERenderTransitionRecordPoint::AfterPass, InCommandList ) );
     return {};
+}
+
+/* */
+
+Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError>
+Lumen::FRenderRasterPass::RecordOutputDepth ( RHI::IRHICommandList &InCommandList,
+                                              const Raster::FRasterFrameParams &InParams ) noexcept
+{
+    RenderingDesc.Area = RHI::FRHIRect2D{ 0, 0, Targets.OutputExtent.Width, Targets.OutputExtent.Height };
+    RenderingDesc.ColorAttachments.clear();
+    SetAttachment( RenderingDesc.DepthStencilAttachment, *Targets.OutputDepth.View,
+                   RHI::FRHIDepthStencilClearValue{ .Depth = SceneDepthClear } );
+    LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
+
+    Raster::FRasterFrameParams Params      = InParams;
+    UInt32 DrawCount                       = 0U;
+    const RHI::IRHIPipeline *BoundPipeline = nullptr;
+    for ( const FRasterDraw &Draw : Draws )
+    {
+        if ( Draw.IsShaded() )
+        {
+            continue;
+        }
+        const TSharedRef<RHI::IRHIPipeline> &Pipeline = Pipelines.GetSurfaceDepth( Draw.GetCull() );
+        if ( Pipeline.Get() != BoundPipeline )
+        {
+            LUMEN_TRY( InCommandList.SetPipeline( Pipeline ) );
+            LUMEN_TRY( SetFrameParams( InCommandList, Params ) );
+            BoundPipeline = Pipeline.Get();
+        }
+        Params.World = Draw.World;
+        LUMEN_TRY( SetDrawParams( InCommandList, Params ) );
+        LUMEN_TRY( DrawGeometry( InCommandList, *Draw.Geometry ) );
+        ++DrawCount;
+    }
+    LUMEN_TRY( InCommandList.EndRendering() );
+    return DrawCount;
 }

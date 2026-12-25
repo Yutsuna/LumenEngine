@@ -7,6 +7,7 @@
 
 #include <Maths/Scalar.hpp>
 #include <RHI/Commands/IRHICommandList.hpp>
+#include <RHI/Commands/RHIDrawArguments.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/RHIResourceUsage.hpp>
 #include <RHI/Types/RHIClearValue.hpp>
@@ -73,6 +74,45 @@ Lumen::CreatePassSampler ( RHI::IRHIDevice &InDevice,
     Desc.CompareFunction = InCompare;
     LUMEN_EXPECT( Sampler, InDevice.CreateSampler( Desc ) );
     return Sampler;
+}
+
+/* */
+
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIBindingSet>, Lumen::FRendererError>
+Lumen::CreateTextureSet ( RHI::IRHIDevice &InDevice,
+                          const TSharedRef<RHI::IRHIBindingLayout> &InLayout,
+                          const TSpan<const RHI::FRHICombinedTextureSamplerBinding> InTextures ) noexcept
+{
+    TVector<RHI::FRHIBindingWrite> Writes;
+    Writes.reserve( InTextures.size() );
+    for ( USize Unit = 0ULL; Unit < InTextures.size(); ++Unit )
+    {
+        Writes.push_back( RHI::FRHIBindingWrite{ .Slot = static_cast<UInt32>( Unit ), .Resource = InTextures[Unit] } );
+    }
+    LUMEN_EXPECT( BindingSet, InDevice.CreateBindingSet( InLayout ) );
+    LUMEN_TRY( BindingSet->Write( { Writes.data(), Writes.size() } ) );
+    return BindingSet;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::RecordFullscreenDraw ( RHI::IRHICommandList &InCommandList,
+                              const RHI::FRHIRenderingDesc &InRendering,
+                              const TSharedRef<RHI::IRHIPipeline> &InPipeline,
+                              const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
+                              const TSpan<const Byte> InConstants ) noexcept
+{
+    LUMEN_TRY( InCommandList.BeginRendering( InRendering ) );
+    LUMEN_TRY( InCommandList.SetPipeline( InPipeline ) );
+    if ( InBindingSet )
+    {
+        LUMEN_TRY( InCommandList.SetBindingSet( 0U, *InBindingSet ) );
+    }
+    LUMEN_TRY( InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, InConstants ) );
+    LUMEN_TRY( InCommandList.Draw( RHI::FRHIDrawArguments{ .VertexCount = FullscreenTriangleVertexCount } ) );
+    LUMEN_TRY( InCommandList.EndRendering() );
+    return {};
 }
 
 /* */

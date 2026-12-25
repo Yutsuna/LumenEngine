@@ -7,7 +7,12 @@
 
 #include <Core/CoreTypes.hpp>
 #include <Memory/SharedPtr.hpp>
+#include <Memory/Span.hpp>
+#include <RHI/Bindings/IRHIBindingSet.hpp>
+#include <RHI/Bindings/RHIBindingWrite.hpp>
+#include <RHI/Commands/RHIRenderingDesc.hpp>
 #include <RHI/Commands/RHITransition.hpp>
+#include <RHI/Pipelines/IRHIPipeline.hpp>
 #include <RHI/Resources/IRHISampler.hpp>
 #include <RHI/Resources/IRHITexture.hpp>
 #include <RHI/Resources/IRHITextureView.hpp>
@@ -59,6 +64,23 @@ CreatePassSampler ( RHI::IRHIDevice &InDevice,
                     RHI::ERHISamplerFilter InFilter,
                     RHI::ERHISamplerAddressMode InAddressMode,
                     const TOptional<RHI::ERHICompareFunction> &InCompare = {} ) noexcept;
+
+/** @brief Creates a set of InLayout, one texture per unit, each with its sampler. */
+[[nodiscard]] TExpected<TSharedRef<RHI::IRHIBindingSet>, FRendererError>
+CreateTextureSet ( RHI::IRHIDevice &InDevice,
+                   const TSharedRef<RHI::IRHIBindingLayout> &InLayout,
+                   TSpan<const RHI::FRHICombinedTextureSamplerBinding> InTextures ) noexcept;
+
+/**
+ * @brief Records one rendering scope that draws the fullscreen triangle: pipeline, textures when the program samples
+ *        some, inline constants of both stages, draw. The attachments must already be in their states.
+ */
+[[nodiscard]] TExpected<void, FRendererError>
+RecordFullscreenDraw ( RHI::IRHICommandList &InCommandList,
+                       const RHI::FRHIRenderingDesc &InRendering,
+                       const TSharedRef<RHI::IRHIPipeline> &InPipeline,
+                       const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
+                       TSpan<const Byte> InConstants ) noexcept;
 
 /**
  * @struct FRenderPassTarget

@@ -1,7 +1,8 @@
 /**
  * @file FrameParams.glsl
  * @brief The constant block every raster program declares. The CPU mirror is Renderer/Raster/RasterFrameParams.hpp.
- * @details The members up to Shadow are written once per program and frame; World and Surface once per draw.
+ * @details The members up to AntiAliasing are written once per program and frame; the following ones once per draw.
+ *          The block fills the 512 bytes of inline constants a device is asked for.
  */
 
 #ifndef LUMEN_RASTER_FRAME_PARAMS_GLSL
@@ -27,6 +28,18 @@ struct FShadowParams
     vec4 Cascades[4];
 };
 
+/**
+ * @struct FAntiAliasingParams
+ * @brief What the anti-aliasing filters are tuned with.
+ */
+struct FAntiAliasingParams
+{
+    float FxaaEdgeThreshold; /**< Smallest contrast FXAA treats as an edge. */
+    float FxaaSubpixel;      /**< How much FXAA softens details thinner than a pixel. */
+    float TaaBlend;          /**< Weight of the new image; one when there is no history to reuse. */
+    float TaaClampSigma;     /**< Deviations from its neighbours a past colour may keep. */
+};
+
 layout( std140, binding = 0 ) uniform LumenRasterFrame
 {
     mat4 ViewProjection; /**< World to clip space, reversed depth: of the camera, or of the cascade being drawn. */
@@ -36,8 +49,11 @@ layout( std140, binding = 0 ) uniform LumenRasterFrame
     FCloudParams Clouds;
     FResolveParams Resolve; /**< Extent of the image the program draws, its scale to the target and the exposure. */
     FShadowParams Shadow;
+    FAntiAliasingParams AntiAliasing;
     mat4 World;             /**< Object to world space of the draw. */
     FPackedSurface Surface; /**< Surface of the draw. */
+    /** Object space of the draw to the clip space of the previous image; for the sky, objects are world directions. */
+    mat4 PreviousClipFromObject;
 }
 Frame;
 

@@ -68,6 +68,8 @@ LUMEN_TEST( FRenderSettings, ARefusalNamesTheSettingAndItsRange )
         { R"({ "AntiAliasing": { "Taa": { "JitterSamples": 1 } } })", "AntiAliasing.Taa.JitterSamples", "[2, 32]" },
         { R"({ "AntiAliasing": { "Taa": { "Blend": 0 } } })", "AntiAliasing.Taa.Blend", "(0, 1]" },
         { R"({ "AntiAliasing": { "Taa": { "ClampSigma": 5 } } })", "AntiAliasing.Taa.ClampSigma", "[0.5, 4]" },
+        { R"({ "AntiAliasing": { "Taa": { "CutDistance": 0 } } })", "AntiAliasing.Taa.CutDistance", "(0, inf)" },
+        { R"({ "AntiAliasing": { "Taa": { "CutAngle": 181 } } })", "AntiAliasing.Taa.CutAngle", "(0, 180]" },
         { R"({ "Shadows": { "Resolution": 1000 } })", "Shadows.Resolution", "power of two in [256, 8192]" },
         { R"({ "Shadows": { "Cascades": 5 } })", "Shadows.Cascades", "[1, 4]" },
         { R"({ "Shadows": { "Distance": -1 } })", "Shadows.Distance", "(0, inf)" },

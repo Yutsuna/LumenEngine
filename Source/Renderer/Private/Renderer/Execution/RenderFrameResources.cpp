@@ -46,7 +46,8 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
                                      .Readback        = {},
                                      .ForwardPass     = {},
                                      .RasterPass      = {},
-                                     .PathTracingPass = {} };
+                                     .PathTracingPass = {},
+                                     .FxaaPass        = {} };
 
     LUMEN_TRY(
         FRenderFrameResources::CreatePresenterIfNeeded( Resources.Presenter, InDevice, InSwapchain, InExtent, bPresentation ) );
@@ -57,6 +58,11 @@ Lumen::CreateRenderFrameResources ( RHI::IRHIDevice &InDevice,
         LUMEN_EXPECT( RasterPass, FRenderRasterPass::Create( InDevice, InDesc.RasterShaders, InDesc.Settings, InExtent,
                                                              InInitialSkyOverride ) );
         Resources.RasterPass.Emplace( std::move( RasterPass ) );
+    }
+    if ( InDesc.RasterShaders.IsComplete() )
+    {
+        LUMEN_EXPECT( FxaaPass, FRenderFxaaPass::Create( InDevice, InDesc.RasterShaders ) );
+        Resources.FxaaPass.Emplace( std::move( FxaaPass ) );
     }
     LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( Resources.PathTracingPass, InDevice, InDesc.Settings,
                                                                      InDesc.PathTracingShaders, InExtent, InInitialSkyOverride,

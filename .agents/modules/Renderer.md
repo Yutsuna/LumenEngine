@@ -170,13 +170,15 @@
   | `Image.RenderScale` | 1 | (0, 1] | internal resolution relative to the output |
   | `Image.Exposure` | 1 | > 0 | linear exposure before tone mapping |
   | `Image.bAutoExposure` | false | | multiplies `Exposure` by an estimate from the sun and sky radiance |
-  | `AntiAliasing.Method` | `MSAA` | `None`, `FXAA`, `MSAA`, `TAA` | raster only |
-  | `AntiAliasing.Samples` | 4 | 2, 4, 8, 16 | coverage samples of MSAA |
+  | `AntiAliasing.Method` | `MSAA` | `None`, `FXAA`, `MSAA`, `TAA` | see [Anti-aliasing](#anti-aliasing) |
+  | `AntiAliasing.Samples` | 4 | 2, 4, 8, 16, up to the device limit | coverage samples of MSAA |
   | `AntiAliasing.Fxaa.EdgeThreshold` | 0.125 | [0.03, 0.5] | smallest contrast that counts as an edge |
   | `AntiAliasing.Fxaa.Subpixel` | 0.75 | [0, 1] | softening of details thinner than a pixel |
   | `AntiAliasing.Taa.JitterSamples` | 8 | [2, 32] | distinct positions sampled inside a pixel |
   | `AntiAliasing.Taa.Blend` | 0.1 | (0, 1] | weight of the new image |
   | `AntiAliasing.Taa.ClampSigma` | 1.25 | [0.5, 4] | deviations from its neighbours a past colour may keep |
+  | `AntiAliasing.Taa.CutDistance` | 2 | > 0 | metres the camera moves in one image to restart the history |
+  | `AntiAliasing.Taa.CutAngle` | 30 | (0, 180] | degrees the camera turns in one image to restart the history |
   | `Shadows.bEnabled` | true | | raster only |
   | `Shadows.Resolution` | 2048 | power of two in [256, 8192] | side of one cascade in texels |
   | `Shadows.Cascades` | 4 | [1, 4] | shadow maps the distance is split into |
@@ -198,8 +200,11 @@
   | `PathTracing.Light.SunShare` | 0.5 | [0.01, 0.99] | share of the shadow rays sent to the sun when emitters exist too |
   | `PathTracing.Light.Candidates` | 4 | [1, 32] | emitter points compared before the first shadow ray of a path |
 
-  **`AntiAliasing` is validated, kept and announced, but no pass reads it yet**: it is there for the raster stages to
-  come, and changes nothing in the image today. `Shadows` is read by the raster pass only.
+  `Shadows` is read by the raster pass only. With `Method` set to `MSAA`, `Samples` above what the device rasterizes
+  (the lower of its colour and depth limits) is refused at `Start` and by `RequestSettings` with
+  `CapabilityUnsupported`, the message naming the maximum, when the session allows raster. A change is applied by both
+  passes or by neither: the raster pass prepares its resources (`PrepareSettings`), the path tracer applies, then the
+  raster pass installs them (`CommitSettings`).
 - **Live settings.** A request is validated synchronously, crosses the ordered asset inbox
   (`EAssetInboxKind::SettingsChange`) and lands in `FRenderFrameLoop::ApplySettings` before the next frame. The loop
   owns the settings in effect: they outlive the passes, so a technique switched to later starts from them.
@@ -214,6 +219,8 @@
     device refuses them, the previous settings and targets stay, `GetSettings` goes back to them, and the failure is
     drained as `ERenderAssetKind::Settings` (id 0);
   - `Shadows.bEnabled`, `Resolution`, `Cascades`: the same, for the shadow maps, while the session allows raster;
+  - `AntiAliasing.Method`, and `Samples` under `MSAA`: the same, for the scene targets and pipelines; the other
+    anti-aliasing values apply from the next image;
   - `Shadows.Distance`, `FilterRadius`: the next image.
 
   What stays a constant in `PathTracingConstants.hpp` or in the shaders would break the format or the result if it
@@ -438,25 +445,31 @@
 ## Raster technique
 
 `Frame/RenderFrameContracts.hpp` is the public contract of the raster programs: `ERenderRasterProgram`
-(`CloudNoise`, `SkyIrradiance`, `Shadow`, `Surface`, `Sky`, `Display`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
+(`CloudNoise`, `SkyIrradiance`, `Shadow`, `Surface`, `Sky`, `Display`, `ResolveSamples`, `Taa`, `Fxaa`), `FRenderRasterShaderSet` (one `FRenderShaderSet` per
 program, `IsComplete`) and `FRenderRasterShaderSet::ProgramContracts`, what each program must declare: exact size of
 its `LumenRasterFrame` block, texture units and vertex attributes. The size is asserted against
 `Raster::FRasterFrameParams` (`Frame/RenderFrameContracts.cpp`). A new program is a new enumerator, its contract and
 its GLSL. The set is compiled by ShaderCompiler (`LoadRasterShaderSet`) and given to the session through
-`FRendererDesc::RasterShaders`.
+`FRendererDesc::RasterShaders`. A path tracing session takes it too: its `Fxaa` program serves both techniques.
 
 `Private/Renderer/Raster/` owns the pass. `FRenderRasterPass` exists while the session allows raster and its set is
-complete; `FRasterPipelines` builds one layout per program from the contract, three surface pipelines (cull none,
-front, back) and one shadow pipeline. The pass lists the visible draws once per frame, then records:
+complete; `FRasterPipelines` builds one layout per program from the contract (FXAA excepted: its pass owns both), the
+pipelines of the programs whose targets never change (cloud noise, sky irradiance, shadow, display, sample resolve,
+TAA) and the depth-only pipelines of the surfaces (the shadow program without its bias, one per culling mode).
+`FScenePipelines` holds the three surface pipelines (cull none, front, back) and the sky pipeline of one
+`FSceneLayout` (samples per pixel, velocity target or not). The pass lists the visible draws once per frame, then records:
 
 1. the cloud noise, baked once per session;
 2. the sky irradiance map (octahedral), baked once per environment generation from the same `SkyRadiance` the path
    tracer samples, so ambient light has no second sky model in C++;
 3. the sun shadow maps, one per cascade, from every visible proxy (shader materials included);
 4. the surface materials, then the sky where no surface is, into an HDR target and a D32 depth at the internal extent
-   (`RenderScale`);
-5. the display program into the frame target, which also writes the depth at the output extent;
-6. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
+   (`RenderScale`), multisampled under MSAA and with a velocity target under TAA;
+5. the samples resolved into that target (MSAA), or the image blended with its history (TAA);
+6. the display program into the frame target, which also writes the depth at the output extent;
+7. under MSAA or TAA, when a shader material is visible, the depth of the surfaces again, at the output extent and
+   unshifted (the depth of the display is the nearest sample, or jittered);
+8. the forward pass, when a shader material exists: it loads that color and depth, draws only shader materials and is
    depth tested against the surfaces.
 
 Every value reaches the programs through one inline constant block, written per draw, so raster keeps the GPU one
@@ -477,15 +490,46 @@ whole texels: turning the camera does not change the size of a cascade, and movi
 - Only the direct sun is occluded: sky light, sky reflections and emitters are not.
 - A glass surface casts a full shadow, where the path tracer lets light through.
 
-The cascade bounds reach the shaders in the inline block (`FShadowParams`, 96 bytes; the block is 432 of the 512 bytes
+The cascade bounds reach the shaders in the inline block (`FShadowParams`, 96 bytes; the block takes the 512 bytes
 available), and the matrix of the map being drawn takes the place of `ViewProjection`.
+
+### Anti-aliasing
+
+| Method | Raster | Path tracing |
+| --- | --- | --- |
+| `None` | raw edges | smoothed by the accumulation |
+| `MSAA` | multisampled scene targets | not applied: nothing is rasterized |
+| `FXAA` | filter after tone mapping | the same pass |
+| `TAA` | jitter, velocity and history | not applied: the path tracer has its own history (`PathTracing.History`) |
+
+The requested method is kept whatever draws the image. `FRenderFrameStatus::ActiveAntiAliasing` is the one applied to
+the last recorded frame: `None` where the table says not applied, with a custom `IRenderFeature`, or without the raster
+shader set.
+
+- **MSAA**: the scene is drawn into `RGBA16Float` and `D32Float` targets of `Samples` samples, then a fullscreen program
+  resolves them in the shader, each sample weighted by `1 / ( 1 + luminance )` so that a very bright one does not erase
+  the steps of an edge. The nearest depth is kept. No RHI resolve command is involved.
+- **FXAA** (`Execution/RenderFxaaPass`): the technique draws into an intermediate `RGBA8Unorm` target and the filter
+  writes the frame target, before the post features: what they draw (the UI, the console) is never filtered.
+- **TAA** (`Raster/TemporalState`): the projection is shifted inside the pixel along a Halton (2, 3) sequence of
+  `Taa.JitterSamples` positions. Surfaces and sky write their motion into an `RG16Float` target, from the previous
+  camera and the previous world transform of each proxy. The history (two `RGBA16Float` images written in turn) is read
+  there, clamped to the variance box of the neighbours (`Taa.ClampSigma`) and blended by `Taa.Blend`. It restarts after
+  a resize, a technique switch, a change of targets, or a camera jump (more than `Taa.CutDistance` or `Taa.CutAngle`
+  in one frame).
+
+Shader materials are drawn by the forward pass over the finished image: MSAA and TAA do not smooth them, FXAA does.
+They are tested against the depth of the surfaces at the pixel centers, the same under every method.
 
 Not drawn yet: reflections of the scene, refraction and light from emitters onto other surfaces. A
 transmissive surface only reflects, so glass looks dark.
 
 Coverage: `FRasterPass_OpenGL.*` (`Tests/Integration/Frame/RasterOpenGLTests.cpp`: analytic Lambert, sky lighting,
 mirror, occlusion in both draw orders, shader material over surfaces at two render scales, sky, resize, shadows with one
-and four cascades, shadow settings changed live, shadow distance, a caster far toward the sun) and `FShadowCascades.*`
+and four cascades, shadow settings changed live, shadow distance, a caster far toward the sun),
+`FAntiAliasing_OpenGL.*` (same file: intermediate levels on an oblique edge for each method, 8 samples finer than 2, no
+TAA trail behind a moving object, what is drawn over FXAA left as it is, methods changed live, path tracing applying FXAA
+only, shader materials occluded at the same pixels under every method, the sky without a camera), `FFirstImage_Null.MoreSamplesThanTheDeviceHasAreRefusedNamingItsMaximum` and `FShadowCascades.*`
 (`Tests/Functional/Frame/ShadowCascadesTests.cpp`: coverage of the view, texel snapping, size under rotation). The scene
 meshes, compiled shader sets and pixel probes shared with the path tracing tests are in
 `Tests/Integration/Frame/OpenGLSceneProbes.hpp`.

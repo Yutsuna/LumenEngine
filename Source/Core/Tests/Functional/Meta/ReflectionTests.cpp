@@ -6,6 +6,8 @@
 #include <Meta/Reflection.hpp>
 #include <Tests/UnitTest.hpp>
 
+#include <String/String.hpp>
+
 namespace Lumen
 {
 
@@ -41,8 +43,40 @@ namespace
     static_assert( Meta::EnumQualifiedName( static_cast<ETestColor>( 99U ) ) == "<unknown>" );
 #endif
 
+    /** NOLINTNEXTLINE */
+    struct FTestBase
+    {
+        Int32 First = 1;
+    };
+
+    /** NOLINTNEXTLINE */
+    struct FTestExtension final : FTestBase
+    {
+        Int32 Second = 2;
+    };
+
+#if LUMEN_HAS_REFLECTION
+    static_assert( Meta::MemberCount<FTestExtension>() == 2U );
+#endif
+
     static_assert( noexcept( Meta::EnumName( ETestColor::Red ) ) );
     static_assert( noexcept( Meta::EnumQualifiedName( ETestColor::Red ) ) );
+
+    LUMEN_TEST( Reflection_ForEachMember, VisitsTheFieldsOfTheBasesFirst )
+    {
+        FTestExtension Value;
+        FString Names;
+        Meta::ForEachMember( Value, [&Names] ( const FStringView InName, const Int32 & /** InField */ ) noexcept
+        {
+            Names += InName;
+            Names += ' ';
+        } );
+#if LUMEN_HAS_REFLECTION
+        LUMEN_CHECK_EQ( Names, FString( "First Second " ) );
+#else
+        LUMEN_CHECK_TRUE( Names.empty() );
+#endif
+    }
 
     LUMEN_TEST( Reflection_EnumName, ReturnsUnqualifiedEnumeratorName )
     {

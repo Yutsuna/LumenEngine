@@ -75,8 +75,8 @@ namespace Runtime
                                                              const FRenderTechniqueQuery &InQuery ) noexcept;
         [[nodiscard]] FSetTechniqueResult OnSetTechnique ( const FBusRequestContext &InContext,
                                                            const FRenderTechniqueRequest &InRequest ) noexcept;
-        [[nodiscard]] FRenderSettings OnGetSettings ( const FBusRequestContext &InContext,
-                                                      const FRenderSettingsQuery &InQuery ) noexcept;
+        [[nodiscard]] FRenderSettingsState OnGetSettings ( const FBusRequestContext &InContext,
+                                                           const FRenderSettingsQuery &InQuery ) noexcept;
         [[nodiscard]] FSetSettingsResult OnSetSettings ( const FBusRequestContext &InContext,
                                                          const FRenderSettingsPatch &InPatch ) noexcept;
         void OnEnvironmentRenderStateChanged ( const FEnvironmentRenderState &InState ) noexcept;

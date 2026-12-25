@@ -178,6 +178,10 @@ private:
     [[nodiscard]] Bool CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus,
                                                Float32 InTimeoutSeconds = InFlightWaitSeconds ) noexcept;
     [[nodiscard]] Bool RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
+    /** @brief Anti-aliasing this frame applies: the requested method where the content can take it, else None. */
+    [[nodiscard]] EAntiAliasingMethod GetActiveAntiAliasing () const noexcept;
+    /** @brief Records the default content, through the FXAA pass when it is active. */
+    [[nodiscard]] Bool RecordContent ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordFeature ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
     [[nodiscard]] Bool RecordPostFeatures ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;

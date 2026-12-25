@@ -136,6 +136,18 @@ enum class ERenderTechnique : UInt8
 };
 
 /**
+ * @enum EAntiAliasingMethod
+ * @brief How the edges of rasterized triangles are smoothed.
+ */
+enum class EAntiAliasingMethod : UInt8
+{
+    None,
+    FXAA, /**< Filters the edges of the finished image. */
+    MSAA, /**< Several coverage samples per pixel. */
+    TAA,  /**< Averages successive images, each one shifted by a fraction of a pixel. */
+};
+
+/**
  * @enum ERenderTechniqueMask
  * @brief Set of techniques a session may run (bitmask over ERenderTechnique).
  * @details Declared at Start through FRendererDesc::AllowedTechniques: it decides which resources
@@ -221,8 +233,10 @@ enum class ERenderFrameResult : UInt8
  */
 struct FRenderFrameStatus
 {
-    ERenderFrameResult Result                 = ERenderFrameResult::Idle;
-    ERenderTechnique Technique                = ERenderTechnique::Raster; /**< Technique in effect on the render thread. */
+    ERenderFrameResult Result  = ERenderFrameResult::Idle;
+    ERenderTechnique Technique = ERenderTechnique::Raster; /**< Technique in effect on the render thread. */
+    /** Anti-aliasing of the last recorded image: the requested method when the technique can apply it, else None. */
+    EAntiAliasingMethod ActiveAntiAliasing    = EAntiAliasingMethod::None;
     UInt64 LastRequestedFrame                 = 0ULL;
     UInt64 LastConsumedFrame                  = 0ULL;
     UInt64 LastConsumedSequence               = 0ULL;

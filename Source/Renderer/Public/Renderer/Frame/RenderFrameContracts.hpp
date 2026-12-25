@@ -126,6 +126,9 @@ enum class ERenderRasterProgram : UInt8
     Surface,         /**< Draws the opaque surfaces in linear radiance. */
     Sky,             /**< Draws the sky where no surface was. */
     Display,         /**< Shows the linear radiance of the scene, the same way as the path tracer. */
+    ResolveSamples,  /**< Averages the samples of the multisampled scene (MSAA). */
+    Taa,             /**< Averages the scene with the images before it (TAA). */
+    Fxaa,            /**< Smooths the edges of the displayed image (FXAA), of either technique. */
     Count,
 };
 
@@ -148,7 +151,7 @@ struct RENDERER_EXPORT FRenderRasterShaderSet final
 {
     static constexpr USize ProgramCount = static_cast<USize>( ERenderRasterProgram::Count );
     /** Size of the frame block every raster program declares. */
-    static constexpr UInt32 FrameBlockBytes = 432U;
+    static constexpr UInt32 FrameBlockBytes = 512U;
     /** Contract of each program, indexed by ERenderRasterProgram. */
     static constexpr TArray<FRenderRasterProgramContract, ProgramCount> ProgramContracts{ {
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 0U },
@@ -157,6 +160,9 @@ struct RENDERER_EXPORT FRenderRasterShaderSet final
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 3U, .VertexAttributeCount = 2U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 2U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 2U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 4U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
     } };
 
     /** Shaders of each program, indexed by ERenderRasterProgram. */
