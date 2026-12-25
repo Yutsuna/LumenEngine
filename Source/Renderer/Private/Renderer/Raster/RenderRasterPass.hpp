@@ -20,6 +20,7 @@
 #include <Renderer/Execution/RendererAssets.hpp>
 #include <Renderer/Frame/RenderAssetTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
+#include <Renderer/Raster/CloudShadowHistory.hpp>
 #include <Renderer/Raster/EmitterLights.hpp>
 #include <Renderer/Raster/RasterFrameParams.hpp>
 #include <Renderer/Raster/RasterPipelines.hpp>
@@ -105,7 +106,7 @@ public:
 
     /** @brief Keeps what the recorded frame baked: call it once the frame is submitted. */
     void Commit () noexcept;
-    /** @brief Forgets the images temporal anti-aliasing would reuse: the next one is not a continuation of them. */
+    /** @brief Forgets the images and the cloud shadow of the past: the next image is not a continuation of them. */
     void ResetHistory () noexcept;
     void SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
@@ -162,7 +163,9 @@ private:
         FRenderPassTarget CloudNoise;
         FRenderPassTarget SkyIrradiance;
         FRenderPassTarget EmitterLights;
+        FRenderPassTarget CloudShadow;
         TSharedRef<RHI::IRHIBindingSet> IrradianceSet;
+        TSharedRef<RHI::IRHIBindingSet> CloudShadowSet;
         TSharedRef<RHI::IRHIBindingSet> SkySet;
         TSharedRef<RHI::IRHIBindingSet> RefractionSet;
         TSharedRef<RHI::IRHISampler> NearestSampler;
@@ -299,23 +302,30 @@ private:
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordGlass ( RHI::IRHICommandList &InCommandList,
                                                                   const Raster::FRasterFrameParams &InParams ) noexcept;
 
-    /** @brief Draws one triangle covering InTarget, and its depth target when given, with the pipeline of a program. */
-    [[nodiscard]] TExpected<void, FRendererError> RecordFullscreen ( RHI::IRHICommandList &InCommandList,
-                                                                     FRenderPassTarget &InOutTarget,
-                                                                     ERenderRasterProgram InProgram,
-                                                                     const TSharedRef<RHI::IRHIBindingSet> *InTextures,
-                                                                     const RHI::FRHIExtent3D &InExtent,
-                                                                     Raster::FRasterFrameParams InParams,
-                                                                     FRenderPassTarget *InOutDepth = nullptr ) noexcept;
+    /**
+     * @brief Draws one triangle covering InTarget, and its depth target when given, with the pipeline of a program.
+     * @param InLoad Load to blend over what the target holds.
+     */
+    [[nodiscard]] TExpected<void, FRendererError>
+    RecordFullscreen ( RHI::IRHICommandList &InCommandList,
+                       FRenderPassTarget &InOutTarget,
+                       ERenderRasterProgram InProgram,
+                       const TSharedRef<RHI::IRHIBindingSet> *InTextures,
+                       const RHI::FRHIExtent3D &InExtent,
+                       Raster::FRasterFrameParams InParams,
+                       FRenderPassTarget *InOutDepth   = nullptr,
+                       RHI::ERHIRenderingLoadOp InLoad = RHI::ERHIRenderingLoadOp::Clear ) noexcept;
 
     /** @brief Same, with the block of a program as given. */
-    [[nodiscard]] TExpected<void, FRendererError> RecordFullscreenBlock ( RHI::IRHICommandList &InCommandList,
-                                                                          FRenderPassTarget &InOutTarget,
-                                                                          ERenderRasterProgram InProgram,
-                                                                          const TSharedRef<RHI::IRHIBindingSet> *InTextures,
-                                                                          const RHI::FRHIExtent3D &InExtent,
-                                                                          TSpan<const Byte> InConstants,
-                                                                          FRenderPassTarget *InOutDepth = nullptr ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError>
+    RecordFullscreenBlock ( RHI::IRHICommandList &InCommandList,
+                            FRenderPassTarget &InOutTarget,
+                            ERenderRasterProgram InProgram,
+                            const TSharedRef<RHI::IRHIBindingSet> *InTextures,
+                            const RHI::FRHIExtent3D &InExtent,
+                            TSpan<const Byte> InConstants,
+                            FRenderPassTarget *InOutDepth   = nullptr,
+                            RHI::ERHIRenderingLoadOp InLoad = RHI::ERHIRenderingLoadOp::Clear ) noexcept;
 
     /** @brief Bakes what the environment of this frame still lacks. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordBakes ( RHI::IRHICommandList &InCommandList,
@@ -364,6 +374,7 @@ private:
     Raster::FScenePipelines ScenePipelines;
     FSizedTargets Targets;
     Raster::FTemporalState Temporal;
+    Raster::FCloudShadowHistory CloudShadowHistory;
 
     /** Draws of the frame being recorded, kept to reuse their storage. */
     TVector<FRasterDraw> Draws;

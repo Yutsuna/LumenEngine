@@ -135,6 +135,7 @@ enum class ERenderRasterProgram : UInt8
     EmitterLights,   /**< Writes the lights the emissive surfaces stand for into a texture the surfaces read. */
     Refraction,      /**< Draws, through glass, the sky bent by it where nothing opaque lies behind. */
     Transmission,    /**< Tints what a glass surface lets through. */
+    CloudShadow,     /**< Bakes the shadow of the clouds on the ground, blended over the one before. */
     Count,
 };
 
@@ -163,7 +164,7 @@ struct RENDERER_EXPORT FRenderRasterShaderSet final
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 1U },
-        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 4U, .VertexAttributeCount = 2U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 5U, .VertexAttributeCount = 2U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 2U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 2U, .VertexAttributeCount = 0U },
@@ -172,6 +173,7 @@ struct RENDERER_EXPORT FRenderRasterShaderSet final
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 0U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 2U },
         { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 2U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
     } };
 
     /** Shaders of each program, indexed by ERenderRasterProgram. */

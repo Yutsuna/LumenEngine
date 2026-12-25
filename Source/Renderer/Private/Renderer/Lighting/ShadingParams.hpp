@@ -67,8 +67,9 @@ namespace Lighting
         Float32 Coverage   = 0.0F;
         Float32 WindOffset = 0.0F;
         Float32 SeedOffset = 0.0F;
-        Float32 PaddingA   = 0.0F;
-        Float32 PaddingB   = 0.0F;
+        /** Weight of the new cloud shadow over the one raster keeps; the path tracer keeps none. */
+        Float32 ShadowWeight  = 1.0F;
+        Float32 PaddingShadow = 0.0F;
     };
 
     /**

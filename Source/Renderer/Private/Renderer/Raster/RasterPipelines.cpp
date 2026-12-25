@@ -101,6 +101,8 @@ FRasterProgramState GetProgramState ( const Lumen::ERenderRasterProgram InProgra
         return { .Depth = Lumen::SceneDepthState, .VertexInput = SurfaceVertexInput, .Owner = ERasterPipelineOwner::Scene };
     case Lumen::ERenderRasterProgram::EmitterLights:
         return { .ColorFormat = Lumen::RHI::ERHIFormat::RGBA32Float };
+    case Lumen::ERenderRasterProgram::CloudShadow:
+        return { .ColorFormat = Lumen::RHI::ERHIFormat::R16Float, .Blend = Lumen::FRenderBlendState::PremultipliedAlpha() };
     case Lumen::ERenderRasterProgram::Refraction:
         /**
          * INFO: Its pixel stage writes the far plane: the test then only passes where no opaque surface was drawn. The

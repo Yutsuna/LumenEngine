@@ -7,6 +7,7 @@
 #include <Integration/Frame/PostFeatureProbes.hpp>
 
 #include <Algo/Any.hpp>
+#include <Maths/Scalar.hpp>
 #include <Templates/Optional.hpp>
 #include <Templates/Pair.hpp>
 #include <Templates/Vector.hpp>
@@ -33,6 +34,10 @@ namespace
         TOptional<FRenderSettings> LiveSettings{};
         /** Where the last object moves to once the first frames are drawn. */
         TOptional<Maths::FVec3f> LivePosition{};
+        /** Environment requested once the first frames are drawn. */
+        TOptional<FRenderEnvironment> LiveEnvironment{};
+        /** Frames drawn after each of these changes: from three on, the image read back was drawn with it. */
+        UInt64 FramesAfterChange = 3ULL;
         /** Side the renderer starts at; it is then resized to the test extent. */
         UInt32 StartSide           = TestExtentSize;
         ERenderTechnique Technique = ERenderTechnique::Raster;
@@ -69,19 +74,20 @@ namespace
         }
         Session.RenderFrames( InScene.Frames );
 
-        /**
-         * INFO: Three frames after a change, the one read back was drawn with it.
-         */
-        constexpr UInt64 FramesAfterChange = 3ULL;
         if ( InScene.LiveSettings )
         {
             LUMEN_CHECK_HAS_VALUE( Session.GetRenderer().RequestSettings( *InScene.LiveSettings ) );
-            Session.RenderFrames( FramesAfterChange );
+            Session.RenderFrames( InScene.FramesAfterChange );
         }
         if ( InScene.LivePosition )
         {
             Session.MoveObject( InScene.Objects.size() - 1ULL, *InScene.LivePosition );
-            Session.RenderFrames( FramesAfterChange );
+            Session.RenderFrames( InScene.FramesAfterChange );
+        }
+        if ( InScene.LiveEnvironment )
+        {
+            LUMEN_CHECK_HAS_VALUE( Session.GetRenderer().RequestEnvironmentUpdate( *InScene.LiveEnvironment ) );
+            Session.RenderFrames( InScene.FramesAfterChange );
         }
         if ( OutActive != nullptr )
         {
@@ -341,6 +347,47 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ACasterFarTowardTheSunStillShadows )
 
     const auto [Shadowed, Lit] = ReadShadowAndLit( RenderRasterScene( Scene ) );
     LUMEN_CHECK_TRUE( Shadowed < Lit * 0.25F );
+}
+
+LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, TheCloudShadowFollowsTheLightGraduallyThenIsExact )
+{
+    /**
+     * INFO: The wind brings a cloud between the sun and the floor in one image: the floor would go dark at once, as it does
+     *       when the sun moves fast.
+     */
+    constexpr Float32 OneLevel   = 1.0F / 255.0F;
+    constexpr Float32 ClearWind  = 750.0F;
+    constexpr Float32 CloudyWind = 250.0F;
+
+    FRasterScene Scene;
+    Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 12.0F ), .Surface = MakeMatteSurface( Maths::FVec3f{ 0.8F } ) } );
+    Scene.Environment                 = MakeSunEnvironment( { 1.0F, 0.6F, 0.3F }, Maths::FVec3f{ 1.0F } );
+    Scene.Environment.CloudCoverage   = 0.4F;
+    Scene.Environment.CloudWindOffset = ClearWind;
+    Scene.UniformSky.Reset();
+    const auto ReadFloor = [] ( const FRasterScene &InScene ) -> Float32
+    {
+        return Luminance( ReadCenter( RenderRasterScene( InScene ) ) );
+    };
+    const Float32 Sunlit = ReadFloor( Scene );
+
+    FRenderEnvironment Cloudy = Scene.Environment;
+    Cloudy.CloudWindOffset    = CloudyWind;
+    Cloudy.Generation         = Scene.Environment.Generation + 1ULL;
+    FRasterScene Shaded       = Scene;
+    Shaded.Environment        = Cloudy;
+    const Float32 Exact       = ReadFloor( Shaded );
+    LUMEN_CHECK_TRUE( Sunlit - Exact > 0.1F );
+
+    Scene.LiveEnvironment.Emplace( Cloudy );
+    LUMEN_CHECK_TRUE( ReadFloor( Scene ) > 0.5F * ( Sunlit + Exact ) );
+
+    Scene.Settings.Shadows.CloudHistory = 1U;
+    LUMEN_CHECK_TRUE( Maths::Abs( ReadFloor( Scene ) - Exact ) <= OneLevel );
+
+    Scene.Settings.Shadows.CloudHistory = 8U;
+    Scene.FramesAfterChange             = 64ULL;
+    LUMEN_CHECK_TRUE( Maths::Abs( ReadFloor( Scene ) - Exact ) <= OneLevel );
 }
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, AnalyticLambertMatchesSunIrradiance )

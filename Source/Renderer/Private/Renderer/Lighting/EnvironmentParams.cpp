@@ -130,8 +130,6 @@ Lumen::Lighting::FCloudParams BuildCloudParams ( const Lumen::FRenderEnvironment
         .Coverage   = InEnvironment.CloudCoverage,
         .WindOffset = InEnvironment.CloudWindOffset,
         .SeedOffset = static_cast<Lumen::Float32>( InEnvironment.CloudSeed ),
-        .PaddingA   = 0.0F,
-        .PaddingB   = 0.0F,
     };
 }
 

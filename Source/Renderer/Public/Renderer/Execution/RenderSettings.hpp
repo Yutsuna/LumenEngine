@@ -87,6 +87,8 @@ struct FShadowSettings final
     UInt32 Cascades      = 4U;     /**< Shadow maps the distance is split into, [1, MaxCascades]. */
     Float32 Distance     = 100.0F; /**< Metres from the camera past which nothing is shadowed, finite and > 0. */
     Float32 FilterRadius = 1.5F;   /**< Softness of the edges in texels, [0, 4]. */
+    /** Images the shadow of the clouds takes to follow the light, whatever bEnabled: 1 follows at once, [1, 64]. */
+    UInt32 CloudHistory = 32U;
 
     friend constexpr Bool operator==( const FShadowSettings &, const FShadowSettings & ) noexcept = default;
 };

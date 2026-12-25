@@ -302,6 +302,7 @@ void Lumen::FRenderRasterPass::Commit () noexcept
         BakedLights.Emplace( *PendingLights );
         PendingLights.Reset();
     }
+    CloudShadowHistory.Commit();
     Temporal.Commit();
 }
 
@@ -309,6 +310,7 @@ void Lumen::FRenderRasterPass::Commit () noexcept
 
 void Lumen::FRenderRasterPass::ResetHistory () noexcept
 {
+    CloudShadowHistory.Reset();
     Temporal.Reset();
 }
 
@@ -318,6 +320,7 @@ void Lumen::FRenderRasterPass::SetUniformSkyOverrideForTest ( const TOptional<Ma
 {
     UniformSkyOverride = InRadiance;
     BakedGeneration.Reset();
+    CloudShadowHistory.Reset();
 }
 
 /* */
@@ -405,6 +408,13 @@ Lumen::FRenderRasterPass::CreateEnvironmentResources ( RHI::IRHIDevice &InDevice
     LUMEN_EXPECT( Lights,
                   FRenderPassTarget::Create( InDevice, MakeAttachmentDesc( { Raster::MaxEmitterLights, EmitterLightRows, 1U },
                                                                            RHI::ERHIFormat::RGBA32Float ) ) );
+
+    /**
+     * INFO: One texel for each one of the noise the shadow is made of. Its format keeps the small steps of a slow blend.
+     */
+    LUMEN_EXPECT( CloudShadow, FRenderPassTarget::Create(
+                                   InDevice, MakeAttachmentDesc( { Lighting::CloudNoiseSide, Lighting::CloudNoiseSide, 1U },
+                                                                 RHI::ERHIFormat::R16Float ) ) );
     LUMEN_EXPECT( Nearest,
                   CreatePassSampler( InDevice, RHI::ERHISamplerFilter::Nearest, RHI::ERHISamplerAddressMode::ClampToEdge ) );
     LUMEN_EXPECT( Repeat, CreatePassSampler( InDevice, RHI::ERHISamplerFilter::Linear, RHI::ERHISamplerAddressMode::Repeat ) );
@@ -421,6 +431,8 @@ Lumen::FRenderRasterPass::CreateEnvironmentResources ( RHI::IRHIDevice &InDevice
 
     LUMEN_EXPECT( IrradianceSet, CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::SkyIrradiance ),
                                                    { &Noise, 1ULL } ) );
+    LUMEN_EXPECT( CloudShadowSet, CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::CloudShadow ),
+                                                    { &Noise, 1ULL } ) );
     LUMEN_EXPECT( SkySet,
                   CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::Sky ), { &Noise, 1ULL } ) );
     LUMEN_EXPECT( RefractionSet, CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::Refraction ),
@@ -429,7 +441,9 @@ Lumen::FRenderRasterPass::CreateEnvironmentResources ( RHI::IRHIDevice &InDevice
     return FEnvironmentResources{ .CloudNoise     = std::move( CloudNoise ),
                                   .SkyIrradiance  = std::move( Irradiance ),
                                   .EmitterLights  = std::move( Lights ),
+                                  .CloudShadow    = std::move( CloudShadow ),
                                   .IrradianceSet  = std::move( IrradianceSet ),
+                                  .CloudShadowSet = std::move( CloudShadowSet ),
                                   .SkySet         = std::move( SkySet ),
                                   .RefractionSet  = std::move( RefractionSet ),
                                   .NearestSampler = std::move( Nearest ),
@@ -468,6 +482,7 @@ Lumen::FRenderRasterPass::CreateShadowResources ( RHI::IRHIDevice &InDevice,
         { .View = *InEnvironmentResources.SkyIrradiance.View, .Sampler = InEnvironmentResources.SmoothSampler },
         { .View = *Maps.View, .Sampler = InEnvironmentResources.ShadowSampler },
         { .View = *InEnvironmentResources.EmitterLights.View, .Sampler = InEnvironmentResources.NearestSampler },
+        { .View = *InEnvironmentResources.CloudShadow.View, .Sampler = InEnvironmentResources.RepeatSampler },
     };
     LUMEN_EXPECT( SurfaceSet,
                   CreateTextureSet( InDevice, InPipelines.GetBindingLayout( ERenderRasterProgram::Surface ), Textures ) );
@@ -655,12 +670,13 @@ Lumen::FRenderRasterPass::RecordFullscreen ( RHI::IRHICommandList &InCommandList
                                              const TSharedRef<RHI::IRHIBindingSet> *const InTextures,
                                              const RHI::FRHIExtent3D &InExtent,
                                              Raster::FRasterFrameParams InParams,
-                                             FRenderPassTarget *const InOutDepth ) noexcept
+                                             FRenderPassTarget *const InOutDepth,
+                                             const RHI::ERHIRenderingLoadOp InLoad ) noexcept
 {
     InParams.Resolve.InternalExtentX = static_cast<Float32>( InExtent.Width );
     InParams.Resolve.InternalExtentY = static_cast<Float32>( InExtent.Height );
     return RecordFullscreenBlock( InCommandList, InOutTarget, InProgram, InTextures, InExtent, AsBytes( &InParams, 1ULL ),
-                                  InOutDepth );
+                                  InOutDepth, InLoad );
 }
 
 /* */
@@ -672,7 +688,8 @@ Lumen::FRenderRasterPass::RecordFullscreenBlock ( RHI::IRHICommandList &InComman
                                                   const TSharedRef<RHI::IRHIBindingSet> *const InTextures,
                                                   const RHI::FRHIExtent3D &InExtent,
                                                   const TSpan<const Byte> InConstants,
-                                                  FRenderPassTarget *const InOutDepth ) noexcept
+                                                  FRenderPassTarget *const InOutDepth,
+                                                  const RHI::ERHIRenderingLoadOp InLoad ) noexcept
 {
     Transitions.Queue( InOutTarget, RHI::ERHIResourceState::RenderTarget );
     if ( InOutDepth != nullptr )
@@ -682,7 +699,8 @@ Lumen::FRenderRasterPass::RecordFullscreenBlock ( RHI::IRHICommandList &InComman
     LUMEN_TRY( Transitions.Record( InCommandList ) );
 
     SetRenderingTarget( RenderingDesc, *InOutTarget.View, InExtent, {} );
-    RenderingDesc.DepthStencilAttachment = {};
+    RenderingDesc.ColorAttachments.front().LoadOp = InLoad;
+    RenderingDesc.DepthStencilAttachment          = {};
     if ( InOutDepth != nullptr )
     {
         SetDepthTarget( RenderingDesc, *InOutDepth->View );
@@ -722,6 +740,21 @@ Lumen::FRenderRasterPass::RecordBakes ( RHI::IRHICommandList &InCommandList,
         ++DrawCount;
     }
     PendingGeneration.Emplace( InEnvironment.Generation );
+
+    if ( const TOptional<Float32> Weight = CloudShadowHistory.Begin( InEnvironment.Generation, Settings.Shadows.CloudHistory ) )
+    {
+        /**
+         * INFO: Nothing is loaded under a shadow that replaces the one kept: the first one has nothing defined under it.
+         */
+        const Bool bReplaces                   = *Weight >= 1.0F;
+        Raster::FRasterFrameParams CloudParams = InParams;
+        CloudParams.Clouds.ShadowWeight        = *Weight;
+        LUMEN_TRY( RecordFullscreen( InCommandList, EnvironmentResources.CloudShadow, ERenderRasterProgram::CloudShadow,
+                                     &EnvironmentResources.CloudShadowSet,
+                                     { Lighting::CloudNoiseSide, Lighting::CloudNoiseSide, 1U }, CloudParams, nullptr,
+                                     bReplaces ? RHI::ERHIRenderingLoadOp::Clear : RHI::ERHIRenderingLoadOp::Load ) );
+        ++DrawCount;
+    }
 
     const Raster::FEmitterLightParams Lights = Raster::SelectEmitterLights( Emitters );
     if ( not BakedLights or *BakedLights != Lights )
