@@ -76,6 +76,7 @@
 ---@field Cascades? number # Shadow maps the distance is split into, 1 to 4. Default 4
 ---@field Distance? number # Metres from the camera past which nothing is shadowed, above 0. Default 100
 ---@field FilterRadius? number # Softness of the edges in texels, 0 to 4. Default 1.5
+---@field CloudHistory? number # Images the shadow of the clouds takes to follow the light, 1 to 64; 1 follows at once. Default 32
 
 ---@class LumenPathTracingHistorySettings
 ---@field CameraLimit? number # Samples a pixel keeps while the camera moves, 1 to 1024. Default 32
