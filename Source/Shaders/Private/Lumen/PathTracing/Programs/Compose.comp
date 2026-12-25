@@ -17,7 +17,6 @@
 #include <Lumen/PathTracing/Integrator/SurfaceMatch.glsl>
 #include <Lumen/PathTracing/Storage/ShownLighting.glsl>
 #include <Lumen/PathTracing/Storage/SlotLayout.glsl>
-#include <Lumen/PathTracing/Storage/SurfaceGuide.glsl>
 
 layout( local_size_x = 8, local_size_y = 8 ) in;
 
@@ -50,14 +49,19 @@ struct FLightingSum
 
 /* */
 
+FLightingSum MakeLightingSum ()
+{
+    return FLightingSum( vec4( 0.0 ), 0.0 );
+}
+
+/* */
+
 /**
  * @brief Lighting the previous image showed at the pixel's surface.
  */
 FLightingSum GatherPreviousImage ( const FSurfaceMatch InMatch, const vec2 InJitter )
 {
-    FLightingSum Sum;
-    Sum.Lighting = vec4( 0.0 );
-    Sum.Weight   = 0.0;
+    FLightingSum Sum = MakeLightingSum();
 
     vec2 Position;
     const vec3 Offset = InMatch.Point - Frame.History.PreviousPosition;
@@ -110,23 +114,32 @@ bool ShowsLight ( const vec3 InLighting )
 /* */
 
 /**
+ * @brief Pixel of a slot cell in the neighbourhood of a centre cell, clamped to the cells the slot spans.
+ */
+ivec2 SlotNeighbourPixel ( const ivec2 InSlotPixel, const ivec2 InCenterCell, const ivec2 InOffset, const ivec2 InLastCell )
+{
+    return clamp( InCenterCell + InOffset, ivec2( 0 ), InLastCell ) * LUMEN_PT_SLOT_SIDE + InSlotPixel;
+}
+
+/* */
+
+/**
  * @brief Nearest pixel traced this frame that shows light, in the block of a pixel or around it; the nearest of all where
  *        everything is black.
  */
 ivec2 NearestLitPixel ( const ivec2 InPixel )
 {
     const ivec2 SlotPixel = SlotOffset( Frame.Slots.Slot );
-    const ivec2 LastCell  = ( ivec2( Frame.Resolve.InternalExtent ) - 1 - SlotPixel ) / LUMEN_PT_SLOT_SIDE;
+    const ivec2 LastCell  = LastSlotCell( SlotPixel );
     const ivec2 Cell      = ( InPixel - SlotPixel ) >> 1;
 
-    ivec2 Nearest         = clamp( Cell, ivec2( 0 ), LastCell ) * LUMEN_PT_SLOT_SIDE + SlotPixel;
+    ivec2 Nearest         = SlotNeighbourPixel( SlotPixel, Cell, ivec2( 0 ), LastCell );
     float NearestDistance = LUMEN_FAR_DISTANCE;
     for ( int OffsetY = -1; OffsetY <= 2; OffsetY++ )
     {
         for ( int OffsetX = -1; OffsetX <= 2; OffsetX++ )
         {
-            const ivec2 TapCell = clamp( Cell + ivec2( OffsetX, OffsetY ), ivec2( 0 ), LastCell );
-            const ivec2 Pixel   = TapCell * LUMEN_PT_SLOT_SIDE + SlotPixel;
+            const ivec2 Pixel   = SlotNeighbourPixel( SlotPixel, Cell, ivec2( OffsetX, OffsetY ), LastCell );
             const vec2 Offset   = vec2( Pixel - InPixel );
             const float Squared = dot( Offset, Offset );
             if ( Squared < NearestDistance && ShowsLight( imageLoad( OutputLighting, PixelToTexel( Pixel ) ).rgb ) )
@@ -146,9 +159,7 @@ ivec2 NearestLitPixel ( const ivec2 InPixel )
  */
 FLightingSum GatherTracedPixels ( const FSurfaceMatch InMatch, const FPrimarySurface InPrimary, const ivec2 InPixel )
 {
-    FLightingSum Sum;
-    Sum.Lighting = vec4( 0.0 );
-    Sum.Weight   = 0.0;
+    FLightingSum Sum = MakeLightingSum();
 
     FSurfaceMatch PlaneMatch = InMatch;
     PlaneMatch.PointLimit    = 0.0;
@@ -161,11 +172,14 @@ FLightingSum GatherTracedPixels ( const FSurfaceMatch InMatch, const FPrimarySur
     {
         for ( int OffsetX = -1; OffsetX <= 2; OffsetX++ )
         {
-            const ivec2 TapCell = clamp( Cell + ivec2( OffsetX, OffsetY ), ivec2( 0 ), LastCell );
-            const ivec2 Pixel   = TapCell * LUMEN_PT_SLOT_SIDE + SlotPixel;
-            const ivec2 Texel   = PixelToTexel( Pixel );
-            vec4 Lighting       = imageLoad( OutputLighting, Texel );
-            if ( !IsInsideImage( Pixel ) || !HasLighting( Lighting ) )
+            const ivec2 Pixel = SlotNeighbourPixel( SlotPixel, Cell, ivec2( OffsetX, OffsetY ), LastCell );
+            if ( !IsInsideImage( Pixel ) )
+            {
+                continue;
+            }
+            const ivec2 Texel = PixelToTexel( Pixel );
+            vec4 Lighting     = imageLoad( OutputLighting, Texel );
+            if ( !HasLighting( Lighting ) )
             {
                 continue;
             }
@@ -220,9 +234,9 @@ void main ()
         }
     }
 
-    FRng Rng          = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
-    const vec2 Jitter = PrimaryRayOffset( Rng );
-    const FRay Ray    = GeneratePrimaryRay( vec2( Pixel ) + Jitter );
+    FRng Rng = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
+    vec2 Jitter;
+    const FRay Ray = GenerateSamplePrimaryRay( Pixel, Rng, Jitter );
     vec3 Sky;
     const FPrimarySurface Primary = TracePrimarySurface( Ray, Sky );
     if ( bTraced && !Primary.bMirrorsSky )

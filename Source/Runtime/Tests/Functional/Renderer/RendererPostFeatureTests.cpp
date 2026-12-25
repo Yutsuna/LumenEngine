@@ -3,13 +3,15 @@
  * @brief Functional tests for the post feature leases exposed by the renderer provider.
  */
 
-#include <Engine/Modules/EngineRendererModule.hpp>
-#include <Engine/Modules/EngineWorldModule.hpp>
+#include <Functional/Renderer/RendererServiceProbes.hpp>
+
 #include <HAL/PlatformTime.hpp>
 #include <Tests/UnitTest.hpp>
 
 namespace Lumen
 {
+
+using namespace Tests;
 
 namespace
 {
@@ -39,47 +41,16 @@ namespace
     /** @brief The renderer provider alone on the headless default device. */
     struct FPostFeatureFixture
     {
-        Runtime::FEngineConfig Config = MakeConfig();
+        Runtime::FEngineConfig Config = MakeHeadlessConfig();
         Runtime::FEngineBus Bus;
         Runtime::FEngineWorldModule WorldModule{ Bus };
         Runtime::FEngineRendererModule RendererModule{ Bus, Config };
-
-        static Runtime::FEngineConfig MakeConfig () noexcept
-        {
-            Runtime::FEngineConfig Config;
-            Config.RenderingConfig.WindowWidth  = 64U;
-            Config.RenderingConfig.WindowHeight = 64U;
-            return Config;
-        }
 
         FPostFeatureFixture ()
         {
             LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
             LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
-            Bus.Advertise( Topics::Frame::Update, "Test" );
-            Bus.Advertise( Topics::Frame::PreRender, "Test" );
-        }
-
-        [[nodiscard]] FWorldOwner CreateWorld ()
-        {
-            FWorldDesc Desc;
-            Desc.MaxActors = 8ULL;
-            Desc.Rendering.Emplace( FWorldRenderDesc{
-                .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 2ULL, .LightCapacity = 2ULL } );
-            TExpected<Runtime::TRuntimeResult<FWorldOwner>, Runtime::EBusError> Created =
-                Bus.Request( Topics::World::Create, Desc );
-            LUMEN_CHECK_HAS_VALUE( Created );
-            LUMEN_CHECK_HAS_VALUE( *Created );
-            return std::move( **Created );
-        }
-
-        [[nodiscard]] FOpenSessionResult Open ( const FWorldOwner &InWorld )
-        {
-            const FRenderSessionDesc Desc{ .World = InWorld };
-            auto Opened = Bus.Request( Topics::Renderer::OpenSession, Desc );
-            LUMEN_CHECK_HAS_VALUE( Opened );
-            LUMEN_CHECK_MSG( Opened->HasValue(), Opened->HasValue() ? FString{} : Opened->Error().Message );
-            return std::move( *Opened );
+            AdvertiseFrames( Bus );
         }
 
         [[nodiscard]] FAddPostFeatureResult
@@ -92,33 +63,20 @@ namespace
             return std::move( *Added );
         }
 
-        void Pump () noexcept
-        {
-            Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{ .DeltaSeconds = 1.0 / 60.0 } );
-            Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
-        }
-
         /** @brief Runs frames until the feature has recorded at least InCount times, or a generous deadline passes. */
         [[nodiscard]] Bool PumpUntilRecorded ( const FCountingPostFeature &InFeature, const UInt64 InCount ) noexcept
         {
-            const Float64 Deadline = HAL::FPlatformTime::Seconds() + 20.0;
-            while ( HAL::FPlatformTime::Seconds() < Deadline )
+            return PumpUntil( Bus, [&InFeature, InCount] () noexcept -> Bool
             {
-                Pump();
-                if ( InFeature.RecordCount.load( std::memory_order_acquire ) >= InCount )
-                {
-                    return true;
-                }
-                HAL::FPlatformTime::Sleep( 0.002 );
-            }
-            return false;
+                return InFeature.RecordCount.load( std::memory_order_acquire ) >= InCount;
+            } );
         }
 
         void PumpFor ( const UInt32 InFrames ) noexcept
         {
             for ( UInt32 Frame = 0U; Frame < InFrames; ++Frame )
             {
-                Pump();
+                PumpFrame( Bus );
                 HAL::FPlatformTime::Sleep( 0.004 );
             }
         }
@@ -136,9 +94,8 @@ LUMEN_TEST( RendererPostFeatureService, RegisteredBeforeTheOpenIsReplayedIntoThe
     LUMEN_CHECK_TRUE( Added->GetName() == "Counter" );
     LUMEN_CHECK_EQ( Feature->InitializeCount.load(), 0ULL );
 
-    FWorldOwner World         = Fixture.CreateWorld();
-    FOpenSessionResult Opened = Fixture.Open( World );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FWorldOwner World           = CreateRenderWorld( Fixture.Bus );
+    const FRenderSession Opened = OpenSession( Fixture.Bus, { .World = World } );
     LUMEN_CHECK_TRUE( Fixture.PumpUntilRecorded( *Feature, 2ULL ) );
     LUMEN_CHECK_EQ( Feature->InitializeCount.load(), 1ULL );
 }
@@ -146,9 +103,8 @@ LUMEN_TEST( RendererPostFeatureService, RegisteredBeforeTheOpenIsReplayedIntoThe
 LUMEN_TEST( RendererPostFeatureService, AddedWhileASessionIsOpenJoinsTheNextFrames )
 {
     FPostFeatureFixture Fixture;
-    FWorldOwner World         = Fixture.CreateWorld();
-    FOpenSessionResult Opened = Fixture.Open( World );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FWorldOwner World           = CreateRenderWorld( Fixture.Bus );
+    const FRenderSession Opened = OpenSession( Fixture.Bus, { .World = World } );
     Fixture.PumpFor( 3U );
 
     const TSharedPtr<FCountingPostFeature> Feature = MakeShared<FCountingPostFeature>();
@@ -161,9 +117,8 @@ LUMEN_TEST( RendererPostFeatureService, AddedWhileASessionIsOpenJoinsTheNextFram
 LUMEN_TEST( RendererPostFeatureService, TheLastLeaseReleaseRemovesTheFeatureFromTheFrame )
 {
     FPostFeatureFixture Fixture;
-    FWorldOwner World         = Fixture.CreateWorld();
-    FOpenSessionResult Opened = Fixture.Open( World );
-    LUMEN_CHECK_HAS_VALUE( Opened );
+    FWorldOwner World           = CreateRenderWorld( Fixture.Bus );
+    const FRenderSession Opened = OpenSession( Fixture.Bus, { .World = World } );
 
     const TSharedPtr<FCountingPostFeature> Feature = MakeShared<FCountingPostFeature>();
     FAddPostFeatureResult Added                    = Fixture.Add( "Counter", 0, StaticCastSharedPtr<IRenderFeature>( Feature ) );

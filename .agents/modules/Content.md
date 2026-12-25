@@ -29,11 +29,11 @@ Content under `Public/Lumen/`:
 
 Automatic by directory, nothing is declared per file: `Source/meson.build`
 discovers `Public/**` (exported: copied beside every target and test binary,
-`Public/`-relative path preserved) and `Private/**` (self) for the suffixes of the
+`Public/`-relative path preserved) and `Private/**` (self; those of a game go in `<Game>.resources/`, which no other game reads) for the suffixes of the
 single list `PackagedResourceExtensions` (`.glsl .vert .frag .ttf .otf .lua .toml
 .txt`). The mechanism, collision errors and copies are suffix-agnostic: supporting a
 new resource type means adding its suffix to that list. A consumer resolves
-`<exe dir>/Lumen/Fonts/...` etc. through `Filesystem::GetExecutableDirectory()`.
+`<exe dir>/Lumen/Fonts/...` etc. through `Filesystem::GetExecutableDirectory()`, and what a game ships for itself through `Filesystem::GetExecutableResourceDirectory()`, named after the executable: rename both together.
 
 ## Tests
 

@@ -14,6 +14,7 @@
 #include <HAL/NativeWindowHandles.hpp>
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Frame/RenderAssetTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 
@@ -45,12 +46,14 @@ struct RENDERER_EXPORT FRendererDesc final
     USize CommandCapacity    = 64ULL;
     FRenderShaderSet Shaders;
     ERenderTechnique Technique = ERenderTechnique::Raster;
-    FPathTracingDesc PathTracing{};
+    FRenderSettings Settings{};
     USize ProxyCapacity = 256ULL;
     USize AssetCapacity = 64ULL;
     FRenderFrameReadbackDesc Readback;
     TSharedPtr<IRenderFeature> Feature;
     FRenderPathTracingShaderSet PathTracingShaders{};
+    /** Programs of the raster pass, which draws the Surface materials; empty leaves every draw to the forward pass. */
+    FRenderRasterShaderSet RasterShaders{};
 
     /** Features recorded after the main content, initialized at Start; names must be unique and non-empty. */
     TVector<FRenderPostFeature> PostFeatures{};
@@ -95,19 +98,31 @@ public:
 
     /**
      * @brief Switches the shading technique of a running session without recreating the device.
-     * @details Validated synchronously (defined technique, PathTracing budget, allowed set, no custom
-     *          render feature), then applied on the render thread before the next frame: the in-flight
-     *          frame completes, the previous technique's pass is released and the new one is created.
-     *          `InPathTracing` is the integrator budget used when switching to (or staying on)
-     *          PathTracing; a budget change on PathTracing restarts the accumulation. A failure on the
-     *          render thread keeps the previous technique and is drained as an
+     * @details Validated synchronously (defined technique, allowed set, no custom render feature), then
+     *          applied on the render thread before the next frame: the in-flight frame completes, the
+     *          previous technique's pass is released and the new one is created with the current settings.
+     *          A failure on the render thread keeps the previous technique and is drained as an
      *          `ERenderAssetKind::Technique` failure; `FRenderFrameStatus::Technique` reports the
-     *          technique in effect. Raster to Raster is a no-op.
-     * @return NotRunning, InvalidDesc (undefined technique or budget), CapabilityUnsupported (not in
+     *          technique in effect. Requesting the technique already in effect changes nothing.
+     * @return NotRunning, InvalidDesc (undefined technique), CapabilityUnsupported (not in
      *         AllowedTechniques) or InvalidState (custom render feature present).
      */
-    [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique,
-                                                                     const FPathTracingDesc &InPathTracing ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique ) noexcept;
+
+    /**
+     * @brief Replaces the settings of a running session, whichever technique they concern.
+     * @details Validated synchronously, then applied on the render thread before the next frame. Exposure, history and
+     *          denoiser settings show on the next image; what changes the light of a path restarts the accumulation; a
+     *          new RenderScale recreates the targets once the in-flight frame completes. Settings of the technique not in
+     *          effect are kept until it is. A failure on the render thread keeps the previous settings and is drained as
+     *          an `ERenderAssetKind::Settings` failure.
+     * @return NotRunning, InvalidDesc naming the setting and its range, or CapabilityUnsupported when MSAA asks for more
+     *         samples than the GPU has (the message gives the maximum).
+     */
+    [[nodiscard]] TExpected<void, FRendererError> RequestSettings ( const FRenderSettings &InSettings ) noexcept;
+
+    /** @brief Settings last given to Start or RequestSettings, or those kept when the render thread could not apply them. */
+    [[nodiscard]] FRenderSettings GetSettings () const noexcept;
 
     /**
      * @brief Adds a post feature to a running session; it is initialized on the render thread before the next frame.

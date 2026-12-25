@@ -80,6 +80,8 @@ it breaks static downcasts with Core smart pointers. Backends also use the publi
 `IRHIModule` enumerates immutable
 `FRHIAdapterInfo` values and creates a device from `FRHIDeviceDesc`. Adapter
 information includes backend identity, queue families, capabilities and limits.
+`FRHILimits::MaxColorSamples` and `MaxDepthSamples` are the highest sample counts of a color and of a depth
+attachment: a texture or a graphics pipeline above them is refused at creation. Both are at least 1.
 Unsupported requests are rejected before native allocation. `IRHIDevice` is the
 factory for all queues, resources, memory objects, binding objects, shaders,
 pipelines, command objects, semaphores, swapchains, query pools and caches.
@@ -195,6 +197,9 @@ states not provided at creation must be set during recording.
 `FRHIPipelineCompatibility` canonicalizes data affecting pipeline/set
 compatibility. RHI hashes hash values, not object addresses, debug names or
 uninitialized padding; `FHash::TypeHash` is reserved for backend type tags.
+Setting a graphics pipeline sets all the fixed-function state it authors, and with it
+the depth bias (to its own) and the stencil reference (to zero): record
+`SetDepthBias` and `SetStencilReference` after `SetPipeline`.
 
 ## Commands, synchronization, presentation and queries
 

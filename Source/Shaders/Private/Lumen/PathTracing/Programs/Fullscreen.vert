@@ -1,13 +1,13 @@
 /**
  * @file Fullscreen.vert
  * @brief Fullscreen triangle the image is presented with.
- * @details Positions come from gl_VertexID: draw 3 vertices, bind no vertex buffer.
  */
 
 #version 460 core
 
+#include <Lumen/Geometry/FullscreenTriangle.glsl>
+
 void main ()
 {
-    const vec2 Corner = vec2( float( ( gl_VertexID << 1 ) & 2 ), float( gl_VertexID & 2 ) );
-    gl_Position       = vec4( Corner * 2.0 - 1.0, 0.0, 1.0 );
+    gl_Position = FullscreenTrianglePosition( gl_VertexID );
 }

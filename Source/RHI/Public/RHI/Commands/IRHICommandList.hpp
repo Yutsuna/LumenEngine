@@ -181,6 +181,8 @@ namespace RHI
 
         /**
          * @brief Binds a pipeline compatible with the current layout and scope.
+         * @details A graphics pipeline sets all the fixed-function state it authors, and the depth bias and the stencil
+         *          reference with it: record SetDepthBias and SetStencilReference after it. The reference starts at zero.
          * @param InPipeline Pipeline whose layout must match the bound binding sets.
          * @return Success, or InvalidState outside recording and InvalidArgument for an
          *         incompatible pipeline.

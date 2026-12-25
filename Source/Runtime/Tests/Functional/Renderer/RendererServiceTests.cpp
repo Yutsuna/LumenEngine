@@ -3,10 +3,10 @@
  * @brief Functional tests for session-independent geometry assets and session plumbing.
  */
 
+#include <Functional/Renderer/RendererServiceProbes.hpp>
+
 #include <Engine/Modules/EngineEnvironmentModule.hpp>
-#include <Engine/Modules/EngineRendererModule.hpp>
 #include <Engine/Modules/EngineShaderModule.hpp>
-#include <Engine/Modules/EngineWorldModule.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Services/WorldServiceTestAccess.hpp>
 #include <Tests/UnitTest.hpp>
@@ -18,15 +18,10 @@
 namespace Lumen
 {
 
+using namespace Tests;
+
 namespace
 {
-    Runtime::FEngineConfig MakeConfig () noexcept
-    {
-        Runtime::FEngineConfig Config;
-        Config.RenderingConfig.WindowWidth  = 64U;
-        Config.RenderingConfig.WindowHeight = 64U;
-        return Config;
-    }
 
     FWorldOwner CreateWorld ( Runtime::FEngineBus &InBus )
     {
@@ -50,34 +45,6 @@ namespace
         }
     };
 
-    /** @brief World with render extraction enabled and a caller-chosen authored mesh capacity. */
-    FWorldOwner CreateRenderWorld ( Runtime::FEngineBus &InBus, const USize InMeshCapacity )
-    {
-        FWorldDesc Desc;
-        Desc.MaxActors = 8ULL;
-        Desc.Rendering.Emplace( FWorldRenderDesc{
-            .TransformCapacity = 8ULL, .MeshCapacity = InMeshCapacity, .CameraCapacity = 2ULL, .LightCapacity = 2ULL } );
-        TExpected<Runtime::TRuntimeResult<FWorldOwner>, Runtime::EBusError> Created =
-            InBus.Request( Topics::World::Create, Desc );
-        LUMEN_CHECK_HAS_VALUE( Created );
-        LUMEN_CHECK_HAS_VALUE( *Created );
-        return std::move( **Created );
-    }
-
-    FGeometryDesc MakeGeometry () noexcept
-    {
-        static constexpr Maths::FVec3f Positions[] = {
-            Maths::FVec3f( 0.0F, 0.62F, 0.0F ),
-            Maths::FVec3f( -0.62F, -0.45F, 0.0F ),
-            Maths::FVec3f( 0.62F, -0.45F, 0.0F ),
-        };
-        static constexpr UInt32 Indices[] = { 0U, 1U, 2U };
-        return {
-            .Positions = { Positions },
-            .Indices   = { Indices },
-        };
-    }
-
     /** @brief The malformed counterpart: indices reference positions that do not exist. */
     FGeometryDesc MakeInvalidGeometry () noexcept
     {
@@ -88,18 +55,9 @@ namespace
         };
     }
 
-    FRenderSessionDesc MakeSessionDesc ( const FWorldOwner &InWorld ) noexcept
-    {
-        /**
-         * INFO: Capacities are derived/configured engine-side now: proxy capacity from the
-         *       world's mesh capacity, asset capacity from FRenderingConfig (default 64).
-         */
-        return { .World = InWorld };
-    }
-
     struct FRendererServiceFixture
     {
-        Runtime::FEngineConfig Config = MakeConfig();
+        Runtime::FEngineConfig Config = MakeHeadlessConfig();
         Runtime::FEngineBus Bus;
         Runtime::FEngineWorldModule WorldModule{ Bus };
         Runtime::FEngineRendererModule RendererModule{ Bus, Config };
@@ -108,8 +66,7 @@ namespace
         {
             LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
             LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
-            Bus.Advertise( Topics::Frame::Update, "Test" );
-            Bus.Advertise( Topics::Frame::PreRender, "Test" );
+            AdvertiseFrames( Bus );
         }
     };
 
@@ -126,20 +83,6 @@ namespace
     static_assert( std::is_copy_assignable_v<FMaterialHandle> );
     static_assert( std::is_nothrow_destructible_v<FMaterialHandle> );
 
-    TExpected<FOpenSessionResult, Runtime::EBusError> RequestOpenSession ( FRendererServiceFixture &InFixture,
-                                                                           const FWorldOwner &InWorld )
-    {
-        return InFixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( InWorld ) );
-    }
-
-    FRenderSession OpenSession ( FRendererServiceFixture &InFixture, const FWorldOwner &InWorld )
-    {
-        auto Opened = RequestOpenSession( InFixture, InWorld );
-        LUMEN_CHECK_HAS_VALUE( Opened );
-        LUMEN_CHECK_HAS_VALUE( *Opened );
-        return std::move( **Opened );
-    }
-
     /** @brief Counts published asset failures for dynamic creation assertions. */
     struct FAssetFailureRecorder final
     {
@@ -151,14 +94,6 @@ namespace
         }
     };
 
-    /** @brief Creates one valid geometry and returns its lease. */
-    FGeometryHandle CreateGeometry ( FRendererServiceFixture &InFixture )
-    {
-        auto Created = InFixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeGeometry() );
-        LUMEN_CHECK_HAS_VALUE( Created );
-        LUMEN_CHECK_HAS_VALUE( *Created );
-        return std::move( **Created );
-    }
 } // namespace
 
 LUMEN_TEST( RendererAssetService, CreatesGeometryWithMonotonicEngineIds )
@@ -171,8 +106,8 @@ LUMEN_TEST( RendererAssetService, CreatesGeometryWithMonotonicEngineIds )
 
     FRendererServiceFixture Fixture;
 
-    FGeometryHandle First  = CreateGeometry( Fixture );
-    FGeometryHandle Second = CreateGeometry( Fixture );
+    FGeometryHandle First  = CreateGeometry( Fixture.Bus );
+    FGeometryHandle Second = CreateGeometry( Fixture.Bus );
     LUMEN_CHECK_TRUE( First.IsValid() );
     LUMEN_CHECK_TRUE( Second.IsValid() );
     LUMEN_CHECK_EQ( First.GetId(), FRenderGeometryId{ 1ULL } );
@@ -203,10 +138,10 @@ LUMEN_TEST( RendererAssetService, InvalidGeometryIsRejectedBeforeAllocation )
     LUMEN_CHECK_HAS_ERROR( *Rejected );
     LUMEN_CHECK_EQ( ( *Rejected ).Error().Code, ERendererError::InvalidDesc );
 
-    FGeometryHandle Geometry = CreateGeometry( Fixture );
+    FGeometryHandle Geometry = CreateGeometry( Fixture.Bus );
     LUMEN_CHECK_EQ( Geometry.GetId(), FRenderGeometryId{ 1ULL } );
 
-    FRenderSession Session = OpenSession( Fixture, World );
+    FRenderSession Session = OpenSession( Fixture.Bus, { .World = World } );
     LUMEN_CHECK_TRUE( Session.IsActive() );
 }
 
@@ -219,7 +154,7 @@ LUMEN_TEST( RendererAssetService, RejectedOpenRetainsRegistryForRetry )
      */
 
     FRendererServiceFixture Fixture;
-    FGeometryHandle Geometry = CreateGeometry( Fixture );
+    FGeometryHandle Geometry = CreateGeometry( Fixture.Bus );
 
     FWorldDesc DisabledDesc;
     DisabledDesc.Rendering.Reset();
@@ -230,7 +165,7 @@ LUMEN_TEST( RendererAssetService, RejectedOpenRetainsRegistryForRetry )
     FWorldOwner DisabledWorld = std::move( **CreatedDisabled );
 
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
-        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( DisabledWorld ) );
+        Fixture.Bus.Request( Topics::Renderer::OpenSession, FRenderSessionDesc{ .World = DisabledWorld } );
 
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
@@ -239,7 +174,7 @@ LUMEN_TEST( RendererAssetService, RejectedOpenRetainsRegistryForRetry )
     LUMEN_CHECK_TRUE( Geometry.IsValid() );
 
     FWorldOwner World      = CreateWorld( Fixture.Bus );
-    FRenderSession Session = OpenSession( Fixture, World );
+    FRenderSession Session = OpenSession( Fixture.Bus, { .World = World } );
     LUMEN_CHECK_TRUE( Session.IsActive() );
 }
 
@@ -253,10 +188,10 @@ LUMEN_TEST( RendererAssetService, ZeroAssetCapacityConfigFailsOpen )
     FRendererServiceFixture Fixture;
     Fixture.Config.RenderingConfig.AssetCapacity = 0ULL;
     FWorldOwner World                            = CreateWorld( Fixture.Bus );
-    FGeometryHandle Geometry                     = CreateGeometry( Fixture );
+    FGeometryHandle Geometry                     = CreateGeometry( Fixture.Bus );
 
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
-        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+        Fixture.Bus.Request( Topics::Renderer::OpenSession, FRenderSessionDesc{ .World = World } );
 
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
@@ -277,7 +212,7 @@ LUMEN_TEST( RendererAssetService, HugeAssetCapacityConfigFailsOpen )
     FWorldOwner World                            = CreateWorld( Fixture.Bus );
 
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened =
-        Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+        Fixture.Bus.Request( Topics::Renderer::OpenSession, FRenderSessionDesc{ .World = World } );
 
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
@@ -295,11 +230,11 @@ LUMEN_TEST( RendererAssetService, AssetCapacityOverflowFailsOpenWithAssetId )
 
     FRendererServiceFixture Fixture;
     FWorldOwner World      = CreateWorld( Fixture.Bus );
-    FGeometryHandle First  = CreateGeometry( Fixture );
-    FGeometryHandle Second = CreateGeometry( Fixture );
+    FGeometryHandle First  = CreateGeometry( Fixture.Bus );
+    FGeometryHandle Second = CreateGeometry( Fixture.Bus );
 
-    Fixture.Config.RenderingConfig.AssetCapacity                   = 1ULL;
-    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
+    Fixture.Config.RenderingConfig.AssetCapacity = 1ULL;
+    FRenderSessionDesc Desc{ .World = World };
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
 
     LUMEN_CHECK_HAS_VALUE( Opened );
@@ -331,12 +266,12 @@ LUMEN_TEST( RendererAssetService, SessionCapacityAbovePendingDefaultReplaysCompl
     Handles.reserve( 70ULL );
     for ( UInt32 Index = 0U; Index < 70U; ++Index )
     {
-        Handles.push_back( CreateGeometry( Fixture ) );
+        Handles.push_back( CreateGeometry( Fixture.Bus ) );
     }
     LUMEN_CHECK_EQ( Handles.back().GetId(), FRenderGeometryId{ 70ULL } );
 
-    Fixture.Config.RenderingConfig.AssetCapacity                   = 80ULL;
-    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
+    Fixture.Config.RenderingConfig.AssetCapacity = 80ULL;
+    FRenderSessionDesc Desc{ .World = World };
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_VALUE( *Opened );
@@ -353,8 +288,8 @@ LUMEN_TEST( RendererAssetService, CreatesGeometryAfterSessionOpensDynamically )
 
     FRendererServiceFixture Fixture;
     FWorldOwner World        = CreateWorld( Fixture.Bus );
-    FGeometryHandle Geometry = CreateGeometry( Fixture );
-    FRenderSession Session   = OpenSession( Fixture, World );
+    FGeometryHandle Geometry = CreateGeometry( Fixture.Bus );
+    FRenderSession Session   = OpenSession( Fixture.Bus, { .World = World } );
     LUMEN_CHECK_TRUE( Session.IsActive() );
 
     FAssetFailureRecorder Recorder;
@@ -362,7 +297,7 @@ LUMEN_TEST( RendererAssetService, CreatesGeometryAfterSessionOpensDynamically )
         Topics::Renderer::AssetFailed, &Recorder, "Test", Runtime::EBusTopicNeed::Optional );
     static_cast<void>( Subscription );
 
-    FGeometryHandle Late = CreateGeometry( Fixture );
+    FGeometryHandle Late = CreateGeometry( Fixture.Bus );
     LUMEN_CHECK_TRUE( Late.IsValid() );
     LUMEN_CHECK_EQ( Late.GetId(), FRenderGeometryId{ 2ULL } );
 
@@ -381,16 +316,16 @@ LUMEN_TEST( RendererAssetService, ReopenReplaysDynamicallyCreatedAssets )
 
     FRendererServiceFixture Fixture;
     FWorldOwner World        = CreateWorld( Fixture.Bus );
-    FGeometryHandle Geometry = CreateGeometry( Fixture );
-    FRenderSession Session   = OpenSession( Fixture, World );
+    FGeometryHandle Geometry = CreateGeometry( Fixture.Bus );
+    FRenderSession Session   = OpenSession( Fixture.Bus, { .World = World } );
 
-    FGeometryHandle Late = CreateGeometry( Fixture );
+    FGeometryHandle Late = CreateGeometry( Fixture.Bus );
     Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
 
     Session.Reset();
     Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
 
-    FRenderSession Reopened = OpenSession( Fixture, World );
+    FRenderSession Reopened = OpenSession( Fixture.Bus, { .World = World } );
     LUMEN_CHECK_TRUE( Reopened.IsActive() );
     LUMEN_CHECK_TRUE( Geometry.IsValid() );
     LUMEN_CHECK_TRUE( Late.IsValid() );
@@ -428,17 +363,16 @@ LUMEN_TEST( FRenderSession_Copy, LastReleaseDefersDrainToProvider )
 {
     FRendererServiceFixture Fixture;
     FWorldOwner World      = CreateWorld( Fixture.Bus );
-    FRenderSession Session = OpenSession( Fixture, World );
+    FRenderSession Session = OpenSession( Fixture.Bus, { .World = World } );
     FRenderSession Copy    = Session;
     FRenderSession Assigned;
     Assigned = Copy;
 
     Session.Reset();
     LUMEN_CHECK_TRUE( Copy.IsActive() );
-    auto StillOpen = RequestOpenSession( Fixture, World );
-    LUMEN_CHECK_HAS_VALUE( StillOpen );
-    LUMEN_CHECK_HAS_ERROR( *StillOpen );
-    LUMEN_CHECK_EQ( ( *StillOpen ).Error().Code, ERendererError::AlreadyRunning );
+    auto StillOpen = RequestSession( Fixture.Bus, { .World = World } );
+    LUMEN_CHECK_HAS_ERROR( StillOpen );
+    LUMEN_CHECK_EQ( StillOpen.Error().Code, ERendererError::AlreadyRunning );
 
     Assigned.Reset();
     LUMEN_CHECK_TRUE( Copy.IsActive() );
@@ -449,7 +383,7 @@ LUMEN_TEST( FRenderSession_Copy, LastReleaseDefersDrainToProvider )
      *       the lease is retained by the CPU registry and replays into the next session.
      */
 
-    const auto LateGeometry = Fixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeGeometry() );
+    const auto LateGeometry = Fixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeTriangleGeometry() );
     LUMEN_CHECK_HAS_VALUE( LateGeometry );
     LUMEN_CHECK_HAS_VALUE( *LateGeometry );
     LUMEN_CHECK_TRUE( ( **LateGeometry ).IsValid() );
@@ -457,24 +391,18 @@ LUMEN_TEST( FRenderSession_Copy, LastReleaseDefersDrainToProvider )
     /**
      * INFO: OpenSession is itself a provider drain point. The PreRender drain is exercised separately below.
      */
-    auto Reopened = RequestOpenSession( Fixture, World );
-    LUMEN_CHECK_HAS_VALUE( Reopened );
-    LUMEN_CHECK_HAS_VALUE( *Reopened );
-    Session = std::move( **Reopened );
+    Session = OpenSession( Fixture.Bus, { .World = World } );
 
     Session.Reset();
     Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
-    auto ReopenedAfterTick = RequestOpenSession( Fixture, World );
-    LUMEN_CHECK_HAS_VALUE( ReopenedAfterTick );
-    LUMEN_CHECK_HAS_VALUE( *ReopenedAfterTick );
-    Session = std::move( **ReopenedAfterTick );
+    Session = OpenSession( Fixture.Bus, { .World = World } );
 }
 
 LUMEN_TEST( FRenderSession_Release, WorkerReleaseOnlyRequestsDeferredClosure )
 {
     FRendererServiceFixture Fixture;
     FWorldOwner World      = CreateWorld( Fixture.Bus );
-    FRenderSession Session = OpenSession( Fixture, World );
+    FRenderSession Session = OpenSession( Fixture.Bus, { .World = World } );
     TAtomic<Bool> bWorkerReady{ false };
     TAtomic<Bool> bRelease{ false };
 
@@ -497,13 +425,13 @@ LUMEN_TEST( FRenderSession_Release, WorkerReleaseOnlyRequestsDeferredClosure )
     bRelease.store( true, std::memory_order_release );
     ReleaseThread.Join();
 
-    const auto LateGeometry = Fixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeGeometry() );
+    const auto LateGeometry = Fixture.Bus.Request( Topics::Renderer::CreateGeometry, MakeTriangleGeometry() );
     LUMEN_CHECK_HAS_VALUE( LateGeometry );
     LUMEN_CHECK_HAS_VALUE( *LateGeometry );
     LUMEN_CHECK_TRUE( ( **LateGeometry ).IsValid() );
 
     Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
-    FRenderSession Reopened = OpenSession( Fixture, World );
+    FRenderSession Reopened = OpenSession( Fixture.Bus, { .World = World } );
     LUMEN_CHECK_TRUE( Reopened.IsActive() );
 }
 
@@ -512,7 +440,7 @@ LUMEN_TEST( FRenderSession_WorldLifetime, ClosedWorldStorageSurvivesUntilSession
     FRendererServiceFixture Fixture;
     FWorldOwner World          = CreateWorld( Fixture.Bus );
     FWorldHandle RetainedWorld = World;
-    FRenderSession Session     = OpenSession( Fixture, World );
+    FRenderSession Session     = OpenSession( Fixture.Bus, { .World = World } );
     Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
 
     World.Reset();
@@ -526,7 +454,7 @@ LUMEN_TEST( FRenderSession_WorldLifetime, ClosedWorldStorageSurvivesUntilSession
 
     Session.Reset();
     Fixture.Bus.Publish( Topics::Frame::PreRender, Runtime::FBusFrameTick{} );
-    const auto Rejected = Fixture.Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+    const auto Rejected = Fixture.Bus.Request( Topics::Renderer::OpenSession, FRenderSessionDesc{ .World = World } );
     LUMEN_CHECK_HAS_VALUE( Rejected );
     LUMEN_CHECK_HAS_ERROR( *Rejected );
     LUMEN_CHECK_EQ( ( *Rejected ).Error().Code, ERendererError::InvalidDesc );
@@ -543,9 +471,9 @@ LUMEN_TEST( RendererMeshAttachment, WorldRetainsLeaseAfterCallerRelease )
 
     FRendererServiceFixture Fixture;
     FWorldOwner World                  = CreateRenderWorld( Fixture.Bus, 1ULL );
-    FGeometryHandle Attached           = CreateGeometry( Fixture );
+    FGeometryHandle Attached           = CreateGeometry( Fixture.Bus );
     const FRenderGeometryId AttachedId = Attached.GetId();
-    FGeometryHandle Kept               = CreateGeometry( Fixture );
+    FGeometryHandle Kept               = CreateGeometry( Fixture.Bus );
 
     const auto Spawned = World.Spawn<FRenderSpatialProbeActor>(
         FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Attached } } } );
@@ -554,8 +482,8 @@ LUMEN_TEST( RendererMeshAttachment, WorldRetainsLeaseAfterCallerRelease )
 
     Attached.Reset();
 
-    Fixture.Config.RenderingConfig.AssetCapacity                   = 1ULL;
-    FRenderSessionDesc Desc                                        = MakeSessionDesc( World );
+    Fixture.Config.RenderingConfig.AssetCapacity = 1ULL;
+    FRenderSessionDesc Desc{ .World = World };
     const TExpected<FOpenSessionResult, Runtime::EBusError> Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_ERROR( *Opened );
@@ -579,8 +507,8 @@ LUMEN_TEST( RendererMeshAttachment, AttachDetachReplaceAndDestroyCleanup )
     LUMEN_CHECK_HAS_VALUE( Spawned );
     const FActorId ActorId         = Spawned->GetId();
     FWorld *const WorldPtr         = Runtime::Internal::FWorldServiceTestAccess::GetWorld( World );
-    FGeometryHandle FirstGeometry  = CreateGeometry( Fixture );
-    FGeometryHandle SecondGeometry = CreateGeometry( Fixture );
+    FGeometryHandle FirstGeometry  = CreateGeometry( Fixture.Bus );
+    FGeometryHandle SecondGeometry = CreateGeometry( Fixture.Bus );
 
     LUMEN_CHECK_HAS_VALUE( World.AttachMesh( ActorId, FMeshAttachment{ .Geometry = FirstGeometry } ) );
     Fixture.Bus.Publish( Topics::Frame::Update, Runtime::FBusFrameTick{} );
@@ -620,14 +548,14 @@ LUMEN_TEST( RendererMeshAttachment, SpawnCapacityPrecheckLeavesNoPartialMesh )
 {
     FRendererServiceFixture Fixture;
     FWorldOwner World     = CreateRenderWorld( Fixture.Bus, 1ULL );
-    FGeometryHandle First = CreateGeometry( Fixture );
+    FGeometryHandle First = CreateGeometry( Fixture.Bus );
     FGeometryHandle Second;
 
     const auto FirstSpawn = World.Spawn<FRenderSpatialProbeActor>(
         FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = First } } } );
     LUMEN_CHECK_HAS_VALUE( FirstSpawn );
 
-    Second              = CreateGeometry( Fixture );
+    Second              = CreateGeometry( Fixture.Bus );
     const auto Overflow = World.Spawn<FRenderSpatialProbeActor>(
         FSpawnDesc{ .Mesh = TOptional<FMeshAttachment>{ FMeshAttachment{ .Geometry = Second } } } );
     LUMEN_CHECK_TRUE( not Overflow and Overflow.Error() == EActorSpawnError::MeshCapacityExceeded );
@@ -662,7 +590,7 @@ LUMEN_TEST( RendererReadback, ConfigPolicyNoneKeepsByteCountZeroWhileHeadlessDef
         FRendererServiceFixture Fixture;
         Fixture.Config.RenderingConfig.Readback = ERenderReadbackPolicy::None;
         FWorldOwner World                       = CreateWorld( Fixture.Bus );
-        FRenderSession Session                  = OpenSession( Fixture, World );
+        FRenderSession Session                  = OpenSession( Fixture.Bus, { .World = World } );
 
         FStatusRecorder Recorder;
         const FSubscription Subscription =
@@ -683,7 +611,7 @@ LUMEN_TEST( RendererReadback, ConfigPolicyNoneKeepsByteCountZeroWhileHeadlessDef
     {
         FRendererServiceFixture Fixture;
         FWorldOwner World      = CreateWorld( Fixture.Bus );
-        FRenderSession Session = OpenSession( Fixture, World );
+        FRenderSession Session = OpenSession( Fixture.Bus, { .World = World } );
 
         FStatusRecorder Recorder;
         const FSubscription Subscription =
@@ -746,17 +674,17 @@ LUMEN_TEST( RendererAssetService, SurfaceMaterialNeedsNoShaderService )
     LUMEN_CHECK_TRUE( ( *Created )->IsValid() );
 }
 
-LUMEN_TEST( FRenderSessionDesc, ValidatesTechniqueAndIntegratorBudgetAtTheRuntimeFrontier )
+LUMEN_TEST( FRenderSessionDesc, ValidatesTechniqueAndSettingsAtTheRuntimeFrontier )
 {
     FRenderSessionDesc Desc;
     LUMEN_CHECK_HAS_VALUE( Desc.Validate() );
 
-    Desc.Technique   = ERenderTechnique::PathTracing;
-    Desc.PathTracing = FPathTracingDesc{ .MaxBounces = 0U };
+    Desc.Technique = ERenderTechnique::PathTracing;
+    Desc.Settings.Emplace( FRenderSettings{ .PathTracing = { .MaxBounces = 0U } } );
     LUMEN_CHECK_HAS_ERROR( Desc.Validate() );
     LUMEN_CHECK_EQ( Desc.Validate().Error().Code, ERendererError::InvalidDesc );
 
-    Desc.PathTracing = FPathTracingDesc{ .MaxBounces = 32U };
+    Desc.Settings.Emplace( FRenderSettings{ .PathTracing = { .MaxBounces = 32U } } );
     LUMEN_CHECK_HAS_VALUE( Desc.Validate() );
 
     Desc.Technique = static_cast<ERenderTechnique>( 255 );
@@ -884,8 +812,8 @@ LUMEN_TEST( RendererPrimitives, CacheBeyondCapIsNotMemoized )
 LUMEN_TEST( RendererPrimitives, CreatedAfterSessionOpenQueuesDynamically )
 {
     FRendererServiceFixture Fixture;
-    FWorldOwner World      = CreateRenderWorld( Fixture.Bus, 8ULL );
-    FRenderSession Session = OpenSession( Fixture, World );
+    FWorldOwner World      = CreateRenderWorld( Fixture.Bus );
+    FRenderSession Session = OpenSession( Fixture.Bus, { .World = World } );
 
     auto Created = Fixture.Bus.Request( Topics::Renderer::CreatePrimitive,
                                         FPrimitiveDesc{ .Shape = EPrimitiveShape::Sphere, .Size = { 1.0F, 1.0F, 1.0F } } );
@@ -898,11 +826,10 @@ LUMEN_TEST( RendererPrimitives, CreatedAfterSessionOpenQueuesDynamically )
 LUMEN_TEST( RendererTechnique, PathTracingOpenWithoutShaderProviderFailsByName )
 {
     FRendererServiceFixture Fixture;
-    FWorldOwner World = CreateRenderWorld( Fixture.Bus, 8ULL );
+    FWorldOwner World = CreateRenderWorld( Fixture.Bus );
 
-    FRenderSessionDesc Desc = MakeSessionDesc( World );
-    Desc.Technique          = ERenderTechnique::PathTracing;
-    Desc.PathTracing        = FPathTracingDesc{ .MaxBounces = 8U };
+    FRenderSessionDesc Desc{ .World = World };
+    Desc.Technique = ERenderTechnique::PathTracing;
 
     auto Opened = Fixture.Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
@@ -912,7 +839,7 @@ LUMEN_TEST( RendererTechnique, PathTracingOpenWithoutShaderProviderFailsByName )
 
 LUMEN_TEST( RendererTechnique, PathTracingOpenWithEmptyShaderRootsFailsByName )
 {
-    Runtime::FEngineConfig Config = MakeConfig();
+    Runtime::FEngineConfig Config = MakeHeadlessConfig();
     Runtime::FEngineBus Bus;
     Runtime::FEngineWorldModule WorldModule{ Bus };
     Runtime::FEngineShaderModule::FConfig ShaderConfig;
@@ -923,13 +850,11 @@ LUMEN_TEST( RendererTechnique, PathTracingOpenWithEmptyShaderRootsFailsByName )
     LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
     LUMEN_CHECK_HAS_VALUE( ShaderModule.OnStart() );
     LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
-    Bus.Advertise( Topics::Frame::Update, "Test" );
-    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+    AdvertiseFrames( Bus );
 
-    FWorldOwner World       = CreateRenderWorld( Bus, 8ULL );
-    FRenderSessionDesc Desc = MakeSessionDesc( World );
-    Desc.Technique          = ERenderTechnique::PathTracing;
-    Desc.PathTracing        = FPathTracingDesc{ .MaxBounces = 8U };
+    FWorldOwner World = CreateRenderWorld( Bus );
+    FRenderSessionDesc Desc{ .World = World };
+    Desc.Technique = ERenderTechnique::PathTracing;
 
     auto Opened = Bus.Request( Topics::Renderer::OpenSession, Desc );
     LUMEN_CHECK_HAS_VALUE( Opened );
@@ -945,7 +870,7 @@ LUMEN_TEST( RendererTechnique, EnvironmentPullAndDriveReachAnOpenSession )
      *       effect (accumulation reset) is covered by the Renderer suite; here the full path
      *       (create -> pull -> drive/tick -> publish -> forward) must simply work end to end.
      */
-    Runtime::FEngineConfig Config = MakeConfig();
+    Runtime::FEngineConfig Config = MakeHeadlessConfig();
     Runtime::FEngineBus Bus;
     Runtime::FEngineWorldModule WorldModule{ Bus };
     Runtime::FEngineEnvironmentModule EnvironmentModule{ Bus };
@@ -954,17 +879,16 @@ LUMEN_TEST( RendererTechnique, EnvironmentPullAndDriveReachAnOpenSession )
     LUMEN_CHECK_HAS_VALUE( WorldModule.OnStart() );
     LUMEN_CHECK_HAS_VALUE( EnvironmentModule.OnStart() );
     LUMEN_CHECK_HAS_VALUE( RendererModule.OnStart() );
-    Bus.Advertise( Topics::Frame::Update, "Test" );
-    Bus.Advertise( Topics::Frame::PreRender, "Test" );
+    AdvertiseFrames( Bus );
 
-    FWorldOwner World = CreateRenderWorld( Bus, 8ULL );
+    FWorldOwner World = CreateRenderWorld( Bus );
 
     auto Created = Bus.Request( Topics::Environment::Create, FEnvironmentDesc{ .World = World } );
     LUMEN_CHECK_HAS_VALUE( Created );
     LUMEN_CHECK_HAS_VALUE( *Created );
     const FEnvironmentHandle Environment = **Created;
 
-    auto Opened = Bus.Request( Topics::Renderer::OpenSession, MakeSessionDesc( World ) );
+    auto Opened = Bus.Request( Topics::Renderer::OpenSession, FRenderSessionDesc{ .World = World } );
     LUMEN_CHECK_HAS_VALUE( Opened );
     LUMEN_CHECK_HAS_VALUE( *Opened );
     LUMEN_CHECK_TRUE( ( *Opened )->IsActive() );

@@ -41,6 +41,20 @@ For live state, use a getter request and a setter request/command with reflected
 Commands are fire-and-forget; use a request when the caller needs validation errors, as with
 `Renderer.SetTechnique`.
 
+When the state has many fields, the setter takes a `Parser::TPatch<T>`, as `Renderer.SetSettings` does: a script names
+only what it changes, a typo fails before the request leaves, and the schema shows every field of `T` as optional. The
+provider applies the patch over the current value, validates the whole result and replies with it:
+
+```cpp
+LUMEN_EXPECT( Settings, InPatch.ApplyTo( Renderer.GetSettings() ) );
+LUMEN_TRY( Renderer.RequestSettings( Settings ) );
+return Settings;
+```
+
+```lua
+Lumen.Renderer.SetSettings { PathTracing = { MaxBounces = 4, Denoise = { PassCount = 2 } } }
+```
+
 ## Expose an object
 
 Next to the type, so that every translation unit that sees it sees the traits. The type is default constructible and
@@ -84,7 +98,7 @@ it cannot close the world.
 
 ## Write a mod
 
-A mod is `<exe>/Mods/<Name>/` with `mod.toml` and `Main.lua`. `Lumen.Mod.New { Name = "Rainbow" }` creates one
+A mod is `<Game>.resources/Mods/<Name>/`, beside the executable, with `mod.toml` and `Main.lua`. `Lumen.Mod.New { Name = "Rainbow" }` creates one
 from the template, and saving a file reloads it. To ship one with a game, put its directory under the game's
 `Private/Mods/` (packaged beside the executable, reconfigure after adding files);
 `Examples/PathTracingGame/Private/Mods/PathTracingProps` is the complete example;
@@ -133,10 +147,28 @@ functions, `Lumen.Describe( "Namespace.Function" )` returns a schema, and `Lumen
 returns the registered languages. `Lumen.Mod.List {}` returns structured mod states and discovery issues.
 `Lumen.Scripting.RunFile { File = "path/to/script.lua" }` runs a file in the current target.
 
+## Tune the image from the console
+
+The two techniques share one table of settings. Names, defaults, ranges and the cost of each change are in
+`modules/Renderer.md`; a console call changes the running session and is never written to the configuration.
+
+```lua
+Lumen.Renderer.SetTechnique { Technique = "Raster" }                                -- or "PathTracing"
+Lumen.Renderer.SetSettings { AntiAliasing = { Method = "MSAA", Samples = 8 } }      -- "None", "FXAA", "MSAA", "TAA"
+Lumen.Renderer.SetSettings { PathTracing = { MaxBounces = 4, Denoise = { PassCount = 2 } } }
+return Lumen.Renderer.GetSettings {}.ActiveAntiAliasing                             -- the method the last image used
+```
+
+- `SetTechnique` works when the session allows both (`FRenderSessionDesc::AllowedTechniques`).
+- `AntiAliasing.Method` is what was asked, `ActiveAntiAliasing` what was applied: the path tracer applies `FXAA` only, and
+  keeps the other choices for when the raster technique is back.
+- A value that is refused names the setting and its range, or the maximum of the GPU, and changes nothing:
+  `AntiAliasing.Samples` accepts 2, 4, 8 and 16, and 3 is an error.
+
 ## Test it
 
 - A service: follow `Source/Runtime/Tests/Functional/Engine/ScriptBridgeTests.cpp`.
 - REPL and mod topics: follow `Source/Scripting/Tests/Functional/Scripting/ScriptReplTests.cpp` and
   `ModManagerTests.cpp`.
 - A script against the real providers and direct mod-function calls: follow
-  `Source/Scripting/Tests/Integration/Scripting/ModSessionTests.cpp`.
+  `Source/DevConsole/Tests/Integration/Console/ModSessionTests.cpp`.

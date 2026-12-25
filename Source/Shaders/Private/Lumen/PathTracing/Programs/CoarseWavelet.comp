@@ -39,7 +39,7 @@ void main ()
 
     const ivec2 SlotPixel    = SlotOffset( Frame.Slots.Slot );
     const ivec2 BlockOrigin  = ivec2( gl_WorkGroupID.xy ) * WaveletBlockSide;
-    const ivec2 LastCell     = ( ivec2( Frame.Resolve.InternalExtent ) - 1 - SlotPixel ) / LUMEN_PT_SLOT_SIDE;
+    const ivec2 LastCell     = LastSlotCell( SlotPixel );
     const ivec2 TextureShift = SlotPixel * SlotExtent();
     const ivec2 HistoryShift = HistoryOrigin( Frame.Slots.Slot, Frame.Slots.Copies[Frame.Slots.Slot] );
     for ( int Index = int( gl_LocalInvocationIndex ); Index < Pass.WindowSide * Pass.WindowSide; Index += LaneCount )

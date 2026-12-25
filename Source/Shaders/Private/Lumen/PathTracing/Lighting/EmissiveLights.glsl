@@ -11,7 +11,7 @@
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Random/Pcg.glsl>
 
-#include <Lumen/PathTracing/Lighting/LightSample.glsl>
+#include <Lumen/Lighting/LightSample.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
 
 /**
@@ -100,7 +100,7 @@ bool SampleEmissiveLight ( const vec3 InPoint, inout FRng InOutRng, out FLightSa
     OutSample.Direction = Direction;
     OutSample.Distance  = Distance;
     OutSample.Radiance  = LoadSurface( Triangle.SurfaceIndex ).EmittedRadiance;
-    OutSample.Pdf       = ( Emitter.Probability / max( Emitter.Area, LUMEN_MIN_DIVISOR ) ) * DistanceSquared / CosLight;
+    OutSample.Pdf       = EmissiveLightPdf( OutSample.Radiance, Distance, CosLight );
     return true;
 }
 

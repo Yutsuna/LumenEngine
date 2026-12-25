@@ -42,20 +42,18 @@ struct SHADERCOMPILER_EXPORT FShaderProgramLoaderConfig final
 /**
  * @struct FPathTracingProgramDesc
  * @brief Declarative request to compile the packaged path tracing stages via FShaderCompiler.
- * @details Stages are read from StageFiles or scanned under ProgramsDirectory and classified strictly by
- *          compiled stage and, for compute stages, by the kernel they declare (zero shader filenames in C++).
+ * @details Stages are scanned under ProgramsDirectory and classified strictly by compiled stage and, for compute
+ *          stages, by the kernel they declare (zero shader filenames in C++). What they must declare is the contract of
+ *          FRenderPathTracingShaderSet.
  */
 struct SHADERCOMPILER_EXPORT FPathTracingProgramDesc final
 {
-    FString Name;
-    FString ProgramsDirectory;
-    TVector<FString> StageFiles;
-    FString EntryPoint              = "main";
-    FString InlineBlockName         = "LumenPathTracingFrame";
-    FString InlineBlockInstance     = "Frame";
-    UInt32 InlineBlockBinding       = 0U;
-    UInt32 MinInlineConstantBytes   = FRenderPathTracingShaderSet::ExpectedInlineConstantBytes;
-    UInt32 ExpectedSceneBufferCount = FRenderPathTracingShaderSet::ExpectedSceneBufferCount;
+    FString Name                = "PathTracing";
+    FString ProgramsDirectory   = "Lumen/PathTracing/Programs"; /**< Where the engine packages its programs. */
+    FString EntryPoint          = "main";
+    FString InlineBlockName     = "LumenPathTracingFrame";
+    FString InlineBlockInstance = "Frame";
+    UInt32 InlineBlockBinding   = 0U;
     TVector<FString> IncludeDirectories;
     TMap<FString, FString> Defines;
     TMap<FString, FString> VirtualIncludes;
@@ -95,7 +93,37 @@ struct SHADERCOMPILER_EXPORT FDirectoryProgramDesc final
     TMap<FString, FString> VirtualIncludes;
 };
 
+/**
+ * @struct FRasterProgramDesc
+ * @brief Declarative request to compile the programs of the raster technique found under ProgramsDirectory.
+ * @details A stage belongs to every program it declares with `#pragma lumen_program <Name>` (zero shader filenames in
+ *          C++). What each program must declare is FRenderRasterShaderSet::ProgramContracts.
+ */
+struct SHADERCOMPILER_EXPORT FRasterProgramDesc final
+{
+    FString Name                = "Raster";
+    FString ProgramsDirectory   = "Lumen/Raster/Programs"; /**< Where the engine packages its programs. */
+    FString EntryPoint          = "main";
+    FString InlineBlockName     = "LumenRasterFrame";
+    FString InlineBlockInstance = "Frame";
+    UInt32 InlineBlockBinding   = 0U;
+    TVector<FString> IncludeDirectories;
+    TMap<FString, FString> Defines;
+    TMap<FString, FString> VirtualIncludes;
+};
+
+/**
+ * @struct FRasterProgramStages
+ * @brief Compiled stages of one raster program.
+ */
+struct SHADERCOMPILER_EXPORT FRasterProgramStages final
+{
+    FShaderCompileOutputRef Vertex;
+    FShaderCompileOutputRef Pixel;
+};
+
 using FShaderSetResult            = TExpected<TSharedPtr<const FRenderShaderSet>, FShaderCompileError>;
+using FRasterShaderSetResult      = TExpected<TSharedPtr<const FRenderRasterShaderSet>, FShaderCompileError>;
 using FPathTracingShaderSetResult = TExpected<TSharedPtr<const FRenderPathTracingShaderSet>, FShaderCompileError>;
 
 [[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus ValidateForwardShaderProgram (
@@ -104,14 +132,20 @@ using FPathTracingShaderSetResult = TExpected<TSharedPtr<const FRenderPathTracin
 /**
  * @brief Validates the compiled stages of a path tracing program; every one of them must be present.
  */
-[[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus ValidatePathTracingShaderProgram (
-    FStringView InProgramName, const FPathTracingProgramDesc &InDesc, const FPathTracingStages &InStages ) noexcept;
+[[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus
+ValidatePathTracingShaderProgram ( const FPathTracingProgramDesc &InDesc, const FPathTracingStages &InStages ) noexcept;
 
 /**
  * @brief Validates the compiled vertex and pixel stages of a directory program against its description.
  */
 [[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus ValidateDirectoryShaderProgram (
     const FDirectoryProgramDesc &InDesc, const FShaderCompileOutput &InVertex, const FShaderCompileOutput &InPixel ) noexcept;
+
+/**
+ * @brief Validates the compiled stages of one raster program against the contract of InProgram.
+ */
+[[nodiscard]] SHADERCOMPILER_EXPORT FShaderCompileStatus ValidateRasterShaderProgram (
+    const FRasterProgramDesc &InDesc, ERenderRasterProgram InProgram, const FRasterProgramStages &InStages ) noexcept;
 
 /**
  * @class FShaderProgramLoader
@@ -137,10 +171,15 @@ public:
      */
     [[nodiscard]] FShaderSetResult LoadDirectoryProgram ( const FDirectoryProgramDesc &InProgram ) noexcept;
 
+    /** @brief Compiles, validates and caches the raster shader set: every program of ERenderRasterProgram. */
+    [[nodiscard]] FRasterShaderSetResult LoadRasterShaderSet ( const FRasterProgramDesc &InProgram = {} ) noexcept;
+
     /** @brief Compiles, validates and caches a path tracing shader set: fullscreen vertex, present pixel, compute kernels. */
-    [[nodiscard]] FPathTracingShaderSetResult LoadPathTracingShaderSet ( const FPathTracingProgramDesc &InProgram ) noexcept;
+    [[nodiscard]] FPathTracingShaderSetResult LoadPathTracingShaderSet ( const FPathTracingProgramDesc &InProgram = {} ) noexcept;
 
     [[nodiscard]] TOptional<TSharedPtr<const FRenderShaderSet>> FindShaderSet ( FStringView InProgramName ) const noexcept;
+    [[nodiscard]] TOptional<TSharedPtr<const FRenderRasterShaderSet>>
+    FindRasterShaderSet ( FStringView InProgramName ) const noexcept;
     [[nodiscard]] TOptional<TSharedPtr<const FRenderPathTracingShaderSet>>
     FindPathTracingShaderSet ( FStringView InProgramName ) const noexcept;
 

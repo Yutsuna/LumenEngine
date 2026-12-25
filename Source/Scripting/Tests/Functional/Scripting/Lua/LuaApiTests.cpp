@@ -199,6 +199,24 @@ namespace
 
     /* */
 
+    LUMEN_TEST( LuaApi, AForbiddenNamespaceIsRefusedAndNeverLoadedFromTheLibrary )
+    {
+        Tests::FLuaFixture Fixture{ Scripting::FScriptPermissions{} };
+        LUMEN_CHECK_HAS_VALUE( Fixture.Files.AddFile( "Std/Tests.lua", "bDeclarationsRan = true" ) );
+        Fixture.Make();
+
+        const auto Denied = Fixture.Context->Execute( "return Lumen.Tests.Double{ Value = 1 }", "forbidden.lua" );
+        LUMEN_CHECK_HAS_ERROR( Denied );
+        LUMEN_CHECK_TRUE( Denied.Error().Code == Script::EScriptErrorCode::PermissionDenied );
+        LUMEN_CHECK_TRUE( Denied.Error().Message.find( "'Tests.*'" ) != FString::npos );
+        LUMEN_CHECK_TRUE( Fixture.Run( "return bDeclarationsRan == nil" )[0].bBoolean );
+
+        Fixture.Api->Grant( "Tests.*" );
+        LUMEN_CHECK_TRUE( Tests::IsInteger( Fixture.Run( "return Lumen.Tests.Double{ Value = 21 }.Doubled" )[0], 42 ) );
+    }
+
+    /* */
+
     LUMEN_TEST( LuaApi, AGrantMadeLaterIsSeenByTheRunningScript )
     {
         Scripting::FScriptPermissions Permissions;

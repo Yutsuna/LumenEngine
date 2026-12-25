@@ -94,30 +94,17 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::ReplayCommandSetPipeline ( const FOpe
     InState.bImageUnitsStale = true;
 
     /**
-     * INFO: Graphics pipelines carry their authored rasterization into the replay:
-     *       culling is enabled/disabled and faced per pipeline, front-face winding
-     *       is explicit, and every color attachment gets its blending and write mask.
-     *       The state cache makes rebinding the same state free.
+     * INFO: A graphics pipeline sets every piece of fixed-function state it authors, the defaults included: whatever the
+     *       previous one, or a dynamic command recorded after it, left in GL is gone. The state cache makes setting the
+     *       same state again free.
      */
 
     if ( not InPayload.bIsCompute )
     {
-        const RHI::ERHICullMode CullMode = static_cast<RHI::ERHICullMode>( InPayload.CullMode );
-        switch ( CullMode )
-        {
-        case RHI::ERHICullMode::None:
-            InState.State.SetEnabled( GlCullFace, false );
-            break;
-        case RHI::ERHICullMode::Front:
-        case RHI::ERHICullMode::Back:
-            InState.State.SetEnabled( GlCullFace, true );
-            InState.State.SetCullFace( CullMode == RHI::ERHICullMode::Front ? GlFront : GlBack );
-            break;
-        default:
-            break;
-        }
-        const RHI::ERHIFrontFace FrontFace = static_cast<RHI::ERHIFrontFace>( InPayload.FrontFace );
-        InState.State.SetFrontFace( FrontFace == RHI::ERHIFrontFace::Clockwise ? GlCw : GlCcw );
+        InState.Topology = InPayload.Topology;
+        InState.State.SetRasterizer( InPayload.Rasterizer );
+        InState.State.SetDepthStencil( InPayload.DepthStencil );
+        InState.State.SetMultisample( InPayload.Multisample );
         for ( UInt32 Index = 0U; Index < MaxOpenGLCommandColorAttachments; ++Index )
         {
             InState.State.SetBlend( Index, InPayload.Blend[Index] );

@@ -63,13 +63,25 @@ namespace
         return Type;
     }
 
-    /** @brief Collects `---@class` field lists across all files and namespace members from one namespace file. */
+    /**
+     * @brief Collects `---@class` field lists across all files and namespace members from one namespace file. A class
+     *        written `Name : Base` also has the fields of Base, declared before it.
+     */
     void ParseClassBlock ( const FString &InLine, FString &InOutClass, TMap<FString, TVector<FString>> &OutClasses ) noexcept
     {
         if ( InLine.starts_with( "---@class " ) )
         {
             InOutClass = FirstWord( InLine.substr( 10U ) );
-            OutClasses.try_emplace( InOutClass );
+            TVector<FString> Inherited;
+            if ( const USize Separator = InLine.find( " : " ); Separator != FString::npos )
+            {
+                const auto Base = OutClasses.find( FirstWord( InLine.substr( Separator + 3ULL ) ) );
+                if ( Base != OutClasses.end() )
+                {
+                    Inherited = Base->second;
+                }
+            }
+            OutClasses.try_emplace( InOutClass, std::move( Inherited ) );
         }
         else if ( not InOutClass.empty() and InLine.starts_with( "---@field " ) )
         {
@@ -308,7 +320,7 @@ namespace
 
 LUMEN_INTEGRATION_TEST( LuaStdApi, LspNamespaceFilesMatchLiveBusTopicsAndPayloadFields )
 {
-    const Tests::FPluginScope Plugins{ false };
+    const Tests::FPluginScope Plugins;
 
     Runtime::FEngineConfig Config;
     Config.RuntimeConfig.bHeadless      = true;

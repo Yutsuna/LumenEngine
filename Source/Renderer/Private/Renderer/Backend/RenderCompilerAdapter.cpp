@@ -7,16 +7,57 @@
 #include <Renderer/Backend/RenderCompilerAdapter.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
 #include <Renderer/Backend/RenderPassEncoderAdapter.hpp>
+#include <Renderer/Backend/RenderRHIConversion.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
+#include <Renderer/Execution/RenderFrameInput.hpp>
 
 #include <Algo/ForEach.hpp>
+
+/**
+ * Private
+ */
+
+namespace
+{
+
+/** @brief Describes the depth attachment of a pass that draws over InTargetExtent. */
+[[nodiscard]] Lumen::TRenderExtensionExpected<Lumen::RHI::FRHIRenderingAttachment>
+MakeDepthAttachment ( const Lumen::FRenderDepthAttachment &InDepth, const Lumen::FRenderExtent3D &InTargetExtent ) noexcept
+{
+    using namespace Lumen;
+
+    const FRenderTextureViewObject *const DepthView = AsOpaque<FRenderTextureViewObject>( InDepth.View );
+    if ( DepthView == nullptr ) [[unlikely]]
+    {
+        return MakeUnexpected( RecordError( "Unsupported depth view." ) );
+    }
+
+    /**
+     * INFO: A smaller depth texture would crop the pass without a word on some devices, and is invalid on others.
+     */
+
+    const RHI::FRHIExtent3D &Extent = DepthView->View->GetTexture()->GetDesc().Extent;
+    if ( Extent.Width < InTargetExtent.Width or Extent.Height < InTargetExtent.Height ) [[unlikely]]
+    {
+        return MakeUnexpected( RecordError( "The depth texture is smaller than the target of the pass." ) );
+    }
+
+    RHI::FRHIRenderingAttachment Attachment;
+    Attachment.View = DepthView->View;
+    LUMEN_EXPECT_INTO( Attachment.LoadOp, ToRHI( InDepth.LoadOp ) );
+    LUMEN_EXPECT_INTO( Attachment.StoreOp, ToRHI( InDepth.StoreOp ) );
+    Attachment.ClearValue = RHI::FRHIDepthStencilClearValue{ .Depth = InDepth.ClearDepth };
+    return Attachment;
+}
+
+} // namespace
 
 /**
  * Public
  */
 
 Lumen::FRenderCompiledFrameAdapter::FRenderCompiledFrameAdapter ( FRenderFeatureHost &InHost,
-                                                                  TVector<TSharedPtr<FRenderTextureObject>> InImports,
+                                                                  TVector<FRenderPendingState> InImports,
                                                                   const TSpan<const FRenderTransition> InTransitions,
                                                                   FRenderGraphContext &&InContext ) noexcept
     : Host( InHost ), Imports( std::move( InImports ) ), Context( std::move( InContext ) )
@@ -59,17 +100,19 @@ Lumen::FRenderCompiledFrameAdapter::RecordPass ( IRenderPassEncoder &InEncoder,
         LUMEN_TRY( InScopedEncoder.Draw( 3U ) );
         return {};
     };
-    return RecordPassScope( InEncoder, InPassOrdinal, InTargetView, InTargetExtent, ERenderLoadOp::Clear, Body );
+    return RecordPassScope( InEncoder, InPassOrdinal, InTargetView, InTargetExtent, ERenderLoadOp::Clear, Body, {} );
 }
 
 /* */
 
-Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPassScope ( IRenderPassEncoder &InEncoder,
-                                                                                      const UInt32 InPassOrdinal,
-                                                                                      const FRenderTextureViewRef &InTargetView,
-                                                                                      const FRenderExtent3D &InTargetExtent,
-                                                                                      const ERenderLoadOp InLoadOp,
-                                                                                      const FRenderPassBody &InBody ) noexcept
+Lumen::FRenderExtensionExpected
+Lumen::FRenderCompiledFrameAdapter::RecordPassScope ( IRenderPassEncoder &InEncoder,
+                                                      const UInt32 InPassOrdinal,
+                                                      const FRenderTextureViewRef &InTargetView,
+                                                      const FRenderExtent3D &InTargetExtent,
+                                                      const ERenderLoadOp InLoadOp,
+                                                      const FRenderPassBody &InBody,
+                                                      const TOptional<FRenderDepthAttachment> &InDepth ) noexcept
 {
     FRenderPassEncoderAdapter *const Adapter               = dynamic_cast<FRenderPassEncoderAdapter *>( &InEncoder );
     const FRenderTextureViewObject *const TargetViewObject = AsOpaque<FRenderTextureViewObject>( InTargetView );
@@ -85,6 +128,20 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPassSc
     RHI::IRHICommandList &CommandList = Adapter->GetCommandList();
 
     /**
+     * INFO: Describe the attachments first: a refused one leaves the command list untouched.
+     */
+
+    RHI::FRHIRenderingDesc RenderingDesc;
+    SetRenderingTarget( RenderingDesc, TargetViewObject->View,
+                        { InTargetExtent.Width, InTargetExtent.Height, InTargetExtent.Depth },
+                        { .Color = { 0.0F, 0.0F, 0.0F, 1.0F } } );
+    LUMEN_EXPECT_INTO( RenderingDesc.ColorAttachments.front().LoadOp, ToRHI( InLoadOp ) );
+    if ( InDepth )
+    {
+        LUMEN_EXPECT_INTO( RenderingDesc.DepthStencilAttachment, MakeDepthAttachment( *InDepth, InTargetExtent ) );
+    }
+
+    /**
      * INFO: Record pre-pass transitions.
      */
 
@@ -94,14 +151,6 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPassSc
      * INFO: Begin rendering.
      */
 
-    RHI::FRHIRenderingDesc RenderingDesc;
-    RenderingDesc.Area = RHI::FRHIRect2D{ 0, 0, InTargetExtent.Width, InTargetExtent.Height };
-    RHI::FRHIRenderingAttachment Attachment;
-    Attachment.View       = TargetViewObject->View;
-    Attachment.LoadOp     = InLoadOp == ERenderLoadOp::Load ? RHI::ERHIRenderingLoadOp::Load : RHI::ERHIRenderingLoadOp::Clear;
-    Attachment.StoreOp    = RHI::ERHIRenderingStoreOp::Store;
-    Attachment.ClearValue = RHI::FRHIColorClearValue{ .Color = { 0.0F, 0.0F, 0.0F, 1.0F } };
-    RenderingDesc.ColorAttachments.push_back( Attachment );
     const RHI::FRHIExpected BeginResult = CommandList.BeginRendering( RenderingDesc );
     if ( not BeginResult ) [[unlikely]]
     {
@@ -122,15 +171,12 @@ Lumen::FRenderExtensionExpected Lumen::FRenderCompiledFrameAdapter::RecordPassSc
     LUMEN_TRY( RecordTransitions( CommandList, ERenderTransitionRecordPoint::AfterPass, InPassOrdinal ) );
 
     /**
-     * INFO: Queue texture state transitions.
+     * INFO: The next frame starts from the states this graph ends in.
      */
 
-    Algo::ForEach( Imports, [&] ( const TSharedPtr<FRenderTextureObject> &Texture )
+    Algo::ForEach( Imports, [&] ( const FRenderPendingState &Import )
     {
-        const Bool bIsTarget               = Texture == TargetViewObject->Texture;
-        const RHI::ERHIResourceState Final = bIsTarget ? RHI::ERHIResourceState::Present : RHI::ERHIResourceState::ShaderResource;
-
-        Host.QueueState( Texture, Final );
+        Host.QueueState( Import.Texture, Import.State );
     } );
 
     return {};

@@ -68,10 +68,23 @@ void Lumen::FRenderer::Join () noexcept
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::FRenderer::RequestTechnique ( const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestTechnique ( const ERenderTechnique InTechnique ) noexcept
 {
-    return Session->RequestTechnique( InTechnique, InPathTracing );
+    return Session->RequestTechnique( InTechnique );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderer::RequestSettings ( const FRenderSettings &InSettings ) noexcept
+{
+    return Session->RequestSettings( InSettings );
+}
+
+/* */
+
+Lumen::FRenderSettings Lumen::FRenderer::GetSettings () const noexcept
+{
+    return Session->GetSettings();
 }
 
 /* */

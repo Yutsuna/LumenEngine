@@ -261,27 +261,32 @@ void SkipBufferAccessQualifiers ( const Lumen::FStringView InSource,
  * Public
  */
 
-Lumen::FStringView Lumen::FShaderReflectionParser::FindKernelName ( const FStringView InSource ) noexcept
+Lumen::TVector<Lumen::FStringView> Lumen::FShaderReflectionParser::FindPragmaNames ( const FStringView InSource,
+                                                                                     const FStringView InDirective ) noexcept
 {
     /**
      * INFO: The driver ignores a pragma it does not know, so the declaration costs nothing in the compiled
      *       program. The directive must open its line: a mention inside a comment does not declare anything.
      */
 
-    constexpr FStringView Directive{ "#pragma lumen_kernel" };
-    USize Cursor = InSource.find( Directive );
+    TVector<FStringView> Names;
+    USize Cursor = InSource.find( InDirective );
     while ( Cursor != FStringView::npos )
     {
         const Bool bOpensLine = Cursor == 0U or InSource[Cursor - 1U] == '\n';
-        USize Offset          = Cursor + Directive.size();
+        USize Offset          = Cursor + InDirective.size();
         if ( bOpensLine and Offset < InSource.size() and ( InSource[Offset] == ' ' or InSource[Offset] == '\t' ) )
         {
-            Offset = SkipWhitespace( InSource, Offset );
-            return ReadIdentifier( InSource, Offset );
+            Offset                 = SkipWhitespace( InSource, Offset );
+            const FStringView Name = ReadIdentifier( InSource, Offset );
+            if ( not Name.empty() )
+            {
+                Names.push_back( Name );
+            }
         }
-        Cursor = InSource.find( Directive, Offset );
+        Cursor = InSource.find( InDirective, Offset );
     }
-    return {};
+    return Names;
 }
 
 /* */
@@ -511,6 +516,17 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::ReflectUniformBlock 
 
 /* */
 
+Lumen::FShaderSourceLocation Lumen::FShaderReflectionParser::Locate ( const FStringView InSource,
+                                                                      const FLayoutDeclaration &InDeclaration,
+                                                                      const FShaderLineMap &InLineMap,
+                                                                      FScanState &InOutState ) noexcept
+{
+    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
+    return InLineMap.Resolve( InOutState.OutputLine );
+}
+
+/* */
+
 Lumen::FShaderCompileStatus
 Lumen::FShaderReflectionParser::ReflectStorageBuffer ( const FStringView InSource,
                                                        const USize InBrace,
@@ -527,8 +543,7 @@ Lumen::FShaderReflectionParser::ReflectStorageBuffer ( const FStringView InSourc
         return MakeUnexpected( MakeShaderError( EShaderIssueCode::ReflectionFailed, "Unterminated GLSL storage buffer block." ) );
     }
 
-    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
-    const FShaderSourceLocation Location = InLineMap.Resolve( InOutState.OutputLine );
+    const FShaderSourceLocation Location = Locate( InSource, InDeclaration, InLineMap, InOutState );
     LUMEN_TRY( RecordShaderStorageBufferBinding( InDeclaration.Type, InDeclaration.Slot, InDeclaration.bReadOnly, Location,
                                                  InFlags, OutResources, OutDiagnostics ) );
 
@@ -549,8 +564,7 @@ Lumen::FShaderReflectionParser::ReflectStorageImage ( const FStringView InName,
                                                       FShaderResourceTable &OutResources,
                                                       TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept
 {
-    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
-    const FShaderSourceLocation Location = InLineMap.Resolve( InOutState.OutputLine );
+    const FShaderSourceLocation Location = Locate( InSource, InDeclaration, InLineMap, InOutState );
 
     LUMEN_TRY( RecordShaderStorageImageBinding( InName, InDeclaration.Slot, InDeclaration.bReadOnly, Location, InFlags,
                                                 OutResources, OutDiagnostics ) );
@@ -568,8 +582,7 @@ Lumen::FShaderCompileStatus Lumen::FShaderReflectionParser::ReflectSampler ( con
                                                                              FShaderResourceTable &OutResources,
                                                                              TVector<FShaderDiagnostic> &OutDiagnostics ) noexcept
 {
-    AdvanceLine( InSource, InDeclaration.Position, InOutState.LineCursor, InOutState.OutputLine );
-    const FShaderSourceLocation Location = InLineMap.Resolve( InOutState.OutputLine );
+    const FShaderSourceLocation Location = Locate( InSource, InDeclaration, InLineMap, InOutState );
 
     LUMEN_TRY( RecordShaderSamplerBinding( InName, InDeclaration.Slot, Location, InFlags, OutResources, OutDiagnostics ) );
     return {};

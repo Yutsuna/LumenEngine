@@ -77,7 +77,8 @@ PackagedResourceExtensions = ','.join(['.glsl', '.vert', '.frag', '.comp', '.ttf
 #                       beside every target and test binary, so a loader search root holding
 #                       that tree resolves <Lumen/...> includes by filesystem.
 #   Private/**/<PackagedResourceExtensions> = self: packaged structured (path relative to Private/ preserved) beside
-#                       the owning module's targets/tests only.
+#                       the owning module's targets/tests only; those of a game go in its own `<Name>.resources`
+#                       directory, so that no other game of the build tree finds them.
 # No module declares shader files and no consumer assumes a flat basename: the stages consume
 # the two global dicts below (relative path -> file); collisions are configure errors.
 ExportedPackagedShaders = {}
@@ -105,6 +106,7 @@ foreach Definition : ModuleDefinitions
 
     PrivateDirName = Definition.get('Private', 'Private')
     PrivatePath = ModuleDir / PrivateDirName
+    PrivatePackageDir = Definition.get('Type', '') == 'Game' ? Definition.get('Name') + ModuleResourceDirSuffix : ''
     if FileSystem.is_dir(PrivatePath)
         ScanResult = run_command(PythonInterpreter, SourceGlobber, PrivatePath, PrivatePath, PackagedResourceExtensions, check : false)
         if ScanResult.returncode() != 0
@@ -113,10 +115,11 @@ foreach Definition : ModuleDefinitions
         foreach RelPath : ScanResult.stdout().strip().split('\n')
             RelPath = RelPath.strip()
             if RelPath != ''
-                if PrivatePackagedShaders.has_key(RelPath)
-                    error('Conflicting private packaged shaders for @0@: @1@ and @2@.'.format(RelPath, PrivatePackagedShaders.get(RelPath).full_path(), ModuleDir / PrivateDirName / RelPath))
+                PackagedPath = PrivatePackageDir / RelPath
+                if PrivatePackagedShaders.has_key(PackagedPath)
+                    error('Conflicting private packaged shaders for @0@: @1@ and @2@.'.format(PackagedPath, PrivatePackagedShaders.get(PackagedPath).full_path(), ModuleDir / PrivateDirName / RelPath))
                 endif
-                PrivatePackagedShaders += { RelPath : files(FileSystem.relative_to(ModuleDir / PrivateDirName / RelPath, meson.current_source_dir()))[0] }
+                PrivatePackagedShaders += { PackagedPath : files(FileSystem.relative_to(ModuleDir / PrivateDirName / RelPath, meson.current_source_dir()))[0] }
             endif
         endforeach
     endif

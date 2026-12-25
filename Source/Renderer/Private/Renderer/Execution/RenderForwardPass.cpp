@@ -16,16 +16,17 @@
 #include <RHI/Pipelines/RHIPipelineLayoutDesc.hpp>
 #include <RHI/Pipelines/RHIPrimitiveTopology.hpp>
 #include <RHI/Pipelines/RHIVertexLayout.hpp>
-#include <RHI/Shaders/RHIShaderDesc.hpp>
-#include <RHI/Types/RHIShaderFormat.hpp>
 #include <RHI/Types/RHIShaderStage.hpp>
 
 #include <Logging/Logger.hpp>
 
+#include <Renderer/Backend/RenderRHIConversion.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderForwardPass.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
 #include <Renderer/Frame/RenderAssetRegistry.hpp>
+#include <Renderer/Frame/RenderSceneDepth.hpp>
+#include <Renderer/Lighting/CameraParams.hpp>
 
 /**
  * Private
@@ -45,14 +46,6 @@ LUMEN_LOG_DEFINE_CATEGORY( LogRenderForwardPass, "RenderForwardPass" );
 Lumen::TExpected<Lumen::FRenderForwardPass, Lumen::FRendererError>
 Lumen::FRenderForwardPass::Create ( RHI::IRHIDevice &InDevice, const FRenderShaderSet &InShaders ) noexcept
 {
-    if ( InShaders.InlineConstantBytes < FRenderShaderSet::ForwardPassInlineConstantBytes ) [[unlikely]]
-    {
-        FString Message = "Shader set must provide at least ";
-        Message += ToString( static_cast<UInt64>( FRenderShaderSet::ForwardPassInlineConstantBytes ) );
-        Message += " inline-constant bytes (view, projection and world).";
-        return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
-    }
-
     /**
      * INFO: The session set becomes the pinned default cache entry, built eagerly so an
      *       invalid default still fails creation here; material entries build lazily.
@@ -60,7 +53,7 @@ Lumen::FRenderForwardPass::Create ( RHI::IRHIDevice &InDevice, const FRenderShad
 
     const TSharedPtr<const FRenderShaderSet> DefaultShaderSet = MakeShared<const FRenderShaderSet>( InShaders );
     FRenderForwardPass Pass( DefaultShaderSet );
-    LUMEN_TRY( Pass.GetOrCreatePipeline( InDevice, DefaultShaderSet, ERenderCullMode::Back, true ) );
+    LUMEN_TRY( Pass.GetOrCreatePipeline( InDevice, DefaultShaderSet, ERenderCullMode::Back, false, true ) );
     return Pass;
 }
 
@@ -70,7 +63,8 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError>
 Lumen::FRenderForwardPass::Record ( RHI::IRHICommandList &InCommandList,
                                     RHI::IRHIDevice &InDevice,
                                     const FRenderFrameInput &InFrame,
-                                    const FRendererAssets &InAssets ) noexcept
+                                    const FRendererAssets &InAssets,
+                                    const TSharedPtr<RHI::IRHITextureView> &InSceneDepth ) noexcept
 {
     /**
      * INFO: Resolve the target barrier plan once, then emit begin, draws, and end in order.
@@ -80,8 +74,8 @@ Lumen::FRenderForwardPass::Record ( RHI::IRHICommandList &InCommandList,
      */
 
     LUMEN_EXPECT( Plan, BarrierCache.GetOrResolve( InFrame.Texture ) );
-    LUMEN_TRY( BeginPass( InCommandList, InFrame, *Plan ) );
-    LUMEN_EXPECT( DrawCount, RecordVisibleProxies( InCommandList, InDevice, InFrame, InAssets ) );
+    LUMEN_TRY( BeginPass( InCommandList, InFrame, *Plan, InSceneDepth ) );
+    LUMEN_EXPECT( DrawCount, RecordVisibleProxies( InCommandList, InDevice, InFrame, InAssets, InSceneDepth.IsValid() ) );
     LUMEN_TRY( EndPass( InCommandList, *Plan ) );
     return DrawCount;
 }
@@ -113,7 +107,7 @@ void Lumen::FRenderForwardPass::EvictUnused ( const FRendererAssets &InAssets ) 
         }
 
         Bool bLive = false;
-        for ( const FRenderMaterialAsset &Material : InAssets.GetMaterials() )
+        for ( const FRenderMaterialAssetDesc &Material : InAssets.GetMaterials() )
         {
             if ( Material.Shaders.Get() == Entry.Key.ShaderSet and Material.Cull == Entry.Key.Cull )
             {
@@ -140,72 +134,6 @@ Lumen::FRenderForwardPass::FRenderForwardPass ( TSharedPtr<const FRenderShaderSe
 
 /* */
 
-Lumen::RHI::ERHIShaderFormat Lumen::FRenderForwardPass::ToRHIShaderFormat ( const ERenderShaderFormat InFormat ) noexcept
-{
-    switch ( InFormat )
-    {
-    case ERenderShaderFormat::Source:
-        return RHI::ERHIShaderFormat::Source;
-    case ERenderShaderFormat::Bytecode:
-        return RHI::ERHIShaderFormat::PortableBytecode;
-    case ERenderShaderFormat::Null:
-    default:
-        return RHI::ERHIShaderFormat::Null;
-    }
-}
-
-/* */
-
-Lumen::RHI::ERHICullMode Lumen::FRenderForwardPass::ToRHICullMode ( const ERenderCullMode InCull ) noexcept
-{
-    switch ( InCull )
-    {
-    case ERenderCullMode::None:
-        return RHI::ERHICullMode::None;
-    case ERenderCullMode::Front:
-        return RHI::ERHICullMode::Front;
-    case ERenderCullMode::Back:
-        return RHI::ERHICullMode::Back;
-    default:
-        return RHI::ERHICullMode::Back;
-    }
-}
-
-/* */
-
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIShader>, Lumen::FRendererError>
-Lumen::FRenderForwardPass::CreateShader ( RHI::IRHIDevice &InDevice,
-                                          const RHI::ERHIShaderStage InStage,
-                                          const FString &InEntryPoint,
-                                          const TSpan<const Byte> InBytecode,
-                                          const FRenderShaderSet &InShaders ) noexcept
-{
-    /**
-     * INFO: Seed the reflection with the inline-constant size declared by the shader set.
-     */
-
-    RHI::FRHIShaderReflection Reflection = {};
-    Reflection.InlineConstantBytes       = InShaders.InlineConstantBytes;
-
-    RHI::FRHIShaderDesc Desc = {
-        .Bytecode = InBytecode,
-
-        .Stage      = InStage,
-        .EntryPoint = InEntryPoint,
-        .Format     = ToRHIShaderFormat( InShaders.Format ),
-        .Reflection = std::move( Reflection ),
-    };
-
-    /**
-     * INFO: Ask the device to create the stage shader from the assembled description.
-     */
-
-    LUMEN_EXPECT( Shader, InDevice.CreateShader( Desc ) );
-    return Shader;
-}
-
-/* */
-
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout>, Lumen::FRendererError>
 Lumen::FRenderForwardPass::CreatePipelineLayout ( RHI::IRHIDevice &InDevice, const UInt32 InInlineConstantBytes ) noexcept
 {
@@ -225,37 +153,34 @@ Lumen::FRenderForwardPass::CreatePipelineLayout ( RHI::IRHIDevice &InDevice, con
 
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipeline>, Lumen::FRendererError>
 Lumen::FRenderForwardPass::CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
-                                                    const TSharedRef<RHI::IRHIShader> &InVertexShader,
-                                                    const TSharedRef<RHI::IRHIShader> &InPixelShader,
-                                                    const TSharedRef<RHI::IRHIPipelineLayout> &InLayout,
-                                                    const ERenderCullMode InCull ) noexcept
+                                                    const FRenderShaderSet &InShaders,
+                                                    const ERenderCullMode InCull,
+                                                    const Bool bInSceneDepth ) noexcept
 {
     /**
      * INFO: Describe the fixed forward pipeline: one vertex buffer, triangle list, one color
      *       format, authored culling, and an explicit counter-clockwise front face.
      */
 
+    LUMEN_EXPECT( Stages, CreateRHIGraphicsStages( InDevice, InShaders ) );
+    LUMEN_EXPECT( Layout, CreatePipelineLayout( InDevice, InShaders.InlineConstantBytes ) );
+
+    constexpr ERenderGeometryAttribute VertexInput[] = { ERenderGeometryAttribute::Position, ERenderGeometryAttribute::Color };
+
     RHI::FRHIGraphicsPipelineDesc PipelineDesc;
-    PipelineDesc.VertexShader = InVertexShader;
-    PipelineDesc.PixelShader  = InPixelShader;
-    PipelineDesc.Layout       = InLayout;
-    PipelineDesc.VertexLayout.Buffers.push_back( { .Slot   = 0U,
-                                                   .Stride = static_cast<UInt32>( sizeof( FRenderGeometryVertex ) ),
-                                                   .Rate   = RHI::ERHIVertexInputRate::Vertex } );
-    PipelineDesc.VertexLayout.Attributes.push_back(
-        { .Location   = 0U,
-          .BufferSlot = 0U,
-          .Format     = RHI::ERHIFormat::RGB32Float,
-          .Offset     = static_cast<UInt32>( offsetof( FRenderGeometryVertex, Position ) ) } );
-    PipelineDesc.VertexLayout.Attributes.push_back(
-        { .Location   = 1U,
-          .BufferSlot = 0U,
-          .Format     = RHI::ERHIFormat::RGB32Float,
-          .Offset     = static_cast<UInt32>( offsetof( FRenderGeometryVertex, Color ) ) } );
+    PipelineDesc.VertexShader         = std::move( Stages.Vertex );
+    PipelineDesc.PixelShader          = std::move( Stages.Pixel );
+    PipelineDesc.Layout               = std::move( Layout );
+    PipelineDesc.VertexLayout         = MakeGeometryVertexLayout( VertexInput );
     PipelineDesc.Topology             = RHI::ERHIPrimitiveTopology::TriangleList;
-    PipelineDesc.Rasterizer.Cull      = ToRHICullMode( InCull );
     PipelineDesc.Rasterizer.FrontFace = RHI::ERHIFrontFace::CounterClockwise;
+    LUMEN_EXPECT_INTO( PipelineDesc.Rasterizer.Cull, ToRHI( InCull ) );
     PipelineDesc.ColorFormats.push_back( RHI::ERHIFormat::RGBA8Unorm );
+    if ( bInSceneDepth )
+    {
+        LUMEN_EXPECT_INTO( PipelineDesc.DepthStencil, ToRHI( SceneDepthState ) );
+        LUMEN_EXPECT_INTO( PipelineDesc.DepthStencilFormat, ToRHI( SceneDepthState.Format ) );
+    }
 
     LUMEN_EXPECT( CreatedPipeline, InDevice.CreateGraphicsPipeline( PipelineDesc ) );
     return CreatedPipeline;
@@ -267,15 +192,15 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIPipeline>, Lumen::FRendererEr
 Lumen::FRenderForwardPass::GetOrCreatePipeline ( RHI::IRHIDevice &InDevice,
                                                  const TSharedPtr<const FRenderShaderSet> &InShaderSet,
                                                  const ERenderCullMode InCull,
+                                                 const Bool bSceneDepth,
                                                  const Bool bPinned ) noexcept
 {
     /**
-     * INFO: Cache hit by (set identity, culling). On a miss, build both stages, the layout
-     *       and the pipeline, then retain every object in the entry so the cached pipeline
-     *       outlives the stack frame that created it.
+     * INFO: Cache hit by (set identity, culling). A pipeline retains its stages and its layout; the entry retains the
+     *       shader set, whose identity is the key.
      */
 
-    const FForwardPipelineKey Key{ .ShaderSet = InShaderSet.Get(), .Cull = InCull };
+    const FForwardPipelineKey Key{ .ShaderSet = InShaderSet.Get(), .Cull = InCull, .bSceneDepth = bSceneDepth };
     for ( FForwardPipelineEntry &Entry : PipelineCache )
     {
         if ( Entry.Key == Key )
@@ -296,49 +221,27 @@ Lumen::FRenderForwardPass::GetOrCreatePipeline ( RHI::IRHIDevice &InDevice,
         return RendererFailure( ERendererError::InvalidDesc, std::move( Message ) );
     }
 
-    const TSpan<const Byte> VertexBytecode = { InShaderSet->VertexBytecode.data(), InShaderSet->VertexBytecode.size() };
-    const TSpan<const Byte> PixelBytecode  = { InShaderSet->PixelBytecode.data(), InShaderSet->PixelBytecode.size() };
-
-    LUMEN_EXPECT( VertexShader, CreateShader( InDevice, RHI::ERHIShaderStage::Vertex, InShaderSet->VertexEntryPoint,
-                                              VertexBytecode, *InShaderSet ) );
-    LUMEN_EXPECT( PixelShader, CreateShader( InDevice, RHI::ERHIShaderStage::Pixel, InShaderSet->PixelEntryPoint, PixelBytecode,
-                                             *InShaderSet ) );
-    LUMEN_EXPECT( Layout, CreatePipelineLayout( InDevice, InShaderSet->InlineConstantBytes ) );
-    LUMEN_EXPECT( CreatedPipeline, CreateGraphicsPipeline( InDevice, VertexShader, PixelShader, Layout, InCull ) );
-
-    PipelineCache.push_back( FForwardPipelineEntry{ .Key          = Key,
-                                                    .ShaderSet    = InShaderSet,
-                                                    .bPinned      = bPinned,
-                                                    .VertexShader = VertexShader,
-                                                    .PixelShader  = PixelShader,
-                                                    .Layout       = Layout,
-                                                    .Pipeline     = CreatedPipeline } );
+    LUMEN_EXPECT( CreatedPipeline, CreateGraphicsPipeline( InDevice, *InShaderSet, InCull, bSceneDepth ) );
+    PipelineCache.push_back(
+        FForwardPipelineEntry{ .Key = Key, .ShaderSet = InShaderSet, .bPinned = bPinned, .Pipeline = CreatedPipeline } );
     return CreatedPipeline;
 }
 
 /* */
 
-Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
+Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteCameraInlineConstants ( const FRenderCameraRecord &InCamera,
                                                                                  RHI::IRHICommandList &InCommandList ) noexcept
 {
-    namespace Maths = Lumen::Maths;
-
     /**
-     * INFO: Fall back to identity matrices when no camera is active.
+     * INFO: The shaders receive the device projection: applied as is, the one of a camera would lose the near half of its
+     *       clip space. View and projection fill the bytes that precede World; the layout offsets are pinned by
+     *       FForwardInlineConstants, never restated as magic numbers here.
      */
 
-    const Maths::FMat4x4f ViewMatrix = InCamera != nullptr ? InCamera->View : Maths::FMat4x4f::Identity();
-    const Maths::FMat4x4f Projection = InCamera != nullptr ? InCamera->Projection : Maths::FMat4x4f::Identity();
-
-    /**
-     * INFO: Pack view then projection into the bytes preceding World; the layout offsets are
-     *       pinned by FForwardInlineConstants, never restated as magic numbers here.
-     */
-
-    const FForwardInlineConstants Constants{ ViewMatrix, Projection, Maths::FMat4x4f::Identity() };
-    const TSpan<const Byte> CameraBytes{ reinterpret_cast<const Byte *>( &Constants ),
-                                         static_cast<USize>( offsetof( FForwardInlineConstants, World ) ) };
-    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U, CameraBytes );
+    const FForwardInlineConstants Constants{ InCamera.View, ToDeviceProjection( InCamera.Projection ),
+                                             Maths::FMat4x4f::Identity() };
+    return InCommandList.SetInlineConstants( RHI::ERHIShaderStage::AllGraphics, 0U,
+                                             AsBytes( &Constants, 1ULL ).first( offsetof( FForwardInlineConstants, World ) ) );
 }
 
 /* */
@@ -358,8 +261,11 @@ Lumen::RHI::FRHIExpected Lumen::FRenderForwardPass::WriteWorldInlineConstants ( 
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::BeginPass (
-    RHI::IRHICommandList &InCommandList, const FRenderFrameInput &InFrame, const FRenderBarrierCache::FPlan &InPlan ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderForwardPass::BeginPass ( RHI::IRHICommandList &InCommandList,
+                                       const FRenderFrameInput &InFrame,
+                                       const FRenderBarrierCache::FPlan &InPlan,
+                                       const TSharedPtr<RHI::IRHITextureView> &InSceneDepth ) noexcept
 {
     /**
      * INFO: Record the target barriers scheduled before the pass.
@@ -375,6 +281,13 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderForwardPass::BeginPa
      */
 
     SetRenderingTarget( RenderingDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
+    RenderingDesc.DepthStencilAttachment = {};
+    if ( InSceneDepth.IsValid() )
+    {
+        RenderingDesc.ColorAttachments.front().LoadOp   = RHI::ERHIRenderingLoadOp::Load;
+        RenderingDesc.DepthStencilAttachment.View       = InSceneDepth;
+        RenderingDesc.DepthStencilAttachment.ClearValue = RHI::FRHIDepthStencilClearValue{ .Depth = SceneDepthClear };
+    }
     LUMEN_TRY( InCommandList.BeginRendering( RenderingDesc ) );
     return {};
 }
@@ -385,7 +298,8 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
     ( RHI::IRHICommandList &InCommandList,
       RHI::IRHIDevice &InDevice,
       const FRenderFrameInput &InFrame,
-      const FRendererAssets &InAssets ) noexcept
+      const FRendererAssets &InAssets,
+      const Bool bInSceneDepth ) noexcept
 {
     /**
      * INFO: Draw visible proxies, resolving geometry and material separately. A missing
@@ -396,38 +310,37 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
 
     UInt32 DrawCount                       = 0U;
     const RHI::IRHIPipeline *BoundPipeline = nullptr;
-    const FRenderCameraRecord *Camera      = InFrame.Snapshot.FindActiveCamera();
+    const FRenderCameraRecord Camera       = Lighting::ResolveCamera( InFrame.Snapshot );
 
     for ( const FRenderProxyEntry &Proxy : InAssets.GetEntries() )
     {
-        if ( not HasAnyFlags( Proxy.Flags, ERenderMeshFlags::Visible ) )
+        LUMEN_EXPECT( Transform, ResolveVisibleTransform( InFrame.Snapshot, Proxy ) );
+        if ( not Transform )
         {
             continue;
         }
-
-        const FRenderGeometryAsset *Asset = InAssets.FindAsset( Proxy.GeometryId );
-        if ( Asset == nullptr ) [[unlikely]]
-        {
-            if ( not LastMissingGeometry or *LastMissingGeometry != Proxy.GeometryId )
-            {
-                LastMissingGeometry.Emplace( Proxy.GeometryId );
-                LUMEN_LOG_WARNING( LogRenderForwardPass, "Visible proxy references unregistered geometry asset {}: draw skipped.",
-                                   ToString( Proxy.GeometryId.GetValue() ) );
-            }
-            continue;
-        }
-        if ( LastMissingGeometry and *LastMissingGeometry == Proxy.GeometryId )
-        {
-            LastMissingGeometry.Reset();
-        }
-
-        const FRenderMaterialAsset *Material = InAssets.FindMaterial( Proxy.MaterialId );
 
         /**
-         * INFO: A surface material carries data, not shaders. Under Raster it deliberately uses the
-         *       pinned session-default pipeline (no BaseColor tint yet); its authored culling is
-         *       ignored until a raster constant path exists. Without this branch the null shader
-         *       set would be dereferenced by GetOrCreatePipeline.
+         * INFO: Over a drawn scene only the materials that bring shaders are left to draw.
+         */
+
+        const FRenderMaterialAssetDesc *Material = InAssets.FindMaterial( Proxy.MaterialId );
+        if ( bInSceneDepth and ( Material == nullptr or not Material->Shaders.IsValid() ) )
+        {
+            continue;
+        }
+
+        const FRenderGeometryAsset *const Asset = DrawnGeometry.Find( InAssets, Proxy );
+        if ( Asset == nullptr ) [[unlikely]]
+        {
+            continue;
+        }
+
+        /**
+         * INFO: A surface material carries data, not shaders. Without raster programs it uses the
+         *       pinned session-default pipeline, with no BaseColor tint and no authored culling.
+         *       Without this branch the null shader set would be dereferenced by GetOrCreatePipeline. That key,
+         *       (default set, Back), is a guaranteed cache hit: no pipeline is created for a surface.
          */
 
         const Bool bSurfaceMaterial = Material != nullptr and not Material->Shaders.IsValid();
@@ -479,24 +392,7 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
             continue;
         }
 
-        /**
-         * INFO: The synced proxy index addresses this frame's snapshot; a missing transform is
-         *       an internal inconsistency, reported instead of drawing at the origin.
-         */
-
-        const TOptional<FRenderTransformRecord> Transform = InFrame.Snapshot.GetTransform( Proxy.TransformIndex );
-        if ( not Transform or Transform->ProxyId != Proxy.ProxyId ) [[unlikely]]
-        {
-            return RendererFailure( ERendererError::GraphFailed, "A visible proxy has no transform in the current snapshot." );
-        }
-
-        /**
-         * INFO: A surface resolves to the pinned (default set, Back) key, a guaranteed cache hit:
-         *       no pipeline is created and no null shader set is ever dereferenced.
-         */
-
-        LUMEN_EXPECT( Pipeline, bSurfaceMaterial ? GetOrCreatePipeline( InDevice, DefaultShaderSet, ERenderCullMode::Back, false )
-                                                 : GetOrCreatePipeline( InDevice, ShaderSet, Cull, false ) );
+        LUMEN_EXPECT( Pipeline, GetOrCreatePipeline( InDevice, ShaderSet, Cull, bInSceneDepth, false ) );
         if ( Pipeline.Get() != BoundPipeline )
         {
             LUMEN_TRY( InCommandList.SetPipeline( Pipeline ) );
@@ -505,14 +401,7 @@ Lumen::TExpected<Lumen::UInt32, Lumen::FRendererError> Lumen::FRenderForwardPass
         }
 
         LUMEN_TRY( WriteWorldInlineConstants( Transform->WorldTransform, InCommandList ) );
-
-        /**
-         * INFO: Bind the geometry buffers and issue an indexed draw for the asset.
-         */
-
-        LUMEN_TRY( InCommandList.SetVertexBuffer( 0U, Asset->VertexBuffer, 0U ) );
-        LUMEN_TRY( InCommandList.SetIndexBuffer( Asset->IndexBuffer, 0U, Asset->IndexFormat ) );
-        LUMEN_TRY( InCommandList.DrawIndexed( { .IndexCount = Asset->IndexCount } ) );
+        LUMEN_TRY( RecordGeometryDraw( InCommandList, *Asset ) );
         ++DrawCount;
     }
     return DrawCount;

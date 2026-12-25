@@ -7,6 +7,7 @@
 #define LUMEN_PT_SCENE_HIT_GLSL
 
 #include <Lumen/Core/Math.glsl>
+#include <Lumen/Geometry/HitPoint.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 
 /**
@@ -25,19 +26,6 @@ struct FHit
     uint TriangleIndex;
     vec2 Barycentric;
     bool bFound;
-};
-
-/**
- * @struct FHitPoint
- * @brief Shading point. Both normals are oriented against the incoming ray.
- */
-struct FHitPoint
-{
-    vec3 Position;        /**< World-space position of the hit point. */
-    vec3 GeometricNormal; /**< Decides sidedness and ray offsets. */
-    vec3 ShadingNormal;   /**< Interpolated, smooth shading normal, drives the BSDF. */
-    uint SurfaceIndex;    /**< Index of the surface that was hit. */
-    bool bFrontFace;      /**< Wether that orientation was already the outward one. */
 };
 
 /* */

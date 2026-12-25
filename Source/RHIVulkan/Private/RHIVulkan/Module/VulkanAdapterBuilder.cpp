@@ -9,6 +9,7 @@
 
 #include <RHI/Types/RHIHash.hpp>
 
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -165,6 +166,8 @@ void PopulateLimits ( Lumen::RHIVulkan::FVulkanAdapter &InAdapter,
     InAdapter.Info.Limits.MaxTextureDimension3D   = InLimits.maxImageDimension3D;
     InAdapter.Info.Limits.MaxTextureArrayLayers   = InLimits.maxImageArrayLayers;
     InAdapter.Info.Limits.MaxColorAttachments     = InLimits.maxColorAttachments;
+    InAdapter.Info.Limits.MaxColorSamples         = std::bit_floor( InLimits.framebufferColorSampleCounts );
+    InAdapter.Info.Limits.MaxDepthSamples         = std::bit_floor( InLimits.framebufferDepthSampleCounts );
     InAdapter.Info.Limits.MaxBindingSets          = InLimits.maxBoundDescriptorSets;
     InAdapter.Info.Limits.MaxDescriptorsPerSet    = MaxValue( 1U, SafePerSetDescriptors );
     InAdapter.Info.Limits.MaxInlineConstantBytes  = InLimits.maxPushConstantsSize;

@@ -39,8 +39,8 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> RequestRender ( UInt64 InFrameIndex ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestResize ( const FRenderExtent3D &InExtent ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestEnvironmentUpdate ( const FRenderEnvironment &InEnvironment ) noexcept;
-    [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique,
-                                                                     const FPathTracingDesc &InPathTracing ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestTechnique ( ERenderTechnique InTechnique ) noexcept;
+    [[nodiscard]] TExpected<void, FRendererError> RequestSettings ( const FRenderSettings &InSettings ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestAddPostFeature ( FRenderPostFeature InFeature ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestRemovePostFeature ( FStringView InName ) noexcept;
 
@@ -63,6 +63,7 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> RequestReleaseGeometry ( FRenderGeometryId InId ) noexcept;
     [[nodiscard]] TExpected<void, FRendererError> RequestReleaseMaterial ( FRenderMaterialId InId ) noexcept;
     [[nodiscard]] TVector<FRenderAssetFailure> DrainAssetFailures () noexcept;
+    [[nodiscard]] FRenderSettings GetSettings () noexcept;
     [[nodiscard]] TOptional<TSpan<const Byte>> GetReadbackData () const noexcept;
     [[nodiscard]] const FRenderFrameStatus &GetStatus () const noexcept;
     [[nodiscard]] const TOptional<FRendererError> &GetLastError () const noexcept;
@@ -95,7 +96,9 @@ private:
      *          when a switch needs one.
      */
     ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
-    Bool bHasCustomFeature                 = false;
+    /** Samples per pixel the device can rasterize, color and depth alike: the most MSAA may be asked for. */
+    UInt32 MaxSampleCount  = 1U;
+    Bool bHasCustomFeature = false;
     FRenderPathTracingShaderSet PathTracingShaders;
 
     TOptional<FRenderFrameLoop> Loop;
@@ -124,6 +127,7 @@ private:
         ReleaseMaterial,
         EnvironmentUpdate,
         TechniqueChange,
+        SettingsChange,
         AddPostFeature,
         RemovePostFeature,
         TestSkyOverride,
@@ -136,24 +140,23 @@ private:
     struct FAssetInboxItem final
     {
         EAssetInboxKind Kind = EAssetInboxKind::CreateGeometry;
-        FRenderGeometryId GeometryId{};
-        FRenderMaterialId MaterialId{};
-        TVector<Maths::FVec3f> Positions;
-        TVector<Maths::FVec3f> Colors;
-        TVector<Maths::FVec3f> Normals;
-        TVector<UInt32> Indices;
-        TSharedPtr<const FRenderShaderSet> Shaders;
-        TOptional<FSurfaceDesc> Surface{};
-        ERenderCullMode Cull = ERenderCullMode::Back;
+        FOwnedGeometry Geometry{};           /**< Only its id to release it. */
+        FRenderMaterialAssetDesc Material{}; /**< Only its id to release it. */
         FRenderEnvironment Environment{};
         ERenderTechnique Technique = ERenderTechnique::Raster;
-        FPathTracingDesc PathTracing{};
+        FRenderSettings Settings{};
         TOptional<Maths::FVec3f> SkyOverride{};
         FRenderPostFeature PostFeature{};
     };
 
+    /** @return CapabilityUnsupported, naming the maximum, when MSAA asks for more samples than the device has. */
+    [[nodiscard]] TExpected<void, FRendererError> CheckSampleCount ( const FRenderSettings &InSettings ) const noexcept;
+
     [[nodiscard]] TExpected<void, FRendererError> PublishAssetItem ( FAssetInboxItem InItem ) noexcept;
     void DrainAssetInbox ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Accepted settings go back to those in effect, unless others were requested after InRefused. */
+    void RestoreSettings ( const FRenderSettings &InRefused ) noexcept;
     void SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
     /**
@@ -164,6 +167,9 @@ private:
     HAL::FPlatformMutex AssetMutex;
     TVector<FAssetInboxItem> AssetInbox;
     TVector<FRenderAssetFailure> AssetFailures;
+
+    /** @brief Settings last accepted, guarded by AssetMutex; the loop holds the ones in effect. */
+    FRenderSettings AcceptedSettings{};
 };
 
 /**

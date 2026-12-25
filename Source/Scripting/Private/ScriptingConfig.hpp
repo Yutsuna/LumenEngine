@@ -21,7 +21,7 @@ namespace Scripting
      * @struct FScriptingConfig
      * @brief Settings of the scripting provider, set with `--PluginConfigs.Scripting.<Field>=<value>`.
      * @details A path left empty is resolved against the directory of the executable, where the build packages the
-     *          engine content.
+     *          engine content; the mods against the resource directory of the game, which no other game reads.
      */
     struct FScriptingConfig final
     {
@@ -32,7 +32,7 @@ namespace Scripting
         /** The language of the console's own context (`lua`, `run`), when no mod is attached: a registered language name. */
         FString ConsoleLanguage = "Lua";
 
-        /** Directories holding one sub-directory per mod; new mods go in the first. Empty: `<exe>/Mods`. */
+        /** Directories holding one sub-directory per mod; new mods go in the first. Empty: `<Game>.resources/Mods`. */
         TVector<FString> ModRoots;
 
         FString ModTemplateDirectory; /**< What `Mod.New` copies. Empty: `<exe>/Lumen/ModTemplate`. */

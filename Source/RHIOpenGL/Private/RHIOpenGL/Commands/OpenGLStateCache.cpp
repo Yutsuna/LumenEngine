@@ -7,12 +7,20 @@
 
 #include <Algo/Find.hpp>
 
+#include <RHIOpenGL/Types/OpenGLStateMapping.hpp>
+
 /**
  * Private
  */
 
 namespace
 {
+
+/** No GL object has this name, and zero would mean that nothing is bound. */
+constexpr Lumen::RHIOpenGL::GLuint UnknownObject = ~0U;
+
+/** Every stencil format has eight bits: they are all compared and all written. */
+constexpr Lumen::UInt32 StencilValueMask = 0xFFU;
 
 /** @return The GL blend factor of a portable one. */
 constexpr Lumen::RHIOpenGL::GLenum ToGLBlendFactor ( const Lumen::RHI::ERHIBlendFactor InFactor ) noexcept
@@ -58,6 +66,50 @@ constexpr Lumen::RHIOpenGL::GLenum ToGLBlendEquation ( const Lumen::RHI::ERHIBle
 
 /* */
 
+/** @return The GL polygon mode of a portable fill mode. */
+constexpr Lumen::RHIOpenGL::GLenum ToGLPolygonMode ( const Lumen::RHI::ERHIFillMode InFill ) noexcept
+{
+    switch ( InFill )
+    {
+    case Lumen::RHI::ERHIFillMode::Solid:
+        return Lumen::RHIOpenGL::GlFill;
+    case Lumen::RHI::ERHIFillMode::Wireframe:
+        return Lumen::RHIOpenGL::GlLine;
+    case Lumen::RHI::ERHIFillMode::Point:
+        return Lumen::RHIOpenGL::GlPoint;
+    }
+    return Lumen::RHIOpenGL::GlFill;
+}
+
+/* */
+
+/** @return The GL stencil operation of a portable one. */
+constexpr Lumen::RHIOpenGL::GLenum ToGLStencilOp ( const Lumen::RHI::ERHIStencilOp InOp ) noexcept
+{
+    switch ( InOp )
+    {
+    case Lumen::RHI::ERHIStencilOp::Keep:
+        return Lumen::RHIOpenGL::GlKeep;
+    case Lumen::RHI::ERHIStencilOp::Zero:
+        return Lumen::RHIOpenGL::GlZero;
+    case Lumen::RHI::ERHIStencilOp::Replace:
+        return Lumen::RHIOpenGL::GlReplace;
+    case Lumen::RHI::ERHIStencilOp::IncrementClamp:
+        return Lumen::RHIOpenGL::GlIncrement;
+    case Lumen::RHI::ERHIStencilOp::DecrementClamp:
+        return Lumen::RHIOpenGL::GlDecrement;
+    case Lumen::RHI::ERHIStencilOp::Invert:
+        return Lumen::RHIOpenGL::GlInvert;
+    case Lumen::RHI::ERHIStencilOp::IncrementWrap:
+        return Lumen::RHIOpenGL::GlIncrementWrap;
+    case Lumen::RHI::ERHIStencilOp::DecrementWrap:
+        return Lumen::RHIOpenGL::GlDecrementWrap;
+    }
+    return Lumen::RHIOpenGL::GlKeep;
+}
+
+/* */
+
 /** @return Whether InMask writes the channel of rank InChannel (red is zero). */
 constexpr Lumen::RHIOpenGL::GLboolean WritesChannel ( const Lumen::UInt8 InMask, const Lumen::UInt32 InChannel ) noexcept
 {
@@ -78,6 +130,20 @@ Lumen::RHIOpenGL::FOpenGLStateCache::FOpenGLStateCache ( const FGLDispatchTable 
 /* */
 
 Lumen::RHIOpenGL::FOpenGLStateCache::~FOpenGLStateCache () noexcept = default;
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::ForgetBindings () noexcept
+{
+    CurrentProgram     = UnknownObject;
+    CurrentVertexArray = UnknownObject;
+    for ( TArray<GLuint, 32U> &Buffers : BoundBuffers )
+    {
+        Buffers.fill( UnknownObject );
+    }
+    BoundTextures.fill( UnknownObject );
+    BoundSamplers.fill( UnknownObject );
+}
 
 /* */
 
@@ -211,6 +277,19 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetViewport ( const Int32 InX,
 
 /* */
 
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetDepthRange ( const Float32 InMinimum, const Float32 InMaximum ) noexcept
+{
+    if ( CurrentDepthRange[0] == InMinimum and CurrentDepthRange[1] == InMaximum )
+    {
+        return;
+    }
+    Dispatch.DepthRangef( InMinimum, InMaximum );
+    CurrentDepthRange[0] = InMinimum;
+    CurrentDepthRange[1] = InMaximum;
+}
+
+/* */
+
 void Lumen::RHIOpenGL::FOpenGLStateCache::SetScissor (
     const Bool InbEnabled, const Int32 InX, const Int32 InY, const GLsizei InWidth, const GLsizei InHeight ) noexcept
 {
@@ -292,32 +371,95 @@ void Lumen::RHIOpenGL::FOpenGLStateCache::SetEnabled ( const GLenum InCapability
 
 /* */
 
-void Lumen::RHIOpenGL::FOpenGLStateCache::SetCullFace ( const GLenum InMode ) noexcept
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetRasterizer ( const RHI::FRHIRasterizerState &InRasterizer ) noexcept
 {
-    if ( CurrentCullMode == InMode )
+    SetEnabled( GlCullFace, InRasterizer.Cull != RHI::ERHICullMode::None );
+    if ( InRasterizer.Cull != RHI::ERHICullMode::None )
     {
-        return;
+        SetCullFace( InRasterizer.Cull == RHI::ERHICullMode::Front ? GlFront : GlBack );
     }
-    if ( Dispatch.CullFace != nullptr )
-    {
-        Dispatch.CullFace( InMode );
-    }
-    CurrentCullMode = InMode;
+    SetFrontFace( InRasterizer.FrontFace == RHI::ERHIFrontFace::Clockwise ? GlCw : GlCcw );
+    SetPolygonMode( ToGLPolygonMode( InRasterizer.Fill ) );
+    SetEnabled( GlDepthClamp, not InRasterizer.bDepthClip );
+    SetDepthBias( InRasterizer.DepthBiasConstant, InRasterizer.DepthBiasSlope );
 }
 
 /* */
 
-void Lumen::RHIOpenGL::FOpenGLStateCache::SetFrontFace ( const GLenum InMode ) noexcept
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetDepthBias ( const Float32 InConstant, const Float32 InSlope ) noexcept
 {
-    if ( CurrentFrontFace == InMode )
+    const Bool bBiased = InConstant != 0.0F or InSlope != 0.0F;
+    SetEnabled( GlPolygonOffsetFill, bBiased );
+    SetEnabled( GlPolygonOffsetLine, bBiased );
+    SetEnabled( GlPolygonOffsetPoint, bBiased );
+    if ( not bBiased or ( CurrentDepthBias[0] == InConstant and CurrentDepthBias[1] == InSlope ) )
     {
         return;
     }
-    if ( Dispatch.FrontFace != nullptr )
+    Dispatch.PolygonOffset( InSlope, InConstant );
+    CurrentDepthBias[0] = InConstant;
+    CurrentDepthBias[1] = InSlope;
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetDepthStencil ( const RHI::FRHIDepthStencilState &InDepthStencil ) noexcept
+{
+    SetEnabled( GlDepthTest, InDepthStencil.bDepthTest );
+    SetEnabled( GlStencilTest, InDepthStencil.bStencilTest );
+    SetDepthWrite( InDepthStencil.bDepthWrite );
+    if ( CurrentDepthStencil.DepthCompare != InDepthStencil.DepthCompare )
     {
-        Dispatch.FrontFace( InMode );
+        Dispatch.DepthFunc( MapOpenGLCompareFunction( InDepthStencil.DepthCompare ) );
+        CurrentDepthStencil.DepthCompare = InDepthStencil.DepthCompare;
     }
-    CurrentFrontFace = InMode;
+
+    constexpr UInt32 InitialReference = 0U;
+    SetStencilFace( GlFront, CurrentDepthStencil.Front, InDepthStencil.Front, InitialReference );
+    SetStencilFace( GlBack, CurrentDepthStencil.Back, InDepthStencil.Back, InitialReference );
+    CurrentStencilReference = InitialReference;
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetStencilReference ( const UInt32 InReference ) noexcept
+{
+    SetStencilFace( GlFront, CurrentDepthStencil.Front, CurrentDepthStencil.Front, InReference );
+    SetStencilFace( GlBack, CurrentDepthStencil.Back, CurrentDepthStencil.Back, InReference );
+    CurrentStencilReference = InReference;
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetDepthWrite ( const Bool InbEnabled ) noexcept
+{
+    if ( CurrentDepthStencil.bDepthWrite == InbEnabled )
+    {
+        return;
+    }
+    Dispatch.DepthMask( static_cast<GLboolean>( InbEnabled ) );
+    CurrentDepthStencil.bDepthWrite = InbEnabled;
+}
+
+/* */
+
+Lumen::Bool Lumen::RHIOpenGL::FOpenGLStateCache::IsDepthWritten () const noexcept
+{
+    return CurrentDepthStencil.bDepthWrite;
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetMultisample ( const RHI::FRHIMultisampleState &InMultisample ) noexcept
+{
+    constexpr UInt32 EverySample = RHI::FRHIMultisampleState{}.SampleMask;
+    SetEnabled( GlSampleAlphaToCoverage, InMultisample.bAlphaToCoverage );
+    SetEnabled( GlSampleMask, InMultisample.SampleMask != EverySample );
+    if ( CurrentSampleMask != InMultisample.SampleMask )
+    {
+        Dispatch.SampleMaski( 0U, InMultisample.SampleMask );
+        CurrentSampleMask = InMultisample.SampleMask;
+    }
 }
 
 /* */
@@ -392,4 +534,67 @@ Lumen::TOptional<Lumen::USize> Lumen::RHIOpenGL::FOpenGLStateCache::GetTargetInd
     default:
         return {};
     }
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetCullFace ( const GLenum InMode ) noexcept
+{
+    if ( CurrentCullMode == InMode )
+    {
+        return;
+    }
+    if ( Dispatch.CullFace != nullptr )
+    {
+        Dispatch.CullFace( InMode );
+    }
+    CurrentCullMode = InMode;
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetFrontFace ( const GLenum InMode ) noexcept
+{
+    if ( CurrentFrontFace == InMode )
+    {
+        return;
+    }
+    if ( Dispatch.FrontFace != nullptr )
+    {
+        Dispatch.FrontFace( InMode );
+    }
+    CurrentFrontFace = InMode;
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetPolygonMode ( const GLenum InMode ) noexcept
+{
+    if ( CurrentPolygonMode == InMode )
+    {
+        return;
+    }
+    Dispatch.PolygonMode( GlFrontAndBack, InMode );
+    CurrentPolygonMode = InMode;
+}
+
+/* */
+
+void Lumen::RHIOpenGL::FOpenGLStateCache::SetStencilFace ( const GLenum InFace,
+                                                           RHI::FRHIStencilState &InOutCurrent,
+                                                           const RHI::FRHIStencilState &InStencil,
+                                                           const UInt32 InReference ) noexcept
+{
+    if ( InOutCurrent.Compare != InStencil.Compare or CurrentStencilReference != InReference )
+    {
+        Dispatch.StencilFuncSeparate( InFace, MapOpenGLCompareFunction( InStencil.Compare ),
+                                      static_cast<GLint>( InReference & StencilValueMask ), StencilValueMask );
+    }
+    if ( InOutCurrent.FailOp != InStencil.FailOp or InOutCurrent.DepthFailOp != InStencil.DepthFailOp or
+         InOutCurrent.PassOp != InStencil.PassOp )
+    {
+        Dispatch.StencilOpSeparate( InFace, ToGLStencilOp( InStencil.FailOp ), ToGLStencilOp( InStencil.DepthFailOp ),
+                                    ToGLStencilOp( InStencil.PassOp ) );
+    }
+    InOutCurrent = InStencil;
 }

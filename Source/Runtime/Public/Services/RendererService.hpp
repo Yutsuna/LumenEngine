@@ -12,12 +12,14 @@
 
 #include <Maths/Vec.hpp>
 #include <Memory/SharedPtr.hpp>
+#include <Parser/ParserPatch.hpp>
 #include <String/StringView.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
 
 #include <Renderer/Execution/RenderFeature.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Frame/RenderAssetTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 
@@ -77,7 +79,9 @@ struct RUNTIME_EXPORT FRenderSessionDesc
     FWorldHandle World;
     TSharedPtr<IRenderFeature> Feature{};
     ERenderTechnique Technique = ERenderTechnique::Raster;
-    FPathTracingDesc PathTracing{};
+
+    /** Settings the session starts with, whole; empty = the configured ones (`FRenderingConfig::Settings`). */
+    TOptional<FRenderSettings> Settings{};
 
     /**
      * Techniques the session may switch to while it runs (`Renderer.SetTechnique`); `Technique` is always
@@ -87,7 +91,7 @@ struct RUNTIME_EXPORT FRenderSessionDesc
      */
     ERenderTechniqueMask AllowedTechniques = ERenderTechniqueMask::None;
 
-    /** @return InvalidDesc when the technique or the allowed mask is undefined or the integrator budget leaves its range. */
+    /** @return InvalidDesc when the technique or the allowed mask is undefined or a setting leaves its range. */
     [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
 };
 
@@ -109,22 +113,18 @@ struct RUNTIME_EXPORT FRenderPostFeatureDesc final
 
 /**
  * @struct FRenderTechniqueRequest
- * @brief Payload of Renderer.SetTechnique: the technique to run and the integrator budget it uses.
- * @details The budget only matters to path tracing. Requesting the technique already running is not a
- *          no-op for path tracing: a changed budget restarts the accumulation.
+ * @brief Payload of Renderer.SetTechnique: the technique to run, with the settings of the session.
  */
 struct RUNTIME_EXPORT FRenderTechniqueRequest final
 {
     ERenderTechnique Technique = ERenderTechnique::Raster;
-    FPathTracingDesc PathTracing{};
 };
 
 /**
  * @struct FRenderTechniqueState
  * @brief Payload of Renderer.TechniqueChanged: the technique in effect and what the session allows.
  * @details The technique is the render thread's (`FRenderFrameStatus::Technique`), so it lags a request by
- *          a frame; `PathTracing` is the budget last accepted, kept while raster runs so a later switch
- *          reuses it. With no session open only `bSessionOpen` (false) is meaningful.
+ *          a frame. With no session open only `bSessionOpen` (false) is meaningful.
  */
 struct RUNTIME_EXPORT FRenderTechniqueState final
 {
@@ -132,7 +132,6 @@ struct RUNTIME_EXPORT FRenderTechniqueState final
     ERenderTechnique Technique = ERenderTechnique::Raster;
     Bool bAllowsRaster         = false;
     Bool bAllowsPathTracing    = false;
-    FPathTracingDesc PathTracing{};
 
     /** @return Whether the open session may run InTechnique. */
     [[nodiscard]] constexpr Bool Allows ( const ERenderTechnique InTechnique ) const noexcept
@@ -152,7 +151,38 @@ struct FRenderTechniqueQuery final
     /* */
 };
 
+/**
+ * @struct FRenderSettingsQuery
+ * @brief Payload of Renderer.GetSettings.
+ */
+struct FRenderSettingsQuery final
+{
+    /* */
+};
+
+/**
+ * @struct FRenderSettingsState
+ * @brief What Renderer.GetSettings answers: the requested settings, and what the renderer applies of them.
+ */
+struct FRenderSettingsState final : FRenderSettings
+{
+    /**
+     * Anti-aliasing of the last rendered image: AntiAliasing.Method where the technique can apply it, else None. It lags a
+     * change by a frame, is None before the first one, and SetSettings ignores it.
+     */
+    EAntiAliasingMethod ActiveAntiAliasing = EAntiAliasingMethod::None;
+
+    friend constexpr Bool operator==( const FRenderSettingsState &, const FRenderSettingsState & ) noexcept = default;
+};
+
+/**
+ * Payload of Renderer.SetSettings: only the settings it names change. It is read against what GetSettings answers, so that
+ * the whole of an answer can be given back.
+ */
+using FRenderSettingsPatch = Parser::TPatch<FRenderSettingsState>;
+
 using FSetTechniqueResult = TExpected<FRenderTechniqueState, FRendererError>;
+using FSetSettingsResult  = TExpected<FRenderSettings, FRendererError>;
 
 /**
  * @class FRenderSession
@@ -334,11 +364,35 @@ namespace Topics
         };
 
         /**
-         * @brief Technique in effect, published when it or the accepted budget changes, and with
-         *        `bSessionOpen` false when the session closes.
+         * @brief Technique in effect, published when it changes, and with `bSessionOpen` false when the session closes.
          */
         inline constexpr Runtime::TBusEventTopic<FRenderTechniqueState> TechniqueChanged{
             .Name      = "Renderer.TechniqueChanged",
+            .Retention = Runtime::EBusTopicRetention::Latest,
+        };
+
+        /** @brief Returns the settings of the open session, or the configured ones when none is open. */
+        inline constexpr Runtime::TBusRequestTopic<FRenderSettingsQuery, FRenderSettingsState> GetSettings{
+            .Name = "Renderer.GetSettings",
+        };
+
+        /**
+         * @brief Changes the settings of the open session it names, and keeps the others.
+         * @details The provider validates the whole result synchronously and returns it, or refuses it naming the setting
+         *          and its range. It shows from the next frame, and lasts across technique switches until the session closes.
+         */
+        inline constexpr Runtime::TBusRequestTopic<FRenderSettingsPatch, FSetSettingsResult> SetSettings{
+            .Name = "Renderer.SetSettings",
+        };
+
+        /**
+         * @brief The requested settings GetSettings returns, published when a session opens and each time they change
+         *        afterwards.
+         * @details It also changes when the session closes, back to the configured settings, and when the render thread
+         *          could not apply a request, back to the previous ones (AssetFailed carries the reason).
+         */
+        inline constexpr Runtime::TBusEventTopic<FRenderSettings> SettingsChanged{
+            .Name      = "Renderer.SettingsChanged",
             .Retention = Runtime::EBusTopicRetention::Latest,
         };
 

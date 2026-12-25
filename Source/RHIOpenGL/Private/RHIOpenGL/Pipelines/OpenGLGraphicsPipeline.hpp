@@ -61,6 +61,9 @@ namespace RHIOpenGL
         /** @return The cached vertex array object for this pipeline's vertex layout. */
         [[nodiscard]] GLuint GetVertexArray () const noexcept;
 
+        /** @return The native primitive every draw of this pipeline assembles. */
+        [[nodiscard]] GLenum GetTopology () const noexcept;
+
         /** @return The immutable creation descriptor, including dynamic state flags. */
         [[nodiscard]] const RHI::FRHIGraphicsPipelineDesc &GetDesc () const noexcept;
 
@@ -74,6 +77,7 @@ namespace RHIOpenGL
         RHI::FRHIGraphicsPipelineDesc Desc;
         GLuint Program     = 0U;
         GLuint VertexArray = 0U;
+        GLenum Topology    = GlTriangles;
         RHI::FRHIPipelineCompatibility Compatibility;
         FOpenGLVAOCache VAOCache;
     };

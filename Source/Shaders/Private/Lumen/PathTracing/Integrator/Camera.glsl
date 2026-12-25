@@ -6,6 +6,8 @@
 #ifndef LUMEN_PT_INTEGRATOR_CAMERA_GLSL
 #define LUMEN_PT_INTEGRATOR_CAMERA_GLSL
 
+#include <Lumen/Camera/Footprint.glsl>
+#include <Lumen/Camera/Rays.glsl>
 #include <Lumen/Core/Constants.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
@@ -29,10 +31,11 @@ struct FPixelDirections
 
 /**
  * @brief Whether one ray stands for the whole of its pixel, as opposed to a still view, which averages thousands.
+ * @details That is a moving view: it reuses a history that another camera or another light left.
  */
 bool ShowsSingleRays ()
 {
-    return ( Frame.Slots.Flags & ( LUMEN_PT_SLOTS_SETTLED | LUMEN_PT_SLOTS_COMPLETE ) ) == 0u;
+    return ( Frame.Slots.Flags & LUMEN_PT_SLOTS_SETTLED ) == 0u && Frame.History.HistoryCount != 0u;
 }
 
 /* */
@@ -53,17 +56,7 @@ vec2 PrimaryRayOffset ( inout FRng InOutRng )
     {
         return Random;
     }
-    return vec2( ( Frame.Integrator.SampleIndex * MovingOffsetStep ) >> 8u ) * ( 1.0 / 16777216.0 );
-}
-
-/* */
-
-/**
- * @brief Width of a pixel, in world units, on a plane one unit away from the camera and facing it.
- */
-float PixelFootprint ()
-{
-    return 2.0 * Frame.Camera.TanHalfFovY / Frame.Resolve.InternalExtent.y;
+    return HashToUnitFloat2( Frame.Integrator.SampleIndex * MovingOffsetStep );
 }
 
 /* */
@@ -74,22 +67,6 @@ float PixelFootprint ()
 float PrimaryConeAngle ()
 {
     return ShowsSingleRays() ? PixelFootprint() : 0.0;
-}
-
-/* */
-
-/**
- * @brief Direction through a continuous pixel position whose component along the camera axis is one.
- * @param InPixelPosition Position in pixels, origin at the lower-left corner, (0.5, 0.5) being the centre of the
- *        first pixel.
- */
-vec3 CameraDepthDirection ( const vec2 InPixelPosition, const vec3 InForward, const vec3 InRight )
-{
-    const vec3 Up         = cross( InRight, InForward );
-    const vec2 Ndc        = ( InPixelPosition / Frame.Resolve.InternalExtent ) * 2.0 - 1.0;
-    const vec3 Horizontal = InRight * ( Ndc.x * Frame.Camera.AspectRatio );
-    const vec3 Vertical   = Up * Ndc.y;
-    return InForward + ( Horizontal + Vertical ) * Frame.Camera.TanHalfFovY;
 }
 
 /* */
@@ -129,6 +106,30 @@ FRay GeneratePrimaryRay ( const vec2 InPixelPosition )
 {
     const vec3 Direction = normalize( CameraDepthDirection( InPixelPosition, Frame.Camera.Forward, Frame.Camera.Right ) );
     return MakeRay( Frame.Camera.Position, Direction, Frame.Integrator.RayEpsilon, LUMEN_FAR_DISTANCE );
+}
+
+/* */
+
+/**
+ * @brief Jittered primary ray of a pixel for the current sample index, drawn from InOutRng; OutJitter receives the
+ *        sub-pixel offset drawn. Every kernel that works on a pixel's primary ray draws it through this call from
+ *        the same seed so they all follow the same ray.
+ */
+FRay GenerateSamplePrimaryRay ( const ivec2 InPixel, inout FRng InOutRng, out vec2 OutJitter )
+{
+    OutJitter = PrimaryRayOffset( InOutRng );
+    return GeneratePrimaryRay( vec2( InPixel ) + OutJitter );
+}
+
+/* */
+
+/**
+ * @brief Same jittered primary ray of a pixel when the caller does not need the sub-pixel offset.
+ */
+FRay GenerateSamplePrimaryRay ( const ivec2 InPixel, inout FRng InOutRng )
+{
+    vec2 UnusedJitter;
+    return GenerateSamplePrimaryRay( InPixel, InOutRng, UnusedJitter );
 }
 
 /* */

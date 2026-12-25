@@ -37,7 +37,7 @@ enum class ERenderShaderFormat : UInt8
 struct RENDERER_EXPORT FForwardInlineConstants final
 {
     Maths::FMat4x4f View;
-    Maths::FMat4x4f Projection;
+    Maths::FMat4x4f Projection; /**< Of the device: the projection of the camera through ToDeviceProjection. */
     Maths::FMat4x4f World;
 };
 
@@ -68,6 +68,9 @@ struct RENDERER_EXPORT FRenderShaderSet final
     FString PixelEntryPoint    = "main";
     ERenderShaderFormat Format = ERenderShaderFormat::Null;
     UInt32 InlineConstantBytes = ForwardPassInlineConstantBytes;
+
+    /** @brief True when both stages carry bytecode. */
+    [[nodiscard]] Bool IsComplete () const noexcept;
 };
 
 /**
@@ -92,7 +95,7 @@ enum class EPathTracingKernel : UInt8
  */
 struct RENDERER_EXPORT FRenderPathTracingShaderSet final
 {
-    static constexpr UInt32 ExpectedInlineConstantBytes = 480U;
+    static constexpr UInt32 ExpectedInlineConstantBytes = 496U;
     static constexpr UInt32 ExpectedSceneBufferCount    = 6U;
     /** Texture units and image units every stage draws its bindings from; a stage may use fewer. */
     static constexpr UInt32 SampledTextureCount = 4U;
@@ -109,6 +112,74 @@ struct RENDERER_EXPORT FRenderPathTracingShaderSet final
     TVector<UInt32> SceneBufferSlots;
 
     /** @brief Whether every stage holds bytecode. */
+    [[nodiscard]] Bool IsComplete () const noexcept;
+};
+
+/**
+ * @enum ERenderRasterProgram
+ * @brief Graphics programs of the raster technique.
+ * @details Both stages of a program declare it with `#pragma lumen_program <Name>`, where Name is the enumerator. A
+ *          stage shared by several programs declares each of them.
+ */
+enum class ERenderRasterProgram : UInt8
+{
+    CloudNoise = 0U, /**< Bakes one period of the cloud noise. */
+    SkyIrradiance,   /**< Bakes the average sky radiance around every normal. */
+    Shadow,          /**< Writes the depth the sun sees: one shadow map per cascade. */
+    Surface,         /**< Draws the opaque surfaces in linear radiance. */
+    Sky,             /**< Draws the sky where no surface was. */
+    Display,         /**< Shows the linear radiance of the scene, the same way as the path tracer. */
+    ResolveSamples,  /**< Averages the samples of the multisampled scene (MSAA). */
+    Taa,             /**< Averages the scene with the images before it (TAA). */
+    Fxaa,            /**< Smooths the edges of the displayed image (FXAA), of either technique. */
+    EmitterLights,   /**< Writes the lights the emissive surfaces stand for into a texture the surfaces read. */
+    Refraction,      /**< Draws, through glass, the sky bent by it where nothing opaque lies behind. */
+    Transmission,    /**< Tints what a glass surface lets through. */
+    CloudShadow,     /**< Bakes the shadow of the clouds on the ground, blended over the one before. */
+    Count,
+};
+
+/**
+ * @struct FRenderRasterProgramContract
+ * @brief What the stages of one raster program must declare for the renderer to drive it.
+ */
+struct FRenderRasterProgramContract final
+{
+    UInt32 InlineConstantBytes  = 0U; /**< Exact size of the frame block, `LumenRasterFrame` in GLSL. */
+    UInt32 SampledTextureCount  = 0U; /**< Texture units the stages draw from; a stage may use fewer. */
+    UInt32 VertexAttributeCount = 0U; /**< Most vertex attributes the vertex stage may read. */
+};
+
+/**
+ * @struct FRenderRasterShaderSet
+ * @brief Compiled programs of the raster technique.
+ */
+struct RENDERER_EXPORT FRenderRasterShaderSet final
+{
+    static constexpr USize ProgramCount = static_cast<USize>( ERenderRasterProgram::Count );
+    /** Size of the frame block every raster program declares. */
+    static constexpr UInt32 FrameBlockBytes = 512U;
+    /** Contract of each program, indexed by ERenderRasterProgram. */
+    static constexpr TArray<FRenderRasterProgramContract, ProgramCount> ProgramContracts{ {
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 1U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 5U, .VertexAttributeCount = 2U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 2U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 2U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 4U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 0U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 2U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 0U, .VertexAttributeCount = 2U },
+        { .InlineConstantBytes = FrameBlockBytes, .SampledTextureCount = 1U, .VertexAttributeCount = 0U },
+    } };
+
+    /** Shaders of each program, indexed by ERenderRasterProgram. */
+    TArray<FRenderShaderSet, ProgramCount> Programs{};
+
+    /** @brief Whether every stage of every program holds bytecode. */
     [[nodiscard]] Bool IsComplete () const noexcept;
 };
 

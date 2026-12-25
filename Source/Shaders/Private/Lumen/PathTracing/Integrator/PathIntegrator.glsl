@@ -11,15 +11,13 @@
 #include <Lumen/Geometry/Ray.glsl>
 #include <Lumen/Random/Pcg.glsl>
 
+#include <Lumen/Lighting/LightSample.glsl>
+#include <Lumen/Lighting/Sky.glsl>
+#include <Lumen/Material/Bsdf.glsl>
+#include <Lumen/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Integrator/Camera.glsl>
 #include <Lumen/PathTracing/Integrator/DirectLighting.glsl>
 #include <Lumen/PathTracing/Integrator/PrimarySurface.glsl>
-#include <Lumen/PathTracing/Lighting/EmissiveLights.glsl>
-#include <Lumen/PathTracing/Lighting/LightSample.glsl>
-#include <Lumen/PathTracing/Lighting/Sky.glsl>
-#include <Lumen/PathTracing/Lighting/Sun.glsl>
-#include <Lumen/PathTracing/Material/Bsdf.glsl>
-#include <Lumen/PathTracing/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Scene/Bvh.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
@@ -29,13 +27,6 @@
  */
 const float RussianRouletteMinSurvival = 0.05;
 const float RussianRouletteMaxSurvival = 1.0;
-
-/**
- * Path regularization: once a path has scattered off a rough lobe, every glossy lobe it meets afterwards is at
- * least this rough (alpha). Light that only a sharp reflection seen from a rough surface could find would
- * otherwise be found by chance, a few paths in a million, each of them a firefly.
- */
-const float PathRegularizationAlpha = 0.1;
 
 /**
  * @struct FFirstHit
@@ -61,7 +52,7 @@ struct FPath
     vec3 NextDirection;
     float ScatterPdf;    /**< Density of the direction the current ray was sampled with. */
     int LightCandidates; /**< Emitter points the vertex the current ray left compared (EmitterCandidateCount). */
-    float AlphaFloor;    /**< PathRegularizationAlpha once the path has scattered off a rough lobe. */
+    float AlphaFloor;    /**< Least roughness of the lobes met from here on (ShadeVertex). */
     uint Bounce;
     bool bContinues;
     bool bScatterLightSampled; /**< The vertex the current ray left also sampled the lights (LightHitWeight). */
@@ -76,9 +67,13 @@ struct FPath
  */
 vec3 ClampIndirectContribution ( const vec3 InContribution, const uint InBounce )
 {
-    if ( InBounce == 0u || !IsFinite( InContribution ) )
+    if ( !IsFinite( InContribution ) )
     {
-        return IsFinite( InContribution ) ? InContribution : vec3( 0.0 );
+        return vec3( 0.0 );
+    }
+    if ( InBounce == 0u )
+    {
+        return InContribution;
     }
     const float ContributionLuminance = Luminance( InContribution );
     if ( ContributionLuminance > Frame.Integrator.MaxRadiance )
@@ -198,7 +193,12 @@ bool ShadeVertex ( inout FPath InOutPath,
         InOutPath.bAnyLightSampled     = InOutPath.bAnyLightSampled || bLightSampled;
         if ( InOutPath.bScatterLightSampled )
         {
-            InOutPath.AlphaFloor = max( InOutPath.AlphaFloor, PathRegularizationAlpha );
+            /**
+             * INFO: Path regularization: once a path has scattered off a rough lobe, every glossy lobe it meets afterwards
+             *       is at least this rough. Light that only a sharp reflection seen from a rough surface could find would
+             *       otherwise be found by chance, a few paths in a million, each of them a firefly.
+             */
+            InOutPath.AlphaFloor = max( InOutPath.AlphaFloor, Frame.Sampling.Regularization );
         }
         InOutPath.NextOrigin    = OffsetRayOrigin( Point, Bsdf.Direction );
         InOutPath.NextDirection = Bsdf.Direction;

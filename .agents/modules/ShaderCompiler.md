@@ -58,17 +58,30 @@ assembler consumes `IRenderFeatureHost`.
   contracted instance/binding/size and equal sizes; `ReconcileProgramOutputs` then builds the
   `FRenderShaderSet`. The result registers under `FindShaderSet` / `FindDependencies` like any
   generic program. The scan, the per-stage compile (`CompileStages`), the graphics-set registration
-  (`RegisterGraphicsSet`, shared with `LoadProgram`) and the inline-block check
-  (`DescribeInlineBlockViolation`, shared with `ValidatePathTracingShaderProgram`) are the single
-  implementation the path tracing loader also uses; only its kernels and its sampler/image/scene-buffer contract stay
-  specific.
+  (`RegisterGraphicsSet`, shared with `LoadProgram`) are the single implementation every loader uses.
   Directory enumeration and existence checks go through the injected `IFileSystem`, so tests run on
   `FMemoryFileSystem`.
+- `LoadRasterShaderSet` compiles every program of Renderer's `ERenderRasterProgram` from one directory
+  (`FRasterProgramDesc`, default `Lumen/Raster/Programs`). A stage declares the program it belongs to with
+  `#pragma lumen_program <Name>` (the enumerator), one line each, so a stage such as the fullscreen vertex stage may
+  serve several. Every program needs exactly one vertex and one pixel stage; a stage without a program, an unknown
+  name, a repeated or absent program and a compute stage are errors that name the cause.
+  `ValidateRasterShaderProgram` checks entry points, the `LumenRasterFrame` block (instance `Frame`, binding 0, exact
+  size; a stage that reads nothing declares none, at least one declares it), sampler units, the absence of storage
+  images and buffers and the vertex attribute count against `FRenderRasterShaderSet::ProgramContracts`. The set
+  registers under `FindRasterShaderSet` with merged `FindDependencies`, only when every program is valid. Roles of
+  both directory-scanned sets are matched to enumerators by reflection: no name list is written by hand.
+- `ShaderStageContract` (private) holds the checks the four validators (forward, directory, raster, path tracing) share:
+  `ValidateStageEntryPoint`, `ValidateStageInlineBlock` (name, instance, binding, minimum size) and `ValidateStageSlots`.
+  Each takes the `FShaderProgramSubject` the message opens with (`Raster shader program 'Taa': ...`), so every refusal names its
+  program and its stage. A new kind of program uses these and adds only what is its own.
 - `LoadPathTracingShaderSet` compiles the engine's path tracing program (fullscreen vertex, present pixel and one
-  compute stage per `EPathTracingKernel`) from a declarative `FPathTracingProgramDesc`: stages come from `StageFiles`
-  or are scanned under `ProgramsDirectory`, and are classified by compiled stage and, for compute, by the kernel they
-  declare with `#pragma lumen_kernel <Name>` — zero shader filenames in consumer C++. An unknown, missing or repeated
-  kernel is an error that names it. Each stage is compiled through `FShaderCompiler` (include expansion, define
+  compute stage per `EPathTracingKernel`) from a declarative `FPathTracingProgramDesc`: stages are scanned under
+  `ProgramsDirectory` and classified by compiled stage and, for compute, by the kernel they declare with
+  `#pragma lumen_kernel <Name>`: no shader filename in consumer C++. An unknown, missing or repeated kernel is an error
+  that names it. The defaults of `FPathTracingProgramDesc` and `FRasterProgramDesc` are the programs the engine packages,
+  so `LoadPathTracingShaderSet()` and `LoadRasterShaderSet()` take no argument; the description of a test changes the
+  directory. Sizes and counts are not fields: they are the constants of Renderer's contract. Each stage is compiled through `FShaderCompiler` (include expansion, define
   prelude, reflection), then `ValidatePathTracingShaderProgram` pins the contract against Renderer's public constants
   (`FRenderPathTracingShaderSet`: entry points, one shared inline block named `LumenPathTracingFrame` instanced
   `Frame` at binding 0 sized at least `ExpectedInlineConstantBytes`, `ExpectedSceneBufferCount` storage buffers in the

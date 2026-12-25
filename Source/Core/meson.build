@@ -27,4 +27,5 @@ ModuleDefinition = {
     'Tests' : 'Tests',
     'Depends' : [],
     'ExternalDeps' : CoreExternalDependencies,
+    'ExtraCppArgs' : ['-DLUMEN_RESOURCE_DIRECTORY_SUFFIX="@0@"'.format(ModuleResourceDirSuffix)],
 }

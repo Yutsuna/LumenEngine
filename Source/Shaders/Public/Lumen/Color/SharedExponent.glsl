@@ -8,6 +8,8 @@
 #ifndef LUMEN_COLOR_SHARED_EXPONENT_GLSL
 #define LUMEN_COLOR_SHARED_EXPONENT_GLSL
 
+#include <Lumen/Core/Math.glsl>
+
 /**
  * 60-bit format
  * Bit layout of the returned uvec2:
@@ -41,10 +43,11 @@ const uint SharedExponent18MaskExp    = 0x3Fu; /** 6 bits */
  *
  */
 
-const int SharedExponent9Min       = -15;
-const int SharedExponent9Bits      = 9;
-const uint SharedExponent9Limit    = 511u;    /**< 2^9 - 1 */
-const float SharedExponent9Largest = 65408.0; /**< 511 * 2^7 */
+const int SharedExponent9Min         = -15;
+const int SharedExponent9MaxExponent = 16; /**< 65408 = 511 * 2^7 lies in [2^15, 2^16) */
+const int SharedExponent9Bits        = 9;
+const uint SharedExponent9Limit      = 511u;    /**< 2^9 - 1 */
+const float SharedExponent9Largest   = 65408.0; /**< 511 * 2^7 */
 
 /** Bit positions inside the packed uint. */
 const uint SharedExponent9ShiftG   = 9u;
@@ -65,6 +68,27 @@ float SharedExponentScale ( const int InExponent )
 }
 
 /**
+ * @brief Mantissas of InColor scaled to InBits bits for InOutExponent: one exponent bump and retry when rounding
+ *        pushes a mantissa past InLimit below InMaxExponent, then clamped to InLimit.
+ */
+uvec3 SharedExponentMantissa (
+    const vec3 InColor, inout int InOutExponent, const int InBits, const uint InLimit, const int InMaxExponent )
+{
+    uvec3 Mantissa = uvec3( InColor * SharedExponentScale( InBits - InOutExponent ) + 0.5 );
+
+    /**
+     * INFO: Not a loop, just a single retry — at InMaxExponent we fall through to the min() below.
+     */
+    if ( MaxComponent( Mantissa ) > InLimit && InOutExponent < InMaxExponent )
+    {
+        InOutExponent += 1;
+        Mantissa = uvec3( InColor * SharedExponentScale( InBits - InOutExponent ) + 0.5 );
+    }
+
+    return min( Mantissa, uvec3( InLimit ) );
+}
+
+/**
  * 60-bit format
  * Pack a positive colour into 60 bits.
  * The 4 highest bits of the second word are left untouched for the caller.
@@ -73,29 +97,13 @@ float SharedExponentScale ( const int InExponent )
 uvec2 PackSharedExponent18 ( const vec3 InColor )
 {
     /**
-     * INFO: Exponent of the dominant channel (or of the floor, for black).
+     * INFO: Exponent of the dominant channel (or of the floor, for black), then mantissas in [2^17, 2^18).
      */
     int Exponent;
-    frexp( max( max( InColor.r, InColor.g ), max( InColor.b, SharedExponentFloor ) ), Exponent );
+    frexp( max( MaxComponent( InColor ), SharedExponentFloor ), Exponent );
     Exponent = clamp( Exponent, SharedExponent18Min, SharedExponent18Max );
-
-    /**
-     * INFO: Scale so the dominant channel fills its 18 bits: value in [2^17, 2^18).
-     */
-    uvec3 Mantissa = uvec3( InColor * SharedExponentScale( SharedExponent18Bits - Exponent ) + 0.5 );
-
-    /**
-     * INFO: Rounding may have pushed a mantissa to 2^18: bump the exponent and redo.
-     *       Not a loop, just a single retry — the exponent is clamped above, so the
-     *       only case where the retry still overflows is at Exponent == Max, where we
-     *       fall through to the min() below.
-     */
-    if ( max( Mantissa.r, max( Mantissa.g, Mantissa.b ) ) > SharedExponent18Limit && Exponent < SharedExponent18Max )
-    {
-        Exponent++;
-        Mantissa = uvec3( InColor * SharedExponentScale( SharedExponent18Bits - Exponent ) + 0.5 );
-    }
-    Mantissa = min( Mantissa, uvec3( SharedExponent18Limit ) );
+    const uvec3 Mantissa =
+        SharedExponentMantissa( InColor, Exponent, SharedExponent18Bits, SharedExponent18Limit, SharedExponent18Max );
 
     /**
      * INFO: word0 = r | g_low << 18
@@ -130,28 +138,19 @@ vec3 UnpackSharedExponent18 ( const uvec2 InPacked )
  *
  * Unlike the 18-bit format, we clamp the colour (not the exponent) at the
  * top: capping every component at SharedExponent9Largest = 511 * 2^7 makes
- * frexp return an exponent <= 16, i.e. a stored field <= 31 that always fits
- * in the 5-bit slot. No post-check is needed.
+ * frexp return an exponent <= SharedExponent9MaxExponent (16), so after at
+ * most one rounding-overflow retry the stored exponent field (Exponent + 15)
+ * always fits the 5-bit slot (<= 31).
  */
 uint PackSharedExponent9 ( const vec3 InColor )
 {
     const vec3 Color = min( InColor, vec3( SharedExponent9Largest ) );
 
     int Exponent;
-    frexp( max( max( Color.r, Color.g ), max( Color.b, SharedExponentFloor ) ), Exponent );
+    frexp( max( MaxComponent( Color ), SharedExponentFloor ), Exponent );
     Exponent = max( Exponent, SharedExponent9Min );
-
-    uvec3 Mantissa = uvec3( Color * SharedExponentScale( SharedExponent9Bits - Exponent ) + 0.5 );
-
-    /**
-     * INFO: Single retry on rounding overflow (same pattern as the 18-bit format).
-     */
-    if ( max( Mantissa.r, max( Mantissa.g, Mantissa.b ) ) > SharedExponent9Limit )
-    {
-        Exponent++;
-        Mantissa = uvec3( Color * SharedExponentScale( SharedExponent9Bits - Exponent ) + 0.5 );
-    }
-    Mantissa = min( Mantissa, uvec3( SharedExponent9Limit ) );
+    const uvec3 Mantissa =
+        SharedExponentMantissa( Color, Exponent, SharedExponent9Bits, SharedExponent9Limit, SharedExponent9MaxExponent );
 
     return Mantissa.r | ( Mantissa.g << SharedExponent9ShiftG ) | ( Mantissa.b << SharedExponent9ShiftB ) |
            ( uint( Exponent - SharedExponent9Min ) << SharedExponent9ShiftExp );

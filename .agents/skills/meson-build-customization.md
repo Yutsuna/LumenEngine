@@ -92,23 +92,24 @@ supported declaration mechanism rather than a callable helper.
 | `Plugins` | `Private` (dependency resolution) | `Game` only: names of `Type` `'Plugin'` modules linked whole into the executable and its tests. An unknown name, or a plugin whose required plugin is not listed, is a configure error | `['UI']`, plus `DevConsole` unless `enable_console` is false and `Scripting` unless `enable_script_bridge` is false (`GamePlugins` in `Scripts/Meson/meson.build`; console requires the bridge) | `Scripts/Meson/meson.build` |
 | `Depends` | `Private:17,92-100`; `Benchmarks:17,72-74` | Internal module deps resolved from `GlobalModules`; missing dep → `error()` at `Private:93-97`; also guards benchmark Core auto-link | `[]` | `RHI:54` `['Core']` (Maths types are part of Core, not a module) |
 | `ExternalDeps` | `Private:116-117` | Appended to `ResolvedDependencies` (pkg-config / `dependency()` objects) | `[]` | `AppCore:9,20` (`sdl3`, `required : true`); `RHIOpenGL:9-32`; `RHIVulkan:7-11,21` |
-| `ExtraTestSources` | `Tests:43` | Adds `files()` objects to discovered test sources | `[]` | `RHIOpenGL:34-50`; `Renderer:16` |
-| `ExtraTestIncludeDirectories` | `Tests:65` | Adds `include_directories()` objects to the test target | `[]` | `RHIOpenGL:52`; `Renderer:17`; `DevConsole` exposes `Scripting/Private` to its REPL fixture |
+| `ExtraTestSources` | `Tests:43` | Adds `files()` objects to discovered test sources | `[]` | `RHIOpenGL:34-50`; `Renderer:20` |
+| `ExtraTestIncludeDirectories` | `Tests:65` | Adds `include_directories()` objects to the test target | `[]` | `RHIOpenGL:52`; `Renderer:21`; `DevConsole` exposes `Scripting/Private` to its REPL fixture |
 | `ExtraTestDependencies` | `Tests:68` | Appends deps after the module's test dep (linked into the test binary) | `[]` | none in-tree: extension point |
-| `ExtraTestDepends` | `Tests:70-79` | Module **names** (not dependency objects) whose public `declare_dependency()` is linked into this module's test executable; resolved from `GlobalModules` after every module exists, so a test may consume a later module that depends on this one (module dependency direction is untouched) | `[]` | `Renderer:18` `['ShaderCompiler']` (PT shader set compiled by the loader in OpenGL tests) |
+| `ExtraTestDepends` | `Tests:70-79` | Module **names** (not dependency objects) whose public `declare_dependency()` is linked into this module's test executable; resolved from `GlobalModules` after every module exists, so a test may consume a later module that depends on this one (module dependency direction is untouched) | `[]` | `Renderer:19` `['ShaderCompiler']` (PT shader set compiled by the loader in OpenGL tests) |
 | `TestBuildDepends` | `Tests:73-81` → `depends:` at `:147` | Build-only target names passed to `test(depends:)`: built before the test runs, never linked | `[]` | `Renderer:16` `['Shaders']` (packaged PT GLSL beside the test binary) |
 | `TestEnvironment` | `Tests:69` → `env:` at `:146` | `KEY=VALUE` strings for `test()` | `[]` | `RHIVulkan:22-24`, `RHIOpenGL:53-55` (`LSAN_OPTIONS=suppressions=` + `meson.current_source_dir() / 'lsan.supp'`) |
-| `ResourceFiles` | `Private:126-128`; `Tests:84-99` | `files()` objects copied flat beside the module target. Tests share `fs.copyfile()` targets, whose actual copied files are tracked by Meson; `GlobalTestResourceTargets`/`GlobalTestResourceInputs` deduplicate identical inputs and reject different resources with the same output name. Shader packaging is **not** this key: it is automatic by directory — `Source/meson.build` discovers `Public/**` (exported: structured copies beside every target/test binary) and `Private/**` (self: beside the owning module's targets/tests only) files whose suffix is in the single `PackagedResourceExtensions` list (`.glsl .vert .frag .ttf .otf .lua .toml .txt`) into the global `ExportedPackagedShaders`/`PrivatePackagedShaders` dicts (despite their names they carry every packaged resource); no module declares shader files, conflicts are configure errors, and a loader search root over the packaged tree resolves `<Lumen/...>` by filesystem. | `[]` | none in-tree |
+| `ResourceFiles` | `Private:126-128`; `Tests:84-99` | `files()` objects copied flat beside the module target. Tests share `fs.copyfile()` targets, whose actual copied files are tracked by Meson; `GlobalTestResourceTargets`/`GlobalTestResourceInputs` deduplicate identical inputs and reject different resources with the same output name. Shader packaging is **not** this key: it is automatic by directory — `Source/meson.build` discovers `Public/**` (exported: structured copies beside every target/test binary) and `Private/**` (self: beside the owning module's targets/tests only, under `<Name>.resources/` for a `Game`) files whose suffix is in the single `PackagedResourceExtensions` list (`.glsl .vert .frag .ttf .otf .lua .toml .txt`) into the global `ExportedPackagedShaders`/`PrivatePackagedShaders` dicts (despite their names they carry every packaged resource); no module declares shader files, conflicts are configure errors, and a loader search root over the packaged tree resolves `<Lumen/...>` by filesystem. | `[]` | none in-tree |
 | `TestResourceFiles` | `Tests:84` | Additional files staged only beside the test binary, with the same collision checks. `LumenGameDefinition` uses it for `Forward.glsl`. | `[]` | `Scripts/Meson/meson.build:13` |
-| `ShaderFiles` | `Private:134-224` (after `ResourceFiles` handling) | `files()` objects forming `.vert`/`.frag` pairs by stem (orphans, duplicates and foreign extensions are configure errors; a file also listed in `ResourceFiles` is an error). Copies are staged module-scoped as `<Module>.resources/<file>` (suffix `ShaderCopyDirSuffix` in `Source/Meson/meson.build`; a bare `<Module>` directory collides with the `<Module>` executable on hosts without an executable suffix) beside the module target (one `custom_target` per module via `Scripts/Meson/CopyFile.py`), every program is cooked by the `ShadersTests` executable target (`custom_target` per program, fails the build on a broken forward interface), and a generated manifest unit (`GenerateShaderManifest.py`) registers the module's shader manifest at static-init. Requires `ShadersTests` earlier in `ModuleNames` so `GlobalModuleTargets` holds it; `StaticLibrary` modules are rejected at configure time (the linker would drop the registrar) | `[]` | `Examples/TriangleGame/meson.build` (`ShaderFiles : files('Shaders/Triangle.vert', 'Shaders/Triangle.frag')`) |
+| `ShaderFiles` | `Private:134-224` (after `ResourceFiles` handling) | `files()` objects forming `.vert`/`.frag` pairs by stem (orphans, duplicates and foreign extensions are configure errors; a file also listed in `ResourceFiles` is an error). Copies are staged module-scoped as `<Module>.resources/<file>` (suffix `ModuleResourceDirSuffix` in `Source/Meson/meson.build`; a bare `<Module>` directory collides with the `<Module>` executable on hosts without an executable suffix) beside the module target (one `custom_target` per module via `Scripts/Meson/CopyFile.py`), every program is cooked by the `ShadersTests` executable target (`custom_target` per program, fails the build on a broken forward interface), and a generated manifest unit (`GenerateShaderManifest.py`) registers the module's shader manifest at static-init. Requires `ShadersTests` earlier in `ModuleNames` so `GlobalModuleTargets` holds it; `StaticLibrary` modules are rejected at configure time (the linker would drop the registrar) | `[]` | `Examples/TriangleGame/meson.build` (`ShaderFiles : files('Shaders/Triangle.vert', 'Shaders/Triangle.frag')`) |
 | `TestWorkdir` | `Tests:123` → `workdir:` at `:144` | `test()` working directory override; default is the project source root for every suite (binaries locate `ResourceFiles` copies from their own directory, never from the cwd) | source root | none in-tree: extension point |
-| `ExtraBenchmarkSources` | `Benchmarks:41` | Adds sources to discovered benchmark sources | `[]` | `Renderer:18` |
-| `ExtraBenchmarkIncludeDirectories` | `Benchmarks:63` | Adds include dirs to the benchmark target | `[]` | `Renderer:20` |
+| `TestTimeout` | `Tests:208` → `timeout:` at `:216` | `test()` timeout in seconds, for suites whose software-OpenGL or sanitizer runs exceed the default | `120` | `Renderer` `600` |
+| `ExtraBenchmarkSources` | `Benchmarks:41` | Adds sources to discovered benchmark sources | `[]` | `Renderer:24` |
+| `ExtraBenchmarkIncludeDirectories` | `Benchmarks:63` | Adds include dirs to the benchmark target | `[]` | `Renderer:26-27` |
 | `ExtraBenchmarkDependencies` | `Benchmarks:70` | Appends deps after the chosen module/test dep | `[]` | none in-tree: extension point |
-| `ExtraBenchmarkDepends` | `Benchmarks:72-81` | Module **names** resolved from `GlobalModules` and linked into the benchmark executable, same late-resolution contract as `ExtraTestDepends` | `[]` | `Renderer:25` `['ShaderCompiler']` |
-| `BenchmarkPackagedShaders` | `Benchmarks:84-119` → `depends:` at `:147` | Module names whose private packaged shader trees (plus the exported `<Lumen/...>` tree) are copied beside the benchmark executable before it runs — benchmarks have no `TestBuildDepends`, so loaders resolving from `Filesystem::GetExecutableDirectory()` find the same layout as tests | `[]` | `Renderer:26` `['Shaders']` |
+| `ExtraBenchmarkDepends` | `Benchmarks:72-81` | Module **names** resolved from `GlobalModules` and linked into the benchmark executable, same late-resolution contract as `ExtraTestDepends` | `[]` | `Renderer:29` `['ShaderCompiler']` |
+| `BenchmarkPackagedShaders` | `Benchmarks:84-119` → `depends:` at `:147` | Module names whose private packaged shader trees (plus the exported `<Lumen/...>` tree) are copied beside the benchmark executable before it runs — benchmarks have no `TestBuildDepends`, so loaders resolving from `Filesystem::GetExecutableDirectory()` find the same layout as tests | `[]` | `Renderer:30` `['Shaders']` |
 | `TestsExcludeFiles` | `Private:8,50-87` | Removes named sources from discovered test targets; bad entries fail at configure time | `[]` | `Launch:14` `['Main.cpp']` |
-| `BenchmarkTestDependency` | `Benchmarks:65` | `true` → link `GlobalTestModules` (implementation objects) instead of `GlobalModules` (shared lib) | `false` | `Renderer:21` `true` |
+| `BenchmarkTestDependency` | `Benchmarks:65` | `true` → link `GlobalTestModules` (implementation objects) instead of `GlobalModules` (shared lib) | `false` | `Renderer:28` `true` |
 | `ExtraCppArgs` | `Private` compile-argument pass; `Tests` compile-argument pass | Appended to `ALL_WARNINGS` for the module and its tests. `Game` derives `-DLUMEN_MODULE_NAME` centrally from `Name` and exports it to consumers. | `[]` | parent-project modules passing `-D` defines |
 
 Globals the machinery supplies, not definition keys:
@@ -307,7 +308,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 | `executable()` | `Private:263,278,309`; `Tests:131-139`; `Benchmarks:79-87` | `link_with`, `link_whole`, `install`, `build_by_default : false` for tests/benchmarks |
 | `configuration_data()` + `.set()` | `Private:332-333` | `MODULE` → uppercase name |
 | `configure_file()` | `Private:293-297,335-339` | copies `GameMain.cpp.inl` or renders `ExportTemplate.hpp.inl` |
-| `test()` | `Tests:141-148` | `workdir : TestWorkdir`, `suite : ModuleName`, `env : TestEnvironment`, `depends : TestBuildDepends`; default 30 s timeout |
+| `test()` | `Tests:210-218` | `workdir : TestWorkdir`, `suite : ModuleName`, `env : TestEnvironment`, `depends : TestBuildDepends`, `timeout : TestTimeout` (120 s default) |
 | `benchmark()` | `Benchmarks:89-95` | same kwargs plus `timeout : 0` (`:94`): long benchmarks otherwise kill whole suites |
 | `meson.current_source_dir()` | module files, e.g. `Core:24`, `Examples:8`; `RHIVulkan:23`; `RHIOpenGL:54` | module paths and LSAN suppression paths |
 | `meson.project_source_root()` | `Meson:45-47,60`; `Private:205,294`; `Tests:50,91,108,123`; `Benchmarks:48,92` | shared tools/headers, shader paths and test workdir |
@@ -349,7 +350,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
   declared `depends`. No in-tree module sets it today: it is an extension
   point.
 - `BenchmarkTestDependency : true` makes a benchmark link the test dependency
-  (`Renderer:21`): needed when it exercises private/static implementation
+  (`Renderer:28`): needed when it exercises private/static implementation
   objects rather than the exported shared library.
 - Failure exit code is **84**, never 1: tests (`Scripts/Meson/TestRunner.cpp:32`,
   `rules/testing.md:34-35`) and benchmarks (`Scripts/Meson/BenchRunner.cpp:39`,
@@ -366,7 +367,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
 2. **Add another module's test helpers to a suite**: export `files()` lists
    and `include_directories()` objects from that module's `meson.build`
    (`RHI:6-24`), then set `ExtraTestSources` / `ExtraTestIncludeDirectories`
-   in the consumer (`RHIOpenGL:34-52`, `Renderer:16-17`). Because module files
+   in the consumer (`RHIOpenGL:34-52`, `Renderer:20-21`). Because module files
    are read in `ModuleNames` order, only reference modules listed earlier.
 3. **Add an environment variable to tests**: append `'KEY=VALUE'` to
    `TestEnvironment` (`RHIVulkan:22-24`). If the value points at a built file
@@ -399,7 +400,7 @@ Any other string triggers `error('Unknown module type: …')` (`Private:415-416`
   `SharedLibrary` (`NewModule.py:24`). Always set it explicitly.
 - Shared-module tests need `ModuleTestDependency` / `link_whole`; benchmarks
   need `BenchmarkTestDependency : true` if they link implementation objects.
-- Benchmarks use `timeout : 0`; do not "fix" it to 30 s. Tests keep the default.
+- Benchmarks use `timeout : 0`; do not "fix" it to 30 s. Tests default to `TestTimeout` (120 s).
 - `-Og` at `optimization : 0` and `b_ndebug=if-release` are deliberate: do
   not remove them as "debug leftovers".
 - `enable_lto` is declared but unwired; do not treat it as a working knob.

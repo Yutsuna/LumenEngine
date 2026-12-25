@@ -23,7 +23,6 @@
 
 #include <Lumen/PathTracing/Integrator/Camera.glsl>
 #include <Lumen/PathTracing/Integrator/PathIntegrator.glsl>
-#include <Lumen/PathTracing/Integrator/PrimarySurface.glsl>
 #include <Lumen/PathTracing/Integrator/SurfaceMatch.glsl>
 #include <Lumen/PathTracing/Storage/HistoryRecord.glsl>
 #include <Lumen/PathTracing/Storage/ShownLighting.glsl>
@@ -65,13 +64,16 @@ ivec2 TracedPixel ( out int OutColour )
 
 /**
  * @brief Whether the first vertex of the path samples the sun rather than an emitter.
+ * @details Consecutive numbers pick the sun as evenly as its share allows (every other one for a half). The share is
+ *          rounded to a 65536th, so that whole numbers alone decide and none is ever lost to rounding.
  */
 bool PicksSunFirst ( const int InColour )
 {
     const bool bSettled = ( Frame.Slots.Flags & LUMEN_PT_SLOTS_SETTLED ) != 0u;
     const uint Phase    = bSettled ? Frame.Slots.Round + uint( Frame.Slots.Slot )
                                    : PcgHash3( uvec3( gl_WorkGroupID.xy, Frame.Integrator.SampleIndex ) ).x >> 16u;
-    return ( ( uint( InColour ) + Phase ) & 1u ) == 0u;
+    const uint Share    = uint( Frame.Sampling.SunShare * 65536.0 + 0.5 );
+    return ( ( ( uint( InColour ) + Phase ) * Share ) & 0xFFFFu ) < Share;
 }
 
 /* */
@@ -161,7 +163,7 @@ void main ()
     }
 
     FRng Rng       = RngCreate( uvec3( Pixel, Frame.Integrator.SampleIndex ) );
-    const FRay Ray = GeneratePrimaryRay( vec2( Pixel ) + PrimaryRayOffset( Rng ) );
+    const FRay Ray = GenerateSamplePrimaryRay( Pixel, Rng );
     FFirstHit FirstHit;
     const vec3 Radiance = PathTraceRadiance( Ray, PicksSunFirst( Colour ), Rng, FirstHit );
 
@@ -203,7 +205,7 @@ void main ()
     Record = AddSample( Record, Sample );
     imageStore( History, HistoryTexel, PackHistory( Record ) );
 
-    vec4 Lighting = MakeLighting( Record.Color, Record.Deviation / sqrt( Record.Count ), Record.Count );
+    vec4 Lighting = MakeLighting( Record.Color, HistoryMeanDeviation( Record ), Record.Count );
     if ( bSmooth && HasLighting( Smoothed ) )
     {
         Lighting = BlendSmoothedLighting( Smoothed, Record, Sample );

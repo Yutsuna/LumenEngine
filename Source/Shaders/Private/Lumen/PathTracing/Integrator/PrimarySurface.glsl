@@ -9,10 +9,11 @@
 #include <Lumen/Core/Math.glsl>
 #include <Lumen/Geometry/Ray.glsl>
 
+#include <Lumen/Lighting/Sky.glsl>
+#include <Lumen/Material/Bsdf.glsl>
+#include <Lumen/Material/Fresnel.glsl>
+#include <Lumen/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Integrator/Camera.glsl>
-#include <Lumen/PathTracing/Lighting/Sky.glsl>
-#include <Lumen/PathTracing/Material/Bsdf.glsl>
-#include <Lumen/PathTracing/Material/Lobes.glsl>
 #include <Lumen/PathTracing/Scene/Bvh.glsl>
 #include <Lumen/PathTracing/Scene/Hit.glsl>
 #include <Lumen/PathTracing/Scene/Surface.glsl>
@@ -136,7 +137,7 @@ FPrimarySurface ResolvePrimarySurface (
         vec3 Next = reflect( Direction, Point.ShadingNormal );
         if ( Surface.Transmission >= 0.5 )
         {
-            const float RelativeIor = Point.bFrontFace ? Surface.Ior : 1.0 / Surface.Ior;
+            const float RelativeIor = InterfaceIor( Point.bFrontFace, Surface.Ior );
             const vec3 Refracted    = refract( Direction, Point.ShadingNormal, 1.0 / RelativeIor );
             if ( dot( Refracted, Refracted ) > LUMEN_NEARLY_ZERO )
             {

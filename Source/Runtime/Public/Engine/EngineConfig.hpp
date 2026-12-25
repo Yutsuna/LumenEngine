@@ -12,6 +12,7 @@
 #include <HAL/PlatformTime.hpp>
 #include <Parser/ParserValue.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RenderSettings.hpp>
 #include <RuntimeExport.hpp>
 #include <String/String.hpp>
 #include <Templates/Vector.hpp>
@@ -47,9 +48,8 @@ namespace Runtime
         UInt32 MaxFrameRate = 60U;
         UInt32 RefreshRate  = 0U;
 
-        UInt8 MSAA       = 4U;
-        Bool bHDR        = false;
-        Bool bRayTracing = false;
+        /** @brief Settings a session starts with when it names none (`FRenderSessionDesc::Settings`). */
+        FRenderSettings Settings{};
 
         ERenderReadbackPolicy Readback = ERenderReadbackPolicy::WhenHeadless;
 

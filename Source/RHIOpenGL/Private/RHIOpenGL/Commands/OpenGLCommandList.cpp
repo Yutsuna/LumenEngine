@@ -147,6 +147,15 @@ ResolveBindingClass ( const Lumen::RHIOpenGL::FOpenGLBindingLayout &InLayout,
 
 /* */
 
+/** @return The GL format of a view, which is the one of its texture unless it reinterprets it. */
+Lumen::TOptional<Lumen::RHIOpenGL::FOpenGLFormatMapping> MapViewFormat ( const Lumen::RHI::FRHITextureViewDesc &InDesc ) noexcept
+{
+    return Lumen::RHIOpenGL::MapOpenGLFormat( InDesc.Format == Lumen::RHI::ERHIFormat::Unknown ? InDesc.Texture->GetDesc().Format
+                                                                                               : InDesc.Format );
+}
+
+/* */
+
 /**
  * @brief Records a view as image unit InImageIndex of the set: name, internal format and layered access.
  * @details The view already selects the mip and the layers, so the replay always binds its level 0.
@@ -156,10 +165,8 @@ Lumen::RHI::FRHIExpected WriteImageBinding ( const Lumen::RHIOpenGL::FOpenGLText
                                              Lumen::RHIOpenGL::FOpenGLBindingSetPayload &OutPayload ) noexcept
 {
     const Lumen::RHI::FRHITextureViewDesc &Desc = InView.GetDesc();
-    const Lumen::RHI::ERHIFormat Format =
-        Desc.Format == Lumen::RHI::ERHIFormat::Unknown ? Desc.Texture->GetDesc().Format : Desc.Format;
     LUMEN_OPTIONAL_AS(
-        Mapping, Lumen::RHIOpenGL::MapOpenGLFormat( Format ),
+        Mapping, MapViewFormat( Desc ),
         Lumen::RHI::MakeRHIUnsupported( Lumen::RHI::ERHIErrorCondition::Command, "Storage texture format has no GL mapping." ) );
     OutPayload.Images[InImageIndex]       = InView.GetView();
     OutPayload.ImageFormats[InImageIndex] = Mapping.InternalFormat;
@@ -529,12 +536,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
         {
             return MakeUnexpected( RHI::MakeRHIInvalidResource( "Rendering attachment is not an OpenGL texture view." ) );
         }
-        RHI::ERHIFormat AttachmentFormat = Attachment.View->GetDesc().Format;
-        if ( AttachmentFormat == RHI::ERHIFormat::Unknown and Attachment.View->GetTexture() )
-        {
-            AttachmentFormat = Attachment.View->GetTexture()->GetDesc().Format;
-        }
-        const TOptional<FOpenGLFormatMapping> Mapping = MapOpenGLFormat( AttachmentFormat );
+        const TOptional<FOpenGLFormatMapping> Mapping = MapViewFormat( Attachment.View->GetDesc() );
         if ( not Mapping )
         {
             return MakeUnexpected(
@@ -567,7 +569,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::BeginRendering ( 
         LUMEN_OPTIONAL_AS( View, RHI::TryUnwrapRHIBackend<FOpenGLTextureView>( InDesc.DepthStencilAttachment.View.Get() ),
                            RHI::MakeRHIInvalidResource( "Depth-stencil attachment is not an OpenGL texture view." ) );
         LUMEN_OPTIONAL_AS(
-            Mapping, MapOpenGLFormat( InDesc.DepthStencilAttachment.View->GetDesc().Format ),
+            Mapping, MapViewFormat( InDesc.DepthStencilAttachment.View->GetDesc() ),
             RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Resource, "Depth-stencil format has no OpenGL mapping." ) );
         Payload.DepthView   = View->GetView();
         Payload.DepthFormat = Mapping.InternalFormat;
@@ -616,8 +618,10 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::SetPipeline ( TSh
         BoundDynamicStates                        = Desc.DynamicStates;
         Payload.Program                           = ( *Graphics )->GetProgram();
         Payload.VertexArray                       = ( *Graphics )->GetVertexArray();
-        Payload.CullMode                          = static_cast<UInt8>( Desc.Rasterizer.Cull );
-        Payload.FrontFace                         = static_cast<UInt8>( Desc.Rasterizer.FrontFace );
+        Payload.Topology                          = ( *Graphics )->GetTopology();
+        Payload.Rasterizer                        = Desc.Rasterizer;
+        Payload.DepthStencil                      = Desc.DepthStencil;
+        Payload.Multisample                       = Desc.Multisample;
 
         const USize BlendCount = Maths::Min<USize>( Desc.Blend.Attachments.size(), MaxOpenGLCommandColorAttachments );
         for ( USize Index = 0ULL; Index < BlendCount; ++Index )
@@ -938,7 +942,7 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::DrawIndirect ( TS
         return MakeUnexpected( RHI::MakeRHIUnsupported( RHI::ERHIErrorCondition::Command, "Indirect draws are unavailable." ) );
     }
 
-    LUMEN_TRY( RequireRecording( true ) );
+    LUMEN_TRY( RequireRendering() );
     LUMEN_TRY( RequirePipeline( RHI::ERHIPipelineType::Graphics ) );
 
     if ( not HasAnyFlags( InArguments->GetDesc().Usage, RHI::ERHIResourceUsage::IndirectArgument ) )
@@ -952,12 +956,10 @@ Lumen::RHI::FRHIExpected Lumen::RHIOpenGL::FOpenGLCommandList::DrawIndirect ( TS
                        RHI::MakeRHIInvalidResource( "Indirect arguments buffer is not an OpenGL buffer." ) );
 
     const FOpenGLIndirectPayload Payload = {
-        .Buffer    = Native->GetGLBuffer(),
-        .Offset    = InDesc.Offset + Native->GetGLBufferOffset(),
-        .Count     = InDesc.Count,
-        .Stride    = InDesc.Stride,
-        .bIndexed  = false,
-        .IndexType = GlUnsignedInt,
+        .Buffer = Native->GetGLBuffer(),
+        .Offset = InDesc.Offset + Native->GetGLBufferOffset(),
+        .Count  = InDesc.Count,
+        .Stride = InDesc.Stride,
     };
 
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DrawIndirect ), Payload ) );
@@ -1008,11 +1010,10 @@ Lumen::RHIOpenGL::FOpenGLCommandList::DispatchIndirect ( TSharedRef<RHI::IRHIBuf
                        RHI::MakeRHIInvalidResource( "Indirect arguments buffer is not an OpenGL buffer." ) );
 
     const FOpenGLIndirectPayload Payload = {
-        .Buffer   = Buffer->GetGLBuffer(),
-        .Offset   = InDesc.Offset + Buffer->GetGLBufferOffset(),
-        .Count    = InDesc.Count,
-        .Stride   = InDesc.Stride,
-        .bIndexed = false,
+        .Buffer = Buffer->GetGLBuffer(),
+        .Offset = InDesc.Offset + Buffer->GetGLBufferOffset(),
+        .Count  = InDesc.Count,
+        .Stride = InDesc.Stride,
     };
 
     LUMEN_TRY( Stream.Write( static_cast<UInt32>( EOpenGLCommandOpcode::DispatchIndirect ), Payload ) );

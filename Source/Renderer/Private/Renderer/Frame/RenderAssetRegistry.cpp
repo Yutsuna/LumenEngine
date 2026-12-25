@@ -27,22 +27,55 @@
 #include <cstring>
 #include <utility>
 
+/**
+ * Private
+ */
+
 namespace
 {
 
-/**
- * @return True when the descriptor carries a valid id and the shared span validation passes.
- */
-Lumen::Bool IsValidGeometry ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
+[[nodiscard]] Lumen::USize GetAttributeOffset ( const Lumen::ERenderGeometryAttribute InAttribute ) noexcept
 {
-    const Lumen::FRenderGeometrySpans Spans = {
-        .Positions = InDesc.Positions,
-        .Colors    = InDesc.Colors,
-        .Normals   = InDesc.Normals,
-        .Indices   = InDesc.Indices,
-    };
+    switch ( InAttribute )
+    {
+    case Lumen::ERenderGeometryAttribute::Color:
+        return offsetof( Lumen::FRenderGeometryVertex, Color );
+    case Lumen::ERenderGeometryAttribute::Normal:
+        return offsetof( Lumen::FRenderGeometryVertex, Normal );
+    default:
+        return offsetof( Lumen::FRenderGeometryVertex, Position );
+    }
+}
 
-    return InDesc.Id.IsValid() and Lumen::ValidateRenderGeometry( Spans ).HasValue();
+/* */
+
+/**
+ * @brief One normal per position, for a geometry that brings none: the area-weighted mean of the faces around it.
+ * @details A position no face of non-zero area uses keeps a zero normal; the shading falls back to the face it draws.
+ */
+Lumen::TVector<Lumen::Maths::FVec3f> DeriveNormals ( const Lumen::FRenderGeometryAssetDesc &InDesc ) noexcept
+{
+    Lumen::TVector<Lumen::Maths::FVec3f> Normals( InDesc.Positions.size(), Lumen::Maths::FVec3f{} );
+    for ( Lumen::USize Corner = 0ULL; Corner + 2ULL < InDesc.Indices.size(); Corner += 3ULL )
+    {
+        const Lumen::UInt32 First  = InDesc.Indices[Corner];
+        const Lumen::UInt32 Second = InDesc.Indices[Corner + 1ULL];
+        const Lumen::UInt32 Third  = InDesc.Indices[Corner + 2ULL];
+
+        /**
+         * INFO: The length of the cross product is twice the area, which weights the face.
+         */
+        const Lumen::Maths::FVec3f Face =
+            ( InDesc.Positions[Second] - InDesc.Positions[First] ).Cross( InDesc.Positions[Third] - InDesc.Positions[First] );
+        Normals[First]  = Normals[First] + Face;
+        Normals[Second] = Normals[Second] + Face;
+        Normals[Third]  = Normals[Third] + Face;
+    }
+    for ( Lumen::Maths::FVec3f &Normal : Normals )
+    {
+        Normal = Normal.NormalizeOr( Lumen::Maths::FVec3f{} );
+    }
+    return Normals;
 }
 
 /* */
@@ -71,9 +104,14 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
     const Lumen::RHI::FRHIUploadAllocation &Allocation = UploadRange.GetAllocation();
 
     /**
-     * INFO: Interleave positions and colors into the uploaded vertex layout; a colorless
-     *       descriptor uploads one white color per position.
+     * INFO: Interleave positions, colors and normals into the uploaded vertex layout; a colorless
+     *       descriptor uploads one white color per position, one without normals derives them.
      */
+
+    const Lumen::TVector<Lumen::Maths::FVec3f> Derived =
+        InDesc.Normals.empty() ? DeriveNormals( InDesc ) : Lumen::TVector<Lumen::Maths::FVec3f>{};
+    const Lumen::TSpan<const Lumen::Maths::FVec3f> Normals =
+        InDesc.Normals.empty() ? Lumen::TSpan<const Lumen::Maths::FVec3f>{ Derived.data(), Derived.size() } : InDesc.Normals;
 
     Lumen::FRenderGeometryVertex *Vertices = reinterpret_cast<Lumen::FRenderGeometryVertex *>( Allocation.MappedData.data() );
     for ( Lumen::USize Index = 0ULL; Index < InDesc.Positions.size(); ++Index )
@@ -81,6 +119,7 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
         Vertices[Index] = Lumen::FRenderGeometryVertex{
             .Position = InDesc.Positions[Index],
             .Color    = InDesc.Colors.empty() ? Lumen::Maths::FVec3f{ 1.0F } : InDesc.Colors[Index],
+            .Normal   = Normals[Index],
         };
     }
     std::memcpy( Allocation.MappedData.data() + static_cast<Lumen::USize>( InVertexBytes ), InDesc.Indices.data(),
@@ -141,6 +180,11 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
         .IndexFormat  = Lumen::RHI::ERHIIndexFormat::Index32,
     };
 
+    for ( const Lumen::Maths::FVec3f &Position : InDesc.Positions )
+    {
+        Asset.Bounds.Extend( Position );
+    }
+
     /**
      * INFO: Retain CPU copies only for path tracing sessions so raster sessions carry zero
      *       duplicate CPU geometry storage.
@@ -160,6 +204,38 @@ CreateGeometryAsset ( Lumen::RHI::IRHIDevice &InDevice,
  * Public
  */
 
+Lumen::RHI::FRHIVertexLayout Lumen::MakeGeometryVertexLayout ( const TSpan<const ERenderGeometryAttribute> InAttributes ) noexcept
+{
+    RHI::FRHIVertexLayout Layout;
+    if ( InAttributes.empty() )
+    {
+        return Layout;
+    }
+    Layout.Buffers.push_back( { .Slot   = 0U,
+                                .Stride = static_cast<UInt32>( sizeof( FRenderGeometryVertex ) ),
+                                .Rate   = RHI::ERHIVertexInputRate::Vertex } );
+    for ( const ERenderGeometryAttribute Attribute : InAttributes )
+    {
+        Layout.Attributes.push_back( { .Location   = static_cast<UInt32>( Attribute ),
+                                       .BufferSlot = 0U,
+                                       .Format     = RHI::ERHIFormat::RGB32Float,
+                                       .Offset     = static_cast<UInt32>( GetAttributeOffset( Attribute ) ) } );
+    }
+    return Layout;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::RecordGeometryDraw ( RHI::IRHICommandList &InCommandList,
+                                                                          const FRenderGeometryAsset &InGeometry ) noexcept
+{
+    LUMEN_TRY( InCommandList.SetVertexBuffer( 0U, InGeometry.VertexBuffer, 0U ) );
+    LUMEN_TRY( InCommandList.SetIndexBuffer( InGeometry.IndexBuffer, 0U, InGeometry.IndexFormat ) );
+    return InCommandList.DrawIndexed( { .IndexCount = InGeometry.IndexCount } );
+}
+
+/* */
+
 Lumen::FRenderAssetRegistry::FRenderAssetRegistry ( const USize InCapacity, const Bool bInRetainCpuData ) noexcept
     : Capacity( InCapacity ), bRetainCpuData( bInRetainCpuData )
 {
@@ -178,11 +254,9 @@ Lumen::TExpected<void, Lumen::RHI::FRHIError> Lumen::FRenderAssetRegistry::Regis
         IndexCount, RHI::RHICheckedCast<UInt32>( InDesc.Indices.size() ),
         RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, "Geometry index count exceeds the UInt32 range." ) );
 
-    if ( not IsValidGeometry( InDesc ) )
+    if ( const TExpected<void, FRendererError> Valid = InDesc.Validate(); not Valid ) [[unlikely]]
     {
-        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource,
-                                                            "Geometry must be non-empty triangles referencing existing "
-                                                            "positions, with a valid asset id and matching optional colors." ) );
+        return MakeUnexpected( RHI::MakeRHIInvalidArgument( RHI::ERHIErrorCondition::Resource, Valid.Error().Message ) );
     }
 
     LUMEN_OPTIONAL_AS(

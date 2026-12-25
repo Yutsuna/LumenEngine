@@ -10,6 +10,11 @@
 #define LUMEN_TWO_PI 6.28318530717958647692
 #define LUMEN_INV_PI 0.31830988618379067154
 
+/** Fraction of a turn, or of an interval, between two successive points of a sequence that stays evenly spread. */
+#define LUMEN_GOLDEN_RATIO 0.618034
+/** The same step as an angle, in radians. */
+#define LUMEN_GOLDEN_ANGLE 2.399963
+
 /** Floor applied to a divisor so that 1 / x stays finite. */
 #define LUMEN_MIN_DIVISOR 1.0e-8
 

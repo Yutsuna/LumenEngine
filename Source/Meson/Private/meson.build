@@ -31,6 +31,8 @@ if ExportedPackagedShaders.keys().length() > 0
     )
 endif
 
+PrivateShaderTargets = []
+
 foreach ModuleDefinition : ModuleDefinitions
     ModuleName = ModuleDefinition.get('Name')
     ModuleType = ModuleDefinition.get('Type', 'StaticLibrary')
@@ -193,13 +195,15 @@ foreach ModuleDefinition : ModuleDefinitions
         endif
     endforeach
     if PrivateCopyInputs.length() > 0
-        ResourceTargets += custom_target(
+        PrivateShaderTarget = custom_target(
             ModuleName + 'PrivateShaders',
             input : PrivateCopyInputs + [ ShaderFileCopier ],
             output : ModuleName + 'PrivateShaders.stamp',
             command : PrivateCopyCommand,
             build_by_default : true,
         )
+        ResourceTargets += PrivateShaderTarget
+        PrivateShaderTargets += PrivateShaderTarget
     endif
 
     foreach ResourceFile : ModuleDefinition.get('ResourceFiles', [])
@@ -257,15 +261,15 @@ foreach ModuleDefinition : ModuleDefinitions
 
             ShaderPairParts += '{"name":"@0@","vertex":"@1@/@2@","pixel":"@1@/@3@"}'.format(
                 ShaderStem,
-                ModuleName + ShaderCopyDirSuffix,
+                ModuleName + ModuleResourceDirSuffix,
                 FileSystem.name(ShaderProgram.get('Vertex').full_path()),
                 FileSystem.name(ShaderProgram.get('Pixel').full_path()),
             )
             ShaderCopyCommand += [
                 ShaderProgram.get('Vertex'),
-                meson.current_build_dir() / (ModuleName + ShaderCopyDirSuffix) / FileSystem.name(ShaderProgram.get('Vertex').full_path()),
+                meson.current_build_dir() / (ModuleName + ModuleResourceDirSuffix) / FileSystem.name(ShaderProgram.get('Vertex').full_path()),
                 ShaderProgram.get('Pixel'),
-                meson.current_build_dir() / (ModuleName + ShaderCopyDirSuffix) / FileSystem.name(ShaderProgram.get('Pixel').full_path()),
+                meson.current_build_dir() / (ModuleName + ModuleResourceDirSuffix) / FileSystem.name(ShaderProgram.get('Pixel').full_path()),
             ]
         endforeach
 
@@ -558,3 +562,27 @@ foreach ModuleDefinition : ModuleDefinitions
     GlobalTestModules += { ModuleName : ModuleTestDependency }
     GlobalModuleTargets += { ModuleName : ModuleTarget }
 endforeach
+
+# The raster programs of the engine are cooked from the packaged tree, the one a launch reads, so a broken one fails
+# the build instead of the session open. Any packaged shader may be included, so all of them are inputs.
+if GlobalModuleTargets.has_key('ShadersTests')
+    CookInputs = []
+    foreach RelPath, PackagedFile : ExportedPackagedShaders
+        CookInputs += PackagedFile
+    endforeach
+    foreach RelPath, PackagedFile : PrivatePackagedShaders
+        CookInputs += PackagedFile
+    endforeach
+    custom_target(
+        'EngineRasterShaders_cook',
+        input : CookInputs,
+        output : 'EngineRasterShaders.cook',
+        command : [
+            GlobalModuleTargets.get('ShadersTests'),
+            '--RasterRoot=' + meson.current_build_dir(),
+            '--StampPath=@OUTPUT@',
+        ],
+        depends : PackagedShaderTargets + PrivateShaderTargets,
+        build_by_default : true,
+    )
+endif

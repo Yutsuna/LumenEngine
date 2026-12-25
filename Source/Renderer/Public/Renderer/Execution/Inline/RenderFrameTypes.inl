@@ -77,6 +77,32 @@ constexpr Lumen::ERenderTechniqueMask Lumen::ResolveAllowedTechniques ( const ER
     return InDeclared | ToTechniqueMask( InInitial );
 }
 
+/* */
+
+inline Lumen::TExpected<void, Lumen::FRendererError> Lumen::ValidateTechnique ( const ERenderTechnique InTechnique ) noexcept
+{
+    switch ( InTechnique )
+    {
+    case ERenderTechnique::Raster:
+    case ERenderTechnique::PathTracing:
+        return {};
+    }
+    return RendererFailure( ERendererError::InvalidDesc, "The technique is not a defined ERenderTechnique value." );
+}
+
+/* */
+
+inline Lumen::TExpected<void, Lumen::FRendererError> Lumen::ValidateTechniqueMask ( const ERenderTechniqueMask InMask ) noexcept
+{
+    constexpr ERenderTechniqueMask Known = ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing;
+    if ( ( InMask & ~Known ) != ERenderTechniqueMask::None ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::InvalidDesc,
+                                "The allowed techniques hold a bit that is not a defined ERenderTechniqueMask value." );
+    }
+    return {};
+}
+
 /**
  * RenderFailure
  */
@@ -85,27 +111,6 @@ inline Lumen::TUnexpected<Lumen::FRendererError> Lumen::RendererFailure ( const 
                                                                           FString InMessage ) noexcept
 {
     return MakeUnexpected<FRendererError>( { .Code = InCode, .Message = std::move( InMessage ) } );
-}
-
-/**
- * FPathTracingDesc
- */
-
-inline Lumen::TExpected<void, Lumen::FRendererError> Lumen::FPathTracingDesc::Validate () const noexcept
-{
-    if ( MaxBounces < 1U or MaxBounces > 32U ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing MaxBounces must be in [1, 32]." );
-    }
-    if ( not Lumen::Maths::IsFinite( RenderScale ) or RenderScale <= 0.0F or RenderScale > 1.0F ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing RenderScale must be finite and in (0, 1]." );
-    }
-    if ( not Lumen::Maths::IsFinite( Exposure ) or Exposure <= 0.0F ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( ERendererError::InvalidDesc, "Path tracing Exposure must be finite and > 0." );
-    }
-    return {};
 }
 
 /**

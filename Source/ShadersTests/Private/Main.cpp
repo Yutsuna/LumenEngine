@@ -1,6 +1,6 @@
 /**
  * @file Main.cpp
- * @brief Build-time validator of one forward-pass shader program.
+ * @brief Build-time validator of one forward-pass shader program, or of the engine raster shader set.
  */
 
 #include <Core/CoreDefinitions.hpp>
@@ -36,6 +36,7 @@ struct FShaderTestsArgs final
     Lumen::FString ProgramName;
     Lumen::FString VertexPath;
     Lumen::FString PixelPath;
+    Lumen::FString RasterRoot; /**< Packaged shader tree; validates the engine raster set instead of one forward program. */
     Lumen::FString StampPath;
 };
 
@@ -101,10 +102,12 @@ TShaderTestsArgsResult ParseShaderTestsArgs ( const Lumen::Int32 Argc, const Lum
             return Lumen::MakeUnexpected( EShaderTestsArgError::InvalidArgument );
         }
 
-        if ( Args.ForwardPath.empty() or Args.ProgramName.empty() or Args.VertexPath.empty() or Args.PixelPath.empty() or
-             Args.StampPath.empty() )
+        const Lumen::Bool bForwardComplete = not Args.ForwardPath.empty() and not Args.ProgramName.empty() and
+                                             not Args.VertexPath.empty() and not Args.PixelPath.empty();
+        if ( Args.StampPath.empty() or ( Args.RasterRoot.empty() and not bForwardComplete ) )
         {
-            LUMEN_LOG_ERROR( LogShaderTest, "all options listed by --help are required and must be non-empty" );
+            LUMEN_LOG_ERROR( LogShaderTest, "--StampPath is required, with either --RasterRoot or all of --ForwardPath, "
+                                            "--ProgramName, --VertexPath and --PixelPath" );
             return Lumen::MakeUnexpected( EShaderTestsArgError::InvalidArgument );
         }
         return Args;
@@ -129,6 +132,46 @@ Lumen::FShaderCompileInput MakeStageInput ( const Lumen::FString &InPath,
     Input.EntryPoint        = "main";
     Input.Environment.VirtualIncludes.insert_or_assign( "Lumen/Forward.glsl", InForwardText );
     return Input;
+}
+
+/* */
+
+/** @brief Records that InSubject was validated. */
+[[nodiscard]] Lumen::Bool WriteStamp ( const Lumen::FString &InStampPath, const Lumen::FString &InSubject ) noexcept
+{
+    Lumen::FString Stamp = InSubject;
+    Stamp += '\n';
+    const Lumen::TExpected<void, Lumen::Filesystem::EFileError> Written =
+        Lumen::Filesystem::FFile::WriteAllText( Lumen::Filesystem::FPath( InStampPath ), Stamp );
+    if ( not Written ) [[unlikely]]
+    {
+        LUMEN_LOG_ERROR( LogShaderTest, "Cannot write the cooking stamp '{}'.", InStampPath );
+        return false;
+    }
+    return true;
+}
+
+/* */
+
+/** @brief Loads the engine raster set as a session does, from the packaged tree. */
+[[nodiscard]] Lumen::Int32 CookRasterSet ( const FShaderTestsArgs &InArgs ) noexcept
+{
+    Lumen::FShaderProgramLoaderConfig Config;
+    Config.SearchRoots = { InArgs.RasterRoot };
+    Lumen::FShaderProgramLoader Loader( std::move( Config ) );
+    const Lumen::FRasterProgramDesc Program;
+    Lumen::FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet( Program );
+    if ( not Loaded ) [[unlikely]]
+    {
+        LogCompileFailure( std::move( Loaded ).Error() );
+        return LUMEN_EXIT_FAILURE;
+    }
+    if ( not WriteStamp( InArgs.StampPath, Program.Name ) ) [[unlikely]]
+    {
+        return LUMEN_EXIT_FAILURE;
+    }
+    LUMEN_LOG_DISPLAY( LogShaderTest, "The engine raster shader set satisfies its contracts." );
+    return LUMEN_EXIT_SUCCESS;
 }
 
 } // namespace
@@ -157,6 +200,10 @@ Lumen::Int32 main ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] )
         return ( Parsed.Error() == EShaderTestsArgError::HelpRequested ) ? LUMEN_EXIT_SUCCESS : LUMEN_EXIT_FAILURE;
     }
     const FShaderTestsArgs &Args = *Parsed;
+    if ( not Args.RasterRoot.empty() )
+    {
+        return CookRasterSet( Args );
+    }
 
     const Lumen::TExpected<Lumen::FString, Lumen::Filesystem::EFileError> ForwardText =
         Lumen::Filesystem::FFile::ReadAllText( Lumen::Filesystem::FPath( Args.ForwardPath ) );
@@ -189,13 +236,8 @@ Lumen::Int32 main ( const Lumen::Int32 Argc, const Lumen::AnsiChar *Argv[] )
         return LUMEN_EXIT_FAILURE;
     }
 
-    Lumen::FString Stamp = Args.ProgramName;
-    Stamp += '\n';
-    const Lumen::TExpected<void, Lumen::Filesystem::EFileError> Written =
-        Lumen::Filesystem::FFile::WriteAllText( Lumen::Filesystem::FPath( Args.StampPath ), Stamp );
-    if ( not Written ) [[unlikely]]
+    if ( not WriteStamp( Args.StampPath, Args.ProgramName ) ) [[unlikely]]
     {
-        LUMEN_LOG_ERROR( LogShaderTest, "Cannot write the cooking stamp '{}'.", Args.StampPath );
         return LUMEN_EXIT_FAILURE;
     }
 

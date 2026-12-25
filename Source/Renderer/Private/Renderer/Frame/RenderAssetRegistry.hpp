@@ -9,11 +9,13 @@
 
 #include <Concepts/TriviallyCopyable.hpp>
 
+#include <Maths/Ray.hpp>
 #include <Maths/Vec.hpp>
 #include <Memory/SharedPtr.hpp>
 
 #include <Memory/Span.hpp>
 #include <RHI/Commands/RHIDrawArguments.hpp>
+#include <RHI/Pipelines/RHIVertexLayout.hpp>
 #include <RHI/Resources/IRHIBuffer.hpp>
 #include <RHI/Types/RHIError.hpp>
 #include <Templates/Expected.hpp>
@@ -26,27 +28,44 @@ namespace Lumen
 
 namespace RHI
 {
+    class IRHICommandList;
     class IRHIDevice;
     class IRHIQueue;
 } // namespace RHI
 
 /**
  * @struct FRenderGeometryVertex
- * @brief One interleaved vertex as uploaded at registration: position, then color.
- * @details The single layout shared by the asset registry (upload) and the built-in forward
- *          pass (pipeline vertex layout), so stride and attribute offsets cannot drift apart.
+ * @brief One interleaved vertex as uploaded at registration: position, color, then normal.
+ * @details The single layout shared by the asset registry (upload) and the built-in raster
+ *          passes (pipeline vertex layouts), so stride and attribute offsets cannot drift apart.
  */
 struct FRenderGeometryVertex final
 {
     Maths::FVec3f Position;
     Maths::FVec3f Color;
+    Maths::FVec3f Normal;
 };
 
 static_assert( Concepts::CTriviallyCopyable<FRenderGeometryVertex>, "Uploaded vertices must be trivially copyable." );
 static_assert( std::is_standard_layout_v<FRenderGeometryVertex>, "Uploaded vertices must be standard layout (offsetof-keyed)." );
-static_assert( sizeof( FRenderGeometryVertex ) == 2U * sizeof( Maths::FVec3f ), "Uploaded vertices must not carry padding." );
+static_assert( sizeof( FRenderGeometryVertex ) == 3U * sizeof( Maths::FVec3f ), "Uploaded vertices must not carry padding." );
 static_assert( offsetof( FRenderGeometryVertex, Position ) == 0U, "Position must lead the uploaded vertex." );
 static_assert( offsetof( FRenderGeometryVertex, Color ) == sizeof( Maths::FVec3f ), "Color must follow Position tightly." );
+static_assert( offsetof( FRenderGeometryVertex, Normal ) == 2U * sizeof( Maths::FVec3f ), "Normal must follow Color tightly." );
+
+/**
+ * @enum ERenderGeometryAttribute
+ * @brief Members of FRenderGeometryVertex a vertex stage may read; the value is the input location of the member.
+ */
+enum class ERenderGeometryAttribute : UInt32
+{
+    Position = 0U,
+    Color    = 1U,
+    Normal   = 2U,
+};
+
+/** @brief Vertex layout of a pipeline that reads these members of FRenderGeometryVertex. */
+[[nodiscard]] RHI::FRHIVertexLayout MakeGeometryVertexLayout ( TSpan<const ERenderGeometryAttribute> InAttributes ) noexcept;
 
 /**
  * @struct FRenderGeometryAsset
@@ -61,6 +80,8 @@ struct FRenderGeometryAsset final
     UInt32 VertexCount               = 0U;
     UInt32 IndexCount                = 0U;
     RHI::ERHIIndexFormat IndexFormat = RHI::ERHIIndexFormat::Index32;
+    /** Box of the positions in object space. */
+    Maths::FAabb3f Bounds = Maths::FAabb3f::Empty();
 
     /**
      * @brief CPU-owned geometry data retained solely when the session technique is path tracing.
@@ -70,6 +91,10 @@ struct FRenderGeometryAsset final
     TVector<Maths::FVec3f> Normals{};
     TVector<UInt32> Indices{};
 };
+
+/** @brief Binds the buffers of a geometry and draws all of it with the pipeline in place. */
+[[nodiscard]] TExpected<void, RHI::FRHIError> RecordGeometryDraw ( RHI::IRHICommandList &InCommandList,
+                                                                   const FRenderGeometryAsset &InGeometry ) noexcept;
 
 /**
  * @class FRenderAssetRegistry

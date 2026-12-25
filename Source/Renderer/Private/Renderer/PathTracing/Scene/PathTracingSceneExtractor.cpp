@@ -43,7 +43,7 @@ Lumen::Bool MarkWarnedOnce ( Lumen::TVector<TIdentifier> &InOutWarned, const TId
 
 Lumen::UInt32 FindOrAppendMaterialSurface ( Lumen::TVector<Lumen::TPair<Lumen::FRenderMaterialId, Lumen::UInt32>> &InOutMap,
                                             Lumen::TVector<Lumen::FSurfaceDesc> &InOutSurfaces,
-                                            const Lumen::FRenderMaterialAsset &InMaterial ) noexcept
+                                            const Lumen::FRenderMaterialAssetDesc &InMaterial ) noexcept
 {
     for ( const auto &Entry : InOutMap )
     {
@@ -105,21 +105,11 @@ Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::PathTracing::FPTSceneExtractor::AppendProxyInstance ( const FRenderProxyEntry &InProxy ) noexcept
 {
     /**
-     * INFO: A visible proxy without its snapshot transform means the frame and the asset registry disagree
-     *       on the same frame: fail the extraction instead of tracing stale geometry. An invisible proxy,
-     *       an invisible transform and missing geometry are routine skips, not failures.
+     * INFO: A hidden proxy and missing geometry are routine skips, not failures.
      */
 
-    if ( not HasAnyFlags( InProxy.Flags, ERenderMeshFlags::Visible ) )
-    {
-        return {};
-    }
-    const TOptional<FRenderTransformRecord> Transform = Frame.Snapshot.GetTransform( InProxy.TransformIndex );
-    if ( not Transform or Transform->ProxyId != InProxy.ProxyId ) [[unlikely]]
-    {
-        return RendererFailure( ERendererError::GraphFailed, "A visible proxy has no transform in the current snapshot." );
-    }
-    if ( not HasAnyFlags( Transform->Flags, ERenderTransformFlags::Visible ) )
+    LUMEN_EXPECT( Transform, ResolveVisibleTransform( Frame.Snapshot, InProxy ) );
+    if ( not Transform )
     {
         return {};
     }
@@ -157,7 +147,7 @@ Lumen::UInt32 Lumen::PathTracing::FPTSceneExtractor::ResolveSurfaceIndex ( const
      *       keeps the default surface 0 and is warned about once per extraction.
      */
 
-    const FRenderMaterialAsset *Material = Assets.FindMaterial( InProxy.MaterialId );
+    const FRenderMaterialAssetDesc *Material = Assets.FindMaterial( InProxy.MaterialId );
     if ( Material != nullptr and Material->Surface.HasValue() )
     {
         return FindOrAppendMaterialSurface( SurfaceIndices, Surfaces, *Material );

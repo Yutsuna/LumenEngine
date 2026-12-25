@@ -31,25 +31,31 @@ namespace RHI
 struct FRenderSnapshotView;
 
 /**
- * @struct FRenderMaterialAsset
- * @brief One registered material on the session side (render thread ownership).
- * @details CPU values only: the shared immutable shader set and authored culling.
- *          Device pipelines derived from it live in the forward pass cache, keyed by
- *          shader-set identity and culling, and are evicted by entry use counts.
+ * @struct FOwnedGeometry
+ * @brief Geometry copied out of the spans of a descriptor, kept until it is uploaded.
  */
-struct FRenderMaterialAsset final
+struct FOwnedGeometry final
 {
-    FRenderMaterialId Id;
-    TSharedPtr<const FRenderShaderSet> Shaders;
-    TOptional<FSurfaceDesc> Surface{};
-    ERenderCullMode Cull = ERenderCullMode::Back;
+    FOwnedGeometry () noexcept = default;
+    explicit FOwnedGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept;
+
+    /** @brief Descriptor over this copy, which must outlive it. */
+    [[nodiscard]] FRenderGeometryAssetDesc GetDesc () const noexcept;
+
+    FRenderGeometryId Id;
+    TVector<Maths::FVec3f> Positions;
+    TVector<Maths::FVec3f> Colors;
+    TVector<Maths::FVec3f> Normals;
+    TVector<UInt32> Indices;
 };
 
 /**
  * @class FRendererAssets
- * @brief Owns pending geometry, the proxy registry, and the geometry asset registry.
+ * @brief Owns pending geometry, the proxy registry, the geometry asset registry and the materials.
  * @details Registration is a control-time operation; synchronization copies one snapshot's
  *          meshes and transforms into the proxy registry for the frame recorder to consume.
+ *          A registered material is its descriptor: CPU values only. Device pipelines derived from it live in the
+ *          forward pass cache, keyed by shader-set identity and culling.
  */
 class FRendererAssets final
 {
@@ -90,7 +96,7 @@ public:
     [[nodiscard]] Bool ReleaseGeometry ( FRenderGeometryId InId ) noexcept;
 
     /** @brief Releases a material asset from the renderer. */
-    [[nodiscard]] TOptional<FRenderMaterialAsset> ReleaseMaterial ( FRenderMaterialId InId ) noexcept;
+    [[nodiscard]] Bool ReleaseMaterial ( FRenderMaterialId InId ) noexcept;
 
     /** @brief Syncs proxy entries with the renderer state. */
     [[nodiscard]] TExpected<void, FRendererError> SyncProxies ( const FRenderSnapshotView &InView,
@@ -106,32 +112,48 @@ public:
     [[nodiscard]] const FRenderGeometryAsset *FindAsset ( FRenderGeometryId InId ) const noexcept;
 
     /** @brief Finds a material asset by its ID. */
-    [[nodiscard]] const FRenderMaterialAsset *FindMaterial ( FRenderMaterialId InId ) const noexcept;
+    [[nodiscard]] const FRenderMaterialAssetDesc *FindMaterial ( FRenderMaterialId InId ) const noexcept;
 
     /** @brief Returns the material assets managed by this asset registry. */
-    [[nodiscard]] TSpan<const FRenderMaterialAsset> GetMaterials () const noexcept;
+    [[nodiscard]] TSpan<const FRenderMaterialAssetDesc> GetMaterials () const noexcept;
 
     /** @brief Monotonic asset-registry revision bumped on every mutation. */
     [[nodiscard]] UInt64 GetRevision () const noexcept;
 
 private:
 
-    struct FPendingGeometry final
-    {
-        FRenderGeometryId Id;
-        TVector<Maths::FVec3f> Positions;
-        TVector<Maths::FVec3f> Colors;
-        TVector<Maths::FVec3f> Normals;
-        TVector<UInt32> Indices;
-    };
-
-    TVector<FPendingGeometry> PendingGeometry;
-    TVector<FRenderMaterialAsset> PendingMaterials;
+    TVector<FOwnedGeometry> PendingGeometry;
+    TVector<FRenderMaterialAssetDesc> PendingMaterials;
     FRenderProxyRegistry Proxies;
     FRenderAssetRegistry Assets;
-    TVector<FRenderMaterialAsset> Materials;
+    TVector<FRenderMaterialAssetDesc> Materials;
     USize AssetCapacity = 64ULL;
     UInt64 Revision     = 1ULL;
 };
+
+/**
+ * @class FDrawnGeometryLookup
+ * @brief Finds the geometry of the proxies a pass draws, and warns once about one that is not registered.
+ */
+class FDrawnGeometryLookup final
+{
+public:
+
+    /** @return Null when the geometry of InProxy is not registered: its draw is then skipped. */
+    [[nodiscard]] const FRenderGeometryAsset *Find ( const FRendererAssets &InAssets, const FRenderProxyEntry &InProxy ) noexcept;
+
+private:
+
+    /** Missing geometry already logged, until it is found again. */
+    TOptional<FRenderGeometryId> LastMissing;
+};
+
+/**
+ * @brief Transform a proxy is drawn with this frame, the same rule for every technique.
+ * @return Empty when the proxy or its transform is hidden; GraphFailed when the snapshot holds no transform for a visible
+ *         proxy, which means the frame and the proxy registry disagree.
+ */
+[[nodiscard]] TExpected<TOptional<FRenderTransformRecord>, FRendererError>
+ResolveVisibleTransform ( const FRenderSnapshotView &InSnapshot, const FRenderProxyEntry &InProxy ) noexcept;
 
 } // namespace Lumen

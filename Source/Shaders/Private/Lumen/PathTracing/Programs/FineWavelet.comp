@@ -13,6 +13,7 @@
 
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
 
+#include <Lumen/Camera/ShadedPixel.glsl>
 #include <Lumen/PathTracing/Denoise/Wavelet.glsl>
 #include <Lumen/PathTracing/Storage/SlotLayout.glsl>
 
@@ -30,7 +31,7 @@ const int LaneCount      = 64;
 void main ()
 {
     const ivec2 BlockOrigin = ivec2( gl_WorkGroupID.xy ) * WaveletBlockSide;
-    const ivec2 LastPixel   = ivec2( Frame.Resolve.InternalExtent ) - 1;
+    const ivec2 LastPixel   = LastShadedPixel();
     for ( int Index = int( gl_LocalInvocationIndex ); Index < WindowSide * WindowSide; Index += LaneCount )
     {
         const ivec2 Offset = ivec2( Index % WindowSide, Index / WindowSide ) - VarianceRadius;

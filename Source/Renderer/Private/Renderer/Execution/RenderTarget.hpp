@@ -55,14 +55,6 @@ private:
                     const RHI::FRHIExtent3D &InExtent,
                     Bool bInCopySource ) noexcept;
 
-    /** @brief Creates the RGBA8 target texture; bInCopySource adds the readback copy usage. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHITexture>, FRendererError>
-    CreateTexture ( RHI::IRHIDevice &InDevice, const RHI::FRHIExtent3D &InExtent, Bool bInCopySource ) noexcept;
-
-    /** @brief Creates the default view over a target texture. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHITextureView>, FRendererError>
-    CreateView ( RHI::IRHIDevice &InDevice, const TSharedRef<RHI::IRHITexture> &InTexture ) noexcept;
-
 private:
 
     TSharedRef<RHI::IRHITexture> Texture;

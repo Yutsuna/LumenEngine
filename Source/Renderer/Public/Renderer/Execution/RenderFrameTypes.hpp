@@ -136,6 +136,18 @@ enum class ERenderTechnique : UInt8
 };
 
 /**
+ * @enum EAntiAliasingMethod
+ * @brief How the edges of rasterized triangles are smoothed.
+ */
+enum class EAntiAliasingMethod : UInt8
+{
+    None,
+    FXAA, /**< Filters the edges of the finished image. */
+    MSAA, /**< Several coverage samples per pixel. */
+    TAA,  /**< Averages successive images, each one shifted by a fraction of a pixel. */
+};
+
+/**
  * @enum ERenderTechniqueMask
  * @brief Set of techniques a session may run (bitmask over ERenderTechnique).
  * @details Declared at Start through FRendererDesc::AllowedTechniques: it decides which resources
@@ -160,25 +172,11 @@ LUMEN_ENUM_FLAGS( ERenderTechniqueMask )
 [[nodiscard]] constexpr ERenderTechniqueMask ResolveAllowedTechniques ( ERenderTechniqueMask InDeclared,
                                                                         ERenderTechnique InInitial ) noexcept;
 
-/**
- * @struct FPathTracingDesc
- * @brief Integrator budget of one path tracing session; validated at session open.
- */
-struct FPathTracingDesc final
-{
-    UInt32 MaxBounces    = 8U;    /**< 1..32 (compile-time loop bound in the shader). */
-    UInt32 TargetSamples = 1024U; /**< Accumulation stops here; 0 = never. Ignored when bAccumulate is false. */
-    Float32 RenderScale  = 1.0F;  /**< Internal accumulation resolution scale, (0, 1]. */
-    Float32 Exposure     = 1.0F;  /**< Linear exposure applied by the resolve pass, finite and > 0. */
-    Bool bAccumulate     = true;  /**< false = one sample per frame, no temporal averaging. */
-    Bool bDenoise        = true;  /**< Filters the lighting spatially, guided by how noisy each pixel still is. */
-    Bool bAutoExposure   = false; /**< Exposure scales with the environment light level (multiplies Exposure). */
+/** @return InvalidDesc when InTechnique is not a value of its enumeration. */
+[[nodiscard]] TExpected<void, FRendererError> ValidateTechnique ( ERenderTechnique InTechnique ) noexcept;
 
-    /** @return InvalidDesc naming the offending field when a budget leaves its validated range. */
-    [[nodiscard]] TExpected<void, FRendererError> Validate () const noexcept;
-
-    friend constexpr Bool operator==( const FPathTracingDesc &, const FPathTracingDesc & ) noexcept = default;
-};
+/** @return InvalidDesc when InMask holds a bit that stands for no technique. */
+[[nodiscard]] TExpected<void, FRendererError> ValidateTechniqueMask ( ERenderTechniqueMask InMask ) noexcept;
 
 /**
  * @struct FRenderEnvironment
@@ -241,8 +239,10 @@ enum class ERenderFrameResult : UInt8
  */
 struct FRenderFrameStatus
 {
-    ERenderFrameResult Result                 = ERenderFrameResult::Idle;
-    ERenderTechnique Technique                = ERenderTechnique::Raster; /**< Technique in effect on the render thread. */
+    ERenderFrameResult Result  = ERenderFrameResult::Idle;
+    ERenderTechnique Technique = ERenderTechnique::Raster; /**< Technique in effect on the render thread. */
+    /** Anti-aliasing of the last recorded image: the requested method when the technique can apply it, else None. */
+    EAntiAliasingMethod ActiveAntiAliasing    = EAntiAliasingMethod::None;
     UInt64 LastRequestedFrame                 = 0ULL;
     UInt64 LastConsumedFrame                  = 0ULL;
     UInt64 LastConsumedSequence               = 0ULL;

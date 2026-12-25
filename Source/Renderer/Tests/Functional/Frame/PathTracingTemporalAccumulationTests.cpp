@@ -19,20 +19,19 @@ namespace
 
     using namespace PathTracing;
 
-    /** Large enough not to bound the caps under test. */
-    constexpr UInt32 TestTargetSamples = 1024U;
+    constexpr UInt32 CameraHistoryLimit   = FPathTracingHistorySettings{}.CameraLimit;
+    constexpr UInt32 LightingHistoryLimit = FPathTracingHistorySettings{}.LightingLimit;
 
     /**
      * @struct FPlanner
-     * @brief A state, the view it is asked for and the sample target it aims at.
+     * @brief A state and the view it is asked for; the default sample target is large enough not to bound the history.
      */
     struct FPlanner final
     {
         FTemporalAccumulationState State;
         FPTViewKey Key{ .bHasActiveCamera = true };
-        FPTCameraParams Camera{
+        Lighting::FCameraParams Camera{
             .Position = Maths::FVec3f{ 0.0F }, .Forward = { 0.0F, 0.0F, -1.0F }, .Right = { 1.0F, 0.0F, 0.0F } };
-        UInt32 TargetSamples = TestTargetSamples;
 
         void MoveCamera ( const Float32 InDistance ) noexcept
         {
@@ -42,7 +41,7 @@ namespace
 
         [[nodiscard]] FPTFramePlan Plan ( const Bool bInSceneChanged = false ) noexcept
         {
-            return State.Plan( Key, Camera, bInSceneChanged, TargetSamples );
+            return State.Plan( Key, Camera, bInSceneChanged );
         }
 
         FPTFramePlan RenderFrame () noexcept
@@ -165,7 +164,7 @@ namespace
         for ( const UInt32 Target : { 2U, 3U, 16U } )
         {
             FPlanner Planner;
-            Planner.TargetSamples = Target;
+            Planner.Key.Settings.TargetSamples = Target;
             Planner.Accumulate( Target );
             LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Idle );
             LUMEN_CHECK_EQ( Planner.State.GetSampleCount(), Target );
@@ -189,7 +188,7 @@ namespace
     LUMEN_TEST( FTemporalAccumulationState, KeepsNothingWhenTheTargetIsOneSample )
     {
         FPlanner Planner;
-        Planner.TargetSamples = 1U;
+        Planner.Key.Settings.TargetSamples = 1U;
         LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Full );
         LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Idle );
         Planner.MoveCamera( 1.0F );
@@ -200,12 +199,199 @@ namespace
     LUMEN_TEST( FTemporalAccumulationState, TracesEverySlotOfEveryFrameWithoutAccumulation )
     {
         FPlanner Planner;
-        Planner.Key.bAccumulate = false;
+        Planner.Key.Settings.bAccumulate = false;
         for ( UInt32 Frame = 0U; Frame < 3U; ++Frame )
         {
             LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Full );
             LUMEN_CHECK_EQ( Planner.State.GetSampleCount(), 1U );
         }
+    }
+
+    LUMEN_TEST( FTemporalAccumulationState, KeepsAsMuchOfThePastAsTheSettingsAllow )
+    {
+        FPlanner Planner;
+        Planner.Key.Settings.TargetSamples = 0U;
+        Planner.Key.Settings.History       = { .CameraLimit = 50U, .LightingLimit = 20U };
+        Planner.Accumulate( 60U );
+
+        Planner.MoveCamera( 1.0F );
+        LUMEN_CHECK_EQ( Planner.RenderFrame().HistoryCount, 50U );
+        LUMEN_CHECK_EQ( Planner.State.GetSampleCount(), 50U );
+
+        Planner.Key.EnvironmentGeneration = 1ULL;
+        LUMEN_CHECK_EQ( Planner.RenderFrame().HistoryCount, 20U );
+        LUMEN_CHECK_EQ( Planner.State.GetSampleCount(), 20U );
+
+        /**
+         * INFO: A target still halves what is kept, whatever the limits are.
+         */
+        Planner.Key.Settings.TargetSamples = 16U;
+        Planner.MoveCamera( 1.0F );
+        LUMEN_CHECK_EQ( Planner.RenderFrame().HistoryCount, 8U );
+    }
+
+    LUMEN_TEST( FTemporalAccumulationState, RestartsOnlyForSettingsThatChangeTheLightOfAPath )
+    {
+        const auto CountAfter = [] ( const auto &InChange ) -> UInt32
+        {
+            FPlanner Planner;
+            Planner.Accumulate( 10U );
+            InChange( Planner.Key.Settings );
+            static_cast<void>( Planner.Plan() );
+            return Planner.State.GetSampleCount();
+        };
+
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.MaxBounces = 2U;
+        } ),
+                        0U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.RussianRouletteDepth = 1U;
+        } ),
+                        0U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.MaxRadiance = 8.0F;
+        } ),
+                        0U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.RayEpsilon = 0.01F;
+        } ),
+                        0U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.Regularization = 0.3F;
+        } ),
+                        0U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.Light.SunShare = 0.2F;
+        } ),
+                        0U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.Light.Candidates = 8U;
+        } ),
+                        0U );
+
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.TargetSamples = 2048U;
+        } ),
+                        10U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.bInterleave = false;
+        } ),
+                        10U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.bDenoise = false;
+        } ),
+                        10U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.Denoise.PassCount = 2U;
+        } ),
+                        10U );
+        LUMEN_CHECK_EQ( CountAfter(
+                            [] ( FPathTracingDesc &OutSettings )
+        {
+            OutSettings.History.CameraLimit = 4U;
+        } ),
+                        10U );
+    }
+
+    LUMEN_TEST( FTemporalAccumulationState, FiltersAFinishedImageAgainWhenTheDenoiserChanges )
+    {
+        for ( const Bool bTurnedOff : { false, true } )
+        {
+            FPlanner Planner;
+            Planner.Key.Settings.TargetSamples = 8U;
+            Planner.Accumulate( 8U );
+            LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Idle );
+
+            Planner.Key.Settings.bDenoise               = not bTurnedOff;
+            Planner.Key.Settings.Denoise.LuminanceSigma = 2.0F;
+            UInt32 VisitedSlots                         = 0U;
+            for ( UInt32 Frame = 0U; Frame < SlotCount; ++Frame )
+            {
+                const FPTFramePlan Planned = Planner.RenderFrame();
+                LUMEN_CHECK_EQ( Planned.Mode, EPTFrameMode::Settled );
+                VisitedSlots |= 1U << Planned.Slot;
+            }
+            LUMEN_CHECK_EQ( VisitedSlots, ( 1U << SlotCount ) - 1U );
+            LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Idle );
+        }
+
+        /**
+         * INFO: Without the denoiser its settings show nowhere, and starting it again finds no unfiltered light to read.
+         */
+        FPlanner Planner;
+        Planner.Key.Settings.bDenoise = false;
+        Planner.Accumulate( 5U );
+        Planner.Key.Settings.Denoise.PassCount = 2U;
+        LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Settled );
+        Planner.Key.Settings.bDenoise = true;
+        LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Full );
+    }
+
+    LUMEN_TEST( FTemporalAccumulationState, TracesEverySlotOfEveryFrameWithoutInterleaving )
+    {
+        FPlanner Planner;
+        Planner.Key.Settings.bInterleave = false;
+        static_cast<void>( Planner.RenderFrame() );
+        for ( UInt32 Frame = 1U; Frame < 4U; ++Frame )
+        {
+            const FPTFramePlan Planned = Planner.RenderFrame();
+            LUMEN_CHECK_EQ( Planned.Mode, EPTFrameMode::Settled );
+            LUMEN_CHECK_EQ( Planned.GetFirstSlot(), 0U );
+            LUMEN_CHECK_EQ( Planned.GetSlotCount(), SlotCount );
+            LUMEN_CHECK_EQ( Planner.State.GetSampleCount(), Frame + 1U );
+        }
+
+        /**
+         * INFO: One frame takes the whole image to the new camera.
+         */
+        Planner.MoveCamera( 1.0F );
+        const FPTFramePlan Moved = Planner.RenderFrame();
+        LUMEN_CHECK_EQ( Moved.Mode, EPTFrameMode::Moving );
+        LUMEN_CHECK_EQ( Moved.HistoryFlags, HistoryFlagCameraMoved );
+        const FPTFramePlan Next = Planner.Plan();
+        LUMEN_CHECK_EQ( Next.Mode, EPTFrameMode::Settled );
+        LUMEN_CHECK_EQ( Next.HistoryFlags, 0U );
+        for ( UInt32 Slot = 0U; Slot < SlotCount; ++Slot )
+        {
+            LUMEN_CHECK_EQ( Next.Slots.Views[Slot].Position.X, 1.0F );
+            LUMEN_CHECK_EQ( Next.Slots.Copies[Slot], Moved.Slots.Copies[Slot] ^ 1 );
+        }
+    }
+
+    LUMEN_TEST( FTemporalAccumulationState, AcceptsTheLargestTarget )
+    {
+        FPlanner Planner;
+        Planner.Key.Settings.TargetSamples = Maths::MaxValue<UInt32>;
+        Planner.Accumulate( 10U );
+        Planner.Key.Settings.Denoise.PassCount = 2U;
+        LUMEN_CHECK_EQ( Planner.RenderFrame().Mode, EPTFrameMode::Settled );
+        LUMEN_CHECK_EQ( Planner.State.GetSampleCount(), 10U );
+        Planner.MoveCamera( 1.0F );
+        LUMEN_CHECK_EQ( Planner.RenderFrame().HistoryCount, CameraHistoryLimit );
+        LUMEN_CHECK_EQ( Planner.State.GetSampleCount(), 10U );
     }
 
 } // namespace

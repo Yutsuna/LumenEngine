@@ -70,6 +70,9 @@ namespace Scripting
         /** @brief The namespaces holding at least one permitted function, sorted. */
         [[nodiscard]] TVector<FString> ListNamespaces () const noexcept;
 
+        /** @brief Whether a live topic is in InNamespace, permitted or not: what may be used of it is for Find to say. */
+        [[nodiscard]] Bool HasNamespace ( FStringView InNamespace ) const noexcept;
+
         /** @brief The permitted functions, sorted by name; only those of InNamespace when it is not empty. */
         [[nodiscard]] TVector<FScriptApiEntry> List ( FStringView InNamespace = {} ) const noexcept;
 

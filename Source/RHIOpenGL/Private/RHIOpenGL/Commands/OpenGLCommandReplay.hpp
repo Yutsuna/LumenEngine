@@ -61,6 +61,7 @@ namespace RHIOpenGL
         UInt32 FramebufferHeight     = 0U;
         UInt64 IndexBufferOffset     = 0ULL;
         GLenum IndexType             = GlUnsignedInt;
+        GLenum Topology              = GlTriangles;
         UInt32 UniformUnitHighWater  = 0U;
         UInt32 StorageUnitHighWater  = 0U;
         UInt32 TextureUnitHighWater  = 0U;

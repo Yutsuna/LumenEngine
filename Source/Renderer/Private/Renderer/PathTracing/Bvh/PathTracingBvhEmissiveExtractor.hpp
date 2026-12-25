@@ -32,7 +32,7 @@ namespace PathTracing
 
         FPTBvhEmissiveExtractor ( TSpan<const FPTBvhTriangle> InWork,
                                   TSpan<const UInt32> InSourceToOutput,
-                                  TSpan<const FPTPackedSurface> InSurfaces,
+                                  TSpan<const Lighting::FPackedSurface> InSurfaces,
                                   TVector<FPTPackedEmissive> &OutEmissives ) noexcept;
 
         FPTBvhEmissiveExtractor ( const FPTBvhEmissiveExtractor & )           = delete;
@@ -48,7 +48,7 @@ namespace PathTracing
 
         TSpan<const FPTBvhTriangle> Work;
         TSpan<const UInt32> SourceToOutput;
-        TSpan<const FPTPackedSurface> Surfaces;
+        TSpan<const Lighting::FPackedSurface> Surfaces;
         TVector<FPTPackedEmissive> &Emissives;
     };
 

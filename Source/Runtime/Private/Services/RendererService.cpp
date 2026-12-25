@@ -258,23 +258,9 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FPrimitiveDesc::Validate ()
 
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderSessionDesc::Validate () const noexcept
 {
-    switch ( Technique )
-    {
-    case ERenderTechnique::Raster:
-    case ERenderTechnique::PathTracing:
-        break;
-    default:
-        return RendererFailure( ERendererError::InvalidDesc,
-                                "Render session technique is not a defined ERenderTechnique value." );
-    }
-    constexpr UInt8 DefinedTechniqueBits = static_cast<UInt8>( ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing );
-    if ( ( static_cast<UInt8>( AllowedTechniques ) & ~DefinedTechniqueBits ) != 0U ) [[unlikely]]
-    {
-        return RendererFailure( ERendererError::InvalidDesc,
-                                "Render session allowed techniques contain bits that are not ERenderTechniqueMask values." );
-    }
-    LUMEN_TRY( PathTracing.Validate() );
-    return {};
+    LUMEN_TRY( ValidateTechnique( Technique ) );
+    LUMEN_TRY( ValidateTechniqueMask( AllowedTechniques ) );
+    return Settings ? Settings->Validate() : TExpected<void, FRendererError>{};
 }
 
 /* */

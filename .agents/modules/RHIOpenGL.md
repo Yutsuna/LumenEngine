@@ -33,9 +33,9 @@
 | `Platform/Linux/`, `Platform/Windows/` | EGL surfaceless context (library/display handles cached for the process); WGL context and pixel-format setup |
 | `Device/` | GL Executor and submission scheduler, capability/limit probe, device context, `IRHIDevice` factories |
 | `Module/` | `IRHIModule`, adapter enumeration, device creation |
-| `Types/` | Format, error and object-identity mapping helpers |
+| `Types/` | Format, fixed-function state, error and object-identity mapping helpers |
 | `Memory/` | Heaps, upload/readback allocators, transient allocator, native defragmenter |
-| `Resources/` | Buffers, textures, texture views, samplers |
+| `Resources/` | Buffers, textures, texture views (a one layer texture read as an array gets a view of its own), samplers |
 | `Bindings/` | Binding layouts, binding sets, descriptor allocator |
 | `Shaders/`, `Pipelines/`, `Caches/` | GLSL 460 source shaders, pipeline layouts, DSA VAO cache, graphics/compute programs, LRU pipeline cache |
 | `Commands/` | Command stream and opcodes, allocator, validated command list, FBO/state caches, `OpenGLCommandExecutor` orchestration and per-family `OpenGLCommandReplay*.cpp` opcode handlers |
@@ -100,17 +100,38 @@ on failure.
 - **Namespaces:** `.hpp` files use nested `namespace Lumen { namespace RHIOpenGL
   { … } }`; `.cpp` files qualify explicitly and put file-local helpers in an
   anonymous namespace; test files open `namespace Lumen { namespace { … } }`.
-- **Rasterizer state:** graphics pipeline culling/front-face authored in the RHI descriptor
-  is carried in the `SetPipeline` stream payload and applied at replay through
-  `FOpenGLStateCache` (`GL_CULL_FACE` enable/disable + `glCullFace` + `glFrontFace`, cached so
-  rebinding the same state is free); verified at pixel level by
+- **Pipeline state:** the `SetPipeline` payload carries the whole fixed-function state of a graphics pipeline as authored
+  in the RHI: topology, rasterizer, depth-stencil, multisample and blend. The replay applies all of it through
+  `FOpenGLStateCache`, defaults included, so nothing leaks from one pipeline to the next, and setting the same state again
+  is free. A new field of an RHI state must be applied there too, never only when it differs from its default. Verified at
+  pixel level by `OpenGLPipelineStateTests.cpp`, whose cases share one device on purpose, and by
   `OpenGLCullMode.AuthoredCullingChangesRasterization` in `OpenGLReadbackTests.cpp`.
   Native presentation explicitly selects `GL_BACK` before the swapchain blit.
+- **Rasterizer:** points and lines are one pixel wide. The depth bias applies to every fill mode. `bDepthClip = false`
+  clamps the depth instead (`GL_DEPTH_CLAMP`). `PatchList` is refused at creation (`Unsupported`): there is no
+  tessellation stage.
+- **Depth and stencil:** clip space is [0, 1] (`glClipControl`), and each face has its own stencil comparison and
+  operations. `SetPipeline` resets the dynamic values: the depth bias to the one of the pipeline, the stencil reference to
+  zero. Record `SetDepthBias` and `SetStencilReference` after it. The depth range of `SetViewport` ends with its
+  rendering. GL applies the depth write mask to clears, so a load clear opens it and puts it back; a depth-only format is
+  cleared with `glClearNamedFramebufferfv( GL_DEPTH )`, a combined one with `glClearNamedFramebufferfi`.
+- **Multisampling:** a texture and a pipeline accept up to `MaxColorSamples` / `MaxDepthSamples`
+  (`GL_MAX_COLOR_TEXTURE_SAMPLES`, `GL_MAX_DEPTH_TEXTURE_SAMPLES`). The RHI has no resolve command: resolve in a shader,
+  with a `Texture` binding read as `sampler2DMS`.
+- **Draws:** instance counts, first instance and vertex offset are honoured. `gl_InstanceID` starts at zero whatever the
+  first instance: use an instance-rate attribute, or `gl_BaseInstance + gl_InstanceID`. Indirect draws and dispatches read
+  `Count` records, `Stride` bytes apart, from `Offset`. Verified by `OpenGLDrawCommandTests.cpp`.
+- **Recycled names:** GL gives the name of a deleted object to the next one created. A cache that compares names can then
+  skip a binding that is needed. Objects are deleted between two streams, never during one, so each stream starts with
+  `FOpenGLStateCache::ForgetBindings`, and `FOpenGLFramebufferCache` attaches its views again on every hit.
+  `OpenGLStateCache.ARecycledTextureNameIsBoundAgain` covers it. Creating an object must not bind it: use the DSA calls.
 - **Blend state:** the per-attachment blending and write mask of a graphics pipeline travel in the same
   `SetPipeline` payload and are applied by `FOpenGLStateCache::SetBlend` (`glEnablei`,
   `glBlendFuncSeparatei`, `glBlendEquationSeparatei`, `glColorMaski`). GL applies the write mask to
   clears too, so a load clear lifts it and puts it back. Verified at pixel level by `OpenGLBlendStateTests.cpp`.
   Test blending over a **non-black** target: over black, a blended and an opaque write give the same image.
+- **Pixel tests** use `Tests/Functional/Commands/OpenGLRenderFixture.hpp`: device, shaders, targets, buffers, submission
+  and readback. Row 0 of a readback is the lowest row in clip space.
 - **Storage images:** a `StorageImage` binding is replayed with `glBindImageTexture`. As for the other classes, the
   GLSL `binding` is the rank of the entry among the storage images of its set, in slot order. Image units are state of
   the context for GL, but the AMD Windows driver loses them when the program changes or a barrier runs: the executor
@@ -134,7 +155,9 @@ on failure.
   swapchain presents from the executor as before. Covered by `OpenGLPresentThreadTests.cpp`.
 - **AMD Windows driver, waits:** `glClientWaitSync` with a timeout spins on a core, so fences are polled with a zero timeout
   and a sleep in between. `wglSwapIntervalEXT( -1 )` can block a swap for seconds.
-- **Inline constants** are a uniform buffer of 512 bytes at most (`Device/OpenGLCapabilityProbe.cpp`).
+- **Inline constants** are a uniform buffer of 512 bytes at most (`Device/OpenGLCapabilityProbe.cpp`). Its content is
+  undefined until the first `SetInlineConstants`: a shader that reads constants nobody wrote sees what another device left
+  in that memory, and may look right when run alone.
 - **Video memory:** `FOpenGLDeviceContext::GetResourceBudget` counts what buffers, textures and heaps allocate, swapchain
   images included. A texture counts its texels (mips, layers, samples), not the padding of the driver; a *placed* texture
   counts too, because GL cannot place one in a heap and gives it its own storage. The total comes from
@@ -143,8 +166,6 @@ on failure.
 - **AMD Windows GLSL compiler, known miscompile:** a value written inside a loop can be lost when the loop body also tests
   a condition that is constant for the caller. Seen in the BVH leaf loop: with the query kind tested per triangle, the
   closest hit distance came back unchanged. Write one function per case rather than a constant flag tested in the loop.
-- **Depth and stencil state is not applied yet:** replay never enables `GL_DEPTH_TEST` / `GL_STENCIL_TEST`, so
-  `FRHIGraphicsPipelineDesc::DepthStencil` has no effect on this backend. No in-tree pipeline authors it today.
 - **Honest capabilities:** advertise only what has been functionally verified:
   `AsyncCompute`, bindless resources, pipeline statistics, mesh/geometry/
   tessellation stages and Mailbox presentation are unsupported, and the only

@@ -3,6 +3,7 @@
  * @brief Implements the per-frame orchestration.
  */
 
+#include <Algo/Find.hpp>
 #include <HAL/PlatformTime.hpp>
 #include <Logging/Logger.hpp>
 #include <Meta/Reflection.hpp>
@@ -40,9 +41,10 @@ Lumen::FRenderFrameLoop::FRenderFrameLoop ( FRenderFrameResources &InResources,
                                             RHI::IRHIDevice &InDevice,
                                             const FRenderEnvironment &InEnvironment,
                                             const FRenderPathTracingShaderSet &InPathTracingShaders,
+                                            const FRenderSettings &InSettings,
                                             const UInt64 InVideoMemoryTotalBytes ) noexcept
     : Resources( InResources ), Assets( InAssets ), Host( InHost ), Feature( std::move( InFeature ) ), Stream( InStream ),
-      Device( InDevice ), Environment( InEnvironment ), PathTracingShaders( InPathTracingShaders ),
+      Device( InDevice ), Environment( InEnvironment ), PathTracingShaders( InPathTracingShaders ), Settings( InSettings ),
       VideoMemoryTotalBytes( InVideoMemoryTotalBytes )
 {
 }
@@ -62,15 +64,15 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
     const RHI::ERHIDeviceStatus DeviceStatus = Device.GetStatus();
     if ( DeviceStatus != RHI::ERHIDeviceStatus::Ready ) [[unlikely]]
     {
-        SetError( { .Code    = ERendererError::RHIError,
-                    .Message = DeviceStatus == RHI::ERHIDeviceStatus::Lost ? "RHI device is lost." : "RHI device is closed." } );
-        InOutStatus.Result =
-            DeviceStatus == RHI::ERHIDeviceStatus::Lost ? ERenderFrameResult::DeviceLost : ERenderFrameResult::DeviceClosed;
+        const Bool bLost   = DeviceStatus == RHI::ERHIDeviceStatus::Lost;
+        InOutStatus.Result = bLost ? ERenderFrameResult::DeviceLost : ERenderFrameResult::DeviceClosed;
+        LastError.Emplace( FRendererError{ .Code    = ERendererError::RHIError,
+                                           .Message = bLost ? "RHI device is lost." : "RHI device is closed." } );
         return;
     }
 
     /**
-     * INFO: Run the frame phases in order; each phase stops the frame by returning false with Result set.
+     * INFO: Run the frame phases in order; a phase that stops the frame leaves its reason in Result.
      *       Acquire and Present are not work: they can wait for the screen.
      */
 
@@ -82,7 +84,7 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
     WaitingFrame.Reset();
 
     FRenderSnapshotView View{};
-    if ( not ConsumeSnapshot( InFrame, InOutStatus, View ) or not SyncProxies( View, InOutStatus ) )
+    if ( not ConsumeSnapshot( InFrame, InOutStatus, View ) or not Check( SyncProxies( View, InOutStatus ), InOutStatus ) )
     {
         return;
     }
@@ -94,8 +96,8 @@ void Lumen::FRenderFrameLoop::Render ( const FRenderFrameRequest &InFrame, FRend
     }
     const Float64 AcquiredSeconds = HAL::FPlatformTime::Seconds();
 
-    const FRenderFrameInput Frame = MakeFrameInput( View );
-    if ( not RecordFrame( Frame, InOutStatus ) or not SubmitFrame( InOutStatus ) )
+    if ( not Check( RecordFrame( MakeFrameInput( View ), InOutStatus ), InOutStatus ) or
+         not Check( SubmitFrame( InOutStatus ), InOutStatus ) )
     {
         Host.DiscardStates();
         Resources.GpuTimer.Discard();
@@ -135,61 +137,39 @@ void Lumen::FRenderFrameLoop::Resize ( const FRenderExtent3D &InExtent, FRenderF
     /**
      * INFO: Both resizes use the NEW extent; the swapchain and the offscreen target stay in sync.
      */
-    if ( Resources.Presenter )
+
+    if ( Resources.Presenter and not CheckLogged( Resources.Presenter->Resize( Extent ), "Presenter resize", InOutStatus ) )
     {
-        TExpected<void, FRendererError> PresenterResized = Resources.Presenter->Resize( Extent );
-        if ( not PresenterResized ) [[unlikely]]
-        {
-            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Presenter resize to {}x{} failed ({}): {}", Extent.Width, Extent.Height,
-                               Lumen::Meta::EnumName( PresenterResized.Error().Code ), PresenterResized.Error().Message );
-            InOutStatus.Result = ToFrameResult( PresenterResized.Error().Code );
-            SetError( std::move( PresenterResized ).Error() );
-            return;
-        }
+        return;
     }
-    TExpected<void, FRendererError> TargetResized = Resources.Target.Resize( Device, Extent );
-    if ( not TargetResized ) [[unlikely]]
+    if ( not CheckLogged( Resources.Target.Resize( Device, Extent ), "Render target resize", InOutStatus ) )
     {
-        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Render target resize to {}x{} failed ({}): {}", Extent.Width, Extent.Height,
-                           Lumen::Meta::EnumName( TargetResized.Error().Code ), TargetResized.Error().Message );
-        InOutStatus.Result = ToFrameResult( TargetResized.Error().Code );
-        SetError( std::move( TargetResized ).Error() );
+        return;
+    }
+    if ( Resources.RasterPass and
+         not CheckLogged( Resources.RasterPass->Resize( Device, Extent ), "Raster resize", InOutStatus ) )
+    {
         return;
     }
     if ( Resources.PathTracingPass )
     {
-        TExpected<void, FRendererError> PassResized = Resources.PathTracingPass->Resize( Device, Extent );
-        if ( not PassResized ) [[unlikely]]
+        if ( not CheckLogged( Resources.PathTracingPass->Resize( Device, Extent ), "Path tracing resize", InOutStatus ) )
         {
-            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Path tracing resize to {}x{} failed ({}): {}", Extent.Width, Extent.Height,
-                               Lumen::Meta::EnumName( PassResized.Error().Code ), PassResized.Error().Message );
-            InOutStatus.Result = ToFrameResult( PassResized.Error().Code );
-            SetError( std::move( PassResized ).Error() );
             return;
         }
         InOutStatus.ExtensionFrameCount = static_cast<UInt64>( Resources.PathTracingPass->GetSampleCount() );
     }
     InOutStatus.Extent = InExtent;
+
+    /**
+     * INFO: The features are all told of the new extent, even past one that refuses it.
+     */
+
     if ( Feature )
     {
-        FRenderExtensionExpected FeatureResized = Feature->Resize( InExtent );
-        if ( not FeatureResized ) [[unlikely]]
-        {
-            FRendererError Error = ConvertError( Internal::TErrorTag<FRendererError>{}, FeatureResized.Error() );
-            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Feature resize to {}x{} failed ({}): {}", InExtent.Width, InExtent.Height,
-                               Lumen::Meta::EnumName( Error.Code ), Error.Message );
-            InOutStatus.Result = ToFrameResult( Error.Code );
-            SetError( std::move( Error ) );
-        }
+        static_cast<void>( CheckLogged( ResizeFeature( InExtent ), "Feature resize", InOutStatus ) );
     }
-    TExpected<void, FRendererError> PostResized = PostFeatures.Resize( InExtent );
-    if ( not PostResized ) [[unlikely]]
-    {
-        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Post feature resize to {}x{} failed ({}): {}", InExtent.Width, InExtent.Height,
-                           Lumen::Meta::EnumName( PostResized.Error().Code ), PostResized.Error().Message );
-        InOutStatus.Result = ToFrameResult( PostResized.Error().Code );
-        SetError( std::move( PostResized ).Error() );
-    }
+    static_cast<void>( CheckLogged( PostFeatures.Resize( InExtent ), "Post feature resize", InOutStatus ) );
 }
 
 /* */
@@ -232,8 +212,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::AwaitInFlightFrame ( FRenderFrameStatus &In
             return not bCanRecord;
         }
         bFrameInFlight = false;
-        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
-        InOutStatus.Result = ERenderFrameResult::RHIError;
+        Fail( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ), InOutStatus );
         return false;
     }
     InOutStatus.LastCompletedTimeline = AwaitedValue;
@@ -252,14 +231,14 @@ Lumen::TOptional<Lumen::FRenderFrameRequest> Lumen::FRenderFrameLoop::TakeWaitin
 
 /* */
 
-Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTechnique (
-    const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing, FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRenderFrameLoop::SwitchTechnique ( const ERenderTechnique InTechnique, FRenderFrameStatus &InOutStatus ) noexcept
 {
-    if ( InTechnique == ERenderTechnique::Raster and not Resources.PathTracingPass )
+    if ( InTechnique == GetTechnique() )
     {
         return {};
     }
-    if ( not CompleteInFlightFrame( InOutStatus, TechniqueSwitchWaitSeconds ) ) [[unlikely]]
+    if ( not CompleteInFlightFrame( InOutStatus, RequestedChangeWaitSeconds ) ) [[unlikely]]
     {
         return RendererFailure( ERendererError::RHIError,
                                 "Technique switch aborted: the in-flight frame did not complete before its resources changed." );
@@ -268,14 +247,12 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTec
     if ( InTechnique == ERenderTechnique::PathTracing )
     {
         /**
-         * INFO: Build first, release after: a failed creation keeps the running pass (or the raster path).
+         * INFO: Build first, install after: a failed creation keeps the raster path.
          */
 
-        TOptional<FRenderPathTracingPass> NewPass;
-        LUMEN_TRY( FRenderFrameResources::CreatePathTracingPassIfNeeded( NewPass, Device, InPathTracing, PathTracingShaders,
-                                                                         Resources.Target.GetExtent(), {}, true ) );
-        Resources.PathTracingPass.Reset();
-        Resources.PathTracingPass.Emplace( std::move( *NewPass ) );
+        LUMEN_EXPECT( NewPass,
+                      FRenderPathTracingPass::Create( Device, Settings, PathTracingShaders, Resources.Target.GetExtent(), {} ) );
+        Resources.PathTracingPass.Emplace( std::move( NewPass ) );
         InOutStatus.ExtensionFrameCount = static_cast<UInt64>( Resources.PathTracingPass->GetSampleCount() );
     }
     else
@@ -283,8 +260,66 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SwitchTec
         Resources.PathTracingPass.Reset();
         InOutStatus.ExtensionFrameCount = 0ULL;
     }
+    /**
+     * INFO: The images the raster pass kept are older than what the other technique showed since.
+     */
+    if ( Resources.RasterPass )
+    {
+        Resources.RasterPass->ResetHistory();
+    }
     InOutStatus.Technique = GetTechnique();
     return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::ApplySettings ( const FRenderSettings &InSettings,
+                                                                                       FRenderFrameStatus &InOutStatus ) noexcept
+{
+    const Bool bNewScale =
+        InSettings.Image.RenderScale != Settings.Image.RenderScale and ( Resources.PathTracingPass or Resources.RasterPass );
+    const Bool bDropsFilter = Resources.FxaaPass and InSettings.AntiAliasing.Method != EAntiAliasingMethod::FXAA and
+                              Settings.AntiAliasing.Method == EAntiAliasingMethod::FXAA;
+    const Bool bNewTargets =
+        bNewScale or bDropsFilter or
+        ( Resources.RasterPass and Resources.RasterPass->ReplacesTargets( InSettings, Resources.Target.GetExtent() ) );
+    if ( bNewTargets and not CompleteInFlightFrame( InOutStatus, RequestedChangeWaitSeconds ) ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::RHIError,
+                                "Settings change aborted: the in-flight frame did not complete before its targets changed." );
+    }
+    /**
+     * INFO: Both passes take the settings or neither does: the raster one only installs what it prepared once the path
+     *       tracer, which changes nothing when it fails, has accepted them.
+     */
+
+    TOptional<FRenderRasterPass::FSettingsChange> RasterChange;
+    if ( Resources.RasterPass )
+    {
+        LUMEN_EXPECT( Change, Resources.RasterPass->PrepareSettings( Device, InSettings, Resources.Target.GetExtent() ) );
+        RasterChange.Emplace( std::move( Change ) );
+    }
+    if ( Resources.PathTracingPass )
+    {
+        LUMEN_TRY( Resources.PathTracingPass->ApplySettings( Device, InSettings, Resources.Target.GetExtent() ) );
+    }
+    if ( RasterChange )
+    {
+        Resources.RasterPass->CommitSettings( std::move( *RasterChange ) );
+    }
+    if ( bDropsFilter )
+    {
+        Resources.FxaaPass->Release();
+    }
+    Settings = InSettings;
+    return {};
+}
+
+/* */
+
+const Lumen::FRenderSettings &Lumen::FRenderFrameLoop::GetSettings () const noexcept
+{
+    return Settings;
 }
 
 /* */
@@ -349,8 +384,12 @@ Lumen::USize Lumen::FRenderFrameLoop::GetPipelineCacheSize () const noexcept
 
 /* */
 
-void Lumen::FRenderFrameLoop::SetPathTracingSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept
+void Lumen::FRenderFrameLoop::SetSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept
 {
+    if ( Resources.RasterPass )
+    {
+        Resources.RasterPass->SetUniformSkyOverrideForTest( InRadiance );
+    }
     if ( Resources.PathTracingPass )
     {
         Resources.PathTracingPass->SetUniformSkyOverrideForTest( InRadiance );
@@ -391,17 +430,52 @@ Lumen::ERenderFrameResult Lumen::FRenderFrameLoop::ToFrameResult ( const Lumen::
 
 /* */
 
-void Lumen::FRenderFrameLoop::SetError ( FRendererError InError ) noexcept
+void Lumen::FRenderFrameLoop::Fail ( FRendererError InError, FRenderFrameStatus &InOutStatus ) noexcept
 {
+    InOutStatus.Result = ToFrameResult( InError.Code );
     LastError.Emplace( std::move( InError ) );
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::Check ( TExpected<void, FRendererError> InResult, FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( not InResult ) [[unlikely]]
+    {
+        Fail( std::move( InResult ).Error(), InOutStatus );
+        return false;
+    }
+    return true;
+}
+
+/* */
+
+Lumen::Bool Lumen::FRenderFrameLoop::CheckLogged ( TExpected<void, FRendererError> InResult,
+                                                   const FStringView InOperation,
+                                                   FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( not InResult ) [[unlikely]]
+    {
+        LUMEN_LOG_WARNING( LogRenderFrameLoop, "{} failed ({}): {}", InOperation, Lumen::Meta::EnumName( InResult.Error().Code ),
+                           InResult.Error().Message );
+    }
+    return Check( std::move( InResult ), InOutStatus );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::ResizeFeature ( const FRenderExtent3D &InExtent ) noexcept
+{
+    LUMEN_TRY( Feature->Resize( InExtent ) );
+    return {};
 }
 
 /* */
 
 Lumen::UInt64 Lumen::FRenderFrameLoop::GetBlockingValue () const noexcept
 {
-    const Bool bGpuKeepsAhead =
-        Resources.Presenter and Resources.PathTracingPass and not Resources.Readback and not Feature and PostFeatures.IsEmpty();
+    const Bool bGpuKeepsAhead = Resources.Presenter and ( Resources.PathTracingPass or Resources.RasterPass ) and
+                                not Resources.Readback and not Feature and PostFeatures.IsEmpty();
     return bGpuKeepsAhead ? Resources.Channel.GetReusableValue() : Resources.Channel.GetPreviousValue();
 }
 
@@ -432,8 +506,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::WaitForPreviousFrame ( const FRenderFrameRe
                 }
                 return false;
             }
-            SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
-            InOutStatus.Result = ERenderFrameResult::RHIError;
+            Fail( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ), InOutStatus );
             return false;
         }
         InOutStatus.LastCompletedTimeline = BlockingValue;
@@ -475,30 +548,19 @@ Lumen::Bool Lumen::FRenderFrameLoop::ConsumeSnapshot ( const FRenderFrameRequest
 
 /* */
 
-Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &InView, FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &InView,
+                                                                                     FRenderFrameStatus &InOutStatus ) noexcept
 {
-    const TExpected<void, FRendererError> Initialized = EnsureForwardPass();
-    if ( not Initialized ) [[unlikely]]
-    {
-        InOutStatus.Result = ToFrameResult( Initialized.Error().Code );
-        SetError( std::move( Initialized ).Error() );
-        return false;
-    }
+    LUMEN_TRY( EnsureForwardPass() );
 
     InOutStatus.SnapshotMeshCount  = static_cast<UInt64>( InView.Meshes.size() );
     InOutStatus.RejectedProxyCount = 0ULL;
     InOutStatus.bHasActiveCamera   = InView.FindActiveCamera() != nullptr;
-    InOutStatus.bHasForwardPass    = Resources.ForwardPass.HasValue() and not Resources.PathTracingPass;
-    if ( Resources.ForwardPass or Resources.PathTracingPass )
+    InOutStatus.bHasForwardPass    = ( Resources.ForwardPass or Resources.RasterPass ) and not Resources.PathTracingPass;
+    if ( Resources.ForwardPass or Resources.RasterPass or Resources.PathTracingPass )
     {
-        UInt32 RejectedCount                   = 0U;
-        TExpected<void, FRendererError> Synced = Assets.SyncProxies( InView, RejectedCount );
-        if ( not Synced ) [[unlikely]]
-        {
-            InOutStatus.Result = ToFrameResult( Synced.Error().Code );
-            SetError( std::move( Synced ).Error() );
-            return false;
-        }
+        UInt32 RejectedCount = 0U;
+        LUMEN_TRY( Assets.SyncProxies( InView, RejectedCount ) );
         InOutStatus.ProxyCount         = static_cast<UInt64>( Assets.GetSize() );
         InOutStatus.RejectedProxyCount = RejectedCount;
     }
@@ -506,7 +568,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::SyncProxies ( const FRenderSnapshotView &In
     {
         InOutStatus.ExtensionFrameCount = static_cast<UInt64>( Resources.PathTracingPass->GetSampleCount() );
     }
-    return true;
+    return {};
 }
 
 /* */
@@ -515,21 +577,25 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::EnsureFor
 {
     /**
      * INFO: An explicit shader set keeps its eagerly created default. Without one, the first
-     *       registered material seeds the built-in pass on the render thread; path tracing sessions
-     *       never construct a forward pass.
+     *       registered material that brings shaders seeds the built-in pass on the render thread;
+     *       path tracing sessions never construct a forward pass.
      */
 
     if ( Feature or Resources.ForwardPass or Resources.PathTracingPass )
     {
         return {};
     }
-    const TSpan<const FRenderMaterialAsset> Materials = Assets.GetMaterials();
-    if ( Materials.empty() or not Materials.front().Shaders.IsValid() )
+    const TSpan<const FRenderMaterialAssetDesc> Materials = Assets.GetMaterials();
+    const auto *const Material = Algo::FindIf( Materials, [] ( const FRenderMaterialAssetDesc &InMaterial ) noexcept
+    {
+        return InMaterial.Shaders.IsValid();
+    } );
+    if ( Material == nullptr )
     {
         return {};
     }
 
-    LUMEN_EXPECT( ForwardPass, FRenderForwardPass::Create( Device, *Materials.front().Shaders ) );
+    LUMEN_EXPECT( ForwardPass, FRenderForwardPass::Create( Device, *Material->Shaders ) );
     Resources.ForwardPass.Emplace( std::move( ForwardPass ) );
     return {};
 }
@@ -545,13 +611,8 @@ Lumen::Bool Lumen::FRenderFrameLoop::AcquirePresenterImage ( FRenderFrameStatus 
 
     if ( Resources.Presenter and not Resources.Presenter->HasAcquired() )
     {
-        const TExpected<void, FRendererError> Acquired = Resources.Presenter->Acquire();
-        if ( not Acquired ) [[unlikely]]
+        if ( not CheckLogged( Resources.Presenter->Acquire(), "Swapchain acquire", InOutStatus ) )
         {
-            LUMEN_LOG_WARNING( LogRenderFrameLoop, "Swapchain acquire failed ({}): {}",
-                               Lumen::Meta::EnumName( Acquired.Error().Code ), Acquired.Error().Message );
-            InOutStatus.Result = ToFrameResult( Acquired.Error().Code );
-            SetError( std::move( Acquired ).Error() );
             return false;
         }
         if ( Resources.Presenter->IsSuboptimal() )
@@ -592,14 +653,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::CompletePrevious ( FRenderFrameStatus &InOu
     {
         return false;
     }
-    TExpected<void, FRendererError> Reset = Resources.Channel.ResetAllocator();
-    if ( not Reset ) [[unlikely]]
-    {
-        InOutStatus.Result = ToFrameResult( Reset.Error().Code );
-        SetError( std::move( Reset ).Error() );
-        return false;
-    }
-    return true;
+    return Check( Resources.Channel.ResetAllocator(), InOutStatus );
 }
 
 /* */
@@ -617,8 +671,7 @@ Lumen::Bool Lumen::FRenderFrameLoop::CompleteInFlightFrame ( FRenderFrameStatus 
     {
         LUMEN_LOG_WARNING( LogRenderFrameLoop, "Waiting for the in-flight frame failed ({}): {}",
                            Lumen::Meta::EnumName( Waited.Error().Code ), Waited.Error().Message );
-        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ) );
-        InOutStatus.Result = ERenderFrameResult::RHIError;
+        Fail( ConvertError( Internal::TErrorTag<FRendererError>{}, Waited.Error() ), InOutStatus );
         return false;
     }
     return CompletePrevious( InOutStatus );
@@ -626,99 +679,112 @@ Lumen::Bool Lumen::FRenderFrameLoop::CompleteInFlightFrame ( FRenderFrameStatus 
 
 /* */
 
-Lumen::Bool Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::RecordFrame ( const FRenderFrameInput &InFrame,
+                                                                                     FRenderFrameStatus &InOutStatus ) noexcept
 {
     RHI::IRHICommandList &CommandList = Resources.Channel.GetCommandList();
-    const RHI::FRHIExpected Begun     = CommandList.Begin();
-    if ( not Begun ) [[unlikely]]
-    {
-        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Begun.Error() ) );
-        InOutStatus.Result = ERenderFrameResult::RHIError;
-        return false;
-    }
+    LUMEN_TRY( CommandList.Begin() );
     Resources.GpuTimer.Begin( CommandList );
-    if ( Feature ? not RecordFeature( InFrame, InOutStatus ) : not RecordDefault( InFrame, InOutStatus ) )
+    InOutStatus.ActiveAntiAliasing = GetActiveAntiAliasing();
+    if ( not Feature )
     {
-        return false;
+        LUMEN_TRY( RecordContent( InFrame, InOutStatus ) );
     }
-    if ( not RecordPostFeatures( InFrame, InOutStatus ) )
-    {
-        return false;
-    }
+    LUMEN_TRY( RecordFeatures( InFrame, InOutStatus ) );
     if ( Resources.Readback )
     {
-        const TExpected<void, FRendererError> Copied =
-            Resources.Readback->RecordCopy( CommandList, InFrame.Texture, InFrame.Extent );
-        if ( not Copied ) [[unlikely]]
-        {
-            InOutStatus.Result = ToFrameResult( Copied.Error().Code );
-            SetError( std::move( Copied ).Error() );
-            return false;
-        }
+        LUMEN_TRY( Resources.Readback->RecordCopy( CommandList, InFrame.Texture, InFrame.Extent ) );
     }
     Resources.GpuTimer.End( CommandList );
-    const RHI::FRHIExpected Ended = CommandList.End();
-    if ( not Ended ) [[unlikely]]
-    {
-        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Ended.Error() ) );
-        InOutStatus.Result = ERenderFrameResult::RHIError;
-        return false;
-    }
-    return true;
+    LUMEN_TRY( CommandList.End() );
+    return {};
 }
 
 /* */
 
-Lumen::Bool Lumen::FRenderFrameLoop::RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::EAntiAliasingMethod Lumen::FRenderFrameLoop::GetActiveAntiAliasing () const noexcept
+{
+    /**
+     * INFO: A custom feature draws its own image. FXAA filters the image of either technique; MSAA and TAA belong to
+     *       the raster pass: the path tracer rasterizes no triangle and keeps a history of its own.
+     */
+
+    const EAntiAliasingMethod Requested = Settings.AntiAliasing.Method;
+    if ( Feature )
+    {
+        return EAntiAliasingMethod::None;
+    }
+    if ( Requested == EAntiAliasingMethod::FXAA )
+    {
+        return Resources.FxaaPass ? Requested : EAntiAliasingMethod::None;
+    }
+    return Resources.RasterPass and not Resources.PathTracingPass ? Requested : EAntiAliasingMethod::None;
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::RecordContent ( const FRenderFrameInput &InFrame,
+                                                                                       FRenderFrameStatus &InOutStatus ) noexcept
+{
+    if ( InOutStatus.ActiveAntiAliasing != EAntiAliasingMethod::FXAA )
+    {
+        return RecordDefault( InFrame, InOutStatus );
+    }
+
+    LUMEN_EXPECT( Redirected, Resources.FxaaPass->Redirect( Device, InFrame ) );
+    LUMEN_TRY( RecordDefault( Redirected, InOutStatus ) );
+    LUMEN_TRY( Resources.FxaaPass->Record( Resources.Channel.GetCommandList(), InFrame, Settings.AntiAliasing.Fxaa ) );
+    ++InOutStatus.DrawCallCount;
+    return {};
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::RecordDefault ( const FRenderFrameInput &InFrame,
+                                                                                       FRenderFrameStatus &InOutStatus ) noexcept
 {
     RHI::IRHICommandList &CommandList = Resources.Channel.GetCommandList();
     if ( Resources.PathTracingPass )
     {
-        const TExpected<UInt32, FRendererError> Draws =
-            Resources.PathTracingPass->Record( CommandList, Device, Resources.Channel.GetQueue(), InFrame, Assets, Environment );
-        if ( not Draws ) [[unlikely]]
-        {
-            InOutStatus.Result = ToFrameResult( Draws.Error().Code );
-            SetError( std::move( Draws ).Error() );
-            return false;
-        }
-        InOutStatus.DrawCallCount += *Draws;
-        return true;
+        LUMEN_EXPECT( Draws, Resources.PathTracingPass->Record( CommandList, Device, Resources.Channel.GetQueue(), InFrame,
+                                                                Assets, Environment ) );
+        InOutStatus.DrawCallCount += Draws;
+        return {};
+    }
+
+    TSharedPtr<RHI::IRHITextureView> SceneDepth;
+    if ( Resources.RasterPass )
+    {
+        LUMEN_EXPECT( Draws, Resources.RasterPass->Record( CommandList, Device, InFrame, Assets, Environment ) );
+        InOutStatus.DrawCallCount += Draws;
+        SceneDepth = Resources.RasterPass->GetSceneDepth();
     }
     if ( Resources.ForwardPass )
     {
-        const TExpected<UInt32, FRendererError> Draws = Resources.ForwardPass->Record( CommandList, Device, InFrame, Assets );
-        if ( not Draws ) [[unlikely]]
-        {
-            InOutStatus.Result = ToFrameResult( Draws.Error().Code );
-            SetError( std::move( Draws ).Error() );
-            return false;
-        }
-        InOutStatus.DrawCallCount += *Draws;
-        return true;
+        LUMEN_EXPECT( Draws, Resources.ForwardPass->Record( CommandList, Device, InFrame, Assets, SceneDepth ) );
+        InOutStatus.DrawCallCount += Draws;
     }
+    if ( Resources.RasterPass or Resources.ForwardPass )
+    {
+        return {};
+    }
+
     SetRenderingTarget( ClearDesc, InFrame.View, InFrame.Extent, InFrame.Clear );
-    const RHI::FRHIExpected ClearBegun = CommandList.BeginRendering( ClearDesc );
-    if ( not ClearBegun ) [[unlikely]]
-    {
-        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, ClearBegun.Error() ) );
-        InOutStatus.Result = ERenderFrameResult::RHIError;
-        return false;
-    }
-    const RHI::FRHIExpected ClearEnded = CommandList.EndRendering();
-    if ( not ClearEnded ) [[unlikely]]
-    {
-        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, ClearEnded.Error() ) );
-        InOutStatus.Result = ERenderFrameResult::RHIError;
-        return false;
-    }
-    return true;
+    LUMEN_TRY( CommandList.BeginRendering( ClearDesc ) );
+    LUMEN_TRY( CommandList.EndRendering() );
+    return {};
 }
 
 /* */
 
-Lumen::Bool Lumen::FRenderFrameLoop::RecordFeature ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::RecordFeatures ( const FRenderFrameInput &InFrame,
+                                                                                        FRenderFrameStatus &InOutStatus ) noexcept
 {
+    if ( not Feature and PostFeatures.IsEmpty() )
+    {
+        return {};
+    }
+
     const TPair<FRenderTextureRef, FRenderTextureViewRef> Wrapped = Host.WrapExternalTexture( InFrame.Texture, InFrame.View );
     FRenderPassEncoderAdapter Encoder( Resources.Channel.GetCommandList() );
     const FRenderFrameExtensionContext Context{
@@ -730,25 +796,13 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordFeature ( const FRenderFrameInput &In
         .Extent        = { .Width = InFrame.Extent.Width, .Height = InFrame.Extent.Height, .Depth = InFrame.Extent.Depth },
         .Status        = InOutStatus,
     };
-    const FRenderExtensionExpected Recorded = Feature->Record( Context );
-    if ( not Recorded ) [[unlikely]]
+    if ( Feature )
     {
-        FRendererError Error = ConvertError( Internal::TErrorTag<FRendererError>{}, Recorded.Error() );
-        InOutStatus.Result   = ToFrameResult( Error.Code );
-        SetError( std::move( Error ) );
-        return false;
+        LUMEN_TRY( Feature->Record( Context ) );
     }
-    return true;
-}
-
-/* */
-
-Lumen::Bool Lumen::FRenderFrameLoop::RecordPostFeatures ( const FRenderFrameInput &InFrame,
-                                                          FRenderFrameStatus &InOutStatus ) noexcept
-{
     if ( PostFeatures.IsEmpty() )
     {
-        return true;
+        return {};
     }
 
     /**
@@ -757,86 +811,63 @@ Lumen::Bool Lumen::FRenderFrameLoop::RecordPostFeatures ( const FRenderFrameInpu
      *       recorders in Common.
      */
 
-    const TPair<FRenderTextureRef, FRenderTextureViewRef> Wrapped = Host.WrapExternalTexture( InFrame.Texture, InFrame.View );
     if ( FRenderTextureObject *const Target = AsOpaque<FRenderTextureObject>( Wrapped.first ) )
     {
         Target->CommittedState = Feature ? RHI::ERHIResourceState::Present : RHI::ERHIResourceState::Common;
     }
-
-    FRenderPassEncoderAdapter Encoder( Resources.Channel.GetCommandList() );
-    const FRenderFrameExtensionContext Context{
-        .Snapshot      = InFrame.Snapshot,
-        .Host          = Host,
-        .Encoder       = Encoder,
-        .TargetTexture = Wrapped.first,
-        .TargetView    = Wrapped.second,
-        .Extent        = { .Width = InFrame.Extent.Width, .Height = InFrame.Extent.Height, .Depth = InFrame.Extent.Depth },
-        .Status        = InOutStatus,
-    };
-    TExpected<void, FRendererError> Recorded = PostFeatures.Record( Context );
-    if ( not Recorded ) [[unlikely]]
-    {
-        InOutStatus.Result = ToFrameResult( Recorded.Error().Code );
-        SetError( std::move( Recorded ).Error() );
-        return false;
-    }
-    return true;
+    return PostFeatures.Record( Context );
 }
 
 /* */
 
-Lumen::Bool Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept
+Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRenderFrameLoop::SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept
 {
     TSharedPtr<RHI::IRHISemaphore> AcquireSemaphore;
     if ( Resources.Presenter )
     {
         AcquireSemaphore = Resources.Presenter->GetAcquireSemaphore();
     }
-    const TExpected<UInt64, FRendererError> Value = Resources.Channel.Submit( AcquireSemaphore );
-    if ( not Value ) [[unlikely]]
-    {
-        InOutStatus.Result = ToFrameResult( Value.Error().Code );
-        SetError( std::move( Value ).Error() );
-        return false;
-    }
-    InOutStatus.LastSubmittedTimeline = *Value;
-    Resources.GpuTimer.Commit( *Value );
+    LUMEN_EXPECT( Value, Resources.Channel.Submit( AcquireSemaphore ) );
+    InOutStatus.LastSubmittedTimeline = Value;
+    Resources.GpuTimer.Commit( Value );
     if ( Resources.PathTracingPass and not Feature )
     {
         Resources.PathTracingPass->Commit( InOutStatus );
     }
+    else if ( Resources.RasterPass and not Feature )
+    {
+        Resources.RasterPass->Commit();
+    }
     if ( Feature )
     {
-        Feature->Commit( *Value, InOutStatus );
+        Feature->Commit( Value, InOutStatus );
     }
     if ( not PostFeatures.IsEmpty() )
     {
-        PostFeatures.Commit( *Value, InOutStatus );
+        PostFeatures.Commit( Value, InOutStatus );
     }
     if ( Feature or not PostFeatures.IsEmpty() )
     {
         Host.CommitStates();
     }
-    const RHI::FRHIExpected Completion = Resources.Channel.WaitFor( *Value, 0.0F );
+    const RHI::FRHIExpected Completion = Resources.Channel.WaitFor( Value, 0.0F );
     if ( not Completion )
     {
         if ( Completion.Error().Code == RHI::ERHIErrorCode::Timeout )
         {
             bFrameInFlight     = true;
             InOutStatus.Result = ERenderFrameResult::Enqueued;
-            return true;
+            return {};
         }
-        SetError( ConvertError( Internal::TErrorTag<FRendererError>{}, Completion.Error() ) );
-        InOutStatus.Result = ERenderFrameResult::RHIError;
-        return false;
+        return MakeUnexpected( ConvertError( Internal::TErrorTag<FRendererError>{}, Completion.Error() ) );
     }
-    InOutStatus.LastCompletedTimeline = *Value;
+    InOutStatus.LastCompletedTimeline = Value;
     if ( InOutStatus.Result != ERenderFrameResult::SwapchainSuboptimal )
     {
         InOutStatus.Result = ERenderFrameResult::Completed;
     }
     MapReadback( InOutStatus );
-    return true;
+    return {};
 }
 
 /* */
@@ -847,13 +878,8 @@ void Lumen::FRenderFrameLoop::PresentAcquired ( FRenderFrameStatus &InOutStatus 
     {
         return;
     }
-    const TExpected<void, FRendererError> Presented = Resources.Presenter->Present( Resources.Channel.GetQueue() );
-    if ( not Presented ) [[unlikely]]
+    if ( not CheckLogged( Resources.Presenter->Present( Resources.Channel.GetQueue() ), "Swapchain present", InOutStatus ) )
     {
-        LUMEN_LOG_WARNING( LogRenderFrameLoop, "Swapchain present failed ({}): {}",
-                           Lumen::Meta::EnumName( Presented.Error().Code ), Presented.Error().Message );
-        InOutStatus.Result = ToFrameResult( Presented.Error().Code );
-        SetError( std::move( Presented ).Error() );
         return;
     }
 
@@ -883,7 +909,7 @@ void Lumen::FRenderFrameLoop::MapReadback ( FRenderFrameStatus &InOutStatus ) no
     TExpected<void, FRendererError> Mapped = Resources.Readback->Map();
     if ( not Mapped )
     {
-        SetError( std::move( Mapped ).Error() );
+        LastError.Emplace( std::move( Mapped ).Error() );
         return;
     }
     /**

@@ -13,6 +13,7 @@
 #include <Renderer/Execution/RenderFrameResources.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Execution/RenderPostFeatureChain.hpp>
+#include <Renderer/Execution/RenderSettings.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
 #include <Templates/Optional.hpp>
 
@@ -43,6 +44,7 @@ public:
                        RHI::IRHIDevice &InDevice,
                        const FRenderEnvironment &InEnvironment,
                        const FRenderPathTracingShaderSet &InPathTracingShaders,
+                       const FRenderSettings &InSettings,
                        UInt64 InVideoMemoryTotalBytes ) noexcept;
 
     FRenderFrameLoop ( const FRenderFrameLoop & )           = delete;
@@ -65,15 +67,25 @@ public:
 
     /**
      * @brief Switches the technique in effect: completes the in-flight frame, then swaps the passes.
-     * @details Render thread only. A path tracing switch builds the new pass first, so a failure leaves
-     *          the previous technique untouched; Raster to Raster is a no-op and PathTracing to
-     *          PathTracing recreates the pass with the new budget (accumulation restarts). The scene
-     *          needs no explicit rebuild: a fresh pass has no history and flattens the retained CPU
-     *          geometry on its first frame.
+     * @details Render thread only. A path tracing switch builds the new pass first, from the settings in effect, so a
+     *          failure leaves the previous technique untouched; the technique already in effect is a no-op. The scene
+     *          needs no explicit rebuild: a fresh pass has no history and flattens the retained CPU geometry on its
+     *          first frame.
      */
     [[nodiscard]] TExpected<void, FRendererError> SwitchTechnique ( ERenderTechnique InTechnique,
-                                                                    const FPathTracingDesc &InPathTracing,
                                                                     FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /**
+     * @brief Replaces the settings in effect, from the next frame on.
+     * @details Render thread only. Only a new render scale recreates targets, once the in-flight frame completed; a
+     *          failure leaves the previous settings and targets untouched. The settings outlive the passes: a technique
+     *          switched to later starts from them.
+     */
+    [[nodiscard]] TExpected<void, FRendererError> ApplySettings ( const FRenderSettings &InSettings,
+                                                                  FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Settings in effect. Render thread only. */
+    [[nodiscard]] const FRenderSettings &GetSettings () const noexcept;
 
     /**
      * @brief Initializes and appends a post feature after the in-flight frame completed. Render thread only.
@@ -94,8 +106,8 @@ public:
     /** @brief Cached forward-pass pipeline count, or zero when no forward pass exists. */
     [[nodiscard]] USize GetPipelineCacheSize () const noexcept;
 
-    /** @brief Arms or clears the test-only uniform sky override on the active path tracing pass. */
-    void SetPathTracingSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
+    /** @brief Arms or clears the test-only uniform sky override on the raster and path tracing passes. */
+    void SetSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
     /** @brief Returns (and clears) the diagnostic captured by the last failed phase, if any. Render-thread only. */
     [[nodiscard]] TOptional<FRendererError> TakeLastError () noexcept;
@@ -105,14 +117,24 @@ private:
     /** @brief Maps a component failure to the single observable frame result. */
     [[nodiscard]] static ERenderFrameResult ToFrameResult ( ERendererError InError ) noexcept;
 
-    /** @brief Captures the full diagnostic of the failing phase for the promoted error channel. */
-    void SetError ( FRendererError InError ) noexcept;
+    /** @brief Ends the frame on InError: maps it to the frame result and keeps the diagnostic for the error channel. */
+    void Fail ( FRendererError InError, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Fails the frame when InResult holds an error; returns whether it holds none. */
+    [[nodiscard]] Bool Check ( TExpected<void, FRendererError> InResult, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Same as Check, for what the next successful frame would hide: the error is also logged with its operation. */
+    [[nodiscard]] Bool
+    CheckLogged ( TExpected<void, FRendererError> InResult, FStringView InOperation, FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Resizes the main feature, which must exist, with its error converted. */
+    [[nodiscard]] TExpected<void, FRendererError> ResizeFeature ( const FRenderExtent3D &InExtent ) noexcept;
 
     /**
      * @brief Timeline value the next frame has to wait for before it is recorded.
-     * @details A path traced session on the screen lets the GPU keep one frame ahead: what it draws from is written by the
-     *          command stream alone. Everything else (forward pass, features, readback) may write from the CPU what the
-     *          previous frame still reads, and waits for that frame.
+     * @details A path traced or raster session on the screen lets the GPU keep one frame ahead: what these passes draw
+     *          from is written by the command stream alone. Everything else (forward pass alone, features, readback) may
+     *          write from the CPU what the previous frame still reads, and waits for that frame.
      */
     [[nodiscard]] UInt64 GetBlockingValue () const noexcept;
 
@@ -127,8 +149,9 @@ private:
     /** @brief Creates the forward pass from the first live material when no default shaders were supplied. */
     [[nodiscard]] TExpected<void, FRendererError> EnsureForwardPass () noexcept;
 
-    /** @brief Syncs proxies from the snapshot for the active pass; false on capacity overflow. */
-    [[nodiscard]] Bool SyncProxies ( const FRenderSnapshotView &InView, FRenderFrameStatus &InOutStatus ) noexcept;
+    /** @brief Syncs proxies from the snapshot for the active pass; fails on capacity overflow. */
+    [[nodiscard]] TExpected<void, FRendererError> SyncProxies ( const FRenderSnapshotView &InView,
+                                                                FRenderFrameStatus &InOutStatus ) noexcept;
 
     /** @brief Acquires the presenter image when presenting; a suboptimal swapchain still continues the frame. */
     [[nodiscard]] Bool AcquirePresenterImage ( FRenderFrameStatus &InOutStatus ) noexcept;
@@ -153,10 +176,10 @@ private:
     static constexpr Float32 InFlightWaitSeconds = 1.0F;
 
     /**
-     * @brief Wait budget of a technique switch: the first path tracing frame can spend seconds in the driver
-     *        compiling its programs, and aborting the switch for that would fail a perfectly good request.
+     * @brief Wait budget of a change of technique or settings: the first path tracing frame can spend seconds in the
+     *        driver compiling its programs, and aborting the change for that would fail a perfectly good request.
      */
-    static constexpr Float32 TechniqueSwitchWaitSeconds = 15.0F;
+    static constexpr Float32 RequestedChangeWaitSeconds = 15.0F;
 
     /**
      * @brief Blocks (bounded) until the last submission finished, then presents/maps it like the next frame would.
@@ -165,11 +188,28 @@ private:
      */
     [[nodiscard]] Bool CompleteInFlightFrame ( FRenderFrameStatus &InOutStatus,
                                                Float32 InTimeoutSeconds = InFlightWaitSeconds ) noexcept;
-    [[nodiscard]] Bool RecordFrame ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
-    [[nodiscard]] Bool RecordDefault ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
-    [[nodiscard]] Bool RecordFeature ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
-    [[nodiscard]] Bool RecordPostFeatures ( const FRenderFrameInput &InFrame, FRenderFrameStatus &InOutStatus ) noexcept;
-    [[nodiscard]] Bool SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Records the whole frame into the open command list: content or features, then the readback. */
+    [[nodiscard]] TExpected<void, FRendererError> RecordFrame ( const FRenderFrameInput &InFrame,
+                                                                FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Anti-aliasing this frame applies: the requested method where the content can take it, else None. */
+    [[nodiscard]] EAntiAliasingMethod GetActiveAntiAliasing () const noexcept;
+
+    /** @brief Records the default content, through the FXAA pass when it is active. */
+    [[nodiscard]] TExpected<void, FRendererError> RecordContent ( const FRenderFrameInput &InFrame,
+                                                                  FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Records the technique in effect into InFrame, or a clear when no pass exists. */
+    [[nodiscard]] TExpected<void, FRendererError> RecordDefault ( const FRenderFrameInput &InFrame,
+                                                                  FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Records the main feature when there is one, then the post features over the image. */
+    [[nodiscard]] TExpected<void, FRendererError> RecordFeatures ( const FRenderFrameInput &InFrame,
+                                                                   FRenderFrameStatus &InOutStatus ) noexcept;
+
+    /** @brief Submits the recorded frame and commits what the passes and features kept for it. */
+    [[nodiscard]] TExpected<void, FRendererError> SubmitFrame ( FRenderFrameStatus &InOutStatus ) noexcept;
 
 private:
 
@@ -187,6 +227,7 @@ private:
     RHI::IRHIDevice &Device;
     const FRenderEnvironment &Environment;
     const FRenderPathTracingShaderSet &PathTracingShaders;
+    FRenderSettings Settings;
     /** @brief Memory of the adapter, 0 when unknown. */
     UInt64 VideoMemoryTotalBytes = 0ULL;
 

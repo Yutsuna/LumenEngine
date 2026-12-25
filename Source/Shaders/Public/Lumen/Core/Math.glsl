@@ -19,16 +19,6 @@ float Square ( const float InValue )
 /* */
 
 /**
- * @brief Returns the cube of a value.
- */
-float Cube ( const float InValue )
-{
-    return InValue * InValue * InValue;
-}
-
-/* */
-
-/**
  * @brief Returns the fifth power of a value.
  */
 float Pow5 ( const float InValue )
@@ -66,6 +56,29 @@ vec3 Saturate ( const vec3 InValue )
 float MaxComponent ( const vec3 InValue )
 {
     return max( max( InValue.x, InValue.y ), InValue.z );
+}
+
+/* */
+
+/**
+ * @brief Returns the maximum component of an unsigned integer vector.
+ */
+uint MaxComponent ( const uvec3 InValue )
+{
+    return max( max( InValue.x, InValue.y ), InValue.z );
+}
+
+/* */
+
+/**
+ * @brief Weight of a 3x3 tent filter at offset InOffset (components in [-1, 1]): 0.5 along a centred axis, 0.25 otherwise.
+ */
+float TentWeight3x3 ( const ivec2 InOffset )
+{
+    const float CenterWeight = 0.5;
+    const float SideWeight   = 0.25;
+
+    return ( InOffset.x == 0 ? CenterWeight : SideWeight ) * ( InOffset.y == 0 ? CenterWeight : SideWeight );
 }
 
 /* */

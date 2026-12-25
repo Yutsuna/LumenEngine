@@ -3,11 +3,11 @@
  * @brief Implements path tracing shader interface validation against reflected resources.
  */
 
-#include <ShaderCompiler/ShaderInlineBlockContract.hpp>
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
+#include <ShaderCompiler/ShaderStageContract.hpp>
 
 #include <Algo/Any.hpp>
-#include <String/StringUtils.hpp>
+#include <format>
 
 /**
  * Private
@@ -16,104 +16,29 @@
 namespace
 {
 
-inline Lumen::FShaderCompileError MakePathTracingError ( const Lumen::FStringView InProgramName,
-                                                         const Lumen::FStringView InMessage ) noexcept
-{
-    Lumen::FString Message = "Path tracing shader program '";
-    Message += InProgramName;
-    Message += "': ";
-    Message += InMessage;
-    return Lumen::MakeShaderError( Lumen::EShaderIssueCode::InvalidInput, Message );
-}
-
-/* */
-
-Lumen::FShaderCompileStatus ValidateStageFrameBlock ( const Lumen::FStringView InProgramName,
-                                                      const Lumen::FStringView InStageLabel,
-                                                      const Lumen::FPathTracingProgramDesc &InDesc,
-                                                      const Lumen::FShaderCompileOutput &InOutput ) noexcept
-{
-    const Lumen::FInlineBlockContract Contract{ .Name     = InDesc.InlineBlockName,
-                                                .Instance = InDesc.InlineBlockInstance,
-                                                .Binding  = InDesc.InlineBlockBinding,
-                                                .MinBytes = InDesc.MinInlineConstantBytes };
-    const Lumen::TOptional<Lumen::FString> Violation = Lumen::DescribeInlineBlockViolation( InStageLabel, InOutput, Contract );
-    if ( Violation ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, *Violation ) );
-    }
-    return {};
-}
-
-/* */
-
-/** @brief Checks that every binding uses a distinct slot below InSlotCount. */
-template <typename BindingType>
-Lumen::FShaderCompileStatus ValidateStageSlots ( const Lumen::FStringView InProgramName,
-                                                 const Lumen::FStringView InStageLabel,
-                                                 const Lumen::FStringView InResourceLabel,
-                                                 const Lumen::TVector<BindingType> &InBindings,
-                                                 const Lumen::UInt32 InSlotCount ) noexcept
-{
-    for ( Lumen::USize Index = 0ULL; Index < InBindings.size(); ++Index )
-    {
-        Lumen::FStringView Violation;
-        if ( InBindings[Index].Slot >= InSlotCount )
-        {
-            Violation = " outside the units of the path tracing contract.";
-        }
-        for ( Lumen::USize Other = Index + 1ULL; Other < InBindings.size(); ++Other )
-        {
-            if ( InBindings[Index].Slot == InBindings[Other].Slot )
-            {
-                Violation = " on a slot another one already uses.";
-            }
-        }
-        if ( not Violation.empty() ) [[unlikely]]
-        {
-            Lumen::FString Message( InStageLabel );
-            Message += " declares the ";
-            Message += InResourceLabel;
-            Message += " '";
-            Message += InBindings[Index].Name;
-            Message += '\'';
-            Message += Violation;
-            return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
-        }
-    }
-    return {};
-}
-
-/* */
-
 /** @brief Checks what every stage shares: entry point, format and texture and image units. */
-Lumen::FShaderCompileStatus ValidateStage ( const Lumen::FStringView InProgramName,
+Lumen::FShaderCompileStatus ValidateStage ( const Lumen::FShaderProgramSubject &InSubject,
                                             const Lumen::FStringView InStageLabel,
                                             const Lumen::FPathTracingProgramDesc &InDesc,
                                             const Lumen::ERenderShaderFormat InFormat,
                                             const Lumen::FShaderCompileOutput &InOutput ) noexcept
 {
-    if ( InOutput.EntryPoint != InDesc.EntryPoint or not InOutput.bHasEntryPoint ) [[unlikely]]
-    {
-        Lumen::FString Message( InStageLabel );
-        Message += " must declare the configured entry point.";
-        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
-    }
+    LUMEN_TRY( Lumen::ValidateStageEntryPoint( InSubject, InStageLabel, InOutput, InDesc.EntryPoint ) );
     if ( InOutput.Format != InFormat ) [[unlikely]]
     {
         return Lumen::MakeUnexpected(
-            MakePathTracingError( InProgramName, "path tracing shader stages compiled to incompatible formats." ) );
+            MakeProgramError( InSubject, "path tracing shader stages compiled to incompatible formats." ) );
     }
-    LUMEN_TRY( ValidateStageSlots( InProgramName, InStageLabel, "sampler", InOutput.ResourceTable.Bindings,
-                                   Lumen::FRenderPathTracingShaderSet::SampledTextureCount ) );
-    return ValidateStageSlots( InProgramName, InStageLabel, "storage image", InOutput.ResourceTable.StorageImages,
-                               Lumen::FRenderPathTracingShaderSet::StorageImageCount );
+    LUMEN_TRY( Lumen::ValidateStageSlots( InSubject, InStageLabel, "sampler", InOutput.ResourceTable.Bindings,
+                                          Lumen::FRenderPathTracingShaderSet::SampledTextureCount ) );
+    return Lumen::ValidateStageSlots( InSubject, InStageLabel, "storage image", InOutput.ResourceTable.StorageImages,
+                                      Lumen::FRenderPathTracingShaderSet::StorageImageCount );
 }
 
 /* */
 
 /** @brief Checks that a stage declares the scene storage buffers, all of them, or none when it must not read the scene. */
-Lumen::FShaderCompileStatus ValidateStageSceneBuffers ( const Lumen::FStringView InProgramName,
+Lumen::FShaderCompileStatus ValidateStageSceneBuffers ( const Lumen::FShaderProgramSubject &InSubject,
                                                         const Lumen::FStringView InStageLabel,
                                                         const Lumen::FShaderCompileOutput &InOutput,
                                                         const Lumen::UInt32 InExpectedCount ) noexcept
@@ -121,31 +46,16 @@ Lumen::FShaderCompileStatus ValidateStageSceneBuffers ( const Lumen::FStringView
     const Lumen::TVector<Lumen::FShaderStorageBufferBinding> &Buffers = InOutput.ResourceTable.StorageBuffers;
     if ( Buffers.size() != static_cast<Lumen::USize>( InExpectedCount ) ) [[unlikely]]
     {
-        Lumen::FString Message( InStageLabel );
-        Message += " must declare ";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InExpectedCount ) );
-        Message += " scene storage buffers; reflected ";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( Buffers.size() ) );
-        Message += '.';
-        return Lumen::MakeUnexpected( MakePathTracingError( InProgramName, Message ) );
+        return Lumen::MakeUnexpected(
+            MakeProgramError( InSubject, std::format( "{} must declare {} scene storage buffers; reflected {}.", InStageLabel,
+                                                      InExpectedCount, Buffers.size() ) ) );
     }
 
     /**
      * INFO: The scene set is bound once for every kernel, by rank: the slots must be the first ones, without a hole.
      */
 
-    return ValidateStageSlots( InProgramName, InStageLabel, "scene storage buffer", Buffers, InExpectedCount );
-}
-
-/* */
-
-/** @brief Sentence subject naming one kernel in a diagnostic. */
-inline Lumen::FString MakeKernelLabel ( const Lumen::FShaderCompileOutput &InKernel ) noexcept
-{
-    Lumen::FString Label = "compute kernel '";
-    Label += InKernel.KernelName;
-    Label += '\'';
-    return Label;
+    return Lumen::ValidateStageSlots( InSubject, InStageLabel, "scene storage buffer", Buffers, InExpectedCount );
 }
 
 } // namespace
@@ -154,45 +64,48 @@ inline Lumen::FString MakeKernelLabel ( const Lumen::FShaderCompileOutput &InKer
  * Public
  */
 
-Lumen::FShaderCompileStatus Lumen::ValidatePathTracingShaderProgram ( const FStringView InProgramName,
-                                                                      const FPathTracingProgramDesc &InDesc,
+Lumen::FShaderCompileStatus Lumen::ValidatePathTracingShaderProgram ( const FPathTracingProgramDesc &InDesc,
                                                                       const FPathTracingStages &InStages ) noexcept
 {
+    const FShaderProgramSubject Subject{ .Kind = "Path tracing shader program", .Name = InDesc.Name };
     const Bool bMissingKernel = Algo::AnyOf( InStages.Kernels, [] ( const FShaderCompileOutputRef &InKernel ) noexcept -> Bool
     {
         return not InKernel;
     } );
     if ( not InStages.Vertex or not InStages.PresentPixel or bMissingKernel ) [[unlikely]]
     {
-        return MakeUnexpected( MakePathTracingError( InProgramName, "a stage of the path tracing program is missing." ) );
+        return MakeUnexpected( MakeProgramError( Subject, "a stage of the path tracing program is missing." ) );
     }
 
     const ERenderShaderFormat Format = InStages.Vertex->Format;
-    LUMEN_TRY( ValidateStage( InProgramName, "vertex stage", InDesc, Format, *InStages.Vertex ) );
-    LUMEN_TRY( ValidateStage( InProgramName, "present pixel stage", InDesc, Format, *InStages.PresentPixel ) );
+    const FInlineBlockContract FrameBlock =
+        MakeInlineBlockContract( InDesc, FRenderPathTracingShaderSet::ExpectedInlineConstantBytes );
+
+    LUMEN_TRY( ValidateStage( Subject, "vertex stage", InDesc, Format, *InStages.Vertex ) );
+    LUMEN_TRY( ValidateStage( Subject, "present pixel stage", InDesc, Format, *InStages.PresentPixel ) );
     if ( not InStages.Vertex->Inputs.empty() ) [[unlikely]]
     {
         return MakeUnexpected(
-            MakePathTracingError( InProgramName, "fullscreen vertex stage must declare no located vertex attributes." ) );
+            MakeProgramError( Subject, "fullscreen vertex stage must declare no located vertex attributes." ) );
     }
-    LUMEN_TRY( ValidateStageFrameBlock( InProgramName, "present pixel stage", InDesc, *InStages.PresentPixel ) );
-    LUMEN_TRY( ValidateStageSceneBuffers( InProgramName, "present pixel stage", *InStages.PresentPixel, 0U ) );
+    LUMEN_TRY( ValidateStageInlineBlock( Subject, "present pixel stage", *InStages.PresentPixel, FrameBlock ) );
+    LUMEN_TRY( ValidateStageSceneBuffers( Subject, "present pixel stage", *InStages.PresentPixel, 0U ) );
 
     for ( USize Index = 0ULL; Index < InStages.Kernels.size(); ++Index )
     {
         const FShaderCompileOutput &Kernel = *InStages.Kernels[Index];
-        const FString Label                = MakeKernelLabel( Kernel );
+        const FString Label                = std::format( "compute kernel '{}'", Kernel.KernelName );
         const EPathTracingKernel Role      = static_cast<EPathTracingKernel>( Index );
         const Bool bReadsScene =
             Role == EPathTracingKernel::Reproject or Role == EPathTracingKernel::Trace or Role == EPathTracingKernel::Compose;
 
-        LUMEN_TRY( ValidateStage( InProgramName, Label, InDesc, Format, Kernel ) );
-        LUMEN_TRY( ValidateStageFrameBlock( InProgramName, Label, InDesc, Kernel ) );
-        LUMEN_TRY(
-            ValidateStageSceneBuffers( InProgramName, Label, Kernel, bReadsScene ? InDesc.ExpectedSceneBufferCount : 0U ) );
+        LUMEN_TRY( ValidateStage( Subject, Label, InDesc, Format, Kernel ) );
+        LUMEN_TRY( ValidateStageInlineBlock( Subject, Label, Kernel, FrameBlock ) );
+        LUMEN_TRY( ValidateStageSceneBuffers( Subject, Label, Kernel,
+                                              bReadsScene ? FRenderPathTracingShaderSet::ExpectedSceneBufferCount : 0U ) );
         if ( Kernel.ResourceTable.InlineConstantBytes != InStages.PresentPixel->ResourceTable.InlineConstantBytes ) [[unlikely]]
         {
-            return MakeUnexpected( MakePathTracingError( InProgramName, "path tracing frame uniform blocks differ in size." ) );
+            return MakeUnexpected( MakeProgramError( Subject, "path tracing frame uniform blocks differ in size." ) );
         }
     }
     return {};

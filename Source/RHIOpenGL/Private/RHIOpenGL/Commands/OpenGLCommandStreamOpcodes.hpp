@@ -8,6 +8,9 @@
 #include <Core/CoreTypes.hpp>
 
 #include <RHI/Pipelines/RHIBlendState.hpp>
+#include <RHI/Pipelines/RHIDepthStencilState.hpp>
+#include <RHI/Pipelines/RHIMultisampleState.hpp>
+#include <RHI/Pipelines/RHIRasterizerState.hpp>
 #include <RHI/Types/RHIExtent.hpp>
 
 #include <RHIOpenGL/Loader/GLSpec.hpp>
@@ -182,18 +185,19 @@ namespace RHIOpenGL
     /**
      * @struct FOpenGLSetPipelinePayload
      * @brief Program switch, with the compute flag retained for validation.
-     * @details CullMode/FrontFace carry the pipeline's RHI rasterizer values (ERHICullMode /
-     *          ERHIFrontFace enumerators) and Blend its per-attachment blending, so replay applies
-     *          the authored state; attachments the pipeline leaves out keep the opaque default.
-     *          Compute pipelines leave the defaults and never apply them.
+     * @details A graphics pipeline carries its whole fixed-function state as authored in the RHI, and the replay applies
+     *          all of it: nothing of the previous pipeline survives. Attachments the pipeline leaves out keep the opaque
+     *          default. Compute pipelines leave the defaults and never apply them.
      */
     struct FOpenGLSetPipelinePayload
     {
-        GLuint Program                                                        = 0U;
-        GLuint VertexArray                                                    = 0U;
-        Bool bIsCompute                                                       = false;
-        UInt8 CullMode                                                        = 2U;
-        UInt8 FrontFace                                                       = 0U;
+        GLuint Program     = 0U;
+        GLuint VertexArray = 0U;
+        Bool bIsCompute    = false;
+        GLenum Topology    = GlTriangles;
+        RHI::FRHIRasterizerState Rasterizer;
+        RHI::FRHIDepthStencilState DepthStencil;
+        RHI::FRHIMultisampleState Multisample;
         RHI::FRHIBlendAttachmentState Blend[MaxOpenGLCommandColorAttachments] = {};
     };
 
@@ -280,12 +284,10 @@ namespace RHIOpenGL
     /** @brief Indirect draw or dispatch arguments stored in a buffer. */
     struct FOpenGLIndirectPayload
     {
-        GLuint Buffer    = 0U;
-        UInt64 Offset    = 0ULL;
-        UInt32 Count     = 0U;
-        UInt32 Stride    = 0U;
-        Bool bIndexed    = false;
-        GLenum IndexType = GlUnsignedInt;
+        GLuint Buffer = 0U;
+        UInt64 Offset = 0ULL;
+        UInt32 Count  = 0U;
+        UInt32 Stride = 0U;
     };
 
     /** @brief Compute dispatch group counts. */

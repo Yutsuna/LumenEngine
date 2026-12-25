@@ -12,13 +12,10 @@
 #include <RHI/Commands/RHIRenderingDesc.hpp>
 #include <RHI/Pipelines/IRHIPipeline.hpp>
 #include <RHI/Pipelines/IRHIPipelineLayout.hpp>
-#include <RHI/Pipelines/RHIRasterizerState.hpp>
-#include <RHI/Shaders/IRHIShader.hpp>
-#include <RHI/Types/RHIShaderFormat.hpp>
-#include <RHI/Types/RHIShaderStage.hpp>
 #include <Renderer/Execution/RenderBarrierCache.hpp>
 #include <Renderer/Execution/RenderFrameInput.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
+#include <Renderer/Execution/RendererAssets.hpp>
 #include <Renderer/Frame/RenderAssetTypes.hpp>
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Templates/Expected.hpp>
@@ -28,22 +25,20 @@
 namespace Lumen
 {
 
-class FRendererAssets;
-
 namespace RHI
 {
 
     class IRHIDevice;
     class IRHICommandList;
-    class IRHIPipelineLayout;
-    class IRHIShader;
 
 } // namespace RHI
 
 /**
  * @class FRenderForwardPass
  * @brief Records the whole forward pass over one target with cached barriers.
- * @details Pipelines are cached by (shared shader set identity, culling): the session
+ * @details Alone, the pass clears the target and draws every visible proxy. Given the depth of an already drawn
+ *          scene, it draws the materials that bring shaders over it, depth tested; surfaces belong to the raster pass.
+ *          Pipelines are cached by (shared shader set identity, culling, depth use): the session
  *          default material is one pinned entry created eagerly at Create; material
  *          entries are created lazily on first use and evicted by EvictUnused when no
  *          registered material references their key any more. The cache therefore holds
@@ -67,11 +62,16 @@ public:
 
 public:
 
-    /** @brief Records barriers, the rendering scope and the visible proxies; returns the draw count. */
+    /**
+     * @brief Records barriers, the rendering scope and the visible proxies; returns the draw count.
+     * @param InSceneDepth Depth of the scene already in the target, of the target extent and in the depth write state;
+     *        null when this pass draws the whole image.
+     */
     [[nodiscard]] TExpected<UInt32, FRendererError> Record ( RHI::IRHICommandList &InCommandList,
                                                              RHI::IRHIDevice &InDevice,
                                                              const FRenderFrameInput &InFrame,
-                                                             const FRendererAssets &InAssets ) noexcept;
+                                                             const FRendererAssets &InAssets,
+                                                             const TSharedPtr<RHI::IRHITextureView> &InSceneDepth = {} ) noexcept;
 
     /** @brief Erases non-pinned cache entries no registered material references any more. Render thread only. */
     void EvictUnused ( const FRendererAssets &InAssets ) noexcept;
@@ -83,7 +83,7 @@ private:
 
     /**
      * @struct FForwardPipelineKey
-     * @brief Cache identity of one pipeline: shared shader set identity plus authored culling.
+     * @brief Cache identity of one pipeline: shared shader set identity, authored culling and depth use.
      * @details The entry retains the shared set, so the identity pointer can never dangle
      *          while the entry lives.
      */
@@ -91,78 +91,61 @@ private:
     {
         const FRenderShaderSet *ShaderSet = nullptr;
         ERenderCullMode Cull              = ERenderCullMode::Back;
+        Bool bSceneDepth                  = false;
 
         friend bool operator==( const FForwardPipelineKey &, const FForwardPipelineKey & ) = default;
     };
 
     /**
      * @struct FForwardPipelineEntry
-     * @brief One cached device pipeline with the shaders and layout it must outlive.
+     * @brief One cached device pipeline with the shader set its key identifies.
      */
     struct FForwardPipelineEntry final
     {
         FForwardPipelineKey Key;
         TSharedPtr<const FRenderShaderSet> ShaderSet;
         Bool bPinned = false;
-        TSharedRef<RHI::IRHIShader> VertexShader;
-        TSharedRef<RHI::IRHIShader> PixelShader;
-        TSharedRef<RHI::IRHIPipelineLayout> Layout;
         TSharedRef<RHI::IRHIPipeline> Pipeline;
     };
 
     explicit FRenderForwardPass ( TSharedPtr<const FRenderShaderSet> InDefaultShaderSet ) noexcept;
 
-    /** @brief Maps a neutral shader format to the private RHI format. */
-    [[nodiscard]] static RHI::ERHIShaderFormat ToRHIShaderFormat ( ERenderShaderFormat InFormat ) noexcept;
-
-    /** @brief Maps authored neutral culling to the private RHI rasterizer culling (exhaustive). */
-    [[nodiscard]] static RHI::ERHICullMode ToRHICullMode ( ERenderCullMode InCull ) noexcept;
-
-    /** @brief Creates one shader stage from the shader set bytecode and entry point. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIShader>, FRendererError>
-    CreateShader ( RHI::IRHIDevice &InDevice,
-                   RHI::ERHIShaderStage InStage,
-                   const FString &InEntryPoint,
-                   const TSpan<const Byte> InBytecode,
-                   const FRenderShaderSet &InShaders ) noexcept;
-
     /** @brief Creates the pipeline layout exposing the shared inline-constant range. */
     [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipelineLayout>, FRendererError>
     CreatePipelineLayout ( RHI::IRHIDevice &InDevice, UInt32 InInlineConstantBytes ) noexcept;
 
-    /** @brief Creates the fixed forward graphics pipeline over the created layout with authored culling. */
-    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipeline>, FRendererError>
-    CreateGraphicsPipeline ( RHI::IRHIDevice &InDevice,
-                             const TSharedRef<RHI::IRHIShader> &InVertexShader,
-                             const TSharedRef<RHI::IRHIShader> &InPixelShader,
-                             const TSharedRef<RHI::IRHIPipelineLayout> &InLayout,
-                             ERenderCullMode InCull ) noexcept;
+    /** @brief Creates the fixed forward graphics pipeline of a shader set, with its stages, its layout and authored culling. */
+    [[nodiscard]] static TExpected<TSharedRef<RHI::IRHIPipeline>, FRendererError> CreateGraphicsPipeline (
+        RHI::IRHIDevice &InDevice, const FRenderShaderSet &InShaders, ERenderCullMode InCull, Bool bInSceneDepth ) noexcept;
 
-    /** @brief Returns the cached pipeline for (set, culling), creating shaders/layout/pipeline on a miss. */
+    /** @brief Returns the cached pipeline for (set, culling, depth), creating it on a miss. */
     [[nodiscard]] TExpected<TSharedRef<RHI::IRHIPipeline>, FRendererError>
     GetOrCreatePipeline ( RHI::IRHIDevice &InDevice,
                           const TSharedPtr<const FRenderShaderSet> &InShaderSet,
                           ERenderCullMode InCull,
+                          Bool bSceneDepth,
                           Bool bPinned ) noexcept;
 
-    /** @brief Writes the active camera view/projection matrices as inline constants. */
-    [[nodiscard]] static RHI::FRHIExpected WriteCameraInlineConstants ( const FRenderCameraRecord *InCamera,
+    /** @brief Writes the view of the active camera and its device projection as inline constants. */
+    [[nodiscard]] static RHI::FRHIExpected WriteCameraInlineConstants ( const FRenderCameraRecord &InCamera,
                                                                         RHI::IRHICommandList &InCommandList ) noexcept;
 
     /** @brief Writes one proxy's world matrix over the third inline-constant slot. */
     [[nodiscard]] static RHI::FRHIExpected WriteWorldInlineConstants ( const Maths::FMat4x4f &InWorld,
                                                                        RHI::IRHICommandList &InCommandList ) noexcept;
 
-    /** @brief Records the before-pass barriers, then opens the rendering scope and binds camera constants. */
+    /** @brief Records the before-pass barriers, then opens the rendering scope. */
     [[nodiscard]] TExpected<void, FRendererError> BeginPass ( RHI::IRHICommandList &InCommandList,
                                                               const FRenderFrameInput &InFrame,
-                                                              const FRenderBarrierCache::FPlan &InPlan ) noexcept;
+                                                              const FRenderBarrierCache::FPlan &InPlan,
+                                                              const TSharedPtr<RHI::IRHITextureView> &InSceneDepth ) noexcept;
 
     /** @brief Records draws for every visible proxy backed by a geometry asset; returns the draw count. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordVisibleProxies ( RHI::IRHICommandList &InCommandList,
                                                                            RHI::IRHIDevice &InDevice,
                                                                            const FRenderFrameInput &InFrame,
-                                                                           const FRendererAssets &InAssets ) noexcept;
+                                                                           const FRendererAssets &InAssets,
+                                                                           Bool bInSceneDepth ) noexcept;
 
     /** @brief Closes the rendering scope, then records the after-pass barriers. */
     [[nodiscard]] TExpected<void, FRendererError> EndPass ( RHI::IRHICommandList &InCommandList,
@@ -173,8 +156,7 @@ private:
     /** @brief Session-default shader set (pinned pipeline key); materials resolve their own sets. */
     TSharedPtr<const FRenderShaderSet> DefaultShaderSet;
     TVector<FForwardPipelineEntry> PipelineCache;
-    /** @brief Last missing-geometry diagnostic already logged (log-once signature). */
-    TOptional<FRenderGeometryId> LastMissingGeometry;
+    FDrawnGeometryLookup DrawnGeometry;
     /** @brief Last material-fallback diagnostic already logged (log-once signature). */
     TOptional<FRenderMaterialId> LastFallbackMaterial;
     FRenderBarrierCache BarrierCache;

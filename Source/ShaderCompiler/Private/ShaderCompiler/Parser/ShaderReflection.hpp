@@ -22,8 +22,8 @@ class FShaderReflectionParser final
 {
 public:
 
-    /** @brief Name given by the `#pragma lumen_kernel <Name>` line of a source, empty without one. */
-    [[nodiscard]] static FStringView FindKernelName ( FStringView InSource ) noexcept;
+    /** @brief Names given by the lines of a source that open with InDirective, in order: `<InDirective> <Name>`. */
+    [[nodiscard]] static TVector<FStringView> FindPragmaNames ( FStringView InSource, FStringView InDirective ) noexcept;
 
     [[nodiscard]] static FShaderCompileStatus Parse ( FStringView InSource,
                                                       const FShaderPreprocessOutput &InPreprocessed,
@@ -80,6 +80,12 @@ private:
                                                                     FScanState &InOutState,
                                                                     FShaderParameterMap &OutParameters,
                                                                     FShaderResourceTable &OutResources ) noexcept;
+
+    /** @brief Moves the line cursor to a declaration and returns where its author wrote it. */
+    [[nodiscard]] static FShaderSourceLocation Locate ( FStringView InSource,
+                                                        const FLayoutDeclaration &InDeclaration,
+                                                        const FShaderLineMap &InLineMap,
+                                                        FScanState &InOutState ) noexcept;
 
     [[nodiscard]] static FShaderCompileStatus ReflectStorageBuffer ( FStringView InSource,
                                                                      USize InBrace,

@@ -6,6 +6,7 @@
 #include <Renderer/PathTracing/Bvh/PathTracingBvhEmissiveExtractor.hpp>
 
 #include <Maths/Scalar.hpp>
+#include <Renderer/Lighting/SurfaceParams.hpp>
 
 /**
  * Private
@@ -13,26 +14,6 @@
 
 namespace
 {
-
-/**
- * INFO: Luminance Weights, the ones the shader rank emitted radiance with.
- */
-constexpr Lumen::Float32 LuminanceRed   = 0.2126F;
-constexpr Lumen::Float32 LuminanceGreen = 0.7152F;
-constexpr Lumen::Float32 LuminanceBlue  = 0.0722F;
-
-/* */
-
-/** @brief Luminance of the radiance a packed surface emits. */
-inline Lumen::Float32 EmittedLuminance ( const Lumen::PathTracing::FPTPackedSurface &InSurface ) noexcept
-{
-    const Lumen::Maths::FVec3f &Emission = InSurface.Emission;
-
-    return InSurface.EmissionStrength *
-           ( ( LuminanceRed * Emission.X ) + ( LuminanceGreen * Emission.Y ) + ( LuminanceBlue * Emission.Z ) );
-}
-
-/* */
 
 /** @brief Builds the CDF of emissive surfaces for sampling. */
 inline void BuildEmissiveCdf ( Lumen::TVector<Lumen::PathTracing::FPTPackedEmissive> &Emissives,
@@ -66,7 +47,8 @@ Lumen::Float32 Lumen::PathTracing::FPTBvhEmissiveExtractor::Extract () noexcept
          * INFO: Emissive surface luminance.
          */
 
-        const Lumen::Float32 Luminance = EmittedLuminance( Surfaces[Work[Index].SurfaceIndex] );
+        const Lumen::Float32 Luminance =
+            Lumen::Lighting::ComputeLuminance( Lumen::Lighting::ComputeEmittedRadiance( Surfaces[Work[Index].SurfaceIndex] ) );
         if ( not( Luminance > 0.0F ) )
         {
             continue;

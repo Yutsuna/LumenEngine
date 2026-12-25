@@ -8,6 +8,7 @@
 
 #include <HAL/LockGuard.hpp>
 #include <Logging/Logger.hpp>
+#include <Maths/Scalar.hpp>
 #include <Meta/Reflection.hpp>
 
 #include <Renderer/Execution/RenderErrorConversion.hpp>
@@ -46,19 +47,12 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
     }
 
     /**
-     * INFO: The shading technique and integrator budget are session-wide and immutable. Start is
-     *       the renderer frontier: neither the technique enum nor the budget is trusted from Runtime.
+     * INFO: Start is the renderer frontier: neither the technique enum nor the settings are trusted from Runtime.
      */
 
-    switch ( InDesc.Technique )
-    {
-    case ERenderTechnique::Raster:
-    case ERenderTechnique::PathTracing:
-        break;
-    default:
-        return RendererFailure( ERendererError::InvalidDesc, "Renderer technique is not a defined ERenderTechnique value." );
-    }
-    LUMEN_TRY( InDesc.PathTracing.Validate() );
+    LUMEN_TRY( ValidateTechnique( InDesc.Technique ) );
+    LUMEN_TRY( ValidateTechniqueMask( InDesc.AllowedTechniques ) );
+    LUMEN_TRY( InDesc.Settings.Validate() );
 
     /**
      * INFO: The allowed set always contains the starting technique. Allowing path tracing is a Start-time
@@ -66,12 +60,6 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
      *       prerequisite; the pass itself is only built when the technique is actually selected.
      */
 
-    constexpr ERenderTechniqueMask KnownTechniques = ERenderTechniqueMask::Raster | ERenderTechniqueMask::PathTracing;
-    if ( ( InDesc.AllowedTechniques & ~KnownTechniques ) != ERenderTechniqueMask::None ) [[unlikely]]
-    {
-        return RendererFailure( ERendererError::InvalidDesc,
-                                "Allowed techniques contain a bit that is not a defined technique." );
-    }
     const ERenderTechniqueMask Allowed = ResolveAllowedTechniques( InDesc.AllowedTechniques, InDesc.Technique );
     if ( Contains( Allowed, ERenderTechnique::PathTracing ) and not InDesc.PathTracingShaders.IsComplete() ) [[unlikely]]
     {
@@ -96,6 +84,11 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
         return RendererFailure( ERendererError::CapabilityUnsupported, "Device does not support dynamic rendering." );
     }
 
+    const RHI::FRHILimits &Limits = ( *Backend.Device )->GetLimits();
+    MaxSampleCount                = Maths::Min( Limits.MaxColorSamples, Limits.MaxDepthSamples );
+    AllowedTechniques             = Allowed;
+    LUMEN_TRY( CheckSampleCount( InDesc.Settings ) );
+
     /**
      * INFO: Create the feature host and retain the snapshot stream for render requests.
      */
@@ -109,7 +102,6 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
      */
 
     TOptional<Maths::FVec3f> InitialSkyOverride;
-    AllowedTechniques  = Allowed;
     bHasCustomFeature  = InDesc.Feature.IsValid();
     PathTracingShaders = InDesc.PathTracingShaders;
     Assets.Reset( InDesc.ProxyCapacity, InDesc.AssetCapacity, Contains( Allowed, ERenderTechnique::PathTracing ) );
@@ -117,6 +109,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
         AssetInbox.clear();
         AssetFailures.clear();
+        AcceptedSettings = InDesc.Settings;
         if ( PendingEnvironment )
         {
             LUMEN_TRY( PendingEnvironment->Validate() );
@@ -142,7 +135,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::Start ( c
         LUMEN_TRY( InDesc.Feature->Initialize( *FeatureHost, InDesc.Extent ) );
     }
     Loop.Emplace( *Resources, Assets, *FeatureHost, InDesc.Feature, *SnapshotStream, *Device, RenderEnvironment,
-                  PathTracingShaders, Backend.VideoMemoryTotalBytes );
+                  PathTracingShaders, InDesc.Settings, Backend.VideoMemoryTotalBytes );
 
     /**
      * INFO: Start-time post features initialize before the render thread exists: nothing is in flight yet.
@@ -239,18 +232,9 @@ Lumen::FRendererSession::RequestEnvironmentUpdate ( const FRenderEnvironment &In
 /* */
 
 Lumen::TExpected<void, Lumen::FRendererError>
-Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique, const FPathTracingDesc &InPathTracing ) noexcept
+Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique ) noexcept
 {
-    switch ( InTechnique )
-    {
-    case ERenderTechnique::Raster:
-    case ERenderTechnique::PathTracing:
-        break;
-    default:
-        return RendererFailure( ERendererError::InvalidDesc, "Requested technique is not a defined ERenderTechnique value." );
-    }
-    LUMEN_TRY( InPathTracing.Validate() );
-
+    LUMEN_TRY( ValidateTechnique( InTechnique ) );
     if ( not Executor.IsRunning() ) [[unlikely]]
     {
         return RendererFailure( ERendererError::NotRunning, "Technique changes require a running renderer." );
@@ -267,9 +251,26 @@ Lumen::FRendererSession::RequestTechnique ( const ERenderTechnique InTechnique, 
     }
 
     FAssetInboxItem Item;
-    Item.Kind        = EAssetInboxKind::TechniqueChange;
-    Item.Technique   = InTechnique;
-    Item.PathTracing = InPathTracing;
+    Item.Kind      = EAssetInboxKind::TechniqueChange;
+    Item.Technique = InTechnique;
+    return PublishAssetItem( std::move( Item ) );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::RequestSettings ( const FRenderSettings &InSettings ) noexcept
+{
+    LUMEN_TRY( InSettings.Validate() );
+    if ( not Executor.IsRunning() ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::NotRunning, "Settings changes require a running renderer." );
+    }
+    LUMEN_TRY( CheckSampleCount( InSettings ) );
+
+    FAssetInboxItem Item;
+    Item.Kind     = EAssetInboxKind::SettingsChange;
+    Item.Settings = InSettings;
     return PublishAssetItem( std::move( Item ) );
 }
 
@@ -482,26 +483,11 @@ Lumen::FRendererSession::RegisterMaterial ( const FRenderMaterialAssetDesc &InDe
 Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRendererSession::RequestCreateGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
 {
-    if ( not InDesc.Id.IsValid() ) [[unlikely]]
-    {
-        return RendererFailure( ERendererError::InvalidDesc, "Dynamic geometry creation requires a valid geometry id." );
-    }
-    LUMEN_TRY( ValidateRenderGeometry(
-        { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } ) );
+    LUMEN_TRY( InDesc.Validate() );
 
     FAssetInboxItem Item;
-    Item.Kind       = EAssetInboxKind::CreateGeometry;
-    Item.GeometryId = InDesc.Id;
-    Item.Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
-    if ( not InDesc.Colors.empty() )
-    {
-        Item.Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
-    }
-    if ( not InDesc.Normals.empty() )
-    {
-        Item.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
-    }
-    Item.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
+    Item.Kind     = EAssetInboxKind::CreateGeometry;
+    Item.Geometry = FOwnedGeometry( InDesc );
     return PublishAssetItem( std::move( Item ) );
 }
 
@@ -511,27 +497,15 @@ Lumen::TExpected<void, Lumen::FRendererError>
 Lumen::FRendererSession::RequestCreateMaterial ( const FRenderMaterialAssetDesc &InDesc ) noexcept
 {
     /**
-     * INFO: Identity, strict shader/surface XOR and surface ranges are programming-error checks
-     *       answered synchronously; culling definition, duplicates and capacity are registry
+     * INFO: What is wrong in the descriptor itself is answered synchronously; duplicates and capacity are registry
      *       decisions diagnosed on the render thread through DrainAssetFailures.
      */
 
-    if ( not InDesc.Id.IsValid() or InDesc.Shaders.IsValid() == InDesc.Surface.HasValue() ) [[unlikely]]
-    {
-        return RendererFailure( ERendererError::InvalidDesc,
-                                "Dynamic material creation requires a valid id and exactly one of a shader set or a surface." );
-    }
-    if ( InDesc.Surface )
-    {
-        LUMEN_TRY( InDesc.Surface->Validate() );
-    }
+    LUMEN_TRY( InDesc.Validate() );
 
     FAssetInboxItem Item;
-    Item.Kind       = EAssetInboxKind::CreateMaterial;
-    Item.MaterialId = InDesc.Id;
-    Item.Shaders    = InDesc.Shaders;
-    Item.Surface    = InDesc.Surface;
-    Item.Cull       = InDesc.Cull;
+    Item.Kind     = EAssetInboxKind::CreateMaterial;
+    Item.Material = InDesc;
     return PublishAssetItem( std::move( Item ) );
 }
 
@@ -546,8 +520,8 @@ Lumen::FRendererSession::RequestReleaseGeometry ( const FRenderGeometryId InId )
     }
 
     FAssetInboxItem Item;
-    Item.Kind       = EAssetInboxKind::ReleaseGeometry;
-    Item.GeometryId = InId;
+    Item.Kind        = EAssetInboxKind::ReleaseGeometry;
+    Item.Geometry.Id = InId;
     return PublishAssetItem( std::move( Item ) );
 }
 
@@ -562,8 +536,8 @@ Lumen::FRendererSession::RequestReleaseMaterial ( const FRenderMaterialId InId )
     }
 
     FAssetInboxItem Item;
-    Item.Kind       = EAssetInboxKind::ReleaseMaterial;
-    Item.MaterialId = InId;
+    Item.Kind        = EAssetInboxKind::ReleaseMaterial;
+    Item.Material.Id = InId;
     return PublishAssetItem( std::move( Item ) );
 }
 
@@ -575,6 +549,14 @@ Lumen::TVector<Lumen::FRenderAssetFailure> Lumen::FRendererSession::DrainAssetFa
     TVector<FRenderAssetFailure> Failures;
     Failures.swap( AssetFailures );
     return Failures;
+}
+
+/* */
+
+Lumen::FRenderSettings Lumen::FRendererSession::GetSettings () noexcept
+{
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+    return AcceptedSettings;
 }
 
 /* */
@@ -631,6 +613,15 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererSession::PublishAs
         return RendererFailure( ERendererError::ExecutorFailed,
                                 "Renderer executor stopped before the asset request was queued." );
     }
+
+    /**
+     * INFO: Under the same lock as the item: the render thread cannot refuse settings before they are recorded here.
+     */
+
+    if ( AssetInbox[ItemIndex].Kind == EAssetInboxKind::SettingsChange )
+    {
+        AcceptedSettings = AssetInbox[ItemIndex].Settings;
+    }
     return {};
 }
 
@@ -653,19 +644,29 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
     {
         return;
     }
-    if ( not Backend.Device or not Resources )
+    if ( not Loop )
     {
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
         AssetInbox.insert( AssetInbox.begin(), std::make_move_iterator( Items.begin() ), std::make_move_iterator( Items.end() ) );
         return;
     }
 
-    RHI::IRHIDevice &Device  = **Backend.Device;
-    RHI::IRHIQueue &Queue    = Resources->Channel.GetQueue();
-    const auto RecordFailure = [this] ( const FRenderAssetFailure &InFailure ) noexcept
+    RHI::IRHIDevice &Device = **Backend.Device;
+    RHI::IRHIQueue &Queue   = Resources->Channel.GetQueue();
+
+    /**
+     * INFO: A failure is not logged here: the control thread drains it, and logs it once.
+     */
+
+    const auto Report =
+        [this] ( TExpected<void, FRendererError> InResult, const ERenderAssetKind InKind, const UInt64 InId = 0ULL ) noexcept
     {
+        if ( InResult ) [[likely]]
+        {
+            return;
+        }
         const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
-        AssetFailures.push_back( InFailure );
+        AssetFailures.push_back( { .Kind = InKind, .Id = InId, .Message = std::move( InResult ).Error().Message } );
     };
 
     for ( FAssetInboxItem &Item : Items )
@@ -673,93 +674,47 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
         switch ( Item.Kind )
         {
         case EAssetInboxKind::CreateGeometry:
-        {
-            const FRenderGeometryAssetDesc Desc{
-                .Id        = Item.GeometryId,
-                .Positions = { Item.Positions.data(), Item.Positions.size() },
-                .Colors    = { Item.Colors.data(), Item.Colors.size() },
-                .Normals   = { Item.Normals.data(), Item.Normals.size() },
-                .Indices   = { Item.Indices.data(), Item.Indices.size() },
-            };
-            const TExpected<void, FRendererError> Uploaded = Assets.UploadGeometryNow( Device, Queue, Desc );
-            if ( not Uploaded ) [[unlikely]]
-            {
-                RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::Geometry,
-                                                    .Id      = Item.GeometryId.GetValue(),
-                                                    .Message = std::move( Uploaded ).Error().Message } );
-            }
+            Report( Assets.UploadGeometryNow( Device, Queue, Item.Geometry.GetDesc() ), ERenderAssetKind::Geometry,
+                    Item.Geometry.Id.GetValue() );
             break;
-        }
         case EAssetInboxKind::CreateMaterial:
-        {
-            const FRenderMaterialAssetDesc Desc{
-                .Id = Item.MaterialId, .Shaders = Item.Shaders, .Surface = Item.Surface, .Cull = Item.Cull };
-            const TExpected<void, FRendererError> Registered = Assets.RegisterMaterial( Desc );
-            if ( not Registered ) [[unlikely]]
-            {
-                RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::Material,
-                                                    .Id      = Item.MaterialId.GetValue(),
-                                                    .Message = std::move( Registered ).Error().Message } );
-            }
+            Report( Assets.RegisterMaterial( Item.Material ), ERenderAssetKind::Material, Item.Material.Id.GetValue() );
             break;
-        }
         case EAssetInboxKind::ReleaseGeometry:
-            static_cast<void>( Assets.ReleaseGeometry( Item.GeometryId ) );
+            static_cast<void>( Assets.ReleaseGeometry( Item.Geometry.Id ) );
             break;
         case EAssetInboxKind::ReleaseMaterial:
-            static_cast<void>( Assets.ReleaseMaterial( Item.MaterialId ) );
+            static_cast<void>( Assets.ReleaseMaterial( Item.Material.Id ) );
             break;
         case EAssetInboxKind::EnvironmentUpdate:
             RenderEnvironment = Item.Environment;
             break;
         case EAssetInboxKind::TechniqueChange:
+            Report( Loop->SwitchTechnique( Item.Technique, InOutStatus ), ERenderAssetKind::Technique,
+                    static_cast<UInt64>( Item.Technique ) );
+            break;
+        case EAssetInboxKind::SettingsChange:
         {
-            if ( not Loop ) [[unlikely]]
+            /**
+             * INFO: The settings in effect are restored before the failure is reported: whoever drains it reads them back.
+             */
+
+            TExpected<void, FRendererError> Applied = Loop->ApplySettings( Item.Settings, InOutStatus );
+            if ( not Applied ) [[unlikely]]
             {
-                break;
+                RestoreSettings( Item.Settings );
             }
-            const TExpected<void, FRendererError> Switched =
-                Loop->SwitchTechnique( Item.Technique, Item.PathTracing, InOutStatus );
-            if ( not Switched ) [[unlikely]]
-            {
-                LUMEN_LOG_WARNING( LogRendererSession, "Technique switch to {} failed ({}): {}",
-                                   Lumen::Meta::EnumName( Item.Technique ), Lumen::Meta::EnumName( Switched.Error().Code ),
-                                   Switched.Error().Message );
-                RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::Technique,
-                                                    .Id      = static_cast<UInt64>( Item.Technique ),
-                                                    .Message = std::move( Switched ).Error().Message } );
-            }
+            Report( std::move( Applied ), ERenderAssetKind::Settings );
             break;
         }
         case EAssetInboxKind::AddPostFeature:
-        {
-            if ( not Loop ) [[unlikely]]
-            {
-                break;
-            }
-            const FString Name                          = Item.PostFeature.Name;
-            const TExpected<void, FRendererError> Added = Loop->AddPostFeature( std::move( Item.PostFeature ), InOutStatus );
-            if ( not Added ) [[unlikely]]
-            {
-                LUMEN_LOG_WARNING( LogRendererSession, "Post feature '{}' was not added ({}): {}", Name,
-                                   Lumen::Meta::EnumName( Added.Error().Code ), Added.Error().Message );
-                RecordFailure( FRenderAssetFailure{ .Kind    = ERenderAssetKind::PostFeature,
-                                                    .Id      = 0ULL,
-                                                    .Message = Name + ": " + std::move( Added ).Error().Message } );
-            }
+            Report( Loop->AddPostFeature( std::move( Item.PostFeature ), InOutStatus ), ERenderAssetKind::PostFeature );
             break;
-        }
         case EAssetInboxKind::RemovePostFeature:
-            if ( Loop )
-            {
-                Loop->RemovePostFeature( Item.PostFeature.Name, InOutStatus );
-            }
+            Loop->RemovePostFeature( Item.PostFeature.Name, InOutStatus );
             break;
         case EAssetInboxKind::TestSkyOverride:
-            if ( Loop )
-            {
-                Loop->SetPathTracingSkyOverrideForTest( Item.SkyOverride );
-            }
+            Loop->SetSkyOverrideForTest( Item.SkyOverride );
             break;
         }
     }
@@ -769,9 +724,40 @@ void Lumen::FRendererSession::DrainAssetInbox ( FRenderFrameStatus &InOutStatus 
      *       Same (render) thread on both sides, so this is plain wiring, no synchronization.
      */
 
-    if ( Loop )
+    Loop->EvictUnusedPipelines();
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+Lumen::FRendererSession::CheckSampleCount ( const FRenderSettings &InSettings ) const noexcept
+{
+    /**
+     * INFO: A session that never rasterizes has no use for the samples: any count stands there.
+     */
+
+    const FAntiAliasingSettings &AntiAliasing = InSettings.AntiAliasing;
+    if ( Contains( AllowedTechniques, ERenderTechnique::Raster ) and AntiAliasing.Method == EAntiAliasingMethod::MSAA and
+         AntiAliasing.Samples > MaxSampleCount ) [[unlikely]]
     {
-        Loop->EvictUnusedPipelines();
+        FString Message = "AntiAliasing.Samples is ";
+        Message += ToString( static_cast<UInt64>( AntiAliasing.Samples ) );
+        Message += ", but this GPU rasterizes at most ";
+        Message += ToString( static_cast<UInt64>( MaxSampleCount ) );
+        Message += " samples per pixel.";
+        return RendererFailure( ERendererError::CapabilityUnsupported, std::move( Message ) );
+    }
+    return {};
+}
+
+/* */
+
+void Lumen::FRendererSession::RestoreSettings ( const FRenderSettings &InRefused ) noexcept
+{
+    const HAL::TLockGuard<HAL::FPlatformMutex> LockGuard{ AssetMutex };
+    if ( AcceptedSettings == InRefused )
+    {
+        AcceptedSettings = Loop->GetSettings();
     }
 }
 

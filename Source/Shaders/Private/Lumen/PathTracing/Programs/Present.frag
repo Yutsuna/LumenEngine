@@ -5,12 +5,12 @@
 
 #version 460 core
 
-#include <Lumen/Color/Srgb.glsl>
-#include <Lumen/Color/Tonemap.glsl>
+#include <Lumen/Color/Display.glsl>
 #include <Lumen/Core/Math.glsl>
-#include <Lumen/Random/Pcg.glsl>
 
 #include <Lumen/PathTracing/Layout/FrameParams.glsl>
+
+#include <Lumen/Camera/ShadedPixel.glsl>
 
 #include <Lumen/PathTracing/Storage/ShownLighting.glsl>
 #include <Lumen/PathTracing/Storage/SlotLayout.glsl>
@@ -33,8 +33,8 @@ const int NeighbourNormalTolerance = 8;
  */
 bool IsSameSurface ( const uint InLeft, const uint InRight )
 {
-    const ivec2 Left       = ivec2( InLeft & 0xFFu, ( InLeft >> 8u ) & 0xFFu );
-    const ivec2 Right      = ivec2( InRight & 0xFFu, ( InRight >> 8u ) & 0xFFu );
+    const ivec2 Left       = SurfaceGuideNormalBytes( InLeft );
+    const ivec2 Right      = SurfaceGuideNormalBytes( InRight );
     const float LeftDepth  = SurfaceGuideDepth( InLeft );
     const float RightDepth = SurfaceGuideDepth( InRight );
     return ( ( InLeft ^ InRight ) & SurfaceGuideOtherFace ) == 0u &&
@@ -47,7 +47,7 @@ bool IsSameSurface ( const uint InLeft, const uint InRight )
 /**
  * @brief Lighting of a pixel of a moving view, blended with that of the pixels around it.
  */
-vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLighting )
+vec3 BlendSlots ( const ivec2 InPixel, const vec3 InLighting )
 {
     const uint Center = texelFetch( Guide, PixelToTexel( InPixel ), 0 ).x;
     if ( Center == SurfaceGuideSky )
@@ -55,18 +55,19 @@ vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLig
         return InLighting;
     }
 
-    vec3 Sum          = InLighting * 0.25;
-    float TotalWeight = 0.25;
+    const ivec2 LastPixel = LastShadedPixel();
+    vec3 Sum              = InLighting * TentWeight3x3( ivec2( 0 ) );
+    float TotalWeight     = TentWeight3x3( ivec2( 0 ) );
     for ( int Tap = 0; Tap < 9; Tap++ )
     {
         const ivec2 Offset = ivec2( Tap % 3, Tap / 3 ) - 1;
-        const ivec2 Pixel  = clamp( InPixel + Offset, ivec2( 0 ), InLastPixel );
+        const ivec2 Pixel  = clamp( InPixel + Offset, ivec2( 0 ), LastPixel );
         const ivec2 Texel  = PixelToTexel( Pixel );
         if ( Tap == 4 || !IsSameSurface( Center, texelFetch( Guide, Texel, 0 ).x ) )
         {
             continue;
         }
-        const float Weight = ( Offset.x == 0 ? 0.5 : 0.25 ) * ( Offset.y == 0 ? 0.5 : 0.25 );
+        const float Weight = TentWeight3x3( Offset );
         Sum += max( texelFetch( Lighting, Texel, 0 ).rgb, vec3( 0.0 ) ) * Weight;
         TotalWeight += Weight;
     }
@@ -77,34 +78,18 @@ vec3 BlendSlots ( const ivec2 InPixel, const ivec2 InLastPixel, const vec3 InLig
 
 void main ()
 {
-    /**
-     * INFO: The image may be traced at a lower resolution than the target: nearest-neighbour upscale.
-     */
-    const ivec2 LastPixel = ivec2( Frame.Resolve.InternalExtent ) - 1;
-    const ivec2 Pixel     = clamp( ivec2( gl_FragCoord.xy * Frame.Resolve.RenderScale ), ivec2( 0 ), LastPixel );
-    const ivec2 Texel     = PixelToTexel( Pixel );
+    const ivec2 Pixel = ShadedPixel( gl_FragCoord.xy );
+    const ivec2 Texel = PixelToTexel( Pixel );
 
     const vec4 AlbedoTexel = texelFetch( Albedo, Texel, 0 );
     vec3 Shown             = max( texelFetch( Lighting, Texel, 0 ).rgb, vec3( 0.0 ) );
     if ( ( Frame.Slots.Flags & LUMEN_PT_SLOTS_SMOOTH ) != 0u &&
          ( UnpackAlbedoFlags( AlbedoTexel ) & PrimaryFlagSharpLights ) == 0u )
     {
-        Shown = BlendSlots( Pixel, LastPixel, Shown );
+        Shown = BlendSlots( Pixel, Shown );
     }
 
-    vec3 Radiance = Shown * UnpackAlbedo( AlbedoTexel );
-    if ( !IsFinite( Radiance ) )
-    {
-        Radiance = vec3( 0.0 );
-    }
+    const vec3 Radiance = Shown * UnpackAlbedo( AlbedoTexel );
 
-    /**
-     * INFO: A triangular dither of one 8-bit step hides the banding of smooth gradients (sky, soft shadows).
-     */
-    const uvec3 Hash   = PcgHash3( uvec3( uvec2( gl_FragCoord.xy ), 0u ) );
-    const vec2 Random  = vec2( Hash.xy >> 8u ) * ( 1.0 / 16777216.0 );
-    const float Dither = ( Random.x + Random.y - 1.0 ) / 255.0;
-
-    const vec3 Display = LinearToSrgb( TonemapAces( Radiance * Frame.Resolve.Exposure ) );
-    OutColor           = vec4( Saturate( Display + vec3( Dither ) ), 1.0 );
+    OutColor = vec4( EncodeDisplay( Radiance, Frame.Resolve.Exposure, uvec2( gl_FragCoord.xy ) ), 1.0 );
 }

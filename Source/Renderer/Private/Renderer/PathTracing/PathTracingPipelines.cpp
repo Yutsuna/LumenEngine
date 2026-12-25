@@ -11,9 +11,10 @@
 #include <RHI/Pipelines/RHIGraphicsPipelineDesc.hpp>
 #include <RHI/Pipelines/RHIPipelineLayoutDesc.hpp>
 #include <RHI/Resources/RHISamplerDesc.hpp>
-#include <RHI/Shaders/RHIShaderDesc.hpp>
 
+#include <Renderer/Backend/RenderRHIConversion.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
+#include <Renderer/Execution/RenderPassTargets.hpp>
 #include <Renderer/PathTracing/PathTracingConstants.hpp>
 
 #include <utility>
@@ -24,22 +25,6 @@
 
 namespace
 {
-
-Lumen::RHI::ERHIShaderFormat ToRHIShaderFormat ( const Lumen::ERenderShaderFormat InFormat ) noexcept
-{
-    switch ( InFormat )
-    {
-    case Lumen::ERenderShaderFormat::Source:
-        return Lumen::RHI::ERHIShaderFormat::Source;
-    case Lumen::ERenderShaderFormat::Bytecode:
-        return Lumen::RHI::ERHIShaderFormat::PortableBytecode;
-    case Lumen::ERenderShaderFormat::Null:
-    default:
-        return Lumen::RHI::ERHIShaderFormat::Null;
-    }
-}
-
-/* */
 
 Lumen::TExpected<void, Lumen::FRendererError> ValidateShaderSet ( const Lumen::RHI::IRHIDevice &InDevice,
                                                                   const Lumen::FRenderPathTracingShaderSet &InShaders ) noexcept
@@ -66,16 +51,7 @@ Lumen::TExpected<void, Lumen::FRendererError> ValidateShaderSet ( const Lumen::R
                                        "Path tracing shader set has an invalid scene storage buffer slot count." );
     }
 
-    if ( not InDevice.GetCapabilities().Supports( ToRHIShaderFormat( InShaders.Format ) ) ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( Lumen::ERendererError::CapabilityUnsupported,
-                                       "Active RHI device does not support the path tracing shader format." );
-    }
-    if ( InDevice.GetLimits().MaxInlineConstantBytes < InShaders.InlineConstantBytes ) [[unlikely]]
-    {
-        return Lumen::RendererFailure( Lumen::ERendererError::CapabilityUnsupported,
-                                       "Active RHI device cannot hold the path tracing frame constant block." );
-    }
+    LUMEN_TRY( Lumen::CheckShaderSupport( InDevice, InShaders.Format, InShaders.InlineConstantBytes, "path tracing shaders" ) );
     return {};
 }
 
@@ -84,20 +60,14 @@ Lumen::TExpected<void, Lumen::FRendererError> ValidateShaderSet ( const Lumen::R
 Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHIShader>, Lumen::FRendererError>
 CreateStageShader ( Lumen::RHI::IRHIDevice &InDevice,
                     const Lumen::FRenderPathTracingShaderSet &InShaders,
-                    const Lumen::RHI::ERHIShaderStage InStage,
+                    const Lumen::ERenderShaderStage InStage,
                     const Lumen::TVector<Lumen::Byte> &InBytecode ) noexcept
 {
-    Lumen::RHI::FRHIShaderReflection Reflection;
-    Reflection.InlineConstantBytes = InShaders.InlineConstantBytes;
-
-    const Lumen::RHI::FRHIShaderDesc Desc{
-        .Bytecode   = { InBytecode.data(), InBytecode.size() },
-        .Stage      = InStage,
-        .EntryPoint = InShaders.EntryPoint,
-        .Format     = ToRHIShaderFormat( InShaders.Format ),
-        .Reflection = std::move( Reflection ),
-    };
-    LUMEN_EXPECT( Shader, InDevice.CreateShader( Desc ) );
+    LUMEN_EXPECT( Shader, Lumen::CreateRHIShader( InDevice, { .Stage               = InStage,
+                                                              .Format              = InShaders.Format,
+                                                              .EntryPoint          = InShaders.EntryPoint,
+                                                              .Bytecode            = InBytecode,
+                                                              .InlineConstantBytes = InShaders.InlineConstantBytes } ) );
     return Shader;
 }
 
@@ -119,24 +89,6 @@ CreateSceneLayout ( Lumen::RHI::IRHIDevice &InDevice, const Lumen::TSpan<const L
     }
     LUMEN_EXPECT( Layout, InDevice.CreateBindingLayout( LayoutDesc ) );
     return Layout;
-}
-
-/* */
-
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISampler>, Lumen::FRendererError>
-CreateSampler ( Lumen::RHI::IRHIDevice &InDevice,
-                const Lumen::RHI::ERHISamplerFilter InFilter,
-                const Lumen::RHI::ERHISamplerAddressMode InAddressMode ) noexcept
-{
-    Lumen::RHI::FRHISamplerDesc SamplerDesc;
-    SamplerDesc.MinFilter = InFilter;
-    SamplerDesc.MagFilter = InFilter;
-    SamplerDesc.MipFilter = Lumen::RHI::ERHISamplerFilter::Nearest;
-    SamplerDesc.AddressU  = InAddressMode;
-    SamplerDesc.AddressV  = InAddressMode;
-    SamplerDesc.AddressW  = InAddressMode;
-    LUMEN_EXPECT( Sampler, InDevice.CreateSampler( SamplerDesc ) );
-    return Sampler;
 }
 
 /* */
@@ -168,10 +120,10 @@ CreateTargetLayout ( Lumen::RHI::IRHIDevice &InDevice ) noexcept
         } );
     }
     LUMEN_EXPECT( BindingLayout, InDevice.CreateBindingLayout( LayoutDesc ) );
-    LUMEN_EXPECT( Nearest, CreateSampler( InDevice, Lumen::RHI::ERHISamplerFilter::Nearest,
-                                          Lumen::RHI::ERHISamplerAddressMode::ClampToEdge ) );
-    LUMEN_EXPECT( Repeat,
-                  CreateSampler( InDevice, Lumen::RHI::ERHISamplerFilter::Linear, Lumen::RHI::ERHISamplerAddressMode::Repeat ) );
+    LUMEN_EXPECT( Nearest, Lumen::CreatePassSampler( InDevice, Lumen::RHI::ERHISamplerFilter::Nearest,
+                                                     Lumen::RHI::ERHISamplerAddressMode::ClampToEdge ) );
+    LUMEN_EXPECT( Repeat, Lumen::CreatePassSampler( InDevice, Lumen::RHI::ERHISamplerFilter::Linear,
+                                                    Lumen::RHI::ERHISamplerAddressMode::Repeat ) );
     return Lumen::PathTracing::FPTTargetLayout{
         .BindingLayout  = std::move( BindingLayout ),
         .NearestSampler = std::move( Nearest ),
@@ -187,9 +139,9 @@ CreatePresentPipeline ( Lumen::RHI::IRHIDevice &InDevice,
                         const Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout> &InLayout ) noexcept
 {
     LUMEN_EXPECT( VertexShader,
-                  CreateStageShader( InDevice, InShaders, Lumen::RHI::ERHIShaderStage::Vertex, InShaders.VertexBytecode ) );
+                  CreateStageShader( InDevice, InShaders, Lumen::ERenderShaderStage::Vertex, InShaders.VertexBytecode ) );
     LUMEN_EXPECT( PixelShader,
-                  CreateStageShader( InDevice, InShaders, Lumen::RHI::ERHIShaderStage::Pixel, InShaders.PresentPixelBytecode ) );
+                  CreateStageShader( InDevice, InShaders, Lumen::ERenderShaderStage::Pixel, InShaders.PresentPixelBytecode ) );
 
     Lumen::RHI::FRHIGraphicsPipelineDesc Desc;
     Desc.VertexShader         = std::move( VertexShader );
@@ -245,7 +197,7 @@ Lumen::TExpected<Lumen::PathTracing::FPTPipelines, Lumen::FRendererError> Lumen:
 
     for ( const TVector<Byte> &Bytecode : InShaders.KernelBytecode )
     {
-        LUMEN_EXPECT( Shader, CreateStageShader( InDevice, InShaders, RHI::ERHIShaderStage::Compute, Bytecode ) );
+        LUMEN_EXPECT( Shader, CreateStageShader( InDevice, InShaders, ERenderShaderStage::Compute, Bytecode ) );
         LUMEN_EXPECT( Pipeline, InDevice.CreateComputePipeline( { .Shader = Shader, .Layout = PipelineLayout } ) );
         KernelPipelines.push_back( std::move( Pipeline ) );
     }

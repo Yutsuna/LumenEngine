@@ -49,6 +49,16 @@ FHistoryRecord MakeEmptyHistory ()
 /* */
 
 /**
+ * @brief Standard deviation of the sample mean of a record (its deviation divided by sqrt of its sample count).
+ */
+float HistoryMeanDeviation ( const FHistoryRecord InRecord )
+{
+    return InRecord.Deviation / sqrt( InRecord.Count );
+}
+
+/* */
+
+/**
  * @brief Packs a record: 60 bits of colour, 32 of short average, 16 of count, 15 of deviation, 5 of purity.
  */
 uvec4 PackHistory ( const FHistoryRecord InRecord )

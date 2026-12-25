@@ -3,11 +3,15 @@
  * @brief Implements the built-in forward-pass shader interface validation.
  */
 
-#include <Algo/ForEach.hpp>
-
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
+#include <ShaderCompiler/ShaderStageContract.hpp>
 
-#include <String/StringUtils.hpp>
+#include <Algo/Any.hpp>
+#include <Algo/Find.hpp>
+#include <Templates/Array.hpp>
+
+#include <cstddef>
+#include <format>
 
 /**
  * Private
@@ -16,71 +20,78 @@
 namespace
 {
 
-/** @brief Builds one validation failure naming the program under validation. */
-inline Lumen::FShaderCompileError MakeForwardError ( const Lumen::FStringView InProgramName,
-                                                     const Lumen::FStringView InMessage ) noexcept
-{
-    Lumen::FString Message = "Shader program '";
-    Message += InProgramName;
-    Message += "': ";
-    Message += InMessage;
-    return Lumen::MakeShaderError( Lumen::EShaderIssueCode::InvalidInput, Message );
-}
+/** @brief Block the forward pass writes the camera and the object to; its size follows from the members checked. */
+constexpr Lumen::FInlineBlockContract ForwardBlock{ .Name = "LumenForward", .Instance = "Frame" };
 
-/* */
-
-/** @brief Builds a `<subject> ... reflected ...` validation failure from an allocation. */
-inline Lumen::FShaderCompileError MakeMemberError ( const Lumen::FStringView InProgramName,
-                                                    const Lumen::FStringView InMemberName,
-                                                    const Lumen::TOptional<Lumen::FShaderParameterAllocation> &InAllocation,
-                                                    const Lumen::UInt32 InExpectedOffset ) noexcept
-{
-    Lumen::FString Message = "LumenForward member '";
-    Message += InMemberName;
-    Message += "' must be mat4 at offset ";
-    Message += Lumen::ToString( static_cast<Lumen::UInt64>( InExpectedOffset ) );
-    Message += " with size 64";
-    if ( InAllocation ) [[likely]]
-    {
-        Message += "; reflected ";
-        Message += InAllocation->TypeName;
-        Message += " at offset ";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InAllocation->Offset ) );
-        Message += " with size ";
-        Message += Lumen::ToString( static_cast<Lumen::UInt64>( InAllocation->Size ) );
-    }
-    else
-    {
-        Message += "; member is missing";
-    }
-    Message += '.';
-    return MakeForwardError( InProgramName, Message );
-}
-
-/* */
-
-/** @brief Finds one located interface attribute by location, or an empty value when undeclared. */
-inline Lumen::TOptional<const Lumen::FShaderStageInterfaceAttribute *>
-FindStageAttribute ( const Lumen::TVector<Lumen::FShaderStageInterfaceAttribute> &InAttributes,
-                     const Lumen::TOptional<Lumen::UInt32> InLocation ) noexcept
-{
-    const Lumen::FShaderStageInterfaceAttribute *Found = Lumen::Algo::ForEachUntil(
-        InAttributes, [InLocation] ( const Lumen::FShaderStageInterfaceAttribute &InAttribute ) noexcept -> Lumen::Bool
-    {
-        return InLocation and InAttribute.Location and *InAttribute.Location == *InLocation;
-    } );
-    return Found != nullptr ? Lumen::TOptional<const Lumen::FShaderStageInterfaceAttribute *>( Found )
-                            : Lumen::TOptional<const Lumen::FShaderStageInterfaceAttribute *>{};
-}
-
-/* */
-
-/** @brief One contracted `LumenForward` member and its std140 offset in bytes. */
-struct FExpectedMember final
+/**
+ * @struct FForwardMember
+ * @brief One matrix of the forward block and its std140 offset in bytes.
+ */
+struct FForwardMember final
 {
     Lumen::FStringView Name;
-    Lumen::UInt32 Offset;
+    Lumen::USize Offset;
 };
+
+constexpr Lumen::TArray<FForwardMember, 3ULL> ForwardMembers{ {
+    { .Name = "View", .Offset = offsetof( Lumen::FForwardInlineConstants, View ) },
+    { .Name = "Projection", .Offset = offsetof( Lumen::FForwardInlineConstants, Projection ) },
+    { .Name = "World", .Offset = offsetof( Lumen::FForwardInlineConstants, World ) },
+} };
+
+constexpr Lumen::USize ForwardMemberBytes = sizeof( Lumen::FForwardInlineConstants::View );
+
+/* */
+
+/**
+ * @brief Checks the matrices a stage declares: their type and offset, and that all of them belong to its forward block.
+ * @param bInRequired Whether the stage must declare them all.
+ */
+[[nodiscard]] Lumen::FShaderCompileStatus ValidateMembers ( const Lumen::FShaderProgramSubject &InSubject,
+                                                            const Lumen::FStringView InStageLabel,
+                                                            const Lumen::FShaderCompileOutput &InOutput,
+                                                            const Lumen::Bool bInRequired ) noexcept
+{
+    for ( const FForwardMember &Expected : ForwardMembers )
+    {
+        const Lumen::TOptional<Lumen::FShaderParameterAllocation> Member = InOutput.ParameterMap.Find( Expected.Name );
+        if ( not Member and not bInRequired )
+        {
+            continue;
+        }
+        if ( not Member or Member->TypeName != "mat4" or Member->Offset != Expected.Offset or Member->Size != ForwardMemberBytes )
+            [[unlikely]]
+        {
+            const Lumen::FString Found =
+                Member ? std::format( "reflected {} at offset {} with size {}", Member->TypeName, Member->Offset, Member->Size )
+                       : Lumen::FString( "member is missing" );
+            return Lumen::MakeUnexpected( MakeProgramError(
+                InSubject, std::format( "{} `{}` member '{}' must be mat4 at offset {} with size {}; {}.", InStageLabel,
+                                        ForwardBlock.Name, Expected.Name, Expected.Offset, ForwardMemberBytes, Found ) ) );
+        }
+        if ( Member->BufferIndex != InOutput.ResourceTable.InlineBlockBufferIndex ) [[unlikely]]
+        {
+            return Lumen::MakeUnexpected(
+                MakeProgramError( InSubject, std::format( "{}: View, Projection and World must be members of one `{}` block.",
+                                                          InStageLabel, ForwardBlock.Name ) ) );
+        }
+    }
+    return {};
+}
+
+/* */
+
+/** @return Null when no attribute declares InLocation. */
+[[nodiscard]] const Lumen::FShaderStageInterfaceAttribute *
+FindAttribute ( const Lumen::TVector<Lumen::FShaderStageInterfaceAttribute> &InAttributes,
+                const Lumen::UInt32 InLocation ) noexcept
+{
+    return Lumen::Algo::FindIf( InAttributes,
+                                [InLocation] ( const Lumen::FShaderStageInterfaceAttribute &InAttribute ) noexcept -> Lumen::Bool
+    {
+        return InAttribute.Location and *InAttribute.Location == InLocation;
+    } );
+}
 
 } // namespace
 
@@ -92,143 +103,31 @@ Lumen::FShaderCompileStatus Lumen::ValidateForwardShaderProgram ( const FStringV
                                                                   const FShaderCompileOutput &InVertex,
                                                                   const FShaderCompileOutput &InPixel ) noexcept
 {
+    const FShaderProgramSubject Subject{ .Kind = "Shader program", .Name = InProgramName };
+
     /**
      * INFO: Entry points first: a stage without `main` cannot link whatever its interface says.
      */
 
-    if ( InVertex.EntryPoint != "main" or not InVertex.bHasEntryPoint ) [[unlikely]]
-    {
-        return MakeUnexpected( MakeForwardError( InProgramName, "vertex shader must declare the `main` entry point." ) );
-    }
-    if ( InPixel.EntryPoint != "main" or not InPixel.bHasEntryPoint ) [[unlikely]]
-    {
-        return MakeUnexpected( MakeForwardError( InProgramName, "pixel shader must declare the `main` entry point." ) );
-    }
+    LUMEN_TRY( ValidateStageEntryPoint( Subject, "vertex shader", InVertex, "main" ) );
+    LUMEN_TRY( ValidateStageEntryPoint( Subject, "pixel shader", InPixel, "main" ) );
 
     /**
-     * INFO: The inline-constant block identity lives on the vertex stage, the only stage the
-     *       forward pass binds constants for; the pixel stage may declare no block at all.
+     * INFO: The block identity lives on the vertex stage, the only stage the forward pass binds constants for. The pixel
+     *       stage may declare no block at all, but when it declares any of the matrices they must form the same block at
+     *       the same offsets: a shifted or split pixel block would read constants the pass never wrote there.
      */
 
-    const FShaderResourceTable &VertexTable = InVertex.ResourceTable;
-    if ( VertexTable.InlineBlockName != "LumenForward" ) [[unlikely]]
+    LUMEN_TRY( ValidateStageInlineBlock( Subject, "vertex shader", InVertex, ForwardBlock ) );
+    LUMEN_TRY( ValidateMembers( Subject, "vertex shader", InVertex, true ) );
+    LUMEN_TRY( ValidateMembers( Subject, "pixel shader", InPixel, false ) );
+    const Bool bPixelReadsBlock = Algo::AnyOf( ForwardMembers, [&InPixel] ( const FForwardMember &InMember ) noexcept -> Bool
     {
-        FString Message = "vertex shader must declare the `LumenForward` inline-constant block";
-        if ( not VertexTable.InlineBlockName.empty() )
-        {
-            Message += "; reflected `";
-            Message += VertexTable.InlineBlockName;
-            Message += "`";
-        }
-        Message += ".";
-        return MakeUnexpected( MakeForwardError( InProgramName, Message ) );
-    }
-    if ( VertexTable.InlineBlockInstance != "Frame" ) [[unlikely]]
+        return InPixel.ParameterMap.Find( InMember.Name ).HasValue();
+    } );
+    if ( bPixelReadsBlock )
     {
-        FString Message = "`LumenForward` must be instanced as `Frame`";
-        if ( not VertexTable.InlineBlockInstance.empty() )
-        {
-            Message += "; reflected instance `";
-            Message += VertexTable.InlineBlockInstance;
-            Message += '`';
-        }
-        Message += '.';
-        return MakeUnexpected( MakeForwardError( InProgramName, Message ) );
-    }
-    if ( not VertexTable.InlineBlockBinding or *VertexTable.InlineBlockBinding != 0U ) [[unlikely]]
-    {
-        return MakeUnexpected( MakeForwardError( InProgramName, "`LumenForward` must declare `layout(binding = 0)`." ) );
-    }
-
-    /**
-     * INFO: The three camera/object matrices must sit at their contracted offsets inside one block.
-     */
-
-    TOptional<FShaderParameterAllocation> View;
-    TOptional<FShaderParameterAllocation> Projection;
-    TOptional<FShaderParameterAllocation> World;
-    constexpr FExpectedMember ExpectedMembers[] = {
-        { .Name = "View", .Offset = 0U }, { .Name = "Projection", .Offset = 64U }, { .Name = "World", .Offset = 128U } };
-
-    for ( const FExpectedMember &Expected : ExpectedMembers )
-    {
-        const TOptional<FShaderParameterAllocation> Allocation = InVertex.ParameterMap.Find( Expected.Name );
-        const Bool bMatches =
-            Allocation and Allocation->TypeName == "mat4" and Allocation->Offset == Expected.Offset and Allocation->Size == 64U;
-        if ( not bMatches ) [[unlikely]]
-        {
-            return MakeUnexpected( MakeMemberError( InProgramName, Expected.Name, Allocation, Expected.Offset ) );
-        }
-
-        if ( Expected.Name == "View" )
-        {
-            View = Allocation;
-        }
-        else if ( Expected.Name == "Projection" )
-        {
-            Projection = Allocation;
-        }
-        else
-        {
-            World = Allocation;
-        }
-    }
-
-    if ( Projection->BufferIndex != View->BufferIndex or World->BufferIndex != View->BufferIndex ) [[unlikely]]
-    {
-        return MakeUnexpected(
-            MakeForwardError( InProgramName, "View, Projection and World must be declared in one `LumenForward` block." ) );
-    }
-    if ( View->BufferIndex != VertexTable.InlineBlockBufferIndex ) [[unlikely]]
-    {
-        return MakeUnexpected(
-            MakeForwardError( InProgramName, "View, Projection and World must be members of the `LumenForward` block." ) );
-    }
-
-    /**
-     * INFO: The pixel stage may declare no block at all, but when it declares any of the
-     *       contracted members they must form the same block at the same offsets: a
-     *       shifted or split pixel block would read constants the pass never wrote there.
-     */
-
-    TOptional<FShaderParameterAllocation> PixelFirstMember;
-    for ( const FExpectedMember &Expected : ExpectedMembers )
-    {
-        const TOptional<FShaderParameterAllocation> Allocation = InPixel.ParameterMap.Find( Expected.Name );
-        if ( not Allocation )
-        {
-            continue;
-        }
-        const Bool bMatches =
-            Allocation->TypeName == "mat4" and Allocation->Offset == Expected.Offset and Allocation->Size == 64U;
-        if ( not bMatches ) [[unlikely]]
-        {
-            return MakeUnexpected( MakeMemberError( InProgramName, Expected.Name, Allocation, Expected.Offset ) );
-        }
-        if ( not PixelFirstMember )
-        {
-            PixelFirstMember = Allocation;
-        }
-        else if ( Allocation->BufferIndex != PixelFirstMember->BufferIndex ) [[unlikely]]
-        {
-            return MakeUnexpected(
-                MakeForwardError( InProgramName, "Pixel View, Projection and World must be declared in one block." ) );
-        }
-    }
-
-    if ( PixelFirstMember ) [[unlikely]]
-    {
-        const FShaderResourceTable &PixelTable = InPixel.ResourceTable;
-        const Bool bPixelIdentityMatches       = PixelTable.InlineBlockName == "LumenForward" and
-                                                 PixelTable.InlineBlockInstance == "Frame" and PixelTable.InlineBlockBinding and
-                                                 *PixelTable.InlineBlockBinding == 0U and
-                                                 PixelFirstMember->BufferIndex == PixelTable.InlineBlockBufferIndex;
-        if ( not bPixelIdentityMatches ) [[unlikely]]
-        {
-            return MakeUnexpected( MakeForwardError(
-                InProgramName,
-                "pixel `LumenForward` block must match the vertex block identity (binding 0, instance `Frame`)." ) );
-        }
+        LUMEN_TRY( ValidateStageInlineBlock( Subject, "pixel shader", InPixel, ForwardBlock ) );
     }
 
     /**
@@ -238,64 +137,44 @@ Lumen::FShaderCompileStatus Lumen::ValidateForwardShaderProgram ( const FStringV
 
     for ( const FShaderStageInterfaceAttribute &Attribute : InVertex.Inputs )
     {
-        const Bool bIsForwardAttribute =
-            Attribute.Location and ( *Attribute.Location == 0U or *Attribute.Location == 1U ) and Attribute.TypeName == "vec3";
-        if ( not bIsForwardAttribute ) [[unlikely]]
+        if ( not Attribute.Location or *Attribute.Location > 1U or Attribute.TypeName != "vec3" ) [[unlikely]]
         {
-            FString Message = "vertex attribute `";
-            Message += Attribute.Name;
-            Message += "` at location ";
-            Message += Attribute.Location ? ToString( static_cast<UInt64>( *Attribute.Location ) ) : FString( "unlocated" );
-            Message += " (";
-            Message += Attribute.TypeName;
-            Message += ") is not part of the forward interface (locations 0 and 1, vec3).";
-            return MakeUnexpected( MakeForwardError( InProgramName, Message ) );
+            const FString Location = Attribute.Location ? std::format( "{}", *Attribute.Location ) : FString( "unlocated" );
+            return MakeUnexpected( MakeProgramError(
+                Subject, std::format( "vertex attribute `{}` at location {} ({}) is not part of the forward interface "
+                                      "(locations 0 and 1, vec3).",
+                                      Attribute.Name, Location, Attribute.TypeName ) ) );
         }
     }
-    if ( not FindStageAttribute( InVertex.Inputs, TOptional<UInt32>( 0U ) ) or
-         not FindStageAttribute( InVertex.Inputs, TOptional<UInt32>( 1U ) ) ) [[unlikely]]
+    if ( FindAttribute( InVertex.Inputs, 0U ) == nullptr or FindAttribute( InVertex.Inputs, 1U ) == nullptr ) [[unlikely]]
     {
         return MakeUnexpected(
-            MakeForwardError( InProgramName, "vertex shader must declare location 0 and location 1 `vec3` attributes." ) );
+            MakeProgramError( Subject, "vertex shader must declare location 0 and location 1 `vec3` attributes." ) );
     }
 
     /**
      * INFO: Every fragment input must continue a vertex output at the same location and type.
      */
 
-    for ( const FShaderStageInterfaceAttribute &FragmentInput : InPixel.Inputs )
+    for ( const FShaderStageInterfaceAttribute &Input : InPixel.Inputs )
     {
-        if ( not FragmentInput.Location ) [[unlikely]]
+        if ( not Input.Location ) [[unlikely]]
         {
-            FString Message = "fragment input `";
-            Message += FragmentInput.Name;
-            Message += "` must declare a location.";
-            return MakeUnexpected( MakeForwardError( InProgramName, Message ) );
+            return MakeUnexpected(
+                MakeProgramError( Subject, std::format( "fragment input `{}` must declare a location.", Input.Name ) ) );
         }
-
-        const TOptional<const FShaderStageInterfaceAttribute *> MatchingOutput =
-            FindStageAttribute( InVertex.Outputs, FragmentInput.Location );
-        if ( not MatchingOutput ) [[unlikely]]
+        const FShaderStageInterfaceAttribute *const Output = FindAttribute( InVertex.Outputs, *Input.Location );
+        if ( Output == nullptr ) [[unlikely]]
         {
-            FString Message = "fragment input `";
-            Message += FragmentInput.Name;
-            Message += "` at location ";
-            Message += ToString( static_cast<UInt64>( *FragmentInput.Location ) );
-            Message += " has no matching vertex output.";
-            return MakeUnexpected( MakeForwardError( InProgramName, Message ) );
+            return MakeUnexpected(
+                MakeProgramError( Subject, std::format( "fragment input `{}` at location {} has no matching vertex output.",
+                                                        Input.Name, *Input.Location ) ) );
         }
-        if ( ( *MatchingOutput )->TypeName != FragmentInput.TypeName ) [[unlikely]]
+        if ( Output->TypeName != Input.TypeName ) [[unlikely]]
         {
-            FString Message = "fragment input `";
-            Message += FragmentInput.Name;
-            Message += "` (";
-            Message += FragmentInput.TypeName;
-            Message += ") does not match the vertex output type (";
-            Message += ( *MatchingOutput )->TypeName;
-            Message += ") at location ";
-            Message += ToString( static_cast<UInt64>( *FragmentInput.Location ) );
-            Message += ".";
-            return MakeUnexpected( MakeForwardError( InProgramName, Message ) );
+            return MakeUnexpected( MakeProgramError(
+                Subject, std::format( "fragment input `{}` ({}) does not match the vertex output type ({}) at location {}.",
+                                      Input.Name, Input.TypeName, Output->TypeName, *Input.Location ) ) );
         }
     }
 

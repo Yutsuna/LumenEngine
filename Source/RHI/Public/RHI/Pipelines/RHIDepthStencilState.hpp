@@ -41,6 +41,9 @@ namespace RHI
         ERHIStencilOp DepthFailOp   = ERHIStencilOp::Keep;
         ERHIStencilOp PassOp        = ERHIStencilOp::Keep;
         ERHICompareFunction Compare = ERHICompareFunction::Always;
+
+        /** @brief Whether both faces test and update the stencil the exact same way. */
+        [[nodiscard]] constexpr Bool operator==( const FRHIStencilState &InOther ) const noexcept = default;
     };
 
     /**

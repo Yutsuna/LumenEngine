@@ -36,12 +36,8 @@ namespace
 
     /* */
 
-    /**
-     * INFO: Vertex source whose LumenForward holds InMatrices mat4 members (64 bytes each);
-     *       zero matrices omits the block entirely.
-     */
-
-    [[nodiscard]] FString MakeVertexSource ( const UInt32 InMatrices ) noexcept
+    /** @brief Start of a stage whose LumenForward holds InMatrices mat4 members (64 bytes each); none omits the block. */
+    [[nodiscard]] FString MakeForwardPreamble ( const UInt32 InMatrices ) noexcept
     {
         FString Source = "#version 460 core\n";
         if ( InMatrices > 0U )
@@ -55,30 +51,23 @@ namespace
             }
             Source += "} Constants;\n";
         }
-        Source += "layout( location = 0 ) in vec3 InPosition;\n";
-        Source += "void main() { gl_Position = vec4( InPosition, 1.0 ); }\n";
         return Source;
+    }
+
+    /* */
+
+    [[nodiscard]] FString MakeVertexSource ( const UInt32 InMatrices ) noexcept
+    {
+        return MakeForwardPreamble( InMatrices ) + "layout( location = 0 ) in vec3 InPosition;\n"
+                                                   "void main() { gl_Position = vec4( InPosition, 1.0 ); }\n";
     }
 
     /* */
 
     [[nodiscard]] FString MakePixelSource ( const UInt32 InMatrices ) noexcept
     {
-        FString Source = "#version 460 core\n";
-        if ( InMatrices > 0U )
-        {
-            Source += "layout( std140, binding = 0 ) uniform LumenForward\n{\n";
-            for ( UInt32 Index = 0U; Index < InMatrices; ++Index )
-            {
-                Source += "    mat4 Mat";
-                Source += ToString( static_cast<UInt64>( Index ) );
-                Source += ";\n";
-            }
-            Source += "} Constants;\n";
-        }
-        Source += "layout( location = 0 ) out vec4 OutColor;\n";
-        Source += "void main() { OutColor = vec4( 1.0 ); }\n";
-        return Source;
+        return MakeForwardPreamble( InMatrices ) + "layout( location = 0 ) out vec4 OutColor;\n"
+                                                   "void main() { OutColor = vec4( 1.0 ); }\n";
     }
 
     /* */
@@ -844,10 +833,12 @@ namespace
      *       image on unit InImageUnit. An empty kernel name leaves the role undeclared.
      */
 
+    constexpr UInt32 TestFrameVectors = FRenderPathTracingShaderSet::ExpectedInlineConstantBytes / 16U;
+
     [[nodiscard]] FString MakeKernelSource ( const FStringView InKernelName,
                                              const UInt32 InSceneBuffers,
                                              const UInt32 InImageUnit    = 0U,
-                                             const UInt32 InFrameVectors = 30U ) noexcept
+                                             const UInt32 InFrameVectors = TestFrameVectors ) noexcept
     {
         FString Source = "#version 460 core\n";
         if ( not InKernelName.empty() )
@@ -881,11 +872,12 @@ namespace
                                FString( "#version 460 core\nvoid main () { gl_Position = vec4( 1.0 ); }\n" ) );
         InFileSystem->AddFile(
             Directory + "n.frag",
-            FString( "#version 460 core\n"
-                     "layout( std140, binding = 0 ) uniform LumenPathTracingFrame { vec4 Values[30]; } Frame;\n"
-                     "layout( binding = 0 ) uniform sampler2D Lighting;\n"
-                     "layout( location = 0 ) out vec4 OutColor;\n"
-                     "void main () { OutColor = vec4( 1.0 ); }\n" ) );
+            FString( "#version 460 core\nlayout( std140, binding = 0 ) uniform LumenPathTracingFrame { vec4 Values[" ) +
+                ToString( static_cast<UInt64>( TestFrameVectors ) ) +
+                "]; } Frame;\n"
+                "layout( binding = 0 ) uniform sampler2D Lighting;\n"
+                "layout( location = 0 ) out vec4 OutColor;\n"
+                "void main () { OutColor = vec4( 1.0 ); }\n" );
         InFileSystem->AddFile( Directory + "a.comp", MakeKernelSource( "Compose", 6U ) );
         InFileSystem->AddFile( Directory + "b.comp", MakeKernelSource( "Trace", 6U ) );
         InFileSystem->AddFile( Directory + "c.comp", MakeKernelSource( "CloudNoise", 0U ) );
@@ -899,7 +891,6 @@ namespace
     [[nodiscard]] FPathTracingProgramDesc MakePathTracingDesc ( const FStringView InDirectory ) noexcept
     {
         FPathTracingProgramDesc Desc;
-        Desc.Name              = "PathTracing";
         Desc.ProgramsDirectory = FString( InDirectory );
         return Desc;
     }
@@ -971,8 +962,168 @@ LUMEN_TEST( ShaderProgramLoader, PathTracingProgramRejectsKernelsOutsideTheContr
         FString::npos );
     LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 6U, 5U ) ).find( "outside the units" ) !=
                  FString::npos );
-    LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 6U, 0U, 31U ) ).find( "differ in size" ) !=
-                 FString::npos );
+    LUMEN_CHECK( LoadBrokenPathTracingProgram( "b.comp", MakeKernelSource( "Trace", 6U, 0U, TestFrameVectors + 1U ) )
+                     .find( "differ in size" ) != FString::npos );
+}
+
+namespace
+{
+
+    /**
+     * INFO: One raster stage: its program lines, then a LumenRasterFrame block of InVectors vec4 (none omits it). The
+     *       contract of Display is the frame block and two samplers, and no vertex attribute.
+     */
+
+    [[nodiscard]] FString MakeRasterSource ( const Bool bInVertex,
+                                             const FStringView InPrograms,
+                                             const UInt32 InVectors,
+                                             const FStringView InExtra = {} ) noexcept
+    {
+        FString Source = "#version 460 core\n";
+        Source += InPrograms;
+        if ( InVectors > 0U )
+        {
+            Source += "layout( std140, binding = 0 ) uniform LumenRasterFrame { vec4 Values[";
+            Source += ToString( static_cast<UInt64>( InVectors ) );
+            Source += "]; } Frame;\n";
+        }
+        Source += InExtra;
+        Source += bInVertex ? "void main () { gl_Position = vec4( 1.0 ); }\n"
+                            : "layout( location = 0 ) out vec4 OutColor;\nvoid main () { OutColor = vec4( 1.0 ); }\n";
+        return Source;
+    }
+
+    constexpr FStringView DisplayProgramLine{ "#pragma lumen_program Display\n" };
+    /** Every program but Display, so that one pixel stage completes the set. */
+    constexpr FStringView OtherProgramLines{ "#pragma lumen_program CloudNoise\n#pragma lumen_program SkyIrradiance\n"
+                                             "#pragma lumen_program Shadow\n#pragma lumen_program Surface\n"
+                                             "#pragma lumen_program Sky\n#pragma lumen_program ResolveSamples\n"
+                                             "#pragma lumen_program Taa\n#pragma lumen_program Fxaa\n"
+                                             "#pragma lumen_program EmitterLights\n#pragma lumen_program Refraction\n"
+                                             "#pragma lumen_program Transmission\n#pragma lumen_program CloudShadow\n" };
+    constexpr UInt32 RasterFrameVectors = FRenderRasterShaderSet::FrameBlockBytes / 16U;
+
+    /* */
+
+    [[nodiscard]] FString MakeRasterVertexSource ( const FStringView InExtra = {} ) noexcept
+    {
+        FString Programs( DisplayProgramLine );
+        Programs += OtherProgramLines;
+        return MakeRasterSource( true, Programs, 0U, InExtra );
+    }
+
+    /* */
+
+    /** @brief Adds a valid raster set under file names that say nothing of the programs. */
+    void AddRasterProgram ( const TSharedPtr<Filesystem::FMemoryFileSystem> &InFileSystem ) noexcept
+    {
+        InFileSystem->AddFile( "Programs/a.vert", MakeRasterVertexSource() );
+        InFileSystem->AddFile( "Programs/b.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors ) );
+        InFileSystem->AddFile( "Programs/o.frag", MakeRasterSource( false, OtherProgramLines, RasterFrameVectors ) );
+    }
+
+    /* */
+
+    [[nodiscard]] FRasterProgramDesc MakeRasterDesc () noexcept
+    {
+        FRasterProgramDesc Desc;
+        Desc.ProgramsDirectory = "Programs";
+        return Desc;
+    }
+
+    /* */
+
+    /** @brief Loads the raster set after replacing or adding one of its files, and returns the error text. */
+    [[nodiscard]] FString LoadBrokenRasterProgram ( const FStringView InFileName, const FStringView InSource )
+    {
+        const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+        AddRasterProgram( FileSystem );
+        FileSystem->AddFile( FString( "Programs/" ) + FString( InFileName ), FString( InSource ) );
+
+        FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+        FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet( MakeRasterDesc() );
+        LUMEN_CHECK_FALSE( Loaded.HasValue() );
+        LUMEN_CHECK_FALSE( Loader.FindRasterShaderSet( "Raster" ).HasValue() );
+        return Loaded ? FString{} : std::move( Loaded ).Error().Message;
+    }
+
+} // namespace
+
+LUMEN_TEST( ShaderProgramLoader, RasterSetAssignsStagesByDeclaredProgram )
+{
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    AddRasterProgram( FileSystem );
+
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+    const FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet( MakeRasterDesc() );
+    LUMEN_CHECK( Loaded );
+    if ( not Loaded ) [[unlikely]]
+    {
+        return;
+    }
+    LUMEN_CHECK_TRUE( ( *Loaded )->IsComplete() );
+    const FRenderShaderSet &Display = ( *Loaded )->Programs[static_cast<USize>( ERenderRasterProgram::Display )];
+    LUMEN_CHECK_EQ( Display.InlineConstantBytes, FRenderRasterShaderSet::FrameBlockBytes );
+    LUMEN_CHECK_TRUE( Loader.FindRasterShaderSet( "Raster" ).HasValue() );
+    LUMEN_CHECK_EQ( Loader.FindDependencies( "Raster" )->size(), 3ULL );
+    LUMEN_CHECK_FALSE( Loader.LoadRasterShaderSet( MakeRasterDesc() ).HasValue() );
+}
+
+LUMEN_TEST( ShaderProgramLoader, RasterSetRejectsAbsentDuplicatedAndUnknownPrograms )
+{
+    LUMEN_CHECK(
+        LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, {}, RasterFrameVectors ) ).find( "declares no program" ) !=
+        FString::npos );
+    LUMEN_CHECK( LoadBrokenRasterProgram( "c.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors ) )
+                     .find( "Two raster pixel stages declare the program: Display" ) != FString::npos );
+    LUMEN_CHECK(
+        LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, "#pragma lumen_program Displai\n", RasterFrameVectors ) )
+            .find( "no known program: Displai" ) != FString::npos );
+    LUMEN_CHECK(
+        LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, "#pragma lumen_program Count\n", RasterFrameVectors ) )
+            .find( "no known program: Count" ) != FString::npos );
+
+    const TSharedPtr<Filesystem::FMemoryFileSystem> FileSystem = MakeFileSystem();
+    FileSystem->AddFile( "Programs/a.vert", MakeRasterVertexSource() );
+    FShaderProgramLoader Loader( MakeLoaderConfig( FileSystem, {} ) );
+    FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet( MakeRasterDesc() );
+    LUMEN_CHECK_FALSE( Loaded.HasValue() );
+    if ( not Loaded )
+    {
+        LUMEN_CHECK( std::move( Loaded ).Error().Message.find( "no pixel stage declares this program" ) != FString::npos );
+    }
+}
+
+LUMEN_TEST( ShaderProgramLoader, RasterSetEnforcesTheProgramContract )
+{
+    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors + 1U ) )
+                     .find( "larger than the 512 bytes" ) != FString::npos );
+    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, 0U ) )
+                     .find( "no stage declares the `LumenRasterFrame`" ) != FString::npos );
+    LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors,
+                                                                      "layout( binding = 2 ) uniform sampler2D Extra;\n" ) )
+                     .find( "outside the units" ) != FString::npos );
+    LUMEN_CHECK( LoadBrokenRasterProgram( "a.vert", MakeRasterVertexSource( "layout( location = 0 ) in vec3 InPosition;\n" ) )
+                     .find( "vertex attributes" ) != FString::npos );
+    LUMEN_CHECK( LoadBrokenRasterProgram( "c.comp", "#version 460 core\nlayout( local_size_x = 8 ) in;\nvoid main () {}\n" )
+                     .find( "no compute stage" ) != FString::npos );
+}
+
+LUMEN_TEST( ShaderProgramLoader, EngineRasterSetLoadsFromTheRepositoryTree )
+{
+    /**
+     * INFO: The test working directory is the project root.
+     */
+
+    FShaderProgramLoaderConfig Config;
+    Config.SearchRoots = { "Source/Shaders/Private", "Source/Shaders/Public" };
+    FShaderProgramLoader Loader( std::move( Config ) );
+    const FRasterShaderSetResult Loaded = Loader.LoadRasterShaderSet();
+    LUMEN_CHECK_MSG( Loaded.HasValue(), Loaded.HasValue() ? FString{} : Loaded.Error().Message );
+    if ( Loaded )
+    {
+        LUMEN_CHECK_TRUE( ( *Loaded )->IsComplete() );
+    }
 }
 
 } // namespace Lumen

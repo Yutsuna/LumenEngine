@@ -35,6 +35,20 @@ Lumen::FString ResolvePath ( const Lumen::FString &InConfigured, const Lumen::FS
 
 /* */
 
+/** @brief The configured roots, or the mods of this game: those of the other games beside it are not its own. */
+Lumen::TVector<Lumen::FString> ResolveModRoots ( const Lumen::TVector<Lumen::FString> &InConfigured ) noexcept
+{
+    if ( not InConfigured.empty() )
+    {
+        return InConfigured;
+    }
+    const Lumen::Filesystem::FPath Resources =
+        Lumen::Filesystem::GetExecutableResourceDirectory().ValueOr( Lumen::Filesystem::FPath() );
+    return { ( Resources / "Mods" ).ToString() };
+}
+
+/* */
+
 Lumen::Scripting::FScriptContextSettings MakeContextSettings ( const Lumen::Scripting::FScriptingConfig &InConfig ) noexcept
 {
     return { .StdLibraryDirectory = ResolvePath( InConfig.StdLibraryDirectory, "Lumen/Scripts/Std" ),
@@ -47,8 +61,7 @@ Lumen::Scripting::FScriptContextSettings MakeContextSettings ( const Lumen::Scri
 Lumen::Scripting::FModManagerSettings MakeModSettings ( const Lumen::Scripting::FScriptingConfig &InConfig,
                                                         const Lumen::Bool bInHotReload ) noexcept
 {
-    return { .ModRoots =
-                 InConfig.ModRoots.empty() ? Lumen::TVector<Lumen::FString>{ ResolvePath( {}, "Mods" ) } : InConfig.ModRoots,
+    return { .ModRoots          = ResolveModRoots( InConfig.ModRoots ),
              .TemplateDirectory = ResolvePath( InConfig.ModTemplateDirectory, "Lumen/ModTemplate" ),
              .PollSeconds       = InConfig.ModPollSeconds,
              .bHotReload        = bInHotReload,

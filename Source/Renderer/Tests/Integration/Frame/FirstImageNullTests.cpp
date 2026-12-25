@@ -3,26 +3,15 @@
  * @brief Deterministic Null coverage of proxies, the first opaque image and presentation ordering.
  */
 
-#include <Renderer/Backend/StartWithTestDevice.hpp>
-#include <Renderer/Execution/Renderer.hpp>
+#include <Integration/Frame/NullSceneProbes.hpp>
+
 #include <Renderer/Execution/RendererSession.hpp>
-
-#include <Memory/SharedPtr.hpp>
-
-#include <Renderer/Frame/RenderFrameContracts.hpp>
-
-#include <HAL/PlatformTime.hpp>
 
 #include <Device/NullDevice.hpp>
 #include <Device/NullFaultPlan.hpp>
-#include <Device/RHIConformanceDeviceFactory.hpp>
 #include <Presentation/NullPresentation.hpp>
-#include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Presentation/IRHISwapchain.hpp>
 #include <RHI/Queue/IRHIQueue.hpp>
-
-#include <Rendering/RenderSnapshotStream.hpp>
-#include <Rendering/SceneExtractor.hpp>
 
 #include <Templates/Array.hpp>
 #include <Tests/UnitTest.hpp>
@@ -32,6 +21,8 @@
 namespace Lumen
 {
 
+using namespace Tests;
+
 namespace
 {
 
@@ -39,15 +30,6 @@ namespace
     constexpr FRenderGeometryId QuadAsset{ 7ULL };
     constexpr FRenderProxyId QuadProxy{ 11ULL };
     constexpr FRenderProxyId CameraProxy{ 3ULL };
-
-    [[nodiscard]] FRenderShaderSet MakeNullShaders () noexcept
-    {
-        return FRenderShaderSet{ .VertexBytecode   = { Byte{ 1U } },
-                                 .PixelBytecode    = { Byte{ 1U } },
-                                 .VertexEntryPoint = "main",
-                                 .PixelEntryPoint  = "main",
-                                 .Format           = ERenderShaderFormat::Null };
-    }
 
     [[nodiscard]] std::array<Maths::FVec3f, 4U> MakeQuadVertices () noexcept
     {
@@ -98,85 +80,48 @@ namespace
             .HasValue();
     }
 
-    void RequestFrame ( FRenderer &InRenderer, const UInt64 InFrameIndex )
-    {
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 2.0;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            if ( InRenderer.RequestRender( InFrameIndex ).HasValue() )
-            {
-                return;
-            }
-            InRenderer.SwapStatusBuffers();
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        LUMEN_CHECK_MSG( false, "Render request was never accepted" );
-    }
-
-    void WaitForFrame ( FRenderer &InRenderer, const UInt64 InFrameIndex )
-    {
-        const Float64 Deadline = HAL::FPlatformTime::Seconds() + 2.0;
-        while ( HAL::FPlatformTime::Seconds() < Deadline )
-        {
-            InRenderer.SwapStatusBuffers();
-            const FRenderFrameStatus &Status = InRenderer.GetStatus();
-            if ( ( Status.LastConsumedFrame >= InFrameIndex and Status.LastSubmittedTimeline > 0ULL ) or
-                 Status.Result == ERenderFrameResult::RHIError or Status.Result == ERenderFrameResult::GraphError or
-                 Status.Result == ERenderFrameResult::CapacityExceeded or Status.Result == ERenderFrameResult::DeviceLost )
-            {
-                return;
-            }
-            HAL::FPlatformTime::Sleep( 0.001 );
-        }
-        LUMEN_CHECK_MSG( false, "Frame was never submitted" );
-    }
-
-    [[nodiscard]] Bool StartForwardRenderer ( FRenderer &InRenderer,
-                                              const TSharedRef<RHI::IRHIDevice> &InDevice,
-                                              FRenderSnapshotStream &InStream,
-                                              const TSharedPtr<RHI::IRHISwapchain> &InSwapchain = {} )
+    void RegisterQuad ( FRenderer &InRenderer )
     {
         const auto Vertices                    = MakeQuadVertices();
         const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
         const auto Indices                     = MakeQuadIndices();
         LUMEN_CHECK_HAS_VALUE(
             InRenderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
-        const FRendererDesc Desc{
-            .SnapshotStream  = &InStream,
-            .Extent          = { 64U, 64U, 1U },
-            .NativeWindow    = {},
-            .Backend         = ERendererBackend::Null,
-            .CommandCapacity = 64ULL,
-            .Shaders         = MakeNullShaders(),
-            .ProxyCapacity   = 32ULL,
-            .AssetCapacity   = 8ULL,
-            .Readback        = InSwapchain ? FRenderFrameReadbackDesc{} : FRenderFrameReadbackDesc{ 64ULL * 64ULL * 4ULL },
-            .Feature         = {},
-        };
+    }
+
+    /** @brief Starts a renderer whose default program draws the quad, into InSwapchain or else into a readback. */
+    void StartForwardRenderer ( FRenderer &InRenderer,
+                                const TSharedRef<RHI::IRHIDevice> &InDevice,
+                                FRenderSnapshotStream &InStream,
+                                const TSharedPtr<RHI::IRHISwapchain> &InSwapchain = {} )
+    {
+        RegisterQuad( InRenderer );
+        FRendererDesc Desc = MakeNullDesc( InStream );
+        Desc.Shaders       = MakeNullShaders();
+        if ( not InSwapchain )
+        {
+            Desc.Readback = { 64ULL * 64ULL * 4ULL };
+        }
         LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( InRenderer, InDevice, Desc, InSwapchain ) );
-        return InRenderer.IsRunning();
+    }
+
+    [[nodiscard]] TSharedRef<RHI::IRHISwapchain> MakeNullSwapchain ( const TSharedRef<RHI::IRHIDevice> &InDevice )
+    {
+        const auto Created = RHI::Tests::GetRHIConformanceDeviceFactory().CreateSwapchain( *InDevice );
+        LUMEN_CHECK_HAS_VALUE( Created );
+        return *Created;
     }
 
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, DrawsIndexedQuadAndExposesReadback )
     {
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
 
         FRenderer Renderer;
-        if ( not StartForwardRenderer( Renderer, *DeviceResult, Stream ) )
-        {
-            return;
-        }
+        StartForwardRenderer( Renderer, Device, Stream );
 
         RequestFrame( Renderer, 1ULL );
         WaitForFrame( Renderer, 1ULL );
@@ -198,6 +143,47 @@ namespace
         Renderer.Join();
     }
 
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, MoreSamplesThanTheDeviceHasAreRefusedNamingItsMaximum )
+    {
+        /**
+         * INFO: The Null device rasterizes at most eight samples per pixel.
+         */
+        const TSharedRef<RHI::IRHIDevice> Device = MakeShared<RHI::Tests::FNullDevice>( RHI::Tests::FNullDeviceDesc{} );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
+
+        FRendererDesc Desc                 = MakeNullDesc( Stream );
+        Desc.Shaders                       = MakeNullShaders();
+        Desc.Settings.AntiAliasing.Samples = 16U;
+
+        FRenderer Refused;
+        const TExpected<void, FRendererError> Started = StartWithTestDevice( Refused, Device, Desc, {} );
+        LUMEN_CHECK_HAS_ERROR( Started );
+        if ( not Started )
+        {
+            LUMEN_CHECK_EQ( Started.Error().Code, ERendererError::CapabilityUnsupported );
+            LUMEN_CHECK_TRUE( Started.Error().Message.contains( "at most 8" ) );
+        }
+
+        /**
+         * INFO: The same request is accepted while another method is selected: only MSAA rasterizes the samples.
+         */
+        Desc.Settings.AntiAliasing.Method = EAntiAliasingMethod::FXAA;
+        FRenderer Renderer;
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc, {} ) );
+
+        FRenderSettings Settings                        = Desc.Settings;
+        Settings.AntiAliasing.Method                    = EAntiAliasingMethod::MSAA;
+        const TExpected<void, FRendererError> Requested = Renderer.RequestSettings( Settings );
+        LUMEN_CHECK_HAS_ERROR( Requested );
+        if ( not Requested )
+        {
+            LUMEN_CHECK_EQ( Requested.Error().Code, ERendererError::CapabilityUnsupported );
+        }
+        LUMEN_CHECK_TRUE( Renderer.GetSettings() == Desc.Settings );
+        Renderer.RequestStop();
+        Renderer.Join();
+    }
+
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, MeasuresFramesWithAndWithoutTimestamps )
     {
         for ( const Bool bHasTimestamps : { true, false } )
@@ -210,12 +196,11 @@ namespace
             }
             const TSharedRef<RHI::IRHIDevice> Device = MakeShared<RHI::Tests::FNullDevice>( DeviceDesc );
 
-            FRenderSnapshotStream Stream(
-                { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+            FRenderSnapshotStream Stream( SmallSceneCapacities );
             FSceneExtractor Extractor( Stream );
             LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
             FRenderer Renderer;
-            LUMEN_CHECK_TRUE( StartForwardRenderer( Renderer, Device, Stream ) );
+            StartForwardRenderer( Renderer, Device, Stream );
 
             /** The time of a frame is read at the latest when the next one starts. */
             for ( const UInt64 FrameIndex : { 1ULL, 2ULL } )
@@ -239,30 +224,14 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, PresentsAcquiredImageInAcquireSubmitOrder )
     {
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
-        const auto SwapchainResult = Factory.CreateSwapchain( **DeviceResult );
-        LUMEN_CHECK_HAS_VALUE( SwapchainResult );
-        if ( not SwapchainResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
 
         FRenderer Renderer;
-        if ( not StartForwardRenderer( Renderer, *DeviceResult, Stream, *SwapchainResult ) )
-        {
-            return;
-        }
+        StartForwardRenderer( Renderer, Device, Stream, MakeNullSwapchain( Device ) );
 
         RequestFrame( Renderer, 1ULL );
         WaitForFrame( Renderer, 1ULL );
@@ -284,26 +253,16 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, RemovesRetiredProxyAfterSkippedFrames )
     {
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, false, 2ULL ) );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, false, 3ULL ) );
 
         FRenderer Renderer;
-        if ( not StartForwardRenderer( Renderer, *DeviceResult, Stream ) )
-        {
-            return;
-        }
+        StartForwardRenderer( Renderer, Device, Stream );
 
         RequestFrame( Renderer, 3ULL );
         WaitForFrame( Renderer, 3ULL );
@@ -320,24 +279,14 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, ValidationAcceptsGraphBarriersAndIndexedDraw )
     {
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( true );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice( true );
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
 
         FRenderer Renderer;
-        if ( not StartForwardRenderer( Renderer, *DeviceResult, Stream ) )
-        {
-            return;
-        }
+        StartForwardRenderer( Renderer, Device, Stream );
         RequestFrame( Renderer, 1ULL );
         WaitForFrame( Renderer, 1ULL );
         Renderer.RequestStop();
@@ -351,31 +300,15 @@ namespace
 
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, DeviceLossStopsPresentation )
     {
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
-        const auto SwapchainResult = Factory.CreateSwapchain( **DeviceResult );
-        LUMEN_CHECK_HAS_VALUE( SwapchainResult );
-        if ( not SwapchainResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
 
         FRenderer Renderer;
-        if ( not StartForwardRenderer( Renderer, *DeviceResult, Stream, *SwapchainResult ) )
-        {
-            return;
-        }
-        LUMEN_CHECK_TRUE( Factory.InjectDeviceLost( **DeviceResult ) );
+        StartForwardRenderer( Renderer, Device, Stream, MakeNullSwapchain( Device ) );
+        LUMEN_CHECK_TRUE( RHI::Tests::GetRHIConformanceDeviceFactory().InjectDeviceLost( *Device ) );
 
         RequestFrame( Renderer, 1ULL );
         WaitForFrame( Renderer, 1ULL );
@@ -390,25 +323,14 @@ namespace
     {
         const auto CheckBootstrap = [] ( const Bool bDynamic )
         {
-            RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-            const auto DeviceResult                           = Factory.CreateDevice( false );
-            LUMEN_CHECK_HAS_VALUE( DeviceResult );
-            if ( not DeviceResult )
-            {
-                return;
-            }
+            const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
-            FRenderSnapshotStream Stream(
-                { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+            FRenderSnapshotStream Stream( SmallSceneCapacities );
             FSceneExtractor Extractor( Stream );
             LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
 
             FRenderer Renderer;
-            const auto Vertices                    = MakeQuadVertices();
-            const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
-            const auto Indices                     = MakeQuadIndices();
-            LUMEN_CHECK_HAS_VALUE(
-                Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+            RegisterQuad( Renderer );
 
             const TSharedPtr<const FRenderShaderSet> Shaders = MakeShared<const FRenderShaderSet>( MakeNullShaders() );
             const FRenderMaterialAssetDesc Material{
@@ -418,19 +340,8 @@ namespace
                 LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial( Material ) );
             }
 
-            const FRendererDesc Desc{
-                .SnapshotStream  = &Stream,
-                .Extent          = { 64U, 64U, 1U },
-                .NativeWindow    = {},
-                .Backend         = ERendererBackend::Null,
-                .CommandCapacity = 64ULL,
-                .Shaders         = {},
-                .ProxyCapacity   = 32ULL,
-                .AssetCapacity   = 8ULL,
-                .Readback        = {},
-                .Feature         = {},
-            };
-            LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
+            FRendererDesc Desc = MakeNullDesc( Stream );
+            LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
             if ( bDynamic )
             {
                 LUMEN_CHECK_HAS_VALUE( Renderer.RequestCreateMaterial( Material ) );
@@ -459,45 +370,24 @@ namespace
     {
         /** A block too small for View, Projection and World is rejected before the renderer starts. */
 
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
 
         FRenderer Renderer;
-        const auto Vertices                    = MakeQuadVertices();
-        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
-        const auto Indices                     = MakeQuadIndices();
-        LUMEN_CHECK_HAS_VALUE(
-            Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+        RegisterQuad( Renderer );
 
         FRenderShaderSet UndersizedShaders    = MakeNullShaders();
         UndersizedShaders.InlineConstantBytes = 128U;
 
-        const FRendererDesc Desc{
-            .SnapshotStream  = &Stream,
-            .Extent          = { 64U, 64U, 1U },
-            .NativeWindow    = {},
-            .Backend         = ERendererBackend::Null,
-            .CommandCapacity = 64ULL,
-            .Shaders         = UndersizedShaders,
-            .ProxyCapacity   = 32ULL,
-            .AssetCapacity   = 8ULL,
-            .Readback        = {},
-            .Feature         = {},
-        };
+        FRendererDesc Desc = MakeNullDesc( Stream );
+        Desc.Shaders       = UndersizedShaders;
         /**
          * INFO: A failed check throws, and ~FRenderer stops/joins on unwinding, so no cleanup branch is needed here.
          */
-        const auto Started = StartWithTestDevice( Renderer, *DeviceResult, Desc );
+        const auto Started = StartWithTestDevice( Renderer, Device, Desc );
         LUMEN_CHECK_HAS_ERROR( Started );
         LUMEN_CHECK_EQ( Started.Error().Code, ERendererError::InvalidDesc );
         LUMEN_CHECK_TRUE( Started.Error().Message.find( "192" ) != FString::npos );
@@ -513,13 +403,7 @@ namespace
          *       material leaves only the pinned default: churn cannot grow the cache.
          */
 
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( true );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice( true );
 
         constexpr FRenderProxyId SecondProxy{ 12ULL };
         constexpr FRenderProxyId ThirdProxy{ 13ULL };
@@ -562,19 +446,14 @@ namespace
                 .HasValue();
         };
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishThreeProxies( Extractor, 1ULL ) );
 
         const TSharedPtr<const FRenderShaderSet> SharedSet = MakeShared<const FRenderShaderSet>( MakeNullShaders() );
 
         FRenderer Renderer;
-        const auto Vertices                    = MakeQuadVertices();
-        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
-        const auto Indices                     = MakeQuadIndices();
-        LUMEN_CHECK_HAS_VALUE(
-            Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+        RegisterQuad( Renderer );
         LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
             FRenderMaterialAssetDesc{ .Id = MaterialNoneFirst, .Shaders = SharedSet, .Cull = ERenderCullMode::None } ) );
         LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
@@ -582,19 +461,9 @@ namespace
         LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial(
             FRenderMaterialAssetDesc{ .Id = MaterialBack, .Shaders = SharedSet, .Cull = ERenderCullMode::Back } ) );
 
-        const FRendererDesc Desc{
-            .SnapshotStream  = &Stream,
-            .Extent          = { 64U, 64U, 1U },
-            .NativeWindow    = {},
-            .Backend         = ERendererBackend::Null,
-            .CommandCapacity = 64ULL,
-            .Shaders         = MakeNullShaders(),
-            .ProxyCapacity   = 32ULL,
-            .AssetCapacity   = 8ULL,
-            .Readback        = {},
-            .Feature         = {},
-        };
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
+        FRendererDesc Desc = MakeNullDesc( Stream );
+        Desc.Shaders       = MakeNullShaders();
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
         RequestFrame( Renderer, 1ULL );
         WaitForFrame( Renderer, 1ULL );
@@ -629,25 +498,14 @@ namespace
          *       pipeline instead of dereferencing the null set, without creating a new entry.
          */
 
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
 
         FRenderer Renderer;
-        const auto Vertices                    = MakeQuadVertices();
-        const TArray<Maths::FVec3f, 4U> Colors = MakeQuadColors();
-        const auto Indices                     = MakeQuadIndices();
-        LUMEN_CHECK_HAS_VALUE(
-            Renderer.RegisterGeometry( { .Id = QuadAsset, .Positions = Vertices, .Colors = Colors, .Indices = Indices } ) );
+        RegisterQuad( Renderer );
         LUMEN_CHECK_HAS_VALUE( Renderer.RegisterMaterial( FRenderMaterialAssetDesc{
             .Id      = FRenderMaterialId( 8ULL ),
             .Shaders = {},
@@ -656,19 +514,10 @@ namespace
             .Cull = ERenderCullMode::Front,
         } ) );
 
-        const FRendererDesc Desc{
-            .SnapshotStream  = &Stream,
-            .Extent          = { 64U, 64U, 1U },
-            .NativeWindow    = {},
-            .Backend         = ERendererBackend::Null,
-            .CommandCapacity = 64ULL,
-            .Shaders         = MakeNullShaders(),
-            .ProxyCapacity   = 32ULL,
-            .AssetCapacity   = 8ULL,
-            .Readback        = FRenderFrameReadbackDesc{ 64ULL * 64ULL * 4ULL },
-            .Feature         = {},
-        };
-        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, *DeviceResult, Desc ) );
+        FRendererDesc Desc = MakeNullDesc( Stream );
+        Desc.Shaders       = MakeNullShaders();
+        Desc.Readback      = FRenderFrameReadbackDesc{ 64ULL * 64ULL * 4ULL };
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc ) );
 
         RequestFrame( Renderer, 1ULL );
         WaitForFrame( Renderer, 1ULL );
@@ -696,22 +545,12 @@ namespace
         Authored.Generation = 7ULL;
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Authored ) );
 
-        RHI::Tests::IRHIConformanceDeviceFactory &Factory = RHI::Tests::GetRHIConformanceDeviceFactory();
-        const auto DeviceResult                           = Factory.CreateDevice( false );
-        LUMEN_CHECK_HAS_VALUE( DeviceResult );
-        if ( not DeviceResult )
-        {
-            return;
-        }
+        const TSharedRef<RHI::IRHIDevice> Device = MakeNullDevice();
 
-        FRenderSnapshotStream Stream(
-            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+        FRenderSnapshotStream Stream( SmallSceneCapacities );
         FSceneExtractor Extractor( Stream );
         LUMEN_CHECK_TRUE( PublishQuad( Extractor, true, 1ULL ) );
-        if ( not StartForwardRenderer( Renderer, *DeviceResult, Stream ) )
-        {
-            return;
-        }
+        StartForwardRenderer( Renderer, Device, Stream );
 
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( Authored ) );
         LUMEN_CHECK_HAS_ERROR( Renderer.RequestEnvironmentUpdate( Invalid ) );

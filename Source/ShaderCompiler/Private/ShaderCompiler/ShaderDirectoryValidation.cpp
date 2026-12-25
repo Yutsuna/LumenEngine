@@ -3,8 +3,8 @@
  * @brief Implements directory program validation against reflected stage resources.
  */
 
-#include <ShaderCompiler/ShaderInlineBlockContract.hpp>
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
+#include <ShaderCompiler/ShaderStageContract.hpp>
 
 /**
  * Private
@@ -13,14 +13,9 @@
 namespace
 {
 
-[[nodiscard]] Lumen::FShaderCompileError MakeDirectoryProgramError ( const Lumen::FStringView InProgramName,
-                                                                     const Lumen::FStringView InMessage ) noexcept
+[[nodiscard]] Lumen::FShaderProgramSubject Subject ( const Lumen::FDirectoryProgramDesc &InDesc ) noexcept
 {
-    Lumen::FString Message = "Shader program '";
-    Message += InProgramName;
-    Message += "': ";
-    Message += InMessage;
-    return Lumen::MakeShaderError( Lumen::EShaderIssueCode::InvalidInput, Message );
+    return { .Kind = "Shader program", .Name = InDesc.Name };
 }
 
 /* */
@@ -29,27 +24,14 @@ namespace
                                                           const Lumen::FStringView InStageLabel,
                                                           const Lumen::FShaderCompileOutput &InOutput ) noexcept
 {
-    if ( InOutput.EntryPoint != InDesc.EntryPoint or not InOutput.bHasEntryPoint ) [[unlikely]]
-    {
-        Lumen::FString Message( InStageLabel );
-        Message += " must declare the configured entry point.";
-        return Lumen::MakeUnexpected( MakeDirectoryProgramError( InDesc.Name, Message ) );
-    }
+    LUMEN_TRY( Lumen::ValidateStageEntryPoint( Subject( InDesc ), InStageLabel, InOutput, InDesc.EntryPoint ) );
     if ( InDesc.InlineBlockName.empty() )
     {
         return {};
     }
-
-    const Lumen::FInlineBlockContract Contract{ .Name     = InDesc.InlineBlockName,
-                                                .Instance = InDesc.InlineBlockInstance,
-                                                .Binding  = InDesc.InlineBlockBinding,
-                                                .MinBytes = static_cast<Lumen::UInt32>( InDesc.InlineBlockSize ) };
-    const Lumen::TOptional<Lumen::FString> Violation = Lumen::DescribeInlineBlockViolation( InStageLabel, InOutput, Contract );
-    if ( Violation ) [[unlikely]]
-    {
-        return Lumen::MakeUnexpected( MakeDirectoryProgramError( InDesc.Name, *Violation ) );
-    }
-    return {};
+    return Lumen::ValidateStageInlineBlock(
+        Subject( InDesc ), InStageLabel, InOutput,
+        Lumen::MakeInlineBlockContract( InDesc, static_cast<Lumen::UInt32>( InDesc.InlineBlockSize ) ) );
 }
 
 } // namespace
@@ -68,8 +50,7 @@ Lumen::FShaderCompileStatus Lumen::ValidateDirectoryShaderProgram ( const FDirec
     if ( not InDesc.InlineBlockName.empty() and
          InVertex.ResourceTable.InlineConstantBytes != InPixel.ResourceTable.InlineConstantBytes ) [[unlikely]]
     {
-        return MakeUnexpected(
-            MakeDirectoryProgramError( InDesc.Name, "vertex and pixel inline constant blocks differ in size." ) );
+        return MakeUnexpected( MakeProgramError( Subject( InDesc ), "vertex and pixel inline constant blocks differ in size." ) );
     }
     return {};
 }

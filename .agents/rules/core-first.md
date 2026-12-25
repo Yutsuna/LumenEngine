@@ -102,6 +102,7 @@ condition variables, locks, the HAL and the algorithms).
 | Name from a script used as a file or a path segment | hand-rolled character check | `IsPlainName` (`String/StringUtils.hpp`) |
 | Decode UTF-8 / UTF-16 | hand-rolled decoder | `DecodeUTF8` / `DecodeUTF16`, `AppendUTF8` to encode (`String/StringUtils.hpp`) |
 | Dotted path or `Name=Value` tokens | hand-rolled split | `Parser::FindPath` / `AssignPath` / `ReadAssignments` (`Parser/ParserPath.hpp`) |
+| Change only some fields of a value | a second struct of optionals, copied field by field | `Parser::TPatch<T>` (`Parser/ParserPatch.hpp`) |
 | Dependency order | hand-rolled Kahn or DFS | `Algo::TopologicalSort` (`Algo/TopologicalSort.hpp`) |
 | React to changed files | timestamp bookkeeping | `Filesystem::FFileWatcher` (`Filesystem/FileWatcher.hpp`) |
 | Receive the engine log | patching `FLogger` | `ILogSink` + `FLogger::AddSink` (`Logging/LogSink.hpp`) |

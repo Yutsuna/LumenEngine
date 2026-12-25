@@ -62,7 +62,7 @@ namespace PathTracing
         TVector<FPTPackedTriangle> Triangles;
         TVector<FPTPackedNormal> Normals;
         TVector<UInt32> NormalIndices;
-        TVector<FPTPackedSurface> Surfaces;
+        TVector<Lighting::FPackedSurface> Surfaces;
         TVector<FPTPackedEmissive> Emissives;
         UInt32 FilteredTriangleCount = 0U;
         UInt32 Depth                 = 0U;

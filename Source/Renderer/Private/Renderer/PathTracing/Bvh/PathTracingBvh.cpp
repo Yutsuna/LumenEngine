@@ -3,6 +3,7 @@
  * @brief Implements the scene builder facade: surface packing, build validation and pipeline orchestration.
  */
 
+#include <Renderer/Lighting/SurfaceParams.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvh.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvhEmissiveExtractor.hpp>
 #include <Renderer/PathTracing/Bvh/PathTracingBvhFlattener.hpp>
@@ -25,35 +26,19 @@
 namespace
 {
 
-Lumen::PathTracing::FPTPackedSurface PackSurface ( const Lumen::FSurfaceDesc &InSurface ) noexcept
-{
-    return Lumen::PathTracing::FPTPackedSurface{
-        .BaseColor        = InSurface.BaseColor,
-        .Metallic         = InSurface.Metallic,
-        .Emission         = InSurface.Emission,
-        .EmissionStrength = InSurface.EmissionStrength,
-        .Roughness        = InSurface.Roughness,
-        .Transmission     = InSurface.Metallic > 0.0F ? 0.0F : InSurface.Transmission,
-        .Ior              = InSurface.IOR,
-        .Clearcoat        = InSurface.Clearcoat,
-    };
-}
-
-/* */
-
 void PackSurfaces ( Lumen::TSpan<const Lumen::FSurfaceDesc> InSurfaces,
-                    Lumen::TVector<Lumen::PathTracing::FPTPackedSurface> &OutSurfaces ) noexcept
+                    Lumen::TVector<Lumen::Lighting::FPackedSurface> &OutSurfaces ) noexcept
 {
     if ( InSurfaces.empty() )
     {
-        OutSurfaces.push_back( PackSurface( Lumen::FSurfaceDesc{} ) );
+        OutSurfaces.push_back( Lumen::Lighting::PackSurface( Lumen::FSurfaceDesc{} ) );
         return;
     }
 
     OutSurfaces.reserve( InSurfaces.size() );
     for ( const Lumen::FSurfaceDesc &Surface : InSurfaces )
     {
-        OutSurfaces.push_back( PackSurface( Surface ) );
+        OutSurfaces.push_back( Lumen::Lighting::PackSurface( Surface ) );
     }
 }
 

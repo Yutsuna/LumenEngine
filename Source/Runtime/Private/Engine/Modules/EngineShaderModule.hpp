@@ -14,6 +14,7 @@
 #include <Memory/SharedPtr.hpp>
 #include <Memory/UniquePtr.hpp>
 #include <Templates/Map.hpp>
+#include <Templates/Optional.hpp>
 
 #include <ShaderCompiler/ShaderProgramLoader.hpp>
 
@@ -24,6 +25,13 @@ class FShaderProgramLoader;
 
 namespace Runtime
 {
+
+    /**
+     * @brief Resolves the name of a shader program as the module InCaller writes it.
+     * @return InLogicalName when it already names its owner (`Owner/Name`), else that name in the scope of the caller;
+     *         empty when there is no caller to scope it.
+     */
+    [[nodiscard]] TOptional<FString> ResolveShaderProgramName ( FStringView InCaller, FStringView InLogicalName ) noexcept;
 
     /**
      * @class FEngineShaderModule
@@ -64,6 +72,13 @@ namespace Runtime
          *          leaves the pending registry intact for a corrected retry.
          */
         [[nodiscard]] TRuntimeResult<void> AddManifests ( const TVector<FShaderManifest> &InManifests ) noexcept;
+
+        /**
+         * @brief Returns the compiled raster shader set (compiled once, then cached).
+         * @details Compiled from a directory scan of the packaged raster programs, like the path tracing set.
+         * @return The shared immutable set, or the loader failure naming its cause.
+         */
+        [[nodiscard]] FRasterShaderSetResult GetRasterShaderSet () noexcept;
 
         /**
          * @brief Returns the compiled path tracing shader set (compiled once, then cached).

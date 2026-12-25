@@ -81,6 +81,8 @@ Lumen::RHI::FRHILimits Lumen::RHI::Tests::MakeDefaultNullLimits () noexcept
         .MaxTextureDimension3D   = 2048U,
         .MaxTextureArrayLayers   = 2048U,
         .MaxColorAttachments     = 8U,
+        .MaxColorSamples         = 8U,
+        .MaxDepthSamples         = 8U,
         .MaxBindingSets          = 8U,
         .MaxDescriptorsPerSet    = 4096U,
         .MaxInlineConstantBytes  = 512U,

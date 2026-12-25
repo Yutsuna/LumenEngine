@@ -3,6 +3,9 @@
  * @brief Implements geometry registration and proxy synchronization.
  */
 
+#include <Algo/Find.hpp>
+#include <Core/EnumFlags.hpp>
+#include <Logging/Logger.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderFrameTypes.hpp>
 #include <Renderer/Execution/RendererAssets.hpp>
@@ -17,29 +20,31 @@
 namespace
 {
 
-Lumen::TExpected<void, Lumen::FRendererError> ValidateMaterialDesc ( const Lumen::FRenderMaterialAssetDesc &InDesc ) noexcept
-{
-    if ( not InDesc.Id.IsValid() or InDesc.Shaders.IsValid() == InDesc.Surface.HasValue() ) [[unlikely]]
-    {
-        return Lumen::RendererFailure(
-            Lumen::ERendererError::InvalidDesc,
-            "Material registration requires a valid id and exactly one of a shader set or a surface." );
-    }
-    if ( InDesc.Surface )
-    {
-        LUMEN_TRY( InDesc.Surface->Validate() );
-    }
+LUMEN_LOG_DEFINE_CATEGORY( LogRendererAssets, "RendererAssets" );
 
-    switch ( InDesc.Cull )
+/* */
+
+/** @return Null when no material of the list has this id. */
+const Lumen::FRenderMaterialAssetDesc *FindById ( const Lumen::TVector<Lumen::FRenderMaterialAssetDesc> &InMaterials,
+                                                  const Lumen::FRenderMaterialId InId ) noexcept
+{
+    return Lumen::Algo::FindIf( InMaterials, [InId] ( const Lumen::FRenderMaterialAssetDesc &InMaterial ) noexcept -> Lumen::Bool
     {
-    case Lumen::ERenderCullMode::None:
-    case Lumen::ERenderCullMode::Front:
-    case Lumen::ERenderCullMode::Back:
-        return {};
-    default:
-        return Lumen::RendererFailure( Lumen::ERendererError::InvalidDesc,
-                                       "Material culling mode is not a defined ERenderCullMode value." );
+        return InMaterial.Id == InId;
+    } );
+}
+
+/* */
+
+Lumen::TExpected<void, Lumen::FRendererError>
+CheckUniqueMaterial ( const Lumen::TVector<Lumen::FRenderMaterialAssetDesc> &InMaterials,
+                      const Lumen::FRenderMaterialId InId ) noexcept
+{
+    if ( FindById( InMaterials, InId ) != nullptr ) [[unlikely]]
+    {
+        return Lumen::RendererFailure( Lumen::ERendererError::InvalidDesc, "Duplicate material id." );
     }
+    return {};
 }
 
 } // namespace
@@ -47,6 +52,23 @@ Lumen::TExpected<void, Lumen::FRendererError> ValidateMaterialDesc ( const Lumen
 /**
  * Public
  */
+
+Lumen::FOwnedGeometry::FOwnedGeometry ( const FRenderGeometryAssetDesc &InDesc ) noexcept
+    : Id( InDesc.Id ), Positions( InDesc.Positions.begin(), InDesc.Positions.end() ),
+      Colors( InDesc.Colors.begin(), InDesc.Colors.end() ), Normals( InDesc.Normals.begin(), InDesc.Normals.end() ),
+      Indices( InDesc.Indices.begin(), InDesc.Indices.end() )
+{
+    /* */
+}
+
+/* */
+
+Lumen::FRenderGeometryAssetDesc Lumen::FOwnedGeometry::GetDesc () const noexcept
+{
+    return FRenderGeometryAssetDesc{ .Id = Id, .Positions = Positions, .Colors = Colors, .Normals = Normals, .Indices = Indices };
+}
+
+/* */
 
 Lumen::FRendererAssets::FRendererAssets () noexcept : Proxies( 256ULL ), Assets( 64ULL )
 {
@@ -85,30 +107,8 @@ Lumen::FRendererAssets::RegisterGeometry ( const FRenderGeometryAssetDesc &InDes
      *       session capacity above the historical 64 default replays completely.
      */
 
-    if ( not InDesc.Id.IsValid() ) [[unlikely]]
-    {
-        return RendererFailure( ERendererError::InvalidDesc, "Geometry registration requires a valid geometry id." );
-    }
-    LUMEN_TRY( ValidateRenderGeometry(
-        { .Positions = InDesc.Positions, .Colors = InDesc.Colors, .Normals = InDesc.Normals, .Indices = InDesc.Indices } ) );
-
-    /**
-     * INFO: Reserving space for the pending geometry.
-     */
-
-    FPendingGeometry Geometry;
-    Geometry.Id = InDesc.Id;
-    Geometry.Positions.assign( InDesc.Positions.begin(), InDesc.Positions.end() );
-    if ( not InDesc.Colors.empty() )
-    {
-        Geometry.Colors.assign( InDesc.Colors.begin(), InDesc.Colors.end() );
-    }
-    if ( not InDesc.Normals.empty() )
-    {
-        Geometry.Normals.assign( InDesc.Normals.begin(), InDesc.Normals.end() );
-    }
-    Geometry.Indices.assign( InDesc.Indices.begin(), InDesc.Indices.end() );
-    PendingGeometry.push_back( std::move( Geometry ) );
+    LUMEN_TRY( InDesc.Validate() );
+    PendingGeometry.emplace_back( InDesc );
     return {};
 }
 
@@ -117,26 +117,14 @@ Lumen::FRendererAssets::RegisterGeometry ( const FRenderGeometryAssetDesc &InDes
 Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::UploadPending ( RHI::IRHIDevice &InDevice,
                                                                                       RHI::IRHIQueue &InQueue ) noexcept
 {
-    for ( const FPendingGeometry &Geometry : PendingGeometry )
+    for ( const FOwnedGeometry &Geometry : PendingGeometry )
     {
-        const TSpan<const Maths::FVec3f> Positions = { Geometry.Positions.data(), Geometry.Positions.size() };
-        const TSpan<const Maths::FVec3f> Colors    = { Geometry.Colors.data(), Geometry.Colors.size() };
-        const TSpan<const Maths::FVec3f> Normals   = { Geometry.Normals.data(), Geometry.Normals.size() };
-        const TSpan<const UInt32> Indices          = { Geometry.Indices.data(), Geometry.Indices.size() };
-        const FRenderGeometryAssetDesc Desc        = {
-            .Id        = Geometry.Id,
-            .Positions = Positions,
-            .Colors    = Colors,
-            .Normals   = Normals,
-            .Indices   = Indices,
-        };
-
         /**
          * INFO: Registering the geometry asset. A failure names the asset identifier so the
          *       session-open diagnostic identifies the offending geometry, not just the phase.
          */
 
-        const TExpected<void, RHI::FRHIError> Registered = Assets.Register( InDevice, InQueue, Desc );
+        const TExpected<void, RHI::FRHIError> Registered = Assets.Register( InDevice, InQueue, Geometry.GetDesc() );
         if ( not Registered ) [[unlikely]]
         {
             FRendererError Converted = ConvertError( Internal::TErrorTag<FRendererError>{}, std::move( Registered ).Error() );
@@ -183,22 +171,14 @@ Lumen::FRendererAssets::RegisterMaterial ( const FRenderMaterialAssetDesc &InDes
      *       before any state changes.
      */
 
-    LUMEN_TRY( ValidateMaterialDesc( InDesc ) );
-
-    for ( const FRenderMaterialAsset &Material : Materials )
-    {
-        if ( Material.Id == InDesc.Id ) [[unlikely]]
-        {
-            return RendererFailure( ERendererError::InvalidDesc, "Duplicate material id." );
-        }
-    }
+    LUMEN_TRY( InDesc.Validate() );
+    LUMEN_TRY( CheckUniqueMaterial( Materials, InDesc.Id ) );
     if ( Materials.size() >= AssetCapacity ) [[unlikely]]
     {
         return RendererFailure( ERendererError::CapacityExceeded, "Material capacity exceeded." );
     }
 
-    Materials.push_back(
-        FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Surface = InDesc.Surface, .Cull = InDesc.Cull } );
+    Materials.push_back( InDesc );
     ++Revision;
     return {};
 }
@@ -214,25 +194,11 @@ Lumen::FRendererAssets::RegisterPendingMaterial ( const FRenderMaterialAssetDesc
      *       live plus pending so activation can never collide afterward.
      */
 
-    LUMEN_TRY( ValidateMaterialDesc( InDesc ) );
+    LUMEN_TRY( InDesc.Validate() );
+    LUMEN_TRY( CheckUniqueMaterial( Materials, InDesc.Id ) );
+    LUMEN_TRY( CheckUniqueMaterial( PendingMaterials, InDesc.Id ) );
 
-    for ( const FRenderMaterialAsset &Material : Materials )
-    {
-        if ( Material.Id == InDesc.Id ) [[unlikely]]
-        {
-            return RendererFailure( ERendererError::InvalidDesc, "Duplicate material id." );
-        }
-    }
-    for ( const FRenderMaterialAsset &Material : PendingMaterials )
-    {
-        if ( Material.Id == InDesc.Id ) [[unlikely]]
-        {
-            return RendererFailure( ERendererError::InvalidDesc, "Duplicate material id." );
-        }
-    }
-
-    PendingMaterials.push_back(
-        FRenderMaterialAsset{ .Id = InDesc.Id, .Shaders = InDesc.Shaders, .Surface = InDesc.Surface, .Cull = InDesc.Cull } );
+    PendingMaterials.push_back( InDesc );
     return {};
 }
 
@@ -250,7 +216,7 @@ Lumen::TExpected<void, Lumen::FRendererError> Lumen::FRendererAssets::ActivatePe
         return RendererFailure( ERendererError::CapacityExceeded, "Material capacity exceeded." );
     }
 
-    for ( FRenderMaterialAsset &Material : PendingMaterials )
+    for ( FRenderMaterialAssetDesc &Material : PendingMaterials )
     {
         Materials.push_back( std::move( Material ) );
     }
@@ -273,24 +239,16 @@ Lumen::Bool Lumen::FRendererAssets::ReleaseGeometry ( const FRenderGeometryId In
 
 /* */
 
-Lumen::TOptional<Lumen::FRenderMaterialAsset> Lumen::FRendererAssets::ReleaseMaterial ( const FRenderMaterialId InId ) noexcept
+Lumen::Bool Lumen::FRendererAssets::ReleaseMaterial ( const FRenderMaterialId InId ) noexcept
 {
-    /**
-     * INFO: The released value moves out to the caller (the forward-pass cache eviction on the
-     *       same render thread); an unknown id releases nothing.
-     */
-
-    for ( USize Index = 0ULL; Index < Materials.size(); ++Index )
+    const FRenderMaterialAssetDesc *const Found = FindById( Materials, InId );
+    if ( Found == nullptr )
     {
-        if ( Materials[Index].Id == InId )
-        {
-            FRenderMaterialAsset Released = std::move( Materials[Index] );
-            Materials.erase( Materials.begin() + static_cast<ISize>( Index ) );
-            ++Revision;
-            return TOptional<FRenderMaterialAsset>( std::move( Released ) );
-        }
+        return false;
     }
-    return {};
+    Materials.erase( Materials.begin() + ( Found - Materials.data() ) );
+    ++Revision;
+    return true;
 }
 
 /* */
@@ -328,23 +286,16 @@ const Lumen::FRenderGeometryAsset *Lumen::FRendererAssets::FindAsset ( const FRe
 
 /* */
 
-Lumen::TSpan<const Lumen::FRenderMaterialAsset> Lumen::FRendererAssets::GetMaterials () const noexcept
+Lumen::TSpan<const Lumen::FRenderMaterialAssetDesc> Lumen::FRendererAssets::GetMaterials () const noexcept
 {
     return { Materials.data(), Materials.size() };
 }
 
 /* */
 
-const Lumen::FRenderMaterialAsset *Lumen::FRendererAssets::FindMaterial ( const FRenderMaterialId InId ) const noexcept
+const Lumen::FRenderMaterialAssetDesc *Lumen::FRendererAssets::FindMaterial ( const FRenderMaterialId InId ) const noexcept
 {
-    for ( const FRenderMaterialAsset &Material : Materials )
-    {
-        if ( Material.Id == InId )
-        {
-            return &Material;
-        }
-    }
-    return nullptr;
+    return FindById( Materials, InId );
 }
 
 /* */
@@ -352,4 +303,45 @@ const Lumen::FRenderMaterialAsset *Lumen::FRendererAssets::FindMaterial ( const 
 Lumen::UInt64 Lumen::FRendererAssets::GetRevision () const noexcept
 {
     return Revision;
+}
+
+/* */
+
+const Lumen::FRenderGeometryAsset *Lumen::FDrawnGeometryLookup::Find ( const FRendererAssets &InAssets,
+                                                                       const FRenderProxyEntry &InProxy ) noexcept
+{
+    const FRenderGeometryAsset *const Asset = InAssets.FindAsset( InProxy.GeometryId );
+    const Bool bLogged                      = LastMissing and *LastMissing == InProxy.GeometryId;
+    if ( Asset == nullptr and not bLogged ) [[unlikely]]
+    {
+        LastMissing.Emplace( InProxy.GeometryId );
+        LUMEN_LOG_WARNING( LogRendererAssets, "Visible proxy references unregistered geometry asset {}: draw skipped.",
+                           ToString( InProxy.GeometryId.GetValue() ) );
+    }
+    else if ( Asset != nullptr and bLogged )
+    {
+        LastMissing.Reset();
+    }
+    return Asset;
+}
+
+/* */
+
+Lumen::TExpected<Lumen::TOptional<Lumen::FRenderTransformRecord>, Lumen::FRendererError>
+Lumen::ResolveVisibleTransform ( const FRenderSnapshotView &InSnapshot, const FRenderProxyEntry &InProxy ) noexcept
+{
+    if ( not HasAnyFlags( InProxy.Flags, ERenderMeshFlags::Visible ) )
+    {
+        return TOptional<FRenderTransformRecord>{};
+    }
+    const TOptional<FRenderTransformRecord> Transform = InSnapshot.GetTransform( InProxy.TransformIndex );
+    if ( not Transform or Transform->ProxyId != InProxy.ProxyId ) [[unlikely]]
+    {
+        return RendererFailure( ERendererError::GraphFailed, "A visible proxy has no transform in the current snapshot." );
+    }
+    if ( not HasAnyFlags( Transform->Flags, ERenderTransformFlags::Visible ) )
+    {
+        return TOptional<FRenderTransformRecord>{};
+    }
+    return Transform;
 }

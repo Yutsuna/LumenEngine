@@ -6,15 +6,15 @@
 #include <Renderer/Backend/RenderBackendError.hpp>
 #include <Renderer/Backend/RenderFeatureHost.hpp>
 #include <Renderer/Backend/RenderFrameBuilderAdapter.hpp>
+#include <Renderer/Backend/RenderRHIConversion.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
 #include <Renderer/Execution/RenderFrameBuilder.hpp>
+#include <Renderer/Execution/RenderPassTargets.hpp>
 
 #include <RHI/Commands/IRHICommandAllocator.hpp>
 #include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Commands/RHICopyDescs.hpp>
 #include <RHI/Commands/RHITransition.hpp>
-#include <RHI/Pipelines/RHIGraphicsPipelineDesc.hpp>
-#include <RHI/Pipelines/RHIPrimitiveTopology.hpp>
 #include <RHI/Queue/IRHIQueue.hpp>
 #include <RHI/Queue/RHISubmitDesc.hpp>
 #include <RHI/Types/RHIFormatInfo.hpp>
@@ -26,173 +26,6 @@
 
 #include <Algo/ForEach.hpp>
 #include <Templates/Unexpected.hpp>
-
-/**
- * Private
- */
-
-namespace
-{
-
-/* */
-
-inline Lumen::RHI::ERHIFormat ToRHIFormat ( const Lumen::ERenderFormat InFormat ) noexcept
-{
-    using namespace Lumen;
-    switch ( InFormat )
-    {
-    case ERenderFormat::R8Unorm:
-        return RHI::ERHIFormat::R8Unorm;
-    case ERenderFormat::RGBA8Unorm:
-        return RHI::ERHIFormat::RGBA8Unorm;
-    case ERenderFormat::RGBA16Float:
-        return RHI::ERHIFormat::RGBA16Float;
-    case ERenderFormat::RG32Float:
-        return RHI::ERHIFormat::RG32Float;
-    case ERenderFormat::RGBA32Float:
-        return RHI::ERHIFormat::RGBA32Float;
-    case ERenderFormat::RGB32Float:
-        return RHI::ERHIFormat::RGB32Float;
-    case ERenderFormat::Unknown:
-    default:
-        return RHI::ERHIFormat::Unknown;
-    }
-}
-
-/* */
-
-inline Lumen::RHI::ERHIShaderFormat ToRHIShaderFormat ( const Lumen::ERenderShaderFormat InFormat ) noexcept
-{
-    using namespace Lumen;
-    switch ( InFormat )
-    {
-    case ERenderShaderFormat::Source:
-        return RHI::ERHIShaderFormat::Source;
-    case ERenderShaderFormat::Bytecode:
-        return RHI::ERHIShaderFormat::PortableBytecode;
-    case ERenderShaderFormat::Null:
-    default:
-        return RHI::ERHIShaderFormat::Null;
-    }
-}
-
-/* */
-
-inline Lumen::RHI::ERHIShaderStage ToRHIShaderStage ( const Lumen::ERenderShaderStage InStage ) noexcept
-{
-    using namespace Lumen;
-    switch ( InStage )
-    {
-    case ERenderShaderStage::Vertex:
-        return RHI::ERHIShaderStage::Vertex;
-    case ERenderShaderStage::Pixel:
-        return RHI::ERHIShaderStage::Pixel;
-    case ERenderShaderStage::Compute:
-        return RHI::ERHIShaderStage::Compute;
-    case ERenderShaderStage::AllGraphics:
-    default:
-        return RHI::ERHIShaderStage::AllGraphics;
-    }
-}
-
-/* */
-
-inline Lumen::RHI::ERHIShaderBindingKind ToRHIBindingKind ( const Lumen::ERenderShaderBindingKind InKind ) noexcept
-{
-    using namespace Lumen;
-    switch ( InKind )
-    {
-    case ERenderShaderBindingKind::ConstantBuffer:
-    default:
-        return RHI::ERHIShaderBindingKind::ConstantBuffer;
-    }
-}
-
-/* */
-
-inline Lumen::RHI::ERHISamplerFilter ToRHIFilter ( const Lumen::ERenderFilter InFilter ) noexcept
-{
-    using namespace Lumen;
-    switch ( InFilter )
-    {
-    case ERenderFilter::Nearest:
-        return RHI::ERHISamplerFilter::Nearest;
-    case ERenderFilter::Linear:
-    default:
-        return RHI::ERHISamplerFilter::Linear;
-    }
-}
-
-/* */
-
-inline Lumen::RHI::ERHISamplerAddressMode ToRHIAddress ( const Lumen::ERenderAddressMode InMode ) noexcept
-{
-    using namespace Lumen;
-    switch ( InMode )
-    {
-    case ERenderAddressMode::ClampToEdge:
-    default:
-        return RHI::ERHISamplerAddressMode::ClampToEdge;
-    }
-}
-
-/* */
-
-inline Lumen::RHI::ERHIBindingType ToRHIBindingType ( const Lumen::ERenderBindingType InType ) noexcept
-{
-    using namespace Lumen;
-    switch ( InType )
-    {
-    case ERenderBindingType::CombinedTextureSampler:
-    default:
-        return RHI::ERHIBindingType::CombinedTextureSampler;
-    }
-}
-
-/* */
-
-inline Lumen::RHI::ERHIPrimitiveTopology ToRHITopology ( const Lumen::ERenderPrimitiveTopology InTopology ) noexcept
-{
-    using namespace Lumen;
-    switch ( InTopology )
-    {
-    case ERenderPrimitiveTopology::TriangleList:
-    default:
-        return RHI::ERHIPrimitiveTopology::TriangleList;
-    }
-}
-
-/* */
-
-/** @brief Maps a blend preset to the RHI attachment state; Opaque leaves blending disabled. */
-inline Lumen::RHI::FRHIBlendAttachmentState ToRHIBlend ( const Lumen::ERenderBlendMode InMode ) noexcept
-{
-    using namespace Lumen;
-    RHI::FRHIBlendAttachmentState State;
-    switch ( InMode )
-    {
-    case ERenderBlendMode::PremultipliedAlpha:
-        State.bEnabled         = true;
-        State.SourceColor      = RHI::ERHIBlendFactor::One;
-        State.DestinationColor = RHI::ERHIBlendFactor::InverseSourceAlpha;
-        State.SourceAlpha      = RHI::ERHIBlendFactor::One;
-        State.DestinationAlpha = RHI::ERHIBlendFactor::InverseSourceAlpha;
-        break;
-    case ERenderBlendMode::Additive:
-        State.bEnabled         = true;
-        State.SourceColor      = RHI::ERHIBlendFactor::One;
-        State.DestinationColor = RHI::ERHIBlendFactor::One;
-        State.SourceAlpha      = RHI::ERHIBlendFactor::One;
-        State.DestinationAlpha = RHI::ERHIBlendFactor::One;
-        break;
-    case ERenderBlendMode::Opaque:
-    default:
-        break;
-    }
-    return State;
-}
-
-} // namespace
 
 /**
  * Public
@@ -219,32 +52,7 @@ const Lumen::FRenderHostCapabilities &Lumen::FRenderFeatureHost::GetCapabilities
 Lumen::TRenderExtensionExpected<Lumen::FRenderShaderRef>
 Lumen::FRenderFeatureHost::CreateShader ( const FRenderShaderDesc &InDesc ) noexcept
 {
-    /**
-     * INFO: Convert shader descriptor to RHI shader descriptor.
-     */
-
-    RHI::FRHIShaderDesc Desc;
-    Desc.Stage                          = ToRHIShaderStage( InDesc.Stage );
-    Desc.Format                         = ToRHIShaderFormat( InDesc.Format );
-    Desc.EntryPoint                     = InDesc.EntryPoint;
-    Desc.Bytecode                       = InDesc.Bytecode;
-    Desc.Reflection.InlineConstantBytes = static_cast<UInt32>( InDesc.InlineConstantBytes );
-
-    /**
-     * INFO: Add binding to shader descriptor if stage is pixel.
-     */
-
-    if ( InDesc.Stage == ERenderShaderStage::Pixel )
-    {
-        Desc.Reflection.Bindings.push_back(
-            { .Slot = 0U, .Kind = ToRHIBindingKind( InDesc.BindingKind ), .Stages = RHI::ERHIShaderStage::Pixel } );
-    }
-
-    /**
-     * INFO: Create shader from RHI shader descriptor.
-     */
-
-    LUMEN_EXPECT( Created, Device->CreateShader( Desc ) );
+    LUMEN_EXPECT( Created, CreateRHIShader( *Device, InDesc ) );
 
     return MakeShared<FRenderShaderObject>( FRenderShaderObject{ Created } );
 }
@@ -254,22 +62,7 @@ Lumen::FRenderFeatureHost::CreateShader ( const FRenderShaderDesc &InDesc ) noex
 Lumen::TRenderExtensionExpected<Lumen::FRenderSamplerRef>
 Lumen::FRenderFeatureHost::CreateSampler ( const FRenderSamplerDesc &InDesc ) noexcept
 {
-    /**
-     * INFO: Convert sampler descriptor to RHI sampler descriptor.
-     */
-
-    RHI::FRHISamplerDesc Desc;
-    Desc.MinFilter = ToRHIFilter( InDesc.MinFilter );
-    Desc.MagFilter = ToRHIFilter( InDesc.MagFilter );
-    Desc.MipFilter = ToRHIFilter( InDesc.MipFilter );
-    Desc.AddressU  = ToRHIAddress( InDesc.AddressU );
-    Desc.AddressV  = ToRHIAddress( InDesc.AddressV );
-    Desc.AddressW  = ToRHIAddress( InDesc.AddressW );
-
-    /**
-     * INFO: Create sampler from RHI sampler descriptor.
-     */
-
+    LUMEN_EXPECT( Desc, ToRHI( InDesc ) );
     LUMEN_EXPECT( Created, Device->CreateSampler( Desc ) );
 
     return MakeShared<FRenderSamplerObject>( FRenderSamplerObject{ Created } );
@@ -285,16 +78,12 @@ Lumen::FRenderFeatureHost::CreateBindingLayout ( const FRenderBindingLayoutDesc 
      */
 
     RHI::FRHIBindingLayoutDesc Desc;
-    Algo::ForEach( InDesc.Entries, [&Desc] ( const FRenderBindingLayoutDesc::FEntry &Entry )
+    for ( const FRenderBindingLayoutDesc::FEntry &Entry : InDesc.Entries )
     {
-        RHI::FRHIBindingLayoutEntry EntryDesc = {
-            .Slot   = Entry.Slot,
-            .Type   = ToRHIBindingType( Entry.Type ),
-            .Stages = ToRHIShaderStage( Entry.Stages ),
-        };
-
-        Desc.Entries.push_back( EntryDesc );
-    } );
+        LUMEN_EXPECT( Type, ToRHI( Entry.Type ) );
+        LUMEN_EXPECT( Stages, ToRHI( Entry.Stages ) );
+        Desc.Entries.push_back( { .Slot = Entry.Slot, .Type = Type, .Stages = Stages } );
+    }
 
     /**
      * INFO: Create binding layout from RHI binding layout descriptor.
@@ -333,8 +122,8 @@ Lumen::FRenderFeatureHost::CreatePipelineLayout ( const FRenderPipelineLayoutDes
 
     for ( const FRenderPipelineLayoutDesc::FRange &Range : InDesc.InlineConstants )
     {
-        Desc.InlineConstants.push_back(
-            { .Offset = Range.Offset, .Size = Range.Size, .Stages = ToRHIShaderStage( Range.Stages ) } );
+        LUMEN_EXPECT( Stages, ToRHI( Range.Stages ) );
+        Desc.InlineConstants.push_back( { .Offset = Range.Offset, .Size = Range.Size, .Stages = Stages } );
     }
 
     /**
@@ -360,63 +149,10 @@ Lumen::FRenderFeatureHost::CreateGraphicsPipeline ( const FRenderGraphicsPipelin
             FRenderExtensionError{ .Code = ERenderExtensionErrorCode::InvalidDesc, .Message = "Invalid pipeline descriptor." } );
     }
 
-    /**
-     * INFO: Convert graphics pipeline descriptor to RHI graphics pipeline descriptor.
-     */
-
-    RHI::FRHIGraphicsPipelineDesc Desc;
+    LUMEN_EXPECT( Desc, MakeRHIPipelineState( InDesc ) );
     Desc.VertexShader = Vertex->Shader;
     Desc.PixelShader  = Pixel->Shader;
     Desc.Layout       = Layout->Layout;
-    Desc.Topology     = ToRHITopology( InDesc.Topology );
-
-    Algo::ForEach( InDesc.ColorFormats, [&Desc] ( const ERenderFormat Format )
-    {
-        Desc.ColorFormats.push_back( ToRHIFormat( Format ) );
-    } );
-
-    /**
-     * INFO: Extension pipelines draw screen-space geometry of unspecified winding: culling stays off.
-     */
-
-    Desc.Rasterizer.Cull = RHI::ERHICullMode::None;
-
-    /**
-     * INFO: One blend state per color attachment, so every attachment shares the requested preset.
-     */
-
-    Desc.Blend.Attachments.assign( InDesc.ColorFormats.size(), ToRHIBlend( InDesc.Blend ) );
-
-    /**
-     * INFO: A non-empty attribute list describes the single interleaved vertex buffer at slot zero.
-     */
-
-    if ( not InDesc.VertexAttributes.empty() )
-    {
-        if ( InDesc.VertexStride == 0U ) [[unlikely]]
-        {
-            return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
-                                                          .Message = "Vertex attributes require a nonzero vertex stride." } );
-        }
-        Desc.VertexLayout.Buffers.push_back(
-            { .Slot = 0U, .Stride = InDesc.VertexStride, .Rate = RHI::ERHIVertexInputRate::Vertex } );
-        Algo::ForEach( InDesc.VertexAttributes, [&Desc] ( const FRenderVertexAttribute &Attribute )
-        {
-            Desc.VertexLayout.Attributes.push_back( { .Location   = Attribute.Location,
-                                                      .BufferSlot = 0U,
-                                                      .Format     = ToRHIFormat( Attribute.Format ),
-                                                      .Offset     = Attribute.Offset } );
-        } );
-    }
-    if ( InDesc.bDynamicScissor )
-    {
-        Desc.DynamicStates = Desc.DynamicStates | RHI::ERHIDynamicState::Scissor;
-    }
-
-    /**
-     * INFO: Create graphics pipeline from RHI graphics pipeline descriptor.
-     */
-
     LUMEN_EXPECT( Created, Device->CreateGraphicsPipeline( Desc ) );
 
     return MakeShared<FRenderPipelineObject>( FRenderPipelineObject{ Created, Layout->Layout->GetDesc().BindingLayouts.size() } );
@@ -427,11 +163,12 @@ Lumen::FRenderFeatureHost::CreateGraphicsPipeline ( const FRenderGraphicsPipelin
 Lumen::TRenderExtensionExpected<Lumen::FRenderBufferRef>
 Lumen::FRenderFeatureHost::CreateBuffer ( const FRenderBufferDesc &InDesc ) noexcept
 {
-    if ( InDesc.Size == 0ULL or InDesc.Usage == ERenderBufferUsage::None ) [[unlikely]]
+    if ( InDesc.Size == 0ULL ) [[unlikely]]
     {
         return MakeUnexpected( FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
-                                                      .Message = "A buffer needs a nonzero size and at least one usage." } );
+                                                      .Message = "A buffer needs a nonzero size." } );
     }
+    LUMEN_EXPECT( Usage, ToRHI( InDesc.Usage ) );
 
     /**
      * INFO: Buffers live in CPU-visible memory so a feature rewrites them every frame without staging copies.
@@ -441,15 +178,7 @@ Lumen::FRenderFeatureHost::CreateBuffer ( const FRenderBufferDesc &InDesc ) noex
     Desc.Size         = InDesc.Size;
     Desc.MemoryClass  = RHI::ERHIMemoryClass::Upload;
     Desc.InitialState = RHI::ERHIResourceState::Common;
-    Desc.Usage        = RHI::ERHIResourceUsage::CopyDestination;
-    if ( HasAnyFlags( InDesc.Usage, ERenderBufferUsage::Vertex ) )
-    {
-        Desc.Usage = Desc.Usage | RHI::ERHIResourceUsage::VertexBuffer;
-    }
-    if ( HasAnyFlags( InDesc.Usage, ERenderBufferUsage::Index ) )
-    {
-        Desc.Usage = Desc.Usage | RHI::ERHIResourceUsage::IndexBuffer;
-    }
+    Desc.Usage        = RHI::ERHIResourceUsage::CopyDestination | Usage;
 
     LUMEN_EXPECT( Created, Device->CreateBuffer( Desc ) );
 
@@ -510,6 +239,12 @@ Lumen::FRenderExtensionExpected Lumen::FRenderFeatureHost::WriteTexture ( const 
 
     const RHI::FRHITextureDesc &TextureDesc   = Object->Texture->GetDesc();
     const TOptional<RHI::FRHIFormatInfo> Info = RHI::TryGetRHIFormatInfo( TextureDesc.Format );
+    if ( Info and not Info->HasColor() ) [[unlikely]]
+    {
+        return MakeUnexpected(
+            FRenderExtensionError{ .Code    = ERenderExtensionErrorCode::InvalidDesc,
+                                   .Message = "A depth texture is filled by drawing, not by writing texels." } );
+    }
     const UInt64 Expected = Info ? static_cast<UInt64>( TextureDesc.Extent.Width ) * TextureDesc.Extent.Height *
                                        TextureDesc.Extent.Depth * Info->BytesPerBlock
                                  : 0ULL;
@@ -586,20 +321,15 @@ Lumen::TRenderExtensionExpected<Lumen::FRenderTextureRef>
 Lumen::FRenderFeatureHost::CreateTexture ( const FRenderTextureDesc &InDesc ) noexcept
 {
     /**
-     * INFO: Create texture from RHI texture descriptor.
+     * INFO: A color texture may also be filled by WriteTexture; a depth one is only ever drawn.
      */
 
-    RHI::FRHITextureDesc Desc;
-    Desc.Extent = { InDesc.Extent.Width, InDesc.Extent.Height, InDesc.Extent.Depth };
-    Desc.Format = ToRHIFormat( InDesc.Format );
-    Desc.Usage =
-        RHI::ERHIResourceUsage::RenderTarget | RHI::ERHIResourceUsage::ShaderResource | RHI::ERHIResourceUsage::CopyDestination;
-    Desc.InitialState = RHI::ERHIResourceState::Common;
-
-    /**
-     * INFO: Create texture from RHI texture descriptor.
-     */
-
+    LUMEN_EXPECT( Format, ToRHI( InDesc.Format ) );
+    RHI::FRHITextureDesc Desc = MakeAttachmentDesc( { InDesc.Extent.Width, InDesc.Extent.Height, InDesc.Extent.Depth }, Format );
+    if ( HasAnyFlags( Desc.Usage, RHI::ERHIResourceUsage::RenderTarget ) )
+    {
+        Desc.Usage |= RHI::ERHIResourceUsage::CopyDestination;
+    }
     LUMEN_EXPECT( Created, Device->CreateTexture( Desc ) );
 
     return MakeShared<FRenderTextureObject>( FRenderTextureObject{ Created } );
