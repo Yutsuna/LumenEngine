@@ -21,13 +21,17 @@
 #include <Renderer/Frame/RenderFrameContracts.hpp>
 #include <Renderer/Raster/RasterFrameParams.hpp>
 #include <Renderer/Raster/RasterPipelines.hpp>
+#include <Renderer/Raster/ShadowCascades.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
+#include <Templates/Vector.hpp>
 
 namespace Lumen
 {
 
 class FRendererAssets;
+struct FRenderGeometryAsset;
+struct FRenderMaterialAsset;
 
 namespace RHI
 {
@@ -40,7 +44,8 @@ namespace RHI
 /**
  * @class FRenderRasterPass
  * @brief Draws every visible proxy whose material brings no shaders.
- * @details Surfaces then the sky are drawn in linear radiance, at the render scale, and displayed into the frame target
+ * @details The depth the sun sees is drawn first, one map per cascade, from every visible proxy. Surfaces then the sky are
+ *          drawn in linear radiance, at the render scale, and displayed into the frame target
  *          with the exposure and tone mapping of the path tracer. The display also leaves the scene depth, of the target
  *          extent, for what is drawn over the image. The cloud noise is baked once, and the average sky around every
  *          normal once per environment. All constants go through the command stream, so a frame may be recorded while
@@ -70,7 +75,13 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> Resize ( RHI::IRHIDevice &InDevice,
                                                            const RHI::FRHIExtent3D &InOutputExtent ) noexcept;
 
-    /** @brief Replaces the settings of the next frame; a new render scale recreates the targets, as Resize does. */
+    /** @brief Whether InSettings replace the shadow maps: no frame may then still be using them. */
+    [[nodiscard]] Bool ReplacesShadowMaps ( const FRenderSettings &InSettings ) const noexcept;
+
+    /**
+     * @brief Replaces the settings of the next frame; a new render scale or new shadow maps recreate targets, as Resize
+     *        does. A refusal of the device keeps the previous settings and targets.
+     */
     [[nodiscard]] TExpected<void, FRendererError> ApplySettings ( RHI::IRHIDevice &InDevice,
                                                                   const FRenderSettings &InSettings,
                                                                   const RHI::FRHIExtent3D &InOutputExtent ) noexcept;
@@ -114,13 +125,44 @@ private:
         FRenderPassTarget CloudNoise;
         FRenderPassTarget SkyIrradiance;
         TSharedRef<RHI::IRHIBindingSet> IrradianceSet;
-        TSharedRef<RHI::IRHIBindingSet> SurfaceSet;
         TSharedRef<RHI::IRHIBindingSet> SkySet;
         TSharedRef<RHI::IRHISampler> NearestSampler;
+        TSharedRef<RHI::IRHISampler> RepeatSampler;
+        TSharedRef<RHI::IRHISampler> SmoothSampler;
+        TSharedRef<RHI::IRHISampler> ShadowSampler;
+    };
+
+    /**
+     * @struct FShadowResources
+     * @brief The shadow maps, which follow the shadow settings, with the set the surfaces read them through. Without
+     *        shadows, one texel stands for them.
+     */
+    struct FShadowResources final
+    {
+        FRenderPassTarget Maps; /**< One layer per cascade, read as an array. */
+        TVector<TSharedRef<RHI::IRHITextureView>> Layers;
+        TSharedRef<RHI::IRHIBindingSet> SurfaceSet;
+    };
+
+    /**
+     * @struct FRasterDraw
+     * @brief One visible mesh of the frame, drawn by the shadow maps and, unless it brings shaders, by the surfaces.
+     */
+    struct FRasterDraw final
+    {
+        const FRenderGeometryAsset *Geometry = nullptr;
+        const FRenderMaterialAsset *Material = nullptr; /**< Null when the proxy names no registered material. */
+        Maths::FMat4x4f World                = Maths::FMat4x4f::Identity();
     };
 
     [[nodiscard]] static TExpected<FEnvironmentResources, FRendererError>
     CreateEnvironmentResources ( RHI::IRHIDevice &InDevice, const Raster::FRasterPipelines &InPipelines ) noexcept;
+
+    [[nodiscard]] static TExpected<FShadowResources, FRendererError>
+    CreateShadowResources ( RHI::IRHIDevice &InDevice,
+                            const Raster::FRasterPipelines &InPipelines,
+                            const FEnvironmentResources &InEnvironmentResources,
+                            const FShadowSettings &InSettings ) noexcept;
 
     [[nodiscard]] static TExpected<FSizedTargets, FRendererError>
     CreateSizedTargets ( RHI::IRHIDevice &InDevice,
@@ -133,9 +175,10 @@ private:
                         const TOptional<Maths::FVec3f> &InInitialSkyOverride,
                         Raster::FRasterPipelines InPipelines,
                         FEnvironmentResources InEnvironmentResources,
+                        FShadowResources InShadows,
                         FSizedTargets InTargets ) noexcept;
 
-    /** @brief Frame members of the block; World, Surface and the extent of the drawn image are set by each program. */
+    /** @brief Frame members of the block but Shadow; World, Surface and the extent of the drawn image are set by each program. */
     [[nodiscard]] Raster::FRasterFrameParams BuildFrameParams ( const FRenderFrameInput &InFrame,
                                                                 const FRenderEnvironment &InEnvironment ) const noexcept;
 
@@ -153,15 +196,20 @@ private:
                                                                   const FRenderEnvironment &InEnvironment,
                                                                   const Raster::FRasterFrameParams &InParams ) noexcept;
 
+    /** @brief Lists what this frame draws, in proxy order. */
+    [[nodiscard]] TExpected<void, FRendererError> GatherDraws ( const FRenderFrameInput &InFrame,
+                                                                const FRendererAssets &InAssets ) noexcept;
+
+    /** @brief Draws the maps of the cascades, then leaves them for the surfaces to read. */
+    [[nodiscard]] TExpected<UInt32, FRendererError> RecordShadows ( RHI::IRHICommandList &InCommandList,
+                                                                    const Raster::FShadowCascades &InCascades,
+                                                                    const Raster::FRasterFrameParams &InParams ) noexcept;
+
     /** @brief Draws the surfaces then the sky into the linear radiance targets. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordScene ( RHI::IRHICommandList &InCommandList,
-                                                                  const FRenderFrameInput &InFrame,
-                                                                  const FRendererAssets &InAssets,
                                                                   const Raster::FRasterFrameParams &InParams ) noexcept;
 
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordSurfaces ( RHI::IRHICommandList &InCommandList,
-                                                                     const FRenderFrameInput &InFrame,
-                                                                     const FRendererAssets &InAssets,
                                                                      const Raster::FRasterFrameParams &InParams ) noexcept;
 
     /** @brief Draws the image, tone mapped, and its depth into the frame target and the output depth. */
@@ -176,7 +224,11 @@ private:
 
     Raster::FRasterPipelines Pipelines;
     FEnvironmentResources EnvironmentResources;
+    FShadowResources Shadows;
     FSizedTargets Targets;
+
+    /** Draws of the frame being recorded, kept to reuse their storage. */
+    TVector<FRasterDraw> Draws;
 
     Bool bCloudNoiseBaked = false;
     /** Environment generation the sky average was baked from, and the one of the frame not committed yet. */

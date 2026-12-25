@@ -1008,7 +1008,8 @@ namespace
     constexpr FStringView DisplayProgramLine{ "#pragma lumen_program Display\n" };
     /** Every program but Display, so that one pixel stage completes the set. */
     constexpr FStringView OtherProgramLines{ "#pragma lumen_program CloudNoise\n#pragma lumen_program SkyIrradiance\n"
-                                             "#pragma lumen_program Surface\n#pragma lumen_program Sky\n" };
+                                             "#pragma lumen_program Shadow\n#pragma lumen_program Surface\n"
+                                             "#pragma lumen_program Sky\n" };
     constexpr UInt32 RasterFrameVectors = FRenderRasterShaderSet::FrameBlockBytes / 16U;
 
     /* */
@@ -1106,7 +1107,7 @@ LUMEN_TEST( ShaderProgramLoader, RasterSetRejectsAbsentDuplicatedAndUnknownProgr
 LUMEN_TEST( ShaderProgramLoader, RasterSetEnforcesTheProgramContract )
 {
     LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors + 1U ) )
-                     .find( "larger than the 336 bytes" ) != FString::npos );
+                     .find( "larger than the 432 bytes" ) != FString::npos );
     LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, 0U ) )
                      .find( "no stage declares the `LumenRasterFrame`" ) != FString::npos );
     LUMEN_CHECK( LoadBrokenRasterProgram( "b.frag", MakeRasterSource( false, DisplayProgramLine, RasterFrameVectors,

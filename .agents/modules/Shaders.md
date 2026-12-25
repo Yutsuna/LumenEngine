@@ -73,7 +73,10 @@ deduplication). The std430/std140 offsets in the
 `#pragma lumen_program <Name>` (the names of `ERenderRasterProgram`; `modules/ShaderCompiler.md`). The frame block
 `LumenRasterFrame`, instanced `Frame`, is declared once in `Private/Lumen/Raster/Layout/FrameParams.glsl`. Programs:
 the fullscreen vertex stage shared by `CloudNoise`, `SkyIrradiance`, `Sky` and `Display`, one pixel stage for each,
-and the two stages of `Surface`. `Display` upscales the scene radiance, ends with `EncodeDisplay` and writes the depth.
+and the two stages of `Shadow` (depth only: its pixel stage is empty) and of `Surface`.
+`Private/Lumen/Raster/Lighting/SunShadow.glsl` (`SunVisibility`) reads the cascaded shadow maps; only raster has them, so
+it stays private. An array size inside the frame block is written as a number, which the reflection requires.
+`Display` upscales the scene radiance, ends with `EncodeDisplay` and writes the depth.
 The fullscreen triangle (`Geometry/FullscreenTriangle.glsl`), the target to shaded pixel mapping
 (`Camera/ShadedPixel.glsl`, reads `Frame.Resolve`) and the camera ray of a depth (`Camera/Rays.glsl`) are shared with
 the path tracer, as are `CosineHemisphereDirection` (`Sampling/Hemisphere.glsl`) and `EvaluateCloudRankInPeriod`

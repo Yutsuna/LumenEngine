@@ -118,7 +118,7 @@ Lumen::TExpected<void, Lumen::FRendererError> CheckAntiAliasing ( const Lumen::F
 Lumen::TExpected<void, Lumen::FRendererError> CheckShadows ( const Lumen::FShadowSettings &InSettings ) noexcept
 {
     LUMEN_TRY( CheckPowerOfTwo( "Shadows.Resolution", InSettings.Resolution, { 256U, 8192U } ) );
-    LUMEN_TRY( CheckRange( "Shadows.Cascades", InSettings.Cascades, { 1U, 4U } ) );
+    LUMEN_TRY( CheckRange( "Shadows.Cascades", InSettings.Cascades, { 1U, Lumen::FShadowSettings::MaxCascades } ) );
     LUMEN_TRY( CheckRange( "Shadows.Distance", InSettings.Distance, FinitePositive ) );
     return CheckRange( "Shadows.FilterRadius", InSettings.FilterRadius, { 0.0F, 4.0F } );
 }

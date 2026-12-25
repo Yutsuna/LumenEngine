@@ -304,6 +304,7 @@ namespace RHIOpenGL
     using TGLUnmapNamedBuffer            = GLboolean ( * )( GLuint );
     using TGLCopyNamedBufferSubData      = void ( * )( GLuint, GLuint, GLintptr, GLintptr, GLsizeiptr );
     using TGLCreateTextures              = void ( * )( GLenum, GLsizei, GLuint * );
+    using TGLGenTextures                 = void ( * )( GLsizei, GLuint * );
     using TGLDeleteTextures              = void ( * )( GLsizei, const GLuint * );
     using TGLTextureStorage2D            = void ( * )( GLuint, GLsizei, GLenum, GLsizei, GLsizei );
     using TGLTextureStorage3D            = void ( * )( GLuint, GLsizei, GLenum, GLsizei, GLsizei, GLsizei );

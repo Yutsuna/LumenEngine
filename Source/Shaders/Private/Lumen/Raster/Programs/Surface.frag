@@ -1,7 +1,7 @@
 /**
  * @file Surface.frag
  * @brief Linear radiance of one opaque surface: sun, sky ambient, sky reflection and emission, with the same surface model
- *        as the path tracer. Nothing occludes anything yet: there are no shadows and no interreflections.
+ *        as the path tracer. Surfaces occlude the sun only: the sky light and its reflection reach everywhere.
  * @details The sun disc is covered analytically: every glossy lobe is at least as wide as the disc, so a mirror shows a
  *          highlight of the radiance of the disc and the sky reflection leaves the disc out.
  */
@@ -15,6 +15,9 @@
 
 layout( binding = 0 ) uniform sampler2D CloudNoise;
 layout( binding = 1 ) uniform sampler2D SkyIrradiance;
+layout( binding = 2 ) uniform sampler2DArrayShadow ShadowMap;
+
+#include <Lumen/Raster/Lighting/SunShadow.glsl>
 
 #include <Lumen/Lighting/Sky.glsl>
 #include <Lumen/Material/Bsdf.glsl>
@@ -69,7 +72,8 @@ void main ()
 
     float UnusedPdf;
     const vec3 Sun = BsdfEvaluate( Point, Surface, Lobes, View, Frame.Sun.Direction, UnusedPdf ) * Frame.Sun.Irradiance *
-                     ( 1.0 - CloudsOpacity( InWorldPosition, Frame.Sun.Direction, 0.0 ) );
+                     ( 1.0 - CloudsOpacity( InWorldPosition, Frame.Sun.Direction, 0.0 ) ) *
+                     SunVisibility( InWorldPosition, GeometricNormal );
 
     const vec3 Diffuse = Surface.BaseColor * Lobes.Diffuse * SkyAverageRadiance( Normal );
 

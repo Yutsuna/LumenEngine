@@ -88,9 +88,12 @@ struct FAntiAliasingSettings final
  */
 struct FShadowSettings final
 {
+    /** Most shadow maps a frame may split its distance into. */
+    static constexpr UInt32 MaxCascades = 4U;
+
     Bool bEnabled        = true;
     UInt32 Resolution    = 2048U;  /**< Side of one cascade in texels, a power of two in [256, 8192]. */
-    UInt32 Cascades      = 4U;     /**< Shadow maps the distance is split into, [1, 4]. */
+    UInt32 Cascades      = 4U;     /**< Shadow maps the distance is split into, [1, MaxCascades]. */
     Float32 Distance     = 100.0F; /**< Metres from the camera past which nothing is shadowed, finite and > 0. */
     Float32 FilterRadius = 1.5F;   /**< Softness of the edges in texels, [0, 4]. */
 
@@ -162,8 +165,8 @@ struct FPathTracingDesc final
 /**
  * @struct FRenderSettings
  * @brief Settings of the image, applied live through FRenderer::RequestSettings and kept across technique switches.
- * @details AntiAliasing and Shadows describe the raster technique: they are validated, kept and announced like the
- *          others, and wait for the raster passes that will read them.
+ * @details AntiAliasing and Shadows describe the raster technique. AntiAliasing is validated, kept and announced like
+ *          the others, and waits for the raster passes that will read it.
  */
 struct FRenderSettings final
 {

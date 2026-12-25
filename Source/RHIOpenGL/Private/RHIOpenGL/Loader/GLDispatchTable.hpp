@@ -45,6 +45,7 @@ namespace RHIOpenGL
         TGLUnmapNamedBuffer UnmapNamedBuffer                       = nullptr;
         TGLCopyNamedBufferSubData CopyNamedBufferSubData           = nullptr;
         TGLCreateTextures CreateTextures                           = nullptr;
+        TGLGenTextures GenTextures                                 = nullptr;
         TGLDeleteTextures DeleteTextures                           = nullptr;
         TGLTextureStorage2D TextureStorage2D                       = nullptr;
         TGLTextureStorage3D TextureStorage3D                       = nullptr;

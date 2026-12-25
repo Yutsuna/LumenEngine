@@ -9,7 +9,6 @@
 #include <RHI/Commands/IRHICommandList.hpp>
 #include <RHI/Device/IRHIDevice.hpp>
 #include <RHI/Resources/RHIResourceUsage.hpp>
-#include <RHI/Resources/RHITextureViewDesc.hpp>
 #include <RHI/Types/RHIClearValue.hpp>
 #include <RHI/Types/RHIFormatInfo.hpp>
 #include <Renderer/Execution/RenderErrorConversion.hpp>
@@ -57,8 +56,11 @@ Lumen::RHI::FRHIExtent3D Lumen::ComputeInternalExtent ( const RHI::FRHIExtent3D 
 
 /* */
 
-Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISampler>, Lumen::FRendererError> Lumen::CreatePassSampler (
-    RHI::IRHIDevice &InDevice, const RHI::ERHISamplerFilter InFilter, const RHI::ERHISamplerAddressMode InAddressMode ) noexcept
+Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISampler>, Lumen::FRendererError>
+Lumen::CreatePassSampler ( RHI::IRHIDevice &InDevice,
+                           const RHI::ERHISamplerFilter InFilter,
+                           const RHI::ERHISamplerAddressMode InAddressMode,
+                           const TOptional<RHI::ERHICompareFunction> &InCompare ) noexcept
 {
     RHI::FRHISamplerDesc Desc;
     Desc.MinFilter = InFilter;
@@ -67,19 +69,24 @@ Lumen::TExpected<Lumen::TSharedRef<Lumen::RHI::IRHISampler>, Lumen::FRendererErr
     Desc.AddressU  = InAddressMode;
     Desc.AddressV  = InAddressMode;
     Desc.AddressW  = InAddressMode;
+
+    Desc.CompareFunction = InCompare;
     LUMEN_EXPECT( Sampler, InDevice.CreateSampler( Desc ) );
     return Sampler;
 }
 
 /* */
 
-Lumen::TExpected<Lumen::FRenderPassTarget, Lumen::FRendererError>
-Lumen::FRenderPassTarget::Create ( RHI::IRHIDevice &InDevice, const RHI::FRHITextureDesc &InDesc ) noexcept
+Lumen::TExpected<Lumen::FRenderPassTarget, Lumen::FRendererError> Lumen::FRenderPassTarget::Create (
+    RHI::IRHIDevice &InDevice, const RHI::FRHITextureDesc &InDesc, const RHI::ERHITextureViewType InViewType ) noexcept
 {
     LUMEN_EXPECT( CreatedTexture, InDevice.CreateTexture( InDesc ) );
 
     RHI::FRHITextureViewDesc ViewDesc;
-    ViewDesc.Texture = CreatedTexture;
+    ViewDesc.Texture          = CreatedTexture;
+    ViewDesc.Type             = InViewType;
+    ViewDesc.Range.MipCount   = InDesc.MipCount;
+    ViewDesc.Range.LayerCount = InDesc.LayerCount;
     LUMEN_EXPECT( CreatedView, InDevice.CreateTextureView( ViewDesc ) );
 
     FRenderPassTarget Target;
@@ -97,9 +104,10 @@ void Lumen::FRenderPassTransitions::Queue ( FRenderPassTarget &InOutTarget, cons
     {
         return;
     }
+    const RHI::FRHITextureDesc &Desc = ( *InOutTarget.Texture )->GetDesc();
     Queued.emplace_back( RHI::FRHITextureTransition{
         .Texture          = *InOutTarget.Texture,
-        .Range            = RHI::FRHISubresourceRange{},
+        .Range            = RHI::FRHISubresourceRange{ .MipCount = Desc.MipCount, .LayerCount = Desc.LayerCount },
         .Before           = InOutTarget.State,
         .After            = InAfter,
         .SourceQueue      = RHI::ERHIQueueType::Graphics,

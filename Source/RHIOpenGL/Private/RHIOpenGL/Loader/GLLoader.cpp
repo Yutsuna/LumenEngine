@@ -39,21 +39,22 @@ Lumen::Bool Lumen::RHIOpenGL::FGLDispatchTable::IsComplete () const noexcept
     return GetString != nullptr and GetStringi != nullptr and GetIntegerv != nullptr and GetInteger64v != nullptr and
            GetError != nullptr and ClipControl != nullptr and CreateBuffers != nullptr and DeleteBuffers != nullptr and
            NamedBufferStorage != nullptr and MapNamedBufferRange != nullptr and UnmapNamedBuffer != nullptr and
-           CopyNamedBufferSubData != nullptr and CreateTextures != nullptr and DeleteTextures != nullptr and
-           TextureStorage2D != nullptr and TextureStorage3D != nullptr and TextureStorage2DMultisample != nullptr and
-           TextureView != nullptr and CreateSamplers != nullptr and DeleteSamplers != nullptr and SamplerParameteri != nullptr and
-           SamplerParameterf != nullptr and CreateShader != nullptr and DeleteShader != nullptr and ShaderSource != nullptr and
-           CompileShader != nullptr and GetShaderiv != nullptr and GetShaderInfoLog != nullptr and CreateProgram != nullptr and
-           DeleteProgram != nullptr and AttachShader != nullptr and LinkProgram != nullptr and GetProgramiv != nullptr and
-           GetProgramInfoLog != nullptr and UseProgram != nullptr and UniformBlockBinding != nullptr and
-           ShaderStorageBlockBinding != nullptr and GetProgramResourceIndex != nullptr and ProgramUniform1i != nullptr and
-           GetUniformLocation != nullptr and BindBufferBase != nullptr and BindBufferRange != nullptr and
-           BindTextureUnit != nullptr and BindSampler != nullptr and BindImageTexture != nullptr and MemoryBarrier != nullptr and
-           CreateVertexArrays != nullptr and DeleteVertexArrays != nullptr and BindVertexArray != nullptr and
-           VertexArrayAttribFormat != nullptr and VertexArrayAttribBinding != nullptr and EnableVertexArrayAttrib != nullptr and
-           VertexArrayBindingDivisor != nullptr and VertexArrayVertexBuffer != nullptr and VertexArrayElementBuffer != nullptr and
-           CreateFramebuffers != nullptr and DeleteFramebuffers != nullptr and BindFramebuffer != nullptr and
-           DrawBuffer != nullptr and NamedFramebufferTexture != nullptr and NamedFramebufferTextureLayer != nullptr and
+           CopyNamedBufferSubData != nullptr and CreateTextures != nullptr and GenTextures != nullptr and
+           DeleteTextures != nullptr and TextureStorage2D != nullptr and TextureStorage3D != nullptr and
+           TextureStorage2DMultisample != nullptr and TextureView != nullptr and CreateSamplers != nullptr and
+           DeleteSamplers != nullptr and SamplerParameteri != nullptr and SamplerParameterf != nullptr and
+           CreateShader != nullptr and DeleteShader != nullptr and ShaderSource != nullptr and CompileShader != nullptr and
+           GetShaderiv != nullptr and GetShaderInfoLog != nullptr and CreateProgram != nullptr and DeleteProgram != nullptr and
+           AttachShader != nullptr and LinkProgram != nullptr and GetProgramiv != nullptr and GetProgramInfoLog != nullptr and
+           UseProgram != nullptr and UniformBlockBinding != nullptr and ShaderStorageBlockBinding != nullptr and
+           GetProgramResourceIndex != nullptr and ProgramUniform1i != nullptr and GetUniformLocation != nullptr and
+           BindBufferBase != nullptr and BindBufferRange != nullptr and BindTextureUnit != nullptr and BindSampler != nullptr and
+           BindImageTexture != nullptr and MemoryBarrier != nullptr and CreateVertexArrays != nullptr and
+           DeleteVertexArrays != nullptr and BindVertexArray != nullptr and VertexArrayAttribFormat != nullptr and
+           VertexArrayAttribBinding != nullptr and EnableVertexArrayAttrib != nullptr and VertexArrayBindingDivisor != nullptr and
+           VertexArrayVertexBuffer != nullptr and VertexArrayElementBuffer != nullptr and CreateFramebuffers != nullptr and
+           DeleteFramebuffers != nullptr and BindFramebuffer != nullptr and DrawBuffer != nullptr and
+           NamedFramebufferTexture != nullptr and NamedFramebufferTextureLayer != nullptr and
            NamedFramebufferDrawBuffers != nullptr and NamedFramebufferReadBuffer != nullptr and
            CheckNamedFramebufferStatus != nullptr and ClearNamedFramebufferfv != nullptr and
            ClearNamedFramebufferiv != nullptr and ClearNamedFramebufferuiv != nullptr and ClearNamedFramebufferfi != nullptr and
@@ -99,6 +100,7 @@ Lumen::RHIOpenGL::LoadGLDispatchTable ( FGLDispatchTable &OutDispatch, const IOp
     ResolveProcedure( OutDispatch.UnmapNamedBuffer, InContext, "glUnmapNamedBuffer" );
     ResolveProcedure( OutDispatch.CopyNamedBufferSubData, InContext, "glCopyNamedBufferSubData" );
     ResolveProcedure( OutDispatch.CreateTextures, InContext, "glCreateTextures" );
+    ResolveProcedure( OutDispatch.GenTextures, InContext, "glGenTextures" );
     ResolveProcedure( OutDispatch.DeleteTextures, InContext, "glDeleteTextures" );
     ResolveProcedure( OutDispatch.TextureStorage2D, InContext, "glTextureStorage2D" );
     ResolveProcedure( OutDispatch.TextureStorage3D, InContext, "glTextureStorage3D" );

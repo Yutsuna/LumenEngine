@@ -1,7 +1,7 @@
 /**
  * @file FrameParams.glsl
  * @brief The constant block every raster program declares. The CPU mirror is Renderer/Raster/RasterFrameParams.hpp.
- * @details The members up to Resolve are written once per program and frame; World and Surface once per draw.
+ * @details The members up to Shadow are written once per program and frame; World and Surface once per draw.
  */
 
 #ifndef LUMEN_RASTER_FRAME_PARAMS_GLSL
@@ -10,14 +10,32 @@
 #include <Lumen/Lighting/FrameBlocks.glsl>
 #include <Lumen/Material/Surface.glsl>
 
+/**
+ * @struct FShadowParams
+ * @brief Where the cascades of the sun shadow lie, in the space of the light; the sun direction completes its basis.
+ */
+struct FShadowParams
+{
+    vec3 LightRight;
+    float Distance; /**< Metres from the camera past which nothing is shadowed. */
+    vec3 LightUp;
+    float FilterRadius; /**< In texels of the shadow map. */
+    /**
+     * Center of each cascade and half its side in metres; a half side of zero ends the list. As many as
+     * FShadowSettings::MaxCascades on the CPU, written as a number for the reflection of the block.
+     */
+    vec4 Cascades[4];
+};
+
 layout( std140, binding = 0 ) uniform LumenRasterFrame
 {
-    mat4 ViewProjection; /**< World to clip space, reversed depth. */
+    mat4 ViewProjection; /**< World to clip space, reversed depth: of the camera, or of the cascade being drawn. */
     FCameraParams Camera;
     FSunParams Sun;
     FSkyParams Sky;
     FCloudParams Clouds;
     FResolveParams Resolve; /**< Extent of the image the program draws, its scale to the target and the exposure. */
+    FShadowParams Shadow;
     mat4 World;             /**< Object to world space of the draw. */
     FPackedSurface Surface; /**< Surface of the draw. */
 }
