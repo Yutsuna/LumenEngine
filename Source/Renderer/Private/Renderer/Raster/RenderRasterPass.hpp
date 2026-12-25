@@ -22,6 +22,8 @@
 #include <Renderer/Raster/RasterFrameParams.hpp>
 #include <Renderer/Raster/RasterPipelines.hpp>
 #include <Renderer/Raster/ShadowCascades.hpp>
+#include <Renderer/Raster/TemporalState.hpp>
+#include <Templates/Array.hpp>
 #include <Templates/Expected.hpp>
 #include <Templates/Optional.hpp>
 #include <Templates/Vector.hpp>
@@ -47,7 +49,9 @@ namespace RHI
  * @details The depth the sun sees is drawn first, one map per cascade, from every visible proxy. Surfaces then the sky are
  *          drawn in linear radiance, at the render scale, and displayed into the frame target
  *          with the exposure and tone mapping of the path tracer. The display also leaves the scene depth, of the target
- *          extent, for what is drawn over the image. The cloud noise is baked once, and the average sky around every
+ *          extent, for what is drawn over the image. With MSAA the scene is drawn into multisampled targets and resolved
+ *          before its display; with TAA its camera is shifted every frame and it is blended with a history; FXAA is not
+ *          the business of this pass (FRenderFxaaPass). The cloud noise is baked once, and the average sky around every
  *          normal once per environment. All constants go through the command stream, so a frame may be recorded while
  *          the GPU still runs the one before.
  */
@@ -75,16 +79,23 @@ public:
     [[nodiscard]] TExpected<void, FRendererError> Resize ( RHI::IRHIDevice &InDevice,
                                                            const RHI::FRHIExtent3D &InOutputExtent ) noexcept;
 
-    /** @brief Whether InSettings replace the shadow maps: no frame may then still be using them. */
-    [[nodiscard]] Bool ReplacesShadowMaps ( const FRenderSettings &InSettings ) const noexcept;
+    /**
+     * @brief Whether InSettings replace targets (render scale, shadow maps, anti-aliasing): no frame may then still be
+     *        using them.
+     */
+    [[nodiscard]] Bool ReplacesTargets ( const FRenderSettings &InSettings,
+                                         const RHI::FRHIExtent3D &InOutputExtent ) const noexcept;
+
+    struct FSettingsChange;
 
     /**
-     * @brief Replaces the settings of the next frame; a new render scale or new shadow maps recreate targets, as Resize
-     *        does. A refusal of the device keeps the previous settings and targets.
+     * @brief Creates what InSettings need and changes nothing: a refusal of the device leaves the pass as it is.
      */
-    [[nodiscard]] TExpected<void, FRendererError> ApplySettings ( RHI::IRHIDevice &InDevice,
-                                                                  const FRenderSettings &InSettings,
-                                                                  const RHI::FRHIExtent3D &InOutputExtent ) noexcept;
+    [[nodiscard]] TExpected<FSettingsChange, FRendererError> PrepareSettings (
+        RHI::IRHIDevice &InDevice, const FRenderSettings &InSettings, const RHI::FRHIExtent3D &InOutputExtent ) const noexcept;
+
+    /** @brief Installs a prepared change for the next frame; no frame may still use the targets it replaces. */
+    void CommitSettings ( FSettingsChange InChange ) noexcept;
 
     /** @brief Records one frame into the frame target and returns the draws it issues. */
     [[nodiscard]] TExpected<UInt32, FRendererError> Record ( RHI::IRHICommandList &InCommandList,
@@ -95,6 +106,8 @@ public:
 
     /** @brief Keeps what the recorded frame baked: call it once the frame is submitted. */
     void Commit () noexcept;
+    /** @brief Forgets the images temporal anti-aliasing would reuse: the next one is not a continuation of them. */
+    void ResetHistory () noexcept;
     void SetUniformSkyOverrideForTest ( const TOptional<Maths::FVec3f> &InRadiance ) noexcept;
 
     /** @brief Scene depth of the recorded frame, of the output extent and left in the depth write state. */
@@ -103,8 +116,31 @@ public:
 private:
 
     /**
+     * @struct FMultisampledTargets
+     * @brief Where MSAA draws the scene, with the set its resolve reads them through.
+     */
+    struct FMultisampledTargets final
+    {
+        FRenderPassTarget Color;
+        FRenderPassTarget Depth;
+        TSharedRef<RHI::IRHIBindingSet> ResolveSet;
+    };
+
+    /**
+     * @struct FHistoryTargets
+     * @brief Targets of TAA: the velocity and two images, written in turn, each with the sets that write and show it.
+     */
+    struct FHistoryTargets final
+    {
+        FRenderPassTarget Velocity;
+        TArray<FRenderPassTarget, Raster::HistoryImageCount> Images;
+        TVector<TSharedRef<RHI::IRHIBindingSet>> BlendSets;   /**< Indexed by the image written. */
+        TVector<TSharedRef<RHI::IRHIBindingSet>> DisplaySets; /**< Indexed by the image shown. */
+    };
+
+    /**
      * @struct FSizedTargets
-     * @brief Targets that follow the output extent and the render scale, with the set that displays them.
+     * @brief Targets that follow the output extent, the render scale and the anti-aliasing, with their sets.
      */
     struct FSizedTargets final
     {
@@ -114,6 +150,8 @@ private:
         FRenderPassTarget Depth;       /**< Depth of the surfaces, at the internal extent. */
         FRenderPassTarget OutputDepth; /**< Depth upscaled with the image, at the output extent. */
         TSharedRef<RHI::IRHIBindingSet> DisplaySet;
+        TOptional<FMultisampledTargets> Multisampled;
+        TOptional<FHistoryTargets> History;
     };
 
     /**
@@ -153,7 +191,30 @@ private:
         const FRenderGeometryAsset *Geometry = nullptr;
         const FRenderMaterialAsset *Material = nullptr; /**< Null when the proxy names no registered material. */
         Maths::FMat4x4f World                = Maths::FMat4x4f::Identity();
+        Maths::FMat4x4f PreviousWorld        = Maths::FMat4x4f::Identity(); /**< Followed with TAA only. */
+        FRenderProxyId ProxyId;
+
+        /** @brief Whether its material brings shaders: the forward pass then draws it over the image. */
+        [[nodiscard]] Bool IsShaded () const noexcept;
+        /** @brief Culling of its material, the back faces without one. */
+        [[nodiscard]] ERenderCullMode GetCull () const noexcept;
     };
+
+public:
+
+    /**
+     * @struct FSettingsChange
+     * @brief Settings and the resources they need, prepared but not installed; empty where nothing changes.
+     */
+    struct FSettingsChange final
+    {
+        FRenderSettings Settings;
+        TOptional<FShadowResources> Shadows;
+        TOptional<Raster::FScenePipelines> ScenePipelines;
+        TOptional<FSizedTargets> Targets;
+    };
+
+private:
 
     [[nodiscard]] static TExpected<FEnvironmentResources, FRendererError>
     CreateEnvironmentResources ( RHI::IRHIDevice &InDevice, const Raster::FRasterPipelines &InPipelines ) noexcept;
@@ -164,32 +225,59 @@ private:
                             const FEnvironmentResources &InEnvironmentResources,
                             const FShadowSettings &InSettings ) noexcept;
 
+    [[nodiscard]] Bool ReplacesShadowMaps ( const FShadowSettings &InSettings ) const noexcept;
+    [[nodiscard]] Bool ReplacesSizedTargets ( const Raster::FSceneLayout &InLayout,
+                                              Float32 InRenderScale,
+                                              const RHI::FRHIExtent3D &InOutputExtent ) const noexcept;
+
+    /** @brief What the scene is drawn into under these anti-aliasing settings. */
+    [[nodiscard]] static Raster::FSceneLayout MakeSceneLayout ( const FAntiAliasingSettings &InSettings ) noexcept;
+
     [[nodiscard]] static TExpected<FSizedTargets, FRendererError>
     CreateSizedTargets ( RHI::IRHIDevice &InDevice,
                          const Raster::FRasterPipelines &InPipelines,
-                         const TSharedRef<RHI::IRHISampler> &InSampler,
+                         const FEnvironmentResources &InEnvironmentResources,
                          const RHI::FRHIExtent3D &InOutputExtent,
-                         Float32 InRenderScale ) noexcept;
+                         Float32 InRenderScale,
+                         const Raster::FSceneLayout &InLayout ) noexcept;
+
+    [[nodiscard]] static TExpected<FHistoryTargets, FRendererError>
+    CreateHistoryTargets ( RHI::IRHIDevice &InDevice,
+                           const Raster::FRasterPipelines &InPipelines,
+                           const FEnvironmentResources &InEnvironmentResources,
+                           const FRenderPassTarget &InColor,
+                           const FRenderPassTarget &InDepth ) noexcept;
 
     FRenderRasterPass ( const FRenderSettings &InSettings,
                         const TOptional<Maths::FVec3f> &InInitialSkyOverride,
                         Raster::FRasterPipelines InPipelines,
                         FEnvironmentResources InEnvironmentResources,
                         FShadowResources InShadows,
+                        Raster::FScenePipelines InScenePipelines,
                         FSizedTargets InTargets ) noexcept;
 
-    /** @brief Frame members of the block but Shadow; World, Surface and the extent of the drawn image are set by each program. */
+    /**
+     * @brief Frame members of the block but Shadow, the camera not shifted yet; the draw members and the extent of the
+     *        drawn image are set by each program.
+     */
     [[nodiscard]] Raster::FRasterFrameParams BuildFrameParams ( const FRenderFrameInput &InFrame,
                                                                 const FRenderEnvironment &InEnvironment ) const noexcept;
 
-    /** @brief Draws one triangle covering InTarget with the pipeline of a program. */
+    /**
+     * @brief Shifts the camera of the block for TAA and follows where the camera and the draws were.
+     * @return The history image this frame writes.
+     */
+    [[nodiscard]] UInt32 ApplyTemporal ( Raster::FRasterFrameParams &InOutParams ) noexcept;
+
+    /** @brief Draws one triangle covering InTarget, and its depth target when given, with the pipeline of a program. */
     [[nodiscard]] TExpected<void, FRendererError>
     RecordFullscreen ( RHI::IRHICommandList &InCommandList,
                        FRenderPassTarget &InOutTarget,
                        ERenderRasterProgram InProgram,
                        const TOptional<TSharedRef<RHI::IRHIBindingSet>> &InBindingSet,
                        const RHI::FRHIExtent3D &InExtent,
-                       Raster::FRasterFrameParams InParams ) noexcept;
+                       Raster::FRasterFrameParams InParams,
+                       FRenderPassTarget *InOutDepth = nullptr ) noexcept;
 
     /** @brief Bakes what the environment of this frame still lacks. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordBakes ( RHI::IRHICommandList &InCommandList,
@@ -205,17 +293,27 @@ private:
                                                                     const Raster::FShadowCascades &InCascades,
                                                                     const Raster::FRasterFrameParams &InParams ) noexcept;
 
-    /** @brief Draws the surfaces then the sky into the linear radiance targets. */
+    /** @brief Draws the surfaces then the sky into the linear radiance targets, multisampled with MSAA. */
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordScene ( RHI::IRHICommandList &InCommandList,
                                                                   const Raster::FRasterFrameParams &InParams ) noexcept;
 
     [[nodiscard]] TExpected<UInt32, FRendererError> RecordSurfaces ( RHI::IRHICommandList &InCommandList,
                                                                      const Raster::FRasterFrameParams &InParams ) noexcept;
 
-    /** @brief Draws the image, tone mapped, and its depth into the frame target and the output depth. */
+    /** @brief Resolves the samples (MSAA) or blends with the history (TAA), when either applies. */
+    [[nodiscard]] TExpected<UInt32, FRendererError> RecordAntiAliasing ( RHI::IRHICommandList &InCommandList,
+                                                                         const Raster::FRasterFrameParams &InParams,
+                                                                         UInt32 InHistoryIndex ) noexcept;
+
+    /** @brief Draws the image of InSet, tone mapped, and its depth into the frame target and the output depth. */
     [[nodiscard]] TExpected<void, FRendererError> RecordDisplay ( RHI::IRHICommandList &InCommandList,
                                                                   const FRenderFrameInput &InFrame,
-                                                                  const Raster::FRasterFrameParams &InParams ) noexcept;
+                                                                  const Raster::FRasterFrameParams &InParams,
+                                                                  const TSharedRef<RHI::IRHIBindingSet> &InSet ) noexcept;
+
+    /** @brief Draws the depth of the surfaces again, at the output extent and unshifted. */
+    [[nodiscard]] TExpected<UInt32, FRendererError> RecordOutputDepth ( RHI::IRHICommandList &InCommandList,
+                                                                        const Raster::FRasterFrameParams &InParams ) noexcept;
 
 private:
 
@@ -225,7 +323,9 @@ private:
     Raster::FRasterPipelines Pipelines;
     FEnvironmentResources EnvironmentResources;
     FShadowResources Shadows;
+    Raster::FScenePipelines ScenePipelines;
     FSizedTargets Targets;
+    Raster::FTemporalState Temporal;
 
     /** Draws of the frame being recorded, kept to reuse their storage. */
     TVector<FRasterDraw> Draws;

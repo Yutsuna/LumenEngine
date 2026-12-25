@@ -5,8 +5,10 @@
 
 #include <Renderer/Execution/RendererSession.hpp>
 
+#include <Algo/Any.hpp>
 #include <Integration/Frame/ForwardTestShaders.hpp>
 #include <Integration/Frame/OpenGLSceneProbes.hpp>
+#include <Integration/Frame/PostFeatureProbes.hpp>
 
 #include <Rendering/RenderSnapshotStream.hpp>
 #include <Rendering/SceneExtractor.hpp>
@@ -32,6 +34,7 @@ namespace
         FSimpleMeshData Mesh;
         Maths::FVec3f Position{};
         TOptional<FSurfaceDesc> Surface{};
+        Float32 Yaw = 0.0F; /**< Turn around the vertical axis, in radians. */
     };
 
     /**
@@ -51,6 +54,18 @@ namespace
         TOptional<FShadowSettings> LiveShadows{};
         /** Side the renderer starts at; it is then resized to the test extent. */
         UInt32 StartSide = TestExtentSize;
+        FAntiAliasingSettings AntiAliasing{};
+        /** Anti-aliasing requested while the renderer runs, after its first frames. */
+        TOptional<FAntiAliasingSettings> LiveAntiAliasing{};
+        /** Where the last object moves to once the first frames are drawn. */
+        TOptional<Maths::FVec3f> LivePosition{};
+        ERenderTechnique Technique = ERenderTechnique::Raster;
+        /** Frames drawn before the image is read back: temporal methods need several. */
+        UInt64 Frames = 3ULL;
+        /** Draws a translucent quad over the left half of the image, as a user interface would. */
+        Bool bOverlay = false;
+        /** Without a camera in the scene, the renderer draws with its default one. */
+        Bool bCamera = true;
     };
 
     /** @brief Environment with neither sun nor cloud: what is lit, is lit by the sky or by itself. */
@@ -104,7 +119,7 @@ namespace
 
     /* */
 
-    [[nodiscard]] TVector<Byte> RenderRasterScene ( const FRasterScene &InScene )
+    [[nodiscard]] TVector<Byte> RenderRasterScene ( const FRasterScene &InScene, EAntiAliasingMethod *const OutActive = nullptr )
     {
         const TSharedRef<RHI::IRHIDevice> Device = CreateOpenGLTestDevice();
 
@@ -128,9 +143,10 @@ namespace
             const FRenderMaterialId Material{ static_cast<UInt64>( Index ) + 100ULL };
             const FRenderProxyId Proxy{ static_cast<UInt64>( Index ) + 2ULL };
 
-            Transforms.push_back( { .ProxyId        = Proxy,
-                                    .WorldTransform = Maths::FMat4x4f::Translate( Object.Position ),
-                                    .Flags          = ERenderTransformFlags::Visible } );
+            Transforms.push_back(
+                { .ProxyId        = Proxy,
+                  .WorldTransform = Maths::FMat4x4f::Translate( Object.Position ) * Maths::FMat4x4f::RotateY( Object.Yaw ),
+                  .Flags          = ERenderTransformFlags::Visible } );
             Meshes.push_back( { .ProxyId        = Proxy,
                                 .GeometryId     = Geometry,
                                 .MaterialId     = Material,
@@ -153,44 +169,79 @@ namespace
         FRenderSnapshotStream Stream(
             { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 4ULL, .LightCapacity = 4ULL } );
         FSceneExtractor Extractor( Stream );
-        LUMEN_CHECK_HAS_VALUE(
-            Extractor.Publish( { .WorldId    = 1ULL,
-                                 .FrameIndex = 1ULL,
-                                 .Transforms = TSpan<const FRenderTransformRecord>{ Transforms.data(), Transforms.size() },
-                                 .Meshes     = TSpan<const FRenderMeshRecord>{ Meshes.data(), Meshes.size() },
-                                 .Cameras    = TSpan<const FRenderCameraRecord>{ &Camera, 1ULL } } ) );
+        const auto PublishScene = [&] ( const UInt64 InFrameIndex )
+        {
+            LUMEN_CHECK_HAS_VALUE(
+                Extractor.Publish( { .WorldId    = 1ULL,
+                                     .FrameIndex = InFrameIndex,
+                                     .Transforms = TSpan<const FRenderTransformRecord>{ Transforms.data(), Transforms.size() },
+                                     .Meshes     = TSpan<const FRenderMeshRecord>{ Meshes.data(), Meshes.size() },
+                                     .Cameras = TSpan<const FRenderCameraRecord>{ &Camera, InScene.bCamera ? 1ULL : 0ULL } } ) );
+        };
+        PublishScene( 1ULL );
 
         LUMEN_CHECK_HAS_VALUE( Renderer.RequestEnvironmentUpdate( InScene.Environment ) );
         FRendererInternalAccess::SetUniformSkyOverrideForTest( Renderer, InScene.UniformSky );
 
         FRendererDesc Desc;
-        Desc.SnapshotStream   = &Stream;
-        Desc.Extent           = { InScene.StartSide, InScene.StartSide, 1U };
-        Desc.Backend          = ERendererBackend::OpenGL;
-        Desc.CommandCapacity  = 64ULL;
-        Desc.ProxyCapacity    = 8ULL;
-        Desc.AssetCapacity    = 8ULL;
-        Desc.Readback         = { TestExtentSize * TestExtentSize * 4ULL };
-        Desc.RasterShaders    = GetRasterShaders();
-        Desc.Settings.Image   = { .RenderScale = InScene.RenderScale };
-        Desc.Settings.Shadows = InScene.Shadows;
+        Desc.SnapshotStream        = &Stream;
+        Desc.Extent                = { InScene.StartSide, InScene.StartSide, 1U };
+        Desc.Backend               = ERendererBackend::OpenGL;
+        Desc.CommandCapacity       = 64ULL;
+        Desc.ProxyCapacity         = 8ULL;
+        Desc.AssetCapacity         = 8ULL;
+        Desc.Readback              = { TestExtentSize * TestExtentSize * 4ULL };
+        Desc.RasterShaders         = GetRasterShaders();
+        Desc.Settings.Image        = { .RenderScale = InScene.RenderScale };
+        Desc.Settings.Shadows      = InScene.Shadows;
+        Desc.Settings.AntiAliasing = InScene.AntiAliasing;
+        Desc.Technique             = InScene.Technique;
+        if ( InScene.Technique == ERenderTechnique::PathTracing )
+        {
+            Desc.PathTracingShaders = GetPathTracingShaders();
+        }
+        if ( InScene.bOverlay )
+        {
+            const TSharedPtr<FQuadPostFeature> Quad = MakeShared<FQuadPostFeature>( ERenderShaderFormat::Source );
+            Desc.PostFeatures.push_back(
+                { .Name = "Overlay", .Order = 0, .Feature = StaticCastSharedPtr<IRenderFeature>( Quad ) } );
+        }
         StartOrReport( Renderer, Device, Desc );
 
         if ( InScene.StartSide != TestExtentSize )
         {
             LUMEN_CHECK_HAS_VALUE( Renderer.RequestResize( { TestExtentSize, TestExtentSize, 1U } ) );
         }
-        PumpRasterFrame( Renderer, 3ULL );
-        if ( InScene.LiveShadows )
+        PumpRasterFrame( Renderer, InScene.Frames );
+
+        /**
+         * INFO: The readback of a frame asked after a change, so that it is one drawn with it.
+         */
+        const auto PumpChange = [&Renderer] ()
         {
-            FRenderSettings Settings = Desc.Settings;
-            Settings.Shadows         = *InScene.LiveShadows;
-            LUMEN_CHECK_HAS_VALUE( Renderer.RequestSettings( Settings ) );
-            /** INFO: The readback of a frame asked after the request, so that it is one drawn with the new settings. */
             Renderer.SwapStatusBuffers();
             PumpRasterFrame( Renderer, Renderer.GetStatus().LastConsumedFrame + 3ULL );
+        };
+        if ( InScene.LiveShadows or InScene.LiveAntiAliasing )
+        {
+            FRenderSettings Settings = Desc.Settings;
+            Settings.Shadows         = InScene.LiveShadows.ValueOr( Settings.Shadows );
+            Settings.AntiAliasing    = InScene.LiveAntiAliasing.ValueOr( Settings.AntiAliasing );
+            LUMEN_CHECK_HAS_VALUE( Renderer.RequestSettings( Settings ) );
+            PumpChange();
+        }
+        if ( InScene.LivePosition )
+        {
+            Transforms.back().WorldTransform = Maths::FMat4x4f::Translate( *InScene.LivePosition );
+            PublishScene( 2ULL );
+            PumpChange();
         }
         LUMEN_CHECK_TRUE( Renderer.DrainAssetFailures().empty() );
+        if ( OutActive != nullptr )
+        {
+            Renderer.SwapStatusBuffers();
+            *OutActive = Renderer.GetStatus().ActiveAntiAliasing;
+        }
         Renderer.RequestStop();
         Renderer.Join();
 
@@ -247,7 +298,163 @@ namespace
                  Luminance( ReadPixelRgb( Pixels, LitColumn, TestExtentSize / 2U ) ) };
     }
 
+    /** @brief A white square seen from above, turned so that its edges cross the pixel rows obliquely. */
+    [[nodiscard]] FRasterScene MakeEdgeScene ( const EAntiAliasingMethod InMethod, const UInt32 InSamples = 4U ) noexcept
+    {
+        FRasterScene Scene;
+        Scene.Environment = MakeDarkEnvironment();
+        Scene.Objects.push_back(
+            { .Mesh = MakePlaneMesh( 0.8F ), .Surface = MakeEmissiveSurface( Maths::FVec3f{ 1.0F } ), .Yaw = 0.3F } );
+        Scene.AntiAliasing.Method  = InMethod;
+        Scene.AntiAliasing.Samples = InSamples;
+        Scene.Frames               = InMethod == EAntiAliasingMethod::TAA ? 24ULL : 3ULL;
+        return Scene;
+    }
+
+    /* */
+
+    /**
+     * @struct FEdgeLevels
+     * @brief What lies between the square and the background: how many pixels, and how many distinct shades.
+     */
+    struct FEdgeLevels final
+    {
+        UInt32 Pixels = 0U;
+        UInt32 Shades = 0U;
+    };
+
+    [[nodiscard]] FEdgeLevels MeasureEdges ( const TVector<Byte> &InReadback ) noexcept
+    {
+        /** Dithering and rounding spread one shade over a few steps of the target. */
+        constexpr Float32 ShadeWidth = 0.03F;
+        const Float32 Full           = Luminance( ReadCenter( InReadback ) );
+
+        FEdgeLevels Result;
+        TVector<Float32> Shades;
+        for ( UInt32 Row = 0U; Row < TestExtentSize; ++Row )
+        {
+            for ( UInt32 Column = 0U; Column < TestExtentSize; ++Column )
+            {
+                const Float32 Value = Luminance( ReadPixelRgb( { InReadback.data(), InReadback.size() }, Column, Row ) );
+                if ( Value < Full * 0.08F or Value > Full * 0.92F )
+                {
+                    continue;
+                }
+                ++Result.Pixels;
+                const Bool bKnown = Algo::AnyOf( Shades, [Value] ( const Float32 InShade ) noexcept -> Bool
+                {
+                    return Maths::IsEqual( Value, InShade, ShadeWidth );
+                } );
+                if ( not bKnown )
+                {
+                    Shades.push_back( Value );
+                }
+            }
+        }
+        Result.Shades = static_cast<UInt32>( Shades.size() );
+        return Result;
+    }
+
 } // namespace
+
+LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, EveryMethodGivesAnObliqueEdgeIntermediateLevels )
+{
+    LUMEN_CHECK_EQ( MeasureEdges( RenderRasterScene( MakeEdgeScene( EAntiAliasingMethod::None ) ) ).Pixels, 0U );
+    for ( const EAntiAliasingMethod Method : { EAntiAliasingMethod::MSAA, EAntiAliasingMethod::FXAA, EAntiAliasingMethod::TAA } )
+    {
+        EAntiAliasingMethod Active = EAntiAliasingMethod::None;
+        const TVector<Byte> Image  = RenderRasterScene( MakeEdgeScene( Method ), &Active );
+        LUMEN_CHECK_EQ( Active, Method );
+        LUMEN_CHECK_TRUE( MeasureEdges( Image ).Pixels > 10U );
+        /**
+         * INFO: Only the edges change: the square and the background keep their colours.
+         */
+        LUMEN_CHECK_TRUE( Luminance( ReadCenter( Image ) ) > 0.7F );
+        LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( { Image.data(), Image.size() }, 2U, 2U ) ) < 0.02F );
+    }
+}
+
+LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, EightSamplesGradeAnEdgeFinerThanTwo )
+{
+    const FEdgeLevels Two   = MeasureEdges( RenderRasterScene( MakeEdgeScene( EAntiAliasingMethod::MSAA, 2U ) ) );
+    const FEdgeLevels Eight = MeasureEdges( RenderRasterScene( MakeEdgeScene( EAntiAliasingMethod::MSAA, 8U ) ) );
+    LUMEN_CHECK_TRUE( Two.Pixels > 0U );
+    LUMEN_CHECK_TRUE( Eight.Shades > Two.Shades + 1U );
+}
+
+LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, AMovingObjectLeavesNoTrailUnderTaa )
+{
+    FRasterScene Scene        = MakeEdgeScene( EAntiAliasingMethod::TAA );
+    Scene.Objects[0].Mesh     = MakePlaneMesh( 0.4F );
+    Scene.Objects[0].Position = { 0.8F, 0.0F, 0.0F };
+    Scene.LivePosition        = TOptional<Maths::FVec3f>{ Maths::FVec3f{ -0.8F, 0.0F, 0.0F } };
+
+    /**
+     * INFO: The screen shows the world X axis from right to left: the square starts left of the center and moves right.
+     */
+    constexpr UInt32 LeftColumn  = 18U;
+    constexpr UInt32 RightColumn = 46U;
+    const TVector<Byte> Image    = RenderRasterScene( Scene );
+    const TSpan<const Byte> Pixels{ Image.data(), Image.size() };
+    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Pixels, LeftColumn, TestExtentSize / 2U ) ) < 0.02F );
+    LUMEN_CHECK_TRUE( Luminance( ReadPixelRgb( Pixels, RightColumn, TestExtentSize / 2U ) ) > 0.7F );
+}
+
+LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, FxaaLeavesWhatIsDrawnOverTheImageAsItIs )
+{
+    FRasterScene Scene = MakeEdgeScene( EAntiAliasingMethod::None );
+    Scene.bOverlay     = true;
+
+    const TVector<Byte> Plain    = RenderRasterScene( Scene );
+    Scene.AntiAliasing.Method    = EAntiAliasingMethod::FXAA;
+    const TVector<Byte> Filtered = RenderRasterScene( Scene );
+
+    /**
+     * INFO: Above the square the background is uniform: only the overlay, and its straight edge, is there.
+     */
+    for ( UInt32 Column = 0U; Column < TestExtentSize; ++Column )
+    {
+        const Maths::FVec3f Expected = ReadPixelRgb( { Plain.data(), Plain.size() }, Column, 2U );
+        CheckNear( ReadPixelRgb( { Filtered.data(), Filtered.size() }, Column, 2U ), Expected, 0.009F );
+    }
+}
+
+LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, TheMethodChangesWhileRunning )
+{
+    for ( const EAntiAliasingMethod Method : { EAntiAliasingMethod::MSAA, EAntiAliasingMethod::FXAA, EAntiAliasingMethod::TAA } )
+    {
+        FRasterScene Scene            = MakeEdgeScene( EAntiAliasingMethod::None );
+        FAntiAliasingSettings Changed = Scene.AntiAliasing;
+        Changed.Method                = Method;
+        Scene.LiveAntiAliasing        = TOptional<FAntiAliasingSettings>{ Changed };
+
+        EAntiAliasingMethod Active = EAntiAliasingMethod::None;
+        LUMEN_CHECK_TRUE( MeasureEdges( RenderRasterScene( Scene, &Active ) ).Pixels > 0U );
+        LUMEN_CHECK_EQ( Active, Method );
+
+        /**
+         * INFO: And back: nothing of the previous method stays.
+         */
+        FRasterScene Back           = MakeEdgeScene( Method );
+        FAntiAliasingSettings Plain = Back.AntiAliasing;
+        Plain.Method                = EAntiAliasingMethod::None;
+        Back.LiveAntiAliasing       = TOptional<FAntiAliasingSettings>{ Plain };
+        LUMEN_CHECK_EQ( MeasureEdges( RenderRasterScene( Back ) ).Pixels, 0U );
+    }
+}
+
+LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, PathTracingAppliesFxaaOnly )
+{
+    for ( const EAntiAliasingMethod Method : { EAntiAliasingMethod::MSAA, EAntiAliasingMethod::FXAA, EAntiAliasingMethod::TAA } )
+    {
+        FRasterScene Scene = MakeEdgeScene( Method );
+        Scene.Technique    = ERenderTechnique::PathTracing;
+
+        EAntiAliasingMethod Active = EAntiAliasingMethod::None;
+        LUMEN_CHECK_TRUE( Luminance( ReadCenter( RenderRasterScene( Scene, &Active ) ) ) > 0.7F );
+        LUMEN_CHECK_EQ( Active, Method == EAntiAliasingMethod::FXAA ? Method : EAntiAliasingMethod::None );
+    }
+}
 
 LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, SphereCastsDarkerShadowOnSunlitFloor )
 {
@@ -416,6 +623,63 @@ LUMEN_INTEGRATION_TEST( FRasterPass_OpenGL, ResizeRecreatesTheTargets )
     const TVector<Byte> Readback = RenderRasterScene( Scene );
     const Maths::FVec3f Corner   = ReadPixelRgb( { Readback.data(), Readback.size() }, TestExtentSize - 2U, TestExtentSize - 2U );
     LUMEN_CHECK_TRUE( Corner.X > 0.5F and Corner.Y < 0.05F );
+}
+
+LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, ShaderMaterialsAreOccludedAtTheSamePixelsWithEveryDepthTheySee )
+{
+    /**
+     * INFO: A shader material under an oblique square: the edge of the square over it is decided by the depth alone.
+     */
+    FRasterScene Scene;
+    Scene.Environment = MakeDarkEnvironment();
+    Scene.Objects.push_back( { .Mesh = MakePlaneMesh( 2.0F ), .Position = { 0.0F, -0.5F, 0.0F } } );
+    Scene.Objects.push_back( { .Mesh     = MakePlaneMesh( 0.5F ),
+                               .Position = { 0.0F, 0.5F, 0.0F },
+                               .Surface  = MakeEmissiveSurface( { 1.0F, 0.0F, 0.0F } ),
+                               .Yaw      = 0.3F } );
+
+    const auto CountForwardPixels = [&Scene] ( const EAntiAliasingMethod InMethod, const UInt64 InFrames )
+    {
+        Scene.AntiAliasing.Method    = InMethod;
+        Scene.Frames                 = InFrames;
+        const TVector<Byte> Readback = RenderRasterScene( Scene );
+        UInt32 Count                 = 0U;
+        for ( UInt32 Row = 0U; Row < TestExtentSize; ++Row )
+        {
+            for ( UInt32 Column = 0U; Column < TestExtentSize; ++Column )
+            {
+                const Maths::FVec3f Color = ReadPixelRgb( { Readback.data(), Readback.size() }, Column, Row );
+                Count += Color.Y > 0.99F and Color.Z > 0.99F ? 1U : 0U;
+            }
+        }
+        return Count;
+    };
+
+    const UInt32 Expected = CountForwardPixels( EAntiAliasingMethod::None, 3ULL );
+    LUMEN_CHECK_TRUE( Expected > 0U );
+    LUMEN_CHECK_EQ( CountForwardPixels( EAntiAliasingMethod::MSAA, 3ULL ), Expected );
+    /**
+     * INFO: Frames whose jitters differ.
+     */
+    for ( const UInt64 Frames : { 8ULL, 9ULL, 11ULL } )
+    {
+        LUMEN_CHECK_EQ( CountForwardPixels( EAntiAliasingMethod::TAA, Frames ), Expected );
+    }
+}
+
+LUMEN_INTEGRATION_TEST( FAntiAliasing_OpenGL, TheSkyWithoutACameraIsDrawnUnderEveryMethod )
+{
+    FRasterScene Scene;
+    Scene.bCamera = false;
+    Scene.UniformSky.Emplace( Maths::FVec3f{ 0.5F } );
+
+    Scene.AntiAliasing.Method = EAntiAliasingMethod::None;
+    const Maths::FVec3f Sky   = ReadCenter( RenderRasterScene( Scene ) );
+    LUMEN_CHECK_TRUE( Luminance( Sky ) > 0.1F );
+
+    Scene.AntiAliasing.Method = EAntiAliasingMethod::TAA;
+    Scene.Frames              = 8ULL;
+    CheckNear( ReadCenter( RenderRasterScene( Scene ) ), Sky, 0.02F );
 }
 
 } // namespace Lumen

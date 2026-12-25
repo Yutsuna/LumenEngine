@@ -198,6 +198,58 @@ namespace
         Renderer.Join();
     }
 
+    LUMEN_INTEGRATION_TEST( FFirstImage_Null, MoreSamplesThanTheDeviceHasAreRefusedNamingItsMaximum )
+    {
+        /**
+         * INFO: The Null device rasterizes at most eight samples per pixel.
+         */
+        const TSharedRef<RHI::IRHIDevice> Device = MakeShared<RHI::Tests::FNullDevice>( RHI::Tests::FNullDeviceDesc{} );
+        FRenderSnapshotStream Stream(
+            { .TransformCapacity = 8ULL, .MeshCapacity = 8ULL, .CameraCapacity = 8ULL, .LightCapacity = 8ULL } );
+
+        FRendererDesc Desc{
+            .SnapshotStream  = &Stream,
+            .Extent          = { 64U, 64U, 1U },
+            .NativeWindow    = {},
+            .Backend         = ERendererBackend::Null,
+            .CommandCapacity = 64ULL,
+            .Shaders         = MakeNullShaders(),
+            .ProxyCapacity   = 32ULL,
+            .AssetCapacity   = 8ULL,
+            .Readback        = {},
+            .Feature         = {},
+        };
+        Desc.Settings.AntiAliasing.Samples = 16U;
+
+        FRenderer Refused;
+        const TExpected<void, FRendererError> Started = StartWithTestDevice( Refused, Device, Desc, {} );
+        LUMEN_CHECK_HAS_ERROR( Started );
+        if ( not Started )
+        {
+            LUMEN_CHECK_EQ( Started.Error().Code, ERendererError::CapabilityUnsupported );
+            LUMEN_CHECK_TRUE( Started.Error().Message.contains( "at most 8" ) );
+        }
+
+        /**
+         * INFO: The same request is accepted while another method is selected: only MSAA rasterizes the samples.
+         */
+        Desc.Settings.AntiAliasing.Method = EAntiAliasingMethod::FXAA;
+        FRenderer Renderer;
+        LUMEN_CHECK_HAS_VALUE( StartWithTestDevice( Renderer, Device, Desc, {} ) );
+
+        FRenderSettings Settings                        = Desc.Settings;
+        Settings.AntiAliasing.Method                    = EAntiAliasingMethod::MSAA;
+        const TExpected<void, FRendererError> Requested = Renderer.RequestSettings( Settings );
+        LUMEN_CHECK_HAS_ERROR( Requested );
+        if ( not Requested )
+        {
+            LUMEN_CHECK_EQ( Requested.Error().Code, ERendererError::CapabilityUnsupported );
+        }
+        LUMEN_CHECK_TRUE( Renderer.GetSettings() == Desc.Settings );
+        Renderer.RequestStop();
+        Renderer.Join();
+    }
+
     LUMEN_INTEGRATION_TEST( FFirstImage_Null, MeasuresFramesWithAndWithoutTimestamps )
     {
         for ( const Bool bHasTimestamps : { true, false } )

@@ -50,6 +50,16 @@ enum class ERasterVertexInput : Lumen::UInt8
 
 /* */
 
+/** @brief Who creates the pipeline of a raster program. */
+enum class ERasterPipelineOwner : Lumen::UInt8
+{
+    Raster, /**< FRasterPipelines, once. */
+    Scene,  /**< FScenePipelines, for each layout of the scene targets. */
+    Filter, /**< The pass that filters the image of either technique, which creates its own layouts too. */
+};
+
+/* */
+
 /** @brief State a raster program draws with, besides its stages. */
 struct FRasterProgramState final
 {
@@ -58,6 +68,10 @@ struct FRasterProgramState final
     Lumen::FRenderDepthState Depth{};
     Lumen::FRenderRasterizerState Rasterizer{};
     ERasterVertexInput VertexInput = ERasterVertexInput::None;
+    /** Format of the screen motion, the second color output; Unknown when it is not kept. */
+    Lumen::RHI::ERHIFormat VelocityFormat = Lumen::RHI::ERHIFormat::Unknown;
+    Lumen::RHI::ERHISampleCount Samples   = Lumen::RHI::ERHISampleCount::Count1;
+    ERasterPipelineOwner Owner            = ERasterPipelineOwner::Raster;
 };
 
 /* */
@@ -82,20 +96,31 @@ FRasterProgramState GetProgramState ( const Lumen::ERenderRasterProgram InProgra
                                   .DepthBiasSlope    = ShadowDepthBiasSlope },
                  .VertexInput = ERasterVertexInput::Position };
     case Lumen::ERenderRasterProgram::Surface:
-        return { .Depth = Lumen::SceneDepthState, .VertexInput = ERasterVertexInput::Surface };
+        return {
+            .Depth = Lumen::SceneDepthState, .VertexInput = ERasterVertexInput::Surface, .Owner = ERasterPipelineOwner::Scene };
     case Lumen::ERenderRasterProgram::Sky:
     {
-        /** INFO: Tested on the far plane and never written: the sky only shows where no surface was drawn. */
+        /**
+         * INFO: Tested on the far plane and never written: the sky only shows where no surface was drawn.
+         */
         Lumen::FRenderDepthState Depth = Lumen::SceneDepthState;
         Depth.bWrite                   = false;
-        return { .Depth = Depth };
+        return { .Depth = Depth, .Owner = ERasterPipelineOwner::Scene };
     }
+    case Lumen::ERenderRasterProgram::Taa:
+        return {};
+    case Lumen::ERenderRasterProgram::Fxaa:
+        return { .ColorFormat = Lumen::RHI::ERHIFormat::RGBA8Unorm, .Owner = ERasterPipelineOwner::Filter };
     default:
     {
-        /** INFO: The display copies the scene depth along with its image. */
+        /**
+         * INFO: The display and the resolve of the samples copy the scene depth along with their image.
+         */
         Lumen::FRenderDepthState Depth = Lumen::SceneDepthState;
         Depth.Compare                  = Lumen::ERenderCompareFunction::Always;
-        return { .ColorFormat = Lumen::RHI::ERHIFormat::RGBA8Unorm, .Depth = Depth };
+        return { .ColorFormat = InProgram == Lumen::ERenderRasterProgram::Display ? Lumen::RHI::ERHIFormat::RGBA8Unorm
+                                                                                  : Lumen::RHI::ERHIFormat::RGBA16Float,
+                 .Depth       = Depth };
     }
     }
 }
@@ -129,6 +154,11 @@ CreatePipeline ( Lumen::RHI::IRHIDevice &InDevice,
     {
         Desc.ColorFormats.push_back( InState.ColorFormat );
     }
+    if ( InState.VelocityFormat != Lumen::RHI::ERHIFormat::Unknown )
+    {
+        Desc.ColorFormats.push_back( InState.VelocityFormat );
+    }
+    Desc.Multisample.Count = InState.Samples;
     LUMEN_EXPECT_INTO( Desc.DepthStencil, Lumen::ToRHI( InState.Depth ) );
     if ( InState.Depth.Format != Lumen::ERenderFormat::Unknown )
     {
@@ -178,11 +208,83 @@ Lumen::TExpected<void, Lumen::FRendererError> ValidateProgram ( const Lumen::RHI
     return {};
 }
 
+/* */
+
+/**
+ * @brief State of the depth of the surfaces alone, seen by the camera at one sample: the vertex program of the shadow
+ *        maps, without their bias.
+ */
+FRasterProgramState GetSurfaceDepthState ( const Lumen::ERenderCullMode InCull ) noexcept
+{
+    return { .ColorFormat = Lumen::RHI::ERHIFormat::Unknown,
+             .Depth       = Lumen::SceneDepthState,
+             .Rasterizer  = { .Cull = InCull },
+             .VertexInput = ERasterVertexInput::Position };
+}
+
+/* */
+
+/** @brief Layouts a program binds its textures and its frame block through. */
+struct FRasterProgramLayout final
+{
+    Lumen::TOptional<Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout>> Bindings;
+    Lumen::TSharedRef<Lumen::RHI::IRHIPipelineLayout> Pipeline;
+};
+
+/* */
+
+Lumen::TExpected<FRasterProgramLayout, Lumen::FRendererError>
+CreateProgramLayout ( Lumen::RHI::IRHIDevice &InDevice,
+                      const Lumen::FRenderRasterShaderSet &InShaders,
+                      const Lumen::ERenderRasterProgram InProgram ) noexcept
+{
+    const Lumen::USize Index                              = static_cast<Lumen::USize>( InProgram );
+    const Lumen::FRenderRasterProgramContract &InContract = Lumen::FRenderRasterShaderSet::ProgramContracts[Index];
+    LUMEN_TRY( ValidateProgram( InDevice, InShaders.Programs[Index], InContract ) );
+
+    Lumen::RHI::FRHIPipelineLayoutDesc LayoutDesc;
+    Lumen::TOptional<Lumen::TSharedRef<Lumen::RHI::IRHIBindingLayout>> Bindings;
+    if ( InContract.SampledTextureCount > 0U )
+    {
+        Lumen::RHI::FRHIBindingLayoutDesc BindingDesc;
+        for ( Lumen::UInt32 Unit = 0U; Unit < InContract.SampledTextureCount; ++Unit )
+        {
+            BindingDesc.Entries.push_back( Lumen::RHI::FRHIBindingLayoutEntry{
+                .Slot   = Unit,
+                .Type   = Lumen::RHI::ERHIBindingType::CombinedTextureSampler,
+                .Count  = 1U,
+                .Stages = Lumen::RHI::ERHIShaderStage::Pixel,
+            } );
+        }
+        LUMEN_EXPECT( Created, InDevice.CreateBindingLayout( BindingDesc ) );
+        LayoutDesc.BindingLayouts.push_back( Created );
+        Bindings.Emplace( std::move( Created ) );
+    }
+    LayoutDesc.InlineConstants.push_back( Lumen::RHI::FRHIInlineConstantRange{
+        .Offset = 0U,
+        .Size   = InContract.InlineConstantBytes,
+        .Stages = Lumen::RHI::ERHIShaderStage::AllGraphics,
+    } );
+    LUMEN_EXPECT( Layout, InDevice.CreatePipelineLayout( LayoutDesc ) );
+    return FRasterProgramLayout{ .Bindings = std::move( Bindings ), .Pipeline = std::move( Layout ) };
+}
+
 } // namespace
 
 /**
  * Public
  */
+
+Lumen::TExpected<Lumen::Raster::FFullscreenProgram, Lumen::FRendererError> Lumen::Raster::CreateFullscreenProgram (
+    RHI::IRHIDevice &InDevice, const FRenderRasterShaderSet &InShaders, const ERenderRasterProgram InProgram ) noexcept
+{
+    LUMEN_EXPECT( Layout, CreateProgramLayout( InDevice, InShaders, InProgram ) );
+    LUMEN_EXPECT( Pipeline, CreatePipeline( InDevice, InShaders.Programs[static_cast<USize>( InProgram )], Layout.Pipeline,
+                                            GetProgramState( InProgram ) ) );
+    return FFullscreenProgram{ .BindingLayout = std::move( Layout.Bindings ), .Pipeline = std::move( Pipeline ) };
+}
+
+/* */
 
 Lumen::TExpected<Lumen::Raster::FRasterPipelines, Lumen::FRendererError>
 Lumen::Raster::FRasterPipelines::Create ( RHI::IRHIDevice &InDevice, const FRenderRasterShaderSet &InShaders ) noexcept
@@ -193,58 +295,65 @@ Lumen::Raster::FRasterPipelines::Create ( RHI::IRHIDevice &InDevice, const FRend
     }
 
     FRasterPipelines Result;
+    Result.Shaders = InShaders;
     for ( USize Index = 0ULL; Index < FRenderRasterShaderSet::ProgramCount; ++Index )
     {
-        const ERenderRasterProgram Program           = static_cast<ERenderRasterProgram>( Index );
-        const FRenderShaderSet &Shaders              = InShaders.Programs[Index];
-        const FRenderRasterProgramContract &Contract = FRenderRasterShaderSet::ProgramContracts[Index];
-        LUMEN_TRY( ValidateProgram( InDevice, Shaders, Contract ) );
+        const ERenderRasterProgram Program = static_cast<ERenderRasterProgram>( Index );
+        const FRasterProgramState State    = GetProgramState( Program );
 
-        RHI::FRHIPipelineLayoutDesc LayoutDesc;
         TOptional<TSharedRef<RHI::IRHIBindingLayout>> Bindings;
-        if ( Contract.SampledTextureCount > 0U )
-        {
-            RHI::FRHIBindingLayoutDesc BindingDesc;
-            for ( UInt32 Unit = 0U; Unit < Contract.SampledTextureCount; ++Unit )
-            {
-                BindingDesc.Entries.push_back( RHI::FRHIBindingLayoutEntry{
-                    .Slot   = Unit,
-                    .Type   = RHI::ERHIBindingType::CombinedTextureSampler,
-                    .Count  = 1U,
-                    .Stages = RHI::ERHIShaderStage::Pixel,
-                } );
-            }
-            LUMEN_EXPECT( Created, InDevice.CreateBindingLayout( BindingDesc ) );
-            LayoutDesc.BindingLayouts.push_back( Created );
-            Bindings.Emplace( std::move( Created ) );
-        }
-        LayoutDesc.InlineConstants.push_back( RHI::FRHIInlineConstantRange{
-            .Offset = 0U,
-            .Size   = Contract.InlineConstantBytes,
-            .Stages = RHI::ERHIShaderStage::AllGraphics,
-        } );
-        LUMEN_EXPECT( Layout, InDevice.CreatePipelineLayout( LayoutDesc ) );
-        Result.BindingLayouts.push_back( std::move( Bindings ) );
-
-        FRasterProgramState State = GetProgramState( Program );
+        TOptional<TSharedRef<RHI::IRHIPipelineLayout>> PipelineLayout;
         TOptional<TSharedRef<RHI::IRHIPipeline>> Pipeline;
-        if ( Program == ERenderRasterProgram::Surface )
+        if ( State.Owner != ERasterPipelineOwner::Filter )
         {
-            for ( const ERenderCullMode Cull : SurfaceCullModes )
+            LUMEN_EXPECT( Layout, CreateProgramLayout( InDevice, InShaders, Program ) );
+            if ( State.Owner == ERasterPipelineOwner::Raster )
             {
-                State.Rasterizer.Cull = Cull;
-                LUMEN_EXPECT( Created, CreatePipeline( InDevice, Shaders, Layout, State ) );
-                Result.SurfacePipelines.push_back( std::move( Created ) );
+                LUMEN_EXPECT( Created, CreatePipeline( InDevice, InShaders.Programs[Index], Layout.Pipeline, State ) );
+                Pipeline.Emplace( std::move( Created ) );
             }
+            Bindings = std::move( Layout.Bindings );
+            PipelineLayout.Emplace( std::move( Layout.Pipeline ) );
         }
-        else
-        {
-            LUMEN_EXPECT( Created, CreatePipeline( InDevice, Shaders, Layout, State ) );
-            Pipeline.Emplace( std::move( Created ) );
-        }
+        Result.BindingLayouts.push_back( std::move( Bindings ) );
+        Result.PipelineLayouts.push_back( std::move( PipelineLayout ) );
         Result.Pipelines.push_back( std::move( Pipeline ) );
     }
+
+    const USize Shadow = static_cast<USize>( ERenderRasterProgram::Shadow );
+    for ( const ERenderCullMode Cull : SurfaceCullModes )
+    {
+        LUMEN_EXPECT( Created, CreatePipeline( InDevice, InShaders.Programs[Shadow], *Result.PipelineLayouts[Shadow],
+                                               GetSurfaceDepthState( Cull ) ) );
+        Result.SurfaceDepth.push_back( std::move( Created ) );
+    }
     return Result;
+}
+
+/* */
+
+Lumen::TExpected<Lumen::Raster::FScenePipelines, Lumen::FRendererError>
+Lumen::Raster::FRasterPipelines::CreateScenePipelines ( RHI::IRHIDevice &InDevice, const FSceneLayout &InLayout ) const noexcept
+{
+    const auto CreateSceneProgram =
+        [this, &InDevice, &InLayout] ( const ERenderRasterProgram InProgram, FRasterProgramState InState ) noexcept
+    {
+        const USize Index      = static_cast<USize>( InProgram );
+        InState.Samples        = InLayout.Samples;
+        InState.VelocityFormat = InLayout.bVelocity ? RHI::ERHIFormat::RG16Float : RHI::ERHIFormat::Unknown;
+        return CreatePipeline( InDevice, Shaders.Programs[Index], *PipelineLayouts[Index], InState );
+    };
+
+    TVector<TSharedRef<RHI::IRHIPipeline>> Surface;
+    FRasterProgramState SurfaceState = GetProgramState( ERenderRasterProgram::Surface );
+    for ( const ERenderCullMode Cull : SurfaceCullModes )
+    {
+        SurfaceState.Rasterizer.Cull = Cull;
+        LUMEN_EXPECT( Created, CreateSceneProgram( ERenderRasterProgram::Surface, SurfaceState ) );
+        Surface.push_back( std::move( Created ) );
+    }
+    LUMEN_EXPECT( Sky, CreateSceneProgram( ERenderRasterProgram::Sky, GetProgramState( ERenderRasterProgram::Sky ) ) );
+    return FScenePipelines{ .Layout = InLayout, .Surface = std::move( Surface ), .Sky = std::move( Sky ) };
 }
 
 /* */
@@ -258,9 +367,9 @@ Lumen::Raster::FRasterPipelines::Get ( const ERenderRasterProgram InProgram ) co
 /* */
 
 const Lumen::TSharedRef<Lumen::RHI::IRHIPipeline> &
-Lumen::Raster::FRasterPipelines::GetSurface ( const ERenderCullMode InCull ) const noexcept
+Lumen::Raster::FRasterPipelines::GetSurfaceDepth ( const ERenderCullMode InCull ) const noexcept
 {
-    return SurfacePipelines[static_cast<USize>( InCull )];
+    return SurfaceDepth[static_cast<USize>( InCull )];
 }
 
 /* */
