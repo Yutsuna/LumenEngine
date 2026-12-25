@@ -57,11 +57,14 @@
 ---@field JitterSamples? number # Distinct positions sampled inside a pixel, 2 to 32. Default 8
 ---@field Blend? number # Weight of the new image, above 0 and up to 1. Default 0.1
 ---@field ClampSigma? number # Deviations from its neighbours a past colour may keep, 0.5 to 4. Default 1.25
+---@field CutDistance? number # Metres the camera moves in one image to restart the history, > 0. Default 2
+---@field CutAngle? number # Degrees the camera turns in one image to restart the history, (0, 180]. Default 30
 
--- Kept and announced, but no pass of the raster technique reads them yet.
+-- Smooths the edges. FXAA filters the image of either technique; MSAA and TAA belong to the raster technique, the path
+-- tracer smooths its edges by accumulating. A method the technique cannot apply is kept for when it can.
 ---@class LumenAntiAliasingSettings
 ---@field Method? LumenAntiAliasingMethod # Default "MSAA"
----@field Samples? number # Coverage samples of MSAA: 2, 4, 8 or 16. Default 4
+---@field Samples? number # Coverage samples of MSAA: 2, 4, 8 or 16, up to the GPU limit. Default 4
 ---@field Fxaa? LumenFxaaSettings
 ---@field Taa? LumenTaaSettings
 
@@ -102,13 +105,19 @@
 
 ---@class LumenRenderSettings
 ---@field Image? LumenImageSettings # Both techniques
----@field AntiAliasing? LumenAntiAliasingSettings # Raster
+---@field AntiAliasing? LumenAntiAliasingSettings # Raster; FXAA also filters path tracing
 ---@field Shadows? LumenShadowSettings # Raster
 ---@field PathTracing? LumenPathTracingSettings # Path tracing
+
+-- What GetSettings returns. ActiveAntiAliasing is what the last image was drawn with, "None" before the first one.
+-- It is reported, not set: SetSettings accepts and ignores it, so the whole table can be given back.
+---@class LumenRenderSettingsState : LumenRenderSettings
+---@field ActiveAntiAliasing? LumenAntiAliasingMethod
 
 ---@class LumenRenderFrameCompleted
 ---@field Result? LumenRenderFrameResult
 ---@field Technique? LumenRenderTechnique
+---@field ActiveAntiAliasing? LumenAntiAliasingMethod
 ---@field LastRequestedFrame? number
 ---@field LastConsumedFrame? number
 ---@field LastConsumedSequence? number
@@ -211,12 +220,12 @@ function Ns.GetTechnique( Request ) end
 function Ns.SetTechnique( Request ) end
 
 ---@param Request? LumenEmptyQuery
----@return LumenRenderSettings # Of the open session, or the configured ones when none is open
+---@return LumenRenderSettingsState # Of the open session, or the configured ones when none is open
 function Ns.GetSettings( Request ) end
 
 -- Changes only the settings it names: SetSettings { PathTracing = { MaxBounces = 4 } } keeps every other one.
 -- A value out of its range, or a name that does not exist, is an error that says which, and changes nothing.
----@param Request? LumenRenderSettings
+---@param Request? LumenRenderSettingsState # ActiveAntiAliasing is ignored
 ---@return LumenRenderSettings # Every setting, once changed
 function Ns.SetSettings( Request ) end
 
