@@ -1,11 +1,13 @@
 /**
  * @file Surface.vert
- * @brief Places one opaque surface draw in the world and on the screen.
+ * @brief Places one surface draw in the world and on the screen.
  */
 
 #version 460 core
 
 #pragma lumen_program Surface
+#pragma lumen_program Refraction
+#pragma lumen_program Transmission
 
 #include <Lumen/Raster/Layout/FrameParams.glsl>
 

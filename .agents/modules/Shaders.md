@@ -72,13 +72,17 @@ deduplication). The std430/std140 offsets in the
 `Private/Lumen/Raster/Programs/` holds the stages of the raster technique, each declaring its program or programs with
 `#pragma lumen_program <Name>` (the names of `ERenderRasterProgram`; `modules/ShaderCompiler.md`). The frame block
 `LumenRasterFrame`, instanced `Frame`, is declared once in `Private/Lumen/Raster/Layout/FrameParams.glsl`. Programs:
-the fullscreen vertex stage shared by `CloudNoise`, `SkyIrradiance`, `Sky`, `Display`, `ResolveSamples`, `Taa` and
-`Fxaa`, one pixel stage for each, and the two stages of `Shadow` (depth only: its pixel stage is empty) and of `Surface`.
+the fullscreen vertex stage shared by `CloudNoise`, `SkyIrradiance`, `Sky`, `Display`, `ResolveSamples`, `Taa`, `Fxaa`
+and `EmitterLights`, one pixel stage for each, the two stages of `Shadow` (depth only: its pixel stage is empty), and the
+surface vertex stage shared by `Surface`, `Refraction` and `Transmission`, one pixel stage for each.
+`EmitterLights` declares its own members under the block name `LumenRasterFrame` (the lights, in the 512 bytes).
+`Private/Lumen/Raster/Surface/ShadingPoint.glsl` holds the inputs and the shading point of the three surface pixel stages.
 `Private/Lumen/Raster/AntiAliasing/` holds what the raster programs share for anti-aliasing: `Velocity.glsl` (the motion written by
 `Surface` and `Sky` for TAA) and `RadianceWeight.glsl` (the `1 / ( 1 + luminance )` weight of the MSAA resolve and of
 TAA).
 `Private/Lumen/Raster/Lighting/SunShadow.glsl` (`SunVisibility`) reads the cascaded shadow maps; only raster has them, so
-it stays private. An array size inside the frame block is written as a number, which the reflection requires.
+it stays private, as does `Raster/Lighting/EmitterLights.glsl` (`EmitterLighting`, the sphere lights of the emissive
+surfaces). An array size inside the frame block is written as a number, which the reflection requires.
 `Display` upscales the scene radiance, ends with `EncodeDisplay` and writes the depth.
 The fullscreen triangle (`Geometry/FullscreenTriangle.glsl`), the target to shaded pixel mapping
 (`Camera/ShadedPixel.glsl`, reads `Frame.Resolve`) and the camera ray of a depth (`Camera/Rays.glsl`) are shared with
